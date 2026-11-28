@@ -27,44 +27,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme as useThemeContext } from '../context/ThemeContext';
 import { ThemeToggle } from './ThemeToggle';
-
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 70, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 200, 100, 0.8)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 170, 0, 0.8)',
-      purple: 'rgba(180, 100, 255, 0.8)',
-      glassHighlight: 'rgba(255, 255, 255, 0.1)',
-    };
-  }
-
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 interface HeaderProps {
   onAddQuestion?: () => void;
@@ -206,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                       startIcon={<AddIcon />}
                       onClick={onAddQuestion}
                       sx={{
-                        background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                        background: GLASS_COLORS.primary,
                         borderRadius: 3,
                         fontWeight: 600,
                         textTransform: 'none',
@@ -216,12 +179,9 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                         backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: alpha('#FFFFFF', 0.3),
-                        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                         transition: 'all 0.3s ease',
                         '&:hover': {
-                          background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-                          transform: 'translateY(-2px)',
-                          boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+                          background: alpha(GLASS_COLORS.primary, 0.9),
                         },
                       }}
                     >
@@ -257,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                       size="small"
                       onClick={() => handleNavigation('/login')}
                       sx={{
-                        background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                        background: GLASS_COLORS.primary,
                         borderRadius: 3,
                         fontWeight: 600,
                         textTransform: 'none',
@@ -267,12 +227,9 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                         backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: alpha('#FFFFFF', 0.3),
-                        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                         transition: 'all 0.3s ease',
                         '&:hover': {
-                          background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-                          transform: 'translateY(-2px)',
-                          boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+                          background: alpha(GLASS_COLORS.primary, 0.9),
                         },
                       }}
                     >
@@ -323,7 +280,6 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
               WebkitBackdropFilter: 'blur(30px)',
               borderBottom: '1px solid',
               borderColor: GLASS_COLORS.border,
-              boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
               zIndex: 1199,
             }}
           >
@@ -443,7 +399,7 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                       setMobileMenuOpen(false);
                     }}
                     sx={{
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                      background: GLASS_COLORS.primary,
                       borderRadius: 3,
                       fontWeight: 600,
                       textTransform: 'none',
@@ -453,9 +409,8 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                       backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha('#FFFFFF', 0.3),
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
+                        background: alpha(GLASS_COLORS.primary, 0.9),
                       },
                     }}
                   >
@@ -492,7 +447,7 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                     variant="contained"
                     onClick={() => handleNavigation('/login')}
                     sx={{
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                      background: GLASS_COLORS.primary,
                       borderRadius: 3,
                       fontWeight: 600,
                       textTransform: 'none',
@@ -501,9 +456,8 @@ export const Header: React.FC<HeaderProps> = ({ onAddQuestion, showAddButton = f
                       backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha('#FFFFFF', 0.3),
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
+                        background: alpha(GLASS_COLORS.primary, 0.9),
                       },
                     }}
                   >

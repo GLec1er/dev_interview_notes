@@ -147,7 +147,6 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           sx: {
             borderRadius: '12px',
             backgroundColor: '#ffffff',
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.08)',
             border: '1px solid #e0e0e0',
             maxHeight: '90vh',
             my: 2,
@@ -259,9 +258,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   }
                 }}
               >
-                <MenuItem value="suggestion">💡 Предложение</MenuItem>
-                <MenuItem value="bug">🐛 Ошибка/Проблема</MenuItem>
-                <MenuItem value="general">💬 Общее замечание</MenuItem>
+                <MenuItem value="suggestion">Предложение</MenuItem>
+                <MenuItem value="bug">Ошибка или проблема</MenuItem>
+                <MenuItem value="general">Общее замечание</MenuItem>
               </Select>
             </FormControl>
 
@@ -383,14 +382,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             variant="contained"
             startIcon={loading ? <CircularProgress size={20} /> : <SendIcon />}
             sx={{
-              background: 'linear-gradient(135deg, #1976d2 0%, #0d47a1 100%)',
+              background: '#1976d2',
               color: '#ffffff',
               '&:hover': {
-                background: 'linear-gradient(135deg, #2196f3 0%, #1565c0 100%)',
-                boxShadow: '0 4px 12px rgba(33, 150, 243, 0.3)',
+                background: '#2196f3',
               },
               '&:disabled': {
-                background: 'linear-gradient(135deg, #bbdefb 0%, #90caf9 100%)',
+                background: '#bbdefb',
                 color: 'rgba(0, 0, 0, 0.26)',
               },
             }}
@@ -415,7 +413,6 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             fontSize: '16px',
             padding: '16px 24px',
             borderRadius: '12px',
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.15)',
             '&.MuiAlert-standardSuccess': {
               backgroundColor: '#4caf50', // Зеленый цвет
               color: '#ffffff',
@@ -426,7 +423,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 color: '#ffffff',
               },
               border: '1px solid #388e3c',
-              background: 'linear-gradient(135deg, #4caf50 0%, #388e3c 100%)',
+              background: '#4caf50',
             },
             '&.MuiAlert-standardError': {
               backgroundColor: '#f44336',
@@ -438,7 +435,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 color: '#ffffff',
               },
               border: '1px solid #d32f2f',
-              background: 'linear-gradient(135deg, #f44336 0%, #d32f2f 100%)',
+              background: '#f44336',
             },
           }}
           iconMapping={{

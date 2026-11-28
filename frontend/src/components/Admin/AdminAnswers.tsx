@@ -138,7 +138,6 @@ const StyledSelect = ({
           sx: {
             borderRadius: 2,
             border: `1px solid ${NEUTRAL_COLORS.border}`,
-            boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
             mt: 1,
             maxHeight: 300,
             backgroundColor: NEUTRAL_COLORS.surface,
@@ -215,11 +214,8 @@ const StyledButton = ({
       px: variant === 'contained' ? 3 : 2,
       transition: 'all 0.2s ease',
       ...(variant === 'contained' && {
-        background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(NEUTRAL_COLORS.accent, 0.9)} 100%)`,
-        boxShadow: '0 2px 8px rgba(49, 130, 206, 0.2)',
+        background: NEUTRAL_COLORS.accent,
         '&:hover': {
-          boxShadow: '0 4px 16px rgba(49, 130, 206, 0.3)',
-          transform: 'translateY(-1px)',
         },
         '&.Mui-disabled': {
           background: alpha(NEUTRAL_COLORS.secondary, 0.3),

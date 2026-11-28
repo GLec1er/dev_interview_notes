@@ -37,7 +37,6 @@ import {
   MenuBook as StartLearningIcon,
   Category as CategoryIcon,
   Lock as LoginIcon,
-  TrendingUp as TrendingIcon,
   QuestionAnswer as QuestionsIcon,
   Timer as TimerIcon,
   Star as StarIcon,
@@ -73,58 +72,7 @@ import type { User } from '../types';
 import { userService } from '../services/userService';
 import { ContentRenderer } from '../components/ContentRenderer';
 import { ThemeToggle } from '../components/ThemeToggle';
-
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - теперь реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
+import { getGlassColors, useGlassColors } from '../theme/glass';
 
 // Старая константа оставляем для совместимости, по умолчанию light mode
 const GLASS_COLORS = getGlassColors('light');
@@ -192,120 +140,51 @@ const GlassStatCard = memo(({ title, value, color, icon, onClick }: {
   color: string; 
   icon: React.ReactNode;
   onClick?: () => void;
-}) => (
+}) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Grow in timeout={800}>
     <Card 
       sx={{ 
         height: '100%',
-        minWidth: '230px',
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '1px solid',
         borderColor: GLASS_COLORS.border,
         borderRadius: 3,
         transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
         cursor: onClick ? 'pointer' : 'default',
         position: 'relative',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
-          opacity: 0,
-          transition: 'opacity 0.4s ease',
-        },
-        '&::after': {
-          content: '""',
-          position: 'absolute',
-          top: -10,
-          left: -10,
-          right: -10,
-          bottom: -10,
-          background: `radial-gradient(circle at 30% 30%, ${color} 0%, transparent 70%)`,
-          opacity: 0.1,
-          zIndex: -1,
-          filter: 'blur(20px)',
-        },
         '&:hover': {
-          transform: 'translateY(-4px) scale(1.02)',
-          boxShadow: `0 16px 48px ${alpha(color, 0.2)}, 0 0 0 2px ${GLASS_COLORS.borderGlow} inset`,
           borderColor: GLASS_COLORS.borderGlow,
-          '&::before': {
-            opacity: 1,
-          },
         }
       }}
       onClick={onClick}
     >
-      <CardContent sx={{ 
-        p: 3, 
-        textAlign: 'center',
-        flexGrow: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        alignItems: 'center',
-        position: 'relative',
-        zIndex: 1,
-      }}>
-        <Box sx={{ 
-          mb: 2, 
-          color: color,
-          display: 'inline-flex',
-          p: 1.5,
-          borderRadius: '50%',
-          backgroundColor: alpha(color, 0.15),
-          backdropFilter: 'blur(10px)',
-          border: '1px solid',
-          borderColor: alpha(color, 0.3),
-          transition: 'all 0.3s ease',
-          '&:hover': {
-            transform: 'scale(1.1) rotate(5deg)',
-            backgroundColor: alpha(color, 0.25),
-          }
-        }}>
-          {icon}
+      <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+          <Box sx={{ display: 'inline-flex', color, '& svg': { fontSize: 20 } }}>{icon}</Box>
+          <Typography variant="body2" sx={{ fontWeight: 500, color: GLASS_COLORS.textSecondary }}>
+            {title}
+          </Typography>
         </Box>
-        <Typography 
-          variant="h3" 
-          sx={{ 
+        <Typography
+          sx={{
             fontWeight: 700,
             color: GLASS_COLORS.textPrimary,
-            mb: 1,
-            fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
-            fontSize: { xs: '2rem', md: '2.5rem' },
-            lineHeight: 1,
-            letterSpacing: '-0.02em',
-            textShadow: '0 2px 10px rgba(255,255,255,0.5)',
+            fontSize: { xs: '1.75rem', md: '2rem' },
+            lineHeight: 1.1,
           }}
         >
           {value.toLocaleString()}
         </Typography>
-        <Typography 
-          variant="subtitle1" 
-          sx={{ 
-            fontWeight: 500, 
-            fontSize: '0.95rem',
-            textAlign: 'center',
-            width: '100%',
-            color: GLASS_COLORS.textSecondary,
-            letterSpacing: '-0.01em',
-          }}
-        >
-          {title}
-        </Typography>
       </CardContent>
     </Card>
   </Grow>
-));
+  );
+});
 
 const categoryIconMap: Record<string, React.ElementType> = {
   'Django': Code,
@@ -320,6 +199,7 @@ const GlassCategoryCard = memo(({ category, onClick }: {
   category: ApiCategory;
   onClick: () => void;
 }) => {
+  const GLASS_COLORS = useGlassColors();
   const color = getCategoryColor(category.name);
   const CategoryIconComponent = categoryIconMap[category.name] || CategoryIcon;
   
@@ -330,79 +210,32 @@ const GlassCategoryCard = memo(({ category, onClick }: {
           height: '100%',
           minWidth: 180,
           background: GLASS_COLORS.surface,
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
           borderRadius: 3,
           transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
           position: 'relative',
           overflow: 'hidden',
-          '&::before': {
-            content: '""',
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: '100%',
-            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
-            opacity: 0,
-            transition: 'opacity 0.4s ease',
-          },
-          '&::after': {
-            content: '""',
-            position: 'absolute',
-            top: -20,
-            left: -20,
-            right: -20,
-            bottom: -20,
-            background: `radial-gradient(circle at 50% 50%, ${color} 0%, transparent 70%)`,
-            opacity: 0,
-            zIndex: -1,
-            filter: 'blur(30px)',
-            transition: 'opacity 0.4s ease',
-          },
           '&:hover': {
-            transform: 'translateY(-4px) scale(1.02)',
-            boxShadow: `0 16px 48px ${alpha(color, 0.2)}`,
             borderColor: GLASS_COLORS.borderGlow,
-            '&::before': {
-              opacity: 1,
-            },
-            '&::after': {
-              opacity: 0.3,
-            },
           }
         }}
       >
         <CardActionArea onClick={onClick} sx={{ height: '100%', p: 2 }}>
           <CardContent sx={{ p: 0, textAlign: 'center' }}>
-            <Box sx={{ 
-              mb: 2,
-              display: 'inline-flex',
-              p: 2,
-              borderRadius: '16px',
-              backgroundColor: alpha(color, 0.15),
-              backdropFilter: 'blur(10px)',
-              border: '1px solid',
-              borderColor: alpha(color, 0.3),
-              color: color,
-              transition: 'all 0.3s ease',
-            }}>
-              <CategoryIconComponent fontSize="large" />
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 1 }}>
+              <CategoryIconComponent sx={{ fontSize: 22, color }} />
+              <Typography
+                variant="h6"
+                sx={{
+                  fontWeight: 600,
+                  color: GLASS_COLORS.textPrimary,
+                  textTransform: 'capitalize',
+                }}
+              >
+                {category.name}
+              </Typography>
             </Box>
-            <Typography 
-              variant="h6" 
-              sx={{ 
-                fontWeight: 600,
-                color: GLASS_COLORS.textPrimary,
-                mb: 1,
-                textTransform: 'capitalize',
-                letterSpacing: '-0.01em',
-              }}
-            >
-              {category.name}
-            </Typography>
             <Typography 
               variant="body2" 
               sx={{ 
@@ -425,7 +258,6 @@ const GlassCategoryCard = memo(({ category, onClick }: {
                   backgroundColor: alpha(GLASS_COLORS.error, 0.15),
                   color: GLASS_COLORS.error,
                   fontSize: '0.7rem',
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.error, 0.3),
                 }}
@@ -458,6 +290,7 @@ interface Answer {
 }
 
 const GlassQuickStartModal: React.FC<QuickStartModalProps> = ({ open, onClose, isGuestMode = false }) => {
+  const GLASS_COLORS = useGlassColors();
   const navigate = useNavigate();
   const [step, setStep] = useState<'level' | 'countdown' | 'questions' | 'results'>('level');
   const [userLevel, setUserLevel] = useState<'beginner' | 'intermediate' | 'expert' | null>(null);
@@ -1230,11 +1063,8 @@ print(hash("hello"))  # Хеш-значение ключа
           borderRadius: { xs: 0, sm: 4 },
           overflow: 'hidden',
           background: GLASS_COLORS.surfaceDark,
-          backdropFilter: 'blur(30px)',
-          WebkitBackdropFilter: 'blur(30px)',
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
           minHeight: { xs: '100vh', sm: 'auto' },
           maxHeight: { xs: '100vh', sm: '90vh' },
           m: 0,
@@ -1243,7 +1073,6 @@ print(hash("hello"))  # Хеш-значение ключа
     >
       <DialogTitle sx={{ 
         background: alpha(GLASS_COLORS.primary, 0.9),
-        backdropFilter: 'blur(20px)',
         color: 'white',
         py: { xs: 2, sm: 3 },
         position: 'relative',
@@ -1282,7 +1111,6 @@ print(hash("hello"))  # Хеш-значение ключа
                   color: 'white',
                   fontWeight: 500,
                   fontSize: { xs: '0.75rem', sm: '0.8125rem' },
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha('#FFFFFF', 0.3),
                 }} 
@@ -1320,7 +1148,7 @@ print(hash("hello"))  # Хеш-значение ключа
               height: 4,
               backgroundColor: alpha('#FFFFFF', 0.2),
               '& .MuiLinearProgress-bar': {
-                background: `linear-gradient(90deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
+                background: GLASS_COLORS.primary,
               }
             }}
           />
@@ -1349,7 +1177,6 @@ print(hash("hello"))  # Хеш-значение ключа
                       sx={{
                         cursor: 'pointer',
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(20px)',
                         border: '2px solid',
                         borderColor: userLevel === level ? GLASS_COLORS.primary : GLASS_COLORS.border,
                         borderRadius: 3,
@@ -1368,14 +1195,11 @@ print(hash("hello"))  # Хеш-значение ключа
                           left: 0,
                           right: 0,
                           height: '100%',
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                           opacity: 0,
                           transition: 'opacity 0.3s ease',
                         },
                         '&:hover': {
-                          transform: 'translateY(-4px) scale(1.02)',
                           borderColor: GLASS_COLORS.primary,
-                          boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                           '&::before': {
                             opacity: 1,
                           },
@@ -1401,7 +1225,6 @@ print(hash("hello"))  # Хеш-значение ключа
                             p: { xs: 1.5, sm: 2 },
                             borderRadius: '50%',
                             backgroundColor: alpha(userLevel === level ? GLASS_COLORS.primary : GLASS_COLORS.border, 0.15),
-                            backdropFilter: 'blur(10px)',
                             border: '1px solid',
                             borderColor: alpha(userLevel === level ? GLASS_COLORS.primary : GLASS_COLORS.border, 0.3),
                           }}>
@@ -1437,7 +1260,6 @@ print(hash("hello"))  # Хеш-значение ключа
                             minWidth: '50px',
                             justifyContent: 'center',
                             fontSize: { xs: '0.7rem', sm: '0.75rem' },
-                            backdropFilter: 'blur(10px)',
                             border: '1px solid',
                             borderColor: alpha(getDifficultyColor(getDifficultyByLevel(level)), 0.3),
                           }}
@@ -1461,15 +1283,11 @@ print(hash("hello"))  # Хеш-значение ключа
                   borderRadius: 3,
                   fontWeight: 600,
                   fontSize: { xs: '0.9375rem', sm: '1rem' },
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                  backdropFilter: 'blur(10px)',
+                  background: GLASS_COLORS.primary,
                   border: '1px solid',
                   borderColor: alpha('#FFFFFF', 0.3),
-                  boxShadow: '0 8px 16px rgba(0,0,0,0.1)',
                   '&:hover': {
-                    background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
-                    transform: 'translateY(-2px)',
-                    boxShadow: '0 12px 24px rgba(0,0,0,0.15)',
+                    background: alpha(GLASS_COLORS.primary, 0.9),
                   },
                   '&:disabled': {
                     background: alpha('#FFFFFF', 0.1),
@@ -1523,27 +1341,10 @@ print(hash("hello"))  # Хеш-значение ключа
                   justifyContent: 'center',
                   borderRadius: '50%',
                   background: alpha(GLASS_COLORS.primary, 0.15),
-                  backdropFilter: 'blur(20px)',
                   border: '2px solid',
                   borderColor: alpha(GLASS_COLORS.primary, 0.3),
                   position: 'relative',
                 }}>
-                  <Box sx={{ 
-                    position: 'absolute',
-                    top: -4,
-                    left: -4,
-                    right: -4,
-                    bottom: -4,
-                    border: '2px solid',
-                    borderColor: GLASS_COLORS.primary,
-                    borderRadius: '50%',
-                    animation: 'glassPulse 2s infinite',
-                    '@keyframes glassPulse': {
-                      '0%': { transform: 'scale(1)', opacity: 0.5, borderColor: GLASS_COLORS.primary },
-                      '50%': { transform: 'scale(1.1)', opacity: 0.8, borderColor: GLASS_COLORS.secondary },
-                      '100%': { transform: 'scale(1)', opacity: 0.5, borderColor: GLASS_COLORS.primary },
-                    }
-                  }} />
                   <TimerIcon sx={{ 
                     fontSize: { xs: 60, sm: 70, md: 80 }, 
                     color: GLASS_COLORS.primary,
@@ -1580,14 +1381,11 @@ print(hash("hello"))  # Хеш-значение ключа
                     borderRadius: 3,
                     fontWeight: 600,
                     fontSize: { xs: '0.9375rem', sm: '1.1rem' },
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.primary,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 12px 24px ${alpha(GLASS_COLORS.success, 0.3)}`,
+                      background: alpha(GLASS_COLORS.primary, 0.9),
                     },
                     width: { xs: '100%', sm: 'auto' },
                     maxWidth: { xs: '280px', sm: 'none' },
@@ -1611,7 +1409,6 @@ print(hash("hello"))  # Хеш-значение ключа
               sx={{
                 p: { xs: 1.5, sm: 2 },
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(20px)',
                 borderBottom: '1px solid',
                 borderColor: GLASS_COLORS.border,
               }}
@@ -1648,7 +1445,6 @@ print(hash("hello"))  # Хеш-значение ключа
                       color: GLASS_COLORS.primary,
                       fontSize: { xs: '0.75rem', sm: '0.8125rem' },
                       backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     }}
@@ -1665,7 +1461,6 @@ print(hash("hello"))  # Хеш-значение ключа
                     color: GLASS_COLORS.error,
                     borderColor: alpha(GLASS_COLORS.error, 0.5),
                     backgroundColor: alpha(GLASS_COLORS.error, 0.05),
-                    backdropFilter: 'blur(10px)',
                     '&:hover': {
                       borderColor: GLASS_COLORS.error,
                       backgroundColor: alpha(GLASS_COLORS.error, 0.1),
@@ -1708,7 +1503,6 @@ print(hash("hello"))  # Хеш-значение ключа
                           color: getDifficultyColor(questions[currentQuestionIndex].difficulty),
                           fontWeight: 500,
                           fontSize: { xs: '0.7rem', sm: '0.75rem' },
-                          backdropFilter: 'blur(10px)',
                           border: '1px solid',
                           borderColor: alpha(getDifficultyColor(questions[currentQuestionIndex].difficulty), 0.3),
                         }}
@@ -1722,7 +1516,6 @@ print(hash("hello"))  # Хеш-значение ключа
                             fontWeight: 500,
                             fontSize: { xs: '0.7rem', sm: '0.75rem' },
                             backgroundColor: GLASS_COLORS.surface,
-                            backdropFilter: 'blur(10px)',
                             border: '1px solid',
                             borderColor: GLASS_COLORS.border,
                           }}
@@ -1761,7 +1554,6 @@ print(hash("hello"))  # Хеш-значение ключа
                         color: GLASS_COLORS.textPrimary,
                         width: { xs: '100%', sm: 'auto' },
                         backgroundColor: alpha(GLASS_COLORS.surface, 0.5),
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         '&:hover': {
@@ -1786,12 +1578,11 @@ print(hash("hello"))  # Хеш-значение ключа
                         sx={{ 
                           fontWeight: 600,
                           width: { xs: '100%', sm: 'auto' },
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                          backdropFilter: 'blur(10px)',
+                          background: GLASS_COLORS.primary,
                           border: '1px solid',
                           borderColor: alpha('#FFFFFF', 0.3),
                           '&:hover': {
-                            background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
+                            background: alpha(GLASS_COLORS.primary, 0.9),
                           }
                         }}
                       >
@@ -1804,12 +1595,11 @@ print(hash("hello"))  # Хеш-значение ключа
                         onClick={handleNextQuestion}
                         sx={{ 
                           width: { xs: '100%', sm: 'auto' },
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                          backdropFilter: 'blur(10px)',
+                          background: GLASS_COLORS.primary,
                           border: '1px solid',
                           borderColor: alpha('#FFFFFF', 0.3),
                           '&:hover': {
-                            background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
+                            background: alpha(GLASS_COLORS.primary, 0.9),
                           }
                         }}
                       >
@@ -1839,7 +1629,6 @@ print(hash("hello"))  # Хеш-значение ключа
               mb: 4, 
               p: { xs: 2, sm: 3 }, 
               background: alpha(GLASS_COLORS.success, 0.15),
-              backdropFilter: 'blur(20px)',
               borderRadius: 3,
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.success, 0.3),
@@ -1867,7 +1656,7 @@ print(hash("hello"))  # Хеш-значение ключа
                   fontWeight: 500,
                   fontSize: { xs: '0.875rem', sm: '0.9375rem' },
                 }}>
-                  🔒 Полный доступ к 1156+ вопросам — после регистрации
+                  Полный доступ к 1156+ вопросам — после регистрации
                 </Typography>
               )}
             </Box>
@@ -1892,7 +1681,6 @@ print(hash("hello"))  # Хеш-значение ключа
                   sx={{
                     mb: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(20px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     borderRadius: 2,
@@ -1938,7 +1726,6 @@ print(hash("hello"))  # Хеш-значение ключа
                           color: getDifficultyColor(question.difficulty),
                           fontWeight: 500,
                           fontSize: { xs: '0.7rem', sm: '0.75rem' },
-                          backdropFilter: 'blur(10px)',
                           border: '1px solid',
                           borderColor: alpha(getDifficultyColor(question.difficulty), 0.3),
                         }}
@@ -2009,7 +1796,6 @@ print(hash("hello"))  # Хеш-значение ключа
                   width: { xs: '100%', sm: 'auto' },
                   borderColor: GLASS_COLORS.border,
                   backgroundColor: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     backgroundColor: alpha(GLASS_COLORS.primary, 0.05),
@@ -2027,13 +1813,12 @@ print(hash("hello"))  # Хеш-значение ключа
                   }}
                   sx={{ 
                     fontWeight: 500, 
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.8)})`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.success,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     width: { xs: '100%', sm: 'auto' },
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.7)})`,
+                      background: alpha(GLASS_COLORS.success, 0.9),
                     }
                   }}
                 >
@@ -2046,12 +1831,11 @@ print(hash("hello"))  # Хеш-значение ключа
                   sx={{ 
                     fontWeight: 500,
                     width: { xs: '100%', sm: 'auto' },
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.primary,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
+                      background: alpha(GLASS_COLORS.primary, 0.9),
                     }
                   }}
                 >
@@ -2067,7 +1851,6 @@ print(hash("hello"))  # Хеш-значение ключа
         <DialogActions sx={{ 
           p: { xs: 1.5, sm: 2 }, 
           background: alpha(GLASS_COLORS.background, 0.5),
-          backdropFilter: 'blur(10px)',
           borderTop: '1px solid',
           borderColor: GLASS_COLORS.border,
         }}>
@@ -2084,6 +1867,7 @@ print(hash("hello"))  # Хеш-значение ключа
 };
 
 const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolean }) => {
+  const GLASS_COLORS = useGlassColors();
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const navigate = useNavigate();
   
@@ -2096,31 +1880,14 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
       <Zoom in timeout={1200}>
         <Card
           sx={{
-            background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)} 0%, ${alpha(GLASS_COLORS.secondary, 0.7)} 100%)`,
-            backdropFilter: 'blur(20px)',
+            background: GLASS_COLORS.surface,
             border: '1px solid',
-            borderColor: GLASS_COLORS.borderGlow,
-            color: 'white',
-            borderRadius: { xs: 3, sm: 4 },
-            overflow: 'hidden',
-            position: 'relative',
-            boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.primary, 0.3)}, 0 0 0 1px rgba(255, 255, 255, 0.5) inset`,
-            '&:hover': {
-              boxShadow: `0 24px 48px ${alpha(GLASS_COLORS.primary, 0.4)}, 0 0 0 2px rgba(255, 255, 255, 0.6) inset`,
-              transform: 'translateY(-4px) scale(1.01)',
-            },
-            transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
+            borderColor: GLASS_COLORS.border,
+            color: GLASS_COLORS.textPrimary,
+            borderRadius: 3,
             cursor: 'pointer',
-            '&::before': {
-              content: '""',
-              position: 'absolute',
-              top: -20,
-              left: -20,
-              right: -20,
-              bottom: -20,
-              background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.glassHighlight} 0%, transparent 70%)`,
-              opacity: 0.5,
-              zIndex: 0,
+            '&:hover': {
+              borderColor: GLASS_COLORS.borderGlow,
             },
           }}
           onClick={handleClick}
@@ -2142,7 +1909,7 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
                 alignItems: 'center',
                 gap: { xs: 1, sm: 1.5 }
               }}>
-                <BoltIcon sx={{ fontSize: { xs: 28, sm: 32 } }} />
+                <BoltIcon sx={{ fontSize: { xs: 24, sm: 28 }, color: GLASS_COLORS.primary }} />
                 <Typography variant="h5" sx={{ 
                   fontWeight: 600,
                   fontSize: { xs: '1.25rem', sm: '1.5rem' },
@@ -2157,13 +1924,10 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
                   label="Для гостей" 
                   size="small" 
                   sx={{ 
-                    backgroundColor: alpha('#FFFFFF', 0.2),
-                    color: 'white',
+                    backgroundColor: alpha(GLASS_COLORS.primary, 0.12),
+                    color: GLASS_COLORS.primary,
                     fontWeight: 500,
                     fontSize: { xs: '0.75rem', sm: '0.8125rem' },
-                    backdropFilter: 'blur(10px)',
-                    border: '1px solid',
-                    borderColor: alpha('#FFFFFF', 0.3),
                   }} 
                 />
               )}
@@ -2218,10 +1982,9 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
               </Box>
               
               <Button
+                variant="contained"
                 endIcon={<ChevronRightIcon />}
                 sx={{
-                  backgroundColor: 'white',
-                  color: GLASS_COLORS.primary,
                   fontWeight: 600,
                   px: { xs: 2.5, sm: 3 },
                   py: { xs: 0.75, sm: 1 },
@@ -2229,13 +1992,6 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
                   fontSize: { xs: '0.875rem', sm: '0.9375rem' },
                   width: { xs: '100%', sm: 'auto' },
                   minWidth: { xs: 'auto', sm: '120px' },
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid',
-                  borderColor: alpha('#FFFFFF', 0.5),
-                  '&:hover': {
-                    backgroundColor: alpha('#FFFFFF', 0.9),
-                    transform: 'translateX(4px)',
-                  }
                 }}
               >
                 {isAuthenticated ? 'Начать сейчас' : 'Попробовать'}
@@ -2255,6 +2011,7 @@ const GlassQuickStartCard = memo(({ isAuthenticated }: { isAuthenticated: boolea
 });
 
 const ScrollToTop = memo(() => {
+  const GLASS_COLORS = useGlassColors();
   const trigger = useScrollTrigger({
     threshold: 100,
   });
@@ -2273,15 +2030,11 @@ const ScrollToTop = memo(() => {
           bottom: 32,
           right: 32,
           background: GLASS_COLORS.surface,
-          backdropFilter: 'blur(20px)',
           color: GLASS_COLORS.primary,
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
-          boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
           '&:hover': {
             background: GLASS_COLORS.surfaceDark,
-            transform: 'translateY(-4px)',
-            boxShadow: '0 12px 24px rgba(0, 0, 0, 0.15)',
           },
           transition: 'all 0.3s ease',
         }}
@@ -2396,7 +2149,6 @@ export const HomePage: React.FC = () => {
       background: GLASS_COLORS.mainColor,
       position: 'relative',
       overflow: 'hidden',
-      fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
     }}>
         <Fade in>
           <AppBar 
@@ -2404,8 +2156,6 @@ export const HomePage: React.FC = () => {
             elevation={0}
             sx={{ 
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               borderBottom: '1px solid',
               borderColor: GLASS_COLORS.border,
               transition: 'all 0.3s ease',
@@ -2446,7 +2196,6 @@ export const HomePage: React.FC = () => {
                     borderRadius: '6px',
                     alignSelf: 'flex-start',
                     marginTop: '2px',
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                   }}>
@@ -2466,7 +2215,6 @@ export const HomePage: React.FC = () => {
                             backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                             color: GLASS_COLORS.textPrimary,
                             cursor: 'pointer',
-                            backdropFilter: 'blur(10px)',
                             border: '1px solid',
                             borderColor: alpha(GLASS_COLORS.primary, 0.2),
                             '& .MuiChip-label': {
@@ -2486,7 +2234,6 @@ export const HomePage: React.FC = () => {
                               fontWeight: 500,
                               backgroundColor: alpha(GLASS_COLORS.success, 0.1),
                               color: GLASS_COLORS.success,
-                              backdropFilter: 'blur(10px)',
                               border: '1px solid',
                               borderColor: alpha(GLASS_COLORS.success, 0.3),
                             }}
@@ -2501,7 +2248,6 @@ export const HomePage: React.FC = () => {
                     sx={{
                       backgroundColor: alpha(GLASS_COLORS.error, 0.1),
                       color: GLASS_COLORS.error,
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.error, 0.3),
                       '&:hover': {
@@ -2529,73 +2275,6 @@ export const HomePage: React.FC = () => {
         }}>
           <Fade in timeout={600}>
             <Box sx={{ mb: 4 }}>
-              <Chip 
-                label="Нам доверяют опытные разработчики"
-                size="medium"
-                sx={{ 
-                  mb: 3,
-                  fontWeight: 500,
-                  letterSpacing: '-0.01em',
-                  background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.15)} 0%, ${alpha(GLASS_COLORS.secondary, 0.1)} 100%)`,
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
-                  color: GLASS_COLORS.primary,
-                  fontSize: '0.875rem',
-                  py: 1.5,
-                  px: 2,
-                  border: '1.5px solid',
-                  borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                  borderRadius: '30px',
-                  boxShadow: `0 4px 15px -3px ${alpha(GLASS_COLORS.primary, 0.2)}, 0 0 0 1px rgba(255, 255, 255, 0.3) inset`,
-                  position: 'relative',
-                  overflow: 'hidden',
-                  transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
-                  '&::before': {
-                    content: '""',
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: '50%',
-                    background: `linear-gradient(180deg, ${alpha('#FFFFFF', 0.4)} 0%, transparent 100%)`,
-                    opacity: 0.5,
-                    transition: 'opacity 0.3s ease',
-                  },
-                  '&::after': {
-                    content: '""',
-                    position: 'absolute',
-                    top: -5,
-                    left: -5,
-                    right: -5,
-                    bottom: -5,
-                    background: `radial-gradient(circle at 30% 30%, ${alpha(GLASS_COLORS.primary, 0.3)} 0%, transparent 70%)`,
-                    opacity: 0,
-                    zIndex: -1,
-                    filter: 'blur(15px)',
-                    transition: 'opacity 0.4s ease',
-                  },
-                  '&:hover': {
-                    transform: 'translateY(-2px) scale(1.02)',
-                    boxShadow: `0 8px 20px -5px ${alpha(GLASS_COLORS.primary, 0.4)}, 0 0 0 2px rgba(255, 255, 255, 0.5) inset`,
-                    borderColor: alpha(GLASS_COLORS.primary, 0.6),
-                    '&::after': {
-                      opacity: 0.6,
-                    },
-                    '&::before': {
-                      opacity: 0.7,
-                    }
-                  },
-                  '& .MuiChip-label': {
-                    px: 1,
-                    fontWeight: 500,
-                    textShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                  },
-                  '& .MuiChip-icon': {
-                    mr: 0.5,
-                    ml: 0,
-                  }
-                }}
-              />
               
               <Typography 
                 variant={isMobile ? 'h3' : 'h1'} 
@@ -2608,16 +2287,12 @@ export const HomePage: React.FC = () => {
                   letterSpacing: '-0.02em',
                   lineHeight: 1.2,
                   fontSize: { xs: '2.5rem', md: '3.75rem' },
-                  textShadow: '0 4px 20px rgba(255,255,255,0.5)',
                 }}
               >
                 Успешно пройдите собеседование
                 <br />
                 <Box component="span" sx={{ 
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
+                  color: GLASS_COLORS.primary,
                 }}>
                   с первого раза
                 </Box>
@@ -2658,16 +2333,13 @@ export const HomePage: React.FC = () => {
                     sx={{
                       px: 5,
                       py: 1.8,
-                      borderRadius: '40px', // Более скругленные углы как в iOS
+                      borderRadius: '12px', // Более скругленные углы как в iOS
                       fontWeight: 600,
                       fontSize: '1.1rem',
                       letterSpacing: '-0.01em',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                      backdropFilter: 'blur(20px)',
-                      WebkitBackdropFilter: 'blur(20px)',
+                      background: GLASS_COLORS.primary,
                       border: '1.5px solid',
                       borderColor: alpha('#FFFFFF', 0.5),
-                      boxShadow: `0 10px 25px -5px ${alpha(GLASS_COLORS.primary, 0.4)}, 0 0 0 1px rgba(255, 255, 255, 0.3) inset`,
                       position: 'relative',
                       overflow: 'hidden',
                       transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -2678,7 +2350,6 @@ export const HomePage: React.FC = () => {
                         left: 0,
                         right: 0,
                         height: '50%',
-                        background: `linear-gradient(180deg, ${alpha('#FFFFFF', 0.4)} 0%, transparent 100%)`,
                         opacity: 0.5,
                         transition: 'opacity 0.3s ease',
                       },
@@ -2689,15 +2360,11 @@ export const HomePage: React.FC = () => {
                         left: -10,
                         right: -10,
                         bottom: -10,
-                        background: `radial-gradient(circle at 30% 30%, ${alpha(GLASS_COLORS.primary, 0.4)} 0%, transparent 70%)`,
                         opacity: 0,
                         zIndex: -1,
-                        filter: 'blur(20px)',
                         transition: 'opacity 0.4s ease',
                       },
                       '&:hover': {
-                        boxShadow: `0 20px 30px -8px ${alpha(GLASS_COLORS.primary, 0.6)}, 0 0 0 2px rgba(255, 255, 255, 0.6) inset`,
-                        transform: 'translateY(-3px) scale(1.02)',
                         borderColor: alpha('#FFFFFF', 0.8),
                         '&::after': {
                           opacity: 0.7,
@@ -2708,13 +2375,11 @@ export const HomePage: React.FC = () => {
                       },
                       '&:active': {
                         transform: 'translateY(0) scale(0.98)',
-                        boxShadow: `0 5px 15px -3px ${alpha(GLASS_COLORS.primary, 0.4)}`,
                       },
                       '& .MuiButton-startIcon': {
                         marginRight: 1.5,
                         '& svg': {
                           fontSize: '1.3rem',
-                          filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.2))',
                         }
                       }
                     }}
@@ -2732,16 +2397,13 @@ export const HomePage: React.FC = () => {
                     sx={{
                       px: 5,
                       py: 1.8,
-                      borderRadius: '40px',
+                      borderRadius: '12px',
                       fontWeight: 600,
                       fontSize: '1.1rem',
                       letterSpacing: '-0.01em',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                      backdropFilter: 'blur(20px)',
-                      WebkitBackdropFilter: 'blur(20px)',
+                      background: GLASS_COLORS.primary,
                       border: '1.5px solid',
                       borderColor: alpha('#FFFFFF', 0.5),
-                      boxShadow: `0 10px 25px -5px ${alpha(GLASS_COLORS.primary, 0.4)}, 0 0 0 1px rgba(255, 255, 255, 0.3) inset`,
                       position: 'relative',
                       overflow: 'hidden',
                       transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -2752,7 +2414,6 @@ export const HomePage: React.FC = () => {
                         left: 0,
                         right: 0,
                         height: '50%',
-                        background: `linear-gradient(180deg, ${alpha('#FFFFFF', 0.4)} 0%, transparent 100%)`,
                         opacity: 0.5,
                         transition: 'opacity 0.3s ease',
                       },
@@ -2763,16 +2424,11 @@ export const HomePage: React.FC = () => {
                         left: -10,
                         right: -10,
                         bottom: -10,
-                        background: `radial-gradient(circle at 30% 30%, ${alpha(GLASS_COLORS.primary, 0.4)} 0%, transparent 70%)`,
                         opacity: 0,
                         zIndex: -1,
-                        filter: 'blur(20px)',
                         transition: 'opacity 0.4s ease',
                       },
                       '&:hover': {
-                        background: `linear-gradient(180deg, ${alpha('#0d03d5ff', 0.4)} 0%, transparent 100%)`,
-                        boxShadow: `0 20px 30px -8px ${alpha(GLASS_COLORS.primary, 0.6)}, 0 0 0 2px rgba(255, 255, 255, 0.6) inset`,
-                        transform: 'translateY(-3px) scale(1.02)',
                         borderColor: alpha('#FFFFFF', 0.8),
                         '&::after': {
                           opacity: 0.7,
@@ -2783,13 +2439,11 @@ export const HomePage: React.FC = () => {
                       },
                       '&:active': {
                         transform: 'translateY(0) scale(0.98)',
-                        boxShadow: `0 5px 15px -3px ${alpha(GLASS_COLORS.primary, 0.4)}`,
                       },
                       '& .MuiButton-startIcon': {
                         marginRight: 1.5,
                         '& svg': {
                           fontSize: '1.3rem',
-                          filter: 'drop-shadow(0 2px 5px rgba(0,0,0,0.2))',
                         }
                       }
                     }}
@@ -2896,15 +2550,10 @@ export const HomePage: React.FC = () => {
                 justifyContent: 'center',
                 mt: 4,
                 cursor: 'pointer',
-                animation: 'glassBounce 2s infinite',
-                '@keyframes glassBounce': {
-                  '0%, 100%': { transform: 'translateY(0)' },
-                  '50%': { transform: 'translateY(-10px)' },
-                }
               }}
               onClick={scrollToFeatures}
             >
-              <ArrowDownIcon sx={{ fontSize: 40, color: GLASS_COLORS.primary }} />
+              <ArrowDownIcon sx={{ fontSize: 32, color: GLASS_COLORS.textSecondary }} />
             </Box>
           </Fade>
         </Box>
@@ -2921,9 +2570,6 @@ export const HomePage: React.FC = () => {
                 transform: 'translate(-50%, -50%)',
                 width: '150%',
                 height: '100%',
-                background: `radial-gradient(circle at 30% 30%, ${alpha(GLASS_COLORS.primary, 0.1)} 0%, transparent 50%),
-                            radial-gradient(circle at 70% 70%, ${alpha(GLASS_COLORS.secondary, 0.1)} 0%, transparent 50%)`,
-                filter: 'blur(40px)',
                 zIndex: 0,
               }}
             />
@@ -2939,18 +2585,12 @@ export const HomePage: React.FC = () => {
                 fontSize: { xs: '1.8rem', sm: '2.2rem', md: '2.5rem' },
                 letterSpacing: '-0.02em',
                 lineHeight: 1.3,
-                textShadow: '0 4px 20px rgba(255,255,255,0.3)',
                 display: 'inline-block',
                 width: '100%',
                 '& span': {
                   position: 'relative',
                   display: 'inline-block',
                   color: GLASS_COLORS.primary,
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
-                  backgroundClip: 'text',
-                  textShadow: `0 0 30px ${alpha(GLASS_COLORS.primary, 0.5)}`,
                   '&::after': {
                     content: '""',
                     position: 'absolute',
@@ -2958,10 +2598,8 @@ export const HomePage: React.FC = () => {
                     left: 0,
                     width: '100%',
                     height: '3px',
-                    background: `linear-gradient(90deg, transparent 0%, ${GLASS_COLORS.primary} 20%, ${GLASS_COLORS.secondary} 80%, transparent 100%)`,
                     borderRadius: '3px',
                     opacity: 0.6,
-                    filter: 'blur(1px)',
                   }
                 }
               }}
@@ -2976,7 +2614,6 @@ export const HomePage: React.FC = () => {
                     '&:hover': {
                       '&::before': {
                         opacity: 0.8,
-                        transform: 'scale(1.5)',
                       }
                     },
                     '&::before': {
@@ -2987,8 +2624,6 @@ export const HomePage: React.FC = () => {
                       transform: 'translate(-50%, -50%)',
                       width: '100%',
                       height: '100%',
-                      background: `radial-gradient(circle, ${alpha(GLASS_COLORS.primary, 0.3)} 0%, transparent 70%)`,
-                      filter: 'blur(15px)',
                       opacity: 0,
                       transition: 'all 0.4s ease',
                       zIndex: -1,
@@ -3002,48 +2637,33 @@ export const HomePage: React.FC = () => {
             </Typography>
           </Box>
         </Fade>
-          <Grid container spacing={3} justifyContent="center" sx={{ mb: 8 }}>
-            <Grid item xs={12} sm={4} md={3}>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <GlassStatCard
-                  title="Вопросов"
-                  value={stats.questions || 1156}
-                  color={GLASS_COLORS.primary}
-                  icon={<QuestionsIcon sx={{ fontSize: 32 }} />}
-                />
-              </Box>
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <GlassStatCard
-                  title="Категорий"
-                  value={stats.categories || 26}
-                  color={GLASS_COLORS.success}
-                  icon={<CategoryIcon sx={{ fontSize: 32 }} />}
-                />
-              </Box>
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <GlassStatCard
-                  title="Пользователей"
-                  value={users.length + 56 || 135}
-                  color={GLASS_COLORS.warning}
-                  icon={<PeopleIcon sx={{ fontSize: 32 }} />}
-                />
-              </Box>
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <GlassStatCard
-                  title="Успешность"
-                  value={100}
-                  color={GLASS_COLORS.purple}
-                  icon={<TrendingIcon sx={{ fontSize: 32 }} />}
-                />
-              </Box>
-            </Grid>
-          </Grid>
+          <Box sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' },
+            gap: 2,
+            maxWidth: 900,
+            mx: 'auto',
+            mb: 8,
+          }}>
+            <GlassStatCard
+              title="Вопросов"
+              value={stats.questions || 1156}
+              color={GLASS_COLORS.primary}
+              icon={<QuestionsIcon />}
+            />
+            <GlassStatCard
+              title="Категорий"
+              value={stats.categories || 26}
+              color={GLASS_COLORS.success}
+              icon={<CategoryIcon />}
+            />
+            <GlassStatCard
+              title="Пользователей"
+              value={users.length + 56 || 135}
+              color={GLASS_COLORS.warning}
+              icon={<PeopleIcon />}
+            />
+          </Box>
 
           <Box sx={{ mb: { xs: 4, sm: 6, md: 8 } }}>
             <GlassQuickStartCard isAuthenticated={isAuthenticated} />
@@ -3059,9 +2679,7 @@ export const HomePage: React.FC = () => {
                 width: 200,
                 height: 200,
                 borderRadius: '50%',
-                background: `radial-gradient(circle, ${alpha(GLASS_COLORS.primary, 0.2)} 0%, transparent 70%)`,
                 zIndex: 0,
-                filter: 'blur(40px)',
               }}
             />
             <Box
@@ -3072,9 +2690,7 @@ export const HomePage: React.FC = () => {
                 width: 250,
                 height: 250,
                 borderRadius: '50%',
-                background: `radial-gradient(circle, ${alpha(GLASS_COLORS.purple, 0.15)} 0%, transparent 70%)`,
                 zIndex: 0,
-                filter: 'blur(50px)',
               }}
             />
 
@@ -3096,7 +2712,7 @@ export const HomePage: React.FC = () => {
                         display: 'block',
                         width: 60,
                         height: 4,
-                        background: `linear-gradient(90deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.purple})`,
+                        background: GLASS_COLORS.primary,
                         margin: '16px auto 0',
                         borderRadius: 2,
                       }
@@ -3131,7 +2747,6 @@ export const HomePage: React.FC = () => {
                         p: 4, 
                         height: '100%', 
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(20px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         borderRadius: 3,
@@ -3145,7 +2760,6 @@ export const HomePage: React.FC = () => {
                           left: 0,
                           right: 0,
                           height: '100%',
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                           opacity: 0,
                           transition: 'opacity 0.4s ease',
                         },
@@ -3156,15 +2770,11 @@ export const HomePage: React.FC = () => {
                           left: -20,
                           right: -20,
                           bottom: -20,
-                          background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.primary} 0%, transparent 70%)`,
                           opacity: 0,
                           zIndex: -1,
-                          filter: 'blur(30px)',
                           transition: 'opacity 0.4s ease',
                         },
                         '&:hover': {
-                          transform: 'translateY(-8px) scale(1.02)',
-                          boxShadow: `0 24px 48px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                           borderColor: GLASS_COLORS.borderGlow,
                           '&::before': {
                             opacity: 1,
@@ -3196,14 +2806,13 @@ export const HomePage: React.FC = () => {
                             width: 56, 
                             height: 56, 
                             borderRadius: '50%', 
-                            background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
+                            background: GLASS_COLORS.primary,
                             display: 'flex', 
                             alignItems: 'center', 
                             justifyContent: 'center',
                             fontSize: '1.5rem',
                             fontWeight: 600,
                             color: 'white',
-                            boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                           }}>
                             А
                           </Box>
@@ -3249,7 +2858,6 @@ export const HomePage: React.FC = () => {
                         p: 4, 
                         height: '100%', 
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(20px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         borderRadius: 3,
@@ -3263,7 +2871,6 @@ export const HomePage: React.FC = () => {
                           left: 0,
                           right: 0,
                           height: '100%',
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                           opacity: 0,
                           transition: 'opacity 0.4s ease',
                         },
@@ -3274,15 +2881,11 @@ export const HomePage: React.FC = () => {
                           left: -20,
                           right: -20,
                           bottom: -20,
-                          background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.success} 0%, transparent 70%)`,
                           opacity: 0,
                           zIndex: -1,
-                          filter: 'blur(30px)',
                           transition: 'opacity 0.4s ease',
                         },
                         '&:hover': {
-                          transform: 'translateY(-8px) scale(1.02)',
-                          boxShadow: `0 24px 48px ${alpha(GLASS_COLORS.success, 0.2)}`,
                           borderColor: GLASS_COLORS.borderGlow,
                           '&::before': {
                             opacity: 1,
@@ -3314,14 +2917,13 @@ export const HomePage: React.FC = () => {
                             width: 56, 
                             height: 56, 
                             borderRadius: '50%', 
-                            background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
+                            background: GLASS_COLORS.success,
                             display: 'flex', 
                             alignItems: 'center', 
                             justifyContent: 'center',
                             fontSize: '1.5rem',
                             fontWeight: 600,
                             color: 'white',
-                            boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.success, 0.3)}`,
                           }}>
                             М
                           </Box>
@@ -3367,7 +2969,6 @@ export const HomePage: React.FC = () => {
                         p: 4, 
                         height: '100%', 
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(20px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         borderRadius: 3,
@@ -3381,7 +2982,6 @@ export const HomePage: React.FC = () => {
                           left: 0,
                           right: 0,
                           height: '100%',
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                           opacity: 0,
                           transition: 'opacity 0.4s ease',
                         },
@@ -3392,15 +2992,11 @@ export const HomePage: React.FC = () => {
                           left: -20,
                           right: -20,
                           bottom: -20,
-                          background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.purple} 0%, transparent 70%)`,
                           opacity: 0,
                           zIndex: -1,
-                          filter: 'blur(30px)',
                           transition: 'opacity 0.4s ease',
                         },
                         '&:hover': {
-                          transform: 'translateY(-8px) scale(1.02)',
-                          boxShadow: `0 24px 48px ${alpha(GLASS_COLORS.purple, 0.2)}`,
                           borderColor: GLASS_COLORS.borderGlow,
                           '&::before': {
                             opacity: 1,
@@ -3432,14 +3028,13 @@ export const HomePage: React.FC = () => {
                             width: 56, 
                             height: 56, 
                             borderRadius: '50%', 
-                            background: `linear-gradient(135deg, ${GLASS_COLORS.purple}, ${alpha(GLASS_COLORS.purple, 0.7)})`,
+                            background: GLASS_COLORS.purple,
                             display: 'flex', 
                             alignItems: 'center', 
                             justifyContent: 'center',
                             fontSize: '1.5rem',
                             fontWeight: 600,
                             color: 'white',
-                            boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.purple, 0.3)}`,
                           }}>
                             Д
                           </Box>
@@ -3510,7 +3105,6 @@ export const HomePage: React.FC = () => {
                   p: 3,
                   textAlign: 'center',
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   borderRadius: 3,
@@ -3527,13 +3121,10 @@ export const HomePage: React.FC = () => {
                     left: 0,
                     right: 0,
                     height: '100%',
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                     opacity: 0,
                     transition: 'opacity 0.4s ease',
                   },
                   '&:hover': {
-                    transform: 'translateY(-8px) scale(1.02)',
-                    boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.primary, 0.15)}`,
                     borderColor: GLASS_COLORS.borderGlow,
                     '&::before': {
                       opacity: 1,
@@ -3548,7 +3139,6 @@ export const HomePage: React.FC = () => {
                     height: 80,
                     borderRadius: '50%',
                     backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     mb: 3,
                     position: 'relative',
                     border: '1px solid',
@@ -3561,7 +3151,7 @@ export const HomePage: React.FC = () => {
                       width: 30,
                       height: 30,
                       borderRadius: '50%',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
+                      background: GLASS_COLORS.primary,
                       color: 'white',
                       display: 'flex',
                       alignItems: 'center',
@@ -3588,7 +3178,6 @@ export const HomePage: React.FC = () => {
                   p: 3,
                   textAlign: 'center',
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   borderRadius: 3,
@@ -3605,13 +3194,10 @@ export const HomePage: React.FC = () => {
                     left: 0,
                     right: 0,
                     height: '100%',
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                     opacity: 0,
                     transition: 'opacity 0.4s ease',
                   },
                   '&:hover': {
-                    transform: 'translateY(-8px) scale(1.02)',
-                    boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.success, 0.15)}`,
                     borderColor: GLASS_COLORS.borderGlow,
                     '&::before': {
                       opacity: 1,
@@ -3626,7 +3212,6 @@ export const HomePage: React.FC = () => {
                     height: 80,
                     borderRadius: '50%',
                     backgroundColor: alpha(GLASS_COLORS.success, 0.15),
-                    backdropFilter: 'blur(10px)',
                     mb: 3,
                     position: 'relative',
                     border: '1px solid',
@@ -3639,7 +3224,7 @@ export const HomePage: React.FC = () => {
                       width: 30,
                       height: 30,
                       borderRadius: '50%',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
+                      background: GLASS_COLORS.success,
                       color: 'white',
                       display: 'flex',
                       alignItems: 'center',
@@ -3666,7 +3251,6 @@ export const HomePage: React.FC = () => {
                   p: 3,
                   textAlign: 'center',
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   borderRadius: 3,
@@ -3683,13 +3267,10 @@ export const HomePage: React.FC = () => {
                     left: 0,
                     right: 0,
                     height: '100%',
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                     opacity: 0,
                     transition: 'opacity 0.4s ease',
                   },
                   '&:hover': {
-                    transform: 'translateY(-8px) scale(1.02)',
-                    boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.purple, 0.15)}`,
                     borderColor: GLASS_COLORS.borderGlow,
                     '&::before': {
                       opacity: 1,
@@ -3704,7 +3285,6 @@ export const HomePage: React.FC = () => {
                     height: 80,
                     borderRadius: '50%',
                     backgroundColor: alpha(GLASS_COLORS.purple, 0.15),
-                    backdropFilter: 'blur(10px)',
                     mb: 3,
                     position: 'relative',
                     border: '1px solid',
@@ -3717,7 +3297,7 @@ export const HomePage: React.FC = () => {
                       width: 30,
                       height: 30,
                       borderRadius: '50%',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.purple}, ${alpha(GLASS_COLORS.purple, 0.7)})`,
+                      background: GLASS_COLORS.purple,
                       color: 'white',
                       display: 'flex',
                       alignItems: 'center',
@@ -3757,16 +3337,12 @@ export const HomePage: React.FC = () => {
                   fontSize: { xs: '1.5rem', sm: '1.75rem', md: '2rem' },
                   position: 'relative',
                   paddingLeft: '12px',
-                  textShadow: '0 2px 10px rgba(255,255,255,0.5)',
                 }}
               >
                 <Box 
                   component="span"
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.textPrimary} 0%, ${alpha(GLASS_COLORS.primary, 0.8)} 100%)`,
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                    backgroundClip: 'text',
+                    color: GLASS_COLORS.textPrimary,
                     position: 'relative',
                     '&::after': {
                       content: '""',
@@ -3775,7 +3351,6 @@ export const HomePage: React.FC = () => {
                       left: 0,
                       width: '100%',
                       height: '2px',
-                      background: `linear-gradient(90deg, ${GLASS_COLORS.primary} 0%, transparent 100%)`,
                       borderRadius: '2px',
                       opacity: 0.5,
                     }
@@ -3882,8 +3457,6 @@ export const HomePage: React.FC = () => {
           borderTop: '1px solid',
           borderColor: alpha(GLASS_COLORS.border, 0.3),
           background: GLASS_COLORS.surface,
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
           position: 'relative',
           '&::before': {
             content: '""',
@@ -3892,7 +3465,6 @@ export const HomePage: React.FC = () => {
             left: 0,
             right: 0,
             height: '1px',
-            background: `linear-gradient(90deg, transparent 0%, ${GLASS_COLORS.primary} 20%, ${GLASS_COLORS.secondary} 50%, ${GLASS_COLORS.primary} 80%, transparent 100%)`,
             opacity: 0.3,
           }
         }}>
@@ -3920,7 +3492,6 @@ export const HomePage: React.FC = () => {
                     transition: 'all 0.2s ease',
                     '&:hover': { 
                       color: GLASS_COLORS.primary,
-                      transform: 'translateX(2px)',
                     }
                   }}
                   onClick={() => handleNavigation('/')}
@@ -3935,7 +3506,6 @@ export const HomePage: React.FC = () => {
                                       fontWeight: 600,
                                       height: 20,
                                       backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-                                      backdropFilter: 'blur(10px)',
                                       color: GLASS_COLORS.primary,
                                       border: '1px solid',
                                       borderColor: alpha(GLASS_COLORS.primary, 0.3),
@@ -3998,15 +3568,13 @@ export const HomePage: React.FC = () => {
                     backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                    borderRadius: '30px',
+                    borderRadius: '12px',
                     width: '40px',
                     height: '40px',
                     transition: 'all 0.2s ease',
                     '&:hover': {
                       backgroundColor: GLASS_COLORS.primary,
                       color: '#FFFFFF',
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                     }
                   }}
                 >
@@ -4026,20 +3594,16 @@ export const HomePage: React.FC = () => {
                   endIcon={<ChevronRightIcon sx={{ fontSize: 16 }} />}
                   onClick={() => navigate('/questions')}
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                    borderRadius: '30px',
+                    background: GLASS_COLORS.primary,
+                    borderRadius: '12px',
                     fontWeight: 500,
                     fontSize: '0.85rem',
                     px: 3,
                     py: 1,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
-                    boxShadow: `0 4px 10px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                     transition: 'all 0.2s ease',
                     '&:hover': {
-                      transform: 'translateX(2px)',
-                      boxShadow: `0 6px 15px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                     }
                   }}
                 >

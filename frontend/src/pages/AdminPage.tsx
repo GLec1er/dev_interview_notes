@@ -120,7 +120,7 @@ export const AdminPage: React.FC = () => {
     return (
       <Box sx={{ 
         minHeight: '100vh',
-        background: `linear-gradient(135deg, ${NEUTRAL_COLORS.background} 0%, ${NEUTRAL_COLORS.gradientEnd} 100%)`,
+        background: NEUTRAL_COLORS.background,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -179,7 +179,7 @@ export const AdminPage: React.FC = () => {
   return (
     <Box sx={{ 
       minHeight: '100vh',
-      background: `linear-gradient(135deg, ${NEUTRAL_COLORS.background} 0%, ${NEUTRAL_COLORS.gradientEnd} 100%)`,
+      background: NEUTRAL_COLORS.background,
       position: 'relative',
       overflow: 'hidden',
       fontFamily: '"Inter", -apple-system, BlinkMacSystemFont, sans-serif',
@@ -190,10 +190,6 @@ export const AdminPage: React.FC = () => {
         left: 0,
         right: 0,
         bottom: 0,
-        background: `
-          radial-gradient(circle at 10% 20%, ${alpha(NEUTRAL_COLORS.gradientStart, 0.3)} 0%, transparent 40%),
-          radial-gradient(circle at 90% 80%, ${alpha(NEUTRAL_COLORS.gradientEnd, 0.2)} 0%, transparent 40%)
-        `,
       }
     }}>
       {/* Навигационная панель */}
@@ -203,7 +199,6 @@ export const AdminPage: React.FC = () => {
           elevation={0}
           sx={{ 
             backgroundColor: alpha(NEUTRAL_COLORS.surface, 0.95),
-            backdropFilter: 'blur(12px)',
             borderBottom: `1px solid ${NEUTRAL_COLORS.border}`,
           }}
         >
@@ -446,7 +441,6 @@ export const AdminPage: React.FC = () => {
               borderRadius: 3,
               border: `1px solid ${NEUTRAL_COLORS.border}`,
               backgroundColor: alpha(NEUTRAL_COLORS.surface, 0.8),
-              backdropFilter: 'blur(8px)'
             }}
           >
             <Stack 

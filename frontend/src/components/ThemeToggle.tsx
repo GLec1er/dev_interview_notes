@@ -14,7 +14,6 @@ export const ThemeToggle: React.FC = () => {
         sx={{
           transition: 'all 0.3s ease',
           '&:hover': {
-            transform: 'scale(1.1)',
             boxShadow: mode === 'light' 
               ? '0 0 10px rgba(0, 0, 0, 0.2)'
               : '0 0 10px rgba(0, 212, 255, 0.3)',

@@ -51,11 +51,9 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, language = 'text' })
         border: '1px solid',
         borderColor: 'rgba(255, 255, 255, 0.12)',
         backgroundColor: '#1e1e1eff',
-        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.3)',
         position: 'relative',
         transition: 'all 0.3s ease',
         '&:hover': {
-          boxShadow: '0 6px 24px rgba(0, 0, 0, 0.4)',
         }
       }}
     >
@@ -91,7 +89,6 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, language = 'text' })
               transition: 'all 0.2s',
               '&:hover': {
                 backgroundColor: copied ? 'rgba(74, 222, 128, 0.2)' : 'rgba(255, 255, 255, 0.1)',
-                transform: 'scale(1.05)',
               },
             }}
             size="small"

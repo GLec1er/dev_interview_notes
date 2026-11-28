@@ -79,60 +79,7 @@ import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { useTheme as useThemeContext } from '../context/ThemeContext';
 import { NavigationBar } from '../components/NavigationBar';
-
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 // Компонент полноэкранной модалки в стеклянном стиле
 const GlassRoadmapModal: React.FC<{
@@ -248,8 +195,6 @@ const GlassRoadmapModal: React.FC<{
         PaperProps={{
           sx: {
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             position: 'relative',
             '&::before': {
               content: '""',
@@ -258,7 +203,6 @@ const GlassRoadmapModal: React.FC<{
               left: 0,
               right: 0,
               height: '100%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
               opacity: 0.3,
               pointerEvents: 'none',
             },
@@ -275,7 +219,6 @@ const GlassRoadmapModal: React.FC<{
             alignItems: 'center',
             justifyContent: 'space-between',
             background: GLASS_COLORS.background,
-            backdropFilter: 'blur(10px)',
             position: 'sticky',
             top: 0,
             zIndex: 1,
@@ -286,7 +229,6 @@ const GlassRoadmapModal: React.FC<{
               onClick={onClose}
               sx={{
                 background: alpha(GLASS_COLORS.accent, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.accent, 0.3),
                 color: GLASS_COLORS.accent,
@@ -328,7 +270,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -346,11 +287,11 @@ const GlassRoadmapModal: React.FC<{
                     value={completionPercentage}
                     sx={{
                       height: 8,
-                      borderRadius: 4,
+                      borderRadius: 3,
                       backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                       '& .MuiLinearProgress-bar': {
-                        borderRadius: 4,
-                        background: `linear-gradient(90deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
+                        borderRadius: 3,
+                        background: GLASS_COLORS.success,
                       },
                     }}
                   />
@@ -369,7 +310,6 @@ const GlassRoadmapModal: React.FC<{
                         mb: 1,
                         borderRadius: 2,
                         background: GLASS_COLORS.background,
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: expandedCategories.has(category.categoryId) ? GLASS_COLORS.purple : GLASS_COLORS.border,
                         cursor: 'pointer',
@@ -412,7 +352,6 @@ const GlassRoadmapModal: React.FC<{
                                 mb: 1,
                                 borderRadius: 2,
                                 background: alpha(item.is_completed ? GLASS_COLORS.success : GLASS_COLORS.background, 0.13),
-                                backdropFilter: 'blur(10px)',
                                 border: '1px solid',
                                 borderColor: expandedItems.has(item.id) ? GLASS_COLORS.accent : GLASS_COLORS.border,
                               }}
@@ -519,7 +458,7 @@ const GlassRoadmapModal: React.FC<{
                                     onClick={() => onItemClick(item.slug)}
                                     startIcon={<QuestionIcon />}
                                     sx={{
-                                      background: `linear-gradient(135deg, ${GLASS_COLORS.accent} 0%, ${alpha(GLASS_COLORS.accent, 0.6)} 100%)`,
+                                      background: GLASS_COLORS.accent,
                                       borderRadius: 2,
                                       fontSize: '0.75rem',
                                       py: 0.5,
@@ -552,7 +491,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -567,11 +505,11 @@ const GlassRoadmapModal: React.FC<{
                         value={completionPercentage}
                         sx={{
                           height: 10,
-                          borderRadius: 5,
+                          borderRadius: 3,
                           backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                           '& .MuiLinearProgress-bar': {
-                            borderRadius: 5,
-                            background: `linear-gradient(90deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
+                            borderRadius: 3,
+                            background: GLASS_COLORS.success,
                           },
                         }}
                       />
@@ -597,7 +535,6 @@ const GlassRoadmapModal: React.FC<{
                         p: 1.5,
                         borderRadius: 2,
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                       }}
@@ -619,7 +556,7 @@ const GlassRoadmapModal: React.FC<{
                           backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                           '& .MuiLinearProgress-bar': {
                             borderRadius: 3,
-                            background: `linear-gradient(90deg, ${GLASS_COLORS.purple} 0%, ${alpha(GLASS_COLORS.purple, 0.6)} 100%)`,
+                            background: GLASS_COLORS.purple,
                           },
                         }}
                       />
@@ -636,7 +573,6 @@ const GlassRoadmapModal: React.FC<{
                     p: 1.5,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -674,7 +610,7 @@ const GlassRoadmapModal: React.FC<{
                               backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                               '& .MuiLinearProgress-bar': {
                                 borderRadius: 3,
-                                background: `linear-gradient(90deg, ${getDifficultyColor(difficulty)} 0%, ${alpha(getDifficultyColor(difficulty), 0.6)} 100%)`,
+                                background: getDifficultyColor(difficulty),
                               },
                             }}
                           />
@@ -701,7 +637,6 @@ const GlassRoadmapModal: React.FC<{
                       mb: 2,
                       borderRadius: 2,
                       background: GLASS_COLORS.surface,
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: GLASS_COLORS.border,
                     }}
@@ -722,7 +657,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -765,7 +699,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -814,7 +747,6 @@ const GlassRoadmapModal: React.FC<{
               borderTop: '1px solid',
               borderColor: GLASS_COLORS.border,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
             }}
             elevation={0}
           >
@@ -851,8 +783,6 @@ const GlassRoadmapModal: React.FC<{
               borderTopLeftRadius: 16,
               borderTopRightRadius: 16,
               background: GLASS_COLORS.surfaceDark,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
             },
           }}
         >
@@ -917,7 +847,7 @@ const GlassRoadmapModal: React.FC<{
               disabled={completedItems === roadmap.items.length}
               startIcon={<PlayArrowIcon />}
               sx={{
-                background: `linear-gradient(135deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
+                background: GLASS_COLORS.success,
                 borderRadius: 2,
                 fontWeight: 600,
               }}
@@ -939,13 +869,10 @@ const GlassRoadmapModal: React.FC<{
       fullWidth
       PaperProps={{
         sx: {
-          borderRadius: 4,
+          borderRadius: 3,
           background: GLASS_COLORS.surfaceDark,
-          backdropFilter: 'blur(30px)',
-          WebkitBackdropFilter: 'blur(30px)',
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.1) inset',
           maxHeight: '90vh',
           overflow: 'hidden',
           position: 'relative',
@@ -956,7 +883,6 @@ const GlassRoadmapModal: React.FC<{
             left: 0,
             right: 0,
             height: '100%',
-            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
             opacity: 0.3,
             pointerEvents: 'none',
           },
@@ -973,7 +899,6 @@ const GlassRoadmapModal: React.FC<{
           alignItems: 'center',
           justifyContent: 'space-between',
           background: GLASS_COLORS.background,
-          backdropFilter: 'blur(10px)',
           position: 'sticky',
           top: 0,
           zIndex: 1,
@@ -984,7 +909,6 @@ const GlassRoadmapModal: React.FC<{
             onClick={onClose}
             sx={{
               background: alpha(GLASS_COLORS.accent, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.accent, 0.3),
               color: GLASS_COLORS.accent,
@@ -1017,7 +941,6 @@ const GlassRoadmapModal: React.FC<{
                 size="small"
                 sx={{
                   background: alpha(GLASS_COLORS.info, 0.15),
-                  backdropFilter: 'blur(10px)',
                   color: GLASS_COLORS.info,
                   fontWeight: 600,
                   border: '1px solid',
@@ -1030,7 +953,6 @@ const GlassRoadmapModal: React.FC<{
                 icon={<NumbersIcon />}
                 sx={{
                   background: alpha(GLASS_COLORS.accent, 0.15),
-                  backdropFilter: 'blur(10px)',
                   color: GLASS_COLORS.accent,
                   fontWeight: 600,
                   border: '1px solid',
@@ -1043,7 +965,6 @@ const GlassRoadmapModal: React.FC<{
                 icon={<CategoryIcon />}
                 sx={{
                   background: alpha(GLASS_COLORS.purple, 0.15),
-                  backdropFilter: 'blur(10px)',
                   color: GLASS_COLORS.purple,
                   fontWeight: 600,
                   border: '1px solid',
@@ -1065,7 +986,6 @@ const GlassRoadmapModal: React.FC<{
               borderRight: '1px solid',
               borderColor: GLASS_COLORS.border,
               background: GLASS_COLORS.background,
-              backdropFilter: 'blur(10px)',
               p: 3,
               overflowY: 'auto',
               '&::before': {
@@ -1075,7 +995,6 @@ const GlassRoadmapModal: React.FC<{
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.2,
                 pointerEvents: 'none',
               },
@@ -1097,7 +1016,6 @@ const GlassRoadmapModal: React.FC<{
                   '&.Mui-selected': {
                     color: GLASS_COLORS.accent,
                     background: alpha(GLASS_COLORS.accent, 0.15),
-                    backdropFilter: 'blur(10px)',
                   },
                 },
               }}
@@ -1149,11 +1067,11 @@ const GlassRoadmapModal: React.FC<{
                         value={completionPercentage}
                         sx={{
                           height: 10,
-                          borderRadius: 5,
+                          borderRadius: 3,
                           backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                           '& .MuiLinearProgress-bar': {
-                            borderRadius: 5,
-                            background: `linear-gradient(90deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
+                            borderRadius: 3,
+                            background: GLASS_COLORS.success,
                           },
                         }}
                       />
@@ -1191,7 +1109,7 @@ const GlassRoadmapModal: React.FC<{
                           backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                           '& .MuiLinearProgress-bar': {
                             borderRadius: 3,
-                            background: `linear-gradient(90deg, ${GLASS_COLORS.purple} 0%, ${alpha(GLASS_COLORS.purple, 0.6)} 100%)`,
+                            background: GLASS_COLORS.purple,
                           },
                         }}
                       />
@@ -1216,7 +1134,6 @@ const GlassRoadmapModal: React.FC<{
                         p: 2,
                         borderRadius: 2,
                         background: GLASS_COLORS.surface,
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                       }}
@@ -1231,11 +1148,11 @@ const GlassRoadmapModal: React.FC<{
                             value={(category.completedItems / category.totalItems) * 100}
                             sx={{
                               height: 8,
-                              borderRadius: 4,
+                              borderRadius: 3,
                               backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                               '& .MuiLinearProgress-bar': {
-                                borderRadius: 4,
-                                background: `linear-gradient(90deg, ${GLASS_COLORS.purple} 0%, ${alpha(GLASS_COLORS.purple, 0.6)} 100%)`,
+                                borderRadius: 3,
+                                background: GLASS_COLORS.purple,
                               },
                             }}
                           />
@@ -1266,7 +1183,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -1312,7 +1228,7 @@ const GlassRoadmapModal: React.FC<{
                               backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                               '& .MuiLinearProgress-bar': {
                                 borderRadius: 3,
-                                background: `linear-gradient(90deg, ${getDifficultyColor(difficulty)} 0%, ${alpha(getDifficultyColor(difficulty), 0.6)} 100%)`,
+                                background: getDifficultyColor(difficulty),
                               },
                             }}
                           />
@@ -1328,7 +1244,6 @@ const GlassRoadmapModal: React.FC<{
                     p: 2,
                     borderRadius: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                   }}
@@ -1385,7 +1300,6 @@ const GlassRoadmapModal: React.FC<{
                   mb: 3,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   position: 'relative',
@@ -1397,7 +1311,6 @@ const GlassRoadmapModal: React.FC<{
                     left: 0,
                     right: 0,
                     height: '100%',
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                     opacity: 0.3,
                     pointerEvents: 'none',
                   },
@@ -1426,7 +1339,6 @@ const GlassRoadmapModal: React.FC<{
                     mb: 1,
                     borderRadius: 2,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: expandedCategories.has(category.categoryId) ? GLASS_COLORS.purple : GLASS_COLORS.border,
                     cursor: 'pointer',
@@ -1467,7 +1379,7 @@ const GlassRoadmapModal: React.FC<{
                             backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                             '& .MuiLinearProgress-bar': {
                               borderRadius: 3,
-                              background: `linear-gradient(90deg, ${GLASS_COLORS.purple} 0%, ${alpha(GLASS_COLORS.purple, 0.6)} 100%)`,
+                              background: GLASS_COLORS.purple,
                             },
                           }}
                         />
@@ -1491,7 +1403,6 @@ const GlassRoadmapModal: React.FC<{
                             mb: 1,
                             borderRadius: 2,
                             background: alpha(item.is_completed ? GLASS_COLORS.success : GLASS_COLORS.background, 0.13),
-                            backdropFilter: 'blur(10px)',
                             border: '1px solid',
                             borderColor: expandedItems.has(item.id) ? GLASS_COLORS.accent : GLASS_COLORS.border,
                             transition: 'all 0.2s ease',
@@ -1504,14 +1415,12 @@ const GlassRoadmapModal: React.FC<{
                               left: 0,
                               right: 0,
                               height: '100%',
-                              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                               opacity: 0,
                               transition: 'opacity 0.2s ease',
                               pointerEvents: 'none',
                             },
                             '&:hover': {
                               borderColor: GLASS_COLORS.accent,
-                              boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.accent, 0.1)}`,
                               '&::before': {
                                 opacity: 0.3,
                               },
@@ -1635,7 +1544,7 @@ const GlassRoadmapModal: React.FC<{
                                 onClick={() => onItemClick(item.slug)}
                                 startIcon={<QuestionIcon />}
                                 sx={{
-                                  background: `linear-gradient(135deg, ${GLASS_COLORS.accent} 0%, ${alpha(GLASS_COLORS.accent, 0.6)} 100%)`,
+                                  background: GLASS_COLORS.accent,
                                   borderRadius: 2,
                                   fontSize: '0.75rem',
                                   py: 0.5,
@@ -1662,7 +1571,6 @@ const GlassRoadmapModal: React.FC<{
           borderColor: GLASS_COLORS.border,
           p: 2,
           background: GLASS_COLORS.background,
-          backdropFilter: 'blur(10px)',
         }}
       >
         <Button
@@ -1674,7 +1582,6 @@ const GlassRoadmapModal: React.FC<{
             fontWeight: 600,
             borderRadius: 3,
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(10px)',
             '&:hover': {
               borderColor: GLASS_COLORS.accent,
               background: alpha(GLASS_COLORS.accent, 0.1),
@@ -1694,14 +1601,13 @@ const GlassRoadmapModal: React.FC<{
           disabled={completedItems === roadmap.items.length}
           startIcon={<PlayArrowIcon />}
           sx={{
-            background: `linear-gradient(135deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
-            backdropFilter: 'blur(10px)',
+            background: GLASS_COLORS.success,
             border: '1px solid',
             borderColor: alpha('#FFFFFF', 0.3),
             borderRadius: 3,
             fontWeight: 600,
             '&:hover': {
-              background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.5)})`,
+              background: alpha(GLASS_COLORS.success, 0.9),
             },
             '&.Mui-disabled': {
               background: alpha(GLASS_COLORS.surface, 0.5),
@@ -1884,10 +1790,6 @@ export const RoadmapsPage: React.FC = () => {
             left: 0,
             right: 0,
             bottom: 0,
-            background: `
-              radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.1) 0%, transparent 40%),
-              radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.08) 0%, transparent 50%)
-            `,
             pointerEvents: 'none',
           },
         }}
@@ -1910,7 +1812,6 @@ export const RoadmapsPage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -1942,13 +1843,11 @@ export const RoadmapsPage: React.FC = () => {
               sx={{
                 display: 'inline-flex',
                 p: 3,
-                borderRadius: '24px',
+                borderRadius: '12px',
                 background: alpha(GLASS_COLORS.accent, 0.15),
-                backdropFilter: 'blur(20px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.accent, 0.3),
                 color: GLASS_COLORS.accent,
-                boxShadow: `0 8px 32px ${alpha(GLASS_COLORS.accent, 0.2)}`,
                 transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
                 position: 'relative',
                 overflow: 'hidden',
@@ -1989,7 +1888,6 @@ export const RoadmapsPage: React.FC = () => {
                 letterSpacing: '-0.02em',
                 mb: 3,
                 fontSize: { xs: '2.5rem', sm: '3rem', md: '3.5rem' },
-                textShadow: mode === 'dark' ? '0 0 20px rgba(0,212,255,0.3)' : '0 4px 20px rgba(255,255,255,0.5)',
                 position: 'relative',
                 display: 'inline-block',
                 ml: 4
@@ -2007,7 +1905,7 @@ export const RoadmapsPage: React.FC = () => {
                 width: '60%',
                 height: 4,
                 borderRadius: 2,
-                background: `linear-gradient(90deg, ${GLASS_COLORS.accent} 0%, ${GLASS_COLORS.success} 100%)`,
+                background: GLASS_COLORS.accent,
                 transition: 'width 0.6s cubic-bezier(0.2, 0, 0, 1)',
                 ml: 4
               }}
@@ -2039,7 +1937,6 @@ export const RoadmapsPage: React.FC = () => {
               mb: 4,
               borderRadius: 3,
               background: alpha(GLASS_COLORS.error, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.error, 0.3),
               color: GLASS_COLORS.error,
@@ -2055,10 +1952,8 @@ export const RoadmapsPage: React.FC = () => {
             sx={{
               p: 3,
               mb: 4,
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               position: 'relative',
@@ -2070,7 +1965,6 @@ export const RoadmapsPage: React.FC = () => {
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.3,
                 pointerEvents: 'none',
               },
@@ -2122,7 +2016,6 @@ export const RoadmapsPage: React.FC = () => {
                     '& .MuiOutlinedInput-root': {
                       borderRadius: 3,
                       background: GLASS_COLORS.background,
-                      backdropFilter: 'blur(10px)',
                       '&:hover fieldset': {
                         borderColor: GLASS_COLORS.accent,
                         borderWidth: 2,
@@ -2156,7 +2049,6 @@ export const RoadmapsPage: React.FC = () => {
                       borderRadius: 3,
                       '& .MuiOutlinedInput-root': {
                         background: GLASS_COLORS.background,
-                        backdropFilter: 'blur(10px)',
                         '&:hover .MuiOutlinedInput-notchedOutline': {
                           borderColor: GLASS_COLORS.accent,
                           borderWidth: 2,
@@ -2226,7 +2118,6 @@ export const RoadmapsPage: React.FC = () => {
                     borderColor: GLASS_COLORS.border,
                     color: GLASS_COLORS.textPrimary,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     fontWeight: 600,
                     '&:hover': {
                       borderColor: GLASS_COLORS.accent,
@@ -2247,10 +2138,8 @@ export const RoadmapsPage: React.FC = () => {
             <Paper
               sx={{
                 p: 8,
-                borderRadius: 4,
+                borderRadius: 3,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(20px)',
-                WebkitBackdropFilter: 'blur(20px)',
                 border: '1px solid',
                 borderColor: GLASS_COLORS.border,
                 textAlign: 'center',
@@ -2264,7 +2153,6 @@ export const RoadmapsPage: React.FC = () => {
                   left: 0,
                   right: 0,
                   height: '100%',
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                   opacity: 0.3,
                   pointerEvents: 'none',
                 },
@@ -2275,7 +2163,6 @@ export const RoadmapsPage: React.FC = () => {
                   p: 3,
                   borderRadius: '50%',
                   background: alpha(GLASS_COLORS.background, 0.8),
-                  backdropFilter: 'blur(10px)',
                   display: 'inline-flex',
                   mb: 3,
                   border: '1px solid',
@@ -2309,8 +2196,7 @@ export const RoadmapsPage: React.FC = () => {
                   variant="contained"
                   onClick={handleClearFilters}
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.accent} 0%, ${alpha(GLASS_COLORS.accent, 0.6)} 100%)`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.accent,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     color: 'white',
@@ -2320,9 +2206,7 @@ export const RoadmapsPage: React.FC = () => {
                     fontWeight: 600,
                     fontSize: '1rem',
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.accent, 0.9)}, ${alpha(GLASS_COLORS.accent, 0.5)})`,
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.accent, 0.3)}`,
+                      background: alpha(GLASS_COLORS.accent, 0.9),
                     },
                     transition: 'all 0.3s ease',
                   }}
@@ -2341,10 +2225,8 @@ export const RoadmapsPage: React.FC = () => {
                     height: '100%',
                     display: 'flex',
                     flexDirection: 'column',
-                    borderRadius: 4,
+                    borderRadius: 3,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(20px)',
-                    WebkitBackdropFilter: 'blur(20px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -2358,7 +2240,6 @@ export const RoadmapsPage: React.FC = () => {
                       left: 0,
                       right: 0,
                       height: '100%',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                       opacity: 0,
                       transition: 'opacity 0.4s ease',
                       pointerEvents: 'none',
@@ -2370,16 +2251,12 @@ export const RoadmapsPage: React.FC = () => {
                       left: -20,
                       right: -20,
                       bottom: -20,
-                      background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.accent} 0%, transparent 70%)`,
                       opacity: 0,
                       zIndex: -1,
-                      filter: 'blur(30px)',
                       transition: 'opacity 0.4s ease',
                     },
                     '&:hover': {
                       borderColor: GLASS_COLORS.accent,
-                      boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.accent, 0.15)}`,
-                      transform: 'translateY(-4px)',
                       '&::before': {
                         opacity: 1,
                       },
@@ -2398,7 +2275,6 @@ export const RoadmapsPage: React.FC = () => {
                           p: 1.5,
                           borderRadius: 2,
                           background: alpha(GLASS_COLORS.accent, 0.15),
-                          backdropFilter: 'blur(10px)',
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.accent, 0.3),
                           color: GLASS_COLORS.accent,
@@ -2406,7 +2282,6 @@ export const RoadmapsPage: React.FC = () => {
                           alignItems: 'center',
                           justifyContent: 'center',
                           flexShrink: 0,
-                          boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.accent, 0.2)}`,
                         }}
                       >
                         <CodeIcon />
@@ -2430,7 +2305,6 @@ export const RoadmapsPage: React.FC = () => {
                           size="small"
                           sx={{
                             background: alpha(GLASS_COLORS.info, 0.15),
-                            backdropFilter: 'blur(10px)',
                             color: GLASS_COLORS.info,
                             fontWeight: 600,
                             border: '1px solid',
@@ -2469,7 +2343,7 @@ export const RoadmapsPage: React.FC = () => {
                         </Typography>
                         <Stack direction="row" alignItems="baseline" spacing={1}>
                           <Tooltip title="Общее количество шагов в карте" arrow>
-                            <NumbersIcon sx={{ fontSize: 16, color: GLASS_COLORS.accent, textShadow: `0 4px 12px ${alpha(GLASS_COLORS.accent, 0.3)}` }} />
+                            <NumbersIcon sx={{ fontSize: 16, color: GLASS_COLORS.accent }} />
                           </Tooltip>
                           <Typography
                             variant="h5"
@@ -2478,7 +2352,6 @@ export const RoadmapsPage: React.FC = () => {
                               color: GLASS_COLORS.accent,
                               fontSize: '1.5rem',
                               letterSpacing: '-0.02em',
-                              textShadow: `0 4px 12px ${alpha(GLASS_COLORS.accent, 0.3)}`,
                             }}
                           >
                             {roadmap.items_count}
@@ -2496,7 +2369,6 @@ export const RoadmapsPage: React.FC = () => {
                             background: roadmap.is_active
                               ? alpha(GLASS_COLORS.success, 0.15)
                               : alpha(GLASS_COLORS.error, 0.15),
-                            backdropFilter: 'blur(10px)',
                             color: roadmap.is_active ? GLASS_COLORS.success : GLASS_COLORS.error,
                             fontWeight: 600,
                             border: '1px solid',
@@ -2521,8 +2393,7 @@ export const RoadmapsPage: React.FC = () => {
                       }}
                       disabled={loadingRoadmap}
                       sx={{
-                        background: `linear-gradient(135deg, ${GLASS_COLORS.accent} 0%, ${alpha(GLASS_COLORS.accent, 0.6)} 100%)`,
-                        backdropFilter: 'blur(10px)',
+                        background: GLASS_COLORS.accent,
                         border: '1px solid',
                         borderColor: alpha('#FFFFFF', 0.3),
                         textTransform: 'none',
@@ -2531,9 +2402,7 @@ export const RoadmapsPage: React.FC = () => {
                         py: 1.5,
                         fontSize: '1rem',
                         '&:hover': {
-                          background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.accent, 0.9)}, ${alpha(GLASS_COLORS.accent, 0.5)})`,
-                          transform: 'translateY(-2px)',
-                          boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.accent, 0.4)}`,
+                          background: alpha(GLASS_COLORS.accent, 0.9),
                         },
                         '&:disabled': {
                           background: alpha(GLASS_COLORS.surface, 0.5),
@@ -2566,13 +2435,11 @@ export const RoadmapsPage: React.FC = () => {
                 textTransform: 'none',
                 fontWeight: 600,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(10px)',
                 px: 4,
                 py: 1.5,
                 '&:hover': {
                   borderColor: GLASS_COLORS.accent,
                   background: alpha(GLASS_COLORS.accent, 0.1),
-                  transform: 'translateY(-2px)',
                 },
                 transition: 'all 0.3s ease',
               }}

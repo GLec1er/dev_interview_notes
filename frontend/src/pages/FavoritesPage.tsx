@@ -49,73 +49,8 @@ import { useTheme as useThemeContext } from '../context/ThemeContext';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { NavigationBar } from '../components/NavigationBar';
+import { getGlassColors, useGlassColors } from '../theme/glass';
 
-
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - теперь реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-      gold: 'rgba(212, 175, 55, 0.8)',
-      silver: 'rgba(107, 107, 107, 0.7)',
-      bronze: 'rgba(205, 127, 50, 0.7)',
-      easy: 'rgba(52, 199, 89, 0.8)',
-      medium: 'rgba(255, 149, 0, 0.8)',
-      hard: 'rgba(255, 59, 48, 0.8)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-    gold: 'rgba(212, 175, 55, 0.8)',
-    silver: 'rgba(107, 107, 107, 0.7)',
-    bronze: 'rgba(205, 127, 50, 0.7)',
-    easy: 'rgba(52, 199, 89, 0.8)',
-    medium: 'rgba(255, 149, 0, 0.8)',
-    hard: 'rgba(255, 59, 48, 0.8)',
-  };
-};
 
 // Старая константа оставляем для совместимости, по умолчанию light mode
 const GLASS_COLORS = getGlassColors('light');
@@ -176,6 +111,7 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
   onRemove,
   onNavigate,
 }) => {
+  const GLASS_COLORS = useGlassColors();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
@@ -187,10 +123,8 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
         onMouseLeave={() => setIsHovered(false)}
         sx={{
           p: 3,
-          borderRadius: 4,
+          borderRadius: 3,
           background: GLASS_COLORS.surface,
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
           transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -206,7 +140,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
             left: 0,
             right: 0,
             height: '100%',
-            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
             opacity: 0,
             transition: 'opacity 0.4s ease',
             pointerEvents: 'none',
@@ -218,16 +151,12 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
             left: -20,
             right: -20,
             bottom: -20,
-            background: `radial-gradient(circle at 30% 30%, ${getDifficultyColor(favorite.question_difficulty)} 0%, transparent 70%)`,
             opacity: 0,
             zIndex: -1,
-            filter: 'blur(30px)',
             transition: 'opacity 0.4s ease',
           },
           '&:hover': {
             borderColor: GLASS_COLORS.borderGlow,
-            boxShadow: `0 16px 32px ${alpha(getDifficultyColor(favorite.question_difficulty), 0.15)}`,
-            transform: 'translateY(-4px)',
             '&::before': {
               opacity: 1,
             },
@@ -248,10 +177,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
             left: 0,
             right: 0,
             height: 4,
-            background: `linear-gradient(90deg, ${getDifficultyColor(favorite.question_difficulty)} 0%, ${alpha(
-              getDifficultyColor(favorite.question_difficulty),
-              0.5
-            )} 100%)`,
             borderRadius: '4px 4px 0 0',
           }}
         />
@@ -310,7 +235,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
                 sx={{
                   fontWeight: 600,
                   background: alpha(getDifficultyColor(favorite.question_difficulty), 0.15),
-                  backdropFilter: 'blur(10px)',
                   color: getDifficultyColor(favorite.question_difficulty),
                   border: '1px solid',
                   borderColor: alpha(getDifficultyColor(favorite.question_difficulty), 0.3),
@@ -327,7 +251,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
                   sx={{
                     fontWeight: 600,
                     background: alpha(GLASS_COLORS.success, 0.15),
-                    backdropFilter: 'blur(10px)',
                     color: GLASS_COLORS.success,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.success, 0.3),
@@ -365,14 +288,12 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
                 endIcon={<OpenInNewIcon />}
                 onClick={() => onNavigate(favorite.question_id)}
                 sx={{
-                  background: `linear-gradient(135deg, ${getDifficultyColor(favorite.question_difficulty)} 0%, ${alpha(getDifficultyColor(favorite.question_difficulty), 0.6)} 100%)`,
-                  backdropFilter: 'blur(10px)',
+                  background: getDifficultyColor(favorite.question_difficulty),
                   border: '1px solid',
                   borderColor: alpha('#FFFFFF', 0.3),
                   borderRadius: 3,
                   '&:hover': {
-                    background: `linear-gradient(135deg, ${alpha(getDifficultyColor(favorite.question_difficulty), 0.9)}, ${alpha(getDifficultyColor(favorite.question_difficulty), 0.5)})`,
-                    boxShadow: `0 8px 16px ${alpha(getDifficultyColor(favorite.question_difficulty), 0.3)}`,
+                    background: alpha(getDifficultyColor(favorite.question_difficulty), 0.9),
                   },
                 }}
               >
@@ -388,7 +309,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
                 }}
                 sx={{
                   background: alpha(GLASS_COLORS.error, 0.15),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.error, 0.3),
                   color: GLASS_COLORS.error,
@@ -410,13 +330,10 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
         onClose={() => setConfirmDelete(false)}
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
           },
         }}
       >
@@ -444,7 +361,6 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
               borderColor: GLASS_COLORS.border,
               color: GLASS_COLORS.textPrimary,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -461,13 +377,11 @@ const GlassFavoriteQuestionCard: React.FC<GlassFavoriteQuestionCardProps> = ({
             variant="contained"
             sx={{
               borderRadius: 3,
-              background: `linear-gradient(135deg, ${GLASS_COLORS.error} 0%, ${alpha(GLASS_COLORS.error, 0.6)} 100%)`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.error,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.error, 0.9)}, ${alpha(GLASS_COLORS.error, 0.5)})`,
-                boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.error, 0.3)}`,
+                background: alpha(GLASS_COLORS.error, 0.9),
               },
             }}
           >
@@ -494,15 +408,15 @@ const GlassStatCard = ({
   color: string;
   icon: React.ReactNode;
   percentage?: boolean;
-}) => (
+}) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Paper
     elevation={0}
     sx={{
       p: { xs: 2, sm: 3 },
-      borderRadius: 4,
+      borderRadius: 3,
       background: GLASS_COLORS.surface,
-      backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)',
       border: '1px solid',
       borderColor: alpha(color, 0.3),
       height: '100%',
@@ -519,7 +433,6 @@ const GlassStatCard = ({
         left: 0,
         right: 0,
         height: '100%',
-        background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
         opacity: 0,
         transition: 'opacity 0.4s ease',
         pointerEvents: 'none',
@@ -531,10 +444,8 @@ const GlassStatCard = ({
         left: -20,
         right: -20,
         bottom: -20,
-        background: `radial-gradient(circle at 30% 30%, ${color} 0%, transparent 70%)`,
         opacity: 0.1,
         zIndex: -1,
-        filter: 'blur(30px)',
         transition: 'opacity 0.4s ease',
       },
       '&:hover': {
@@ -576,7 +487,6 @@ const GlassStatCard = ({
           p: { xs: 1, sm: 1.5 },
           borderRadius: '50%',
           background: alpha(color, 0.15),
-          backdropFilter: 'blur(10px)',
           border: '1px solid',
           borderColor: alpha(color, 0.3),
           color: color,
@@ -617,8 +527,7 @@ const GlassStatCard = ({
           md: '2.5rem'
         },
         letterSpacing: '-0.02em',
-        textShadow: `0 4px 12px ${alpha(color, 0.3)}`,
-        background: percentage ? `linear-gradient(135deg, ${color} 0%, ${alpha(color, 0.6)} 100%)` : 'none',
+        background: percentage ? color : 'none',
         backgroundClip: percentage ? 'text' : 'none',
         WebkitBackgroundClip: percentage ? 'text' : 'none',
         WebkitTextFillColor: percentage ? 'transparent' : 'inherit',
@@ -640,7 +549,8 @@ const GlassStatCard = ({
       {subtitle}
     </Typography>
   </Paper>
-);
+  );
+};
 
 // Главный компонент страницы избранного в стеклянном стиле
 export const FavoritesPage: React.FC = () => {
@@ -781,7 +691,6 @@ export const FavoritesPage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -805,15 +714,11 @@ export const FavoritesPage: React.FC = () => {
               right: 32,
               zIndex: 1000,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               color: GLASS_COLORS.primary,
-              boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
               '&:hover': {
                 background: GLASS_COLORS.surfaceDark,
-                transform: 'translateY(-4px)',
-                boxShadow: '0 12px 24px rgba(0, 0, 0, 0.15)',
               },
               transition: 'all 0.3s ease',
             }}
@@ -831,7 +736,6 @@ export const FavoritesPage: React.FC = () => {
                 mb: 3,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -848,10 +752,8 @@ export const FavoritesPage: React.FC = () => {
           elevation={0}
           sx={{
             p: { xs: 3, md: 5 },
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
             mb: 4,
@@ -864,7 +766,6 @@ export const FavoritesPage: React.FC = () => {
               left: 0,
               right: 0,
               height: '100%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
               opacity: 0.5,
               pointerEvents: 'none',
             },
@@ -879,7 +780,6 @@ export const FavoritesPage: React.FC = () => {
                     p: 1.5,
                     borderRadius: '50%',
                     background: alpha(GLASS_COLORS.warning, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.warning, 0.3),
                     color: GLASS_COLORS.warning,
@@ -920,7 +820,6 @@ export const FavoritesPage: React.FC = () => {
                   disabled={isRefreshing}
                   sx={{
                     background: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     color: GLASS_COLORS.primary,
@@ -1024,11 +923,10 @@ export const FavoritesPage: React.FC = () => {
                 elevation={0}
                 sx={{
                   p: 6,
-                  borderRadius: 4,
+                  borderRadius: 3,
                   border: '1px dashed',
                   borderColor: alpha(GLASS_COLORS.border, 0.8),
                   background: alpha(GLASS_COLORS.background, 0.5),
-                  backdropFilter: 'blur(10px)',
                   textAlign: 'center',
                 }}
               >
@@ -1066,14 +964,12 @@ export const FavoritesPage: React.FC = () => {
                   onClick={() => navigate('/questions')}
                   startIcon={<TrendingUpIcon />}
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${alpha(GLASS_COLORS.primary, 0.6)} 100%)`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.primary,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     borderRadius: 3,
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.5)})`,
-                      boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+                      background: alpha(GLASS_COLORS.primary, 0.9),
                     },
                   }}
                 >
@@ -1120,7 +1016,6 @@ export const FavoritesPage: React.FC = () => {
                       size={isMobile ? 'small' : 'medium'}
                       sx={{
                         background: sortBy === 'added_at' ? alpha(GLASS_COLORS.primary, 0.15) : GLASS_COLORS.surface,
-                        backdropFilter: 'blur(10px)',
                         color: sortBy === 'added_at' ? GLASS_COLORS.primary : GLASS_COLORS.textSecondary,
                         border: '1px solid',
                         borderColor: sortBy === 'added_at' ? alpha(GLASS_COLORS.primary, 0.3) : GLASS_COLORS.border,
@@ -1141,7 +1036,6 @@ export const FavoritesPage: React.FC = () => {
                       size={isMobile ? 'small' : 'medium'}
                       sx={{
                         background: sortBy === 'difficulty' ? alpha(GLASS_COLORS.warning, 0.15) : GLASS_COLORS.surface,
-                        backdropFilter: 'blur(10px)',
                         color: sortBy === 'difficulty' ? GLASS_COLORS.warning : GLASS_COLORS.textSecondary,
                         border: '1px solid',
                         borderColor: sortBy === 'difficulty' ? alpha(GLASS_COLORS.warning, 0.3) : GLASS_COLORS.border,
@@ -1162,7 +1056,6 @@ export const FavoritesPage: React.FC = () => {
                       size={isMobile ? 'small' : 'medium'}
                       sx={{
                         background: sortBy === 'title' ? alpha(GLASS_COLORS.success, 0.15) : GLASS_COLORS.surface,
-                        backdropFilter: 'blur(10px)',
                         color: sortBy === 'title' ? GLASS_COLORS.success : GLASS_COLORS.textSecondary,
                         border: '1px solid',
                         borderColor: sortBy === 'title' ? alpha(GLASS_COLORS.success, 0.3) : GLASS_COLORS.border,
@@ -1197,10 +1090,8 @@ export const FavoritesPage: React.FC = () => {
                         elevation={0}
                         sx={{
                           p: { xs: 2, sm: 3 },
-                          borderRadius: 4,
+                          borderRadius: 3,
                           background: GLASS_COLORS.surface,
-                          backdropFilter: 'blur(20px)',
-                          WebkitBackdropFilter: 'blur(20px)',
                           border: '1px solid',
                           borderColor: GLASS_COLORS.border,
                           width: '100%',
@@ -1214,7 +1105,6 @@ export const FavoritesPage: React.FC = () => {
                             left: 0,
                             right: 0,
                             height: '100%',
-                            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                             opacity: 0.3,
                             pointerEvents: 'none',
                           },
@@ -1239,7 +1129,6 @@ export const FavoritesPage: React.FC = () => {
                               borderColor: GLASS_COLORS.border,
                               color: page === 1 ? GLASS_COLORS.textSecondary : GLASS_COLORS.primary,
                               background: GLASS_COLORS.surface,
-                              backdropFilter: 'blur(10px)',
                               borderRadius: 3,
                               '&:hover': {
                                 borderColor: GLASS_COLORS.primary,
@@ -1267,17 +1156,16 @@ export const FavoritesPage: React.FC = () => {
                                 border: '1px solid',
                                 borderColor: GLASS_COLORS.border,
                                 background: GLASS_COLORS.surface,
-                                backdropFilter: 'blur(10px)',
                                 minWidth: { xs: 32, sm: 40 },
                                 height: { xs: 32, sm: 40 },
                                 margin: { xs: '0 2px', sm: '0 4px' },
                                 '&.Mui-selected': {
-                                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${alpha(GLASS_COLORS.primary, 0.6)} 100%)`,
+                                  background: GLASS_COLORS.primary,
                                   color: 'white',
                                   fontWeight: 700,
                                   borderColor: GLASS_COLORS.primary,
                                   '&:hover': {
-                                    background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.5)})`,
+                                    background: alpha(GLASS_COLORS.primary, 0.9),
                                   },
                                 },
                                 '&:hover': {
@@ -1287,7 +1175,6 @@ export const FavoritesPage: React.FC = () => {
                                 '&.MuiPaginationItem-ellipsis': {
                                   border: 'none',
                                   background: 'transparent',
-                                  backdropFilter: 'none',
                                 },
                               },
                             }}
@@ -1306,7 +1193,6 @@ export const FavoritesPage: React.FC = () => {
                               borderColor: GLASS_COLORS.border,
                               color: page >= totalPages ? GLASS_COLORS.textSecondary : GLASS_COLORS.primary,
                               background: GLASS_COLORS.surface,
-                              backdropFilter: 'blur(10px)',
                               borderRadius: 3,
                               '&:hover': {
                                 borderColor: GLASS_COLORS.primary,
@@ -1347,7 +1233,6 @@ export const FavoritesPage: React.FC = () => {
                                   fontSize: '14px',
                                   color: GLASS_COLORS.textPrimary,
                                   background: GLASS_COLORS.surface,
-                                  backdropFilter: 'blur(10px)',
                                 }}
                               />
                               <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary, alignSelf: 'center' }}>
@@ -1370,16 +1255,15 @@ export const FavoritesPage: React.FC = () => {
           elevation={0}
           sx={{
             p: 3,
-            borderRadius: 4,
+            borderRadius: 3,
             border: '1px dashed',
             borderColor: alpha(GLASS_COLORS.info, 0.5),
             background: alpha(GLASS_COLORS.info, 0.1),
-            backdropFilter: 'blur(10px)',
           }}
         >
           <Stack spacing={2}>
             <Typography variant="h6" sx={{ color: GLASS_COLORS.info, fontWeight: 600, letterSpacing: '-0.01em' }}>
-              💡 Как использовать избранное:
+              Как использовать избранное
             </Typography>
             <Stack spacing={1}>
               <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary }}>

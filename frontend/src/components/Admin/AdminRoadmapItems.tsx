@@ -202,8 +202,6 @@ const SelectRoadmapStage: React.FC<{
                 transition: 'all 0.2s ease',
                 '&:hover': {
                   borderColor: NEUTRAL_COLORS.accent,
-                  boxShadow: `0 4px 12px ${alpha(NEUTRAL_COLORS.accent, 0.1)}`,
-                  transform: 'translateY(-2px)',
                 }
               }}
             >
@@ -646,11 +644,8 @@ const ManageItemsStage: React.FC<{
             borderRadius: 2,
             px: 3,
             py: 1.5,
-            background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(NEUTRAL_COLORS.accent, 0.9)} 100%)`,
-            boxShadow: '0 2px 8px rgba(49, 130, 206, 0.2)',
+            background: NEUTRAL_COLORS.accent,
             '&:hover': {
-              boxShadow: '0 4px 16px rgba(49, 130, 206, 0.3)',
-              transform: 'translateY(-1px)',
             }
           }}
         >
@@ -920,7 +915,7 @@ const ManageItemsStage: React.FC<{
                 borderRadius: 2,
                 px: 3,
                 py: 1.5,
-                background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(NEUTRAL_COLORS.accent, 0.9)} 100%)`,
+                background: NEUTRAL_COLORS.accent,
               }}
             >
               Add First Item
@@ -1265,7 +1260,7 @@ const ManageItemsStage: React.FC<{
               fontWeight: 600,
               borderRadius: 2,
               px: 3,
-              background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(NEUTRAL_COLORS.accent, 0.9)} 100%)`,
+              background: NEUTRAL_COLORS.accent,
             }}
           >
             {editingItem ? 'Update Item' : 'Add Item'}

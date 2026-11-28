@@ -32,48 +32,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme as useThemeContext } from '../context/ThemeContext';
-
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 80, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 150, 0, 0.9)',
-      purple: 'rgba(200, 100, 255, 0.9)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      interviewGradient: 'linear-gradient(135deg, #00d371ff 0%, #74ecfaff 100%)',
-      interviewGlow: 'rgba(0, 255, 135, 0.4)',
-    };
-  }
-
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    interviewGradient: 'linear-gradient(135deg, #4158D0 0%, #C850C0 46%, #FFCC70 100%)',
-    interviewGlow: 'rgba(200, 80, 192, 0.3)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 interface NavItem {
   label: string;
@@ -161,7 +120,6 @@ const NavButton: React.FC<{
             background: GLASS_COLORS.interviewGradient,
             color: '#fff',
             border: 'none',
-            boxShadow: `0 4px 15px ${GLASS_COLORS.interviewGlow}`,
             '&::before': {
               content: '""',
               position: 'absolute',
@@ -169,12 +127,9 @@ const NavButton: React.FC<{
               left: '-100%',
               width: '100%',
               height: '100%',
-              background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent)',
               transition: 'left 0.5s ease',
             },
             '&:hover': {
-              transform: 'translateY(-2px) scale(1.05)',
-              boxShadow: `0 8px 25px ${GLASS_COLORS.interviewGlow}`,
               '&::before': {
                 left: '100%',
               },
@@ -200,18 +155,15 @@ const NavButton: React.FC<{
           ...baseStyles,
           color: isActive ? '#fff' : GLASS_COLORS.textPrimary,
           background: isActive
-            ? `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`
+            ? GLASS_COLORS.primary
             : alpha(GLASS_COLORS.primary, 0.05),
           border: '1px solid',
           borderColor: isActive ? GLASS_COLORS.primary : GLASS_COLORS.border,
-          backdropFilter: 'blur(10px)',
           '&:hover': {
             background: isActive
-              ? `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`
+              ? alpha(GLASS_COLORS.primary, 0.9)
               : alpha(GLASS_COLORS.primary, 0.15),
             borderColor: GLASS_COLORS.primary,
-            transform: 'translateY(-2px)',
-            boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.primary, 0.1)}`,
           },
         }}
       >
@@ -264,7 +216,6 @@ const MobileNavMenu: React.FC<{
           background: alpha(GLASS_COLORS.primary, 0.1),
           border: '1px solid',
           borderColor: GLASS_COLORS.border,
-          backdropFilter: 'blur(10px)',
           '&:hover': {
             background: alpha(GLASS_COLORS.primary, 0.2),
           },
@@ -280,14 +231,11 @@ const MobileNavMenu: React.FC<{
         PaperProps={{
           sx: {
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(20px)',
-            WebkitBackdropFilter: 'blur(20px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
             borderRadius: 3,
             minWidth: '200px',
             mt: 1,
-            boxShadow: `0 8px 32px ${alpha(GLASS_COLORS.primary, 0.15)}`,
           },
         }}
       >
@@ -396,8 +344,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
         p: isMobile ? 1.5 : 2,
         borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '1px solid',
         borderColor: GLASS_COLORS.border,
         position: 'relative',
@@ -409,7 +355,6 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0.3,
           pointerEvents: 'none',
         },

@@ -95,11 +95,8 @@ const StyledButton = ({
       px: variant === 'contained' ? 3 : 2,
       transition: 'all 0.2s ease',
       ...(variant === 'contained' && {
-        background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(NEUTRAL_COLORS.accent, 0.9)} 100%)`,
-        boxShadow: '0 2px 8px rgba(49, 130, 206, 0.2)',
+        background: NEUTRAL_COLORS.accent,
         '&:hover': {
-          boxShadow: '0 4px 16px rgba(49, 130, 206, 0.3)',
-          transform: 'translateY(-1px)',
         }
       }),
       ...(variant === 'outlined' && {

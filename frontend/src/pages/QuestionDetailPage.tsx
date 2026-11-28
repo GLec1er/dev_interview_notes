@@ -67,64 +67,9 @@ import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { ContentRendererQuestion } from '../components/ContentRendererQuestion';
 import { NavigationBar } from '../components/NavigationBar';
+import { getGlassColors, useGlassColors } from '../theme/glass';
 
 
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - теперь реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
-
-// Старая константа оставляем для совместимости, по умолчанию light mode
-const GLASS_COLORS = getGlassColors('light');
 
 
 // SolutionCard в стеклянном стиле
@@ -149,15 +94,14 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
   onEditAnswer,
   onDeleteAnswer
 }) => {
+  const GLASS_COLORS = useGlassColors();
 
   return (
     <Paper
       elevation={0}
       sx={{
-        borderRadius: 4,
+        borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '1px solid',
         borderColor: GLASS_COLORS.border,
         overflow: 'hidden',
@@ -171,7 +115,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0,
           transition: 'opacity 0.4s ease',
           pointerEvents: 'none',
@@ -183,15 +126,12 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
           left: -20,
           right: -20,
           bottom: -20,
-          background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.success} 0%, transparent 70%)`,
           opacity: 0,
           zIndex: -1,
-          filter: 'blur(30px)',
           transition: 'opacity 0.4s ease',
         },
         '&:hover': {
           borderColor: GLASS_COLORS.borderGlow,
-          boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.success, 0.15)}`,
           '&::before': {
             opacity: 1,
           },
@@ -231,7 +171,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
               height: 44,
               borderRadius: '12px',
               background: alpha(GLASS_COLORS.primary, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.primary, 0.3),
               color: GLASS_COLORS.primary,
@@ -278,7 +217,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
                     height: 6,
                     borderRadius: '50%',
                     backgroundColor: GLASS_COLORS.success,
-                    boxShadow: `0 0 8px ${GLASS_COLORS.success}`,
                     display: 'inline-block',
                   }}
                 />
@@ -303,7 +241,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
                   sx={{
                     color: GLASS_COLORS.primary,
                     background: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     '&:hover': {
@@ -324,7 +261,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
                   sx={{
                     color: GLASS_COLORS.error,
                     background: alpha(GLASS_COLORS.error, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.error, 0.3),
                     '&:hover': {
@@ -380,7 +316,7 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
               width: 40,
               height: 4,
               borderRadius: 2,
-              background: `linear-gradient(90deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.success})`,
+              background: GLASS_COLORS.primary,
               mb: 3,
               opacity: isExpanded ? 1 : 0,
               transform: isExpanded ? 'translateX(0)' : 'translateX(-20px)',
@@ -410,7 +346,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
               },
               '& code': {
                 background: alpha(GLASS_COLORS.background, 0.8),
-                backdropFilter: 'blur(10px)',
                 padding: '2px 6px',
                 borderRadius: 1,
                 fontFamily: 'monospace',
@@ -418,7 +353,6 @@ const GlassSolutionCard: React.FC<GlassSolutionCardProps> = ({
               },
               '& pre': {
                 background: alpha(GLASS_COLORS.background, 0.9),
-                backdropFilter: 'blur(10px)',
                 padding: 3,
                 borderRadius: 2,
                 overflow: 'auto',
@@ -944,7 +878,7 @@ const handleCloseAnswerEdit = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
+          background: '#E0F0FF',
           '&::before': {
             content: '""',
             position: 'absolute',
@@ -952,10 +886,6 @@ const handleCloseAnswerEdit = () => {
             left: 0,
             right: 0,
             bottom: 0,
-            background: `
-              radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.4) 0%, transparent 40%),
-              radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.3) 0%, transparent 50%)
-            `,
             pointerEvents: 'none',
           },
         }}
@@ -969,7 +899,7 @@ const handleCloseAnswerEdit = () => {
     return (
       <Box sx={{ 
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
+        background: '#E0F0FF',
         py: 4,
       }}>
         <Container maxWidth="lg">
@@ -980,7 +910,6 @@ const handleCloseAnswerEdit = () => {
               mb: 2, 
               color: GLASS_COLORS.primary,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               borderRadius: 3,
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
@@ -998,7 +927,6 @@ const handleCloseAnswerEdit = () => {
             sx={{
               borderRadius: 3,
               background: alpha(GLASS_COLORS.error, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.error, 0.3),
               color: GLASS_COLORS.error,
@@ -1018,7 +946,6 @@ const handleCloseAnswerEdit = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -1042,11 +969,9 @@ const handleCloseAnswerEdit = () => {
               zIndex: 9999,
               borderRadius: 3,
               background: alpha(GLASS_COLORS.success, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.success, 0.3),
               color: GLASS_COLORS.success,
-              boxShadow: '0 8px 16px rgba(0,0,0,0.1)',
             }}
             onClose={() => setShowCopyNotification(null)}
           >
@@ -1065,15 +990,11 @@ const handleCloseAnswerEdit = () => {
               right: 32,
               zIndex: 1000,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               color: GLASS_COLORS.primary,
-              boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
               '&:hover': {
                 background: GLASS_COLORS.surfaceDark,
-                transform: 'translateY(-4px)',
-                boxShadow: '0 12px 24px rgba(0, 0, 0, 0.15)',
               },
               transition: 'all 0.3s ease',
             }}
@@ -1088,10 +1009,8 @@ const handleCloseAnswerEdit = () => {
           sx={{
             p: { xs: 3, md: 5 },
             mb: 4,
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
             position: 'relative',
@@ -1103,7 +1022,6 @@ const handleCloseAnswerEdit = () => {
               left: 0,
               right: 0,
               height: '100%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
               opacity: 0.5,
               pointerEvents: 'none',
             },
@@ -1134,7 +1052,6 @@ const handleCloseAnswerEdit = () => {
                 sx={{
                   color: isCompleted ? GLASS_COLORS.success : GLASS_COLORS.textSecondary,
                   background: alpha(GLASS_COLORS.background, 0.8),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: isCompleted ? alpha(GLASS_COLORS.success, 0.3) : GLASS_COLORS.border,
                   '&:hover': {
@@ -1160,7 +1077,6 @@ const handleCloseAnswerEdit = () => {
                 sx={{
                   color: isBookmarked ? GLASS_COLORS.warning : GLASS_COLORS.textSecondary,
                   background: alpha(GLASS_COLORS.background, 0.8),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: isBookmarked ? alpha(GLASS_COLORS.warning, 0.3) : GLASS_COLORS.border,
                   '&:hover': {
@@ -1180,7 +1096,6 @@ const handleCloseAnswerEdit = () => {
                 sx={{
                   color: GLASS_COLORS.textSecondary,
                   background: alpha(GLASS_COLORS.background, 0.8),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   '&:hover': {
@@ -1202,7 +1117,6 @@ const handleCloseAnswerEdit = () => {
               sx={{
                 color: GLASS_COLORS.textSecondary,
                 background: alpha(GLASS_COLORS.background, 0.8),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: GLASS_COLORS.border,
                 '&:hover': {
@@ -1232,10 +1146,8 @@ const handleCloseAnswerEdit = () => {
                   minWidth: 200,
                   borderRadius: 3,
                   background: GLASS_COLORS.surfaceDark,
-                  backdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
-                  boxShadow: '0 8px 16px rgba(0,0,0,0.1)',
                 }
               }}
             >
@@ -1349,7 +1261,6 @@ const handleCloseAnswerEdit = () => {
                 sx={{
                   fontWeight: 600,
                   background: alpha(getDifficultyColor(question.difficulty), 0.15),
-                  backdropFilter: 'blur(10px)',
                   color: getDifficultyColor(question.difficulty),
                   border: '1px solid',
                   borderColor: alpha(getDifficultyColor(question.difficulty), 0.3),
@@ -1369,7 +1280,6 @@ const handleCloseAnswerEdit = () => {
                   sx={{
                     fontWeight: 600,
                     background: alpha(GLASS_COLORS.info, 0.15),
-                    backdropFilter: 'blur(10px)',
                     color: GLASS_COLORS.info,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.info, 0.3),
@@ -1393,9 +1303,8 @@ const handleCloseAnswerEdit = () => {
                   sx={{
                     width: 56,
                     height: 56,
-                    borderRadius: '16px',
+                    borderRadius: '12px',
                     background: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     color: GLASS_COLORS.primary,
@@ -1420,7 +1329,6 @@ const handleCloseAnswerEdit = () => {
                     mb: 2.5,
                     fontSize: { xs: '2rem', md: '2.5rem' },
                     lineHeight: 1.2,
-                    textShadow: '0 2px 10px rgba(255,255,255,0.5)',
                   }}
                 >
                   {question.title}
@@ -1480,7 +1388,6 @@ const handleCloseAnswerEdit = () => {
                   color: GLASS_COLORS.primary,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     background: alpha(GLASS_COLORS.primary, 0.1),
@@ -1499,7 +1406,6 @@ const handleCloseAnswerEdit = () => {
                   color: GLASS_COLORS.error,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.error,
                     background: alpha(GLASS_COLORS.error, 0.1),
@@ -1517,10 +1423,8 @@ const handleCloseAnswerEdit = () => {
           elevation={0}
           sx={{
             p: { xs: 3, md: 4 },
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
             position: 'relative',
@@ -1532,7 +1436,6 @@ const handleCloseAnswerEdit = () => {
               left: 0,
               right: 0,
               height: '100%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
               opacity: 0.5,
               pointerEvents: 'none',
             },
@@ -1548,9 +1451,8 @@ const handleCloseAnswerEdit = () => {
                   sx={{
                     width: 56,
                     height: 56,
-                    borderRadius: '16px',
+                    borderRadius: '12px',
                     background: alpha(GLASS_COLORS.success, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.success, 0.3),
                     color: GLASS_COLORS.success,
@@ -1596,7 +1498,6 @@ const handleCloseAnswerEdit = () => {
                   p: 6,
                   borderRadius: 3,
                   background: alpha(GLASS_COLORS.background, 0.5),
-                  backdropFilter: 'blur(10px)',
                   border: '1px dashed',
                   borderColor: GLASS_COLORS.border,
                   textAlign: 'center',
@@ -1607,7 +1508,6 @@ const handleCloseAnswerEdit = () => {
                     p: 2,
                     borderRadius: '50%',
                     background: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     display: 'inline-flex',
                     mb: 2,
                     border: '1px solid',
@@ -1662,7 +1562,6 @@ const handleCloseAnswerEdit = () => {
                   color: GLASS_COLORS.textPrimary,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     background: alpha(GLASS_COLORS.primary, 0.1),
@@ -1677,14 +1576,13 @@ const handleCloseAnswerEdit = () => {
                   onClick={handleOpenAnswerAdd}
                   variant="contained"
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.success,
                     border: '1px solid',
                     borderColor: alpha('#FFFFFF', 0.3),
                     color: 'white',
                     borderRadius: 3,
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                      background: alpha(GLASS_COLORS.success, 0.9),
                     },
                   }}
                 >
@@ -1701,11 +1599,10 @@ const handleCloseAnswerEdit = () => {
           sx={{
             mt: 4,
             p: 3,
-            borderRadius: 4,
+            borderRadius: 3,
             border: '1px dashed',
             borderColor: alpha(GLASS_COLORS.info, 0.5),
             background: alpha(GLASS_COLORS.info, 0.1),
-            backdropFilter: 'blur(10px)',
           }}
         >
           <Stack spacing={2}>
@@ -1732,13 +1629,10 @@ const handleCloseAnswerEdit = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
             maxHeight: '90vh',
           }
         }}
@@ -1759,7 +1653,6 @@ const handleCloseAnswerEdit = () => {
                 mt: 2,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -1793,7 +1686,6 @@ const handleCloseAnswerEdit = () => {
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover fieldset': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -1813,7 +1705,6 @@ const handleCloseAnswerEdit = () => {
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover fieldset': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -1838,7 +1729,6 @@ const handleCloseAnswerEdit = () => {
                   sx={{
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover .MuiOutlinedInput-notchedOutline': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -1870,7 +1760,6 @@ const handleCloseAnswerEdit = () => {
                   sx={{
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover .MuiOutlinedInput-notchedOutline': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -1915,7 +1804,6 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -1930,8 +1818,7 @@ const handleCloseAnswerEdit = () => {
             disabled={!questionFormData.category_id || !questionFormData.title.trim() || !questionFormData.slug.trim() || isSavingQuestion}
             startIcon={isSavingQuestion ? <CircularProgress size={20} color="inherit" /> : null}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.success,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -1940,7 +1827,7 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                background: alpha(GLASS_COLORS.success, 0.9),
               },
               '&:disabled': {
                 background: alpha(GLASS_COLORS.surface, 0.5),
@@ -1961,13 +1848,10 @@ const handleCloseAnswerEdit = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2)',
           }
         }}
       >
@@ -2009,7 +1893,6 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -2022,8 +1905,7 @@ const handleCloseAnswerEdit = () => {
             variant="contained"
             onClick={handleDeleteQuestion}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.error}, ${alpha(GLASS_COLORS.error, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.error,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -2032,7 +1914,7 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.error, 0.9)}, ${alpha(GLASS_COLORS.error, 0.6)})`,
+                background: alpha(GLASS_COLORS.error, 0.9),
               }
             }}
           >
@@ -2049,13 +1931,10 @@ const handleCloseAnswerEdit = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
             maxHeight: '90vh',
           }
         }}
@@ -2076,7 +1955,6 @@ const handleCloseAnswerEdit = () => {
                 mt: 2,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -2124,7 +2002,6 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -2139,8 +2016,7 @@ const handleCloseAnswerEdit = () => {
             disabled={answerContent.length === 0 || isSavingAnswer}
             startIcon={isSavingAnswer ? <CircularProgress size={20} color="inherit" /> : null}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.success,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -2149,7 +2025,7 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                background: alpha(GLASS_COLORS.success, 0.9),
               },
               '&:disabled': {
                 background: alpha(GLASS_COLORS.surface, 0.5),
@@ -2170,13 +2046,10 @@ const handleCloseAnswerEdit = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
             maxHeight: '90vh',
           }
         }}
@@ -2197,7 +2070,6 @@ const handleCloseAnswerEdit = () => {
                 mt: 2,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -2245,7 +2117,6 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -2260,8 +2131,7 @@ const handleCloseAnswerEdit = () => {
             disabled={answerContent.length === 0 || isSavingAnswer}
             startIcon={isSavingAnswer ? <CircularProgress size={20} color="inherit" /> : null}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.success,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -2270,7 +2140,7 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                background: alpha(GLASS_COLORS.success, 0.9),
               },
               '&:disabled': {
                 background: alpha(GLASS_COLORS.surface, 0.5),
@@ -2291,13 +2161,10 @@ const handleCloseAnswerEdit = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2)',
           }
         }}
       >
@@ -2339,7 +2206,6 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
@@ -2352,8 +2218,7 @@ const handleCloseAnswerEdit = () => {
             variant="contained"
             onClick={handleDeleteAnswer}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.error}, ${alpha(GLASS_COLORS.error, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.error,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -2362,7 +2227,7 @@ const handleCloseAnswerEdit = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.error, 0.9)}, ${alpha(GLASS_COLORS.error, 0.6)})`,
+                background: alpha(GLASS_COLORS.error, 0.9),
               }
             }}
           >

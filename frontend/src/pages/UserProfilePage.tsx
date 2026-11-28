@@ -56,75 +56,8 @@ import { useTheme as useThemeContext } from '../context/ThemeContext';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { NavigationBar } from '../components/NavigationBar';
+import { getGlassColors, useGlassColors } from '../theme/glass';
 
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - теперь реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-      gold: 'rgba(212, 175, 55, 0.8)',
-      silver: 'rgba(107, 107, 107, 0.7)',
-      bronze: 'rgba(205, 127, 50, 0.7)',
-      easy: 'rgba(52, 199, 89, 0.8)',
-      medium: 'rgba(255, 149, 0, 0.8)',
-      hard: 'rgba(255, 59, 48, 0.8)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-    gold: 'rgba(212, 175, 55, 0.8)',
-    silver: 'rgba(107, 107, 107, 0.7)',
-    bronze: 'rgba(205, 127, 50, 0.7)',
-    easy: 'rgba(52, 199, 89, 0.8)',
-    medium: 'rgba(255, 149, 0, 0.8)',
-    hard: 'rgba(255, 59, 48, 0.8)',
-  };
-};
-
-// Старая константа оставляем для совместимости, по умолчанию light mode
-const GLASS_COLORS = getGlassColors('light');
 
 // Типы ачивок
 interface Achievement {
@@ -141,15 +74,15 @@ interface Achievement {
 }
 
 // Компонент ачивки в стеклянном стиле
-const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievement }) => (
+const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievement }) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Paper
     elevation={0}
     sx={{
       p: 1.5,
       borderRadius: 3,
       background: GLASS_COLORS.surface,
-      backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)',
       border: '1.5px solid',
       borderColor: achievement.unlocked ? alpha(achievement.color, 0.5) : GLASS_COLORS.border,
       height: '100%',
@@ -166,7 +99,6 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
         left: 0,
         right: 0,
         height: '100%',
-        background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
         opacity: 0,
         transition: 'opacity 0.4s ease',
         pointerEvents: 'none',
@@ -178,15 +110,11 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
         left: -20,
         right: -20,
         bottom: -20,
-        background: `radial-gradient(circle at 30% 30%, ${achievement.color} 0%, transparent 70%)`,
         opacity: achievement.unlocked ? 0.2 : 0,
         zIndex: -1,
-        filter: 'blur(30px)',
         transition: 'opacity 0.4s ease',
       },
       '&:hover': {
-        transform: 'translateY(-4px)',
-        boxShadow: `0 16px 32px ${alpha(achievement.unlocked ? achievement.color : GLASS_COLORS.primary, 0.15)}`,
         borderColor: achievement.unlocked ? achievement.color : GLASS_COLORS.borderGlow,
         '&::before': {
           opacity: 1,
@@ -218,7 +146,6 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
           background: achievement.unlocked
             ? alpha(achievement.color, 0.15)
             : alpha(GLASS_COLORS.background, 0.5),
-          backdropFilter: 'blur(10px)',
           border: '2px solid',
           borderColor: achievement.unlocked ? achievement.color : alpha(GLASS_COLORS.textSecondary, 0.3),
           position: 'relative',
@@ -243,14 +170,12 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
               width: 20,
               height: 20,
               borderRadius: '50%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.gold}, ${alpha(GLASS_COLORS.gold, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.gold,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
               zIndex: 2,
             }}
           >
@@ -315,7 +240,6 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
             borderRadius: 2,
             backgroundColor: alpha(GLASS_COLORS.border, 0.5),
             overflow: 'hidden',
-            backdropFilter: 'blur(10px)',
           }}
         >
           <Box
@@ -323,16 +247,16 @@ const GlassAchievementCard: React.FC<{ achievement: Achievement }> = ({ achievem
               width: `${(achievement.progress / achievement.target) * 100}%`,
               height: '100%',
               borderRadius: 2,
-              background: `linear-gradient(90deg, ${achievement.unlocked ? achievement.color : GLASS_COLORS.primary}, ${alpha(achievement.unlocked ? achievement.color : GLASS_COLORS.primary, 0.6)})`,
+              background: achievement.unlocked ? achievement.color : GLASS_COLORS.primary,
               transition: 'width 0.6s ease-out',
-              boxShadow: `0 2px 8px ${alpha(achievement.unlocked ? achievement.color : GLASS_COLORS.primary, 0.3)}`,
             }}
           />
         </Box>
       </Box>
     </Box>
   </Paper>
-);
+  );
+};
 
 // Компонент текстового поля в стеклянном стиле
 const GlassInputField = ({
@@ -346,7 +270,9 @@ const GlassInputField = ({
   helperText,
   readOnly = false,
   ...props
-}: any) => (
+}: any) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <FormControl fullWidth variant="outlined">
     <InputLabel
       sx={{
@@ -377,7 +303,6 @@ const GlassInputField = ({
       sx={{
         borderRadius: 3,
         background: readOnly ? alpha(GLASS_COLORS.background, 0.5) : GLASS_COLORS.surface,
-        backdropFilter: 'blur(10px)',
         '& .MuiOutlinedInput-input': {
           color: GLASS_COLORS.textPrimary,
           '&:read-only': {
@@ -414,7 +339,8 @@ const GlassInputField = ({
       </Typography>
     )}
   </FormControl>
-);
+  );
+};
 
 // Стилизованная кнопка в стеклянном стиле
 const GlassButton = ({
@@ -427,7 +353,9 @@ const GlassButton = ({
   size = 'large',
   type = 'button',
   ...props
-}: any) => (
+}: any) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Button
     variant={variant}
     startIcon={startIcon}
@@ -445,17 +373,12 @@ const GlassButton = ({
       fontSize: '1rem',
       letterSpacing: '-0.01em',
       transition: 'all 0.3s ease',
-      fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       ...(variant === 'contained' && {
-        background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${alpha(GLASS_COLORS.primary, 0.7)} 100%)`,
-        backdropFilter: 'blur(10px)',
+        background: GLASS_COLORS.primary,
         border: '1px solid',
         borderColor: alpha('#FFFFFF', 0.3),
-        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
         '&:hover': {
-          background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-          transform: 'translateY(-2px)',
-          boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+          background: alpha(GLASS_COLORS.primary, 0.9),
         },
         '&:disabled': {
           background: alpha(GLASS_COLORS.surface, 0.5),
@@ -467,7 +390,6 @@ const GlassButton = ({
         borderColor: GLASS_COLORS.border,
         color: GLASS_COLORS.textPrimary,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(10px)',
         '&:hover': {
           borderColor: GLASS_COLORS.primary,
           background: alpha(GLASS_COLORS.primary, 0.1),
@@ -483,7 +405,8 @@ const GlassButton = ({
   >
     {children}
   </Button>
-);
+  );
+};
 
 // Компонент для отображения информационного поля в стеклянном стиле
 const GlassInfoField = ({
@@ -496,14 +419,14 @@ const GlassInfoField = ({
   value: string | React.ReactNode;
   icon?: React.ReactNode;
   verified?: boolean;
-}) => (
+}) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Box
     sx={{
       p: 2.5,
       borderRadius: 3,
       background: GLASS_COLORS.surface,
-      backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)',
       border: '1px solid',
       borderColor: GLASS_COLORS.border,
       display: 'flex',
@@ -519,7 +442,6 @@ const GlassInfoField = ({
         left: 0,
         right: 0,
         height: '100%',
-        background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
         opacity: 0,
         transition: 'opacity 0.3s ease',
         pointerEvents: 'none',
@@ -539,7 +461,6 @@ const GlassInfoField = ({
             p: 1,
             borderRadius: '50%',
             background: alpha(GLASS_COLORS.primary, 0.15),
-            backdropFilter: 'blur(10px)',
             border: '1px solid',
             borderColor: alpha(GLASS_COLORS.primary, 0.3),
             color: GLASS_COLORS.primary,
@@ -592,7 +513,8 @@ const GlassInfoField = ({
       </Tooltip>
     )}
   </Box>
-);
+  );
+};
 
 // Компонент статистической карточки в стеклянном стиле
 const GlassStatCard = ({ 
@@ -609,15 +531,15 @@ const GlassStatCard = ({
   color: string;
   icon: React.ReactNode;
   percentage?: boolean;
-}) => (
+}) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Paper
     elevation={0}
     sx={{
       p: 3,
-      borderRadius: 4,
+      borderRadius: 3,
       background: GLASS_COLORS.surface,
-      backdropFilter: 'blur(20px)',
-      WebkitBackdropFilter: 'blur(20px)',
       border: '1px solid',
       borderColor: alpha(color, 0.3),
       height: '100%',
@@ -633,7 +555,6 @@ const GlassStatCard = ({
         left: 0,
         right: 0,
         height: '100%',
-        background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
         opacity: 0,
         transition: 'opacity 0.4s ease',
       },
@@ -644,15 +565,11 @@ const GlassStatCard = ({
         left: -20,
         right: -20,
         bottom: -20,
-        background: `radial-gradient(circle at 30% 30%, ${color} 0%, transparent 70%)`,
         opacity: 0.1,
         zIndex: -1,
-        filter: 'blur(30px)',
         transition: 'opacity 0.4s ease',
       },
       '&:hover': {
-        transform: 'translateY(-4px)',
-        boxShadow: `0 16px 32px ${alpha(color, 0.15)}`,
         borderColor: alpha(color, 0.5),
         '&::before': {
           opacity: 1,
@@ -669,7 +586,6 @@ const GlassStatCard = ({
           p: 1.5,
           borderRadius: '50%',
           background: alpha(color, 0.15),
-          backdropFilter: 'blur(10px)',
           border: '1px solid',
           borderColor: alpha(color, 0.3),
           color: color,
@@ -701,7 +617,6 @@ const GlassStatCard = ({
         mb: 1,
         fontSize: { xs: '2rem', md: '2.5rem' },
         letterSpacing: '-0.02em',
-        textShadow: `0 4px 12px ${alpha(color, 0.3)}`,
       }}
     >
       {percentage ? `${value}%` : value}
@@ -717,7 +632,8 @@ const GlassStatCard = ({
       {subtitle}
     </Typography>
   </Paper>
-);
+  );
+};
 
 export const UserProfilePage: React.FC = () => {
   const navigate = useNavigate();
@@ -984,7 +900,7 @@ export const UserProfilePage: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          background: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
+          background: '#E0F0FF',
           '&::before': {
             content: '""',
             position: 'absolute',
@@ -992,10 +908,6 @@ export const UserProfilePage: React.FC = () => {
             left: 0,
             right: 0,
             bottom: 0,
-            background: `
-              radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.4) 0%, transparent 40%),
-              radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.3) 0%, transparent 50%)
-            `,
             pointerEvents: 'none',
           },
         }}
@@ -1009,7 +921,7 @@ export const UserProfilePage: React.FC = () => {
     return (
       <Box sx={{ 
         minHeight: '100vh',
-        background: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
+        background: '#E0F0FF',
         py: 4,
       }}>
         <Container maxWidth="lg">
@@ -1020,7 +932,6 @@ export const UserProfilePage: React.FC = () => {
               mb: 2, 
               color: GLASS_COLORS.primary,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               borderRadius: 3,
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
@@ -1037,7 +948,6 @@ export const UserProfilePage: React.FC = () => {
           <Alert severity="error" sx={{ 
             borderRadius: 3,
             background: alpha(GLASS_COLORS.error, 0.15),
-            backdropFilter: 'blur(10px)',
             border: '1px solid',
             borderColor: alpha(GLASS_COLORS.error, 0.3),
             color: GLASS_COLORS.error,
@@ -1056,7 +966,6 @@ export const UserProfilePage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -1079,7 +988,6 @@ export const UserProfilePage: React.FC = () => {
                 mb: 3,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -1102,7 +1010,6 @@ export const UserProfilePage: React.FC = () => {
                 mb: 3,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.success, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.success, 0.3),
                 color: GLASS_COLORS.success,
@@ -1120,12 +1027,10 @@ export const UserProfilePage: React.FC = () => {
             elevation={0}
             sx={{
               p: 3,
-              borderRadius: 4,
+              borderRadius: 3,
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.gold, 0.5),
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
               mb: 3,
               position: 'relative',
               overflow: 'hidden',
@@ -1138,7 +1043,6 @@ export const UserProfilePage: React.FC = () => {
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.3,
                 pointerEvents: 'none',
               },
@@ -1149,10 +1053,8 @@ export const UserProfilePage: React.FC = () => {
                 left: -50,
                 right: -50,
                 bottom: -50,
-                background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.gold} 0%, transparent 70%)`,
                 opacity: 0.1,
                 zIndex: -1,
-                filter: 'blur(50px)',
               },
               '&:hover': {
                 transform: { xs: 'none', md: 'translateY(-4px)' },
@@ -1177,11 +1079,6 @@ export const UserProfilePage: React.FC = () => {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                background: `
-                  radial-gradient(circle at 30% 50%, ${alpha(GLASS_COLORS.gold, 0.1)} 0%, transparent 50%),
-                  radial-gradient(circle at 70% 20%, ${alpha(GLASS_COLORS.silver, 0.08)} 0%, transparent 50%),
-                  radial-gradient(circle at 20% 80%, ${alpha(GLASS_COLORS.bronze, 0.08)} 0%, transparent 50%)
-                `,
                 zIndex: 0,
               }}
             />
@@ -1194,14 +1091,12 @@ export const UserProfilePage: React.FC = () => {
                       p: 1.5,
                       borderRadius: '50%',
                       background: alpha(GLASS_COLORS.gold, 0.15),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.gold, 0.3),
                       color: GLASS_COLORS.gold,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      boxShadow: `0 0 20px ${alpha(GLASS_COLORS.gold, 0.3)}`,
                     }}
                   >
                     <TrophyIcon sx={{ fontSize: 28 }} />
@@ -1211,11 +1106,7 @@ export const UserProfilePage: React.FC = () => {
                       variant="h5"
                       sx={{
                         fontWeight: 700,
-                        color: GLASS_COLORS.textPrimary,
-                        background: `linear-gradient(90deg, ${GLASS_COLORS.gold} 0%, ${GLASS_COLORS.bronze} 100%)`,
-                        backgroundClip: 'text',
-                        WebkitBackgroundClip: 'text',
-                        WebkitTextFillColor: 'transparent',
+                        color: GLASS_COLORS.gold,
                         fontSize: { xs: '1.4rem', md: '1.6rem' },
                         letterSpacing: '-0.02em',
                       }}
@@ -1256,7 +1147,6 @@ export const UserProfilePage: React.FC = () => {
                       height: 60,
                       borderRadius: '50%',
                       background: GLASS_COLORS.surface,
-                      backdropFilter: 'blur(10px)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -1284,7 +1174,6 @@ export const UserProfilePage: React.FC = () => {
                         color: GLASS_COLORS.gold,
                         top: -2,
                         left: -2,
-                        filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))',
                       }}
                     />
                   </Box>
@@ -1293,13 +1182,11 @@ export const UserProfilePage: React.FC = () => {
                   <IconButton
                     sx={{
                       background: alpha(GLASS_COLORS.gold, 0.15),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.gold, 0.3),
                       color: GLASS_COLORS.gold,
                       '&:hover': {
                         background: alpha(GLASS_COLORS.gold, 0.25),
-                        transform: 'scale(1.1)',
                       },
                       transition: 'all 0.3s ease',
                       display: { xs: 'none', md: 'flex' },
@@ -1330,10 +1217,8 @@ export const UserProfilePage: React.FC = () => {
               elevation={0}
               sx={{
                 p: { xs: 2, md: 3 },
-                borderRadius: 4,
+                borderRadius: 3,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(30px)',
-                WebkitBackdropFilter: 'blur(30px)',
                 border: '1px solid',
                 borderColor: GLASS_COLORS.border,
                 mb: 3,
@@ -1346,7 +1231,6 @@ export const UserProfilePage: React.FC = () => {
                   left: 0,
                   right: 0,
                   height: '100%',
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                   opacity: 0.5,
                   pointerEvents: 'none',
                 },
@@ -1375,7 +1259,6 @@ export const UserProfilePage: React.FC = () => {
                         p: 1,
                         borderRadius: '50%',
                         background: alpha(GLASS_COLORS.gold, 0.15),
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: alpha(GLASS_COLORS.gold, 0.3),
                         color: GLASS_COLORS.gold,
@@ -1410,7 +1293,6 @@ export const UserProfilePage: React.FC = () => {
                       borderRadius: 3,
                       backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                       overflow: 'hidden',
-                      backdropFilter: 'blur(10px)',
                     }}
                   >
                     <Box
@@ -1418,9 +1300,8 @@ export const UserProfilePage: React.FC = () => {
                         width: `${(unlockedAchievements / totalAchievements) * 100}%`,
                         height: '100%',
                         borderRadius: 3,
-                        background: `linear-gradient(90deg, ${GLASS_COLORS.bronze} 0%, ${GLASS_COLORS.silver} 50%, ${GLASS_COLORS.gold} 100%)`,
+                        background: GLASS_COLORS.bronze,
                         transition: 'width 1s ease-out',
-                        boxShadow: `0 2px 8px ${alpha(GLASS_COLORS.gold, 0.3)}`,
                       }}
                     />
                   </Box>
@@ -1455,7 +1336,6 @@ export const UserProfilePage: React.FC = () => {
                         p: 1,
                         borderRadius: 2,
                         background: alpha(categoryInfo.color, 0.1),
-                        backdropFilter: 'blur(10px)',
                       }}
                     >
                       <Box
@@ -1463,7 +1343,6 @@ export const UserProfilePage: React.FC = () => {
                           p: 0.75,
                           borderRadius: '50%',
                           background: alpha(categoryInfo.color, 0.15),
-                          backdropFilter: 'blur(10px)',
                           border: '1px solid',
                           borderColor: alpha(categoryInfo.color, 0.3),
                           color: categoryInfo.color,
@@ -1489,7 +1368,6 @@ export const UserProfilePage: React.FC = () => {
                         size="small"
                         sx={{
                           background: alpha(categoryInfo.color, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: categoryInfo.color,
                           fontWeight: 600,
                           height: 20,
@@ -1527,10 +1405,8 @@ export const UserProfilePage: React.FC = () => {
           elevation={0}
           sx={{
             p: { xs: 3, md: 5 },
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
             mb: 4,
@@ -1543,7 +1419,6 @@ export const UserProfilePage: React.FC = () => {
               left: 0,
               right: 0,
               height: '100%',
-              background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
               opacity: 0.5,
               pointerEvents: 'none',
             },
@@ -1567,7 +1442,6 @@ export const UserProfilePage: React.FC = () => {
                   p: 1.5,
                   borderRadius: '50%',
                   background: alpha(GLASS_COLORS.primary, 0.15),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.primary, 0.3),
                   color: GLASS_COLORS.primary,
@@ -1608,7 +1482,6 @@ export const UserProfilePage: React.FC = () => {
                   onClick={() => setIsEditing(true)}
                   sx={{
                     background: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     color: GLASS_COLORS.primary,
@@ -1678,8 +1551,6 @@ export const UserProfilePage: React.FC = () => {
                   p: 2.5,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   display: 'flex',
@@ -1693,7 +1564,6 @@ export const UserProfilePage: React.FC = () => {
                       p: 1,
                       borderRadius: '50%',
                       background: alpha(GLASS_COLORS.success, 0.15),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.success, 0.3),
                       color: GLASS_COLORS.success,
@@ -1737,7 +1607,6 @@ export const UserProfilePage: React.FC = () => {
                     size="small"
                     sx={{
                       background: alpha(GLASS_COLORS.success, 0.15),
-                      backdropFilter: 'blur(10px)',
                       color: GLASS_COLORS.success,
                       fontWeight: 600,
                       border: '1px solid',
@@ -1753,8 +1622,6 @@ export const UserProfilePage: React.FC = () => {
                   p: 2.5,
                   borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   display: 'flex',
@@ -1771,7 +1638,6 @@ export const UserProfilePage: React.FC = () => {
                         user.is_active ? GLASS_COLORS.success : GLASS_COLORS.error,
                         0.15
                       ),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(
                         user.is_active ? GLASS_COLORS.success : GLASS_COLORS.error,
@@ -1820,7 +1686,6 @@ export const UserProfilePage: React.FC = () => {
                       user.is_active ? GLASS_COLORS.success : GLASS_COLORS.error,
                       0.15
                     ),
-                    backdropFilter: 'blur(10px)',
                     color: user.is_active ? GLASS_COLORS.success : GLASS_COLORS.error,
                     fontWeight: 600,
                     border: '1px solid',
@@ -1898,10 +1763,8 @@ export const UserProfilePage: React.FC = () => {
             elevation={0}
             sx={{
               p: { xs: 3, md: 4 },
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               mb: 4,
@@ -1914,7 +1777,6 @@ export const UserProfilePage: React.FC = () => {
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.5,
                 pointerEvents: 'none',
               },
@@ -1928,7 +1790,6 @@ export const UserProfilePage: React.FC = () => {
                     p: 1.5,
                     borderRadius: '50%',
                     background: alpha(GLASS_COLORS.success, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.success, 0.3),
                     color: GLASS_COLORS.success,
@@ -2032,10 +1893,8 @@ export const UserProfilePage: React.FC = () => {
             elevation={0}
             sx={{
               p: { xs: 3, md: 4 },
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               mb: 4,
@@ -2048,7 +1907,6 @@ export const UserProfilePage: React.FC = () => {
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.5,
                 pointerEvents: 'none',
               },
@@ -2062,7 +1920,6 @@ export const UserProfilePage: React.FC = () => {
                     p: 1.5,
                     borderRadius: '50%',
                     background: alpha(GLASS_COLORS.info, 0.15),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.info, 0.3),
                     color: GLASS_COLORS.info,
@@ -2116,10 +1973,8 @@ export const UserProfilePage: React.FC = () => {
                   elevation={0}
                   sx={{
                     p: 3,
-                    borderRadius: 4,
+                    borderRadius: 3,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(20px)',
-                    WebkitBackdropFilter: 'blur(20px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -2132,13 +1987,10 @@ export const UserProfilePage: React.FC = () => {
                       left: 0,
                       right: 0,
                       height: '100%',
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                       opacity: 0,
                       transition: 'opacity 0.4s ease',
                     },
                     '&:hover': {
-                      transform: 'translateY(-4px)',
-                      boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.primary, 0.15)}`,
                       borderColor: alpha(GLASS_COLORS.primary, 0.5),
                       '&::before': {
                         opacity: 1,
@@ -2164,7 +2016,6 @@ export const UserProfilePage: React.FC = () => {
                       size="small"
                       sx={{
                         background: alpha(GLASS_COLORS.primary, 0.15),
-                        backdropFilter: 'blur(10px)',
                         color: GLASS_COLORS.primary,
                         fontWeight: 600,
                         fontSize: '0.75rem',
@@ -2183,10 +2034,9 @@ export const UserProfilePage: React.FC = () => {
                     <Box
                       sx={{
                         height: 8,
-                        borderRadius: 4,
+                        borderRadius: 3,
                         backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                         overflow: 'hidden',
-                        backdropFilter: 'blur(10px)',
                         position: 'relative',
                       }}
                     >
@@ -2197,10 +2047,9 @@ export const UserProfilePage: React.FC = () => {
                           left: 0,
                           height: '100%',
                           width: `${Math.min(category.percentage, 100)}%`,
-                          background: `linear-gradient(90deg, ${GLASS_COLORS.primary} 0%, ${alpha(GLASS_COLORS.primary, 0.6)} 100%)`,
-                          borderRadius: 4,
+                          background: GLASS_COLORS.primary,
+                          borderRadius: 3,
                           transition: 'width 0.6s ease-out',
-                          boxShadow: `0 2px 8px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                         }}
                       />
                     </Box>
@@ -2238,11 +2087,10 @@ export const UserProfilePage: React.FC = () => {
           elevation={0}
           sx={{
             p: 3,
-            borderRadius: 4,
+            borderRadius: 3,
             border: '1px dashed',
             borderColor: alpha(GLASS_COLORS.info, 0.5),
             background: alpha(GLASS_COLORS.info, 0.1),
-            backdropFilter: 'blur(10px)',
           }}
         >
           <Stack spacing={2}>

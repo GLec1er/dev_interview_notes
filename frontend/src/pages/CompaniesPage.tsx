@@ -20,7 +20,6 @@ import {
   Pagination,
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import InterpreterModeIcon from '@mui/icons-material/InterpreterMode';
 import SearchIcon from '@mui/icons-material/Search';
 import ClearIcon from '@mui/icons-material/Clear';
 import StorageIcon from '@mui/icons-material/Storage';
@@ -37,74 +36,7 @@ import { NavigationBar } from '../components/NavigationBar';
 import { useTheme } from '../context/ThemeContext';
 import { companyService } from '../services/companyService';
 import type { Company } from '../types';
-
-// Получение цветов в зависимости от темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      accent: 'rgba(0, 255, 200, 0.9)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 80, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 150, 0, 0.9)',
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)',
-      blue: 'rgba(0, 180, 255, 0.9)',
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    accent: 'rgba(90, 200, 250, 0.9)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    blue: 'rgba(0, 122, 255, 0.8)',
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
-
-// Получение иконки для сложности
-const getDifficultyIcon = (difficulty: string) => {
-  switch (difficulty) {
-    case 'junior':
-      return '💡';
-    case 'middle':
-      return '🛠️';
-    case 'senior':
-      return '🔥';
-    default:
-      return '❓';
-  }
-};
+import { getGlassColors } from '../theme/glass';
 
 // Получение цвета для сложности
 const getDifficultyColor = (difficulty: string, colors: any) => {
@@ -174,10 +106,8 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       sx={{
         p: 4,
-        borderRadius: 4,
+        borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '2px solid',
         borderColor: GLASS_COLORS.border,
         cursor: 'pointer',
@@ -194,7 +124,6 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0,
           transition: 'opacity 0.4s ease',
         },
@@ -205,16 +134,12 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
           left: -20,
           right: -20,
           bottom: -20,
-          background: `radial-gradient(circle at 30% 30%, ${difficultyColor} 0%, transparent 70%)`,
           opacity: 0,
           zIndex: -1,
-          filter: 'blur(30px)',
           transition: 'opacity 0.4s ease',
         },
         '&:hover': {
-          transform: 'translateY(-12px) scale(1.02)',
           borderColor: difficultyColor,
-          boxShadow: `0 24px 48px ${alpha(difficultyColor, 0.2)}`,
           '&::before': {
             opacity: 1,
           },
@@ -224,26 +149,6 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
         },
       }}
     >
-      {/* Анимированный фон при наведении */}
-      {isHovered && (
-        <Box
-          sx={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            width: '200%',
-            height: '200%',
-            background: `radial-gradient(circle at center, ${alpha(difficultyColor, 0.1)} 0%, transparent 50%)`,
-            transform: 'translate(-50%, -50%)',
-            animation: 'rotate 10s linear infinite',
-            '@keyframes rotate': {
-              '0%': { transform: 'translate(-50%, -50%) rotate(0deg)' },
-              '100%': { transform: 'translate(-50%, -50%) rotate(360deg)' },
-            },
-          }}
-        />
-      )}
-
       {/* Верхняя часть */}
       <Box sx={{ position: 'relative', zIndex: 1, mb: 3 }}>
         {/* Бейдж популярности */}
@@ -277,9 +182,8 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
           sx={{
             display: 'inline-flex',
             p: 2,
-            borderRadius: '16px',
+            borderRadius: '12px',
             background: alpha(GLASS_COLORS.primary, 0.07),
-            backdropFilter: 'blur(10px)',
             border: '1px solid',
             borderColor: alpha(GLASS_COLORS.primary, 0.3),
             color: GLASS_COLORS.primary,
@@ -432,7 +336,7 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
                 '& .MuiLinearProgress-bar': {
                   borderRadius: 3,
                   backgroundColor: difficultyColor,
-                  backgroundImage: `linear-gradient(90deg, ${alpha(difficultyColor, 0.7)} 0%, ${difficultyColor} 100%)`,
+                  background: alpha(difficultyColor, 0.7),
                 },
               }}
             />
@@ -442,7 +346,6 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Box sx={{ fontSize: '1.5rem' }}>
-                {getDifficultyIcon(averageDifficulty)}
               </Box>
               <Chip
                 label={
@@ -476,7 +379,7 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
             variant="contained"
             sx={{
               mt: 2,
-              background: `linear-gradient(135deg, ${alpha(difficultyColor, 0.8)} 0%, ${difficultyColor} 100%)`,
+              background: alpha(difficultyColor, 0.8),
               color: '#fff',
               fontWeight: 600,
               py: 1,
@@ -485,8 +388,7 @@ const CompanyCard: React.FC<CompanyCardProps> = ({
               transform: isHovered ? 'translateY(0)' : 'translateY(20px)',
               transition: 'all 0.3s ease',
               '&:hover': {
-                background: `linear-gradient(135deg, ${difficultyColor} 0%, ${alpha(difficultyColor, 0.9)} 100%)`,
-                boxShadow: `0 8px 24px ${alpha(difficultyColor, 0.4)}`,
+                background: difficultyColor,
               },
             }}
           >
@@ -566,7 +468,6 @@ export const CompaniesPage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -582,79 +483,6 @@ export const CompaniesPage: React.FC = () => {
 
         {/* Hero Section */}
         <Box sx={{ mb: 6, textAlign: 'center', position: 'relative', mt: 7 }}>
-          {/* Основная иконка с интерактивными элементами */}
-          <Box
-            sx={{
-              position: 'relative',
-              display: 'inline-block',
-              cursor: 'pointer',
-              mb: 3,
-              '&:hover .icon-wrapper': {
-                transform: 'rotate(10deg) scale(1.05)',
-              },
-            }}
-          >
-            <Box
-              className="icon-wrapper"
-              sx={{
-                display: 'inline-flex',
-                p: 3,
-                borderRadius: '24px',
-                background: alpha(GLASS_COLORS.primary, 0.15),
-                backdropFilter: 'blur(20px)',
-                border: '1px solid',
-                borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                color: GLASS_COLORS.primary,
-                boxShadow: `0 8px 32px ${alpha(GLASS_COLORS.primary, 0.2)}`,
-                transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
-                position: 'relative',
-                overflow: 'hidden',
-                '&:before': {
-                  content: '""',
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  background: `conic-gradient(from 0deg, ${alpha(GLASS_COLORS.primary, 0.3)} 0%, transparent 30%)`,
-                  opacity: 0,
-                  transition: 'opacity 0.3s',
-                },
-                '&:hover:before': {
-                  opacity: 1,
-                },
-              }}
-            >
-              <InterpreterModeIcon sx={{ fontSize: 56 }} />
-            </Box>
-
-            {/* Плавающий счетчик компаний */}
-            <Box
-              sx={{
-                position: 'absolute',
-                top: -22,
-                right: -8,
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-                backdropFilter: 'blur(10px)',
-                border: '1px solid',
-                borderColor: alpha('#FFFFFF', 0.3),
-                color: 'white',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '1.125rem',
-                boxShadow: `0 4px 16px ${alpha(GLASS_COLORS.success, 0.4)}`,
-                opacity: 0.8,
-                transition: 'all 0.3s cubic-bezier(0.2, 0, 0, 1)',
-              }}
-            >
-              {companies.length}
-            </Box>
-          </Box>
 
           {/* Главный заголовок */}
           <Typography
@@ -665,7 +493,6 @@ export const CompaniesPage: React.FC = () => {
               letterSpacing: '-0.02em',
               mb: 3,
               fontSize: { xs: '2.5rem', sm: '3rem', md: '3.5rem' },
-              textShadow: '0 4px 20px rgba(255,255,255,0.5)',
             }}
           >
             Подготовка к собеседованиям
@@ -694,10 +521,8 @@ export const CompaniesPage: React.FC = () => {
             elevation={0}
             sx={{
               p: 3,
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
             }}
@@ -731,7 +556,6 @@ export const CompaniesPage: React.FC = () => {
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover fieldset': {
                       borderColor: GLASS_COLORS.primary,
                       borderWidth: 2,
@@ -763,7 +587,6 @@ export const CompaniesPage: React.FC = () => {
                   }}
                 />
                 <Chip
-                  icon={<span>💡</span>}
                   label="Junior"
                   onClick={() => handleDifficultyChange('junior')}
                   sx={{
@@ -774,7 +597,6 @@ export const CompaniesPage: React.FC = () => {
                   }}
                 />
                 <Chip
-                  icon={<span>🛠️</span>}
                   label="Middle"
                   onClick={() => handleDifficultyChange('middle')}
                   sx={{
@@ -785,7 +607,6 @@ export const CompaniesPage: React.FC = () => {
                   }}
                 />
                 <Chip
-                  icon={<span>🔥</span>}
                   label="Senior"
                   onClick={() => handleDifficultyChange('senior')}
                   sx={{
@@ -849,10 +670,8 @@ export const CompaniesPage: React.FC = () => {
             elevation={0}
             sx={{
               p: { xs: 2, sm: 3 },
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               width: '100%',
@@ -866,7 +685,6 @@ export const CompaniesPage: React.FC = () => {
                 left: 0,
                 right: 0,
                 height: '100%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                 opacity: 0.3,
                 pointerEvents: 'none',
               },
@@ -890,7 +708,6 @@ export const CompaniesPage: React.FC = () => {
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     minWidth: { xs: 36, sm: 40, md: 44 },
                     height: { xs: 36, sm: 40, md: 44 },
                     margin: { xs: '0 2px', sm: '0 4px' },
@@ -899,16 +716,13 @@ export const CompaniesPage: React.FC = () => {
                       backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                       borderColor: GLASS_COLORS.primary,
                       color: GLASS_COLORS.primary,
-                      transform: 'translateY(-2px)',
                     },
                     '&.Mui-selected': {
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                      background: GLASS_COLORS.primary,
                       color: 'white',
                       borderColor: GLASS_COLORS.primary,
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-                        transform: 'translateY(-2px)',
+                        background: alpha(GLASS_COLORS.primary, 0.9),
                       },
                     },
                     '&.Mui-disabled': {
@@ -926,7 +740,6 @@ export const CompaniesPage: React.FC = () => {
                     '&.MuiPaginationItem-ellipsis': {
                       border: 'none',
                       background: 'transparent',
-                      backdropFilter: 'none',
                       minWidth: { xs: 24, sm: 32, md: 36 },
                       height: { xs: 24, sm: 32, md: 36 },
                       color: GLASS_COLORS.textSecondary,

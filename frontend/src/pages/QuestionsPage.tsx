@@ -73,63 +73,8 @@ import { useTheme as useThemeContext } from '../context/ThemeContext';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { NavigationBar } from '../components/NavigationBar';
+import { getGlassColors, useGlassColors } from '../theme/glass';
 
-// Стеклянная цветовая палитра iOS 26 Liquid Glass - теперь реагирует на смену темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)', // Яркий киберпанк голубой
-      secondary: 'rgba(138, 43, 226, 0.8)', // Яркий фиолетовый
-      accent: 'rgba(0, 255, 200, 0.9)', // Киберпанк аква
-      background: 'rgba(20, 20, 40, 0.6)', // Тёмный фон
-      surface: 'rgba(30, 30, 60, 0.7)', // Тёмная поверхность
-      surfaceDark: 'rgba(40, 40, 80, 0.8)', // Ещё темнее
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)', // Тёмная граница
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)', // Яркий зеленый
-      error: 'rgba(255, 50, 100, 0.9)', // Яркий красный
-      warning: 'rgba(255, 150, 0, 0.9)', // Яркий оранжевый
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)', // Яркий фиолетовый
-      blue: 'rgba(0, 180, 255, 0.9)', // Яркий голубой
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-  
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)', // iOS синий с прозрачностью
-    secondary: 'rgba(94, 92, 230, 0.75)', // Фиолетово-синий
-    accent: 'rgba(90, 200, 250, 0.9)', // Голубой акцент
-    background: 'rgba(240, 244, 250, 0.4)', // Полупрозрачный фон
-    surface: 'rgba(255, 255, 255, 0.6)', // Стеклянная поверхность
-    surfaceDark: 'rgba(255, 255, 255, 0.8)', // Более плотное стекло
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)', // Стеклянная граница
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)', // iOS зеленый
-    error: 'rgba(255, 59, 48, 0.8)', // iOS красный
-    warning: 'rgba(255, 149, 0, 0.8)', // iOS оранжевый
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)', // iOS фиолетовый
-    blue: 'rgba(0, 122, 255, 0.8)', // iOS синий
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
-
-// Старая константа оставляем для совместимости, по умолчанию light mode
-const GLASS_COLORS = getGlassColors('light');
 
 // Вспомогательная функция для меток сортировки
 const getSortLabel = (sortBy: string) => {
@@ -171,6 +116,7 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
   onClick,
   isCompletionFilter = false
 }) => {
+  const GLASS_COLORS = useGlassColors();
   // Специальный стиль для фильтра по выполненным
   if (isCompletionFilter) {
     return (
@@ -180,10 +126,8 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
         sx={{
           minWidth: 250,
           p: 3,
-          borderRadius: 4,
+          borderRadius: 3,
           background: GLASS_COLORS.surface,
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
           border: '2px solid',
           borderColor: isActive ? GLASS_COLORS.success : GLASS_COLORS.border,
           height: '100%',
@@ -198,7 +142,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
             left: 0,
             right: 0,
             height: '100%',
-            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
             opacity: 0,
             transition: 'opacity 0.4s ease',
           },
@@ -209,16 +152,12 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
             left: -20,
             right: -20,
             bottom: -20,
-            background: `radial-gradient(circle at 30% 30%, ${GLASS_COLORS.success} 0%, transparent 70%)`,
             opacity: isActive ? 0.3 : 0,
             zIndex: -1,
-            filter: 'blur(30px)',
             transition: 'opacity 0.4s ease',
           },
           '&:hover': {
-            transform: 'translateY(-4px) scale(1.02)',
             borderColor: isActive ? GLASS_COLORS.success : GLASS_COLORS.borderGlow,
-            boxShadow: `0 16px 32px ${alpha(GLASS_COLORS.success, 0.2)}`,
             '&::before': {
               opacity: 1,
             },
@@ -233,9 +172,8 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               justifyContent: 'center',
               width: 52,
               height: 52,
-              borderRadius: '16px',
+              borderRadius: '12px',
               background: isActive ? alpha(GLASS_COLORS.success, 0.2) : alpha(GLASS_COLORS.success, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.success, 0.3),
               color: isActive ? GLASS_COLORS.success : alpha(GLASS_COLORS.success, 0.7),
@@ -293,7 +231,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               borderRadius: 3,
               backgroundColor: alpha(GLASS_COLORS.border, 0.5),
               overflow: 'hidden',
-              backdropFilter: 'blur(10px)',
             }}
           >
             <Box
@@ -301,9 +238,8 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
                 width: `${Math.min(percentage, 100)}%`,
                 height: '100%',
                 borderRadius: 3,
-                background: `linear-gradient(90deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                background: GLASS_COLORS.success,
                 transition: 'width 1s ease-out',
-                boxShadow: `0 2px 8px ${alpha(GLASS_COLORS.success, 0.3)}`,
               }}
             />
           </Box>
@@ -333,7 +269,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               height: 8,
               borderRadius: '50%',
               backgroundColor: GLASS_COLORS.success,
-              boxShadow: `0 0 12px ${GLASS_COLORS.success}`,
             }}
           />
         )}
@@ -349,10 +284,8 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
       sx={{
         minWidth: 250,
         p: 3,
-        borderRadius: 4,
+        borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '2px solid',
         borderColor: isActive ? color : GLASS_COLORS.border,
         height: '100%',
@@ -367,7 +300,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0,
           transition: 'opacity 0.4s ease',
         },
@@ -378,16 +310,12 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
           left: -20,
           right: -20,
           bottom: -20,
-          background: `radial-gradient(circle at 30% 30%, ${color} 0%, transparent 70%)`,
           opacity: isActive ? 0.3 : 0,
           zIndex: -1,
-          filter: 'blur(30px)',
           transition: 'opacity 0.4s ease',
         },
         '&:hover': {
-          transform: 'translateY(-6px) scale(1.02)',
           borderColor: isActive ? color : GLASS_COLORS.borderGlow,
-          boxShadow: `0 20px 40px ${alpha(color, 0.15)}`,
           '&::before': {
             opacity: 1,
           },
@@ -406,14 +334,12 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
             justifyContent: 'center',
             width: 52,
             height: 52,
-            borderRadius: '16px',
+            borderRadius: '12px',
             background: alpha(color, isActive ? 0.25 : 0.15),
-            backdropFilter: 'blur(10px)',
             border: '1px solid',
             borderColor: alpha(color, 0.3),
             color: color,
             flexShrink: 0,
-            boxShadow: `0 8px 16px ${alpha(color, 0.2)}`,
           }}
         >
           {icon}
@@ -458,7 +384,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               fontSize: '3rem',
               lineHeight: 1,
               letterSpacing: '-0.02em',
-              textShadow: `0 4px 12px ${alpha(color, 0.3)}`,
             }}
           >
             {value}
@@ -471,7 +396,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               sx={{
                 fontWeight: 600,
                 backgroundColor: alpha(color, 0.15),
-                backdropFilter: 'blur(10px)',
                 color: color,
                 border: '1px solid',
                 borderColor: alpha(color, 0.3),
@@ -494,7 +418,6 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
             borderRadius: 3,
             backgroundColor: alpha(GLASS_COLORS.border, 0.5),
             overflow: 'hidden',
-            backdropFilter: 'blur(10px)',
           }}
         >
           <Box
@@ -502,9 +425,8 @@ const GlassEnhancedStatCard: React.FC<EnhancedStatCardProps> = ({
               width: `${Math.min(percentage, 100)}%`,
               height: '100%',
               borderRadius: 3,
-              background: `linear-gradient(90deg, ${color} 0%, ${alpha(color, 0.6)} 100%)`,
+              background: color,
               transition: 'width 1s ease-out',
-              boxShadow: `0 2px 8px ${alpha(color, 0.3)}`,
             }}
           />
         </Box>
@@ -538,6 +460,7 @@ const GlassStatisticsSection: React.FC<{
   activeCompletionFilter?: boolean;
   completionPercentage: number;
 }> = ({ total, easy, medium, hard, onFilterSelect, onCompletionFilterSelect, activeFilter, activeCompletionFilter, completionPercentage }) => {
+  const GLASS_COLORS = useGlassColors();
   const stats = [
     {
       title: 'Всего вопросов',
@@ -607,7 +530,6 @@ const GlassStatisticsSection: React.FC<{
                 mb: 1,
                 fontSize: { xs: '1.75rem', sm: '2.25rem' },
                 letterSpacing: '-0.02em',
-                textShadow: '0 2px 10px rgba(255,255,255,0.5)',
               }}
             >
               Статистика вопросов
@@ -628,7 +550,6 @@ const GlassStatisticsSection: React.FC<{
                   sx={{
                     ml: 2,
                     backgroundColor: alpha(GLASS_COLORS.success, 0.15),
-                    backdropFilter: 'blur(10px)',
                     color: GLASS_COLORS.success,
                     fontWeight: 600,
                     border: '1px solid',
@@ -667,10 +588,8 @@ const GlassStatisticsSection: React.FC<{
             elevation={0}
             sx={{
               p: 3,
-              borderRadius: 4,
+              borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
             }}
@@ -696,8 +615,7 @@ const GlassStatisticsSection: React.FC<{
                     flex: easy,
                     height: 32,
                     borderRadius: 2,
-                    background: `linear-gradient(90deg, ${GLASS_COLORS.success} 0%, ${alpha(GLASS_COLORS.success, 0.6)} 100%)`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.success,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.success, 0.3),
                     position: 'relative',
@@ -705,7 +623,6 @@ const GlassStatisticsSection: React.FC<{
                     transition: 'all 0.3s',
                     '&:hover': {
                       transform: 'scaleY(1.2)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.success, 0.3)}`,
                     },
                   }}
                 >
@@ -720,7 +637,6 @@ const GlassStatisticsSection: React.FC<{
                       fontWeight: 700,
                       fontSize: '0.75rem',
                       whiteSpace: 'nowrap',
-                      textShadow: '0 2px 4px rgba(0,0,0,0.2)',
                     }}
                   >
                     {easy} ({((easy / total) * 100).toFixed(1)}%)
@@ -734,8 +650,7 @@ const GlassStatisticsSection: React.FC<{
                     flex: medium,
                     height: 40,
                     borderRadius: 2,
-                    background: `linear-gradient(90deg, ${GLASS_COLORS.warning} 0%, ${alpha(GLASS_COLORS.warning, 0.6)} 100%)`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.warning,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.warning, 0.3),
                     position: 'relative',
@@ -743,7 +658,6 @@ const GlassStatisticsSection: React.FC<{
                     transition: 'all 0.3s',
                     '&:hover': {
                       transform: 'scaleY(1.2)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.warning, 0.3)}`,
                     },
                   }}
                 >
@@ -758,7 +672,6 @@ const GlassStatisticsSection: React.FC<{
                       fontWeight: 700,
                       fontSize: '0.75rem',
                       whiteSpace: 'nowrap',
-                      textShadow: '0 2px 4px rgba(0,0,0,0.2)',
                     }}
                   >
                     {medium} ({((medium / total) * 100).toFixed(1)}%)
@@ -772,8 +685,7 @@ const GlassStatisticsSection: React.FC<{
                     flex: hard,
                     height: 48,
                     borderRadius: 2,
-                    background: `linear-gradient(90deg, ${GLASS_COLORS.error} 0%, ${alpha(GLASS_COLORS.error, 0.6)} 100%)`,
-                    backdropFilter: 'blur(10px)',
+                    background: GLASS_COLORS.error,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.error, 0.3),
                     position: 'relative',
@@ -781,7 +693,6 @@ const GlassStatisticsSection: React.FC<{
                     transition: 'all 0.3s',
                     '&:hover': {
                       transform: 'scaleY(1.2)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.error, 0.3)}`,
                     },
                   }}
                 >
@@ -796,7 +707,6 @@ const GlassStatisticsSection: React.FC<{
                       fontWeight: 700,
                       fontSize: '0.75rem',
                       whiteSpace: 'nowrap',
-                      textShadow: '0 2px 4px rgba(0,0,0,0.2)',
                     }}
                   >
                     {hard} ({((hard / total) * 100).toFixed(1)}%)
@@ -850,6 +760,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
   onCompletionChange,
   currentUserId,
 }) => {
+  const GLASS_COLORS = useGlassColors();
   const [isCompleted, setIsCompleted] = useState(false);
   const [isCompletionLoading, setIsCompletionLoading] = useState(false);
 
@@ -919,10 +830,8 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
       elevation={0}
       sx={{
         cursor: 'pointer',
-        borderRadius: 4,
+        borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '1px solid',
         borderColor: GLASS_COLORS.border,
         transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
@@ -937,7 +846,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0,
           transition: 'opacity 0.4s ease',
         },
@@ -948,16 +856,12 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
           left: -20,
           right: -20,
           bottom: -20,
-          background: `radial-gradient(circle at 30% 30%, ${isCompleted ? GLASS_COLORS.success : GLASS_COLORS.primary} 0%, transparent 70%)`,
           opacity: 0,
           zIndex: -1,
-          filter: 'blur(30px)',
           transition: 'opacity 0.4s ease',
         },
         '&:hover': {
-          transform: 'translateY(-3px) scale(1.01)',
           borderColor: isCompleted ? GLASS_COLORS.success : GLASS_COLORS.borderGlow,
-          boxShadow: `0 16px 32px ${alpha(isCompleted ? GLASS_COLORS.success : GLASS_COLORS.primary, 0.15)}`,
           '&::before': {
             opacity: 1,
           },
@@ -977,9 +881,8 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
             sx={{
               width: 48,
               height: 48,
-              borderRadius: '16px',
+              borderRadius: '12px',
               background: alpha(GLASS_COLORS.primary, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.primary, 0.3),
               color: GLASS_COLORS.primary,
@@ -1025,7 +928,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                 p: 0.5,
                 borderRadius: 2,
                 backgroundColor: alpha(GLASS_COLORS.surface, 0.1),
-                backdropFilter: 'blur(5px)',
                 display: 'inline-flex',
               }}
             >
@@ -1045,13 +947,10 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                   size="small"
                   icon={<BoltIcon sx={{ 
                     fontSize: { xs: '1.2rem', sm: '0.9rem' },
-                    filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))'
                   }} />}
                   sx={{
                     fontWeight: 600,
-                    background: `linear-gradient(135deg, ${alpha(getDifficultyColor(question.difficulty), 0.2)} 0%, ${alpha(getDifficultyColor(question.difficulty), 0.1)} 100%)`,
-                    backdropFilter: 'blur(20px)',
-                    WebkitBackdropFilter: 'blur(20px)',
+                    background: alpha(getDifficultyColor(question.difficulty), 0.2),
                     color: getDifficultyColor(question.difficulty),
                     border: '1px solid',
                     borderColor: alpha(getDifficultyColor(question.difficulty), 0.4),
@@ -1060,7 +959,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                     width: { xs: 32, sm: 'auto' },
                     justifyContent: 'center',
                     borderRadius: '8px', // Более квадратные, как в macOS
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.05), 0 0 0 1px rgba(255,255,255,0.3) inset',
                     transition: 'all 0.2s ease',
                     '& .MuiChip-icon': {
                       color: getDifficultyColor(question.difficulty),
@@ -1072,9 +970,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                       px: 1.5,
                     },
                     '&:hover': {
-                      background: `linear-gradient(135deg, ${alpha(getDifficultyColor(question.difficulty), 0.3)} 0%, ${alpha(getDifficultyColor(question.difficulty), 0.2)} 100%)`,
-                      transform: 'translateY(-1px)',
-                      boxShadow: `0 4px 12px ${alpha(getDifficultyColor(question.difficulty), 0.2)}, 0 0 0 1px rgba(255,255,255,0.5) inset`,
+                      background: alpha(getDifficultyColor(question.difficulty), 0.3),
                       borderColor: alpha(getDifficultyColor(question.difficulty), 0.6),
                     },
                   }}
@@ -1088,7 +984,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                     icon={React.createElement(categoryIconMap[categoryName] || CategoryIcon, { 
                       sx: { 
                         fontSize: { xs: '1.2rem', sm: '0.9rem' },
-                        filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))',
                       } 
                     })}
                     label={
@@ -1102,9 +997,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                     size="small"
                     sx={{
                       fontWeight: 500,
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.info, 0.15)} 0%, ${alpha(GLASS_COLORS.info, 0.05)} 100%)`,
-                      backdropFilter: 'blur(20px)',
-                      WebkitBackdropFilter: 'blur(20px)',
+                      background: alpha(GLASS_COLORS.info, 0.15),
                       color: GLASS_COLORS.info,
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.info, 0.3),
@@ -1113,7 +1006,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                       width: { xs: 32, sm: 'auto' },
                       justifyContent: 'center',
                       borderRadius: '8px',
-                      boxShadow: '0 2px 8px rgba(0,0,0,0.05), 0 0 0 1px rgba(255,255,255,0.3) inset',
                       transition: 'all 0.2s ease',
                       '& .MuiChip-icon': {
                         fontSize: { xs: '1.2rem', sm: '0.9rem' },
@@ -1123,9 +1015,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                         display: { xs: 'none', sm: 'block' },
                       },
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.info, 0.25)} 0%, ${alpha(GLASS_COLORS.info, 0.15)} 100%)`,
-                        transform: 'translateY(-1px)',
-                        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.info, 0.15)}, 0 0 0 1px rgba(255,255,255,0.5) inset`,
+                        background: alpha(GLASS_COLORS.info, 0.25),
                         borderColor: alpha(GLASS_COLORS.info, 0.5),
                       },
                     }}
@@ -1139,7 +1029,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                   <Chip
                     icon={<PersonIcon sx={{ 
                       fontSize: { xs: '1.2rem', sm: '0.9rem' },
-                      filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.1))'
                     }} />}
                     label={
                       <Box sx={{ 
@@ -1152,9 +1041,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                     size="small"
                     sx={{
                       fontWeight: 500,
-                      background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.purple, 0.15)} 0%, ${alpha(GLASS_COLORS.purple, 0.05)} 100%)`,
-                      backdropFilter: 'blur(20px)',
-                      WebkitBackdropFilter: 'blur(20px)',
+                      background: alpha(GLASS_COLORS.purple, 0.15),
                       color: GLASS_COLORS.purple,
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.purple, 0.3),
@@ -1163,7 +1050,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                       width: { xs: 32, sm: 'auto' },
                       justifyContent: 'center',
                       borderRadius: '8px',
-                      boxShadow: '0 2px 8px rgba(0,0,0,0.05), 0 0 0 1px rgba(255,255,255,0.3) inset',
                       transition: 'all 0.2s ease',
                       '& .MuiChip-icon': {
                         fontSize: { xs: '1.2rem', sm: '0.9rem' },
@@ -1174,9 +1060,7 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
                         px: 1.5,
                       },
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.purple, 0.25)} 0%, ${alpha(GLASS_COLORS.purple, 0.15)} 100%)`,
-                        transform: 'translateY(-1px)',
-                        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.purple, 0.15)}, 0 0 0 1px rgba(255,255,255,0.5) inset`,
+                        background: alpha(GLASS_COLORS.purple, 0.25),
                         borderColor: alpha(GLASS_COLORS.purple, 0.5),
                       },
                     }}
@@ -1203,7 +1087,6 @@ const GlassQuestionCard: React.FC<GlassQuestionCardProps> = ({
             sx={{
               color: isCompleted ? GLASS_COLORS.success : GLASS_COLORS.textSecondary,
               backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: isCompleted ? alpha(GLASS_COLORS.success, 0.3) : GLASS_COLORS.border,
               '&:hover': {
@@ -1247,7 +1130,9 @@ interface GlassFilterButtonProps {
   color?: string;
 }
 
-const GlassFilterButton: React.FC<GlassFilterButtonProps> = ({ active, onClick, children, color }) => (
+const GlassFilterButton: React.FC<GlassFilterButtonProps> = ({ active, onClick, children, color }) => {
+  const GLASS_COLORS = useGlassColors();
+  return (
   <Button
     variant={active ? 'contained' : 'outlined'}
     onClick={onClick}
@@ -1259,23 +1144,22 @@ const GlassFilterButton: React.FC<GlassFilterButtonProps> = ({ active, onClick, 
       py: 1,
       borderWidth: '2px',
       borderColor: active ? (color || GLASS_COLORS.primary) : GLASS_COLORS.border,
-      background: active ? `linear-gradient(135deg, ${color || GLASS_COLORS.primary}, ${alpha(color || GLASS_COLORS.primary, 0.7)})` : GLASS_COLORS.surface,
-      backdropFilter: 'blur(10px)',
+      background: active ? color || GLASS_COLORS.primary : GLASS_COLORS.surface,
       color: active ? 'white' : (color || GLASS_COLORS.textPrimary),
       fontSize: '0.875rem',
       '&:hover': {
         borderColor: color || GLASS_COLORS.primary,
         background: active 
-          ? `linear-gradient(135deg, ${alpha(color || GLASS_COLORS.primary, 0.9)}, ${alpha(color || GLASS_COLORS.primary, 0.6)})`
+          ? alpha(color || GLASS_COLORS.primary, 0.9)
           : alpha(color || GLASS_COLORS.primary, 0.1),
-        transform: 'translateY(-1px)',
       },
       transition: 'all 0.3s ease',
     }}
   >
     {children}
   </Button>
-);
+  );
+};
 
 
 const categoryIconMap: Record<string, React.ElementType> = {
@@ -1327,15 +1211,14 @@ const GlassFiltersPanel: React.FC<{
   isCompletedFilter,
   setIsCompletedFilter,
 }) => {
+  const GLASS_COLORS = useGlassColors();
   return (
     <Paper
       elevation={0}
       sx={{
         p: 3,
-        borderRadius: 4,
+        borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(30px)',
-        WebkitBackdropFilter: 'blur(30px)',
         border: '1px solid',
         borderColor: GLASS_COLORS.border,
         height: 'fit-content',
@@ -1349,7 +1232,6 @@ const GlassFiltersPanel: React.FC<{
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
           opacity: 0.5,
           pointerEvents: 'none',
         },
@@ -1402,7 +1284,6 @@ const GlassFiltersPanel: React.FC<{
               '& .MuiOutlinedInput-root': {
                 borderRadius: 3,
                 background: GLASS_COLORS.background,
-                backdropFilter: 'blur(10px)',
                 '&:hover fieldset': {
                   borderColor: GLASS_COLORS.primary,
                   borderWidth: 2,
@@ -1499,7 +1380,6 @@ const GlassFiltersPanel: React.FC<{
                           height: 20,
                           fontSize: '0.7rem',
                           backgroundColor: alpha(GLASS_COLORS.info, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.info,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.info, 0.3),
@@ -1512,7 +1392,6 @@ const GlassFiltersPanel: React.FC<{
               sx={{
                 borderRadius: 3,
                 background: GLASS_COLORS.background,
-                backdropFilter: 'blur(10px)',
                 '&:hover .MuiOutlinedInput-notchedOutline': {
                   borderColor: GLASS_COLORS.primary,
                 },
@@ -1556,7 +1435,6 @@ const GlassFiltersPanel: React.FC<{
                           height: 20,
                           fontSize: '0.7rem',
                           backgroundColor: alpha(GLASS_COLORS.info, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.info,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.info, 0.3),
@@ -1661,7 +1539,6 @@ const GlassFiltersPanel: React.FC<{
                           height: 6,
                           borderRadius: '50%',
                           backgroundColor: GLASS_COLORS.primary,
-                          boxShadow: `0 0 8px ${GLASS_COLORS.primary}`,
                         }}
                       />
                       <Typography sx={{ color: GLASS_COLORS.textPrimary, fontWeight: 600 }}>
@@ -1675,7 +1552,6 @@ const GlassFiltersPanel: React.FC<{
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.primary, 0.3),
                   background: alpha(GLASS_COLORS.primary, 0.05),
-                  backdropFilter: 'blur(10px)',
                   '&:hover .MuiOutlinedInput-notchedOutline': {
                     borderColor: GLASS_COLORS.primary,
                     borderWidth: 2,
@@ -1780,14 +1656,13 @@ const GlassFiltersPanel: React.FC<{
                   borderWidth: 2,
                   borderRadius: 3,
                   borderColor: sortDir === 'asc' ? GLASS_COLORS.primary : GLASS_COLORS.border,
-                  background: sortDir === 'asc' ? `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})` : GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
+                  background: sortDir === 'asc' ? GLASS_COLORS.primary : GLASS_COLORS.surface,
                   color: sortDir === 'asc' ? 'white' : GLASS_COLORS.textPrimary,
                   fontWeight: 600,
                   '&:hover': {
                     borderColor: sortDir === 'asc' ? GLASS_COLORS.primary : GLASS_COLORS.primary,
                     background: sortDir === 'asc' 
-                      ? `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`
+                      ? alpha(GLASS_COLORS.primary, 0.9)
                       : alpha(GLASS_COLORS.primary, 0.1),
                   },
                 }}
@@ -1807,14 +1682,13 @@ const GlassFiltersPanel: React.FC<{
                   borderWidth: 2,
                   borderRadius: 3,
                   borderColor: sortDir === 'desc' ? GLASS_COLORS.primary : GLASS_COLORS.border,
-                  background: sortDir === 'desc' ? `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})` : GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
+                  background: sortDir === 'desc' ? GLASS_COLORS.primary : GLASS_COLORS.surface,
                   color: sortDir === 'desc' ? 'white' : GLASS_COLORS.textPrimary,
                   fontWeight: 600,
                   '&:hover': {
                     borderColor: sortDir === 'desc' ? GLASS_COLORS.primary : GLASS_COLORS.primary,
                     background: sortDir === 'desc' 
-                      ? `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`
+                      ? alpha(GLASS_COLORS.primary, 0.9)
                       : alpha(GLASS_COLORS.primary, 0.1),
                   },
                 }}
@@ -1852,14 +1726,13 @@ const GlassFiltersPanel: React.FC<{
                   border: '1px solid',
                   borderColor: limit === itemLimit ? GLASS_COLORS.primary : GLASS_COLORS.border,
                   background: limit === itemLimit 
-                    ? `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`
+                    ? GLASS_COLORS.primary
                     : GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   color: limit === itemLimit ? 'white' : GLASS_COLORS.textPrimary,
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     background: limit === itemLimit 
-                      ? `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`
+                      ? alpha(GLASS_COLORS.primary, 0.9)
                       : alpha(GLASS_COLORS.primary, 0.1),
                   },
                   transition: 'all 0.3s ease',
@@ -1886,11 +1759,9 @@ const GlassFiltersPanel: React.FC<{
             fontWeight: 600,
             fontSize: '1rem',
             background: GLASS_COLORS.surface,
-            backdropFilter: 'blur(10px)',
             '&:hover': {
               borderColor: GLASS_COLORS.primary,
               background: alpha(GLASS_COLORS.primary, 0.1),
-              transform: 'translateY(-1px)',
             },
             transition: 'all 0.3s ease',
           }}
@@ -2241,7 +2112,6 @@ export const QuestionsPage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
 
       }}
     >
@@ -2258,133 +2128,6 @@ export const QuestionsPage: React.FC = () => {
 
         {/* Hero Section в стеклянном стиле */}
         <Box sx={{ mb: 6, textAlign: 'center', position: 'relative', mt: 7}}>
-          {/* Основная иконка с интерактивными элементами */}
-          <Box
-            sx={{
-              position: 'relative',
-              display: 'inline-block',
-              cursor: 'pointer',
-              mb: 3,
-              '&:hover .icon-wrapper': {
-                transform: 'rotate(10deg) scale(1.05)',
-              },
-              '&:hover .question-count': {
-                opacity: 1,
-                transform: 'translateY(0)',
-              },
-            }}
-          >
-            <Box
-              className="icon-wrapper"
-              sx={{
-                display: 'inline-flex',
-                p: 3,
-                borderRadius: '24px',
-                background: alpha(GLASS_COLORS.primary, 0.15),
-                backdropFilter: 'blur(20px)',
-                border: '1px solid',
-                borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                color: GLASS_COLORS.primary,
-                boxShadow: `0 8px 32px ${alpha(GLASS_COLORS.primary, 0.2)}`,
-                transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
-                position: 'relative',
-                overflow: 'hidden',
-                '&:before': {
-                  content: '""',
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  background: `conic-gradient(from 0deg, ${alpha(GLASS_COLORS.primary, 0.3)} 0%, transparent 30%)`,
-                  opacity: 0,
-                  transition: 'opacity 0.3s',
-                },
-                '&:hover:before': {
-                  opacity: 1,
-                },
-              }}
-              onClick={() => {
-                handleResetFilters();
-                setLimit(10);
-                setPage(1);
-              }}
-            >
-              <QuestionIcon sx={{ fontSize: 56 }} />
-            </Box>
-
-            {/* Плавающий счетчик вопросов */}
-            <Box
-              className="question-count"
-              sx={{
-                position: 'absolute',
-                top: -22,
-                right: -8,
-                width: 48,
-                height: 48,
-                borderRadius: '50%',
-                background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-                backdropFilter: 'blur(10px)',
-                border: '1px solid',
-                borderColor: alpha('#FFFFFF', 0.3),
-                color: 'white',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '1.125rem',
-                boxShadow: `0 4px 16px ${alpha(GLASS_COLORS.success, 0.4)}`,
-                opacity: 0.8,
-                transform: 'translateY(10px)',
-                transition: 'all 0.3s cubic-bezier(0.2, 0, 0, 1)',
-              }}
-            >
-              {total}
-            </Box>
-
-            {/* Индикатор сложности */}
-            <Box
-              sx={{
-                position: 'absolute',
-                bottom: 10,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                display: 'flex',
-                gap: 0.5,
-              }}
-            >
-              <Box
-                sx={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: totalCounts.easy > 0 ? GLASS_COLORS.success : alpha(GLASS_COLORS.success, 0.3),
-                  boxShadow: totalCounts.easy > 0 ? `0 0 8px ${GLASS_COLORS.success}` : 'none',
-                  transition: 'all 0.3s',
-                }}
-              />
-              <Box
-                sx={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: totalCounts.medium > 0 ? GLASS_COLORS.warning : alpha(GLASS_COLORS.warning, 0.3),
-                  boxShadow: totalCounts.medium > 0 ? `0 0 8px ${GLASS_COLORS.warning}` : 'none',
-                  transition: 'all 0.3s',
-                }}
-              />
-              <Box
-                sx={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  backgroundColor: totalCounts.hard > 0 ? GLASS_COLORS.error : alpha(GLASS_COLORS.error, 0.3),
-                  boxShadow: totalCounts.hard > 0 ? `0 0 8px ${GLASS_COLORS.error}` : 'none',
-                  transition: 'all 0.3s',
-                }}
-              />
-            </Box>
-          </Box>
 
           {/* Заголовок с интерактивной статистикой */}
           <Box
@@ -2393,9 +2136,6 @@ export const QuestionsPage: React.FC = () => {
               display: 'inline-block',
               mb: 2,
               cursor: 'pointer',
-              '&:hover .progress-bar': {
-                width: '100%',
-              },
             }}
             onClick={() => {
               const statsElement = document.getElementById('statistics-section');
@@ -2412,28 +2152,11 @@ export const QuestionsPage: React.FC = () => {
                 letterSpacing: '-0.02em',
                 mb: 3,
                 fontSize: { xs: '2.5rem', sm: '3rem', md: '3.5rem' },
-                textShadow: '0 4px 20px rgba(255,255,255,0.5)',
                 position: 'relative',
                 display: 'inline-block',
-                mr: 2,
-                ml: 5
               }}
             >
-              InterviewBox
-              {/* Подчеркивание-прогресс бар */}
-              <Box
-                className="progress-bar"
-                sx={{
-                  position: 'absolute',
-                  bottom: -10,
-                  left: 0,
-                  width: '60%',
-                  height: 4,
-                  borderRadius: 2,
-                  background: `linear-gradient(90deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.success} 100%)`,
-                  transition: 'width 0.6s cubic-bezier(0.2, 0, 0, 1)',
-                }}
-              />
+              Вопросы для собеседований
             </Typography>
           </Box>
 
@@ -2462,8 +2185,7 @@ export const QuestionsPage: React.FC = () => {
                   setPage(1);
                 }}
                 sx={{
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                  backdropFilter: 'blur(10px)',
+                  background: GLASS_COLORS.primary,
                   border: '1px solid',
                   borderColor: alpha('#FFFFFF', 0.3),
                   color: 'white',
@@ -2473,9 +2195,7 @@ export const QuestionsPage: React.FC = () => {
                   fontWeight: 600,
                   fontSize: '0.875rem',
                   '&:hover': {
-                    background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.secondary, 0.9)})`,
-                    transform: 'translateY(-2px)',
-                    boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+                    background: alpha(GLASS_COLORS.primary, 0.9),
                   },
                   transition: 'all 0.3s ease',
                 }}
@@ -2530,11 +2250,9 @@ export const QuestionsPage: React.FC = () => {
                   fontWeight: 600,
                   fontSize: '0.875rem',
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
-                    transform: 'translateY(-2px)',
                   },
                   transition: 'all 0.3s ease',
                 }}
@@ -2555,7 +2273,6 @@ export const QuestionsPage: React.FC = () => {
                     border: '1px dashed',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
                     background: alpha(GLASS_COLORS.primary, 0.1),
-                    backdropFilter: 'blur(10px)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 1,
@@ -2579,7 +2296,6 @@ export const QuestionsPage: React.FC = () => {
                       fontSize: '0.7rem',
                       fontWeight: 600,
                       backgroundColor: alpha(GLASS_COLORS.primary, 0.2),
-                      backdropFilter: 'blur(10px)',
                       color: GLASS_COLORS.primary,
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.primary, 0.3),
@@ -2626,8 +2342,6 @@ export const QuestionsPage: React.FC = () => {
               maxWidth: 350,
               p: 3,
               background: GLASS_COLORS.background,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               borderRight: '1px solid',
               borderColor: GLASS_COLORS.border,
             },
@@ -2702,7 +2416,6 @@ export const QuestionsPage: React.FC = () => {
                     py: 1.5,
                     fontSize: '1rem',
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     '&:hover': {
                       backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                     },
@@ -2722,10 +2435,8 @@ export const QuestionsPage: React.FC = () => {
                 elevation={0}
                 sx={{
                   p: 8,
-                  borderRadius: 4,
+                  borderRadius: 3,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(20px)',
-                  WebkitBackdropFilter: 'blur(20px)',
                   border: '1px solid',
                   borderColor: GLASS_COLORS.border,
                   textAlign: 'center',
@@ -2737,7 +2448,6 @@ export const QuestionsPage: React.FC = () => {
                     p: 3,
                     borderRadius: '50%',
                     background: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     display: 'inline-flex',
                     mb: 3,
                     border: '1px solid',
@@ -2762,8 +2472,7 @@ export const QuestionsPage: React.FC = () => {
                     variant="contained"
                     onClick={handleResetFilters}
                     sx={{
-                      background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
-                      backdropFilter: 'blur(10px)',
+                      background: GLASS_COLORS.primary,
                       border: '1px solid',
                       borderColor: alpha('#FFFFFF', 0.3),
                       color: 'white',
@@ -2773,9 +2482,7 @@ export const QuestionsPage: React.FC = () => {
                       fontWeight: 600,
                       fontSize: '1rem',
                       '&:hover': {
-                        background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-                        transform: 'translateY(-2px)',
-                        boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+                        background: alpha(GLASS_COLORS.primary, 0.9),
                       },
                       transition: 'all 0.3s ease',
                     }}
@@ -2826,22 +2533,17 @@ export const QuestionsPage: React.FC = () => {
                         transition: 'all 0.3s ease',
                         minWidth: { xs: 'auto', sm: 180 },
                         ...(user?.is_admin ? {
-                          background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-                          backdropFilter: 'blur(10px)',
+                          background: GLASS_COLORS.success,
                           border: '1px solid',
                           borderColor: alpha('#FFFFFF', 0.3),
                           color: 'white',
-                          boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.success, 0.3)}`,
                           '&:hover': {
-                            background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
-                            transform: 'translateY(-2px)',
-                            boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.success, 0.4)}`,
+                            background: alpha(GLASS_COLORS.success, 0.9),
                           }
                         } : {
                           borderColor: GLASS_COLORS.border,
                           color: GLASS_COLORS.textSecondary,
                           background: GLASS_COLORS.surface,
-                          backdropFilter: 'blur(8px)',
                           '&:hover': {
                             borderColor: GLASS_COLORS.primary,
                             backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
@@ -2871,7 +2573,6 @@ export const QuestionsPage: React.FC = () => {
                         sx={{
                           fontWeight: 600,
                           backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.primary,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.primary, 0.3),
@@ -2890,7 +2591,6 @@ export const QuestionsPage: React.FC = () => {
                         sx={{
                           fontWeight: 600,
                           backgroundColor: alpha(GLASS_COLORS.info, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.info,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.info, 0.3),
@@ -2909,7 +2609,6 @@ export const QuestionsPage: React.FC = () => {
                         sx={{
                           fontWeight: 600,
                           backgroundColor: alpha(GLASS_COLORS.warning, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.warning,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.warning, 0.3),
@@ -2928,7 +2627,6 @@ export const QuestionsPage: React.FC = () => {
                           backgroundColor: isCompletedFilter 
                             ? alpha(GLASS_COLORS.success, 0.15) 
                             : alpha(GLASS_COLORS.warning, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: isCompletedFilter ? GLASS_COLORS.success : GLASS_COLORS.warning,
                           border: '1px solid',
                           borderColor: isCompletedFilter 
@@ -2946,7 +2644,6 @@ export const QuestionsPage: React.FC = () => {
                         sx={{
                           fontWeight: 600,
                           backgroundColor: alpha(GLASS_COLORS.success, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.success,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.success, 0.3),
@@ -2962,7 +2659,6 @@ export const QuestionsPage: React.FC = () => {
                         sx={{
                           fontWeight: 600,
                           backgroundColor: alpha(GLASS_COLORS.warning, 0.15),
-                          backdropFilter: 'blur(10px)',
                           color: GLASS_COLORS.warning,
                           border: '1px solid',
                           borderColor: alpha(GLASS_COLORS.warning, 0.3),
@@ -2994,10 +2690,8 @@ export const QuestionsPage: React.FC = () => {
                     elevation={0}
                     sx={{
                       p: { xs: 2, sm: 3 },
-                      borderRadius: 4,
+                      borderRadius: 3,
                       background: GLASS_COLORS.surface,
-                      backdropFilter: 'blur(20px)',
-                      WebkitBackdropFilter: 'blur(20px)',
                       border: '1px solid',
                       borderColor: GLASS_COLORS.border,
                       width: '100%',
@@ -3010,7 +2704,6 @@ export const QuestionsPage: React.FC = () => {
                         left: 0,
                         right: 0,
                         height: '100%',
-                        background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                         opacity: 0.3,
                         pointerEvents: 'none',
                       },
@@ -3034,7 +2727,6 @@ export const QuestionsPage: React.FC = () => {
                             border: '1px solid',
                             borderColor: GLASS_COLORS.border,
                             background: GLASS_COLORS.surface,
-                            backdropFilter: 'blur(10px)',
                             minWidth: { xs: 36, sm: 40, md: 44 },
                             height: { xs: 36, sm: 40, md: 44 },
                             margin: { xs: '0 2px', sm: '0 4px' },
@@ -3043,16 +2735,13 @@ export const QuestionsPage: React.FC = () => {
                               backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                               borderColor: GLASS_COLORS.primary,
                               color: GLASS_COLORS.primary,
-                              transform: 'translateY(-2px)',
                             },
                             '&.Mui-selected': {
-                              background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                              background: GLASS_COLORS.primary,
                               color: 'white',
                               borderColor: GLASS_COLORS.primary,
-                              boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                               '&:hover': {
-                                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.6)})`,
-                                transform: 'translateY(-2px)',
+                                background: alpha(GLASS_COLORS.primary, 0.9),
                               },
                             },
                             '&.Mui-disabled': {
@@ -3072,7 +2761,6 @@ export const QuestionsPage: React.FC = () => {
                             '&.MuiPaginationItem-ellipsis': {
                               border: 'none',
                               background: 'transparent',
-                              backdropFilter: 'none',
                               minWidth: { xs: 24, sm: 32, md: 36 },
                               color: GLASS_COLORS.textSecondary,
                               '&:hover': {
@@ -3109,13 +2797,10 @@ export const QuestionsPage: React.FC = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
-            boxShadow: '0 24px 48px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
             maxHeight: '90vh',
           }
         }}
@@ -3139,7 +2824,6 @@ export const QuestionsPage: React.FC = () => {
                 mt: 2,
                 borderRadius: 3,
                 background: alpha(GLASS_COLORS.error, 0.15),
-                backdropFilter: 'blur(10px)',
                 border: '1px solid',
                 borderColor: alpha(GLASS_COLORS.error, 0.3),
                 color: GLASS_COLORS.error,
@@ -3173,7 +2857,6 @@ export const QuestionsPage: React.FC = () => {
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover fieldset': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -3193,7 +2876,6 @@ export const QuestionsPage: React.FC = () => {
                   '& .MuiOutlinedInput-root': {
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover fieldset': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -3219,7 +2901,6 @@ export const QuestionsPage: React.FC = () => {
                   sx={{
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover .MuiOutlinedInput-notchedOutline': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -3263,7 +2944,6 @@ export const QuestionsPage: React.FC = () => {
                   sx={{
                     borderRadius: 3,
                     background: GLASS_COLORS.background,
-                    backdropFilter: 'blur(10px)',
                     '&:hover .MuiOutlinedInput-notchedOutline': {
                       borderColor: GLASS_COLORS.primary,
                     },
@@ -3308,7 +2988,6 @@ export const QuestionsPage: React.FC = () => {
               py: 1,
               fontWeight: 600,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
@@ -3323,8 +3002,7 @@ export const QuestionsPage: React.FC = () => {
             disabled={!formData.category_id || !formData.title.trim() || !formData.slug.trim() || isSaving}
             startIcon={isSaving ? <CircularProgress size={20} color="inherit" /> : null}
             sx={{
-              background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
-              backdropFilter: 'blur(10px)',
+              background: GLASS_COLORS.success,
               border: '1px solid',
               borderColor: alpha('#FFFFFF', 0.3),
               color: 'white',
@@ -3333,7 +3011,7 @@ export const QuestionsPage: React.FC = () => {
               py: 1,
               fontWeight: 600,
               '&:hover': {
-                background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.success, 0.9)}, ${alpha(GLASS_COLORS.success, 0.6)})`,
+                background: alpha(GLASS_COLORS.success, 0.9),
               },
               '&:disabled': {
                 background: alpha(GLASS_COLORS.surface, 0.5),

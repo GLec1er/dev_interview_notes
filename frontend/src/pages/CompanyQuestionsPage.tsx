@@ -31,60 +31,7 @@ import { useTheme } from '../context/ThemeContext';
 import { companyService } from '../services/companyService';
 import { questionCompletionService } from '../services/questionCompletionService';
 import type { Company, Question } from '../types';
-
-// Получение цветов в зависимости от темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      accent: 'rgba(0, 255, 200, 0.9)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 80, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 150, 0, 0.9)',
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)',
-      blue: 'rgba(0, 180, 255, 0.9)',
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    accent: 'rgba(90, 200, 250, 0.9)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    blue: 'rgba(0, 122, 255, 0.8)',
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 // Получение цвета по сложности
 const getDifficultyColor = (difficulty: string, colors: any) => {
@@ -163,8 +110,6 @@ const CompanyQuestionItem: React.FC<CompanyQuestionItemProps> = ({
         p: 3,
         borderRadius: 3,
         background: colors.surface,
-        backdropFilter: 'blur(20px)',
-        WebkitBackdropFilter: 'blur(20px)',
         border: '1px solid',
         borderColor: isCompleted ? colors.success : colors.border,
         transition: 'all 0.3s ease',
@@ -178,14 +123,11 @@ const CompanyQuestionItem: React.FC<CompanyQuestionItemProps> = ({
           left: 0,
           right: 0,
           height: '100%',
-          background: `linear-gradient(135deg, ${colors.glassHighlight} 0%, transparent 100%)`,
           opacity: 0,
           transition: 'opacity 0.3s ease',
         },
         '&:hover': {
-          transform: 'translateY(-3px)',
           borderColor: isCompleted ? colors.success : colors.borderGlow,
-          boxShadow: `0 12px 24px ${alpha(isCompleted ? colors.success : colors.primary, 0.15)}`,
           '&::before': {
             opacity: 1,
           },
@@ -281,7 +223,6 @@ const CompanyQuestionItem: React.FC<CompanyQuestionItemProps> = ({
             transition: 'all 0.3s ease',
             '&:hover': {
               color: colors.success,
-              transform: 'scale(1.1)',
             },
           }}
         >
@@ -383,7 +324,6 @@ export const CompanyQuestionsPage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -410,12 +350,9 @@ export const CompanyQuestionsPage: React.FC = () => {
               alignItems: 'center',
               gap: 1,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(10px)',
               '&:hover': {
                 borderColor: GLASS_COLORS.primary,
                 background: alpha(GLASS_COLORS.primary, 0.1),
-                transform: 'translateX(-4px)',
-                boxShadow: `0 8px 24px ${alpha(GLASS_COLORS.primary, 0.2)}`,
               },
               transition: 'all 0.3s ease',
             }}
@@ -433,7 +370,6 @@ export const CompanyQuestionsPage: React.FC = () => {
               display: { xs: 'flex', sm: 'none' },
               color: GLASS_COLORS.primary,
               backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-              backdropFilter: 'blur(10px)',
               border: '1px solid',
               borderColor: alpha(GLASS_COLORS.primary, 0.3),
               '&:hover': {
@@ -492,8 +428,6 @@ export const CompanyQuestionsPage: React.FC = () => {
               p: 3,
               borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
               mb: 4,
@@ -529,7 +463,7 @@ export const CompanyQuestionsPage: React.FC = () => {
                 backgroundColor: alpha(GLASS_COLORS.border, 0.5),
                 '& .MuiLinearProgress-bar': {
                   borderRadius: 3,
-                  background: `linear-gradient(90deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.success})`,
+                  background: GLASS_COLORS.primary,
                 },
               }}
             />
@@ -544,8 +478,6 @@ export const CompanyQuestionsPage: React.FC = () => {
               p: 3,
               borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(30px)',
-              WebkitBackdropFilter: 'blur(30px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
             }}
@@ -578,7 +510,6 @@ export const CompanyQuestionsPage: React.FC = () => {
                 '& .MuiOutlinedInput-root': {
                   borderRadius: 2,
                   background: GLASS_COLORS.background,
-                  backdropFilter: 'blur(10px)',
                   '&:hover fieldset': {
                     borderColor: GLASS_COLORS.primary,
                     borderWidth: 2,
@@ -623,13 +554,11 @@ export const CompanyQuestionsPage: React.FC = () => {
                   size="large"
                   startIcon={<PlayArrowIcon />}
                   sx={{
-                    background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.secondary})`,
-                    backdropFilter: 'blur(20px)',
-                    WebkitBackdropFilter: 'blur(20px)',
+                    background: GLASS_COLORS.primary,
                     border: '1.5px solid',
                     borderColor: alpha('#FFFFFF', 0.5),
                     color: 'white',
-                    borderRadius: 4,
+                    borderRadius: 3,
                     fontWeight: 700,
                     px: 6,
                     py: 2,
@@ -637,11 +566,8 @@ export const CompanyQuestionsPage: React.FC = () => {
                     letterSpacing: '-0.01em',
                     position: 'relative',
                     overflow: 'hidden',
-                    boxShadow: `0 10px 30px -5px ${alpha(GLASS_COLORS.primary, 0.4)}`,
                     transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
                     '&:hover': {
-                      transform: 'translateY(-4px) scale(1.02)',
-                      boxShadow: `0 15px 40px -5px ${alpha(GLASS_COLORS.primary, 0.5)}`,
                     },
                     '&:active': {
                       transform: 'translateY(0) scale(0.98)',

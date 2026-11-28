@@ -78,14 +78,7 @@ const StyledButton = ({
       px: variant === 'contained' ? 3 : 2,
       transition: 'all 0.2s ease',
       ...(variant === 'contained' && {
-        background: `linear-gradient(135deg, ${NEUTRAL_COLORS.accent} 0%, ${alpha(
-          NEUTRAL_COLORS.accent,
-          0.9
-        )} 100%)`,
-        boxShadow: '0 2px 8px rgba(49, 130, 206, 0.2)',
         '&:hover': {
-          boxShadow: '0 4px 16px rgba(49, 130, 206, 0.3)',
-          transform: 'translateY(-1px)',
         },
       }),
       ...(variant === 'outlined' && {
@@ -315,7 +308,6 @@ export const AdminCompanies: React.FC = () => {
         sx={{
           borderRadius: 2,
           border: `1px solid ${NEUTRAL_COLORS.border}`,
-          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
         }}
       >
         <Table>

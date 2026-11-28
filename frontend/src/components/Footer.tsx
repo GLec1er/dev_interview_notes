@@ -26,54 +26,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme as useThemeContext } from '../context/ThemeContext';
-
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      accent: 'rgba(90, 200, 250, 0.9)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 70, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 200, 100, 0.8)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 170, 0, 0.8)',
-      purple: 'rgba(180, 100, 255, 0.8)',
-      info: 'rgba(90, 200, 250, 0.8)',
-      glassHighlight: 'rgba(255, 255, 255, 0.1)',
-      gradientStart: 'rgba(255, 255, 255, 0.1)',
-      gradientEnd: 'rgba(255, 255, 255, 0.05)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    accent: 'rgba(90, 200, 250, 0.9)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    info: 'rgba(90, 200, 250, 0.8)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 interface FooterProps {
   showBackground?: boolean;
@@ -95,11 +48,8 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
         component="footer"
         sx={{
           background: showBackground ? GLASS_COLORS.surface : 'transparent',
-          backdropFilter: 'blur(30px)',
-          WebkitBackdropFilter: 'blur(30px)',
           position: 'relative',
           overflow: 'hidden',
-          fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
           mt: 4,
           py: 6,
           borderTop: '1px solid',
@@ -111,7 +61,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
             left: 0,
             right: 0,
             height: '100%',
-            background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
             opacity: 0.3,
             pointerEvents: 'none',
           },
@@ -122,14 +71,8 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
             left: -50,
             right: -50,
             bottom: -50,
-            background: `
-              radial-gradient(circle at 20% 30%, ${alpha(GLASS_COLORS.primary, 0.1)} 0%, transparent 40%),
-              radial-gradient(circle at 80% 70%, ${alpha(GLASS_COLORS.secondary, 0.08)} 0%, transparent 50%),
-              radial-gradient(circle at 40% 80%, ${alpha(GLASS_COLORS.info, 0.1)} 0%, transparent 60%)
-            `,
             opacity: showBackground ? 0.5 : 0,
             zIndex: -1,
-            filter: 'blur(40px)',
             pointerEvents: 'none',
           },
         }}
@@ -162,7 +105,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                   transition: 'all 0.3s ease',
                   '&:hover': {
                     color: GLASS_COLORS.primary,
-                    transform: 'translateX(4px)',
                   },
                 }}
                 onClick={() => handleNavigation('/')}
@@ -177,7 +119,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                     fontWeight: 600,
                     height: 20,
                     backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-                    backdropFilter: 'blur(10px)',
                     color: GLASS_COLORS.primary,
                     border: '1px solid',
                     borderColor: alpha(GLASS_COLORS.primary, 0.3),
@@ -215,14 +156,12 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                   sx={{
                     color: GLASS_COLORS.textSecondary,
                     backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     '&:hover': {
                       backgroundColor: alpha(GLASS_COLORS.primary, 0.1),
                       color: GLASS_COLORS.primary,
                       borderColor: GLASS_COLORS.primary,
-                      transform: 'translateY(-2px)',
                     },
                     transition: 'all 0.3s ease',
                   }}
@@ -239,14 +178,12 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                       sx={{
                         color: GLASS_COLORS.textSecondary,
                         backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         '&:hover': {
                           backgroundColor: alpha(GLASS_COLORS.warning, 0.1),
                           color: GLASS_COLORS.warning,
                           borderColor: GLASS_COLORS.warning,
-                          transform: 'translateY(-2px)',
                         },
                         transition: 'all 0.3s ease',
                       }}
@@ -261,14 +198,12 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                       sx={{
                         color: GLASS_COLORS.textSecondary,
                         backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                        backdropFilter: 'blur(10px)',
                         border: '1px solid',
                         borderColor: GLASS_COLORS.border,
                         '&:hover': {
                           backgroundColor: alpha(GLASS_COLORS.purple, 0.1),
                           color: GLASS_COLORS.purple,
                           borderColor: GLASS_COLORS.purple,
-                          transform: 'translateY(-2px)',
                         },
                         transition: 'all 0.3s ease',
                       }}
@@ -286,14 +221,12 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                     sx={{
                       color: GLASS_COLORS.textSecondary,
                       backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: GLASS_COLORS.border,
                       '&:hover': {
                         backgroundColor: alpha(GLASS_COLORS.success, 0.1),
                         color: GLASS_COLORS.success,
                         borderColor: GLASS_COLORS.success,
-                        transform: 'translateY(-2px)',
                       },
                       transition: 'all 0.3s ease',
                     }}
@@ -315,7 +248,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                   sx={{
                     color: GLASS_COLORS.textPrimary,
                     backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     borderRadius: '50%',
@@ -325,8 +257,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                     '&:hover': {
                       backgroundColor: GLASS_COLORS.primary,
                       color: '#FFFFFF',
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                       borderColor: GLASS_COLORS.primary,
                     },
                   }}
@@ -343,7 +273,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                   sx={{
                     color: GLASS_COLORS.textPrimary,
                     backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     borderRadius: '50%',
@@ -353,8 +282,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                     '&:hover': {
                       backgroundColor: GLASS_COLORS.info,
                       color: '#FFFFFF',
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.info, 0.3)}`,
                       borderColor: GLASS_COLORS.info,
                     },
                   }}
@@ -369,7 +296,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                   sx={{
                     color: GLASS_COLORS.textPrimary,
                     backgroundColor: alpha(GLASS_COLORS.background, 0.8),
-                    backdropFilter: 'blur(10px)',
                     border: '1px solid',
                     borderColor: GLASS_COLORS.border,
                     borderRadius: '50%',
@@ -379,8 +305,6 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                     '&:hover': {
                       backgroundColor: GLASS_COLORS.secondary,
                       color: '#FFFFFF',
-                      transform: 'translateY(-2px)',
-                      boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.secondary, 0.3)}`,
                       borderColor: GLASS_COLORS.secondary,
                     },
                   }}
@@ -396,21 +320,17 @@ export const Footer: React.FC<FooterProps> = ({ showBackground = true }) => {
                 endIcon={<ChevronRightIcon sx={{ fontSize: 16 }} />}
                 onClick={() => handleNavigation('/questions')}
                 sx={{
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${GLASS_COLORS.secondary} 100%)`,
-                  borderRadius: '30px',
+                  background: GLASS_COLORS.primary,
+                  borderRadius: '12px',
                   fontWeight: 600,
                   fontSize: '0.9rem',
                   px: 3,
                   py: 1,
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha('#FFFFFF', 0.3),
-                  boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                   transition: 'all 0.3s ease',
                   '&:hover': {
-                    transform: 'translateX(4px)',
-                    boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.primary, 0.3)}`,
-                    background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)} 0%, ${alpha(GLASS_COLORS.secondary, 0.9)} 100%)`,
+                    background: alpha(GLASS_COLORS.primary, 0.9),
                   },
                 }}
               >

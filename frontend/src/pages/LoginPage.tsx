@@ -98,7 +98,6 @@ const GlassInputField = ({
       sx={{
         borderRadius: 3,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(10px)',
         '& .MuiOutlinedInput-input': {
           color: GLASS_COLORS.textPrimary,
         },
@@ -163,17 +162,12 @@ const GlassButton = ({
       fontSize: '1rem',
       letterSpacing: '-0.01em',
       transition: 'all 0.3s ease',
-      fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       ...(variant === 'contained' && {
-        background: `linear-gradient(135deg, ${GLASS_COLORS.primary} 0%, ${alpha(GLASS_COLORS.primary, 0.6)} 100%)`,
-        backdropFilter: 'blur(10px)',
+        background: GLASS_COLORS.primary,
         border: '1px solid',
         borderColor: alpha('#FFFFFF', 0.3),
-        boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
         '&:hover': {
-          background: `linear-gradient(135deg, ${alpha(GLASS_COLORS.primary, 0.9)}, ${alpha(GLASS_COLORS.primary, 0.5)})`,
-          transform: 'translateY(-2px)',
-          boxShadow: `0 8px 20px ${alpha(GLASS_COLORS.primary, 0.3)}`,
+          background: alpha(GLASS_COLORS.primary, 0.9),
         },
         '&:disabled': {
           background: alpha(GLASS_COLORS.surface, 0.5),
@@ -185,7 +179,6 @@ const GlassButton = ({
         borderColor: GLASS_COLORS.border,
         color: GLASS_COLORS.textPrimary,
         background: GLASS_COLORS.surface,
-        backdropFilter: 'blur(10px)',
         '&:hover': {
           borderColor: GLASS_COLORS.primary,
           background: alpha(GLASS_COLORS.primary, 0.1),
@@ -244,10 +237,9 @@ export const LoginPage: React.FC = () => {
   return (
     <Box sx={{ 
       minHeight: '100vh',
-      background: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
+      background: '#E0F0FF',
       position: 'relative',
       overflow: 'hidden',
-      fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       display: 'flex',
       alignItems: 'center',
       '&::before': {
@@ -257,11 +249,6 @@ export const LoginPage: React.FC = () => {
         left: 0,
         right: 0,
         bottom: 0,
-        background: `
-          radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.4) 0%, transparent 40%),
-          radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.3) 0%, transparent 50%),
-          radial-gradient(circle at 40% 80%, rgba(200, 220, 255, 0.5) 0%, transparent 60%)
-        `,
         pointerEvents: 'none',
       }
     }}>
@@ -283,13 +270,10 @@ export const LoginPage: React.FC = () => {
               elevation={0}
               sx={{
                 p: { xs: 3, sm: 5 },
-                borderRadius: 4,
+                borderRadius: 3,
                 border: '1px solid',
                 borderColor: GLASS_COLORS.border,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(30px)',
-                WebkitBackdropFilter: 'blur(30px)',
-                boxShadow: '0 16px 32px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(255, 255, 255, 0.5) inset',
                 position: 'relative',
                 overflow: 'hidden',
                 '&::before': {
@@ -299,7 +283,6 @@ export const LoginPage: React.FC = () => {
                   left: 0,
                   right: 0,
                   height: '100%',
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.glassHighlight} 0%, transparent 100%)`,
                   opacity: 0.5,
                   pointerEvents: 'none',
                 },
@@ -313,11 +296,9 @@ export const LoginPage: React.FC = () => {
                   mb: 2,
                   borderRadius: '50%',
                   background: alpha(GLASS_COLORS.primary, 0.15),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.primary, 0.3),
                   color: GLASS_COLORS.primary,
-                  boxShadow: `0 4px 12px ${alpha(GLASS_COLORS.primary, 0.2)}`,
                 }}>
                   <LoginIcon sx={{ fontSize: 40 }} />
                 </Box>
@@ -329,7 +310,6 @@ export const LoginPage: React.FC = () => {
                     letterSpacing: '-0.02em',
                     mb: 1,
                     fontSize: { xs: '2rem', sm: '2.5rem' },
-                    textShadow: '0 2px 10px rgba(255,255,255,0.5)',
                   }}
                 >
                   Добро пожаловать
@@ -354,7 +334,6 @@ export const LoginPage: React.FC = () => {
                       mb: 3,
                       borderRadius: 3,
                       background: alpha(GLASS_COLORS.error, 0.15),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.error, 0.3),
                       color: GLASS_COLORS.error,
@@ -446,7 +425,6 @@ export const LoginPage: React.FC = () => {
                   left: 0, 
                   right: 0, 
                   height: '1px', 
-                  background: `linear-gradient(90deg, transparent, ${GLASS_COLORS.border}, transparent)`,
                 }} />
                 <Typography 
                   variant="body2" 
@@ -455,7 +433,6 @@ export const LoginPage: React.FC = () => {
                     display: 'inline-block',
                     px: 2,
                     background: GLASS_COLORS.surface,
-                    backdropFilter: 'blur(10px)',
                     color: GLASS_COLORS.textSecondary,
                     left: '50%',
                     transform: 'translateX(-50%)',

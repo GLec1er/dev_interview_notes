@@ -28,60 +28,7 @@ import { useTheme } from '../context/ThemeContext';
 import { companyService } from '../services/companyService';
 import { ContentRenderer } from '../components/ContentRenderer';
 import type { Question } from '../types';
-
-// Получение цветов в зависимости от темы
-const getGlassColors = (mode: 'light' | 'dark') => {
-  if (mode === 'dark') {
-    return {
-      primary: 'rgba(0, 212, 255, 0.9)',
-      secondary: 'rgba(138, 43, 226, 0.8)',
-      accent: 'rgba(0, 255, 200, 0.9)',
-      background: 'rgba(20, 20, 40, 0.6)',
-      surface: 'rgba(30, 30, 60, 0.7)',
-      surfaceDark: 'rgba(40, 40, 80, 0.8)',
-      textPrimary: 'rgba(255, 255, 255, 0.95)',
-      textSecondary: 'rgba(180, 180, 200, 0.7)',
-      border: 'rgba(0, 212, 255, 0.3)',
-      borderGlow: 'rgba(0, 212, 255, 0.6)',
-      success: 'rgba(0, 228, 91, 0.9)',
-      error: 'rgba(255, 50, 100, 0.9)',
-      warning: 'rgba(255, 150, 0, 0.9)',
-      info: 'rgba(90, 200, 250, 0.8)',
-      purple: 'rgba(200, 100, 255, 0.9)',
-      blue: 'rgba(0, 180, 255, 0.9)',
-      gradientStart: 'rgba(0, 212, 255, 0.2)',
-      gradientEnd: 'rgba(138, 43, 226, 0.1)',
-      glassOverlay: 'rgba(0, 212, 255, 0.1)',
-      glassHighlight: 'rgba(0, 212, 255, 0.2)',
-      mainColor: 'linear-gradient(135deg, #464646ff 0%, #292929ff 50%, #000000ff 100%)',
-    };
-  }
-
-  // Light mode
-  return {
-    primary: 'rgba(10, 132, 255, 0.8)',
-    secondary: 'rgba(94, 92, 230, 0.75)',
-    accent: 'rgba(90, 200, 250, 0.9)',
-    background: 'rgba(240, 244, 250, 0.4)',
-    surface: 'rgba(255, 255, 255, 0.6)',
-    surfaceDark: 'rgba(255, 255, 255, 0.8)',
-    textPrimary: 'rgba(0, 0, 0, 0.8)',
-    textSecondary: 'rgba(60, 60, 67, 0.6)',
-    border: 'rgba(255, 255, 255, 0.5)',
-    borderGlow: 'rgba(255, 255, 255, 0.8)',
-    success: 'rgba(52, 199, 89, 0.8)',
-    error: 'rgba(255, 59, 48, 0.8)',
-    warning: 'rgba(255, 149, 0, 0.8)',
-    info: 'rgba(90, 200, 250, 0.8)',
-    purple: 'rgba(175, 82, 222, 0.8)',
-    blue: 'rgba(0, 122, 255, 0.8)',
-    gradientStart: 'rgba(255, 255, 255, 0.3)',
-    gradientEnd: 'rgba(255, 255, 255, 0.1)',
-    glassOverlay: 'rgba(255, 255, 255, 0.2)',
-    glassHighlight: 'rgba(255, 255, 255, 0.5)',
-    mainColor: 'linear-gradient(135deg, #E0F0FF 0%, #D0E4FF 50%, #B8D8FF 100%)',
-  };
-};
+import { getGlassColors } from '../theme/glass';
 
 // Получение метки по сложности
 const getDifficultyLabel = (difficulty: string) => {
@@ -205,7 +152,7 @@ export const InterviewModePage: React.FC = () => {
               onClick={() => navigate(`/companies/${companyId}/questions`)}
               variant="contained"
               sx={{
-                background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                background: GLASS_COLORS.primary,
                 borderRadius: 3,
               }}
             >
@@ -224,7 +171,6 @@ export const InterviewModePage: React.FC = () => {
         background: GLASS_COLORS.mainColor,
         position: 'relative',
         overflow: 'hidden',
-        fontFamily: '"SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
       <Header />
@@ -243,7 +189,6 @@ export const InterviewModePage: React.FC = () => {
                 color: GLASS_COLORS.primary,
                 fontWeight: 600,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(10px)',
                 '&:hover': {
                   borderColor: GLASS_COLORS.primary,
                   background: alpha(GLASS_COLORS.primary, 0.1),
@@ -267,8 +212,6 @@ export const InterviewModePage: React.FC = () => {
               p: 2,
               borderRadius: 3,
               background: GLASS_COLORS.surface,
-              backdropFilter: 'blur(20px)',
-              WebkitBackdropFilter: 'blur(20px)',
               border: '1px solid',
               borderColor: GLASS_COLORS.border,
             }}
@@ -287,7 +230,7 @@ export const InterviewModePage: React.FC = () => {
                   width: `${((currentIndex + 1) / questions.length) * 100}%`,
                   height: '100%',
                   borderRadius: 3,
-                  background: `linear-gradient(90deg, ${GLASS_COLORS.primary}, ${GLASS_COLORS.success})`,
+                  background: GLASS_COLORS.primary,
                   transition: 'width 0.6s ease-out',
                 }}
               />
@@ -303,10 +246,8 @@ export const InterviewModePage: React.FC = () => {
               elevation={0}
               sx={{
                 p: 4,
-                borderRadius: 4,
+                borderRadius: 3,
                 background: GLASS_COLORS.surface,
-                backdropFilter: 'blur(20px)',
-                WebkitBackdropFilter: 'blur(20px)',
                 border: '1px solid',
                 borderColor: GLASS_COLORS.border,
                 mb: 4,
@@ -384,7 +325,6 @@ export const InterviewModePage: React.FC = () => {
                   p: 3,
                   borderRadius: 3,
                   background: alpha(GLASS_COLORS.info, 0.1),
-                  backdropFilter: 'blur(10px)',
                   border: '1px solid',
                   borderColor: alpha(GLASS_COLORS.info, 0.3),
                   mb: 3,
@@ -427,15 +367,14 @@ export const InterviewModePage: React.FC = () => {
                 startIcon={showAnswer ? <CloseIcon /> : <CheckCircleIcon />}
                 sx={{
                   background: showAnswer
-                    ? `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`
-                    : `linear-gradient(135deg, ${GLASS_COLORS.warning}, ${alpha(GLASS_COLORS.warning, 0.7)})`,
+                    ? GLASS_COLORS.success
+                    : GLASS_COLORS.warning,
                   borderRadius: 3,
                   fontWeight: 600,
                   px: 3,
                   py: 1.5,
                   mb: 3,
                   '&:hover': {
-                    transform: 'translateY(-2px)',
                     boxShadow: `0 8px 16px ${alpha(
                       showAnswer ? GLASS_COLORS.success : GLASS_COLORS.warning,
                       0.3
@@ -455,7 +394,6 @@ export const InterviewModePage: React.FC = () => {
                       p: 3,
                       borderRadius: 3,
                       background: alpha(GLASS_COLORS.success, 0.1),
-                      backdropFilter: 'blur(10px)',
                       border: '1px solid',
                       borderColor: alpha(GLASS_COLORS.success, 0.3),
                       mb: 3,
@@ -549,7 +487,6 @@ export const InterviewModePage: React.FC = () => {
                   color: GLASS_COLORS.primary,
                   fontWeight: 600,
                   background: GLASS_COLORS.surface,
-                  backdropFilter: 'blur(10px)',
                   '&:hover': {
                     borderColor: GLASS_COLORS.primary,
                     background: alpha(GLASS_COLORS.primary, 0.1),
@@ -566,13 +503,11 @@ export const InterviewModePage: React.FC = () => {
                 onClick={handleNextQuestion}
                 variant="contained"
                 sx={{
-                  background: `linear-gradient(135deg, ${GLASS_COLORS.primary}, ${alpha(GLASS_COLORS.primary, 0.7)})`,
+                  background: GLASS_COLORS.primary,
                   borderRadius: 3,
                   fontWeight: 600,
                   px: 4,
                   '&:hover': {
-                    transform: 'translateY(-2px)',
-                    boxShadow: `0 8px 16px ${alpha(GLASS_COLORS.primary, 0.3)}`,
                   },
                 }}
               >
@@ -591,10 +526,8 @@ export const InterviewModePage: React.FC = () => {
         fullWidth
         PaperProps={{
           sx: {
-            borderRadius: 4,
+            borderRadius: 3,
             background: GLASS_COLORS.surfaceDark,
-            backdropFilter: 'blur(30px)',
-            WebkitBackdropFilter: 'blur(30px)',
             border: '1px solid',
             borderColor: GLASS_COLORS.border,
           },
@@ -651,7 +584,7 @@ export const InterviewModePage: React.FC = () => {
                   {userRating === 2 && 'Есть пробелы - продолжайте практиковаться'}
                   {userRating === 3 && 'Хороший уровень - нужна шлифовка'}
                   {userRating === 4 && 'Отличная подготовка - осталось совсем чуть-чуть'}
-                  {userRating === 5 && 'Превосходно! Вы готовы к собеседованию 🎉'}
+                  {userRating === 5 && 'Превосходно! Вы готовы к собеседованию'}
                   {!userRating && 'Выберите оценку вашей подготовки'}
                 </Typography>
               </Box>
@@ -694,7 +627,7 @@ export const InterviewModePage: React.FC = () => {
               disabled={userRating === null}
               variant="contained"
               sx={{
-                background: `linear-gradient(135deg, ${GLASS_COLORS.success}, ${alpha(GLASS_COLORS.success, 0.7)})`,
+                background: GLASS_COLORS.success,
                 borderRadius: 3,
                 fontWeight: 600,
               }}

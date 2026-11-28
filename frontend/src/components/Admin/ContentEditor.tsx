@@ -376,7 +376,7 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                   style={{
                     maxWidth: '100%',
                     maxHeight: 200,
-                    borderRadius: 8,
+                    borderRadius: 3,
                     border: `1px solid ${NEUTRAL_COLORS.border}`,
                   }}
                   onError={(e) => {
@@ -549,7 +549,6 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
                   transition: 'all 0.2s ease',
                   '&:hover': {
                     borderColor: getBlockColor(block.type),
-                    boxShadow: `0 4px 12px ${alpha(getBlockColor(block.type), 0.1)}`,
                   }
                 }}
               >
