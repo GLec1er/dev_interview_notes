@@ -17,27 +17,21 @@ from app.db.database import engine
 from app.db.models.base import Base
 
 
-async def _is_fresh() -> bool:
-    async with engine.connect() as conn:
-        has_users = await conn.run_sync(lambda c: inspect(c).has_table("users"))
-    return not has_users
-
-
-async def _create_schema() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-
-async def _dispose() -> None:
-    await engine.dispose()
+async def _create_schema_if_fresh() -> bool:
+    try:
+        async with engine.begin() as conn:
+            has_users = await conn.run_sync(lambda c: inspect(c).has_table("users"))
+            if has_users:
+                return False
+            await conn.run_sync(Base.metadata.create_all)
+            return True
+    finally:
+        await engine.dispose()
 
 
 def main() -> None:
     cfg = Config("alembic.ini")
-    fresh = asyncio.run(_is_fresh())
-    if fresh:
-        asyncio.run(_create_schema())
-    asyncio.run(_dispose())
+    fresh = asyncio.run(_create_schema_if_fresh())
     if fresh:
         print("Fresh database: schema created from models, stamping head")
         command.stamp(cfg, "head")
