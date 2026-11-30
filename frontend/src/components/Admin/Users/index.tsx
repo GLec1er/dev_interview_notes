@@ -61,8 +61,9 @@ const apiError = (err: unknown, fallback: string) => {
 const formatDateTimeForInput = (dateString?: string | null) => {
   if (!dateString) return '';
   const date = new Date(dateString);
-  // datetime-local ожидает YYYY-MM-DDTHH:mm
-  return date.toISOString().slice(0, 16);
+  // datetime-local ожидает локальное время YYYY-MM-DDTHH:mm, toISOString дал бы UTC.
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
 const parseDateTimeFromInput = (value: string): string | null => {

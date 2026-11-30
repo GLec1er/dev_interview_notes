@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -181,6 +181,16 @@ export const InterviewModePage = () => {
   const [ratingDialogOpen, setRatingDialogOpen] = useState(false);
   const [userRating, setUserRating] = useState<number | null>(null);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
+  const ratingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearRatingTimer = () => {
+    if (ratingTimerRef.current) {
+      clearTimeout(ratingTimerRef.current);
+      ratingTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearRatingTimer, []);
 
   const isLoading = !loaded || loaded.key !== companyId;
   const questions = isLoading ? [] : loaded.questions;
@@ -223,10 +233,17 @@ export const InterviewModePage = () => {
     }
   };
 
+  const closeRatingDialog = () => {
+    clearRatingTimer();
+    setRatingDialogOpen(false);
+  };
+
   const handleSubmitRating = () => {
     if (userRating === null) return;
     setRatingSubmitted(true);
-    setTimeout(() => {
+    clearRatingTimer();
+    ratingTimerRef.current = setTimeout(() => {
+      ratingTimerRef.current = null;
       setRatingDialogOpen(false);
       if (currentIndex < questions.length - 1) {
         navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
@@ -318,7 +335,7 @@ export const InterviewModePage = () => {
         </Button>
       </Stack>
 
-      <Dialog open={ratingDialogOpen} onClose={() => setRatingDialogOpen(false)} maxWidth="xs" fullWidth>
+      <Dialog open={ratingDialogOpen} onClose={closeRatingDialog} maxWidth="xs" fullWidth>
         <DialogTitle>{ratingSubmitted ? 'Спасибо за оценку!' : 'Оцените вашу подготовку'}</DialogTitle>
         <DialogContent>
           {!ratingSubmitted ? (
@@ -364,7 +381,7 @@ export const InterviewModePage = () => {
         </DialogContent>
         {!ratingSubmitted && (
           <DialogActions>
-            <Button variant="outlined" onClick={() => setRatingDialogOpen(false)}>
+            <Button variant="outlined" onClick={closeRatingDialog}>
               Отмена
             </Button>
             <Button variant="contained" onClick={handleSubmitRating} disabled={userRating === null}>

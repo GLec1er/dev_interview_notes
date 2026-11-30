@@ -130,7 +130,7 @@ export const useQuestionAdmin = ({
       setIsDeletingQuestion(true);
       await questionService.deleteQuestion(questionId);
       notify('Вопрос успешно удален');
-      setTimeout(onQuestionDeleted, 1500);
+      onQuestionDeleted();
     } catch (err) {
       console.error('Failed to delete question:', err);
       notify('Ошибка при удалении вопроса', 'error');

@@ -144,14 +144,14 @@ const PreviewCard = ({ preview }: { preview: Question | null }) => {
   const { c } = useTokens();
   const title = preview?.title ?? 'Что такое декораторы в Python и как они работают?';
   const difficulty = preview?.difficulty ?? 'medium';
-  const categoryName = preview?.category?.name ?? 'Python';
+  const categoryName = preview ? (preview.category?.name ?? null) : 'Python';
 
   const body: ReactNode = (
     <>
       <Box sx={{ p: 2.5, pb: 2 }}>
         <Stack direction="row" spacing={0.75} sx={{ mb: 1.5, flexWrap: 'wrap', rowGap: 0.75 }}>
           <DifficultyChip difficulty={difficulty} />
-          <CategoryChip name={categoryName} />
+          {categoryName && <CategoryChip name={categoryName} />}
         </Stack>
         <Typography sx={{ fontWeight: 550, lineHeight: 1.45, overflowWrap: 'anywhere' }}>{title}</Typography>
       </Box>

@@ -46,10 +46,10 @@ export const HomePage = () => {
       }
 
       if (categoriesRes.status === 'fulfilled') {
-        nextStats.categories = categoriesRes.value.total;
-        setCategories(
-          [...categoriesRes.value.items].sort((a, b) => b.question_count - a.question_count).slice(0, 6),
-        );
+        const { items, total } = categoriesRes.value;
+        const active = items.filter((cat) => cat.is_active);
+        nextStats.categories = total - (items.length - active.length);
+        setCategories([...active].sort((a, b) => b.question_count - a.question_count).slice(0, 6));
       } else {
         failed = true;
         console.error('Failed to load categories:', categoriesRes.reason);

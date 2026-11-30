@@ -79,6 +79,20 @@ export const QuestionsPage = () => {
     [categories, categorySlug],
   );
   const waitingForCategory = Boolean(categorySlug) && isLoadingCategories;
+  const unknownCategory = Boolean(categorySlug) && !isLoadingCategories && !categoryId;
+
+  // Неизвестный или неактивный slug иначе молча показал бы все вопросы под видом фильтра.
+  useEffect(() => {
+    if (!unknownCategory) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('category');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [unknownCategory, setSearchParams]);
 
   useEffect(() => {
     let cancelled = false;
