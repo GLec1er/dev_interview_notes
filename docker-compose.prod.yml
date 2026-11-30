@@ -33,7 +33,7 @@ services:
     networks:
       - internal
     restart: "no"
-    command: alembic upgrade head
+    command: python -m app.db.init_db
 
   api:
     image: interviewbox-api
