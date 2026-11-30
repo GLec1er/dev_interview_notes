@@ -12,14 +12,8 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [mode, setMode] = useState<ThemeMode>(() => {
-    // Получаем сохранённую тему из localStorage или используем системные предпочтения
-    const saved = localStorage.getItem('theme-mode') as ThemeMode | null;
-    if (saved) return saved;
-    
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
-    }
-    return 'light';
+    const saved = localStorage.getItem('theme-mode');
+    return saved === 'light' ? 'light' : 'dark';
   });
 
   // Сохраняем выбор темы в localStorage
