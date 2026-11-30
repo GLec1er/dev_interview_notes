@@ -20,6 +20,8 @@ RUN poetry config virtualenvs.create false \
 
 # Копируем исходники
 COPY app/ ./app/
+COPY alembic/ ./alembic/
+COPY alembic.ini ./
 
 EXPOSE 8888
 
