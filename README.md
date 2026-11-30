@@ -289,3 +289,20 @@ Read [docs/development.md](docs/development.md) for the recommended workflow and
 ## License
 
 No license file is currently included. Add a license that matches your intended use before presenting the repository as an open-source project.
+
+## Production deployment
+
+The production stack lives in `docker-compose.prod.yml`: PostgreSQL (no published port), a one-shot `migrations` job, the API (2 uvicorn workers, no reload), and Caddy serving the built frontend with automatic HTTPS and proxying `/api/*` to the API.
+
+```bash
+# on the server, in the project directory
+sh deploy/init-env.sh        # creates .env with fresh random secrets
+nano .env                    # set SMTP_* when password-reset email is needed
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+- DNS `A` records for `interviewbox.ru` and `www` must point to the server before Caddy can obtain certificates.
+- `ENVIRONMENT=production` makes auth cookies `secure`.
+- Nightly backup: `deploy/backup.sh` (keeps 7 days in `~/backups`), run it from cron.
+- Never commit `.env`.
+
