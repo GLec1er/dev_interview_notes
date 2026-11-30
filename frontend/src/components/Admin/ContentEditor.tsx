@@ -1,48 +1,37 @@
 import React, { useState } from 'react';
 import {
   Box,
+  Button,
+  Chip,
+  FormControl,
+  IconButton,
+  InputLabel,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Select,
   Stack,
   TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  IconButton,
-  Card,
-  CardContent,
-  Typography,
-  Button,
-  alpha,
   Tooltip,
-  InputAdornment,
-  Chip,
+  Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import {
-  Delete as DeleteIcon,
-  DragIndicator as DragIcon,
+  Add as AddIcon,
+  ArrowDownward as DownIcon,
+  ArrowUpward as UpIcon,
   Code as CodeIcon,
-  TextFields as TextIcon,
+  Delete as DeleteIcon,
   Image as ImageIcon,
   Info as InfoIcon,
-  Warning as WarningIcon,
+  TextFields as TextIcon,
   Title as TitleIcon,
+  Warning as WarningIcon,
 } from '@mui/icons-material';
+import { fonts, radius, useTokens } from '../../theme/tokens';
+import { plural } from '../../utils/difficulty';
 import type { ContentBlock, ContentType, ProgrammingLanguage } from '../../types';
-
-const NEUTRAL_COLORS = {
-  primary: '#2D3748',
-  secondary: '#4A5568',
-  accent: '#3182CE',
-  background: '#F7FAFC',
-  surface: '#FFFFFF',
-  textPrimary: '#1A202C',
-  textSecondary: '#718096',
-  border: '#E2E8F0',
-  success: '#38A169',
-  warning: '#DD6B20',
-  error: '#E53E3E',
-  info: '#3182CE',
-};
 
 interface ContentEditorProps {
   content: ContentBlock[];
@@ -50,11 +39,38 @@ interface ContentEditorProps {
   maxHeight?: string;
 }
 
+const BLOCK_TYPES: { type: ContentType; label: string; icon: React.ReactElement }[] = [
+  { type: 'heading', label: 'Заголовок', icon: <TitleIcon fontSize="small" /> },
+  { type: 'paragraph', label: 'Абзац', icon: <TextIcon fontSize="small" /> },
+  { type: 'code', label: 'Код', icon: <CodeIcon fontSize="small" /> },
+  { type: 'info', label: 'Инфо', icon: <InfoIcon fontSize="small" /> },
+  { type: 'warning', label: 'Предупреждение', icon: <WarningIcon fontSize="small" /> },
+  { type: 'image', label: 'Изображение', icon: <ImageIcon fontSize="small" /> },
+];
+
+const LANGUAGES: { value: string; label: string }[] = [
+  { value: 'python', label: 'Python' },
+  { value: 'sql', label: 'SQL' },
+  { value: 'bash', label: 'Bash' },
+  { value: 'javascript', label: 'JavaScript' },
+  { value: 'typescript', label: 'TypeScript' },
+  { value: 'html', label: 'HTML' },
+  { value: 'css', label: 'CSS' },
+  { value: 'json', label: 'JSON' },
+  { value: 'yaml', label: 'YAML' },
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'text', label: 'Простой текст' },
+  { value: 'other', label: 'Другой' },
+];
+
 export const ContentEditor: React.FC<ContentEditorProps> = ({
   content,
   onChange,
-  maxHeight = '500px'
+  maxHeight = '500px',
 }) => {
+  const { c } = useTokens();
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+
   const addBlock = (type: ContentType) => {
     const newBlock: ContentBlock = {
       type,
@@ -67,26 +83,26 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
   const updateBlock = (index: number, updates: Partial<ContentBlock>) => {
     const newContent = [...content];
     const block = newContent[index];
-    
+
     // Создаем глубокую копию блока
     const updatedBlock = JSON.parse(JSON.stringify(block));
-    
+
     // Обновляем блок
     if (updates.data) {
       // Сохраняем существующие поля data и добавляем/обновляем новые
       updatedBlock.data = {
         ...(updatedBlock.data || {}),
-        ...updates.data
+        ...updates.data,
       };
     }
-    
+
     // Обновляем другие поля блока
-    Object.keys(updates).forEach(key => {
+    Object.keys(updates).forEach((key) => {
       if (key !== 'data') {
-        (updatedBlock as any)[key] = (updates as any)[key];
+        (updatedBlock as unknown as Record<string, unknown>)[key] = (updates as Record<string, unknown>)[key];
       }
     });
-    
+
     newContent[index] = updatedBlock;
     onChange(newContent);
   };
@@ -111,29 +127,26 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     onChange(newContent);
   };
 
-  const getBlockIcon = (type: ContentType) => {
+  const getBlockColor = (type: ContentType) => {
     switch (type) {
-      case 'heading': return <TitleIcon />;
-      case 'paragraph': return <TextIcon />;
-      case 'code': return <CodeIcon />;
-      case 'info': return <InfoIcon />;
-      case 'warning': return <WarningIcon />;
-      case 'image': return <ImageIcon />;
-      default: return null;
+      case 'heading':
+        return c.text;
+      case 'paragraph':
+        return c.textMuted;
+      case 'code':
+        return c.danger;
+      case 'info':
+        return c.info;
+      case 'warning':
+        return c.warning;
+      case 'image':
+        return c.accent;
+      default:
+        return c.textMuted;
     }
   };
 
-  const getBlockColor = (type: ContentType) => {
-    switch (type) {
-      case 'heading': return NEUTRAL_COLORS.primary;
-      case 'paragraph': return NEUTRAL_COLORS.secondary;
-      case 'code': return '#DD4B39';
-      case 'info': return NEUTRAL_COLORS.info;
-      case 'warning': return NEUTRAL_COLORS.warning;
-      case 'image': return '#9C27B0';
-      default: return NEUTRAL_COLORS.textSecondary;
-    }
-  };
+  const getBlockMeta = (type: ContentType) => BLOCK_TYPES.find((b) => b.type === type);
 
   const handleCodeLanguageChange = (index: number, language: ProgrammingLanguage) => {
     const block = content[index];
@@ -142,8 +155,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         ...(block.data || {}),
         language: language,
         // Сохраняем существующий код
-        code: block.data?.code || ''
-      }
+        code: block.data?.code || '',
+      },
     });
   };
 
@@ -154,8 +167,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
         ...(block.data || {}),
         code: code,
         // Сохраняем существующий язык
-        language: block.data?.language || 'python'
-      }
+        language: block.data?.language || 'python',
+      },
     });
   };
 
@@ -164,8 +177,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     updateBlock(index, {
       data: {
         ...(block.data || {}),
-        [field]: text
-      }
+        [field]: text,
+      },
     });
   };
 
@@ -174,217 +187,116 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
     updateBlock(index, {
       data: {
         ...(block.data || {}),
-        [field]: value
-      }
+        [field]: value,
+      },
     });
   };
 
   const renderBlockEditor = (block: ContentBlock, index: number) => {
-    const commonProps = {
-      fullWidth: true,
-      size: 'small' as const,
-      sx: {
-        '& .MuiOutlinedInput-root': {
-          borderRadius: 1.5,
-          '&:hover fieldset': {
-            borderColor: NEUTRAL_COLORS.accent,
-          }
-        }
-      }
-    };
-
     switch (block.type) {
       case 'heading':
         return (
           <TextField
-            {...commonProps}
-            label="Heading Text"
+            fullWidth
+            label="Текст заголовка"
             value={block.data?.text || ''}
             onChange={(e) => handleTextChange(index, e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <TitleIcon sx={{ color: getBlockColor(block.type) }} />
-                </InputAdornment>
-              ),
-            }}
           />
         );
       case 'paragraph':
         return (
           <TextField
-            {...commonProps}
-            label="Paragraph Text"
+            fullWidth
+            label="Текст абзаца"
             value={block.data?.text || ''}
             onChange={(e) => handleTextChange(index, e.target.value)}
             multiline
             rows={3}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <TextIcon sx={{ color: getBlockColor(block.type) }} />
-                </InputAdornment>
-              ),
-            }}
           />
         );
-      case 'code':
+      case 'code': {
+        const lines = block.data?.code?.split('\n').length || 0;
         return (
           <Stack spacing={1}>
             <FormControl fullWidth size="small">
-              <InputLabel>Programming Language</InputLabel>
+              <InputLabel>Язык программирования</InputLabel>
               <Select
                 value={block.data?.language || 'python'}
-                label="Programming Language"
+                label="Язык программирования"
                 onChange={(e) => handleCodeLanguageChange(index, e.target.value as ProgrammingLanguage)}
-                sx={{
-                  '& .MuiSelect-select': {
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                  }
-                }}
               >
-                <MenuItem value="python">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  Python
-                </MenuItem>
-                <MenuItem value="sql">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  SQL
-                </MenuItem>
-                <MenuItem value="bash">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  Bash
-                </MenuItem>
-                <MenuItem value="javascript">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  JavaScript
-                </MenuItem>
-                <MenuItem value="typescript">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  TypeScript
-                </MenuItem>
-                <MenuItem value="html">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  HTML
-                </MenuItem>
-                <MenuItem value="css">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  CSS
-                </MenuItem>
-                <MenuItem value="json">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  JSON
-                </MenuItem>
-                <MenuItem value="yaml">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  YAML
-                </MenuItem>
-                <MenuItem value="markdown">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  Markdown
-                </MenuItem>
-                <MenuItem value="text">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  Plain Text
-                </MenuItem>
-                <MenuItem value="other">
-                  <CodeIcon sx={{ mr: 1, fontSize: 16 }} />
-                  Other
-                </MenuItem>
+                {LANGUAGES.map((lang) => (
+                  <MenuItem key={lang.value} value={lang.value}>
+                    {lang.label}
+                  </MenuItem>
+                ))}
               </Select>
             </FormControl>
             <TextField
-              {...commonProps}
-              label="Code"
+              fullWidth
+              label="Код"
               value={block.data?.code || ''}
               onChange={(e) => handleCodeChange(index, e.target.value)}
               multiline
               rows={6}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <CodeIcon sx={{ color: getBlockColor(block.type) }} />
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                '& .MuiInputBase-input': {
-                  fontFamily: '"Roboto Mono", "Courier New", monospace',
-                  fontSize: '0.875rem',
-                }
+              slotProps={{
+                htmlInput: {
+                  style: { fontFamily: fonts.mono, fontSize: '0.875rem' },
+                },
               }}
             />
-            <Typography variant="caption" sx={{ color: NEUTRAL_COLORS.textSecondary }}>
-              {block.data?.code?.split('\n').length || 0} lines
+            <Typography variant="caption" color="text.secondary">
+              {lines} {plural(lines, ['строка', 'строки', 'строк'])}
             </Typography>
           </Stack>
         );
+      }
       case 'info':
       case 'warning':
         return (
           <TextField
-            {...commonProps}
-            label={`${block.type.charAt(0).toUpperCase() + block.type.slice(1)} Content`}
+            fullWidth
+            label={`Текст блока «${getBlockMeta(block.type)?.label ?? block.type}»`}
             value={block.data?.text || ''}
             onChange={(e) => handleTextChange(index, e.target.value)}
             multiline
             rows={2}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  {block.type === 'info' ? (
-                    <InfoIcon sx={{ color: getBlockColor(block.type) }} />
-                  ) : (
-                    <WarningIcon sx={{ color: getBlockColor(block.type) }} />
-                  )}
-                </InputAdornment>
-              ),
-            }}
           />
         );
       case 'image':
         return (
           <Stack spacing={1}>
             <TextField
-              {...commonProps}
-              label="Image URL"
+              fullWidth
+              label="URL изображения"
               value={block.data?.url || ''}
               onChange={(e) => handleImageChange(index, 'url', e.target.value)}
               placeholder="https://example.com/image.jpg"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <ImageIcon sx={{ color: getBlockColor(block.type) }} />
-                  </InputAdornment>
-                ),
-              }}
             />
             <TextField
-              {...commonProps}
-              label="Alt Text (description)"
+              fullWidth
+              label="Подпись (alt)"
               value={block.data?.alt || ''}
               onChange={(e) => handleImageChange(index, 'alt', e.target.value)}
-              placeholder="Description of the image"
+              placeholder="Описание изображения"
             />
             {block.data?.url && (
               <Box sx={{ mt: 1, textAlign: 'center' }}>
                 <img
                   src={block.data.url}
-                  alt={block.data.alt || 'Preview'}
+                  alt={block.data.alt || 'Предпросмотр'}
                   style={{
                     maxWidth: '100%',
                     maxHeight: 200,
-                    borderRadius: 3,
-                    border: `1px solid ${NEUTRAL_COLORS.border}`,
+                    borderRadius: radius.sm,
+                    border: `1px solid ${c.border}`,
                   }}
                   onError={(e) => {
                     (e.target as HTMLImageElement).style.display = 'none';
                   }}
                 />
-                <Typography variant="caption" sx={{ color: NEUTRAL_COLORS.textSecondary, mt: 0.5 }}>
-                  Image preview
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                  Предпросмотр изображения
                 </Typography>
               </Box>
             )}
@@ -397,291 +309,155 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
 
   return (
     <Box>
-      {/* Кнопки добавления блоков */}
-      <Card 
-        elevation={0}
-        sx={{ 
-          mb: 2, 
-          border: `1px solid ${NEUTRAL_COLORS.border}`,
-          borderRadius: 2,
-          backgroundColor: alpha(NEUTRAL_COLORS.background, 0.5),
-        }}
+      <Button
+        variant="outlined"
+        startIcon={<AddIcon />}
+        onClick={(e) => setMenuAnchor(e.currentTarget)}
+        sx={{ mb: 2 }}
       >
-        <CardContent>
-          <Typography variant="subtitle2" sx={{ mb: 2, color: NEUTRAL_COLORS.textSecondary, fontWeight: 600 }}>
-            Добавить блок содержимого
-          </Typography>
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-            <Tooltip title="Heading (H1-H6)">
-              <Button
-                variant="outlined"
-                startIcon={<TitleIcon />}
-                onClick={() => addBlock('heading')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('heading'),
-                    backgroundColor: alpha(getBlockColor('heading'), 0.04),
-                  }
-                }}
-              >
-                Heading
-              </Button>
-            </Tooltip>
-            <Tooltip title="Text Paragraph">
-              <Button
-                variant="outlined"
-                startIcon={<TextIcon />}
-                onClick={() => addBlock('paragraph')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('paragraph'),
-                    backgroundColor: alpha(getBlockColor('paragraph'), 0.04),
-                  }
-                }}
-              >
-                Text
-              </Button>
-            </Tooltip>
-            <Tooltip title="Code Block">
-              <Button
-                variant="outlined"
-                startIcon={<CodeIcon />}
-                onClick={() => addBlock('code')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('code'),
-                    backgroundColor: alpha(getBlockColor('code'), 0.04),
-                  }
-                }}
-              >
-                Code
-              </Button>
-            </Tooltip>
-            <Tooltip title="Information Box">
-              <Button
-                variant="outlined"
-                startIcon={<InfoIcon />}
-                onClick={() => addBlock('info')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('info'),
-                    backgroundColor: alpha(getBlockColor('info'), 0.04),
-                  }
-                }}
-              >
-                Info
-              </Button>
-            </Tooltip>
-            <Tooltip title="Warning Box">
-              <Button
-                variant="outlined"
-                startIcon={<WarningIcon />}
-                onClick={() => addBlock('warning')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('warning'),
-                    backgroundColor: alpha(getBlockColor('warning'), 0.04),
-                  }
-                }}
-              >
-                Warning
-              </Button>
-            </Tooltip>
-            <Tooltip title="Image">
-              <Button
-                variant="outlined"
-                startIcon={<ImageIcon />}
-                onClick={() => addBlock('image')}
-                size="small"
-                sx={{
-                  borderColor: NEUTRAL_COLORS.border,
-                  '&:hover': {
-                    borderColor: getBlockColor('image'),
-                    backgroundColor: alpha(getBlockColor('image'), 0.04),
-                  }
-                }}
-              >
-                Image
-              </Button>
-            </Tooltip>
-          </Stack>
-        </CardContent>
-      </Card>
+        Добавить блок
+      </Button>
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        {BLOCK_TYPES.map(({ type, label, icon }) => (
+          <MenuItem
+            key={type}
+            onClick={() => {
+              addBlock(type);
+              setMenuAnchor(null);
+            }}
+          >
+            <ListItemIcon>{icon}</ListItemIcon>
+            <ListItemText>{label}</ListItemText>
+          </MenuItem>
+        ))}
+      </Menu>
 
-      {/* Список блоков */}
-      <Box sx={{ maxHeight, overflow: 'auto', pr: 1 }}>
+      <Box sx={{ maxHeight, overflow: 'auto' }}>
         {content.length === 0 ? (
-          <Box sx={{ 
-            textAlign: 'center', 
-            py: 6,
-            border: `2px dashed ${NEUTRAL_COLORS.border}`,
-            borderRadius: 2,
-            backgroundColor: alpha(NEUTRAL_COLORS.background, 0.3),
-          }}>
-            <Typography variant="body1" sx={{ color: NEUTRAL_COLORS.textSecondary, mb: 2 }}>
+          <Box
+            sx={{
+              textAlign: 'center',
+              py: 6,
+              border: `1px dashed ${c.border}`,
+              borderRadius: `${radius.lg}px`,
+            }}
+          >
+            <Typography variant="body1" color="text.secondary" sx={{ mb: 0.5 }}>
               Пока нет блоков контента
             </Typography>
-            <Typography variant="body2" sx={{ color: NEUTRAL_COLORS.textSecondary }}>
-              Используйте кнопки выше, чтобы добавить свой первый блок контента
+            <Typography variant="body2" color="text.secondary">
+              Добавьте первый блок кнопкой «Добавить блок»
             </Typography>
           </Box>
         ) : (
-          <Stack spacing={2}>
-            {content.map((block, index) => (
-              <Card 
-                key={index}
-                elevation={0}
-                sx={{ 
-                  border: `1px solid ${NEUTRAL_COLORS.border}`,
-                  borderRadius: 2,
-                  backgroundColor: NEUTRAL_COLORS.surface,
-                  position: 'relative',
-                  transition: 'all 0.2s ease',
-                  '&:hover': {
-                    borderColor: getBlockColor(block.type),
-                  }
-                }}
-              >
-                <CardContent>
-                  {/* Заголовок блока */}
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-                    <DragIcon 
-                      sx={{ 
-                        color: NEUTRAL_COLORS.textSecondary, 
-                        cursor: 'grab',
-                        '&:active': {
-                          cursor: 'grabbing',
-                        }
-                      }} 
-                      className="drag-handle"
-                    />
+          <Stack spacing={1.5}>
+            {content.map((block, index) => {
+              const color = getBlockColor(block.type);
+              const meta = getBlockMeta(block.type);
+              return (
+                <Box
+                  key={index}
+                  sx={{
+                    border: `1px solid ${c.border}`,
+                    borderRadius: `${radius.md}px`,
+                    backgroundColor: c.surface,
+                    p: 2,
+                  }}
+                >
+                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.5 }}>
                     <Chip
-                      icon={getBlockIcon(block.type)}
-                      label={block.type}
                       size="small"
+                      icon={meta?.icon}
+                      label={meta?.label ?? block.type}
                       sx={{
-                        textTransform: 'capitalize',
-                        fontWeight: 600,
-                        backgroundColor: alpha(getBlockColor(block.type), 0.1),
-                        color: getBlockColor(block.type),
-                        border: `1px solid ${alpha(getBlockColor(block.type), 0.3)}`,
+                        color,
+                        backgroundColor: alpha(color, 0.1),
+                        borderColor: alpha(color, 0.3),
+                        '& .MuiChip-icon': { color },
                       }}
                     />
-                    <Chip
-                      label={`#${index + 1}`}
-                      size="small"
-                      variant="outlined"
-                      sx={{
-                        fontWeight: 500,
-                        color: NEUTRAL_COLORS.textSecondary,
-                      }}
-                    />
+                    <Typography variant="caption" color="text.secondary">
+                      #{index + 1}
+                    </Typography>
                     {block.type === 'code' && block.data?.language && (
                       <Chip
-                        label={block.data.language}
                         size="small"
+                        label={block.data.language}
                         sx={{
-                          fontWeight: 500,
-                          backgroundColor: alpha(NEUTRAL_COLORS.accent, 0.1),
-                          color: NEUTRAL_COLORS.accent,
+                          color: c.accent,
+                          backgroundColor: c.accentSoft,
+                          borderColor: c.accentBorder,
                           textTransform: 'capitalize',
                         }}
                       />
                     )}
                     <Box sx={{ flexGrow: 1 }} />
-                    <Stack direction="row" spacing={0.5}>
-                      {index > 0 && (
-                        <Tooltip title="Move up">
-                          <IconButton
-                            size="small"
-                            onClick={() => moveBlock(index, index - 1)}
-                            sx={{
-                              color: NEUTRAL_COLORS.textSecondary,
-                              '&:hover': {
-                                backgroundColor: alpha(NEUTRAL_COLORS.accent, 0.1),
-                                color: NEUTRAL_COLORS.accent,
-                              }
-                            }}
-                          >
-                            ↑
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                      {index < content.length - 1 && (
-                        <Tooltip title="Move down">
-                          <IconButton
-                            size="small"
-                            onClick={() => moveBlock(index, index + 1)}
-                            sx={{
-                              color: NEUTRAL_COLORS.textSecondary,
-                              '&:hover': {
-                                backgroundColor: alpha(NEUTRAL_COLORS.accent, 0.1),
-                                color: NEUTRAL_COLORS.accent,
-                              }
-                            }}
-                          >
-                            ↓
-                          </IconButton>
-                        </Tooltip>
-                      )}
-                      <Tooltip title="Remove block">
+                    <Tooltip title="Переместить выше">
+                      <span>
                         <IconButton
                           size="small"
-                          onClick={() => {
-                              removeBlock(index);
-                          }}
-                          sx={{
-                            color: NEUTRAL_COLORS.error,
-                            '&:hover': {
-                              backgroundColor: alpha(NEUTRAL_COLORS.error, 0.1),
-                            }
-                          }}
+                          disabled={index === 0}
+                          onClick={() => moveBlock(index, index - 1)}
+                          aria-label="Переместить блок выше"
                         >
-                          <DeleteIcon fontSize="small" />
+                          <UpIcon sx={{ fontSize: 16 }} />
                         </IconButton>
-                      </Tooltip>
-                    </Stack>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Переместить ниже">
+                      <span>
+                        <IconButton
+                          size="small"
+                          disabled={index === content.length - 1}
+                          onClick={() => moveBlock(index, index + 1)}
+                          aria-label="Переместить блок ниже"
+                        >
+                          <DownIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title="Удалить блок">
+                      <IconButton
+                        size="small"
+                        onClick={() => removeBlock(index)}
+                        aria-label="Удалить блок"
+                        sx={{ color: c.danger }}
+                      >
+                        <DeleteIcon sx={{ fontSize: 16 }} />
+                      </IconButton>
+                    </Tooltip>
                   </Stack>
 
-                  {/* Редактор блока */}
                   {renderBlockEditor(block, index)}
-                </CardContent>
-              </Card>
-            ))}
+                </Box>
+              );
+            })}
           </Stack>
         )}
       </Box>
 
-      {/* Статистика */}
       {content.length > 0 && (
-        <Box sx={{ mt: 2, pt: 2, borderTop: `1px solid ${NEUTRAL_COLORS.border}` }}>
-          <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
-            <Typography variant="caption" sx={{ color: NEUTRAL_COLORS.surface }}>
+        <Box sx={{ mt: 2, pt: 2, borderTop: `1px solid ${c.border}` }}>
+          <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
+            <Typography variant="caption" color="text.secondary">
               Всего блоков: <strong>{content.length}</strong>
             </Typography>
-            <Stack direction="row" spacing={1}>
-              {Array.from(new Set(content.map(b => b.type))).map(type => (
-                <Chip
-                  key={type}
-                  label={`${type}: ${content.filter(b => b.type === type).length}`}
-                  size="small"
-                  sx={{
-                    textTransform: 'capitalize',
-                    backgroundColor: alpha(getBlockColor(type), 0.1),
-                    color: getBlockColor(type),
-                  }}
-                />
-              ))}
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              {Array.from(new Set(content.map((b) => b.type))).map((type) => {
+                const color = getBlockColor(type);
+                return (
+                  <Chip
+                    key={type}
+                    size="small"
+                    label={`${getBlockMeta(type)?.label ?? type}: ${content.filter((b) => b.type === type).length}`}
+                    sx={{
+                      color,
+                      backgroundColor: alpha(color, 0.1),
+                      borderColor: alpha(color, 0.3),
+                    }}
+                  />
+                );
+              })}
             </Stack>
           </Stack>
         </Box>

@@ -1,601 +1,271 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Box, Button, CircularProgress, Container, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
 import {
-  Box,
-  Container,
-  Typography,
-  Paper,
-  CircularProgress,
-  Button,
-  InputAdornment,
-  TextField,
-  IconButton,
-  Fade,
-  alpha,
-  useMediaQuery,
-  useTheme as useMuiTheme,
-  LinearProgress,
-} from '@mui/material';
+  CheckCircle as CheckCircleIcon,
+  CheckCircleOutline as CheckCircleOutlineIcon,
+  PlayArrowRounded as PlayArrowIcon,
+  QuizOutlined as QuizIcon,
+  SearchOff as SearchOffIcon,
+  BusinessOutlined as BusinessIcon,
+} from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
-import SearchIcon from '@mui/icons-material/Search';
-import ClearIcon from '@mui/icons-material/Clear';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import PlayArrowIcon from '@mui/icons-material/PlayArrow';
-import StorageIcon from '@mui/icons-material/Storage';
-import AssignmentRoundedIcon from '@mui/icons-material/AssignmentRounded';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
-import { Header } from '../components/Header';
-import { Footer } from '../components/Footer';
-import { FeedbackFab } from '../components/FeedbackFab';
-import { useTheme } from '../context/ThemeContext';
+import { EmptyState, PageHeader, QuestionCard, SearchInput } from '../components/ui';
 import { companyService } from '../services/companyService';
 import { questionCompletionService } from '../services/questionCompletionService';
+import { radius, useTokens } from '../theme/tokens';
+import { getCompanyLevelLabel, plural } from '../utils/difficulty';
 import type { Company, Question } from '../types';
-import { getGlassColors } from '../theme/glass';
+import { CompanyLogo } from './CompaniesPage/CompanyLogo';
 
-// Получение цвета по сложности
-const getDifficultyColor = (difficulty: string, colors: any) => {
-  switch (difficulty) {
-    case 'easy':
-      return colors.success;
-    case 'medium':
-      return colors.warning;
-    case 'hard':
-      return colors.error;
-    default:
-      return colors.primary;
-  }
-};
-
-// Получение метки по сложности
-const getDifficultyLabel = (difficulty: string) => {
-  switch (difficulty) {
-    case 'easy':
-      return 'Легкий';
-    case 'medium':
-      return 'Средний';
-    case 'hard':
-      return 'Сложный';
-    default:
-      return 'Неизвестно';
-  }
-};
-
-interface CompanyQuestionItemProps {
-  question: Question;
-  index: number;
-  colors: any;
-  onCompletionChange?: () => void;
+interface LoadedData {
+  key: string;
+  company: Company | null;
+  questions: Question[];
+  completed: Record<string, boolean>;
+  error: boolean;
 }
 
-// Карточка вопроса в списке компании
-const CompanyQuestionItem: React.FC<CompanyQuestionItemProps> = ({
-  question,
-  index,
-  colors,
-  onCompletionChange,
-}) => {
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [isCompletionLoading, setIsCompletionLoading] = useState(false);
-
-  useEffect(() => {
-    questionCompletionService.isQuestionCompleted(question.id)
-      .then(result => setIsCompleted(result.is_completed))
-      .catch(err => console.error('Failed to check completion status:', err));
-  }, [question.id]);
-
-  const handleToggleCompletion = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    
-    try {
-      setIsCompletionLoading(true);
-      if (isCompleted) {
-        await questionCompletionService.unmarkQuestionComplete(question.id);
-      } else {
-        await questionCompletionService.markQuestionComplete(question.id);
-      }
-      setIsCompleted(!isCompleted);
-      onCompletionChange?.();
-    } catch (err) {
-      console.error('Failed to toggle completion:', err);
-    } finally {
-      setIsCompletionLoading(false);
-    }
-  };
-
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: 3,
-        borderRadius: 3,
-        background: colors.surface,
-        border: '1px solid',
-        borderColor: isCompleted ? colors.success : colors.border,
-        transition: 'all 0.3s ease',
-        position: 'relative',
-        overflow: 'hidden',
-        mb: 2,
-        '&::before': {
-          content: '""',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: '100%',
-          opacity: 0,
-          transition: 'opacity 0.3s ease',
-        },
-        '&:hover': {
-          borderColor: isCompleted ? colors.success : colors.borderGlow,
-          '&::before': {
-            opacity: 1,
-          },
-        },
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, position: 'relative', zIndex: 1 }}>
-        {/* Номер */}
-        <Box
-          sx={{
-            width: 36,
-            height: 36,
-            borderRadius: '8px',
-            background: alpha(colors.primary, 0.15),
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontWeight: 700,
-            color: colors.primary,
-            fontSize: '0.875rem',
-            flexShrink: 0,
-          }}
-        >
-          {index + 1}
-        </Box>
-
-        {/* Названи и теги */}
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography
-            variant="h6"
-            sx={{
-              fontWeight: 600,
-              color: isCompleted ? colors.success : colors.textPrimary,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontSize: '1rem',
-              mb: 1,
-              textDecoration: isCompleted ? 'line-through' : 'none',
-              transition: 'all 0.3s ease',
-            }}
-          >
-            {question.title}
-          </Typography>
-
-          {/* Теги */}
-          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-            {/* Тег категории */}
-            {question.category && (
-              <Box
-                sx={{
-                  px: 1.5,
-                  py: 0.5,
-                  borderRadius: 2,
-                  background: alpha(colors.secondary, 0.15),
-                  border: '1px solid',
-                  borderColor: alpha(colors.secondary, 0.3),
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                  color: colors.secondary,
-                }}
-              >
-                {question.category.name}
-              </Box>
-            )}
-
-            {/* Тег сложности */}
-            <Box
-              sx={{
-                px: 1.5,
-                py: 0.5,
-                borderRadius: 2,
-                background: alpha(getDifficultyColor(question.difficulty, colors), 0.15),
-                border: '1px solid',
-                borderColor: alpha(getDifficultyColor(question.difficulty, colors), 0.3),
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                color: getDifficultyColor(question.difficulty, colors),
-              }}
-            >
-              {getDifficultyLabel(question.difficulty)}
-            </Box>
-          </Box>
-        </Box>
-
-        {/* Кнопка отметки завершения */}
-        <IconButton
-          onClick={handleToggleCompletion}
-          disabled={isCompletionLoading}
-          sx={{
-            flexShrink: 0,
-            color: isCompleted ? colors.success : colors.textSecondary,
-            transition: 'all 0.3s ease',
-            '&:hover': {
-              color: colors.success,
-            },
-          }}
-        >
-          {isCompleted ? (
-            <CheckCircleIcon />
-          ) : (
-            <CheckCircleOutlineIcon />
-          )}
-        </IconButton>
-      </Box>
-    </Paper>
-  );
-};
-
-export const CompanyQuestionsPage: React.FC = () => {
+export const CompanyQuestionsPage = () => {
   const navigate = useNavigate();
   const { companyId } = useParams<{ companyId: string }>();
-  const isMobile = useMediaQuery(useMuiTheme().breakpoints.down(1000));
-  const { mode: themeMode } = useTheme();
-  const GLASS_COLORS = getGlassColors(themeMode);
+  const { c } = useTokens();
 
-  const [company, setCompany] = useState<Company | null>(null);
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [filteredQuestions, setFilteredQuestions] = useState<Question[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [data, setData] = useState<LoadedData | null>(null);
+  const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [completedCount, setCompletedCount] = useState(0);
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Загрузка компании и её вопросов
-  const loadData = useCallback(async () => {
+  const isLoading = !data || data.key !== companyId;
+
+  useEffect(() => {
     if (!companyId) return;
-    try {
-      setIsLoading(true);
-      const [companyData, questionsData] = await Promise.all([
-        companyService.getCompany(companyId),
-        companyService.getCompanyQuestions(companyId, 1, 1000),
-      ]);
-      setCompany(companyData);
-      setQuestions(questionsData.items || []);
-      setFilteredQuestions(questionsData.items || []);
-
-      // Загружаем статистику завершения для каждого вопроса
-      const completedStatuses = await Promise.all(
-        (questionsData.items || []).map((q: Question) =>
-          questionCompletionService.isQuestionCompleted(q.id)
-            .then(result => result.is_completed)
-            .catch(() => false)
-        )
-      );
-      const completed = completedStatuses.filter(Boolean).length;
-      setCompletedCount(completed);
-    } catch (error) {
-      console.error('Failed to load data:', error);
-    } finally {
-      setIsLoading(false);
-    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const [companyData, questionsData] = await Promise.all([
+          companyService.getCompany(companyId),
+          companyService.getCompanyQuestions(companyId, 1, 1000),
+        ]);
+        const items: Question[] = questionsData.items || [];
+        const statuses = await Promise.all(
+          items.map((q) =>
+            questionCompletionService
+              .isQuestionCompleted(q.id)
+              .then((result) => result.is_completed)
+              .catch(() => false),
+          ),
+        );
+        if (cancelled) return;
+        const completed: Record<string, boolean> = {};
+        items.forEach((q, i) => {
+          completed[q.id] = statuses[i];
+        });
+        setData({ key: companyId, company: companyData, questions: items, completed, error: false });
+      } catch (error) {
+        console.error('Failed to load data:', error);
+        if (!cancelled) setData({ key: companyId, company: null, questions: [], completed: {}, error: true });
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, [companyId]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData, refreshKey]);
-
-  // Дебаунс для поиска
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-    }, 300);
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Фильтрация вопросов
-  useEffect(() => {
-    if (debouncedSearch.trim()) {
-      const filtered = questions.filter((q) =>
-        q.title.toLowerCase().includes(debouncedSearch.toLowerCase())
-      );
-      setFilteredQuestions(filtered);
-    } else {
-      setFilteredQuestions(questions);
-    }
+  const company = isLoading ? null : data.company;
+  const questions = useMemo(() => (isLoading ? [] : data.questions), [isLoading, data]);
+  const completedMap = isLoading ? {} : data.completed;
+
+  const filteredQuestions = useMemo(() => {
+    const query = debouncedSearch.trim().toLowerCase();
+    if (!query) return questions;
+    return questions.filter((q) => q.title.toLowerCase().includes(query));
   }, [questions, debouncedSearch]);
+
+  // Номер вопроса берётся из полного списка, чтобы при поиске он совпадал с порядком в режиме собеседования.
+  const positionById = useMemo(() => {
+    const map: Record<string, number> = {};
+    questions.forEach((q, i) => {
+      map[q.id] = i + 1;
+    });
+    return map;
+  }, [questions]);
+
+  const completedCount = questions.filter((q) => completedMap[q.id]).length;
+  const completionPercent = questions.length > 0 ? Math.round((completedCount / questions.length) * 100) : 0;
 
   const handleStartInterview = (index: number) => {
     navigate(`/companies/${companyId}/interview/${index}`);
   };
 
-  const handleCompletionChange = () => {
-    setRefreshKey(prev => prev + 1);
+  const handleToggleCompletion = async (questionId: string) => {
+    if (!data) return;
+    const wasCompleted = Boolean(data.completed[questionId]);
+    setPendingIds((prev) => ({ ...prev, [questionId]: true }));
+    try {
+      if (wasCompleted) {
+        await questionCompletionService.unmarkQuestionComplete(questionId);
+      } else {
+        await questionCompletionService.markQuestionComplete(questionId);
+      }
+      setData((prev) => (prev ? { ...prev, completed: { ...prev.completed, [questionId]: !wasCompleted } } : prev));
+    } catch (err) {
+      console.error('Failed to toggle completion:', err);
+    } finally {
+      setPendingIds((prev) => {
+        const next = { ...prev };
+        delete next[questionId];
+        return next;
+      });
+    }
   };
 
-  const completionPercentage = questions.length > 0 ? (completedCount / questions.length) * 100 : 0;
+  if (isLoading) {
+    return (
+      <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
+          <CircularProgress size={28} />
+        </Box>
+      </Container>
+    );
+  }
+
+  if (!company) {
+    return (
+      <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+        <PageHeader title="Компания" back={{ to: '/companies', label: 'Компании' }} />
+        <EmptyState
+          icon={<BusinessIcon />}
+          title={data.error ? 'Не удалось загрузить компанию' : 'Компания не найдена'}
+          description={data.error ? 'Обновите страницу или попробуйте позже.' : 'Возможно, она была удалена или ссылка устарела.'}
+          action={
+            <Button variant="outlined" onClick={() => navigate('/companies')}>
+              К списку компаний
+            </Button>
+          }
+        />
+      </Container>
+    );
+  }
+
+  const levelLabel = getCompanyLevelLabel(company.level);
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        background: GLASS_COLORS.mainColor,
-        position: 'relative',
-        overflow: 'hidden',
-      }}
-    >
-      <Header />
-      <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 } }}>
-        {/* Hero Section */}
-        <Box sx={{ mb: 4, position: 'relative' }}>
-          {/* Кнопка назад */}
+    <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+      <PageHeader
+        back={{ to: '/companies', label: 'Компании' }}
+        eyebrow={
+          [levelLabel, `${questions.length} ${plural(questions.length, ['вопрос', 'вопроса', 'вопросов'])}`]
+            .filter(Boolean)
+            .join(' · ')
+        }
+        title={
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.5, maxWidth: '100%' }}>
+            <CompanyLogo logoUrl={company.logo_url} size={40} />
+            <Box component="span" sx={{ minWidth: 0 }}>
+              {company.name}
+            </Box>
+          </Box>
+        }
+        description={company.description}
+        actions={
           <Button
-            variant="outlined"
-            startIcon={<ArrowBackIcon />}
-            onClick={() => navigate('/companies')}
-            sx={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              borderRadius: 3,
-              borderWidth: 2,
-              borderColor: alpha(GLASS_COLORS.primary, 0.3),
-              color: GLASS_COLORS.primary,
-              fontWeight: 600,
-              px: 3,
-              py: 1.5,
-              display: { xs: 'none', sm: 'flex' },
-              alignItems: 'center',
-              gap: 1,
-              background: GLASS_COLORS.surface,
-              '&:hover': {
-                borderColor: GLASS_COLORS.primary,
-                background: alpha(GLASS_COLORS.primary, 0.1),
-              },
-              transition: 'all 0.3s ease',
-            }}
+            variant="contained"
+            size="large"
+            startIcon={<PlayArrowIcon />}
+            onClick={() => handleStartInterview(0)}
+            disabled={questions.length === 0}
+            sx={{ flexGrow: { xs: 1, sm: 0 } }}
           >
-            {isMobile ? <AssignmentRoundedIcon /> : 'Назад'}
+            Начать собеседование
           </Button>
+        }
+      />
 
-          {/* Мобильная кнопка */}
-          <IconButton
-            onClick={() => navigate('/companies')}
-            sx={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              display: { xs: 'flex', sm: 'none' },
-              color: GLASS_COLORS.primary,
-              backgroundColor: alpha(GLASS_COLORS.primary, 0.15),
-              border: '1px solid',
-              borderColor: alpha(GLASS_COLORS.primary, 0.3),
-              '&:hover': {
-                backgroundColor: alpha(GLASS_COLORS.primary, 0.25),
-              },
-            }}
-          >
-            <ArrowBackIcon />
-          </IconButton>
-
-          {/* Заголовок компании */}
-          {isLoading ? (
-            <CircularProgress sx={{ color: GLASS_COLORS.primary }} />
-          ) : company ? (
-            <Box sx={{ textAlign: 'center', pt: 2 }}>
-              <Box sx={{ display: 'inline-flex', p: 2, mb: 2, borderRadius: '12px', background: alpha(GLASS_COLORS.primary, 0.07) }}>
-                {company.logo_url ? (
-                  <img src={company.logo_url} alt={company.name} style={{ width: 48, height: 48, objectFit: 'contain' }} />
-                ) : (
-                  <StorageIcon sx={{ color: GLASS_COLORS.primary, fontSize: 40 }} />
-                )}
-              </Box>
-              <Typography
-                variant="h2"
-                sx={{
-                  fontWeight: 700,
-                  color: GLASS_COLORS.textPrimary,
-                  mb: 1,
-                  fontSize: { xs: '2rem', sm: '2.5rem' },
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                {company.name}
-              </Typography>
-              {company.description && (
-                <Typography
-                  variant="body1"
-                  sx={{
-                    color: GLASS_COLORS.textSecondary,
-                    maxWidth: '600px',
-                    mx: 'auto',
-                  }}
-                >
-                  {company.description}
-                </Typography>
-              )}
-            </Box>
-          ) : null}
-        </Box>
-
-        {/* Полоска прогресса */}
-        {!isLoading && (
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              borderRadius: 3,
-              background: GLASS_COLORS.surface,
-              border: '1px solid',
-              borderColor: GLASS_COLORS.border,
-              mb: 4,
-            }}
-          >
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-              <Typography
-                variant="subtitle2"
-                sx={{
-                  fontWeight: 600,
-                  color: GLASS_COLORS.textPrimary,
-                  letterSpacing: '-0.01em',
-                }}
-              >
-                Ваше изучение
-              </Typography>
-              <Typography
-                variant="body2"
-                sx={{
-                  fontWeight: 600,
-                  color: GLASS_COLORS.primary,
-                }}
-              >
-                {completedCount} / {questions.length}
-              </Typography>
-            </Box>
-            <LinearProgress
-              variant="determinate"
-              value={completionPercentage}
-              sx={{
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: alpha(GLASS_COLORS.border, 0.5),
-                '& .MuiLinearProgress-bar': {
-                  borderRadius: 3,
-                  background: GLASS_COLORS.primary,
-                },
-              }}
-            />
-          </Paper>
-        )}
-
-        {/* Поле поиска */}
-        <Box sx={{ mb: 4 }}>
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              borderRadius: 3,
-              background: GLASS_COLORS.surface,
-              border: '1px solid',
-              borderColor: GLASS_COLORS.border,
-            }}
-          >
-            <TextField
-              fullWidth
-              placeholder="Поиск вопроса..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              size="medium"
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon sx={{ color: GLASS_COLORS.textSecondary }} />
-                  </InputAdornment>
-                ),
-                endAdornment: search && (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      onClick={() => setSearch('')}
-                      sx={{ color: GLASS_COLORS.textSecondary }}
-                    >
-                      <ClearIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  borderRadius: 2,
-                  background: GLASS_COLORS.background,
-                  '&:hover fieldset': {
-                    borderColor: GLASS_COLORS.primary,
-                    borderWidth: 2,
-                  },
-                  '&.Mui-focused fieldset': {
-                    borderColor: GLASS_COLORS.primary,
-                    borderWidth: 2,
-                  },
-                },
-                '& .MuiInputBase-input': {
-                  color: GLASS_COLORS.textPrimary,
-                  fontWeight: 500,
-                },
-              }}
-            />
-          </Paper>
-        </Box>
-
-        {/* Список вопросов */}
-        {isLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-            <CircularProgress sx={{ color: GLASS_COLORS.primary }} />
-          </Box>
-        ) : filteredQuestions.length > 0 ? (
-          <Fade in={true}>
-            <Box sx={{ mb: 6 }}>
-              {filteredQuestions.map((question, index) => (
-                <CompanyQuestionItem
-                  key={question.id}
-                  question={question}
-                  index={index}
-                  colors={GLASS_COLORS}
-                  onCompletionChange={handleCompletionChange}
-                />
-              ))}
-
-              {/* Кнопка запуска режима собеседования */}
-              <Box sx={{ mt: 6, textAlign: 'center' }}>
-                <Button
-                  onClick={() => handleStartInterview(0)}
-                  variant="contained"
-                  size="large"
-                  startIcon={<PlayArrowIcon />}
-                  sx={{
-                    background: GLASS_COLORS.primary,
-                    border: '1.5px solid',
-                    borderColor: alpha('#FFFFFF', 0.5),
-                    color: 'white',
-                    borderRadius: 3,
-                    fontWeight: 700,
-                    px: 6,
-                    py: 2,
-                    fontSize: '1.1rem',
-                    letterSpacing: '-0.01em',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    transition: 'all 0.4s cubic-bezier(0.2, 0, 0, 1)',
-                    '&:hover': {
-                    },
-                    '&:active': {
-                      transform: 'translateY(0) scale(0.98)',
-                    },
-                  }}
-                >
-                  Начать режим собеседования
-                </Button>
-              </Box>
-            </Box>
-          </Fade>
-        ) : (
-          <Box sx={{ textAlign: 'center', py: 8 }}>
-            <Typography
-              variant="h6"
-              sx={{
-                color: GLASS_COLORS.textSecondary,
-                fontWeight: 400,
-              }}
-            >
-              {debouncedSearch ? 'Вопросы не найдены' : 'Нет доступных вопросов'}
+      {questions.length > 0 && (
+        <Box
+          sx={{
+            p: { xs: 2, sm: 2.5 },
+            mb: 2,
+            border: `1px solid ${c.border}`,
+            borderRadius: `${radius.lg}px`,
+            backgroundColor: c.surface,
+          }}
+        >
+          <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2} sx={{ mb: 1.25 }}>
+            <Typography variant="body2" sx={{ color: c.textMuted }}>
+              Пройдено{' '}
+              <Box component="span" sx={{ color: c.text, fontWeight: 600 }}>
+                {completedCount}
+              </Box>{' '}
+              из {questions.length}
             </Typography>
-          </Box>
-        )}
-      </Container>
+            <Typography variant="body2" sx={{ color: c.textSubtle, fontVariantNumeric: 'tabular-nums' }}>
+              {completionPercent}%
+            </Typography>
+          </Stack>
+          <LinearProgress
+            variant="determinate"
+            value={completionPercent}
+            aria-label={`Пройдено ${completedCount} из ${questions.length}`}
+            sx={{ height: 4, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }}
+          />
+        </Box>
+      )}
 
-      <FeedbackFab />
-      <Footer />
-    </Box>
+      {questions.length > 0 && (
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Поиск по вопросам компании"
+          sx={{ mb: 2, maxWidth: { sm: 420 } }}
+        />
+      )}
+
+      {questions.length === 0 ? (
+        <EmptyState
+          icon={<QuizIcon />}
+          title="Нет доступных вопросов"
+          description="Для этой компании вопросы пока не добавлены."
+        />
+      ) : filteredQuestions.length === 0 ? (
+        <EmptyState compact icon={<SearchOffIcon />} title="Вопросы не найдены" description="Попробуйте изменить запрос." />
+      ) : (
+        <Stack spacing={1}>
+          {filteredQuestions.map((question) => {
+            const isCompleted = Boolean(completedMap[question.id]);
+            const label = isCompleted ? 'Снять отметку «Выполнено»' : 'Отметить как выполненный';
+            return (
+              <QuestionCard
+                key={question.id}
+                question={question}
+                index={positionById[question.id]}
+                showCompany={false}
+                actions={
+                  <Tooltip title={label}>
+                    <span>
+                      <IconButton
+                        aria-label={label}
+                        aria-pressed={isCompleted}
+                        onClick={() => handleToggleCompletion(question.id)}
+                        disabled={Boolean(pendingIds[question.id])}
+                        sx={{ width: 36, height: 36, color: isCompleted ? c.success : c.textSubtle, '&:hover': { color: c.success } }}
+                      >
+                        {isCompleted ? <CheckCircleIcon fontSize="small" /> : <CheckCircleOutlineIcon fontSize="small" />}
+                      </IconButton>
+                    </span>
+                  </Tooltip>
+                }
+              />
+            );
+          })}
+        </Stack>
+      )}
+    </Container>
   );
 };

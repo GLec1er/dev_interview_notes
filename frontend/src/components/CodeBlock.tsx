@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Box, Paper, IconButton, Tooltip, alpha, useTheme, useMediaQuery } from '@mui/material';
+import { Box, Button, useMediaQuery, useTheme } from '@mui/material';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { dracula } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { ContentCopy as CopyIcon, Check as CheckIcon } from '@mui/icons-material';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { Check as CheckIcon, ContentCopy as CopyIcon } from '@mui/icons-material';
+import { fonts, radius, useTokens } from '../theme/tokens';
 import type { ProgrammingLanguage } from '../types';
 
 interface CodeBlockProps {
@@ -12,9 +13,9 @@ interface CodeBlockProps {
 
 export const CodeBlock: React.FC<CodeBlockProps> = ({ code, language = 'text' }) => {
   const [copied, setCopied] = useState(false);
+  const { mode, c } = useTokens();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-  const isTablet = useMediaQuery(theme.breakpoints.between('sm', 'md'));
 
   const handleCopy = async () => {
     try {
@@ -26,115 +27,71 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, language = 'text' })
     }
   };
 
-  // Определяем размер шрифта в зависимости от размера экрана
-  const getFontSize = () => {
-    if (isMobile) return '12px';      // Мобильные
-    if (isTablet) return '13px';      // Планшеты
-    return '14px';                    // Десктоп
-  };
-
-  // Определяем размер номеров строк
-  const getLineNumberStyle = () => ({
-    fontFamily: '"Fira Code", "Cascadia Code", "JetBrains Mono", monospace',
-    fontSize: getFontSize(),
-    minWidth: isMobile ? '2em' : '3em',
-    paddingRight: isMobile ? '0.5em' : '1em',
-    textAlign: 'right',
-  });
+  const fontSize = isMobile ? '13px' : '14px';
 
   return (
-    <Box 
-      sx={{ 
-        my: 2, 
-        overflow: 'hidden', 
-        borderRadius: '12px',
-        border: '1px solid',
-        borderColor: 'rgba(255, 255, 255, 0.12)',
-        backgroundColor: '#1e1e1eff',
-        position: 'relative',
-        transition: 'all 0.3s ease',
-        '&:hover': {
-        }
+    <Box
+      sx={{
+        overflow: 'hidden',
+        borderRadius: `${radius.lg}px`,
+        border: `1px solid ${c.border}`,
+        backgroundColor: c.codeBg,
       }}
     >
-      {/* Верхняя панель с языком и кнопкой копирования */}
-      <Box sx={{ 
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        backgroundColor: 'rgba(0, 0, 0, 0.23)',
-        padding: isMobile ? '6px 12px' : '8px 16px',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-      }}>
-        {/* Язык */}
-        <Box sx={{ 
-          fontSize: isMobile ? '0.7rem' : '0.85rem', 
-          color: '#00fbffff', 
-          fontWeight: 600,
-          letterSpacing: '0.5px',
-          textTransform: 'uppercase',
-        }}>
-          {language}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          pl: 2,
+          pr: 1,
+          py: 0.5,
+          borderBottom: `1px solid ${c.border}`,
+        }}
+      >
+        <Box
+          component="span"
+          sx={{
+            fontFamily: fonts.mono,
+            fontSize: '0.6875rem',
+            letterSpacing: '0.06em',
+            textTransform: 'uppercase',
+            color: c.textMuted,
+          }}
+        >
+          {language === 'text' || language === 'other' ? 'код' : language}
         </Box>
-
-        {/* Кнопка копирования */}
-        <Tooltip title={copied ? "Скопировано!" : "Скопировать код"} arrow placement="left">
-          <IconButton
-            onClick={handleCopy}
-            sx={{
-              backgroundColor: copied ? 'rgba(74, 222, 128, 0.1)' : 'rgba(255, 255, 255, 0.05)',
-              color: copied ? '#4ade80' : '#94a3b8',
-              width: isMobile ? 28 : 32,
-              height: isMobile ? 28 : 32,
-              transition: 'all 0.2s',
-              '&:hover': {
-                backgroundColor: copied ? 'rgba(74, 222, 128, 0.2)' : 'rgba(255, 255, 255, 0.1)',
-              },
-            }}
-            size="small"
-          >
-            {copied ? 
-              <CheckIcon fontSize={isMobile ? "small" : "small"} /> : 
-              <CopyIcon fontSize={isMobile ? "small" : "small"} />
-            }
-          </IconButton>
-        </Tooltip>
+        <Button
+          size="small"
+          variant="text"
+          onClick={handleCopy}
+          startIcon={copied ? <CheckIcon sx={{ fontSize: 14 }} /> : <CopyIcon sx={{ fontSize: 14 }} />}
+          sx={copied ? { color: c.success } : undefined}
+        >
+          {copied ? 'Скопировано' : 'Копировать'}
+        </Button>
       </Box>
-
-      {/* Код */}
-      <Box sx={{ 
-        position: 'relative',
-        overflowX: 'auto',
-        '& pre': {
-          margin: 0,
-          padding: isMobile ? '12px' : '16px',
-          backgroundColor: 'transparent',
-          fontSize: getFontSize(),
-          fontFamily: '"Fira Code", "Cascadia Code", "JetBrains Mono", monospace',
-          lineHeight: isMobile ? 1.5 : 1.6,
-          minHeight: isMobile ? '40px' : '60px',
-        },
-        '& code': {
-          fontFamily: '"Fira Code", "Cascadia Code", "JetBrains Mono", monospace',
-          fontSize: 'inherit',
-          lineHeight: 'inherit',
-        },
-      }}>
+      <Box sx={{ overflowX: 'auto' }}>
         <SyntaxHighlighter
           language={language}
-          style={dracula}
+          style={mode === 'dark' ? oneDark : oneLight}
           customStyle={{
             margin: 0,
-            padding: isMobile ? '12px' : '16px',
-            backgroundColor: 'transparent',
-            fontSize: getFontSize(),
-            fontFamily: '"Fira Code", "Cascadia Code", "JetBrains Mono", monospace',
-            lineHeight: isMobile ? 1.5 : 1.6,
+            padding: isMobile ? '12px 14px' : '14px 16px',
+            background: 'transparent',
+            fontSize,
+            fontFamily: fonts.mono,
+            lineHeight: 1.6,
           }}
-          showLineNumbers={!isMobile} // На мобильных скрываем номера строк для экономии места
-          lineNumberStyle={getLineNumberStyle()}
-          wrapLines={isMobile} // Перенос строк на мобильных
-          wrapLongLines={isMobile} // Перенос длинных строк на мобильных
+          codeTagProps={{ style: { fontFamily: fonts.mono, background: 'transparent' } }}
+          showLineNumbers={!isMobile}
+          lineNumberStyle={{
+            minWidth: '2.25em',
+            paddingRight: '1em',
+            color: c.textSubtle,
+            fontFamily: fonts.mono,
+            fontSize,
+          }}
         >
           {code}
         </SyntaxHighlighter>

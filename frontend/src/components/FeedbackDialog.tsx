@@ -1,31 +1,24 @@
 import React, { useState } from 'react';
 import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
-  Button,
-  Box,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Alert,
+  Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
+  Snackbar,
   Stack,
+  TextField,
   Typography,
   type SelectChangeEvent,
-  IconButton,
-  Snackbar,
-  Alert as MuiAlert,
 } from '@mui/material';
-import { 
-  Send as SendIcon, 
-  Close as CloseIcon,
-  CheckCircle as CheckCircleIcon,
-  Error as ErrorIcon,
-} from '@mui/icons-material';
+import { Close as CloseIcon, Send as SendIcon } from '@mui/icons-material';
 import { feedbackService } from '../services/feedbackService';
 import type { FeedbackData } from '../services/feedbackService';
 
@@ -34,10 +27,7 @@ interface FeedbackDialogProps {
   onClose: () => void;
 }
 
-export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
-  open,
-  onClose,
-}) => {
+export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ open, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [snackbar, setSnackbar] = useState<{
@@ -49,7 +39,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     message: '',
     severity: 'success',
   });
-  
+
   const [formData, setFormData] = useState<FeedbackData>({
     subject: '',
     message: '',
@@ -74,7 +64,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!formData.subject.trim() || !formData.message.trim()) {
       setError('Пожалуйста, заполните тему и сообщение');
       return;
@@ -83,30 +73,30 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     try {
       setLoading(true);
       setError(null);
-      
+
       // Сразу закрываем диалог
       handleClose();
-      
+
       // Отправляем данные
       await feedbackService.sendFeedback(formData);
-      
-      // Показываем успешное уведомление с зеленым цветом
+
+      // Показываем успешное уведомление
       setSnackbar({
         open: true,
         message: 'Сообщение успешно отправлено команде по развитию!',
         severity: 'success',
       });
-      
-    } catch (err: any) {
-      console.error('Feedback error:', err);
-      
-      // Показываем ошибку в уведомлении
+    } catch (caught: unknown) {
+      console.error('Feedback error:', caught);
+      const err = caught as { response?: { data?: { detail?: string; message?: string } }; message?: string };
+
       setSnackbar({
         open: true,
-        message: err?.response?.data?.detail ||
-                err?.response?.data?.message ||
-                err?.message ||
-                'Ошибка при отправке сообщения. Попробуйте позже.',
+        message:
+          err?.response?.data?.detail ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Ошибка при отправке сообщения. Попробуйте позже.',
         severity: 'error',
       });
     } finally {
@@ -130,7 +120,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   };
 
   const handleSnackbarClose = () => {
-    setSnackbar(prev => ({ ...prev, open: false }));
+    setSnackbar((prev) => ({ ...prev, open: false }));
   };
 
   const isFormValid = formData.subject.trim() && formData.message.trim();
@@ -142,121 +132,34 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         onClose={handleClose}
         maxWidth="sm"
         fullWidth
-        disableScrollLock={true}
-        PaperProps={{
-          sx: {
-            borderRadius: '12px',
-            backgroundColor: '#ffffff',
-            border: '1px solid #e0e0e0',
-            maxHeight: '90vh',
-            my: 2,
-            mx: 'auto',
-          },
-        }}
-        sx={{
-          '& .MuiDialog-container': {
-            alignItems: 'flex-start',
-            mt: 8,
-          },
-          '& .MuiDialog-paper': {
-            margin: '24px',
-          },
-        }}
+        disableScrollLock
         component="form"
         onSubmit={handleSubmit}
       >
         <DialogTitle
-          sx={{
-            borderBottom: '1px solid #e0e0e0',
-            pb: 2,
-            pt: 3,
-            color: '#1a237e',
-            fontWeight: 700,
-            fontSize: '1.25rem',
-            backgroundColor: '#f5f5f5',
-            borderTopLeftRadius: '12px',
-            borderTopRightRadius: '12px',
-            position: 'sticky',
-            top: 0,
-            zIndex: 1,
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pr: 1.5 }}
         >
-          Отправить замечание или предложение
-          <IconButton
-            onClick={handleClose}
-            sx={{ color: '#1a237e' }}
-            disabled={loading}
-          >
-            <CloseIcon />
+          Обратная связь
+          <IconButton onClick={handleClose} disabled={loading} aria-label="Закрыть" edge="end">
+            <CloseIcon fontSize="small" />
           </IconButton>
         </DialogTitle>
 
-        <DialogContent sx={{ 
-          pt: 3, 
-          backgroundColor: '#ffffff',
-          overflowY: 'auto',
-        }}>
+        <DialogContent>
           {error && (
-            <Alert 
-              severity="error" 
-              sx={{ 
-                mb: 2,
-                backgroundColor: '#ffebee',
-                color: '#c62828',
-                '& .MuiAlert-icon': {
-                  color: '#f44336',
-                }
-              }}
-              onClose={() => setError(null)}
-            >
+            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
               {error}
             </Alert>
           )}
 
-          <Stack spacing={2.5} sx={{ mt: 1, marginTop: 3 }}>
+          <Stack spacing={2} sx={{ mt: 1 }}>
             <FormControl fullWidth>
-              <InputLabel 
-                sx={{ 
-                  color: 'rgba(0, 0, 0, 0.7)',
-                  backgroundColor: '#ffffff',
-                  px: 0.5,
-                }}
-              >
-                Тип обратной связи
-              </InputLabel>
+              <InputLabel>Тип обращения</InputLabel>
               <Select
                 name="feedbackType"
                 value={formData.feedbackType}
                 onChange={handleSelectChange}
-                label="Тип обратной связи"
-                sx={{
-                  color: '#333333',
-                  '& .MuiOutlinedInput-notchedOutline': {
-                    borderColor: '#bdbdbd',
-                  },
-                  '&:hover .MuiOutlinedInput-notchedOutline': {
-                    borderColor: '#1976d2',
-                  },
-                  '&.Mui-focused .MuiOutlinedInput-notchedOutline': {
-                    borderColor: '#1976d2',
-                    borderWidth: '2px',
-                  },
-                  '& .MuiSvgIcon-root': {
-                    color: 'rgba(0, 0, 0, 0.7)',
-                  },
-                  backgroundColor: '#ffffff',
-                  mt: 0.5,
-                }}
-                MenuProps={{
-                  PaperProps: {
-                    sx: {
-                      maxHeight: 200,
-                    }
-                  }
-                }}
+                label="Тип обращения"
               >
                 <MenuItem value="suggestion">Предложение</MenuItem>
                 <MenuItem value="bug">Ошибка или проблема</MenuItem>
@@ -267,192 +170,64 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             <TextField
               label="Тема"
               fullWidth
+              required
+              name="subject"
               value={formData.subject}
               onChange={handleInputChange}
-              name="subject"
-              variant="outlined"
-              required
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  color: '#333333',
-                  backgroundColor: '#ffffff',
-                  '& fieldset': {
-                    borderColor: '#bdbdbd',
-                  },
-                  '&:hover fieldset': {
-                    borderColor: '#1976d2',
-                  },
-                  '&.Mui-focused fieldset': {
-                    borderColor: '#1976d2',
-                    borderWidth: '2px',
-                  },
-                },
-              }}
-              InputLabelProps={{
-                sx: { 
-                  color: 'rgba(0, 0, 0, 0.7)',
-                  backgroundColor: '#ffffff',
-                  px: 0.5,
-                },
-              }}
             />
 
             <TextField
               label="Сообщение"
               fullWidth
+              required
               multiline
               rows={4}
+              name="message"
               value={formData.message}
               onChange={handleInputChange}
-              name="message"
-              variant="outlined"
-              required
-              sx={{
-                '& .MuiOutlinedInput-root': {
-                  color: '#333333',
-                  backgroundColor: '#ffffff',
-                  '& fieldset': {
-                    borderColor: '#bdbdbd',
-                  },
-                  '&:hover fieldset': {
-                    borderColor: '#1976d2',
-                  },
-                  '&.Mui-focused fieldset': {
-                    borderColor: '#1976d2',
-                    borderWidth: '2px',
-                  },
-                  '& textarea': {
-                    backgroundColor: '#ffffff',
-                  },
-                },
-              }}
-              InputLabelProps={{
-                sx: { 
-                  color: 'rgba(0, 0, 0, 0.7)',
-                  backgroundColor: '#ffffff',
-                  px: 0.5,
-                },
-              }}
             />
 
-            <Box sx={{ pb: 1 }}>
-              <Typography variant="caption" sx={{ color: 'rgba(0, 0, 0, 0.6)' }}>
-                Сообщение будет отправлено на почту команде по развитию
-              </Typography>
-            </Box>
+            <Typography variant="caption" color="text.secondary">
+              Сообщение будет отправлено команде разработки.
+            </Typography>
           </Stack>
         </DialogContent>
 
-        <DialogActions
-          sx={{
-            borderTop: '1px solid #e0e0e0',
-            pt: 2,
-            pb: 2,
-            px: 3,
-            backgroundColor: '#f5f5f5',
-            borderBottomLeftRadius: '12px',
-            borderBottomRightRadius: '12px',
-            position: 'sticky',
-            bottom: 0,
-          }}
-        >
-          <Button
-            onClick={handleClose}
-            disabled={loading}
-            variant="outlined"
-            startIcon={<CloseIcon />}
-            sx={{
-              color: '#1976d2',
-              borderColor: '#1976d2',
-              '&:hover': {
-                borderColor: '#0d47a1',
-                backgroundColor: 'rgba(25, 118, 210, 0.04)',
-              },
-              '&:disabled': {
-                color: 'rgba(0, 0, 0, 0.26)',
-                borderColor: 'rgba(0, 0, 0, 0.12)',
-              },
-            }}
-          >
+        <DialogActions>
+          <Button variant="outlined" onClick={handleClose} disabled={loading}>
             Отмена
           </Button>
           <Button
             type="submit"
-            disabled={loading || !isFormValid}
             variant="contained"
-            startIcon={loading ? <CircularProgress size={20} /> : <SendIcon />}
-            sx={{
-              background: '#1976d2',
-              color: '#ffffff',
-              '&:hover': {
-                background: '#2196f3',
-              },
-              '&:disabled': {
-                background: '#bbdefb',
-                color: 'rgba(0, 0, 0, 0.26)',
-              },
-            }}
+            disabled={loading || !isFormValid}
+            startIcon={
+              loading ? (
+                <CircularProgress size={14} color="inherit" />
+              ) : (
+                <SendIcon sx={{ fontSize: 16 }} />
+              )
+            }
           >
-            {loading ? 'Отправка...' : 'Отправить'}
+            {loading ? 'Отправка…' : 'Отправить'}
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* Уведомление о результате отправки - с зеленым цветом для успеха */}
       <Snackbar
         open={snackbar.open}
         autoHideDuration={4000}
         onClose={handleSnackbarClose}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
-        <MuiAlert
+        <Alert
           onClose={handleSnackbarClose}
           severity={snackbar.severity}
-          sx={{
-            width: '100%',
-            fontSize: '16px',
-            padding: '16px 24px',
-            borderRadius: '12px',
-            '&.MuiAlert-standardSuccess': {
-              backgroundColor: '#4caf50', // Зеленый цвет
-              color: '#ffffff',
-              '& .MuiAlert-icon': {
-                color: '#ffffff',
-              },
-              '& .MuiAlert-message': {
-                color: '#ffffff',
-              },
-              border: '1px solid #388e3c',
-              background: '#4caf50',
-            },
-            '&.MuiAlert-standardError': {
-              backgroundColor: '#f44336',
-              color: '#ffffff',
-              '& .MuiAlert-icon': {
-                color: '#ffffff',
-              },
-              '& .MuiAlert-message': {
-                color: '#ffffff',
-              },
-              border: '1px solid #d32f2f',
-              background: '#f44336',
-            },
-          }}
-          iconMapping={{
-            success: <CheckCircleIcon fontSize="large" />,
-            error: <ErrorIcon fontSize="large" />,
-          }}
+          variant="filled"
+          sx={{ width: '100%' }}
         >
-          <Box sx={{ 
-            display: 'flex', 
-            alignItems: 'center',
-            gap: 2,
-          }}>
-            <Typography variant="body1" sx={{ fontWeight: 500 }}>
-              {snackbar.message}
-            </Typography>
-          </Box>
-        </MuiAlert>
+          {snackbar.message}
+        </Alert>
       </Snackbar>
     </>
   );

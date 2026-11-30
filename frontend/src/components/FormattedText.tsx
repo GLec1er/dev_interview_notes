@@ -1,19 +1,23 @@
 import React from 'react';
 import { Typography, Box, List, ListItem, ListItemText } from '@mui/material';
+import type { SxProps, Theme } from '@mui/material/styles';
+import { fonts, useTokens } from '../theme/tokens';
 
 interface FormattedTextProps {
   text: string;
   variant?: 'body1' | 'body2' | 'caption' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
   component?: React.ElementType;
-  sx?: any;
+  sx?: SxProps<Theme>;
 }
 
-export const FormattedText: React.FC<FormattedTextProps> = ({ 
-  text, 
+export const FormattedText: React.FC<FormattedTextProps> = ({
+  text,
   variant = 'body1',
   component = 'span',
-  sx = {}
+  sx,
 }) => {
+  const { c } = useTokens();
+
   // Функция для парсинга и форматирования текста
   const formatText = (input: string) => {
     if (!input) return input;
@@ -21,9 +25,9 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
     // Экранированные символы временно заменяем на плейсхолдеры
     const escaped: Record<string, string> = {};
     let escapedCount = 0;
-    
+
     // Заменяем экранированные символы на временные маркеры
-    let processedInput = input.replace(/\\([*_`\-])/g, (match, char) => {
+    const processedInput = input.replace(/\\([*_`-])/g, (_match, char) => {
       const placeholder = `__ESCAPED_${escapedCount++}__`;
       escaped[placeholder] = char;
       return placeholder;
@@ -31,25 +35,25 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
 
     // Функция для восстановления экранированных символов
     const unescape = (str: string) => {
-      return str.replace(/__ESCAPED_(\d+)__/g, (match, index) => {
+      return str.replace(/__ESCAPED_(\d+)__/g, (match) => {
         return escaped[match] || match;
       });
     };
 
     // Функция для проверки, является ли подчеркивание частью слова
-    const isPartOfWord = (text: string, position: number): boolean => {
-      const before = position > 0 ? text[position - 1] : '';
-      const after = position < text.length - 1 ? text[position + 1] : '';
-      
+    const isPartOfWord = (value: string, position: number): boolean => {
+      const before = position > 0 ? value[position - 1] : '';
+      const after = position < value.length - 1 ? value[position + 1] : '';
+
       const isBeforeLetter = /[a-zA-Z0-9_]/.test(before);
       const isAfterLetter = /[a-zA-Z0-9_]/.test(after);
-      
+
       return isBeforeLetter && isAfterLetter;
     };
 
     // Функция для парсинга маркированного списка
-    const parseList = (text: string): React.ReactNode => {
-      const lines = text.split('\n');
+    const parseList = (value: string): React.ReactNode => {
+      const lines = value.split('\n');
       const elements: React.ReactNode[] = [];
       let currentList: string[] = [];
       let inList = false;
@@ -57,7 +61,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
       lines.forEach((line, lineIndex) => {
         // Проверяем, является ли строка элементом списка
         const listMatch = line.match(/^[\s]*[-*+][\s]+(.*)$/);
-        
+
         if (listMatch) {
           if (!inList) {
             inList = true;
@@ -67,7 +71,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
           if (inList) {
             // Завершаем текущий список
             elements.push(
-              <List key={`list-${lineIndex}`} sx={{ listStyleType: 'disc', pl: 4, mb: 2 }}>
+              <List key={`list-${lineIndex}`} sx={{ listStyleType: 'disc', pl: 3, mb: 2, color: c.text }}>
                 {currentList.map((item, itemIndex) => (
                   <ListItem key={itemIndex} sx={{ display: 'list-item', pl: 0, py: 0.5 }}>
                     <ListItemText primary={parseInlineFormatting(item)} />
@@ -78,7 +82,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             currentList = [];
             inList = false;
           }
-          
+
           // Обрабатываем обычную строку (может содержать переносы)
           if (line.trim() !== '') {
             elements.push(
@@ -96,7 +100,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
       // Если список был в конце
       if (inList && currentList.length > 0) {
         elements.push(
-          <List key="list-end" sx={{ listStyleType: 'disc', pl: 4, mb: 2 }}>
+          <List key="list-end" sx={{ listStyleType: 'disc', pl: 3, mb: 2, color: c.text }}>
             {currentList.map((item, itemIndex) => (
               <ListItem key={itemIndex} sx={{ display: 'list-item', pl: 0, py: 0.5 }}>
                 <ListItemText primary={parseInlineFormatting(item)} />
@@ -110,9 +114,9 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
     };
 
     // Функция для парсинга инлайн-форматирования (жирный, курсив, код)
-    const parseInlineFormatting = (text: string): React.ReactNode => {
+    const parseInlineFormatting = (value: string): React.ReactNode => {
       const elements: React.ReactNode[] = [];
-      let remaining = text;
+      let remaining = value;
       let index = 0;
 
       while (remaining.length > 0) {
@@ -137,13 +141,13 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
                 key={`code-${index++}`}
                 component="code"
                 sx={{
-                  backgroundColor: 'rgba(0, 0, 0, 0.05)',
+                  backgroundColor: c.surface2,
                   borderRadius: '4px',
-                  padding: '2px 6px',
-                  fontFamily: '"Fira Code", "Cascadia Code", monospace',
-                  fontSize: '0.9em',
-                  color: '#d14',
-                  border: '1px solid rgba(0, 0, 0, 0.1)',
+                  padding: '1px 5px',
+                  fontFamily: fonts.mono,
+                  fontSize: '0.85em',
+                  color: c.text,
+                  border: `1px solid ${c.border}`,
                 }}
               >
                 {unescape(codeMatch[1])}
@@ -153,7 +157,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             continue;
           }
         }
-        
+
         // Жирный текст (**text**)
         if (remaining.startsWith('**')) {
           if (remaining.length > 2) {
@@ -169,7 +173,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             }
           }
         }
-        
+
         // Курсив (*text*)
         if (remaining.startsWith('*') && !remaining.startsWith('**')) {
           if (!isPartOfWord(remaining, 0)) {
@@ -185,7 +189,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             }
           }
         }
-        
+
         // Курсив (_text_)
         if (remaining.startsWith('_') && !remaining.startsWith('__')) {
           if (!isPartOfWord(remaining, 0)) {
@@ -201,7 +205,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             }
           }
         }
-        
+
         // Жирный текст (__text__)
         if (remaining.startsWith('__')) {
           if (!isPartOfWord(remaining, 0) && !isPartOfWord(remaining, 1)) {
@@ -220,7 +224,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
 
         // Если ни одно форматирование не подошло, добавляем обычный текст
         const nextMarker = remaining.search(/[*_`]/);
-        
+
         if (nextMarker === 0) {
           elements.push(
             <span key={`char-${index++}`}>
@@ -255,7 +259,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
   };
 
   return (
-    <Typography variant={variant} component={component} sx={{ whiteSpace: 'pre-wrap', ...sx }}>
+    <Typography variant={variant} component={component} sx={[{ whiteSpace: 'pre-wrap' }, ...(Array.isArray(sx) ? sx : [sx])]}>
       {formatText(text)}
     </Typography>
   );

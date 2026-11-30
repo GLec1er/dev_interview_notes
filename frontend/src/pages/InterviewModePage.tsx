@@ -1,111 +1,218 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Box,
-  Container,
-  Typography,
-  Paper,
-  CircularProgress,
   Button,
-  Fade,
-  alpha,
+  Chip,
+  CircularProgress,
+  Container,
   Dialog,
-  DialogTitle,
-  DialogContent,
   DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  LinearProgress,
   Rating,
   Stack,
+  Typography,
 } from '@mui/material';
+import {
+  ArrowBack as ArrowBackIcon,
+  ArrowForward as ArrowForwardIcon,
+  CheckCircle as CheckCircleIcon,
+  QuizOutlined as QuizIcon,
+  ScheduleOutlined as ScheduleIcon,
+  VisibilityOffOutlined as VisibilityOffIcon,
+  VisibilityOutlined as VisibilityIcon,
+} from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CloseIcon from '@mui/icons-material/Close';
-import VolumeUpIcon from '@mui/icons-material/VolumeUp';
-import AssignmentRoundedIcon from '@mui/icons-material/AssignmentRounded';
-import { Header } from '../components/Header';
-import { Footer } from '../components/Footer';
-import { FeedbackFab } from '../components/FeedbackFab';
-import { useTheme } from '../context/ThemeContext';
-import { companyService } from '../services/companyService';
+import { CategoryChip, DifficultyChip, EmptyState } from '../components/ui';
 import { ContentRenderer } from '../components/ContentRenderer';
+import { companyService } from '../services/companyService';
+import { radius, useTokens } from '../theme/tokens';
 import type { Question } from '../types';
-import { getGlassColors } from '../theme/glass';
 
-// Получение метки по сложности
-const getDifficultyLabel = (difficulty: string) => {
-  switch (difficulty) {
-    case 'easy':
-      return 'Легкий';
-    case 'medium':
-      return 'Средний';
-    case 'hard':
-      return 'Сложный';
-    default:
-      return 'Неизвестно';
-  }
+const RATING_HINTS: Record<number, string> = {
+  1: 'Нужно больше практики — рекомендуем пересмотреть теорию',
+  2: 'Есть пробелы — продолжайте практиковаться',
+  3: 'Хороший уровень — нужна шлифовка',
+  4: 'Отличная подготовка — осталось совсем чуть-чуть',
+  5: 'Превосходно! Вы готовы к собеседованию',
 };
 
-export const InterviewModePage: React.FC = () => {
-  const navigate = useNavigate();
-  const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
-  const { mode: themeMode } = useTheme();
-  const GLASS_COLORS = getGlassColors(themeMode);
+const formatElapsed = (totalSeconds: number) => {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const mm = String(minutes).padStart(2, '0');
+  const ss = String(seconds).padStart(2, '0');
+  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+};
 
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+/** Время с начала собеседования. Только для отображения, никуда не сохраняется. */
+const ElapsedTimer = () => {
+  const { c } = useTokens();
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return (
+    <Box
+      role="timer"
+      aria-label="Время собеседования"
+      sx={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.75,
+        px: 1.25,
+        height: 32,
+        border: `1px solid ${c.border}`,
+        borderRadius: `${radius.md}px`,
+        backgroundColor: c.surface,
+        color: c.textMuted,
+        fontSize: '0.8125rem',
+        fontVariantNumeric: 'tabular-nums',
+        flexShrink: 0,
+      }}
+    >
+      <ScheduleIcon sx={{ fontSize: 16 }} />
+      {formatElapsed(seconds)}
+    </Box>
+  );
+};
+
+interface QuestionViewProps {
+  question: Question;
+}
+
+/** Состояние «ответ открыт» живёт внутри и сбрасывается при смене вопроса через `key`. */
+const QuestionView = ({ question }: QuestionViewProps) => {
+  const { c } = useTokens();
   const [showAnswer, setShowAnswer] = useState(false);
   const [isAnswered, setIsAnswered] = useState(false);
+  const answerBlocks = question.answers?.[0]?.content;
+
+  const handleToggleAnswer = () => {
+    setShowAnswer((prev) => !prev);
+    if (!showAnswer && !isAnswered) setIsAnswered(true);
+  };
+
+  return (
+    <Box
+      sx={{
+        p: { xs: 2.5, sm: 4 },
+        border: `1px solid ${c.border}`,
+        borderRadius: `${radius.lg}px`,
+        backgroundColor: c.surface,
+      }}
+    >
+      <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, mb: 2 }}>
+        <DifficultyChip difficulty={question.difficulty} />
+        {question.category?.name && <CategoryChip name={question.category.name} />}
+        {isAnswered && (
+          <Chip
+            size="small"
+            icon={<CheckCircleIcon />}
+            label="Ответ просмотрен"
+            sx={{ color: c.success, backgroundColor: c.successSoft, borderColor: 'transparent', '& .MuiChip-icon': { color: c.success, fontSize: 14 } }}
+          />
+        )}
+      </Stack>
+
+      <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere', mb: 3 }}>
+        {question.title}
+      </Typography>
+
+      <Box sx={{ color: c.text }}>
+        {question.content && question.content.length > 0 ? (
+          <ContentRenderer blocks={question.content} />
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Текст вопроса не загружен
+          </Typography>
+        )}
+      </Box>
+
+      <Divider sx={{ my: 3 }} />
+
+      <Button
+        variant="outlined"
+        onClick={handleToggleAnswer}
+        startIcon={showAnswer ? <VisibilityOffIcon /> : <VisibilityIcon />}
+        aria-expanded={showAnswer}
+        sx={{ width: { xs: '100%', sm: 'auto' } }}
+      >
+        {showAnswer ? 'Скрыть ответ' : 'Показать ответ'}
+      </Button>
+
+      {showAnswer && (
+        <Box sx={{ mt: 3 }}>
+          <Typography variant="overline" component="div" sx={{ color: c.textSubtle, mb: 1 }}>
+            Рекомендуемый ответ
+          </Typography>
+          <Box sx={{ color: c.text }}>
+            {answerBlocks && answerBlocks.length > 0 ? (
+              <ContentRenderer blocks={answerBlocks} />
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Ответ пока не добавлен. Попробуйте найти рекомендуемый ответ самостоятельно.
+              </Typography>
+            )}
+          </Box>
+        </Box>
+      )}
+    </Box>
+  );
+};
+
+interface LoadedQuestions {
+  key: string;
+  questions: Question[];
+}
+
+export const InterviewModePage = () => {
+  const navigate = useNavigate();
+  const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
+  const { c } = useTokens();
+
+  const [loaded, setLoaded] = useState<LoadedQuestions | null>(null);
   const [ratingDialogOpen, setRatingDialogOpen] = useState(false);
   const [userRating, setUserRating] = useState<number | null>(null);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
 
+  const isLoading = !loaded || loaded.key !== companyId;
+  const questions = isLoading ? [] : loaded.questions;
   const currentIndex = parseInt(questionIndex || '0', 10);
   const currentQuestion = questions[currentIndex];
+  const isLast = currentIndex === questions.length - 1;
+  const questionsUrl = `/companies/${companyId}/questions`;
 
-  // Загрузка данных
-  const loadData = useCallback(async () => {
+  useEffect(() => {
     if (!companyId) return;
-    try {
-      setIsLoading(true);
-      const questionsData = await companyService.getCompanyQuestions(companyId, 1, 1000);
-      setQuestions(questionsData.items || []);
-    } catch (error) {
-      console.error('Failed to load data:', error);
-    } finally {
-      setIsLoading(false);
-    }
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const questionsData = await companyService.getCompanyQuestions(companyId, 1, 1000);
+        if (!cancelled) setLoaded({ key: companyId, questions: questionsData.items || [] });
+      } catch (error) {
+        console.error('Failed to load data:', error);
+        if (!cancelled) setLoaded({ key: companyId, questions: [] });
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, [companyId]);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  // Сброс состояния при смене вопроса
-  useEffect(() => {
-    setShowAnswer(false);
-    setIsAnswered(false);
-    setRatingSubmitted(false);
-    setUserRating(null);
-  }, [currentIndex]);
-
-  const handleSubmitRating = () => {
-    if (userRating !== null) {
-      setRatingSubmitted(true);
-      setTimeout(() => {
-        setRatingDialogOpen(false);
-        // Переход к следующему вопросу или завершение
-        if (currentIndex < questions.length - 1) {
-          navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
-        } else {
-          navigate(`/companies/${companyId}/results`);
-        }
-      }, 1000);
-    }
-  };
 
   const handleNextQuestion = () => {
     if (currentIndex < questions.length - 1) {
       navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
     } else {
+      setUserRating(null);
+      setRatingSubmitted(false);
       setRatingDialogOpen(true);
     }
   };
@@ -116,530 +223,156 @@ export const InterviewModePage: React.FC = () => {
     }
   };
 
+  const handleSubmitRating = () => {
+    if (userRating === null) return;
+    setRatingSubmitted(true);
+    setTimeout(() => {
+      setRatingDialogOpen(false);
+      if (currentIndex < questions.length - 1) {
+        navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
+      } else {
+        navigate(questionsUrl);
+      }
+    }, 1000);
+  };
+
   if (isLoading) {
     return (
-      <Box
-        sx={{
-          minHeight: '100vh',
-          background: GLASS_COLORS.mainColor,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <CircularProgress sx={{ color: GLASS_COLORS.primary }} />
-      </Box>
+      <Container maxWidth="md" sx={{ pb: { xs: 6, md: 10 } }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
+          <CircularProgress size={28} />
+        </Box>
+      </Container>
     );
   }
 
   if (!currentQuestion) {
     return (
-      <Box
-        sx={{
-          minHeight: '100vh',
-          background: GLASS_COLORS.mainColor,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Container>
-          <Typography variant="h6" sx={{ color: GLASS_COLORS.textSecondary, textAlign: 'center' }}>
-            Вопрос не найден
-          </Typography>
-          <Box sx={{ textAlign: 'center', mt: 4 }}>
-            <Button
-              onClick={() => navigate(`/companies/${companyId}/questions`)}
-              variant="contained"
-              sx={{
-                background: GLASS_COLORS.primary,
-                borderRadius: 3,
-              }}
-            >
+      <Container maxWidth="md" sx={{ pt: { xs: 3, md: 5 }, pb: { xs: 6, md: 10 } }}>
+        <EmptyState
+          icon={<QuizIcon />}
+          title="Вопрос не найден"
+          description={questions.length === 0 ? 'У этой компании пока нет вопросов для собеседования.' : undefined}
+          action={
+            <Button variant="outlined" onClick={() => navigate(questionsUrl)}>
               Вернуться к списку
             </Button>
-          </Box>
-        </Container>
-      </Box>
+          }
+        />
+      </Container>
     );
   }
 
+  const progress = ((currentIndex + 1) / questions.length) * 100;
+
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        background: GLASS_COLORS.mainColor,
-        position: 'relative',
-        overflow: 'hidden',
-      }}
-    >
-      <Header />
-      <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 }, py: 4 }}>
-        {/* Заголовок и навигация */}
-        <Box sx={{ mb: 4 }}>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-            <Button
-              variant="outlined"
-              startIcon={<ArrowBackIcon />}
-              onClick={() => navigate(`/companies/${companyId}/questions`)}
-              sx={{
-                borderRadius: 3,
-                borderWidth: 2,
-                borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                color: GLASS_COLORS.primary,
-                fontWeight: 600,
-                background: GLASS_COLORS.surface,
-                '&:hover': {
-                  borderColor: GLASS_COLORS.primary,
-                  background: alpha(GLASS_COLORS.primary, 0.1),
-                },
-              }}
-            >
-              Назад
-            </Button>
-
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary, fontWeight: 500 }}>
-                Вопрос {currentIndex + 1} из {questions.length}
-              </Typography>
-            </Box>
-          </Box>
-
-          {/* Прогресс-бар */}
-          <Paper
-            elevation={0}
-            sx={{
-              p: 2,
-              borderRadius: 3,
-              background: GLASS_COLORS.surface,
-              border: '1px solid',
-              borderColor: GLASS_COLORS.border,
-            }}
-          >
-            <Box
-              sx={{
-                width: '100%',
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: alpha(GLASS_COLORS.border, 0.5),
-                overflow: 'hidden',
-              }}
-            >
-              <Box
-                sx={{
-                  width: `${((currentIndex + 1) / questions.length) * 100}%`,
-                  height: '100%',
-                  borderRadius: 3,
-                  background: GLASS_COLORS.primary,
-                  transition: 'width 0.6s ease-out',
-                }}
-              />
-            </Box>
-          </Paper>
-        </Box>
-
-        {/* Основной контент */}
-        <Fade in={true}>
-          <Box>
-            {/* Карточка вопроса */}
-            <Paper
-              elevation={0}
-              sx={{
-                p: 4,
-                borderRadius: 3,
-                background: GLASS_COLORS.surface,
-                border: '1px solid',
-                borderColor: GLASS_COLORS.border,
-                mb: 4,
-              }}
-            >
-              <Box sx={{ mb: 3 }}>
-                <Typography
-                  variant="h4"
-                  sx={{
-                    fontWeight: 700,
-                    color: GLASS_COLORS.textPrimary,
-                    mb: 2,
-                    letterSpacing: '-0.01em',
-                  }}
-                >
-                  {currentQuestion.title}
-                </Typography>
-
-                {/* Теги */}
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  {currentQuestion.category && (
-                    <Box
-                      sx={{
-                        px: 2,
-                        py: 0.75,
-                        borderRadius: 2,
-                        background: alpha(GLASS_COLORS.secondary, 0.15),
-                        border: '1px solid',
-                        borderColor: alpha(GLASS_COLORS.secondary, 0.3),
-                        fontSize: '0.875rem',
-                        fontWeight: 600,
-                        color: GLASS_COLORS.secondary,
-                      }}
-                    >
-                      {currentQuestion.category.name}
-                    </Box>
-                  )}
-                  <Box
-                    sx={{
-                      px: 2,
-                      py: 0.75,
-                      borderRadius: 2,
-                      background:
-                        currentQuestion.difficulty === 'easy'
-                          ? alpha(GLASS_COLORS.success, 0.15)
-                          : currentQuestion.difficulty === 'medium'
-                          ? alpha(GLASS_COLORS.warning, 0.15)
-                          : alpha(GLASS_COLORS.error, 0.15),
-                      border: '1px solid',
-                      borderColor:
-                        currentQuestion.difficulty === 'easy'
-                          ? alpha(GLASS_COLORS.success, 0.3)
-                          : currentQuestion.difficulty === 'medium'
-                          ? alpha(GLASS_COLORS.warning, 0.3)
-                          : alpha(GLASS_COLORS.error, 0.3),
-                      fontSize: '0.875rem',
-                      fontWeight: 600,
-                      color:
-                        currentQuestion.difficulty === 'easy'
-                          ? GLASS_COLORS.success
-                          : currentQuestion.difficulty === 'medium'
-                          ? GLASS_COLORS.warning
-                          : GLASS_COLORS.error,
-                    }}
-                  >
-                    {getDifficultyLabel(currentQuestion.difficulty)}
-                  </Box>
-                </Box>
-              </Box>
-
-              {/* Текст вопроса */}
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  borderRadius: 3,
-                  background: alpha(GLASS_COLORS.info, 0.1),
-                  border: '1px solid',
-                  borderColor: alpha(GLASS_COLORS.info, 0.3),
-                  mb: 3,
-                }}
-              >
-                <Typography
-                  variant="subtitle2"
-                  sx={{
-                    fontWeight: 600,
-                    color: GLASS_COLORS.info,
-                    mb: 2,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                  }}
-                >
-                  <AssignmentRoundedIcon sx={{ fontSize: '1rem' }} />
-                  Вопрос
-                </Typography>
-                <Box sx={{ color: GLASS_COLORS.textPrimary }}>
-                  {currentQuestion.content && currentQuestion.content.length > 0 ? (
-                    <ContentRenderer blocks={currentQuestion.content} />
-                  ) : (
-                    <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary }}>
-                      Текст вопроса не загружен
-                    </Typography>
-                  )}
-                </Box>
-              </Paper>
-
-              {/* Кнопка показать ответ */}
-              <Button
-                onClick={() => {
-                  setShowAnswer(!showAnswer);
-                  if (!showAnswer && !isAnswered) {
-                    setIsAnswered(true);
-                  }
-                }}
-                variant="contained"
-                startIcon={showAnswer ? <CloseIcon /> : <CheckCircleIcon />}
-                sx={{
-                  background: showAnswer
-                    ? GLASS_COLORS.success
-                    : GLASS_COLORS.warning,
-                  borderRadius: 3,
-                  fontWeight: 600,
-                  px: 3,
-                  py: 1.5,
-                  mb: 3,
-                  '&:hover': {
-                    boxShadow: `0 8px 16px ${alpha(
-                      showAnswer ? GLASS_COLORS.success : GLASS_COLORS.warning,
-                      0.3
-                    )}`,
-                  },
-                }}
-              >
-                {showAnswer ? 'Скрыть ответ' : 'Открыть ответ'}
-              </Button>
-
-              {/* Ответ */}
-              {showAnswer && (
-                <Fade in={showAnswer}>
-                  <Paper
-                    elevation={0}
-                    sx={{
-                      p: 3,
-                      borderRadius: 3,
-                      background: alpha(GLASS_COLORS.success, 0.1),
-                      border: '1px solid',
-                      borderColor: alpha(GLASS_COLORS.success, 0.3),
-                      mb: 3,
-                      animation: 'slideInUp 0.4s ease-out',
-                      '@keyframes slideInUp': {
-                        from: {
-                          opacity: 0,
-                          transform: 'translateY(20px)',
-                        },
-                        to: {
-                          opacity: 1,
-                          transform: 'translateY(0)',
-                        },
-                      },
-                    }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-                      <CheckCircleIcon sx={{ fontSize: '1.25rem', color: GLASS_COLORS.success }} />
-                      <Typography
-                        variant="subtitle2"
-                        sx={{
-                          fontWeight: 600,
-                          color: GLASS_COLORS.success,
-                        }}
-                      >
-                        Рекомендуемый ответ
-                      </Typography>
-                      {isAnswered && (
-                        <Box
-                          sx={{
-                            ml: 'auto',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 0.5,
-                            px: 2,
-                            py: 0.5,
-                            borderRadius: 2,
-                            background: alpha(GLASS_COLORS.success, 0.2),
-                            animation: 'slideInRight 0.6s ease-out',
-                            '@keyframes slideInRight': {
-                              from: {
-                                opacity: 0,
-                                transform: 'translateX(-20px)',
-                              },
-                              to: {
-                                opacity: 1,
-                                transform: 'translateX(0)',
-                              },
-                            },
-                          }}
-                        >
-                          <CheckCircleIcon sx={{ fontSize: '0.9rem', color: GLASS_COLORS.success }} />
-                          <Typography
-                            variant="caption"
-                            sx={{
-                              fontWeight: 700,
-                              color: GLASS_COLORS.success,
-                              fontSize: '0.8rem',
-                              letterSpacing: '0.5px',
-                            }}
-                          >
-                            ВОПРОС ОТВЕЧЕН
-                          </Typography>
-                        </Box>
-                      )}
-                    </Box>
-                    <Box sx={{ color: GLASS_COLORS.textPrimary }}>
-                      {currentQuestion.answers && currentQuestion.answers.length > 0 && currentQuestion.answers[0].content && currentQuestion.answers[0].content.length > 0 ? (
-                        <ContentRenderer blocks={currentQuestion.answers[0].content} />
-                      ) : (
-                        <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary }}>
-                          Ответ не добавлен. Проведи поиск в интернете для получения рекомендуемого ответа.
-                        </Typography>
-                      )}
-                    </Box>
-                  </Paper>
-                </Fade>
-              )}
-            </Paper>
-
-            {/* Навигация между вопросами */}
-            <Box sx={{ display: 'flex', gap: 2, justifyContent: 'space-between' }}>
-              <Button
-                onClick={handlePreviousQuestion}
-                disabled={currentIndex === 0}
-                variant="outlined"
-                sx={{
-                  borderRadius: 3,
-                  borderWidth: 2,
-                  borderColor: alpha(GLASS_COLORS.primary, 0.3),
-                  color: GLASS_COLORS.primary,
-                  fontWeight: 600,
-                  background: GLASS_COLORS.surface,
-                  '&:hover': {
-                    borderColor: GLASS_COLORS.primary,
-                    background: alpha(GLASS_COLORS.primary, 0.1),
-                  },
-                  '&:disabled': {
-                    opacity: 0.5,
-                  },
-                }}
-              >
-                ← Предыдущий
-              </Button>
-
-              <Button
-                onClick={handleNextQuestion}
-                variant="contained"
-                sx={{
-                  background: GLASS_COLORS.primary,
-                  borderRadius: 3,
-                  fontWeight: 600,
-                  px: 4,
-                  '&:hover': {
-                  },
-                }}
-              >
-                {currentIndex === questions.length - 1 ? 'Завершить' : 'Следующий →'}
-              </Button>
-            </Box>
-          </Box>
-        </Fade>
-      </Container>
-
-      {/* Диалог оценки */}
-      <Dialog
-        open={ratingDialogOpen}
-        onClose={() => setRatingDialogOpen(false)}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{
-          sx: {
-            borderRadius: 3,
-            background: GLASS_COLORS.surfaceDark,
-            border: '1px solid',
-            borderColor: GLASS_COLORS.border,
-          },
-        }}
-      >
-        <DialogTitle
-          sx={{
-            borderBottom: '1px solid',
-            borderColor: GLASS_COLORS.border,
-            pb: 2,
-            fontWeight: 600,
-            color: GLASS_COLORS.textPrimary,
-            fontSize: '1.25rem',
-            letterSpacing: '-0.01em',
-          }}
+    <Container maxWidth="md" sx={{ pt: { xs: 2, md: 4 }, pb: { xs: 6, md: 10 } }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 2.5 }}>
+        <Button
+          variant="text"
+          startIcon={<ArrowBackIcon />}
+          onClick={() => navigate(questionsUrl)}
+          sx={{ ml: -1.5, minWidth: 0, whiteSpace: 'normal', textAlign: 'left' }}
         >
-          {!ratingSubmitted ? 'Оцените вашу подготовку' : 'Спасибо за оценку!'}
-        </DialogTitle>
+          Выйти из собеседования
+        </Button>
+        <ElapsedTimer />
+      </Stack>
 
-        <DialogContent sx={{ pt: 3 }}>
+      <Box sx={{ mb: 3 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
+          <Typography variant="body2" sx={{ color: c.textMuted }}>
+            Вопрос
+          </Typography>
+          <Typography variant="body2" sx={{ color: c.text, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+            {currentIndex + 1} / {questions.length}
+          </Typography>
+        </Stack>
+        <LinearProgress
+          variant="determinate"
+          value={progress}
+          aria-label={`Вопрос ${currentIndex + 1} из ${questions.length}`}
+          sx={{ height: 4, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }}
+        />
+      </Box>
+
+      <QuestionView key={currentIndex} question={currentQuestion} />
+
+      <Stack direction="row" spacing={1.5} justifyContent="space-between" sx={{ mt: 3 }}>
+        <Button
+          variant="outlined"
+          size="large"
+          startIcon={<ArrowBackIcon />}
+          onClick={handlePreviousQuestion}
+          disabled={currentIndex === 0}
+        >
+          Назад
+        </Button>
+        <Button
+          variant="contained"
+          size="large"
+          endIcon={isLast ? <CheckCircleIcon /> : <ArrowForwardIcon />}
+          onClick={handleNextQuestion}
+        >
+          {isLast ? 'Завершить' : 'Далее'}
+        </Button>
+      </Stack>
+
+      <Dialog open={ratingDialogOpen} onClose={() => setRatingDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>{ratingSubmitted ? 'Спасибо за оценку!' : 'Оцените вашу подготовку'}</DialogTitle>
+        <DialogContent>
           {!ratingSubmitted ? (
-            <Stack spacing={3}>
-              <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary }}>
+            <Stack spacing={2.5}>
+              <Typography variant="body2" color="text.secondary">
                 Как, по вашему мнению, вы ответили на все вопросы этой компании?
               </Typography>
-
               <Box sx={{ display: 'flex', justifyContent: 'center' }}>
                 <Rating
                   value={userRating}
-                  onChange={(_, newValue) => setUserRating(newValue)}
+                  onChange={(_, value) => setUserRating(value)}
                   size="large"
                   sx={{
-                    '& .MuiRating-iconFilled': {
-                      color: GLASS_COLORS.warning,
-                    },
-                    '& .MuiRating-iconEmpty': {
-                      color: alpha(GLASS_COLORS.border, 0.5),
-                    },
+                    '& .MuiRating-iconFilled': { color: c.warning },
+                    '& .MuiRating-iconEmpty': { color: c.borderStrong },
                   }}
                 />
               </Box>
-
               <Box
                 sx={{
-                  p: 2,
-                  borderRadius: 2,
-                  background: alpha(GLASS_COLORS.info, 0.1),
-                  border: '1px solid',
-                  borderColor: alpha(GLASS_COLORS.info, 0.3),
+                  p: 1.5,
+                  border: `1px solid ${c.border}`,
+                  borderRadius: `${radius.md}px`,
+                  backgroundColor: c.surface2,
                 }}
               >
-                <Typography variant="caption" sx={{ color: GLASS_COLORS.textSecondary }}>
-                  {userRating === 1 && 'Нужна больше практики - рекомендуем пересмотреть теорию'}
-                  {userRating === 2 && 'Есть пробелы - продолжайте практиковаться'}
-                  {userRating === 3 && 'Хороший уровень - нужна шлифовка'}
-                  {userRating === 4 && 'Отличная подготовка - осталось совсем чуть-чуть'}
-                  {userRating === 5 && 'Превосходно! Вы готовы к собеседованию'}
-                  {!userRating && 'Выберите оценку вашей подготовки'}
+                <Typography variant="body2" color="text.secondary">
+                  {userRating ? RATING_HINTS[userRating] : 'Выберите оценку вашей подготовки'}
                 </Typography>
               </Box>
             </Stack>
           ) : (
-            <Box sx={{ textAlign: 'center', py: 3 }}>
-              <CheckCircleIcon sx={{ fontSize: 64, color: GLASS_COLORS.success, mb: 2 }} />
-              <Typography
-                variant="h6"
-                sx={{
-                  fontWeight: 600,
-                  color: GLASS_COLORS.textPrimary,
-                  mb: 1,
-                }}
-              >
+            <Box sx={{ textAlign: 'center', py: 2 }}>
+              <CheckCircleIcon sx={{ fontSize: 40, color: c.success, mb: 1.5 }} />
+              <Typography variant="h6" sx={{ mb: 0.5 }}>
                 Ваша оценка: {userRating} / 5
               </Typography>
-              <Typography variant="body2" sx={{ color: GLASS_COLORS.textSecondary }}>
-                Результаты сохранены. Переходим к результатам...
+              <Typography variant="body2" color="text.secondary">
+                Возвращаемся к списку вопросов…
               </Typography>
             </Box>
           )}
         </DialogContent>
-
         {!ratingSubmitted && (
-          <DialogActions sx={{ borderTop: '1px solid', borderColor: GLASS_COLORS.border, pt: 2, px: 3, pb: 3 }}>
-            <Button
-              onClick={() => setRatingDialogOpen(false)}
-              variant="outlined"
-              sx={{
-                borderRadius: 3,
-                borderColor: GLASS_COLORS.border,
-                color: GLASS_COLORS.textPrimary,
-              }}
-            >
+          <DialogActions>
+            <Button variant="outlined" onClick={() => setRatingDialogOpen(false)}>
               Отмена
             </Button>
-            <Button
-              onClick={handleSubmitRating}
-              disabled={userRating === null}
-              variant="contained"
-              sx={{
-                background: GLASS_COLORS.success,
-                borderRadius: 3,
-                fontWeight: 600,
-              }}
-            >
-              Сохранить оценку
+            <Button variant="contained" onClick={handleSubmitRating} disabled={userRating === null}>
+              Оценить
             </Button>
           </DialogActions>
         )}
       </Dialog>
-
-      <FeedbackFab />
-      <Footer />
-    </Box>
+    </Container>
   );
 };

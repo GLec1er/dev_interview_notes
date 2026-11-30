@@ -10,8 +10,7 @@ COPY frontend/ .
 # Same-origin API: Caddy proxies /api/* to the backend.
 ARG VITE_API_URL=/api/v1
 ENV VITE_API_URL=$VITE_API_URL
-# "yarn build" runs tsc first and currently fails on existing type errors; vite builds fine.
-RUN yarn vite build
+RUN yarn build
 
 FROM caddy:2-alpine
 
