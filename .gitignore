@@ -222,3 +222,6 @@ design-previews/
 # frontend
 frontend/coverage/
 frontend/openapi.json.tmp
+
+# local visual-check screenshots and lint logs
+docs/superpowers/verification/
