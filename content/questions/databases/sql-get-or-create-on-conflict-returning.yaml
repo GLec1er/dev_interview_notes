@@ -1,0 +1,41 @@
+slug: sql-get-or-create-on-conflict-returning
+title: 'Get-or-create и счётчики через ON CONFLICT: ловушка DO NOTHING + RETURNING'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица tag(id serial PRIMARY KEY, name text UNIQUE). Нужно получить id тега по имени, создав тег, если его нет, одним SQL-запросом. Покажите, почему простое INSERT … ON CONFLICT DO NOTHING RETURNING id не возвращает id уже существующего тега, как собрать get-or-create, что при этом происходит с serial, и как сделать счётчик страниц, который добавляет пакет приращений к существующему значению. Пример: после вставки sql и python повторная вставка sql через DO NOTHING возвращает 0 строк; get-or-create даёт id 1; новый тег go получает id 5, а не 3.'
+answer:
+- p: При конфликте DO NOTHING ничего не вставляет и RETURNING ничего не отдаёт, поэтому id приходится искать отдельным SELECT, объединённым с UNION ALL. Каждая попытка вставки расходует значение последовательности, даже неудачная, поэтому в id появляются пропуски. Счётчики делают через DO UPDATE SET n = таблица.n + EXCLUDED.n, предварительно сгруппировав пакет по ключу.
+- h: Ход решения
+- p: 'RETURNING показывает только строки, реально вставленные или обновлённые. Конфликтная строка при DO NOTHING пропускается, и она не попадает в результат. Для get-or-create оборачиваем вставку в CTE и объединяем: SELECT id FROM ins UNION ALL SELECT id FROM tag WHERE name = … . В одном из двух слагаемых строка будет, и только в одном: вставилось (ins даёт строку, а второй SELECT, видящий снимок до вставки, ничего) или существовала (наоборот). Для вставки нескольких имён сразу добавляйте сопоставление по имени, чтобы вернуть пары (имя, id).
+
+
+    Конкурентная оговорка: если параллельная транзакция вставила то же имя, но ещё не зафиксировалась, наш INSERT ждёт её, и после коммита видит конфликт и ничего не вставляет, а SELECT в нашем снимке строку ещё не видит: результат пуст. Надёжный вариант — повторить запрос или использовать DO UPDATE SET name = EXCLUDED.name (фиктивное обновление, чтобы RETURNING вернул строку; платой станет новая версия строки и лишний WAL).
+
+
+    Последовательности. nextval вызывается при подготовке вставляемой строки до проверки конфликта, и откат или конфликт его не возвращают. Поэтому после двух неудачных попыток в примере новая строка получила id 5. Пропуски нормальны: не полагайтесь на непрерывность id.
+
+
+    Счётчик. INSERT … ON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n прибавляет входящее значение к хранимому атомарно, без SELECT и гонки. Если пакет содержит один ключ несколько раз, PostgreSQL выдаёт ошибку «cannot affect row a second time»: сначала сворачиваем пакет GROUP BY page. В примере home 5 + (2 + 3) = 10, about вставляется как 1.'
+- h: Запрос
+- code: "CREATE TEMP TABLE tag(id serial PRIMARY KEY, name text NOT NULL UNIQUE);\nINSERT INTO tag(name) VALUES ('sql'), ('python');\n-- 1) DO NOTHING + RETURNING: для существующей строки ничего не вернётся\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('sql') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'naive|' || count(*) FROM ins;\n-- 2) get-or-create: объединяем вставленное и найденное\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('sql') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'sql|' || id FROM ins\nUNION ALL\nSELECT 'sql|' || id FROM tag WHERE name = 'sql';\n-- 3) новая строка: две неудачные попытки выше уже израсходовали значения 3 и 4 последовательности\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('go') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'go|' || id FROM ins;\n-- 4) счётчик: пакет складывается по ключу и прибавляется к существующему значению\nCREATE TEMP TABLE hits(page text PRIMARY KEY, n int NOT NULL);\nINSERT INTO hits VALUES ('home',\
+    \ 5);\nINSERT INTO hits(page, n)\nSELECT page, sum(n) FROM (VALUES ('home',2),('home',3),('about',1)) b(page, n) GROUP BY page\nON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n;\nSELECT page || '|' || n FROM hits ORDER BY page;\n"
+  lang: sql
+  runnable: true
+  expect: 'naive|0
+
+    sql|1
+
+    go|5
+
+    about|1
+
+    home|10
+
+    '
+- warning: 'Ошибки: ожидать id существующей строки от DO NOTHING RETURNING; использовать SELECT-then-INSERT без ON CONFLICT (гонка и дубли); не группировать пакет по ключу; считать, что id serial непрерывны; обновлять счётчик на клиенте (прочитал, прибавил, записал).'
+sources:
+- https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
+- https://www.postgresql.org/docs/15/dml-returning.html
+- https://www.postgresql.org/docs/15/functions-sequence.html

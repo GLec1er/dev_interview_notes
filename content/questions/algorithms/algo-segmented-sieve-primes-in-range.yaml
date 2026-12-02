@@ -1,0 +1,34 @@
+slug: algo-segmented-sieve-primes-in-range
+title: 'Сегментированное решето: простые на отрезке [L, R]'
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Даны 0 ≤ L ≤ R ≤ 10^12 и R − L ≤ 10^7. Посчитайте количество простых чисел на отрезке [L, R]. Обычное решето до R недоступно по памяти и времени. Примеры: [10, 30] даёт 6 (11, 13, 17, 19, 23, 29); [0, 100] даёт 25; [1, 1] даёт 0; [2, 2] даёт 1. Время около O((R − L) · log log R + √R), память O(R − L + √R).'
+answer:
+- p: Составное число в [L, R] имеет простой делитель не больше √R. Сначала обычным решетом находим простые до √R (не больше 10^6), затем вычёркиваем в массиве длины R − L + 1 кратные каждому из них, начиная с max(p², первое кратное p, не меньшее L). Оставшиеся единицы это простые.
+- h: Идея и инвариант
+- p: 'Массив seg[i] отвечает за число L + i. Для простого p первое подлежащее вычёркиванию число равно max(p · p, ceil(L / p) · p). Нижняя граница p · p нужна, чтобы не вычеркнуть сам простой p, если он попал в сегмент: его меньшие кратные (2p, 3p, …) вычёркнутся другими простыми или самим p, а p в сегменте должно остаться. Дальше шаг p. Индексы считаем относительно L, срез bytearray с шагом ставит нули одной операцией и работает быстро.
+
+
+    Нужные детали: числа 0 и 1 не простые, поэтому нижнюю границу поднимаем до 2 (при R < 2 ответ 0). Простых до √R мы получаем обычным решетом до isqrt(R): для R = 10^12 это 10^6, они дают 78498 простых, и по каждому проходим только по своей части сегмента, так что суммарная работа порядка (R − L) · Σ 1/p = (R − L) · log log √R.
+
+
+    В проверке результат сравнивается с проверкой делением на случайных отрезках от 0 до 600 и на окне из ста чисел в самом конце диапазона (999 999 999 900 … 999 999 999 999), где работа обычного решета до R невозможна.
+
+
+    Варианты: выписать сами простые (сразу из seg), посчитать сумму или первое простое после L, задача о простых-близнецах на отрезке, колесо (wheel factorization) для ускорения в 2–3 раза, решето для ''числа делителей'' на отрезке (массивы счётчиков).'
+- h: Код
+- code: "import random\nfrom math import isqrt\n\n\ndef small_primes(limit):\n    sieve = bytearray([1]) * (limit + 1)\n    sieve[0:2] = b\"\\x00\\x00\"\n    for i in range(2, isqrt(limit) + 1):\n        if sieve[i]:\n            sieve[i * i :: i] = bytearray(len(range(i * i, limit + 1, i)))\n    return [i for i in range(2, limit + 1) if sieve[i]]\n\n\ndef count_primes_in_range(lo, hi):\n    \"\"\"Число простых на отрезке [lo, hi]; hi до 10^12, длина отрезка до ~10^7.\"\"\"\n    if hi < 2:\n        return 0\n    lo = max(lo, 2)\n    seg = bytearray([1]) * (hi - lo + 1)         # seg[i] отвечает за число lo + i\n    for p in small_primes(isqrt(hi)):\n        start = max(p * p, (lo + p - 1) // p * p)  # первое кратное p, не меньшее lo (и не само p)\n        seg[start - lo :: p] = bytearray(len(range(start - lo, hi - lo + 1, p)))\n    return sum(seg)\n\n\ndef is_prime(n):\n    if n < 2:\n        return False\n    d = 2\n    while d * d <= n:\n        if n % d == 0:\n            return False\n\
+    \        d += 1\n    return True\n\n\nassert count_primes_in_range(10, 30) == 6          # 11 13 17 19 23 29\nassert count_primes_in_range(1, 1) == 0\nassert count_primes_in_range(2, 2) == 1\nassert count_primes_in_range(0, 100) == 25\nassert count_primes_in_range(999_999_999_900, 999_999_999_999) == sum(\n    is_prime(x) for x in range(999_999_999_900, 1_000_000_000_000)\n)\nfor _ in range(500):\n    lo = random.randint(0, 400)\n    hi = lo + random.randint(0, 200)\n    assert count_primes_in_range(lo, hi) == sum(is_prime(x) for x in range(lo, hi + 1)), (lo, hi)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O((R − L) · log log R + √R), память O((R − L) + √R).
+- warning: 'Ошибки: вычеркнуть сам простой p, если он лежит в [L, R] (старт с 2p вместо p²); забыть поднять L до 2 и посчитать единицу простым; брать простые до R вместо √R (нехватка памяти); округлить кратное вниз, а не вверх, и вычеркнуть числа левее L (отрицательные индексы Python молча «работают» и портят хвост массива).'
+sources:
+- https://docs.python.org/3/library/math.html#math.isqrt
+- https://docs.python.org/3/library/stdtypes.html#bytearray

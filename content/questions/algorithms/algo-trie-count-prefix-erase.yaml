@@ -1,0 +1,35 @@
+slug: algo-trie-count-prefix-erase
+title: 'Префиксное дерево со счётчиками: count_prefix и erase'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте структуру с операциями insert(word), count_words(word) (сколько раз слово вставлено), count_prefix(prefix) (сколько вставленных слов, включая повторы, начинаются с prefix) и erase(word) (удаляет одно вхождение и возвращает True, если слово было, иначе False). Каждая операция работает за O(длина строки). Пример: вставили apple, apple, app, apt: count_words(apple) = 2, count_prefix(ap) = 4, count_prefix(app) = 3, count_words(ap) = 0. После erase(apple) осталось count_words(apple) = 1; после erase(apt) count_prefix(ap) = 2; повторный erase(apt) возвращает False.'
+answer:
+- p: 'В каждом узле trie храним два счётчика: pass (сколько слов проходит через узел) и end (сколько слов заканчивается здесь). Тогда count_prefix читает pass узла префикса, а count_words читает end узла слова. Erase уменьшает pass на пути и отрезает ветку, когда pass дошёл до нуля.'
+- h: Идея и инвариант
+- p: 'Идея в том, что вместо булевого флага «слово заканчивается здесь» мы ведём числа. pass[v] равен сумме end во всём поддереве v. При вставке увеличиваем pass на каждом узле пути, включая корень, и end на последнем. Ответ на count_prefix(p) это pass узла, достигнутого по p, если дошли, иначе 0. Пустой префикс даёт общее число слов в корне.
+
+
+    Erase начинается с проверки count_words(word) > 0: нельзя уменьшать счётчики по несуществующему слову, иначе pass станет отрицательным и сломает структуру. Затем спускаемся и уменьшаем pass у каждого узла. Если у ребёнка pass стал 0, в его поддереве не осталось слов, и всю ветку можно отрезать одним del, не доходя до конца: память освобождается и пустые хвосты не копятся. Если ветку не отрезали, в конце уменьшаем end.
+
+
+    В проверке структура сравнивается со словарём Counter и суммой по startswith на случайных операциях над алфавитом из двух букв (много общих префиксов, в том числе пустые слова).
+
+
+    Память: O(суммарная длина слов) в худшем случае, словарь на узел удобен для большого алфавита; для 26 строчных букв можно массив из 26 ссылок. Варианты: автодополнение top-k (в узле держат список лучших слов), поиск с символом-джокером (DFS), сжатый trie (radix tree).'
+- h: Код
+- code: "import random\nfrom collections import Counter\n\n\nclass Trie:\n    def __init__(self):\n        self.root = {}   # узел: {'c': {буква: узел}, 'pass': int, 'end': int}\n\n    @staticmethod\n    def _new():\n        return {\"c\": {}, \"pass\": 0, \"end\": 0}\n\n    def insert(self, word):\n        if not self.root:\n            self.root = self._new()\n        node = self.root\n        node[\"pass\"] += 1\n        for ch in word:\n            node = node[\"c\"].setdefault(ch, self._new())\n            node[\"pass\"] += 1\n        node[\"end\"] += 1\n\n    def _find(self, s):\n        node = self.root\n        for ch in s:\n            if not node:\n                return None\n            node = node[\"c\"].get(ch)\n            if node is None:\n                return None\n        return node or None\n\n    def count_words(self, word):\n        node = self._find(word)\n        return node[\"end\"] if node else 0\n\n    def count_prefix(self, prefix):\n        node = self._find(prefix)\n\
+    \        return node[\"pass\"] if node else 0\n\n    def erase(self, word):\n        if self.count_words(word) == 0:\n            return False\n        node = self.root\n        node[\"pass\"] -= 1\n        for ch in word:\n            child = node[\"c\"][ch]\n            child[\"pass\"] -= 1\n            if child[\"pass\"] == 0:\n                del node[\"c\"][ch]      # поддерево пусто: отрезаем целиком\n                return True\n            node = child\n        node[\"end\"] -= 1\n        return True\n\n\nt = Trie()\nfor w in [\"apple\", \"apple\", \"app\", \"apt\"]:\n    t.insert(w)\nassert t.count_words(\"apple\") == 2 and t.count_prefix(\"ap\") == 4\nassert t.count_prefix(\"app\") == 3 and t.count_words(\"ap\") == 0\nassert t.erase(\"apple\") and t.count_words(\"apple\") == 1\nassert t.erase(\"apt\") and t.count_prefix(\"ap\") == 2\nassert not t.erase(\"apt\")\n\nfor _ in range(500):\n    t, ref = Trie(), Counter()\n    for _ in range(40):\n        w = \"\".join(random.choice(\"\
+    ab\") for _ in range(random.randint(0, 4)))\n        op = random.random()\n        if op < 0.5:\n            t.insert(w)\n            ref[w] += 1\n        elif op < 0.8:\n            ok = ref[w] > 0\n            assert t.erase(w) == ok\n            if ok:\n                ref[w] -= 1\n        else:\n            assert t.count_words(w) == ref[w]\n            assert t.count_prefix(w) == sum(c for k, c in ref.items() if k.startswith(w))\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Каждая операция O(L), L длина строки. Память O(суммарная длина вставленных слов).
+- warning: 'Ошибки: не проверить наличие слова перед erase; не увеличивать pass в корне (тогда пустой префикс отвечает неверно); забыть отрезать пустую ветку и получить утечку; различать «узел есть» и «слово есть»: у префикса ap узел существует, но count_words(ap) = 0.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict
+- https://docs.python.org/3/library/collections.html#collections.Counter
