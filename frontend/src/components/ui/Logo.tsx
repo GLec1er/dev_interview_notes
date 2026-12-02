@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 
 export const LogoMark = ({ size = 24 }: { size?: number }) => (
   <Box
-    component="img"
+    component="img" decoding="async"
     src="/favicon.svg?v=3"
     alt=""
     width={size}

@@ -63,7 +63,7 @@ const CompanyLogo = ({ src, name }: { src?: string; name: string }) => {
       }}
     >
       {src ? (
-        <Box component="img" src={src} alt="" sx={{ width: '100%', height: '100%', objectFit: 'contain', p: '3px' }} />
+        <Box component="img" loading="lazy" decoding="async" src={src} alt="" sx={{ width: '100%', height: '100%', objectFit: 'contain', p: '3px' }} />
       ) : (
         name.charAt(0).toUpperCase()
       )}

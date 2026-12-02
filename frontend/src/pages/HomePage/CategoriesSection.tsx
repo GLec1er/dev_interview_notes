@@ -35,6 +35,7 @@ export const CategoriesSection = ({ categories, isLoading }: { categories: HomeC
                 src={covers[item.slug]}
                 alt=""
                 loading="lazy"
+                decoding="async"
                 sx={{ position: 'absolute', inset: '0 0 0 auto', height: '100%', width: '83%', objectFit: 'cover', filter: item.slug === 'databases' ? 'grayscale(1) sepia(0.65) hue-rotate(58deg)' : 'grayscale(1) sepia(0.85)', zIndex: -2 }}
               />
             )}
