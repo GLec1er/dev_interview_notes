@@ -1,0 +1,24 @@
+slug: algo-word-break-all-sentences
+title: 'Разбиение строки на слова: все предложения'
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана строка без пробелов и словарь. Верните все предложения, которые получаются вставкой пробелов так, что каждое слово есть в словаре; слова можно использовать многократно. Результат отсортируйте. Примеры: «pineapplepie», словарь [pine, apple, pineapple, pie, applepie] → [«pine apple pie», «pine applepie», «pineapple pie»]; «aaa», [a, aa] → [«a a a», «a aa», «aa a»]; «abc», [a, b] → [].'
+answer:
+- p: 'Поиск с возвратом и запоминанием: для каждой позиции i храните все предложения из суффикса s[i:]. Для каждого слова словаря, с которого начинается суффикс, присоедините его к предложениям остатка. Размер ответа может быть экспоненциальным, поэтому время и память зависят от вывода.'
+- h: Идея и инвариант
+- p: 'Без запоминания одни и те же суффиксы разбираются многократно, и время растёт экспоненциально даже тогда, когда ответ пуст. Запоминание превращает вычисление в динамику по позициям, где значение — список предложений. Если суффикс не разбивается, в память записывается пустой список, и повторные визиты бесплатны. Типичная оптимизация — сначала проверить обычной булевой динамикой, что решение вообще существует, и только потом перечислять варианты: строка вида «aaaaaaaaaab» со словарём из «a» и «aa» иначе тратит время на запоминание огромных результатов. Для быстрой проверки префиксов применяют trie. Пустой суффикс даёт одно пустое предложение, на этом держится база рекурсии.'
+- h: Код
+- code: "from functools import lru_cache\n\n\ndef word_break_all(s, words):\n    vocab = set(words)\n    lengths = sorted({len(w) for w in vocab})\n\n    @lru_cache(maxsize=None)\n    def tails(i):\n        if i == len(s):\n            return [[]]\n        out = []\n        for n in lengths:\n            if i + n <= len(s) and s[i:i + n] in vocab:\n                for rest in tails(i + n):\n                    out.append([s[i:i + n]] + rest)\n        return out\n\n    return sorted(\" \".join(parts) for parts in tails(0))\n\n\nassert word_break_all(\"pineapplepie\", [\"pine\", \"apple\", \"pineapple\", \"pie\", \"applepie\"]) == [\n    \"pine apple pie\", \"pine applepie\", \"pineapple pie\"]\nassert word_break_all(\"aaa\", [\"a\", \"aa\"]) == [\"a a a\", \"a aa\", \"aa a\"]\nassert word_break_all(\"abc\", [\"a\", \"b\"]) == []\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время и память зависят от числа предложений, в худшем случае экспоненциальны.
+- warning: Ответ может иметь экспоненциальный размер, и этого не избежать. Сначала проверьте существование решения булевой динамикой, чтобы не строить пустые деревья. Не забудьте различать слова одинаковой длины и повторное использование слов.
+sources:
+- https://en.wikipedia.org/wiki/Backtracking
+- https://docs.python.org/3/library/functools.html#functools.lru_cache

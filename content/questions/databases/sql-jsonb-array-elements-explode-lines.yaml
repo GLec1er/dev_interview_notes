@@ -1,0 +1,26 @@
+slug: sql-jsonb-array-elements-explode-lines
+title: Развёртка массива позиций из jsonb в строки
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В orders(id, payload jsonb) позиции заказа лежат в payload->''lines'' как массив объектов {sku, qty, price}. У некоторых заказов массив пуст или ключа нет. Посчитайте по каждому sku число проданных единиц и выручку, а также число заказов без позиций. Пример: заказ 1 — a×2 по 3.5 и b×1 по 10, заказ 2 — a×1 по 3.5; итог a: 3 шт., 10.5; b: 1 шт., 10; без позиций — 2 заказа.'
+answer:
+- p: 'Разверните массив функцией jsonb_array_elements в CROSS JOIN LATERAL: каждый элемент становится строкой, значения достаются оператором ->> с приведением типов. Отсутствующий ключ заменяйте на пустой массив через coalesce: у NULL функция вернёт ноль строк, а у не-массива — ошибку.'
+- h: Ход решения
+- p: 'jsonb_array_elements — функция, возвращающая множество, и в LATERAL-соединении она видит столбцы своей строки. Оператор -> возвращает jsonb, ->> текст, поэтому числа приводим явно: (l->>''qty'')::int. Заказ без позиций исчезает из развёрнутого результата; чтобы его посчитать, считаем отдельно по jsonb_array_length(coalesce(payload->''lines'', ''[]'')) = 0. Если поле иногда содержит не массив, а объект, функция упадёт; проверяйте jsonb_typeof(...) = ''array'' в WHERE подзапроса. Развёртка размножает строки, поэтому агрегаты по самому заказу после неё нужно считать до соединения. Для частых запросов лучше нормализовать позиции в отдельную таблицу, а jsonb оставить для редких полей.'
+- h: Запрос
+- code: "CREATE TEMP TABLE orders(id int, payload jsonb);\nINSERT INTO orders VALUES\n (1,'{\"lines\":[{\"sku\":\"a\",\"qty\":2,\"price\":3.5},{\"sku\":\"b\",\"qty\":1,\"price\":10}]}'),\n (2,'{\"lines\":[{\"sku\":\"a\",\"qty\":1,\"price\":3.5}]}'),\n (3,'{\"lines\":[]}'),\n (4,'{}');\nSELECT line FROM (\n  SELECT 1 AS k, l->>'sku' AS sku,\n         (l->>'sku') || '|' || sum((l->>'qty')::int) || '|' || sum((l->>'qty')::int * (l->>'price')::numeric) AS line\n  FROM orders o CROSS JOIN LATERAL jsonb_array_elements(coalesce(o.payload->'lines', '[]'::jsonb)) AS l\n  GROUP BY l->>'sku'\n  UNION ALL\n  SELECT 2, '', 'empty_orders|' || count(*) FROM orders WHERE jsonb_array_length(coalesce(payload->'lines', '[]'::jsonb)) = 0\n) t ORDER BY k, sku;\n"
+  lang: sql
+  runnable: true
+  expect: 'a|3|10.5
+
+    b|1|10
+
+    empty_orders|2
+
+    '
+- warning: jsonb_array_elements падает на не-массиве и не возвращает строк для NULL. Числа из ->> нужно приводить явно, иначе арифметика недоступна.
+sources:
+- https://www.postgresql.org/docs/15/functions-json.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL

@@ -1,0 +1,24 @@
+slug: algo-sparse-table-range-minimum
+title: 'Минимум на отрезке за O(1): разреженная таблица'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Массив не меняется, запросов много. Для каждого запроса (l, r) найдите минимум на отрезке a[l..r] включительно. Предобработка допускает O(n log n), каждый запрос — O(1). Пример: a = [5, 2, 4, 7, 1, 3]; запрос (0, 3) → 2; (3, 5) → 1; (2, 2) → 4.'
+answer:
+- p: 'Постройте таблицу t[k][i] — минимум на отрезке длины 2^k, начинающемся в i. Запрос длины len берёт k = floor(log2(len)) и возвращает минимум двух перекрывающихся блоков длины 2^k: от l и от r − 2^k + 1. Перекрытие безопасно, потому что минимум идемпотентен.'
+- h: Идея и инвариант
+- p: 'Уровень k строится из уровня k − 1: t[k][i] = min(t[k − 1][i], t[k − 1][i + 2^(k−1)]). Всего log n уровней по n элементов — отсюда O(n log n) времени и памяти. Для запроса два блока покрывают весь отрезок, потому что 2^k ≤ len < 2^(k+1), значит 2·2^k ≥ len. Метод работает для идемпотентных операций (min, max, НОД, побитовое И/ИЛИ); для суммы перекрытие даёт двойной счёт, и применяют префиксные суммы или дерево отрезков. Если массив меняется, разреженная таблица не подходит: пересчёт стоит O(n log n), и тогда берут дерево отрезков с запросом O(log n). Логарифм считается через bit_length, а не math.log, чтобы не получить ошибку округления на степенях двойки.'
+- h: Код
+- code: "class SparseTable:\n    def __init__(self, a):\n        self.t = [list(a)]\n        k = 1\n        while (1 << k) <= len(a):\n            prev, half = self.t[-1], 1 << (k - 1)\n            self.t.append([min(prev[i], prev[i + half]) for i in range(len(a) - (1 << k) + 1)])\n            k += 1\n\n    def query(self, l, r):\n        k = (r - l + 1).bit_length() - 1\n        return min(self.t[k][l], self.t[k][r - (1 << k) + 1])\n\n\nst = SparseTable([5, 2, 4, 7, 1, 3])\nassert st.query(0, 3) == 2\nassert st.query(3, 5) == 1\nassert st.query(2, 2) == 4\nassert st.query(0, 5) == 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Построение O(n log n), запрос O(1), память O(n log n).
+- warning: Работает только для идемпотентных операций; для суммы блоки не должны перекрываться. Для изменяемых данных нужен другой механизм. Вычисляйте логарифм через bit_length, а не через math.log.
+sources:
+- https://en.wikipedia.org/wiki/Range_minimum_query
+- https://docs.python.org/3/library/stdtypes.html#int.bit_length

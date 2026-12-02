@@ -1,0 +1,18 @@
+slug: pandas-groupby-categorical-observed
+title: 'Группировка по категории: пустые группы и observed'
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В DataFrame orders колонка status имеет тип category с категориями new, paid, refunded, а amount — float64. В данных нет ни одного возврата. Посчитайте сумму и число строк по статусам так, чтобы отсутствующая категория refunded присутствовала с нулевыми значениями, и покажите, как получить только фактические группы. Пример: new 10.0 (1 строка), paid 25.0 (2 строки), refunded 0.0 (0 строк).'
+answer:
+- p: 'Для категориальных ключей groupby учитывает все категории, если observed=False, и только встретившиеся, если observed=True. Укажите параметр явно: поведение по умолчанию в pandas менялось и сопровождается предупреждением. Сумма пустой группы равна 0, число строк size — 0, а среднее — NaN.'
+- h: Идея и инвариант
+- p: 'Категориальный тип хранит список допустимых значений независимо от данных, и observed=False использует его для создания полного набора групп, что удобно для отчётов с фиксированными строками. Платой становится размер результата при нескольких категориальных ключах: произведение числа категорий, включая невозможные комбинации. observed=True возвращает только присутствующие группы и экономит память. Для строкового (не категориального) ключа параметр ничего не меняет. Если пропущенная категория должна дать 0, а не NaN, нужно проверять агрегат: sum даёт 0, mean и min дают NaN. Альтернатива без категорий — reindex по списку ожидаемых значений после groupby. Явная настройка предохраняет от изменений поведения при обновлении pandas.'
+- h: Код
+- code: "import pandas as pd\n\norders = pd.DataFrame({\n    \"status\": pd.Categorical([\"new\", \"paid\", \"paid\"], categories=[\"new\", \"paid\", \"refunded\"]),\n    \"amount\": [10.0, 5.0, 20.0],\n})\nfull = orders.groupby(\"status\", observed=False)[\"amount\"].agg(total=\"sum\", rows=\"size\")\nassert full.index.tolist() == [\"new\", \"paid\", \"refunded\"]\nassert full[\"total\"].tolist() == [10.0, 25.0, 0.0]\nassert full[\"rows\"].tolist() == [1, 2, 0]\nseen = orders.groupby(\"status\", observed=True)[\"amount\"].sum()\nassert seen.index.tolist() == [\"new\", \"paid\"]\nmean = orders.groupby(\"status\", observed=False)[\"amount\"].mean()\nassert mean.isna().tolist() == [False, False, True]\nprint(\"ok\")\n"
+  lang: python
+- warning: observed=False при нескольких категориальных ключах создаёт все комбинации и может занять много памяти. Для пустых групп mean и min дают NaN, а sum — 0.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Categorical.html
