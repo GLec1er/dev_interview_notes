@@ -1,0 +1,70 @@
+slug: ai-fix-daily-counts-timezone
+title: Отчёт по дням считает сутки в чужом часовом поясе
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Сервис считает события по календарным дням в часовом поясе пользователя. Аналитик заметил, что события около полуночи попадают не в тот день, а при смешанных смещениях во входных данных числа вообще расходятся. Воспроизведите и исправьте.
+- h: Модуль
+- code: "from collections import Counter\nfrom datetime import datetime\n\n\ndef daily_counts(timestamps, tz=\"UTC\"):\n    \"\"\"ISO-строки со смещением -> {'YYYY-MM-DD': число событий} по дням в tz.\"\"\"\n    days = (datetime.fromisoformat(t).date().isoformat() for t in timestamps)\n    return dict(Counter(days))\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "def test_utc_basic(ns):\n    got = ns[\"daily_counts\"]([\"2024-03-10T23:30:00+00:00\", \"2024-03-11T00:10:00+00:00\"])\n    assert got == {\"2024-03-10\": 1, \"2024-03-11\": 1}\n\n\ndef test_local_day_tokyo(ns):\n    ts = [\"2024-03-10T16:00:00+00:00\", \"2024-03-11T14:59:00+00:00\"]\n    assert ns[\"daily_counts\"](ts, tz=\"Asia/Tokyo\") == {\"2024-03-11\": 2}\n\n\ndef test_mixed_offsets_in_input(ns):\n    ts = [\"2024-03-10T23:30:00-05:00\", \"2024-03-11T01:00:00+00:00\"]\n    assert ns[\"daily_counts\"](ts, tz=\"UTC\") == {\"2024-03-11\": 2}\n"
+  lang: python
+- p: 'Критерии: день определяется в указанном `tz`; смещения во входных строках не влияют на результат, кроме как через мгновение времени, которое они задают.'
+answer:
+- p: '**Кратко (20 секунд).** Параметр `tz` просто не используется: `.date()` берёт календарную дату в том смещении, которое записано в строке. Нужно сначала перевести момент времени в нужный пояс (`astimezone(ZoneInfo(tz))`), и только потом брать дату.'
+- h: Почему это ломается
+- p: У aware-даты `datetime` есть собственное смещение, и `.date()` возвращает дату именно в нём. Если строки приходят из разных источников (`+00:00`, `-05:00`), одно и то же мгновение попадает в разные дни. Параметр `tz` в сигнатуре есть, но тело его игнорирует, поэтому дефект проявляется только на данных рядом с полуночью, и ревью по глазам его не видит.
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_local_day_tokyo`, `test_mixed_offsets_in_input`. `test_local_day_tokyo` берёт два события, которые в Токио приходятся на 11 марта, а по UTC на 10-е и 11-е. `test_mixed_offsets_in_input` показывает, что строки с разными смещениями разъезжаются. Базовый UTC-тест проходит, поэтому «у меня всё работает» на тестовых данных не доказательство.'
+- h: Минимальный патч
+- code: '- from datetime import datetime
+
+    + from datetime import datetime
+
+    + from zoneinfo import ZoneInfo
+
+
+    -     days = (datetime.fromisoformat(t).date().isoformat() for t in timestamps)
+
+    +     zone = ZoneInfo(tz)
+
+    +     days = (datetime.fromisoformat(t).astimezone(zone).date().isoformat() for t in timestamps)
+
+    '
+  lang: text
+- p: 'Инвариант: день события равен календарной дате момента времени в целевом поясе. Порядок строго такой: разобрать, привести к поясу, взять дату. Пояс задаётся IANA-именем через `zoneinfo`, а не фиксированным смещением: у Токио нет перехода, но у `Europe/Berlin` смещение зависит от даты. Naive-строки лучше явно отвергать или явно считать UTC.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент замечает смешанные смещения и «нормализует» всё к UTC: `astimezone(timezone.utc)`. Тест на смешанные смещения зеленеет, но пользовательский пояс по-прежнему игнорируется, и `test_local_day_tokyo` падает. Ещё один вариант: `astimezone()` без аргумента переводит в локальный пояс сервера, и результат начинает зависеть от переменной `TZ` машины, где крутится тест.'
+- code: "SRC = r'''from collections import Counter\nfrom datetime import datetime\n\n\ndef daily_counts(timestamps, tz=\"UTC\"):\n    \"\"\"ISO-строки со смещением -> {'YYYY-MM-DD': число событий} по дням в tz.\"\"\"\n    days = (datetime.fromisoformat(t).date().isoformat() for t in timestamps)\n    return dict(Counter(days))\n'''\ndef test_utc_basic(ns):\n    got = ns[\"daily_counts\"]([\"2024-03-10T23:30:00+00:00\", \"2024-03-11T00:10:00+00:00\"])\n    assert got == {\"2024-03-10\": 1, \"2024-03-11\": 1}\n\n\ndef test_local_day_tokyo(ns):\n    ts = [\"2024-03-10T16:00:00+00:00\", \"2024-03-11T14:59:00+00:00\"]\n    assert ns[\"daily_counts\"](ts, tz=\"Asia/Tokyo\") == {\"2024-03-11\": 2}\n\n\ndef test_mixed_offsets_in_input(ns):\n    ts = [\"2024-03-10T23:30:00-05:00\", \"2024-03-11T01:00:00+00:00\"]\n    assert ns[\"daily_counts\"](ts, tz=\"UTC\") == {\"2024-03-11\": 2}\n\n\nALL = [test_utc_basic, test_local_day_tokyo, test_mixed_offsets_in_input]\n\n\ndef failing(src):\n    ns = {}\n\
+    \    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''from datetime import datetime''', r'''from datetime import datetime\nfrom zoneinfo import ZoneInfo'''),\n    (r'''    days = (datetime.fromisoformat(t).date().isoformat() for t in timestamps)''', r'''    zone = ZoneInfo(tz)\n    days = (datetime.fromisoformat(t).astimezone(zone).date().isoformat() for t in timestamps)'''),\n]\nBAD = [\n    (r'''from datetime import datetime''', r'''from datetime import datetime, timezone'''),\n    (r'''    days = (datetime.fromisoformat(t).date().isoformat() for t in timestamps)''', r'''    days = (datetime.fromisoformat(t).astimezone(timezone.utc).date().isoformat() for t in timestamps)'''),\n]\nassert failing(SRC) == {'test_local_day_tokyo',\
+    \ 'test_mixed_offsets_in_input'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_local_day_tokyo'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_local_day_tokyo`, `test_mixed_offsets_in_input`; патч проходит все тесты; неверный патч не проходит `test_local_day_tokyo`.'
+- h: Крайние случаи и варианты
+- p: '- Naive-строки без смещения: выберите политику (ошибка или UTC) и закрепите тестом.
+
+    - Дни с переходом на летнее время: дата считается корректно, но сутки длиннее или короче 24 часов.
+
+    - Нужен пакет `tzdata` на системах без базы поясов (например, часть Windows и slim-образов).
+
+    - Группировка в SQL: аналогичная ошибка при `date_trunc(''day'', ts)` без `AT TIME ZONE`.'
+- h: Чеклист ревью AI-патча
+- p: '- Используются ли все параметры функции (неиспользуемый `tz` сигнал тревоги).
+
+    - Зависит ли результат от окружения (локальный пояс, `TZ`).
+
+    - Есть ли тест с мгновением вблизи полуночи в двух поясах.
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: Привести всё к UTC не то же самое, что привести к поясу пользователя. Отчёт «по дням» всегда относится к конкретному поясу.
+sources:
+- https://docs.python.org/3/library/zoneinfo.html
+- https://docs.python.org/3/library/datetime.html#datetime.datetime.astimezone

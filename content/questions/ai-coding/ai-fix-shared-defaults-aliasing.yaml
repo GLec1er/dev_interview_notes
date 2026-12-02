@@ -1,0 +1,58 @@
+slug: ai-fix-shared-defaults-aliasing
+title: Конфигурация по умолчанию мутируется вызовами и течёт между пользователями
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Функция `make_config` собирает настройки запроса из общих значений по умолчанию и переопределений вызывающего. После нескольких запросов все клиенты внезапно получают чужой таймаут, а изменение вложенных настроек «залипает». Воспроизведите утечку и исправьте, не меняя вызывающий код.
+- h: Модуль
+- code: "DEFAULTS = {\"timeout\": 30, \"retry\": {\"count\": 3, \"delay\": 1}}\n\n\ndef make_config(overrides=None, base=DEFAULTS):\n    base.update(overrides or {})\n    return base\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "def test_defaults_are_not_mutated(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"DEFAULTS\"][\"timeout\"] == 30\n\n\ndef test_calls_are_independent(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"make_config\"]()[\"timeout\"] == 30\n\n\ndef test_nested_dict_is_not_shared(ns):\n    cfg = ns[\"make_config\"]()\n    cfg[\"retry\"][\"count\"] = 9\n    assert ns[\"make_config\"]()[\"retry\"][\"count\"] == 3\n\n\ndef test_override_applied(ns):\n    assert ns[\"make_config\"]({\"timeout\": 5})[\"timeout\"] == 5\n\n\ndef test_custom_base(ns):\n    assert ns[\"make_config\"]({\"a\": 1}, base={\"a\": 0, \"b\": 2}) == {\"a\": 1, \"b\": 2}\n"
+  lang: python
+- p: 'Критерии: `DEFAULTS` и переданный `base` никогда не изменяются; каждый вызов возвращает независимый объект, включая вложенные словари; переопределения применяются на верхнем уровне.'
+answer:
+- p: '**Кратко (20 секунд).** `base.update(...)` меняет сам объект `DEFAULTS`, а `return base` отдаёт наружу ссылку на него. Нужна копия, причём глубокая: поверхностная `dict(base)` оставляет вложенные словари общими.'
+- h: Почему это ломается
+- p: 'Здесь нет изменяемого значения по умолчанию в сигнатуре в классическом смысле: `DEFAULTS` общий модульный объект, и функция работает прямо с ним. Первый же вызов с переопределением навсегда меняет значения для всех следующих. Вторая, более тихая утечка: даже если не мутировать корневой словарь, вложенный `retry` остаётся тем же объектом, и изменение `cfg["retry"]["count"]` меняет «умолчания».'
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_defaults_are_not_mutated`, `test_calls_are_independent`, `test_nested_dict_is_not_shared`. Первые два теста показывают мутацию корня: после вызова с `timeout=5` умолчание стало 5. Третий тест воспроизводит утечку через вложенный словарь. Тесты на применение переопределения и на пользовательскую базу проходят до и после и фиксируют, что публичное поведение не изменилось.'
+- h: Минимальный патч
+- code: "- def make_config\n+ import copy\n+ \n+ \n+ def make_config\n\n-     base.update(overrides or {})\n-     return base\n+     cfg = copy.deepcopy(base)\n+     cfg.update(overrides or {})\n+     return cfg\n"
+  lang: text
+- p: 'Инвариант: функция не изменяет ни один из своих входов, а результат не разделяет изменяемое состояние ни с входами, ни с предыдущими результатами. `copy.deepcopy` обеспечивает это за счёт цены копирования, которая для небольшой конфигурации ничтожна. Для неизменяемых умолчаний можно использовать `types.MappingProxyType` или `frozen dataclass`, тогда мутация не скомпилируется, а упадёт сразу.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент замечает порчу `DEFAULTS` и делает `dict(base)` (или `base.copy()`): корень защищён, два первых теста зелёные. Но копия поверхностная, вложенный `retry` по-прежнему тот же объект, и изменение настроек одного клиента меняет умолчания всех остальных: `test_nested_dict_is_not_shared` падает. Баг «чинится» на глубину одного уровня, а в проде проявляется только у тех, кто правит вложенные поля.'
+- code: "SRC = r'''DEFAULTS = {\"timeout\": 30, \"retry\": {\"count\": 3, \"delay\": 1}}\n\n\ndef make_config(overrides=None, base=DEFAULTS):\n    base.update(overrides or {})\n    return base\n'''\ndef test_defaults_are_not_mutated(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"DEFAULTS\"][\"timeout\"] == 30\n\n\ndef test_calls_are_independent(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"make_config\"]()[\"timeout\"] == 30\n\n\ndef test_nested_dict_is_not_shared(ns):\n    cfg = ns[\"make_config\"]()\n    cfg[\"retry\"][\"count\"] = 9\n    assert ns[\"make_config\"]()[\"retry\"][\"count\"] == 3\n\n\ndef test_override_applied(ns):\n    assert ns[\"make_config\"]({\"timeout\": 5})[\"timeout\"] == 5\n\n\ndef test_custom_base(ns):\n    assert ns[\"make_config\"]({\"a\": 1}, base={\"a\": 0, \"b\": 2}) == {\"a\": 1, \"b\": 2}\n\n\nALL = [test_defaults_are_not_mutated, test_calls_are_independent, test_nested_dict_is_not_shared, test_override_applied, test_custom_base]\n\
+    \n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''def make_config''', r'''import copy\n\n\ndef make_config'''),\n    (r'''    base.update(overrides or {})\n    return base''', r'''    cfg = copy.deepcopy(base)\n    cfg.update(overrides or {})\n    return cfg'''),\n]\nBAD = [\n    (r'''    base.update(overrides or {})\n    return base''', r'''    cfg = dict(base)\n    cfg.update(overrides or {})\n    return cfg'''),\n]\nassert failing(SRC) == {'test_calls_are_independent', 'test_defaults_are_not_mutated', 'test_nested_dict_is_not_shared'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_nested_dict_is_not_shared'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_defaults_are_not_mutated`, `test_calls_are_independent`, `test_nested_dict_is_not_shared`; патч проходит все тесты; неверный патч не проходит `test_nested_dict_is_not_shared`.'
+- h: Крайние случаи и варианты
+- p: '- Переопределения тоже изменяемые: стоит копировать и их, если они попадут в результат.
+
+    - Глубокое слияние (`retry.count` без перезаписи `retry.delay`) это другая семантика и отдельное решение.
+
+    - Объекты, которые нельзя копировать (соединения, блокировки): `deepcopy` упадёт или вернёт неработающую копию.
+
+    - Многопоточность: общий словарь без копии это ещё и гонка.
+
+    - Тесты, зависящие от порядка запуска, признак такого дефекта.'
+- h: Чеклист ревью AI-патча
+- p: '- Изменяет ли функция аргументы или модульные глобальные объекты.
+
+    - Копирование поверхностное или глубокое, и есть ли вложенные изменяемые значения.
+
+    - Есть ли тест, который проверяет модульные умолчания после вызова.
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: '`dict(x)` и `x.copy()` копируют только верхний уровень. Если внутри есть словари или списки, они остаются общими.'
+sources:
+- https://docs.python.org/3/library/copy.html
+- https://docs.python.org/3/library/types.html#types.MappingProxyType

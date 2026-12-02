@@ -1,0 +1,57 @@
+slug: ai-fix-invoice-float-money
+title: Сумма счёта на float расходится на копейку
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Бухгалтерия жалуется, что итоги счетов иногда отличаются на копейку от их калькулятора. Цены приходят из JSON как числа с плавающей точкой. Нужно воспроизвести расхождение и исправить расчёт, не меняя вызывающий код.
+- h: Модуль
+- code: "def invoice_total(lines, vat_percent):\n    \"\"\"lines: [(цена, количество)]; возвращает итог с НДС, округлённый до копеек.\"\"\"\n    total = 0.0\n    for price, qty in lines:\n        total += price * qty\n    total = total * (1 + vat_percent / 100)\n    return round(total, 2)\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "from decimal import Decimal\n\n\ndef test_returns_decimal_cents(ns):\n    got = ns[\"invoice_total\"]([(0.1, 3)], 0)\n    assert isinstance(got, Decimal) and got == Decimal(\"0.30\")\n\n\ndef test_half_up_rounding(ns):\n    assert ns[\"invoice_total\"]([(2.675, 1)], 0) == Decimal(\"2.68\")\n\n\ndef test_vat_applied_once_to_subtotal(ns):\n    assert ns[\"invoice_total\"]([(19.99, 3)], 20) == Decimal(\"71.96\")\n\n\ndef test_ten_dimes(ns):\n    assert ns[\"invoice_total\"]([(0.1, 10)], 0) == Decimal(\"1.00\")\n"
+  lang: python
+- p: 'Критерии: результат `Decimal` с двумя знаками; округление «половина вверх» (как в бумажном расчёте); НДС считается один раз от суммы; вход остаётся числами `float`/`int`, как их отдаёт JSON.'
+answer:
+- p: '**Кратко (20 секунд).** `float` не хранит десятичные дроби точно, а `round` в Python округляет по двоичному значению и по правилу банкира. Деньги считают в `Decimal` (или целых копейках), число переводят через `str`, округляют явным `ROUND_HALF_UP` один раз в конце.'
+- h: Почему это ломается
+- p: '`0.1 * 3` равно `0.30000000000000004`, `2.675` хранится как `2.67499999999999982...`, поэтому `round(2.675, 2)` даёт `2.67`, а не `2.68`. Ошибки накапливаются в цикле суммирования, а НДС умножением на float добавляет ещё одну. Расхождение в копейку возникает на малой доле счетов, поэтому в тестах с «круглыми» числами всё выглядит нормально.'
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_returns_decimal_cents`, `test_half_up_rounding`, `test_vat_applied_once_to_subtotal`. Первый тест падает уже на типе (`float`), второй показывает именно ошибку округления, третий проверяет итоговый НДС (`59.97 * 1.2 = 71.964` округляется вниз до `71.96`), четвёртый (`test_ten_dimes`) проходит и на исходнике, потому что `float` случайно совпадает с десятичной единицей: он нужен как регрессионный страж, а не как воспроизведение. Все числа в тестах такие, что ожидаемый ответ можно проверить на бумаге.'
+- h: Минимальный патч
+- code: "- def invoice_total\n+ from decimal import Decimal, ROUND_HALF_UP\n+ \n+ \n+ def invoice_total\n\n-     total = 0.0\n-     for price, qty in lines:\n-         total += price * qty\n-     total = total * (1 + vat_percent / 100)\n-     return round(total, 2)\n+     subtotal = sum((Decimal(str(p)) * q for p, q in lines), Decimal(0))\n+     total = subtotal * (100 + Decimal(str(vat_percent))) / 100\n+     return total.quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP)\n"
+  lang: text
+- p: 'Инвариант: каждый шаг арифметики точен, неточность допускается только при единственном финальном квантовании. `Decimal(str(p))` берёт кратчайшее десятичное представление, которое показал JSON, а не двоичный хвост (`Decimal(0.1)` без `str` тащит 55 знаков). Лучшее решение для нового кода: хранить копейки как `int` и не принимать `float` вообще. Здесь вход зафиксирован контрактом.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент оборачивает результат в `Decimal`, чтобы пройти проверку типа, но оставляет float-вычисления: `round(2.675, 2)` уже вернул `2.67`, и `Decimal` лишь красиво упаковывает неверное число. `test_half_up_rounding` падает. Родственные ошибки: `Decimal(2.675)` без `str` и `ROUND_HALF_EVEN` по умолчанию в `quantize` вместо явного режима.'
+- code: "SRC = r'''def invoice_total(lines, vat_percent):\n    \"\"\"lines: [(цена, количество)]; возвращает итог с НДС, округлённый до копеек.\"\"\"\n    total = 0.0\n    for price, qty in lines:\n        total += price * qty\n    total = total * (1 + vat_percent / 100)\n    return round(total, 2)\n'''\nfrom decimal import Decimal\n\n\ndef test_returns_decimal_cents(ns):\n    got = ns[\"invoice_total\"]([(0.1, 3)], 0)\n    assert isinstance(got, Decimal) and got == Decimal(\"0.30\")\n\n\ndef test_half_up_rounding(ns):\n    assert ns[\"invoice_total\"]([(2.675, 1)], 0) == Decimal(\"2.68\")\n\n\ndef test_vat_applied_once_to_subtotal(ns):\n    assert ns[\"invoice_total\"]([(19.99, 3)], 20) == Decimal(\"71.96\")\n\n\ndef test_ten_dimes(ns):\n    assert ns[\"invoice_total\"]([(0.1, 10)], 0) == Decimal(\"1.00\")\n\n\nALL = [test_returns_decimal_cents, test_half_up_rounding, test_vat_applied_once_to_subtotal, test_ten_dimes]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n\
+    \    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''def invoice_total''', r'''from decimal import Decimal, ROUND_HALF_UP\n\n\ndef invoice_total'''),\n    (r'''    total = 0.0\n    for price, qty in lines:\n        total += price * qty\n    total = total * (1 + vat_percent / 100)\n    return round(total, 2)''', r'''    subtotal = sum((Decimal(str(p)) * q for p, q in lines), Decimal(0))\n    total = subtotal * (100 + Decimal(str(vat_percent))) / 100\n    return total.quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP)'''),\n]\nBAD = [\n    (r'''def invoice_total''', r'''from decimal import Decimal\n\n\ndef invoice_total'''),\n    (r'''    return round(total, 2)''', r'''    return Decimal(str(round(total, 2))).quantize(Decimal(\"0.01\"))'''),\n]\n\
+    assert failing(SRC) == {'test_half_up_rounding', 'test_returns_decimal_cents', 'test_vat_applied_once_to_subtotal'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_half_up_rounding'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_returns_decimal_cents`, `test_half_up_rounding`, `test_vat_applied_once_to_subtotal`; патч проходит все тесты; неверный патч не проходит `test_half_up_rounding`.'
+- h: Крайние случаи и варианты
+- p: '- Налог по строкам или с суммы: законодательство диктует выбор, тест должен фиксировать.
+
+    - Отрицательные суммы (возвраты): `ROUND_HALF_UP` округляет от нуля.
+
+    - Контекст `Decimal` по умолчанию имеет 28 знаков: для денег достаточно.
+
+    - Хранение в БД: `NUMERIC(12,2)`, а не `double precision`.'
+- h: Чеклист ревью AI-патча
+- p: '- Остались ли `float` в промежуточных вычислениях.
+
+    - Явно ли задан режим округления и в одной ли точке округление.
+
+    - Как конвертируется вход: `Decimal(str(x))`, а не `Decimal(x)`.
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: 'Обернуть float-результат в `Decimal` не значит перейти на десятичную арифметику: ошибка уже внутри числа.'
+sources:
+- https://docs.python.org/3/library/decimal.html
+- https://docs.python.org/3/tutorial/floatingpoint.html

@@ -1,0 +1,59 @@
+slug: ai-fix-csv-bom-quoted-fields
+title: Загрузка CSV ломается на BOM, запятых и переносах в кавычках
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: 'Пользователи загружают CSV, сохранённый из Excel. Часть файлов даёт пустые поля, у части не находится колонка `id`, у части «съезжают» колонки. Исправьте `load_users`, не меняя формат результата: список словарей со строковыми значениями.'
+- h: Модуль
+- code: "def load_users(raw):\n    text = raw.decode(\"utf-8\")\n    lines = text.splitlines()\n    header = lines[0].split(\",\")\n    return [dict(zip(header, line.split(\",\"))) for line in lines[1:] if line]\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "def test_plain(ns):\n    assert ns[\"load_users\"](b\"id,name\\n1,Ann\\n2,Bob\\n\") == [\n        {\"id\": \"1\", \"name\": \"Ann\"}, {\"id\": \"2\", \"name\": \"Bob\"}]\n\n\ndef test_utf8_bom_and_crlf(ns):\n    raw = b\"\\xef\\xbb\\xbfid,name\\r\\n1,Ann\\r\\n\"\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"name\": \"Ann\"}]\n\n\ndef test_quoted_comma(ns):\n    raw = 'id,name\\n1,\"Smith, Ann\"\\n'.encode()\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"name\": \"Smith, Ann\"}]\n\n\ndef test_embedded_newline(ns):\n    raw = 'id,note\\n1,\"line1\\nline2\"\\n2,x\\n'.encode()\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"note\": \"line1\\nline2\"},\n                                     {\"id\": \"2\", \"note\": \"x\"}]\n\n\ndef test_cyrillic(ns):\n    assert ns[\"load_users\"](\"id,name\\n1,Иван\\n\".encode()) == [{\"id\": \"1\", \"name\": \"Иван\"}]\n"
+  lang: python
+- p: 'Критерии: BOM в начале не попадает в имя первой колонки; поля в кавычках с запятыми и переносами строк читаются целиком; CRLF и LF одинаково; кириллица не ломается.'
+answer:
+- p: '**Кратко (20 секунд).** Формат CSV не равен «строки, разделённые запятой». Нужен настоящий CSV-парсер (`csv`), чтение с `newline=""` (чтобы переносы внутри кавычек остались), а `utf-8-sig` убирает BOM, который Excel добавляет в начало файла.'
+- h: Почему это ломается
+- p: Excel при сохранении «CSV UTF-8» ставит байты `EF BB BF` в начало. Декодирование как `utf-8` оставляет символ `\ufeff` в первом заголовке, и ключ `id` превращается в `\ufeffid`, который визуально не отличить. `split(",")` не знает про кавычки, а `splitlines()` режет запись по переносу внутри поля. Каждый дефект проявляется только на части файлов.
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_utf8_bom_and_crlf`, `test_quoted_comma`, `test_embedded_newline`. Три падающих теста соответствуют трём разным причинам, и их удобно чинить по одному. `test_plain` и `test_cyrillic` проходят и подтверждают, что базовые случаи не сломаны. Данные в тестах заданы байтами, чтобы воспроизвести именно кодировку, а не только текст.'
+- h: Минимальный патч
+- code: "- def load_users\n+ import csv\n+ import io\n+ \n+ \n+ def load_users\n\n-     text = raw.decode(\"utf-8\")\n-     lines = text.splitlines()\n-     header = lines[0].split(\",\")\n-     return [dict(zip(header, line.split(\",\"))) for line in lines[1:] if line]\n+     text = raw.decode(\"utf-8-sig\")\n+     return [dict(r) for r in csv.DictReader(io.StringIO(text, newline=\"\"))]\n"
+  lang: text
+- p: 'Инвариант: границы записей определяет CSV-парсер по кавычкам, а не по символам переноса. `io.StringIO(text, newline="")` отключает универсальную нормализацию переводов строк, чтобы `csv` сам разобрал `\r\n` и переносы внутри полей. Для файлов с диска правило то же: `open(path, newline="", encoding="utf-8-sig")`.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент обычно выбирает `csv.DictReader`, но передаёт ему результат `splitlines()`: запятые в кавычках и BOM уже починены, и три из четырёх «сломанных» тестов зелёные. Остаётся перенос строки в поле: `splitlines` режет запись заранее, а склейка итератором теряет `\n`. Падает `test_embedded_newline`. Это показывает, зачем делать отдельный тест на каждый класс входов.'
+- code: "SRC = r'''def load_users(raw):\n    text = raw.decode(\"utf-8\")\n    lines = text.splitlines()\n    header = lines[0].split(\",\")\n    return [dict(zip(header, line.split(\",\"))) for line in lines[1:] if line]\n'''\ndef test_plain(ns):\n    assert ns[\"load_users\"](b\"id,name\\n1,Ann\\n2,Bob\\n\") == [\n        {\"id\": \"1\", \"name\": \"Ann\"}, {\"id\": \"2\", \"name\": \"Bob\"}]\n\n\ndef test_utf8_bom_and_crlf(ns):\n    raw = b\"\\xef\\xbb\\xbfid,name\\r\\n1,Ann\\r\\n\"\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"name\": \"Ann\"}]\n\n\ndef test_quoted_comma(ns):\n    raw = 'id,name\\n1,\"Smith, Ann\"\\n'.encode()\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"name\": \"Smith, Ann\"}]\n\n\ndef test_embedded_newline(ns):\n    raw = 'id,note\\n1,\"line1\\nline2\"\\n2,x\\n'.encode()\n    assert ns[\"load_users\"](raw) == [{\"id\": \"1\", \"note\": \"line1\\nline2\"},\n                                     {\"id\": \"2\", \"note\": \"x\"}]\n\n\ndef test_cyrillic(ns):\n\
+    \    assert ns[\"load_users\"](\"id,name\\n1,Иван\\n\".encode()) == [{\"id\": \"1\", \"name\": \"Иван\"}]\n\n\nALL = [test_plain, test_utf8_bom_and_crlf, test_quoted_comma, test_embedded_newline, test_cyrillic]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''def load_users''', r'''import csv\nimport io\n\n\ndef load_users'''),\n    (r'''    text = raw.decode(\"utf-8\")\n    lines = text.splitlines()\n    header = lines[0].split(\",\")\n    return [dict(zip(header, line.split(\",\"))) for line in lines[1:] if line]''', r'''    text = raw.decode(\"utf-8-sig\")\n    return [dict(r) for r in csv.DictReader(io.StringIO(text, newline=\"\"))]'''),\n]\nBAD = [\n    (r'''def load_users''',\
+    \ r'''import csv\n\n\ndef load_users'''),\n    (r'''    text = raw.decode(\"utf-8\")\n    lines = text.splitlines()\n    header = lines[0].split(\",\")\n    return [dict(zip(header, line.split(\",\"))) for line in lines[1:] if line]''', r'''    lines = raw.decode(\"utf-8-sig\").splitlines()\n    return [dict(r) for r in csv.DictReader(lines)]'''),\n]\nassert failing(SRC) == {'test_embedded_newline', 'test_quoted_comma', 'test_utf8_bom_and_crlf'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_embedded_newline'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_utf8_bom_and_crlf`, `test_quoted_comma`, `test_embedded_newline`; патч проходит все тесты; неверный патч не проходит `test_embedded_newline`.'
+- h: Крайние случаи и варианты
+- p: '- Разделитель `;` в региональных версиях Excel: `csv.Sniffer` или явный параметр.
+
+    - Другая кодировка (`cp1251`): декодирование упадёт, нужен явный контракт.
+
+    - Пустые строки и неполные строки (`restkey`, `restval`).
+
+    - Огромные файлы: читать потоком, а не `raw.decode` целиком.
+
+    - Дубли заголовков перезаписывают друг друга в `DictReader`.'
+- h: Чеклист ревью AI-патча
+- p: '- Использован ли стандартный парсер вместо ручного `split`.
+
+    - Покрыт ли каждый класс входов отдельным тестом (BOM, кавычки, перенос, CRLF).
+
+    - Тестовые данные заданы байтами, а не уже декодированной строкой.
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: 'Ручной разбор CSV через `split('','')` почти всегда ошибка: достаточно одного поля с запятой, чтобы сдвинуть все следующие колонки.'
+sources:
+- https://docs.python.org/3/library/csv.html
+- https://docs.python.org/3/library/codecs.html#module-encodings.utf_8_sig

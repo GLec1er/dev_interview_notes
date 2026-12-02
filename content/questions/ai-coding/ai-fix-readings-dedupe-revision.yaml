@@ -1,0 +1,85 @@
+slug: ai-fix-readings-dedupe-revision
+title: Суммарная энергия по датчикам удваивается из-за повторных и исправленных показаний
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Датчики присылают показания пакетами, и при сбоях пакеты отправляются повторно, а иногда прилетает исправленное значение с большим номером ревизии. Итоги по датчикам завышены. Определите контракт дедупликации по тестам и исправьте подсчёт.
+- h: Модуль
+- code: "def total_by_sensor(readings):\n    \"\"\"readings: [{'sensor', 'ts', 'value', 'rev'}] -> {sensor: сумма value}\"\"\"\n    totals = {}\n    for r in readings:\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "def r(sensor, ts, value, rev=1):\n    return {\"sensor\": sensor, \"ts\": ts, \"value\": value, \"rev\": rev}\n\n\ndef test_exact_duplicate_counted_once(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s1\", 10, 5)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 5}\n\n\ndef test_higher_revision_replaces(ns):\n    rows = [r(\"s1\", 10, 5, 1), r(\"s1\", 10, 7, 2)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 7}\n\n\ndef test_late_older_revision_is_ignored(ns):\n    rows = [r(\"s1\", 10, 7, 2), r(\"s1\", 10, 5, 1)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 7}\n\n\ndef test_same_value_different_ts_both_count(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s1\", 11, 5)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 10}\n\n\ndef test_sensors_are_independent(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s2\", 10, 5), r(\"s1\", 10, 5)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 5, \"s2\": 5}\n"
+  lang: python
+- p: 'Критерии: ключ показания это пара `(sensor, ts)`; из показаний с одним ключом учитывается запись с наибольшим `rev`; результат не зависит от порядка прихода; два разных показания с одинаковым значением учитываются оба.'
+answer:
+- p: '**Кратко (20 секунд).** Сначала определяется ключ события и правило победителя, и только потом суммируется. Берём по каждому `(sensor, ts)` запись с максимальной ревизией, а не последнюю по порядку прихода: в ненадёжной сети порядок доставки не равен порядку создания.'
+- h: Почему это ломается
+- p: Исходная функция суммирует всё подряд, поэтому каждая повторная доставка пакета добавляет значение ещё раз, а исправленное показание прибавляется к ошибочному вместо замены. Итоги растут при каждом сбое сети, а в нормальный день выглядят правильно. Ошибка не очевидна, пока не сравнить с эталоном.
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_exact_duplicate_counted_once`, `test_higher_revision_replaces`, `test_late_older_revision_is_ignored`, `test_sensors_are_independent`. Три из четырёх падающих тестов описывают разные нарушения: дубль, исправление и независимость датчиков. Тест `same_value_different_ts` проходит и до и после: он защищает от слишком жадной дедупликации по значению. Порядок элементов во входе в тестах намеренно меняется.'
+- h: Минимальный патч
+- code: '-     totals = {}
+
+    -     for r in readings:
+
+    -         totals[r["sensor"]] = totals.get(r["sensor"], 0) + r["value"]
+
+    -     return totals
+
+    +     best = {}
+
+    +     for r in readings:
+
+    +         key = (r["sensor"], r["ts"])
+
+    +         if key not in best or r["rev"] > best[key]["rev"]:
+
+    +             best[key] = r
+
+    +     totals = {}
+
+    +     for r in best.values():
+
+    +         totals[r["sensor"]] = totals.get(r["sensor"], 0) + r["value"]
+
+    +     return totals
+
+    '
+  lang: text
+- p: 'Инвариант: итог равен сумме по множеству ключей, где для каждого ключа выбрано одно показание с максимальным `rev`. Выбор победителя через сравнение `rev` не зависит от порядка. Если у двух разных записей один ключ и один `rev`, но разные значения, это конфликт данных: либо ошибка, либо отдельная политика; в тестах стоит определить её явно. Сложность O(n) по времени и памяти.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент строит словарь по ключу `(sensor, ts)` и записывает всё подряд: дубли и исправления вроде бы сходятся (последнее перезаписывает), тесты на дубль и исправление зелёные. Но «последнее пришедшее» не то же самое, что «самая свежая ревизия»: если старая ревизия пришла позже новой, она затирает правильное значение. Падает `test_late_older_revision_is_ignored`. В пакетных системах с повторными отправками такой порядок встречается постоянно.'
+- code: "SRC = r'''def total_by_sensor(readings):\n    \"\"\"readings: [{'sensor', 'ts', 'value', 'rev'}] -> {sensor: сумма value}\"\"\"\n    totals = {}\n    for r in readings:\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals\n'''\ndef r(sensor, ts, value, rev=1):\n    return {\"sensor\": sensor, \"ts\": ts, \"value\": value, \"rev\": rev}\n\n\ndef test_exact_duplicate_counted_once(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s1\", 10, 5)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 5}\n\n\ndef test_higher_revision_replaces(ns):\n    rows = [r(\"s1\", 10, 5, 1), r(\"s1\", 10, 7, 2)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 7}\n\n\ndef test_late_older_revision_is_ignored(ns):\n    rows = [r(\"s1\", 10, 7, 2), r(\"s1\", 10, 5, 1)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 7}\n\n\ndef test_same_value_different_ts_both_count(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s1\", 11, 5)]\n    assert ns[\"total_by_sensor\"](rows)\
+    \ == {\"s1\": 10}\n\n\ndef test_sensors_are_independent(ns):\n    rows = [r(\"s1\", 10, 5), r(\"s2\", 10, 5), r(\"s1\", 10, 5)]\n    assert ns[\"total_by_sensor\"](rows) == {\"s1\": 5, \"s2\": 5}\n\n\nALL = [test_exact_duplicate_counted_once, test_higher_revision_replaces, test_late_older_revision_is_ignored, test_same_value_different_ts_both_count, test_sensors_are_independent]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''    totals = {}\n    for r in readings:\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals''', r'''    best = {}\n    for r in readings:\n        key = (r[\"sensor\"], r[\"ts\"])\n        if key not in\
+    \ best or r[\"rev\"] > best[key][\"rev\"]:\n            best[key] = r\n    totals = {}\n    for r in best.values():\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals'''),\n]\nBAD = [\n    (r'''    totals = {}\n    for r in readings:\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals''', r'''    latest = {}\n    for r in readings:\n        latest[(r[\"sensor\"], r[\"ts\"])] = r\n    totals = {}\n    for r in latest.values():\n        totals[r[\"sensor\"]] = totals.get(r[\"sensor\"], 0) + r[\"value\"]\n    return totals'''),\n]\nassert failing(SRC) == {'test_exact_duplicate_counted_once', 'test_higher_revision_replaces', 'test_late_older_revision_is_ignored', 'test_sensors_are_independent'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_late_older_revision_is_ignored'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_exact_duplicate_counted_once`, `test_higher_revision_replaces`, `test_late_older_revision_is_ignored`, `test_sensors_are_independent`; патч проходит все тесты; неверный патч не проходит `test_late_older_revision_is_ignored`.'
+- h: Крайние случаи и варианты
+- p: '- Номер ревизии отсутствует: нужен другой критерий (время приёма, версия схемы).
+
+    - `ts` разных типов или точности: нормализовать до сравнения ключей.
+
+    - Данные не помещаются в память: агрегировать по партициям или в БД с `INSERT ... ON CONFLICT`.
+
+    - Отрицательные значения (корректирующие записи) это другая модель событий, не ревизия.
+
+    - Идемпотентность загрузки: повтор всего пакета не меняет итог.'
+- h: Чеклист ревью AI-патча
+- p: '- Определены ли ключ уникальности и правило выбора победителя среди дублей.
+
+    - Зависит ли результат от порядка входных записей.
+
+    - Не слишком ли широкая дедупликация (по значению вместо идентификатора).
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: «Последний пришёл» не равно «самый свежий». Если у данных есть номер версии, сравнивайте его, а не порядок получения.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict
+- https://docs.python.org/3/library/functions.html#max
