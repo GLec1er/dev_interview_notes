@@ -1,0 +1,42 @@
+slug: lld-read-write-lock-writer-preference
+title: Read-write lock с приоритетом писателя
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: Стандартной блокировки «много читателей или один писатель» в `threading` нет. Реализуйте `RWLock` с `read()`/`write()` как контекстными менеджерами и защитой от голодания писателей.
+- p: 'Требования:
+
+    - любое число читателей может держать блокировку одновременно; писатель — только в одиночку
+
+    - как только писатель ждёт, новые читатели блокируются до его завершения (иначе писатель голодает при потоке читателей)
+
+    - `release_read`/`release_write` без парного `acquire` — `RuntimeError`
+
+    - освобождение происходит и при исключении внутри `with`; реализация на одном `Condition`'
+- p: Как доказать, что читатели действительно работают параллельно, что писатель не голодает и что исключение внутри секции не оставляет блокировку захваченной?
+answer:
+- p: 'Одно `Condition` и три поля: `readers`, `writer` (булево), `writers_waiting`. Читатель ждёт, пока нет писателя и нет ждущих писателей; писатель ждёт, пока нет ни писателя, ни читателей. Приоритет писателя достигается тем, что ждущий писатель блокирует приход новых читателей.'
+- h: Интерфейс и состояние
+- p: Состояние защищено lock-ом из `Condition`. `acquire_write` увеличивает `writers_waiting` до ожидания и уменьшает после — в `try/finally`, чтобы прерванное ожидание не оставило «призрачного» писателя, блокирующего всех читателей навсегда. `release_read` последним читателем и `release_write` будят ждущих через `notify_all`.
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: `writer` и `readers > 0` никогда не истинны одновременно; `readers >= 0`; при `writer` читателей нет. Контракт: ошибки парности — `RuntimeError`. Цена приоритета писателя — читатели могут голодать при потоке писателей; приоритет читателя — наоборот. Блокировка не реентерабельна: поток, держащий read и просящий ещё один read при ждущем писателе, зависнет — это известный дедлок, о нём нужно предупредить.'
+- h: Конкурентность
+- p: Чтобы читатели не просыпались «стадом» впустую, достаточно `notify_all` лишь при событиях, меняющих условие (последний читатель вышел, писатель вышел). Проверку условий всегда в цикле `while`. Контекстные менеджеры вызывают release в `finally`. Не вызывайте чужой код под write-секцией без необходимости.
+- h: Тесты
+- p: 'Тест параллелизма: `Barrier(3)` внутри трёх `read()` пройдёт только если все трое одновременно внутри. Тест приоритета: читатель 1 держит lock, писатель встаёт в ожидание (тест ждёт `writers_waiting == 1`), затем читатель 2 пробует войти; порядок в логе обязан быть `[''w'', ''r2'']`. Стресс-тест: читатели и писатели увеличивают общие счётчики; нарушений исключения «читатель при писателе» нет. Парность `release` проверяется на `RuntimeError`.'
+- code: "import threading\nimport time\nfrom contextlib import contextmanager\n\n\nclass RWLock:\n    \"\"\"Много читателей или один писатель. Ожидающий писатель блокирует новых читателей.\"\"\"\n\n    def __init__(self):\n        self._cond = threading.Condition()\n        self._readers = 0\n        self._writer = False\n        self._writers_waiting = 0\n\n    def acquire_read(self):\n        with self._cond:\n            while self._writer or self._writers_waiting:\n                self._cond.wait()\n            self._readers += 1\n\n    def release_read(self):\n        with self._cond:\n            if self._readers == 0:\n                raise RuntimeError(\"release_read без acquire_read\")\n            self._readers -= 1\n            if self._readers == 0:\n                self._cond.notify_all()\n\n    def acquire_write(self):\n        with self._cond:\n            self._writers_waiting += 1\n            try:\n                while self._writer or self._readers:\n                 \
+    \   self._cond.wait()\n            finally:\n                self._writers_waiting -= 1\n            self._writer = True\n\n    def release_write(self):\n        with self._cond:\n            if not self._writer:\n                raise RuntimeError(\"release_write без acquire_write\")\n            self._writer = False\n            self._cond.notify_all()\n\n    @contextmanager\n    def read(self):\n        self.acquire_read()\n        try:\n            yield\n        finally:\n            self.release_read()\n\n    @contextmanager\n    def write(self):\n        self.acquire_write()\n        try:\n            yield\n        finally:\n            self.release_write()\n\n\nlock = RWLock()\nbarrier = threading.Barrier(3, timeout=5)\ndef reader_together():\n    with lock.read():\n        barrier.wait()                 # пройдёт, только если все трое внутри одновременно\nts = [threading.Thread(target=reader_together) for _ in range(3)]\n[t.start() for t in ts]; [t.join() for t in ts]\n\norder,\
+    \ r1_in, r1_out = [], threading.Event(), threading.Event()\ndef reader1():\n    with lock.read():\n        r1_in.set(); r1_out.wait(5)\ndef writer():\n    with lock.write():\n        order.append(\"w\")\ndef reader2():\n    with lock.read():\n        order.append(\"r2\")\nt1 = threading.Thread(target=reader1); t1.start(); assert r1_in.wait(5)\ntw = threading.Thread(target=writer); tw.start()\nwhile lock._writers_waiting == 0:\n    time.sleep(0.001)\nt2 = threading.Thread(target=reader2); t2.start()\nr1_out.set()\nfor t in (t1, tw, t2):\n    t.join(5)\nassert order == [\"w\", \"r2\"]            # писатель не голодает: новый читатель пропустил его вперёд\n\nstate = {\"r\": 0, \"w\": 0, \"bad\": 0}\nguard = threading.Lock()\ndef reader():\n    for _ in range(300):\n        with lock.read():\n            with guard:\n                state[\"r\"] += 1; state[\"bad\"] += state[\"w\"] > 0\n            with guard:\n                state[\"r\"] -= 1\ndef mixed_writer():\n    for _ in range(100):\n\
+    \        with lock.write():\n            with guard:\n                state[\"bad\"] += (state[\"r\"] > 0 or state[\"w\"] > 0); state[\"w\"] += 1\n            with guard:\n                state[\"w\"] -= 1\nts = [threading.Thread(target=reader) for _ in range(4)] + [threading.Thread(target=mixed_writer) for _ in range(2)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert state[\"bad\"] == 0\nfor bad in (lock.release_read, lock.release_write):\n    try:\n        bad(); raise SystemExit(\"no error\")\n    except RuntimeError:\n        pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: честный (fair) вариант с FIFO-очередью ожидающих? Апгрейд read-в-write и почему он опасен (два читателя хотят апгрейд — взаимная блокировка)? Когда RWLock вообще проигрывает обычному `Lock` (короткие секции и накладные расходы)? Как заменить копированием при записи (copy-on-write: читатели берут снимок без блокировки)?'
+- warning: 'Типичная ошибка: не блокировать новых читателей при ждущем писателе. Тогда непрерывный поток читателей никогда не даст `readers` дойти до нуля, и запись не выполнится вообще.'
+sources:
+- https://docs.python.org/3/library/threading.html#condition-objects
+- https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager

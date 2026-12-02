@@ -1,0 +1,42 @@
+slug: lld-retry-decorator-backoff-jitter
+title: Декоратор retry с экспоненциальной задержкой и jitter
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Напишите декоратор `retry(attempts, base, cap, retry_on, sleep, rand)`, который повторяет вызов при временных ошибках, увеличивая паузу экспоненциально и добавляя случайность, чтобы клиенты не стучались синхронно.
+- p: 'Требования:
+
+    - всего не более `attempts` вызовов; после последней неудачи наружу уходит исходное исключение
+
+    - повторяются только исключения из `retry_on`; прочие пробрасываются сразу, без пауз
+
+    - пауза перед попыткой `i` случайна на отрезке `[0, min(cap, base * 2**i)]` (full jitter); после последней попытки не спим
+
+    - `sleep` и `rand` передаются параметрами, чтобы тесты не ждали; неверные параметры — `ValueError`; имя функции сохраняется'
+- p: Как протестировать без реального ожидания? Зафиксируйте `rand` и проверьте последовательность пауз, а также случаи исчерпания попыток и неповторяемой ошибки.
+answer:
+- p: Цикл по номерам попыток. На ошибке из `retry_on` — если попытка не последняя, спим `rand() * min(cap, base * 2**i)` и идём дальше; на последней — `raise` без аргументов, чтобы сохранить исходный traceback. Full jitter разводит клиентов по времени лучше, чем фиксированная пауза.
+- h: Интерфейс и состояние
+- p: 'Состояния нет вообще: все данные в аргументах декоратора и локальных переменных, поэтому декорированная функция потокобезопасна настолько, насколько безопасна исходная. Это сильная сторона дизайна: не заводите общий счётчик попыток на уровне декоратора, он смешает вызовы из разных потоков.'
+- h: Инварианты и контракт ошибок
+- p: 'Контракт: повторять можно только идемпотентные операции (чтение, запись с ключом идемпотентности). Что повторять — решает `retry_on`: `ConnectionError`, `TimeoutError`, но не `ValueError` и не `PermissionError`. Если исчерпаны попытки, пробрасывается именно последняя ошибка, а не обёртка: отладка по исходному исключению проще. Верхняя граница `cap` не даёт паузе вырасти до часов.'
+- h: Конкурентность
+- p: 'Каждый вызов обладает собственным локальным состоянием, поэтому потоки не мешают друг другу. Единственная общая вещь — `random`; модуль `random` потокобезопасен, но для воспроизводимости передавайте собственный `Random`. Не используйте `sleep` под чужим lock: повтор будет держать блокировку всё время ожидания.'
+- h: Тесты
+- p: 'Проверки: функция падает дважды и на третий раз успешна; при `rand=lambda: 1.0` паузы равны `base*2**i` — `[1, 2]`; потолок `cap` срабатывает (`[1, 2, 3]`); при исчерпании попыток поднимается исходный `ConnectionError`, пауз ровно `attempts - 1`; `ValueError` не повторяется и пауз нет; `__name__` сохранён; `attempts=0` отклоняется.'
+- code: "import functools\nimport random\nimport time\n\n\ndef retry(attempts, base, cap, retry_on=(Exception,), sleep=time.sleep, rand=random.random):\n    \"\"\"Повтор с экспоненциальной задержкой и full jitter: delay = U(0, min(cap, base*2**i)).\"\"\"\n    if attempts < 1 or base < 0 or cap < base:\n        raise ValueError(\"attempts >= 1, 0 <= base <= cap\")\n\n    def decorator(fn):\n        @functools.wraps(fn)\n        def wrapper(*args, **kwargs):\n            for i in range(attempts):\n                try:\n                    return fn(*args, **kwargs)\n                except retry_on:\n                    if i == attempts - 1:\n                        raise  # последняя попытка: исходное исключение наружу\n                    sleep(rand() * min(cap, base * 2 ** i))\n        return wrapper\n    return decorator\n\n\nsleeps = []\n\ndef make_flaky(fail_times, exc=ConnectionError):\n    state = {\"calls\": 0}\n    def fn(x):\n        state[\"calls\"] += 1\n        if state[\"calls\"\
+    ] <= fail_times:\n            raise exc(\"boom\")\n        return x * 2\n    return fn, state\n\nfn, st = make_flaky(2)\nwrapped = retry(5, 1, 3, retry_on=(ConnectionError,), sleep=sleeps.append, rand=lambda: 1.0)(fn)\nassert wrapped(21) == 42 and st[\"calls\"] == 3\nassert sleeps == [1, 2]                        # base*2**i без джиттера\n\nsleeps.clear()\nfn, st = make_flaky(10)\nwrapped = retry(4, 1, 3, sleep=sleeps.append, rand=lambda: 1.0)(fn)\ntry:\n    wrapped(1); raise SystemExit(\"no error\")\nexcept ConnectionError:\n    pass\nassert st[\"calls\"] == 4 and sleeps == [1, 2, 3]    # потолок cap; после последней попытки не спим\n\nsleeps.clear()\nfn, st = make_flaky(1, exc=ValueError)\nwrapped = retry(5, 1, 3, retry_on=(ConnectionError,), sleep=sleeps.append)(fn)\ntry:\n    wrapped(1); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nassert st[\"calls\"] == 1 and sleeps == []           # неповторяемая ошибка: сразу наружу\n\nassert wrapped.__name__ == \"fn\"\nfor bad\
+    \ in [(0, 1, 2), (3, 5, 1)]:\n    try:\n        retry(*bad); raise SystemExit(\"no error\")\n    except ValueError:\n        pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: чем full jitter отличается от equal jitter и decorrelated jitter? Как не повторять запрос бесконечно в системе из многих клиентов (общий бюджет повторов, см. соседнюю задачу)? Как учесть заголовок `Retry-After`? Как сделать то же для `async def`? Зачем общий дедлайн на всю цепочку повторов?'
+- warning: 'Типичная ошибка: ловить `Exception` без разбора. Тогда повторяются логические ошибки (неверный аргумент), код тратит время впустую и скрывает баги; ещё хуже — повтор неидемпотентной операции приводит к двойному списанию.'
+sources:
+- https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
+- https://docs.python.org/3/library/functools.html#functools.wraps
+- https://docs.python.org/3/library/random.html

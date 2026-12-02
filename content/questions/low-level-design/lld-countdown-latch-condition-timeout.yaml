@@ -1,0 +1,41 @@
+slug: lld-countdown-latch-condition-timeout
+title: 'CountDownLatch: ожидание N событий с таймаутом'
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'В Python нет примитива «подождать, пока N задач завершатся». Реализуйте `CountDownLatch(count)`: потоки вызывают `count_down()`, а другие потоки блокируются в `wait(timeout)` до обнуления.'
+- p: 'Требования:
+
+    - `count_down()` уменьшает счётчик, при достижении нуля будит всех ждущих; вызовы после нуля безвредны
+
+    - `wait(timeout=None)` возвращает `True`, если счётчик достиг нуля, и `False` по таймауту; при нулевом счётчике возвращается сразу
+
+    - защёлка одноразовая: после открытия обратно не закрывается
+
+    - `count < 0` — `ValueError`; таймаут не должен растягиваться при ложных пробуждениях'
+- p: Как проверить, что просыпаются все ждущие, что таймаут возвращает `False` и что счётчик не уходит в минус?
+answer:
+- p: Одно `Condition` и счётчик. `wait` ждёт в цикле `while count > 0`; `count_down` уменьшает счётчик и при нуле делает `notify_all`. Одноразовость — естественное следствие того, что счётчик не растёт.
+- h: Интерфейс и состояние
+- p: 'Состояние: `count` и `Condition`. Таймаут считается как абсолютный дедлайн `monotonic`, а в каждый заход цикла передаётся остаток; иначе после ложного пробуждения ожидание начнётся заново с полным `timeout`.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: `count >= 0`; `wait` возвращает `True` только если счётчик действительно ноль; после нуля все текущие и будущие `wait` возвращаются немедленно. Контракт: результат ожидания — булево значение (таймаут не исключение), так вызывающий не оборачивает каждый вызов в `try`. Лишний `count_down` после нуля игнорируется, чтобы шумный код завершения не ломал программу; в другой политике можно бросать исключение — оговорите выбор.'
+- h: Конкурентность
+- p: 'Используем `notify_all`, а не `notify`: при нуле должны проснуться все ждущие, а `notify` разбудил бы одного. Условие проверяется в цикле, а не `if`. Вызывающий поток `count_down` в `finally` задачи, иначе при исключении ждущие зависнут навсегда. Не вызывайте `wait` под чужим lock.'
+- h: Тесты
+- p: 'Нулевая защёлка открыта сразу. Счётчик 3: `wait(0.02)` даёт `False`, пять ждущих потоков после двух `count_down` всё ещё ждут, после третьего просыпаются все пять. Четвёртый `count_down` ничего не ломает. Сценарий «8 рабочих плюс главный поток»: после `wait` сумма результатов равна ожидаемой. Отрицательный `count` — `ValueError`.'
+- code: "import threading\nimport time\n\n\nclass CountDownLatch:\n    \"\"\"Одноразовый «замок-счётчик»: wait() разблокируется, когда count_down() вызвали count раз.\"\"\"\n\n    def __init__(self, count):\n        if count < 0:\n            raise ValueError(\"count >= 0\")\n        self._count = count\n        self._cond = threading.Condition()\n\n    def count_down(self):\n        with self._cond:\n            if self._count == 0:\n                return  # лишние вызовы после нуля безвредны\n            self._count -= 1\n            if self._count == 0:\n                self._cond.notify_all()  # будим всех ждущих сразу\n\n    def wait(self, timeout=None):\n        \"\"\"True, если счётчик достиг нуля; False, если вышел таймаут.\"\"\"\n        deadline = None if timeout is None else time.monotonic() + timeout\n        with self._cond:\n            while self._count > 0:\n                left = None if deadline is None else deadline - time.monotonic()\n                if left is not None\
+    \ and left <= 0:\n                    return False\n                self._cond.wait(left)\n            return True\n\n    @property\n    def count(self):\n        with self._cond:\n            return self._count\n\n\nassert CountDownLatch(0).wait(0) is True            # уже открыт\nlatch = CountDownLatch(3)\nassert latch.wait(0.02) is False and latch.count == 3\n\nreleased, ready = [], threading.Event()\ndef waiter(i):\n    ready.wait(5)\n    if latch.wait(5):\n        released.append(i)\nws = [threading.Thread(target=waiter, args=(i,)) for i in range(5)]\n[w.start() for w in ws]; ready.set()\nlatch.count_down(); latch.count_down()\nassert latch.wait(0.05) is False and released == []  # ещё один шаг до открытия\nlatch.count_down()\n[w.join(5) for w in ws]\nassert sorted(released) == [0, 1, 2, 3, 4]           # проснулись все пятеро\nlatch.count_down()                                    # после нуля счётчик не уходит в минус\nassert latch.count == 0 and latch.wait(0) is True\n\n# N рабочих\
+    \ завершаются, главный поток ждёт их через latch.\ndone_latch, total, lk = CountDownLatch(8), [0], threading.Lock()\ndef job():\n    for _ in range(1000):\n        with lk:\n            total[0] += 1\n    done_latch.count_down()\nfor _ in range(8):\n    threading.Thread(target=job).start()\nassert done_latch.wait(10) and total[0] == 8000\ntry:\n    CountDownLatch(-1); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: чем отличается от `threading.Barrier` (барьер повторно используется и ждёт именно N участников, защёлка — одноразовая и счётчик уменьшают любые потоки)? Как сделать то же через `Event` и счётчик? Как ждать «любой из N» (первая сработавшая)? Как отменить ожидание ждущих при остановке приложения?'
+- warning: 'Типичная ошибка: выставлять `count_down` в конце задачи без `finally`. При исключении счётчик не доходит до нуля, и главный поток ждёт вечно (если нет таймаута).'
+sources:
+- https://docs.python.org/3/library/threading.html#condition-objects
+- https://docs.python.org/3/library/threading.html#barrier-objects

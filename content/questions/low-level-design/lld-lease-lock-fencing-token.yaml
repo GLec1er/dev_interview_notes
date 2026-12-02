@@ -1,0 +1,41 @@
+slug: lld-lease-lock-fencing-token
+title: Аренда блокировки с TTL и fencing-токеном
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Задача-координатор должна выполняться только на одном исполнителе. Реализуйте `LeaseLock(clock)`: аренда с TTL, продление, освобождение и монотонно растущий fencing-токен, который защищает ресурс от «зомби»-владельца.'
+- p: 'Требования:
+
+    - `acquire(owner, ttl)` возвращает новый токен (1, 2, 3...) или `None`, если аренда занята и не истекла
+
+    - `renew(owner, token, ttl)` и `release(owner, token)` работают только для текущего владельца с действующей арендой, иначе `False`
+
+    - по истечении TTL аренду может забрать другой исполнитель; токен при этом увеличивается
+
+    - `Storage.write(token, value)` отвергает запись с токеном меньше уже виденного (`PermissionError`)'
+- p: Как продемонстрировать, что fencing действительно защищает ресурс от владельца, у которого аренда истекла, но он об этом не знает? Как проверить, что в гонке побеждает ровно один?
+answer:
+- p: Аренда — это не «замок навсегда», а право на время. Владелец может «заснуть» (пауза GC, сеть), его аренда истечёт, а когда он проснётся, будет считать, что всё ещё главный. Поэтому каждый новый захват получает возрастающий токен, а ресурс запоминает максимальный токен и отвергает устаревшие.
+- h: Интерфейс и состояние
+- p: 'Состояние: владелец, токен, момент истечения, `Lock` и часы. `acquire` под lock проверяет «занято и не истекло», иначе назначает владельца, увеличивает токен. `_held` проверяет три условия сразу: тот же владелец, тот же токен и аренда ещё действует. Токен растёт только при успешном захвате.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: в любой момент аренда не выдана двум владельцам одновременно; токены строго возрастают; `renew`/`release` не меняют состояние при несовпадении владельца, токена или при истечении. Контракт: отказ — это `False`/`None`, а не исключение; запись по устаревшему токену — исключение `PermissionError`, так как это нарушение защиты ресурса. Продление уже истёкшей аренды не воскрешает её: это защищает от гонки с новым владельцем.'
+- h: Конкурентность
+- p: 'Состояние меняется под одним lock, часы вызываются внутри (в тестах — фиктивные). Критическая секция не ждёт: этот замок не блокирует, а возвращает результат сразу; ожидание (опрос с паузами) — задача вызывающего. Это in-process учебная модель: в распределённой системе роль lock-а играет хранилище с атомарным CAS и TTL.'
+- h: Тесты
+- p: 'На фиктивных часах: A берёт аренду (токен 1), B получает `None`; A продлевает в `t=9` (до 19); в `18.9` B ещё не может, в `19.0` — берёт токен 2; `renew` и `release` у A теперь `False`. `Storage` принимает токен 2, а «зомби»-запись с токеном 1 — `PermissionError`, значение не изменилось. Гонка: 8 потоков через `Barrier` вызывают `acquire`: ровно один победитель с токеном 1.'
+- code: "import threading\n\n\nclass LeaseLock:\n    \"\"\"Аренда с TTL и растущим fencing-токеном: просроченный владелец безопасно вытесняется.\"\"\"\n\n    def __init__(self, clock):\n        self._clock, self._lock = clock, threading.Lock()\n        self._owner, self._token, self._expires = None, 0, 0.0\n\n    def acquire(self, owner, ttl):\n        with self._lock:\n            now = self._clock()\n            if self._owner is not None and self._expires > now:\n                return None\n            self._owner, self._expires = owner, now + ttl\n            self._token += 1\n            return self._token\n\n    def renew(self, owner, token, ttl):\n        with self._lock:\n            if not self._held(owner, token):\n                return False\n            self._expires = self._clock() + ttl\n            return True\n\n    def release(self, owner, token):\n        with self._lock:\n            if not self._held(owner, token):\n                return False\n            self._owner\
+    \ = None\n            return True\n\n    def _held(self, owner, token):  # владелец, токен и срок: после истечения аренда уже не наша\n        return self._owner == owner and self._token == token and self._expires > self._clock()\n\n\nclass Storage:\n    \"\"\"Ресурс, который отвергает записи со старым токеном.\"\"\"\n\n    def __init__(self):\n        self.max_token, self.value = 0, None\n\n    def write(self, token, value):\n        if token < self.max_token:\n            raise PermissionError(\"stale fencing token\")\n        self.max_token, self.value = token, value\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\nclock = Clock()\nlock = LeaseLock(clock)\nt1 = lock.acquire(\"A\", 10)\nassert t1 == 1 and lock.acquire(\"B\", 10) is None\nclock.t = 9\nassert lock.renew(\"A\", t1, 10)                   # до 19\nclock.t = 18.9\nassert lock.acquire(\"B\", 10) is None\nclock.t = 19.0\nt2 = lock.acquire(\"B\", 10)                       # аренда A истекла,\
+    \ B получает токен 2\nassert t2 == 2\nassert not lock.renew(\"A\", t1, 10) and not lock.release(\"A\", t1)   # A опоздал\nstore = Storage()\nstore.write(t2, \"from B\")\ntry:\n    store.write(t1, \"from zombie A\"); raise SystemExit(\"no error\")\nexcept PermissionError:\n    pass\nassert store.value == \"from B\"\nassert lock.release(\"B\", t2) and lock.acquire(\"A\", 1) == 3\n\nclock.t = 100.0\nrace, winners, barrier = LeaseLock(clock), [], threading.Barrier(8)\ndef contender(i):\n    barrier.wait()\n    tok = race.acquire(f\"w{i}\", 5)\n    if tok is not None:\n        winners.append((i, tok))\nts = [threading.Thread(target=contender, args=(i,)) for i in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(winners) == 1 and winners[0][1] == 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: почему одной проверки «я владелец» перед записью недостаточно (между проверкой и записью аренда может истечь)? Как выбирать TTL и частоту продления (продлевать на трети TTL)? Что даёт `Redlock` и чем критикуют (см. статью про fencing)? Как реализовать на базе данных (`UPDATE ... WHERE expires < now()`)? Где fencing невозможен и что тогда делать (идемпотентные операции)?'
+- warning: 'Типичная ошибка: считать, что блокировка с TTL гарантирует взаимное исключение. Без fencing-токена, проверяемого самим ресурсом, приостановленный владелец с истёкшей арендой спокойно портит данные.'
+sources:
+- https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html
+- https://docs.python.org/3/library/threading.html#lock-objects

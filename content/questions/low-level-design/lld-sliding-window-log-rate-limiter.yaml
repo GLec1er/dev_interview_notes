@@ -1,0 +1,41 @@
+slug: lld-sliding-window-log-rate-limiter
+title: Лимитер со скользящим окном (журнал временных меток)
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Нужен лимитер `SlidingWindowLimiter(limit, window, clock)`: не более `limit` разрешённых событий в любом интервале длиной `window` секунд для каждого ключа. В отличие от фиксированного окна, на стыке окон не должно быть двойного всплеска.'
+- p: 'Требования:
+
+    - `allow(key)` — `True`, если в окне `(now - window, now]` меньше `limit` событий; тогда событие записывается
+
+    - отклонённые запросы в журнал не попадают
+
+    - `retry_after(key)` возвращает, через сколько секунд освободится место (0, если свободно уже сейчас)
+
+    - событие, произошедшее ровно `window` секунд назад, уже не считается; часы задаются параметром'
+- p: Какие тесты нужны? Подумайте о граничных моментах окна и о том, что отказы не должны продлевать блокировку; затем проверьте конкурентный сценарий.
+answer:
+- p: 'Для каждого ключа храним `deque` временных меток в порядке возрастания. При каждом обращении удаляем слева метки старше окна, потом сравниваем длину с `limit`. Это точный алгоритм: память O(limit) на ключ, время амортизированно O(1).'
+- h: Интерфейс и состояние
+- p: 'Состояние: `dict key -> deque` и один `Lock`. Так как часы монотонны, метки в deque упорядочены, и «выпавшие» события всегда лежат слева; поэтому достаточно `popleft` в цикле, поиск не нужен. Метка добавляется только при успехе.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: `len(deque) <= limit` после любого вызова; для любого окна длины `window` разрешено не больше `limit` событий. Граница: условие выпадения `ts <= now - window` значит, что событие ровно `window` назад уже не учитывается (окно полуоткрытое). `retry_after` равен `oldest + window - now`, где `oldest` — самая старая метка в переполненном окне. Для пустого ключа `retry_after` равен 0 и не создаёт запись.'
+- h: Конкурентность
+- p: Один `Lock` на лимитер; внутри `allow` последовательность «подрезать, проверить, добавить» не должна прерываться. `retry_after` тоже берёт lock и подрезает журнал, иначе он увидит устаревший хвост. При большом числе ключей используйте шардирование и удаляйте пустые deque.
+- h: Тесты
+- p: 'Тест на границе: `limit=3, window=10`, события в 0, 4, 9; в 9.5 отказ и `retry_after == 0.5`; в 10 снова разрешено (событие 0 вышло ровно на границе). Затем сравните с фиксированным окном: при `limit=2` пара запросов в 109.9 и запрос в 110.0 — окно не пропускает лишнего. Конкурентный тест: замороженные часы, 8 потоков, ровно `limit` успехов.'
+- code: "import threading\nfrom collections import deque\n\n\nclass SlidingWindowLimiter:\n    \"\"\"Не более limit событий за любые window секунд (журнал временных меток).\"\"\"\n\n    def __init__(self, limit, window, clock):\n        if limit < 1 or window <= 0:\n            raise ValueError(\"limit >= 1, window > 0\")\n        self._limit, self._window, self._clock = limit, window, clock\n        self._events = {}  # key -> deque временных меток по возрастанию\n        self._lock = threading.Lock()\n\n    def _trim(self, q, now):\n        while q and q[0] <= now - self._window:  # событие ровно window назад уже вне окна\n            q.popleft()\n\n    def allow(self, key):\n        with self._lock:\n            now = self._clock()\n            q = self._events.setdefault(key, deque())\n            self._trim(q, now)\n            if len(q) >= self._limit:\n                return False\n            q.append(now)\n            return True  # отклонённые запросы в журнал НЕ пишем\n\n    def\
+    \ retry_after(self, key):\n        with self._lock:\n            now = self._clock()\n            q = self._events.get(key)\n            if not q:\n                return 0.0\n            self._trim(q, now)\n            if len(q) < self._limit:\n                return 0.0\n            return q[0] + self._window - now\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\nclock = Clock()\nlim = SlidingWindowLimiter(3, 10, clock)\nclock.t = 0;  assert lim.allow(\"a\")\nclock.t = 4;  assert lim.allow(\"a\")\nclock.t = 9;  assert lim.allow(\"a\")\nclock.t = 9.5; assert not lim.allow(\"a\")\nassert lim.retry_after(\"a\") == 0.5          # самое старое событие (t=0) уйдёт в t=10\nclock.t = 10; assert lim.allow(\"a\")         # t=0 вышло ровно на границе\nassert not lim.allow(\"a\")                   # в окне (0,10]: 4, 9, 10\nassert lim.retry_after(\"a\") == 4.0\nassert lim.allow(\"b\") and lim.retry_after(\"zzz\") == 0.0\n\n# Нет «двойного всплеска» на границе\
+    \ окон, в отличие от фиксированного окна.\nclock.t = 100; lim2 = SlidingWindowLimiter(2, 10, clock)\nclock.t = 109.9; assert lim2.allow(\"k\") and lim2.allow(\"k\")\nclock.t = 110.0; assert not lim2.allow(\"k\")\n\nclock.t = 0\nshared = SlidingWindowLimiter(100, 10, clock)\nres = []\ndef worker():\n    res.append(sum(shared.allow(\"k\") for _ in range(50)))\nts = [threading.Thread(target=worker) for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert sum(res) == 100\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: как уменьшить память при `limit` в миллионы (скользящий счётчик из двух окон с интерполяцией — приближённый, но O(1))? Как сочетать с token bucket? Что делать при скачках системных часов (брать `monotonic`)? Чем плох вариант, где отказы тоже записываются (клиент, который «долбит» API, блокирует сам себя навсегда).'
+- warning: 'Типичная ошибка: записывать в журнал и отклонённые запросы. Тогда настойчивый клиент никогда не выйдет из блокировки, а память растёт на каждый отказ.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque
+- https://docs.python.org/3/library/threading.html#lock-objects

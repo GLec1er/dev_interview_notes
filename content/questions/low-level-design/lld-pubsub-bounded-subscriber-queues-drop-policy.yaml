@@ -1,0 +1,42 @@
+slug: lld-pubsub-bounded-subscriber-queues-drop-policy
+title: Pub/sub с очередью на подписчика и политикой сброса
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Синхронная шина задерживается медленным подписчиком. Спроектируйте `Bus`, где у каждого подписчика свой поток и ограниченная очередь, а издатель никогда не ждёт.
+- p: 'Требования:
+
+    - `subscribe(topic, cb, size, policy)` создаёт подписку с очередью `size` и политикой `drop_oldest` или `drop_newest`
+
+    - `publish(topic, event)` кладёт событие в очередь каждого подписчика и возвращает число принявших; при переполнении сбрасывает по политике и считает `dropped`
+
+    - исключение колбэка учитывается (`errors`) и не останавливает подписчика
+
+    - `close()` дожидается доставки уже принятых событий; закрытая подписка новых не принимает'
+- p: Как детерминированно показать, что происходит при зависшем подписчике и какие именно события останутся при каждой политике?
+answer:
+- p: 'Подписка — это deque, `Condition` и рабочий поток. `offer` вызывается издателем: берёт lock подписки на микросекунды, при переполнении увеличивает `dropped` и либо отбрасывает новое событие, либо вытесняет самое старое. Поток потребляет события по одному и вызывает колбэк вне lock.'
+- h: Интерфейс и состояние
+- p: 'Состояние подписки: очередь, флаг `closed`, счётчики `dropped` и `errors`. Состояние шины: темы со списками подписок под отдельным lock; `publish` берёт снимок списка и вызывает `offer` вне lock шины. Таким образом издатель блокируется лишь на очень короткие критические секции.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: `len(queue) <= size`; каждое принятое событие либо доставлено, либо сброшено с учётом в `dropped`; порядок событий внутри одной подписки сохраняется. Контракт доставки: at-most-once, потери возможны и измеримы, поэтому политика сброса выбирается осознанно: для телеметрии лучше `drop_oldest` (важно свежее), для журнала команд — `drop_newest` или вообще блокировка (backpressure) вместо сброса.'
+- h: Конкурентность
+- p: 'Потребитель выходит только когда очередь пуста и подписка закрыта: так `close()` дожидается накопленных событий. Колбэк работает вне lock подписки; иначе издатель блокировался бы на нём. Потоки подписчиков — daemon или закрываются явно, иначе приложение не завершится. Много подписчиков — много потоков: для сотен подписок нужен пул.'
+- h: Тесты
+- p: 'Сценарий с гарантированной последовательностью: публикуем 0 и ждём `Event`, что колбэк уже внутри (очередь пуста, поток занят); публикуем 1…5, а колбэк заблокирован на воротах: `drop_oldest` оставляет `[4, 5]`, `drop_newest` — `[1, 2]`, плюс событие 0; `dropped == 3`. Быстрый подписчик на той же теме получает все шесть. Затем ошибка колбэка: `errors == 1`, закрытая подписка возвращает `False` из `offer`.'
+- code: "import collections\nimport threading\n\n\nclass Subscription:\n    \"\"\"Свой поток и ограниченная очередь: медленный подписчик не тормозит издателя.\"\"\"\n\n    def __init__(self, callback, size, policy):\n        if size < 1 or policy not in (\"drop_oldest\", \"drop_newest\"):\n            raise ValueError(\"size >= 1; policy drop_oldest|drop_newest\")\n        self._cb, self._size, self._policy = callback, size, policy\n        self._q, self._cond, self._closed = collections.deque(), threading.Condition(), False\n        self.dropped = self.errors = 0\n        self._thread = threading.Thread(target=self._run, daemon=True)\n        self._thread.start()\n\n    def offer(self, event):  # вызывается издателем, никогда не блокируется надолго\n        with self._cond:\n            if self._closed:\n                return False\n            if len(self._q) >= self._size:\n                self.dropped += 1\n                if self._policy == \"drop_newest\":\n                    return\
+    \ False\n                self._q.popleft()\n            self._q.append(event)\n            self._cond.notify()\n            return True\n\n    def _run(self):\n        while True:\n            with self._cond:\n                while not self._q and not self._closed:\n                    self._cond.wait()\n                if not self._q:\n                    return  # закрыто и всё доставлено\n                event = self._q.popleft()\n            try:\n                self._cb(event)\n            except Exception:\n                self.errors += 1\n\n    def close(self):\n        with self._cond:\n            self._closed = True\n            self._cond.notify_all()\n        self._thread.join()  # дожидаемся доставки того, что уже в очереди\n\n\nclass Bus:\n    def __init__(self):\n        self._subs, self._lock = collections.defaultdict(list), threading.Lock()\n\n    def subscribe(self, topic, callback, size=100, policy=\"drop_oldest\"):\n        sub = Subscription(callback, size, policy)\n\
+    \        with self._lock:\n            self._subs[topic].append(sub)\n        return sub\n\n    def publish(self, topic, event):\n        with self._lock:\n            subs = list(self._subs[topic])\n        return sum(s.offer(event) for s in subs)\n\n\ndef scenario(policy):\n    bus, got = Bus(), []\n    entered, gate = threading.Event(), threading.Event()\n    def slow(e):\n        entered.set(); gate.wait(5); got.append(e)\n    fast_got = []\n    slow_sub = bus.subscribe(\"t\", slow, size=2, policy=policy)\n    fast_sub = bus.subscribe(\"t\", fast_got.append, size=100)\n    bus.publish(\"t\", 0)\n    assert entered.wait(5)            # событие 0 уже внутри колбэка, очередь пуста\n    for i in range(1, 6):\n        bus.publish(\"t\", i)           # издатель не блокируется, хотя подписчик завис\n    gate.set()\n    slow_sub.close(); fast_sub.close()\n    assert fast_got == [0, 1, 2, 3, 4, 5]\n    return got, slow_sub.dropped\n\ngot, dropped = scenario(\"drop_oldest\")\nassert got ==\
+    \ [0, 4, 5] and dropped == 3     # остались самые свежие\ngot, dropped = scenario(\"drop_newest\")\nassert got == [0, 1, 2] and dropped == 3     # остались самые ранние\n\nbus = Bus()\ns = bus.subscribe(\"t\", lambda e: 1 / 0)\nbus.publish(\"t\", 1); s.close()\nassert s.errors == 1 and bus.publish(\"t\", 2) == 0   # закрытый подписчик не принимает\ntry:\n    bus.subscribe(\"t\", print, size=0); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: что выбрать, если потерять нельзя (блокировать издателя, spill на диск, отключать медленного подписчика)? Как добавить приоритеты и coalescing (оставлять только последнее событие по ключу)? Как реализовать метрики лага подписчика? Как гарантировать порядок между темами (не гарантируется)? Чем это отличается от брокера сообщений?'
+- warning: 'Типичная ошибка: использовать неограниченную очередь «чтобы не терять события». Медленный подписчик копит память без предела, и сервис падает по OOM вместо контролируемой потери.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque
+- https://docs.python.org/3/library/threading.html#condition-objects
