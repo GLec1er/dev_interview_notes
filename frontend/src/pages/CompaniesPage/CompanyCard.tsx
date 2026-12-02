@@ -1,7 +1,7 @@
-import { Box, Chip, LinearProgress, Stack, Typography } from '@mui/material';
+import { Box, LinearProgress, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { radius, useTokens } from '../../theme/tokens';
-import { getCompanyLevelLabel, plural } from '../../utils/difficulty';
+import { plural } from '../../utils/difficulty';
 import type { Company } from '../../types';
 import { CompanyLogo } from './CompanyLogo';
 
@@ -11,7 +11,6 @@ interface CompanyCardProps {
 
 export const CompanyCard = ({ company }: CompanyCardProps) => {
   const { c, shadow } = useTokens();
-  const levelLabel = getCompanyLevelLabel(company.level);
   const total = company.questions_count;
   const completed = company.completed_questions_count;
   const hasProgress = completed !== undefined && completed !== null && !!total && total > 0;
@@ -38,10 +37,9 @@ export const CompanyCard = ({ company }: CompanyCardProps) => {
       }}
     >
       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
-        <CompanyLogo logoUrl={company.logo_url} size={44} />
+        <CompanyLogo company={company} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography sx={{ fontWeight: 600, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{company.name}</Typography>
-          {levelLabel && <Chip size="small" label={levelLabel} sx={{ mt: 0.5 }} />}
         </Box>
       </Stack>
 

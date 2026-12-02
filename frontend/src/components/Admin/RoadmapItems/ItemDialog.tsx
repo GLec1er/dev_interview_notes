@@ -35,6 +35,8 @@ interface ItemDialogProps {
   editingOrder: number | null;
   itemOrder: number;
   onOrderChange: (order: number) => void;
+  itemTitle: string;
+  onTitleChange: (title: string) => void;
   categories: Category[];
   selectedCategory: string;
   filterCategory: string;
@@ -62,6 +64,8 @@ export const ItemDialog = ({
   editingOrder,
   itemOrder,
   onOrderChange,
+  itemTitle,
+  onTitleChange,
   categories,
   selectedCategory,
   filterCategory,
@@ -94,6 +98,14 @@ export const ItemDialog = ({
 
       <DialogContent dividers sx={{ borderColor: c.border }}>
         <Stack spacing={3} sx={{ py: 1 }}>
+          <TextField
+            fullWidth
+            label="Название шага"
+            value={itemTitle}
+            onChange={(e) => onTitleChange(e.target.value)}
+            slotProps={{ htmlInput: { maxLength: 200 } }}
+            helperText="Если пусто, показывается название категории"
+          />
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               label="Порядок"

@@ -41,12 +41,19 @@ export interface Question {
   updated_at: string;
   category_id?: string; // ID категории
   category?: Category;
-  company_id?: string | null; // ID компании
-  company?: Company;
+  company_id?: string | null; // ID первой компании (для старых клиентов)
+  companies?: QuestionCompany[];
   user_id?: string | null; // ID пользователя
   answers?: Answer[]; // Ответы на вопрос
   exclude_inactive_categories?: boolean,
   is_completed?: boolean;
+}
+
+export interface QuestionCompany {
+  id: string;
+  name: string;
+  slug: string;
+  source_url?: string | null;
 }
 
 export interface QuestionCreate {
@@ -57,7 +64,7 @@ export interface QuestionCreate {
   is_published: boolean;
   category_id: string;
   user_id?: string | null;
-  company_id?: string | null;
+  company_ids?: string[];
 }
 
 export interface QuestionUpdate {
@@ -68,7 +75,7 @@ export interface QuestionUpdate {
   is_published?: boolean;
   category_id?: string;
   user_id?: string | null;
-  company_id?: string | null;
+  company_ids?: string[];
 }
 
 export interface QuestionListResponse {
@@ -214,7 +221,9 @@ export interface FavoriteItem {
   favorite_id: string;
   question_id: string;
   question_title: string;
-  question_difficulty: string;
+  question_difficulty: string | null;
+  question_category_id: string | null;
+  question_category_name: string | null;
   user_id: string;
   added_at: string;
 }

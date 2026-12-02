@@ -204,7 +204,7 @@ export const InterviewModePage = () => {
     let cancelled = false;
     const load = async () => {
       try {
-        const questionsData = await companyService.getCompanyQuestions(companyId, 1, 1000);
+        const questionsData = await companyService.getAllCompanyQuestions(companyId);
         if (!cancelled) setLoaded({ key: companyId, questions: questionsData.items || [] });
       } catch (error) {
         console.error('Failed to load data:', error);

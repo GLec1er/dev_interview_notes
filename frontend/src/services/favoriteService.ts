@@ -2,12 +2,12 @@ import type { FavoritesResponse } from '../types';
 import api from './api';
 
 export const favoriteService = {
-  async addToFavorites(questionId: string): Promise<any> {
+  async addToFavorites(questionId: string): Promise<void> {
     const response = await api.post(`/questions/${questionId}/favorite`);
     return response.data;
   },
 
-  async removeFromFavorites(questionId: string): Promise<any> {
+  async removeFromFavorites(questionId: string): Promise<void> {
     const response = await api.delete(`/questions/${questionId}/favorite`);
     return response.data;
   },
@@ -22,6 +22,8 @@ export const favoriteService = {
     limit: number = 10,
     sortBy: string = 'added_at',
     sortDir: string = 'desc',
+    q: string = '',
+    categoryId: string = '',
   ): Promise<FavoritesResponse> {
     const response = await api.get('/questions/favorites/list', {
       params: {
@@ -29,6 +31,8 @@ export const favoriteService = {
         limit: limit,
         sort_by: sortBy,
         sort_dir: sortDir,
+        q: q || undefined,
+        category_id: categoryId || undefined,
       },
     });
     return response.data;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Box, Button, Drawer, Stack, Typography } from '@mui/material';
 import { Tune } from '@mui/icons-material';
@@ -11,21 +11,29 @@ interface FilterBarProps {
   onReset?: () => void;
   /** Всегда видимая часть слева, например поиск. */
   leading?: ReactNode;
+  desktopLeadingOnly?: boolean;
 }
 
-export const FilterBar = ({ children, activeCount = 0, onReset, leading }: FilterBarProps) => {
+export const FilterBar = ({ children, activeCount = 0, onReset, leading, desktopLeadingOnly = false }: FilterBarProps) => {
   const { c } = useTokens();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (wasOpenRef.current && !open) triggerRef.current?.focus();
+    wasOpenRef.current = open;
+  }, [open]);
 
   return (
     <>
-      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexWrap: { md: 'wrap' }, rowGap: 1.5 }}>
-        {leading && <Box sx={{ flex: { xs: 1, md: '1 1 280px' }, minWidth: 0, maxWidth: { md: 420 } }}>{leading}</Box>}
-        <Stack
+      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 1.5 }}>
+        {leading && <Box sx={{ flex: '1 1 0', minWidth: 0, maxWidth: 420 }}>{leading}</Box>}
+        {!desktopLeadingOnly && <Stack
           direction="row"
           spacing={1.5}
           alignItems="center"
-          sx={{ display: { xs: 'none', md: 'flex' }, flexWrap: 'wrap', rowGap: 1.5 }}
+          sx={{ display: 'none', flexWrap: 'wrap', rowGap: 1.5, '@media (min-width:1024px)': { display: 'flex' } }}
         >
           {children}
           {onReset && activeCount > 0 && (
@@ -33,13 +41,13 @@ export const FilterBar = ({ children, activeCount = 0, onReset, leading }: Filte
               Сбросить
             </Button>
           )}
-        </Stack>
+        </Stack>}
         <Badge
           badgeContent={activeCount}
           color="primary"
-          sx={{ display: { xs: 'inline-flex', md: 'none' }, '& .MuiBadge-badge': { color: c.onAccent } }}
+          sx={{ display: 'inline-flex', '@media (min-width:1024px)': { display: 'none' }, '& .MuiBadge-badge': { color: c.onAccent } }}
         >
-          <Button variant="outlined" startIcon={<Tune sx={{ fontSize: 18 }} />} onClick={() => setOpen(true)}>
+          <Button ref={triggerRef} variant="outlined" startIcon={<Tune sx={{ fontSize: 18 }} />} onClick={() => setOpen(true)}>
             Фильтры
           </Button>
         </Badge>

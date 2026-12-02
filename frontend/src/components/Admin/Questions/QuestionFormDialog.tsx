@@ -1,5 +1,6 @@
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -134,24 +135,24 @@ export const QuestionFormDialog = ({
                 </MenuItem>
               ))}
             </TextField>
-            <TextField
-              select
+            <Autocomplete
+              multiple
               fullWidth
-              label="Компания (необязательно)"
-              value={formData.company_id}
-              onChange={(e) => onFormChange({ company_id: e.target.value })}
+              options={companies}
+              getOptionLabel={(company) => company.name}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              value={companies.filter((company) => formData.company_ids.includes(company.id))}
+              onChange={(_, selected) => onFormChange({ company_ids: selected.map((company) => company.id) })}
               disabled={isLoadingCompanies}
-              helperText={isLoadingCompanies ? LOADING_HELPER : undefined}
-            >
-              <MenuItem value="">
-                <em>Без компании</em>
-              </MenuItem>
-              {companies.map((company) => (
-                <MenuItem key={company.id} value={company.id}>
-                  {company.name}
-                </MenuItem>
-              ))}
-            </TextField>
+              noOptionsText="Компании не найдены"
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Компании (необязательно)"
+                  helperText={isLoadingCompanies ? LOADING_HELPER : 'Где встречался вопрос'}
+                />
+              )}
+            />
             <TextField
               select
               fullWidth

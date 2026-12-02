@@ -1,6 +1,8 @@
+import { useId } from 'react';
 import { Box, FormControl, InputLabel, MenuItem, Select } from '@mui/material';
 import type { Category } from '../../types';
-import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../utils/difficulty';
+import { DIFFICULTIES, DIFFICULTY_LABELS, getDifficultyColors } from '../../utils/difficulty';
+import { useTokens } from '../../theme/tokens';
 
 const SORT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'updated_at', label: 'Дата обновления' },
@@ -27,6 +29,10 @@ interface QuestionsFiltersProps {
   onSortDirChange: (value: string) => void;
   categories: Category[];
   isLoadingCategories: boolean;
+  showCategory?: boolean;
+  showDifficulty?: boolean;
+  showStatus?: boolean;
+  showSort?: boolean;
 }
 
 export const QuestionsFilters = ({
@@ -42,15 +48,21 @@ export const QuestionsFilters = ({
   onSortDirChange,
   categories,
   isLoadingCategories,
+  showCategory = true,
+  showDifficulty = true,
+  showStatus = true,
+  showSort = true,
 }: QuestionsFiltersProps) => {
+  const filterId = useId();
+  const { mode } = useTokens();
   const statusValue = isCompleted === undefined ? 'all' : isCompleted ? 'completed' : 'uncompleted';
 
   return (
     <>
-      <FormControl size="small" sx={controlSx}>
-        <InputLabel id="questions-category-label">Категория</InputLabel>
+      {showCategory && <FormControl size="small" sx={controlSx}>
+        <InputLabel id={`${filterId}-category`}>Категория</InputLabel>
         <Select
-          labelId="questions-category-label"
+          labelId={`${filterId}-category`}
           label="Категория"
           value={categoryId}
           onChange={(e) => onCategoryChange(e.target.value)}
@@ -70,12 +82,12 @@ export const QuestionsFilters = ({
             </MenuItem>
           ))}
         </Select>
-      </FormControl>
+      </FormControl>}
 
-      <FormControl size="small" sx={controlSx}>
-        <InputLabel id="questions-difficulty-label">Сложность</InputLabel>
+      {showDifficulty && <FormControl size="small" sx={controlSx}>
+        <InputLabel id={`${filterId}-difficulty`}>Сложность</InputLabel>
         <Select
-          labelId="questions-difficulty-label"
+          labelId={`${filterId}-difficulty`}
           label="Сложность"
           value={difficulty}
           onChange={(e) => onDifficultyChange(e.target.value)}
@@ -83,16 +95,19 @@ export const QuestionsFilters = ({
           <MenuItem value="">Любая</MenuItem>
           {DIFFICULTIES.map((d) => (
             <MenuItem key={d} value={d}>
-              {DIFFICULTY_LABELS[d]}
+              <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box component="span" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: getDifficultyColors(d, mode).fg }} />
+                {DIFFICULTY_LABELS[d]}
+              </Box>
             </MenuItem>
           ))}
         </Select>
-      </FormControl>
+      </FormControl>}
 
-      <FormControl size="small" sx={controlSx}>
-        <InputLabel id="questions-status-label">Статус</InputLabel>
+      {showStatus && <FormControl size="small" sx={controlSx}>
+        <InputLabel id={`${filterId}-status`}>Статус</InputLabel>
         <Select
-          labelId="questions-status-label"
+          labelId={`${filterId}-status`}
           label="Статус"
           value={statusValue}
           onChange={(e) => {
@@ -104,12 +119,12 @@ export const QuestionsFilters = ({
           <MenuItem value="completed">Выполненные</MenuItem>
           <MenuItem value="uncompleted">Невыполненные</MenuItem>
         </Select>
-      </FormControl>
+      </FormControl>}
 
-      <FormControl size="small" sx={controlSx}>
-        <InputLabel id="questions-sort-label">Сортировка</InputLabel>
+      {showSort && <FormControl size="small" sx={controlSx}>
+        <InputLabel id={`${filterId}-sort`}>Сортировка</InputLabel>
         <Select
-          labelId="questions-sort-label"
+          labelId={`${filterId}-sort`}
           label="Сортировка"
           value={sortBy}
           onChange={(e) => onSortByChange(e.target.value)}
@@ -120,12 +135,12 @@ export const QuestionsFilters = ({
             </MenuItem>
           ))}
         </Select>
-      </FormControl>
+      </FormControl>}
 
-      <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
-        <InputLabel id="questions-sortdir-label">Порядок</InputLabel>
+      {showSort && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
+        <InputLabel id={`${filterId}-sortdir`}>Порядок</InputLabel>
         <Select
-          labelId="questions-sortdir-label"
+          labelId={`${filterId}-sortdir`}
           label="Порядок"
           value={sortDir}
           onChange={(e) => onSortDirChange(e.target.value)}
@@ -133,7 +148,7 @@ export const QuestionsFilters = ({
           <MenuItem value="desc">По убыванию</MenuItem>
           <MenuItem value="asc">По возрастанию</MenuItem>
         </Select>
-      </FormControl>
+      </FormControl>}
     </>
   );
 };

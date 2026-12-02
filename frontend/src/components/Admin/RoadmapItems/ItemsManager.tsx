@@ -64,6 +64,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
   const [selectedCategory, setSelectedCategory] = useState<string>('');
   const [filterCategory, setFilterCategory] = useState<string>('');
   const [itemOrder, setItemOrder] = useState<number>(1);
+  const [itemTitle, setItemTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [isMoving, setIsMoving] = useState(false);
@@ -126,11 +127,13 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
       setEditingItem(item);
       setSelectedCategory(item.category_id || '');
       setItemOrder(item.order);
+      setItemTitle(item.title ?? '');
       setSelectedQuestions(questions.filter((q) => item.question_ids?.includes(q.id)));
     } else {
       setEditingItem(null);
       setSelectedCategory('');
       setItemOrder(items.length + 1);
+      setItemTitle('');
       setSelectedQuestions([]);
     }
     setOpenDialog(true);
@@ -171,6 +174,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
       const itemData: RoadmapItemCreate = {
         question_ids: selectedQuestions.map((q) => q.id),
         order: itemOrder,
+        title: itemTitle.trim(),
         ...(selectedCategory && { category_id: selectedCategory }),
       };
 
@@ -411,6 +415,8 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
         editingOrder={editingItem ? editingItem.order : null}
         itemOrder={itemOrder}
         onOrderChange={setItemOrder}
+        itemTitle={itemTitle}
+        onTitleChange={setItemTitle}
         categories={categories}
         selectedCategory={selectedCategory}
         filterCategory={filterCategory}

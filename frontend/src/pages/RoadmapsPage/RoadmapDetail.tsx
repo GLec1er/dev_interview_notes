@@ -1,5 +1,5 @@
-import { Box, Button, IconButton, LinearProgress, Stack, Typography } from '@mui/material';
-import { Close as CloseIcon, PlayArrow as PlayArrowIcon, QuizOutlined as QuizIcon } from '@mui/icons-material';
+import { Box, Button, FormControl, InputLabel, LinearProgress, MenuItem, Select, Stack, Typography } from '@mui/material';
+import { PlayArrow as PlayArrowIcon, QuizOutlined as QuizIcon } from '@mui/icons-material';
 import type { RoadmapDetail as RoadmapDetailData } from '../../services/roadmapService';
 import { DifficultyChip, EmptyState } from '../../components/ui';
 import { radius, useTokens } from '../../theme/tokens';
@@ -51,17 +51,11 @@ export const RoadmapDetail = ({
             <Typography variant="overline" component="div" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
               {roadmap.profession}
             </Typography>
-            <Typography variant="h4" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+            <Typography variant="h4" component="h2" tabIndex={-1} sx={{ overflowWrap: 'anywhere', '&:focus': { outline: 'none' } }}>
               {roadmap.title}
             </Typography>
           </Box>
-          <IconButton
-            onClick={onClose}
-            aria-label="Закрыть роадмап"
-            sx={{ width: 36, height: 36, flexShrink: 0, border: `1px solid ${c.border}` }}
-          >
-            <CloseIcon sx={{ fontSize: 18 }} />
-          </IconButton>
+          <Button onClick={onClose} variant="outlined" sx={{ flexShrink: 0 }}>Все роадмапы</Button>
         </Stack>
 
         {roadmap.description && (
@@ -73,7 +67,7 @@ export const RoadmapDetail = ({
         <Box sx={{ mt: 3 }}>
           <Stack direction="row" spacing={2} justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
             <Typography variant="body2" color="text.secondary">
-              {progress.completed} из {progress.total} {plural(progress.total, ['вопроса', 'вопросов', 'вопросов'])}{' '}
+              {progress.completed} из {progress.total} {plural(progress.total, ['вопрос', 'вопроса', 'вопросов'])}{' '}
               выполнено
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
@@ -125,20 +119,21 @@ export const RoadmapDetail = ({
           <EmptyState compact icon={<QuizIcon />} title="В этом роадмапе пока нет вопросов" />
         </Box>
       ) : (
-        <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, mt: 3 }}>
-          {steps.map((step, index) => (
-            <TimelineStep
-              key={step.id}
-              step={step}
-              index={index}
-              isLast={index === steps.length - 1}
-              expanded={expandedSteps.has(step.id)}
-              pendingItems={pendingItems}
-              onToggle={onToggleStep}
-              onToggleCompletion={onToggleCompletion}
-              onItemClick={onItemClick}
-            />
-          ))}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(220px, 300px) minmax(0, 1fr)' }, gap: 2, mt: 3 }}>
+          <Box sx={{ minWidth: 0 }}>
+            <FormControl fullWidth size="small" sx={{ display: { xs: 'flex', md: 'none' } }}>
+              <InputLabel id="roadmap-step-select">Шаг маршрута</InputLabel>
+              <Select labelId="roadmap-step-select" label="Шаг маршрута" value={steps.find(step => expandedSteps.has(step.id))?.id ?? ''} onChange={event => onToggleStep(event.target.value)}>
+                {steps.map((step, index) => <MenuItem key={step.id} value={step.id} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{index + 1}. {step.title} · {step.completed}/{step.total}</MenuItem>)}
+              </Select>
+            </FormControl>
+            <Stack component="nav" aria-label="Шаги роадмапа" spacing={1} sx={{ display: { xs: 'none', md: 'flex' } }}>
+              {steps.map((step, index) => <Button key={step.id} onClick={() => onToggleStep(step.id)} aria-current={expandedSteps.has(step.id) ? 'step' : undefined} variant={expandedSteps.has(step.id) ? 'contained' : 'outlined'} sx={{ justifyContent: 'space-between', textAlign: 'left', gap: 1, minWidth: 0, whiteSpace: 'normal' }}><Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{index + 1}. {step.title}</Box><Box component="span" sx={{ flexShrink: 0 }}>{step.completed}/{step.total}</Box></Button>)}
+            </Stack>
+          </Box>
+          <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>
+            {steps.map((step, index) => expandedSteps.has(step.id) && <Box key={step.id}><TimelineStep step={step} index={index} isLast expanded pendingItems={pendingItems} onToggle={() => {}} onToggleCompletion={onToggleCompletion} onItemClick={onItemClick} />{index + 1 < steps.length && <Button onClick={() => onToggleStep(steps[index + 1].id)}>Следующий шаг →</Button>}</Box>)}
+          </Box>
         </Box>
       )}
     </Box>
