@@ -33,6 +33,7 @@ interface QuestionsFiltersProps {
   showDifficulty?: boolean;
   showStatus?: boolean;
   showSort?: boolean;
+  showSortDirection?: boolean;
 }
 
 export const QuestionsFilters = ({
@@ -52,6 +53,7 @@ export const QuestionsFilters = ({
   showDifficulty = true,
   showStatus = true,
   showSort = true,
+  showSortDirection = true,
 }: QuestionsFiltersProps) => {
   const filterId = useId();
   const { mode } = useTokens();
@@ -137,7 +139,7 @@ export const QuestionsFilters = ({
         </Select>
       </FormControl>}
 
-      {showSort && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
+      {showSort && showSortDirection && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
         <InputLabel id={`${filterId}-sortdir`}>Порядок</InputLabel>
         <Select
           labelId={`${filterId}-sortdir`}

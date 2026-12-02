@@ -10,7 +10,7 @@ interface CompanyCardProps {
 }
 
 export const CompanyCard = ({ company }: CompanyCardProps) => {
-  const { c, shadow } = useTokens();
+  const { c, mode, shadow } = useTokens();
   const total = company.questions_count;
   const completed = company.completed_questions_count;
   const hasProgress = completed !== undefined && completed !== null && !!total && total > 0;
@@ -28,7 +28,7 @@ export const CompanyCard = ({ company }: CompanyCardProps) => {
         p: 2.5,
         border: `1px solid ${c.border}`,
         borderRadius: `${radius.lg}px`,
-        backgroundColor: c.surface,
+        backgroundColor: mode === 'dark' ? '#24201d' : '#fffdfa',
         color: 'inherit',
         textDecoration: 'none',
         transition: 'border-color 0.15s ease',

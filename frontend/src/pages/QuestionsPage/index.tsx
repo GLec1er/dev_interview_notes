@@ -18,7 +18,7 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { AddOutlined, ApiOutlined, CategoryOutlined, CodeRounded, DataObjectOutlined, ErrorOutlineOutlined, LayersOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
+import { AddOutlined, ErrorOutlineOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
 import { questionService } from '../../services/questionService';
 import { categoryService } from '../../services/categoryService';
 import { questionCompletionService } from '../../services/questionCompletionService';
@@ -310,14 +310,6 @@ export const QuestionsPage = () => {
   const getCategoryName = (question: Question) =>
     categories.find((cat) => cat.id === question.category_id)?.name ?? question.category?.name ?? null;
 
-  const getCategoryIcon = (category: Category) => {
-    const key = `${category.slug} ${category.name}`.toLowerCase();
-    if (/python|javascript|typescript|program|код/.test(key)) return <CodeRounded />;
-    if (/database|sql|баз|данн/.test(key)) return <DataObjectOutlined />;
-    if (/api|backend|бэк|сеть/.test(key)) return <ApiOutlined />;
-    return <LayersOutlined />;
-  };
-
   const renderList = () => {
     if (isLoading && (!result || result.failed || result.items.length === 0)) {
       return (
@@ -363,18 +355,17 @@ export const QuestionsPage = () => {
     }
 
     return (
-      <Stack spacing={1.25}>
-        {questionsToRender.map((question, i) => (
+      <Box>
+        {questionsToRender.map((question) => (
           <QuestionListItem
             key={question.id}
             question={question}
-            index={((result?.page ?? page) - 1) * (result?.limit ?? limit) + i + 1}
             categoryName={getCategoryName(question)}
             currentUserId={user?.id || undefined}
             onCompletionChange={refreshStats}
           />
         ))}
-      </Stack>
+      </Box>
     );
   };
 
@@ -382,7 +373,6 @@ export const QuestionsPage = () => {
       <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <PageHeader
         title="Вопросы"
-        description={description}
         actions={
           user?.is_admin ? (
             <Button
@@ -397,25 +387,23 @@ export const QuestionsPage = () => {
         }
       />
 
-      <Box sx={{ display: 'block', '@media (min-width:1024px)': { display: 'grid', gridTemplateColumns: '260px minmax(0,1fr)' }, gap: { md: 2.5, lg: 3.5 }, alignItems: 'start' }}>
+      <Box sx={{ display: 'block', '@media (min-width:1024px)': { display: 'grid', gridTemplateColumns: '180px minmax(0,1fr)' }, gap: { md: 2.5, lg: 3.5 }, alignItems: 'start' }}>
         <Box component="aside" aria-label="Фильтры вопросов" sx={{ display: 'none', '@media (min-width:1024px)': { display: 'block' }, position: 'sticky', top: 'calc(var(--app-header-height, 64px) + 16px)', maxHeight: 'calc(100vh - var(--app-header-height, 64px) - 32px)', overflowY: 'auto', minWidth: 0 }}>
-          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 3, p: 1.5, bgcolor: 'background.paper', boxShadow: 1 }}>
+          <Box sx={{ pr: 1.5, borderRight: `1px solid ${c.border}` }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1, pb: 1.2 }}>
-              <CategoryOutlined sx={{ fontSize: 18, color: 'text.secondary' }} />
-              <Box component="span" sx={{ fontSize: '.78rem', fontWeight: 750, letterSpacing: '.08em', textTransform: 'uppercase', color: 'text.secondary' }}>Разделы</Box>
+              <Box component="span" sx={{ fontSize: '.75rem', fontWeight: 700, color: 'text.secondary' }}>Разделы</Box>
             </Stack>
-            <Button fullWidth onClick={() => handleCategoryChange('')} aria-pressed={!categoryId} startIcon={<LayersOutlined sx={{ fontSize: 18 }} />} sx={{
-              justifyContent: 'flex-start', minHeight: 40, px: 1.25, mb: .5, borderRadius: 2,
-              fontWeight: !categoryId ? 700 : 500, color: !categoryId ? 'text.primary' : 'text.secondary',
-              bgcolor: !categoryId ? 'action.selected' : 'transparent',
+            <Button fullWidth onClick={() => handleCategoryChange('')} aria-pressed={!categoryId} sx={{
+              justifyContent: 'flex-start', minHeight: 34, px: 1, mb: .5, borderRadius: 1.5,
+              fontWeight: !categoryId ? 700 : 500, color: !categoryId ? c.accent : c.textMuted,
+              bgcolor: !categoryId ? c.accentSoft : 'transparent',
               '&:hover': { bgcolor: 'action.hover' },
             }}>
               Все вопросы <Box component="span" sx={{ ml: 'auto', fontSize: '.75rem', color: 'text.secondary' }}>{categories.reduce((n, category) => n + (category.question_count ?? 0), 0)}</Box>
             </Button>
             <List dense disablePadding>
               {categories.map((category) => (
-                <ListItemButton key={category.id} selected={category.id === categoryId} aria-pressed={category.id === categoryId} onClick={() => handleCategoryChange(category.id)} sx={{ borderRadius: 2, minWidth: 0, minHeight: 40, px: 1.25, mb: .25, '&.Mui-selected': { bgcolor: 'action.selected', '&:hover': { bgcolor: 'action.hover' } } }}>
-                  <Box sx={{ width: 28, height: 28, display: 'grid', placeItems: 'center', flexShrink: 0, mr: 1, borderRadius: 1.5, color: category.id === categoryId ? 'text.primary' : 'text.secondary', bgcolor: category.id === categoryId ? 'background.paper' : 'action.hover', '& .MuiSvgIcon-root': { fontSize: 17 } }}>{getCategoryIcon(category)}</Box>
+                <ListItemButton key={category.id} selected={category.id === categoryId} aria-pressed={category.id === categoryId} onClick={() => handleCategoryChange(category.id)} sx={{ borderRadius: 1.5, minWidth: 0, minHeight: 34, px: 1, mb: .25, '&.Mui-selected': { bgcolor: c.accentSoft, color: c.accent, '&:hover': { bgcolor: c.accentSoft } } }}>
                   <ListItemText primary={category.name} primaryTypographyProps={{ noWrap: false, sx: { fontSize: '.86rem', lineHeight: 1.25, fontWeight: category.id === categoryId ? 650 : 500, overflowWrap: 'anywhere' } }} />
                   {typeof category.question_count === 'number' && <Box component="span" sx={{ color: category.id === categoryId ? 'text.primary' : 'text.secondary', fontSize: '.75rem', fontWeight: 650, ml: 1 }}>{category.question_count}</Box>}
                 </ListItemButton>
@@ -447,8 +435,7 @@ export const QuestionsPage = () => {
           '& > :first-of-type': { minWidth: 0, flex: 1 },
           '@media (min-width:1024px)': {
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 1.5, py: 1.25,
-            border: `1px solid ${c.border}`, borderRadius: '16px',
-            background: mode === 'dark' ? 'linear-gradient(115deg, #261e18, #171513 75%)' : 'linear-gradient(115deg, #f8efe2, #f9f7f4 75%)',
+            border: 0, borderRadius: 0, background: 'transparent',
           },
         }}>
         <FilterBar
@@ -500,29 +487,20 @@ export const QuestionsPage = () => {
         </Stack>
         </Box>
 
-        {(result || completion) && (
-          <ProgressStrip
-            completion={completion}
-            counts={result?.counts ?? { easy: 0, medium: 0, hard: 0 }}
-            activeDifficulty={difficulty}
-            onDifficultySelect={handleDifficultyChange}
-          />
-        )}
+        <Box sx={{ display: 'block', maxWidth: { xs: 220, sm: 240 }, '@media (min-width:1024px)': { display: 'none' } }}>
+          <QuestionsFilters categoryId={categoryId} onCategoryChange={handleCategoryChange} difficulty={difficulty} onDifficultyChange={handleDifficultyChange} isCompleted={isCompletedFilter} onCompletedChange={handleCompletionFilterSelect} sortBy={sortBy} onSortByChange={value => { setSortBy(value); setPage(1); }} sortDir={sortDir} onSortDirChange={value => { setSortDir(value); setPage(1); }} categories={categories} isLoadingCategories={isLoadingCategories} showCategory={false} showDifficulty={false} showStatus={false} showSortDirection={false} />
+        </Box>
 
-        {(nextResult?.question || nextResult?.key !== nextKey || isLoading) && <Box aria-busy={isLoading || nextResult?.key !== nextKey} sx={{ height: 112, boxSizing: 'border-box', p: 2, border: `1px solid ${c.accentBorder}`, borderRadius: 3, bgcolor: c.accentSoft, minWidth: 0 }}>
-          <Box sx={{ color: c.textMuted, fontSize: '.8rem' }}>Следующий вопрос</Box>
-          {nextResult?.question && nextResult.key === nextKey && !isLoading
-            ? <Button component={RouterLink} to={`/questions/${nextResult.question.id}`} sx={{ px: 0, maxWidth: '100%', minWidth: 0, textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{nextResult.question.title} →</Button>
-            : <Box component="span" sx={{ color: c.textMuted }}>Обновляем…</Box>}
+        {(nextResult?.question || nextResult?.key !== nextKey || isLoading) && <Box aria-busy={isLoading || nextResult?.key !== nextKey} sx={{ height: 96, boxSizing: 'border-box', px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, border: `1px solid ${c.border}`, borderLeft: `3px solid ${c.accent}`, borderRadius: '6px', bgcolor: c.accentSoft, minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}><Box sx={{ color: c.accent, fontSize: '.75rem' }}>Следующий вопрос</Box><Box sx={{ fontSize: '.875rem', fontWeight: 650, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{nextResult?.question && nextResult.key === nextKey && !isLoading ? nextResult.question.title : 'Обновляем…'}</Box></Box>
+          {nextResult?.question && nextResult.key === nextKey && !isLoading && <Button component={RouterLink} to={`/questions/${nextResult.question.id}`} variant="contained" sx={{ flexShrink: 0, bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Открыть →</Button>}
         </Box>}
 
-        <Box aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative' }}>
-          {isLoading && result?.items.length ? (
-            <LinearProgress aria-label="Обновляем список вопросов" sx={{ position: 'absolute', top: -5, insetInline: 0, height: 2 }} />
-          ) : null}
-          <Box sx={{ opacity: isLoading && result?.items.length ? 0.62 : 1 }}>
-            {renderList()}
-          </Box>
+        <Box aria-label={description} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderRadius: '7px', overflow: 'hidden', bgcolor: mode === 'dark' ? '#24201d' : '#fffdfa' }}>
+          {(result || completion) && <ProgressStrip completion={completion} counts={result?.counts ?? { easy: 0, medium: 0, hard: 0 }} activeDifficulty={difficulty} onDifficultySelect={handleDifficultyChange} />}
+          <Box aria-hidden sx={{ display: { xs: 'none', md: 'grid' }, gridTemplateColumns: 'minmax(0,1fr) 110px minmax(100px,.34fr) 40px', gap: 1.25, px: 2, py: 1, fontSize: '.75rem', color: c.textMuted, bgcolor: mode === 'dark' ? '#2d2521' : '#f7f1e9', borderBottom: `1px solid ${c.border}` }}><span>Вопрос</span><span>Сложность</span><span>Компании</span><span /></Box>
+          {isLoading && result?.items.length ? <LinearProgress aria-label="Обновляем список вопросов" sx={{ position: 'absolute', top: 0, insetInline: 0, height: 2 }} /> : null}
+          <Box sx={{ opacity: isLoading && result?.items.length ? 0.62 : 1 }}>{renderList()}</Box>
         </Box>
 
         {visibleQuestions.length > 0 && (
