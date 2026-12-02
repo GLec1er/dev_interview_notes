@@ -1,0 +1,18 @@
+slug: db-vacuum
+title: "Зачем нужен VACUUM и чем VACUUM FULL отличается от обычного?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что делает VACUUM? Чем отличаются VACUUM, VACUUM FULL и autovacuum?"
+answer:
+  - p: "VACUUM удаляет мёртвые версии строк, оставшиеся после `UPDATE` и `DELETE`, и помечает место как доступное для повторного использования; обновляет карту видимости и замораживает старые идентификаторы транзакций. Обычный VACUUM не блокирует чтение и запись и не возвращает место ОС, а `VACUUM FULL` перепаковывает таблицу, но берёт эксклюзивную блокировку."
+  - h: "Что именно он делает"
+  - p: "- Освобождает место внутри файлов для новых версий, поэтому таблица перестаёт расти.\n- Обновляет visibility map, что включает index-only scan.\n- Замораживает xid, чтобы избежать переполнения 32-битного счётчика транзакций (wraparound).\n- Обновляет free space map."
+  - code: "VACUUM (VERBOSE, ANALYZE) orders;\n-- перепаковка с эксклюзивной блокировкой\nVACUUM FULL orders;\n"
+    lang: sql
+  - p: "Autovacuum запускается фоновыми процессами, когда число мёртвых строк превышает порог (`autovacuum_vacuum_scale_factor`, по умолчанию 20 % таблицы). Для больших горячих таблиц порог снижают на уровне таблицы."
+  - warning: "`VACUUM FULL` блокирует таблицу полностью и пересоздаёт её, на больших таблицах это означает простой. Вместо него для живой системы используют `pg_repack` или пересоздание индексов `REINDEX CONCURRENTLY`."
+sources:
+  - https://www.postgresql.org/docs/15/routine-vacuuming.html
+  - https://www.postgresql.org/docs/15/sql-vacuum.html

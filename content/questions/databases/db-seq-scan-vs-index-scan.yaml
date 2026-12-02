@@ -1,0 +1,18 @@
+slug: db-seq-scan-vs-index-scan
+title: "Seq Scan, Index Scan, Index Only Scan и Bitmap Scan: в чём разница?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Какие способы чтения таблицы выбирает планировщик и когда какой оптимален?"
+answer:
+  - p: "Seq Scan читает всю таблицу подряд. Index Scan идёт по индексу и для каждой найденной записи читает строку из таблицы. Bitmap Scan сначала собирает по индексу набор страниц, затем читает их по порядку. Index Only Scan отвечает только индексом. Выбор определяется долей подходящих строк и физическим порядком данных."
+  - h: "Когда что выбирают"
+  - p: "- **Seq Scan**: нужна большая часть таблицы или она маленькая. Последовательное чтение дёшево.\n- **Index Scan**: мало строк (единицы-сотни), либо нужен порядок по индексу при `LIMIT`.\n- **Bitmap Index/Heap Scan**: «средняя» избирательность, несколько условий (индексы объединяются через BitmapAnd/BitmapOr). Страницы читаются по возрастанию адреса, случайных чтений меньше.\n- **Index Only Scan**: все столбцы в индексе и актуальная visibility map."
+  - p: "Разницу определяет стоимость: `random_page_cost` (по умолчанию 4.0) против `seq_page_cost` (1.0). На SSD `random_page_cost` часто снижают до 1.1, и планировщик чаще выбирает индекс."
+  - code: "SHOW random_page_cost;\nSET random_page_cost = 1.1;\n"
+    lang: sql
+  - warning: "Если индекс не помогает, а seq scan выбран «неправильно», сначала проверьте статистику (`ANALYZE`) и значение `random_page_cost`, прежде чем переписывать запрос."
+sources:
+  - https://www.postgresql.org/docs/15/runtime-config-query.html
+  - https://www.postgresql.org/docs/15/using-explain.html

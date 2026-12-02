@@ -1,0 +1,22 @@
+slug: python-contextlib-contextmanager
+title: "Как писать контекстные менеджеры через contextlib?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как работает @contextmanager? Что полезного есть в contextlib (suppress, closing, ExitStack)?"
+answer:
+  - p: "Декоратор `@contextmanager` превращает генератор с одним `yield` в контекстный менеджер: код до `yield` это `__enter__`, значение `yield` попадает в `as`, код после это `__exit__`. Исключение из блока `with` пробрасывается в генератор в точке `yield`, поэтому очистку надо класть в `try/finally`."
+  - code: "from contextlib import contextmanager\n\n@contextmanager\ndef tag(name):\n    print(f\"<{name}>\")\n    try:\n        yield name\n    finally:\n        print(f\"</{name}>\")\n\nwith tag(\"b\") as t:\n    print(\"inside\", t)\n\ntry:\n    with tag(\"i\"):\n        raise RuntimeError\nexcept RuntimeError:\n    print(\"error\")\n"
+    lang: python
+    runnable: true
+    expect: "<b>\ninside b\n</b>\n<i>\n</i>\nerror"
+  - h: "Полезные инструменты"
+  - code: "from contextlib import suppress, ExitStack, closing, redirect_stdout\nimport io\n\nwith suppress(ZeroDivisionError):\n    1 / 0\nprint(\"suppressed\")\n\nbuf = io.StringIO()\nwith redirect_stdout(buf):\n    print(\"hidden\")\nprint(repr(buf.getvalue()))\n\nwith ExitStack() as stack:\n    stack.callback(print, \"first registered\")\n    stack.callback(print, \"second registered\")\n    print(\"body\")\n"
+    lang: python
+    runnable: true
+    expect: "suppressed\n'hidden\\n'\nbody\nsecond registered\nfirst registered"
+  - p: "`ExitStack` нужен, когда число менеджеров заранее неизвестно (открыть список файлов) или нужна условная регистрация. Колбэки выполняются в обратном порядке. `closing` вызывает `.close()` у объектов без поддержки `with`."
+  - warning: "Если не обернуть `yield` в `try/finally`, при исключении код очистки не выполнится: исключение прервёт генератор прямо на `yield`. Также `@contextmanager` нельзя использовать с генератором, делающим несколько `yield`, это `RuntimeError`."
+sources:
+  - https://docs.python.org/3/library/contextlib.html

@@ -1,0 +1,47 @@
+slug: python-queue-producer-consumer
+title: "Как реализовать producer-consumer на queue.Queue?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как организовать взаимодействие потоков по схеме producer-consumer? Как корректно завершить воркеров?"
+answer:
+  - p: "Производитель кладёт задачи в `queue.Queue`, потребители забирают их через `get()`. Очередь потокобезопасна и блокирует вызывающего: `get()` ждёт, пока появятся данные, `put()` ждёт, если задан `maxsize` и очередь полна (это даёт backpressure). Воркеров завершают «ядовитой пилюлей» (sentinel), а ожидание обработки делают через `task_done()` и `join()`."
+  - h: "Пример"
+  - code: |
+      import queue
+      import threading
+
+      q = queue.Queue(maxsize=3)
+      results = []
+      STOP = object()
+
+      def producer():
+          for n in range(5):
+              q.put(n)
+          q.put(STOP)
+
+      def consumer():
+          while True:
+              item = q.get()
+              if item is STOP:
+                  q.task_done()
+                  break
+              results.append(item * 10)
+              q.task_done()
+
+      t1 = threading.Thread(target=producer)
+      t2 = threading.Thread(target=consumer)
+      t1.start(); t2.start()
+      t1.join(); t2.join()
+      print(results)
+    lang: python
+    runnable: true
+    expect: |
+      [0, 10, 20, 30, 40]
+  - h: "Детали"
+  - p: "`task_done()` вызывается после обработки каждого элемента, а `q.join()` блокируется, пока счётчик необработанных задач не станет нулём. При нескольких потребителях sentinel нужно положить по одному на каждого. Для приоритетов есть `PriorityQueue`, для стека `LifoQueue`, а у `multiprocessing.Queue` тот же интерфейс между процессами."
+  - warning: "Если потребитель падает с исключением до `task_done()`, `join()` зависнет навсегда. Оборачивайте обработку в `try/finally`, а ожидания делайте с `timeout`, чтобы не получить вечную блокировку."
+  - info: "В asyncio аналог называется `asyncio.Queue`; он не потокобезопасен, не смешивайте их без `loop.call_soon_threadsafe`."
+sources:
+  - https://docs.python.org/3/library/queue.html

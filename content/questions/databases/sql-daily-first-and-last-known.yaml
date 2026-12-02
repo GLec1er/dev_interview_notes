@@ -1,0 +1,26 @@
+slug: sql-daily-first-and-last-known
+title: Первое и последнее известное значение за день
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица readings(sensor int not null, id int primary key, ts timestamptz not null, value int) содержит измерения. Для каждого датчика и дня UTC, присутствующего в таблице, верните первое и последнее известное значение по (ts,id); если известных нет, оба NULL. Пример значения 3,NULL,8 одного дня → 3,8; только NULL → NULL,NULL. Сортировка по датчику и дню.
+answer:
+- p: Определите день UTC, отдельно получите все пары датчик-день, затем пронумеруйте непустые значения в прямом и обратном порядке и агрегируйте значения с номером 1.
+- h: Ход решения
+- p: Список групп строится до исключения NULL, иначе день только с пропусками исчезнет. В части с известными значениями два ROW_NUMBER по противоположным порядкам однозначно выбирают первое и последнее значение, включая разрешение равного времени уникальным id. Агрегаты MAX с FILTER извлекают соответствующую единственную строку; LEFT JOIN возвращает NULL для группы без известных значений. Дата вычисляется в UTC независимо от зоны сеанса. Если необходимо вернуть все измерения, совпадающие по времени, это иной контракт; здесь id задаёт порядок.
+- code: 'CREATE TEMP TABLE readings(sensor int not null,id int primary key,ts timestamptz not null,value int);
+
+    INSERT INTO readings VALUES (1,1,''2026-01-01 10:00+00'',3),(1,2,''2026-01-01 11:00+00'',NULL),(1,3,''2026-01-01 12:00+00'',8),(2,4,''2026-01-01 10:00+00'',NULL);
+
+    WITH dated AS (SELECT *,(ts AT TIME ZONE ''UTC'')::date AS day FROM readings), groups AS (SELECT DISTINCT sensor,day FROM dated), ranked AS (SELECT *,row_number() OVER (PARTITION BY sensor,day ORDER BY ts,id) a,row_number() OVER (PARTITION BY sensor,day ORDER BY ts DESC,id DESC) b FROM dated WHERE value IS NOT NULL), agg AS (SELECT sensor,day,max(value) FILTER (WHERE a=1) first_value,max(value) FILTER (WHERE b=1) last_value FROM ranked GROUP BY sensor,day)
+
+    SELECT g.sensor,g.day,coalesce(a.first_value::text,''<NULL>''),coalesce(a.last_value::text,''<NULL>'') FROM groups g LEFT JOIN agg a USING(sensor,day) ORDER BY g.sensor,g.day;'
+  lang: sql
+  runnable: true
+  expect: '1|2026-01-01|3|8
+
+    2|2026-01-01|<NULL>|<NULL>'
+- warning: FIRST_VALUE без корректной рамки и обработки NULL может выбрать пропуск. Здесь явно определено первое известное значение.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

@@ -1,0 +1,18 @@
+slug: db-bloat-autovacuum
+title: "Что такое раздувание (bloat) и почему autovacuum не справляется?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Таблица в PostgreSQL распухла, а autovacuum «не помогает». Назовите причины и меры."
+answer:
+  - p: "Bloat — место, занятое мёртвыми версиями строк и пустотами, которое не используется полезно. Причины: autovacuum не успевает или не может удалить версии. Главный враг — долгие транзакции и забытые слоты репликации, которые держат горизонт `xmin`: пока старый снимок мог бы увидеть версию, её удалять нельзя."
+  - h: "Диагностика"
+  - code: "SELECT pid, state, now() - xact_start AS age, query\nFROM pg_stat_activity\nWHERE xact_start IS NOT NULL\nORDER BY xact_start\nLIMIT 5;\n\nSELECT slot_name, active, restart_lsn FROM pg_replication_slots;\nSELECT relname, n_dead_tup, last_autovacuum\nFROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;\n"
+    lang: sql
+  - p: "Типичные причины: транзакция в состоянии `idle in transaction`; неиспользуемый слот репликации; `hot_standby_feedback`; подготовленные транзакции (`pg_prepared_xacts`); autovacuum слишком медленный из-за `autovacuum_vacuum_cost_limit`; один процесс на таблицу, пока он занят другой."
+  - p: "Меры: завершить зависшие сессии и задать `idle_in_transaction_session_timeout`; уменьшить `autovacuum_vacuum_scale_factor` для горячих таблиц; увеличить cost limit; планово перепаковывать через `pg_repack`; понизить fillfactor, чтобы работал HOT update."
+  - warning: "Обычный VACUUM делает место пригодным для повторного использования, но размер файла уменьшает только если свободен хвост. Для возврата места на диск нужна перепаковка."
+sources:
+  - https://www.postgresql.org/docs/15/routine-vacuuming.html
+  - https://www.postgresql.org/docs/15/runtime-config-autovacuum.html

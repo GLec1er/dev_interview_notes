@@ -1,0 +1,37 @@
+slug: python-class-basics
+title: Что такое класс и объект в Python? Что делают __init__ и self?
+category: python
+difficulty: easy
+companies:
+  - company: kolesa
+    source: https://github.com/kolesa-team/backend-department/blob/main/grades.md
+question:
+  - p: Объясните, что такое класс и объект (экземпляр) в Python. Какую роль играют `__init__` и `self`?
+answer:
+  - p: "Класс — это шаблон, описывающий данные и поведение; объект — конкретный экземпляр этого шаблона со своим состоянием. `__init__` вызывается сразу после создания объекта и инициализирует его атрибуты, а `self` — это ссылка на сам экземпляр, которая первым аргументом передаётся в каждый метод."
+  - h: Как это устроено
+  - p: "При вызове `Dog(\"Рекс\")` Python сначала создаёт пустой объект (методом `__new__`), а затем вызывает `__init__`, передавая этот объект первым аргументом. Поэтому `self` не создаёт объект, а лишь даёт доступ к нему внутри методов. Атрибуты, записанные в `self`, живут в словаре экземпляра `__dict__` и у каждого объекта свои."
+  - p: "Имя `self` — соглашение, а не ключевое слово: технически первый параметр метода можно назвать иначе, но нарушать договорённость не стоит. Методы, объявленные в классе, разделяются всеми экземплярами и находятся через механизм поиска атрибутов."
+  - code: |
+      class Dog:
+          def __init__(self, name):
+              self.name = name
+
+          def bark(self):
+              return f"{self.name}: гав"
+
+      rex = Dog("Рекс")
+      print(rex.bark())
+      print(type(rex).__name__)
+      print(isinstance(rex, Dog))
+    lang: python
+    runnable: true
+    expect: |
+      Рекс: гав
+      Dog
+      True
+  - warning: "Частая ошибка — забыть `self` в сигнатуре метода и получить `TypeError: bark() takes 0 positional arguments but 1 was given`. Вторая — считать, что `__init__` создаёт объект: на самом деле объект уже существует к моменту вызова `__init__`."
+  - info: "Проверить принадлежность объекта классу помогают `isinstance()` и `type()`; `isinstance` учитывает наследование и обычно предпочтительнее."
+sources:
+  - https://docs.python.org/3/tutorial/classes.html
+  - https://docs.python.org/3/reference/datamodel.html

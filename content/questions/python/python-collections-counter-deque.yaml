@@ -1,0 +1,37 @@
+slug: python-collections-counter-deque
+title: "Counter и deque: когда они лучше списков и словарей?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Для чего нужны collections.Counter и collections.deque? Чем deque лучше list для очереди?"
+answer:
+  - p: "`Counter` это словарь для подсчёта хешируемых элементов: он строится из итерируемого за один проход и умеет `most_common`. `deque` это двусторонняя очередь: добавление и удаление с обоих концов за O(1), тогда как `list.pop(0)` и `list.insert(0, x)` сдвигают весь массив и работают за O(n)."
+  - code: |
+      from collections import Counter, deque
+
+      counts = Counter("abracadabra")
+      print(counts.most_common(2))
+      print(counts["z"])
+
+      d = deque([1, 2, 3], maxlen=3)
+      d.append(4)
+      print(d)
+      d.appendleft(0)
+      print(d)
+      print(d.popleft())
+    lang: python
+    runnable: true
+    expect: |
+      [('a', 5), ('b', 2)]
+      0
+      deque([2, 3, 4], maxlen=3)
+      deque([0, 2, 3], maxlen=3)
+      0
+  - h: "Детали"
+  - p: "- `Counter` возвращает 0 для отсутствующего ключа и не добавляет его; поддерживает арифметику (`+`, `-`, `&`, `|`) и `update` с прибавлением, а не заменой.\n- `deque(maxlen=n)` автоматически выбрасывает элементы с противоположного конца: удобно для «последних N событий» и скользящего окна.\n- Доступ по индексу в середине `deque` O(n), поэтому для произвольного доступа список лучше.\n- Операции `append` и `popleft` потокобезопасны, и `deque` часто используют как простую очередь между потоками; BFS по графу пишут именно на нём."
+  - warning: "Сортировка вывода `most_common` при равных счётчиках зависит от порядка первого появления элементов (словарь помнит порядок вставки). Не рассчитывайте на «алфавитный» порядок."
+  - info: "`queue.Queue` добавляет блокировки и ожидание поверх `deque`, а `collections.deque` сам не блокируется: на пустой очереди `popleft` выбросит `IndexError`."
+sources:
+  - https://docs.python.org/3/library/collections.html#collections.Counter
+  - https://docs.python.org/3/library/collections.html#collections.deque

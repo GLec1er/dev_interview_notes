@@ -1,0 +1,83 @@
+slug: algo-two-sum
+title: Two Sum - найти пару чисел с заданной суммой
+category: algorithms
+difficulty: easy
+companies:
+  - company: accenture
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+  - company: airbnb
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+  - company: anduril
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+  - company: autodesk
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
+  - company: cisco
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+  - company: databricks
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Databricks/5.%20All.csv
+  - company: dropbox
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Dropbox/5.%20All.csv
+  - company: grab
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Grab/5.%20All.csv
+  - company: intel
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Intel/5.%20All.csv
+  - company: lyft
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/lyft_alltime.csv
+  - company: mongodb
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
+  - company: nvidia
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+  - company: paypal
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+  - company: salesforce
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+  - company: snap
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/snapchat_alltime.csv
+  - company: snowflake
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+  - company: spotify
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Spotify/5.%20All.csv
+  - company: twilio
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/twilio_alltime.csv
+  - company: yandex
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+question:
+  - p: |-
+      Дан массив целых чисел nums и число target. Нужно вернуть индексы двух разных элементов, сумма которых равна target. Гарантируется, что ответ существует и единственен. Пример: nums = [2, 7, 11, 15], target = 9 - ответ [0, 1], потому что nums[0] + nums[1] = 9.
+answer:
+  - p: |-
+      Суть: идём по массиву один раз и для каждого элемента x проверяем, встречалось ли уже число target - x. Встречавшиеся значения храним в словаре «значение - индекс». Это даёт O(n) по времени и O(n) по памяти вместо квадратичного перебора всех пар.
+  - h: Наивное решение
+  - p: |-
+      Два вложенных цикла проверяют все пары i < j: это O(n^2) по времени, зато без дополнительной памяти. Для собеседования это отправная точка, от которой видно, куда оптимизировать: внутренний цикл ищет target - x среди уже пройденных элементов, а это ровно то, что словарь делает за O(1).
+  - h: Решение за один проход
+  - p: |-
+      Держим словарь seen, где ключ — значение, а значение — его индекс. Для очередного x на позиции i смотрим seen[target - x]: если ключ есть, ответ найден. Иначе кладём seen[x] = i и идём дальше. Проверка выполняется до добавления, поэтому элемент никогда не сматчится сам с собой.
+  - code: |
+      def two_sum(nums, target):
+          seen = {}
+          for i, x in enumerate(nums):
+              need = target - x
+              if need in seen:
+                  return [seen[need], i]
+              seen[x] = i
+          return []
+
+      assert two_sum([2, 7, 11, 15], 9) == [0, 1]
+      assert two_sum([3, 2, 4], 6) == [1, 2]
+      assert two_sum([3, 3], 6) == [0, 1]
+      assert two_sum([0, 4, 3, 0], 0) == [0, 3]
+      print(two_sum([2, 7, 11, 15], 9), two_sum([3, 3], 6))
+    lang: python
+    runnable: true
+    expect: |
+      [0, 1] [0, 1]
+  - h: Сложность и альтернативы
+  - p: |-
+      Время O(n), память O(n). Если массив отсортирован и индексы возвращать не нужно, сработают два указателя с концов за O(n) времени и O(1) памяти; сортировка исходного массива ради этого ломает индексацию, поэтому в классической постановке словарь предпочтительнее.
+  - warning: |-
+      Частые ошибки: использовать один и тот же элемент дважды (при x = target / 2 нужна именно проверка до записи или проверка, что индексы разные), возвращать значения вместо индексов, забывать про отрицательные числа и ноль. Уточните, гарантирован ли ответ: если нет, решите, что возвращать - пустой список или исключение.
+  - info: |-
+      Это канонический пример обмена памяти на время: O(n) памяти под словарь сокращает время с O(n^2) до O(n). Тот же приём «запомни дополнение» лежит в основе задач про подмассивы с заданной суммой и счёт пар.
+sources:
+  - https://leetcode.com/problems/two-sum/

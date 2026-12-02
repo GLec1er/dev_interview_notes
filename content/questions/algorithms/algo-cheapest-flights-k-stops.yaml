@@ -1,0 +1,49 @@
+slug: algo-cheapest-flights-k-stops
+title: Самый дешёвый перелёт с ограничением числа пересадок
+category: algorithms
+difficulty: medium
+companies:
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: stripe
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Stripe/5.%20All.csv
+question:
+- p: Даны города, направленные рейсы с ценой, пункт отправления, назначения и число k. Найдите минимальную стоимость маршрута не более чем с k пересадками или -1.
+answer:
+- p: 'Ограничение на число рёбер ломает обычную Дейкстру, потому что дешёвый, но длинный путь может быть хуже, чем более дорогой короткий. Используем Беллмана-Форда, ограниченный k + 1 раундами релаксации: на раунде i известны лучшие цены путей не более чем из i рёбер.'
+- h: Идея решения
+- p: 'Храним массив цен от источника. На каждом из k + 1 раундов строим новый массив из старого: для каждого ребра обновляем цену пункта назначения, исходя из цены, известной на предыдущем раунде. Копия нужна, чтобы за один раунд не проехать больше одного ребра.'
+- code: |
+    def cheapest(n, flights, src, dst, k):
+        inf = float('inf')
+        prices = [inf] * n
+        prices[src] = 0
+        for _ in range(k + 1):
+            nxt = prices[:]
+            for u, v, w in flights:
+                if prices[u] + w < nxt[v]:
+                    nxt[v] = prices[u] + w
+            prices = nxt
+        return -1 if prices[dst] == inf else prices[dst]
+
+
+    flights = [[0, 1, 100], [1, 2, 100], [2, 0, 100], [1, 3, 600], [2, 3, 200]]
+    assert cheapest(4, flights, 0, 3, 1) == 700
+    assert cheapest(4, flights, 0, 3, 2) == 400
+    print(cheapest(4, flights, 0, 3, 0), cheapest(3, [[0, 1, 5]], 0, 2, 1))
+  lang: python
+  runnable: true
+  expect: |
+    -1 -1
+- h: Сложность
+- p: Время O(k * E), память O(V).
+- warning: 'k пересадок - это k + 1 рейс, а не k. Без копии массива внутри раунда за один проход можно «проехать» несколько рейсов и получить цену, нарушающую лимит. Дейкстру можно использовать, если в состояние включить число использованных рёбер: вершина и остаток пересадок.'
+- info: 'Беллман-Форд также находит отрицательные циклы: если релаксация продолжается после V - 1 раундов, цикл есть.'
+sources:
+- https://leetcode.com/problems/cheapest-flights-within-k-stops/

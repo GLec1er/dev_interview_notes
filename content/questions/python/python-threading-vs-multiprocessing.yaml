@@ -1,0 +1,34 @@
+slug: python-threading-vs-multiprocessing
+title: "Потоки, процессы или asyncio: что выбрать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как выбрать между threading, multiprocessing и asyncio? Приведите критерии и примеры задач."
+answer:
+  - p: "Выбор определяется типом нагрузки. CPU-bound код (вычисления, сжатие, обработка изображений) нужно раскладывать по процессам, потому что у каждого свой GIL. I/O-bound код с умеренным числом соединений можно вести потоками, а с тысячами одновременных соединений лучше `asyncio`, где задача стоит гораздо дешевле потока."
+  - h: "Сравнение"
+  - p: "- **Потоки**: общая память, запуск дёшев (до тысяч), блокирующие библиотеки работают как есть; нужны замки; из-за GIL CPU не масштабируется.\n- **Процессы**: настоящий параллелизм, изоляция сбоев; данные между процессами сериализуются (pickle), старт дороже, памяти больше.\n- **asyncio**: один поток, кооперативные переключения в точках `await`; десятки тысяч соединений, нет гонок между `await`, но любой блокирующий вызов подвешивает весь цикл и нужны async-совместимые библиотеки."
+  - h: "Пример: один код, два пула"
+  - code: |
+      from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+      def square(x):
+          return x * x
+
+      if __name__ == "__main__":
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              print(list(pool.map(square, range(5))))
+          with ProcessPoolExecutor(max_workers=2) as pool:
+              print(list(pool.map(square, range(5))))
+    lang: python
+    runnable: true
+    expect: |
+      [0, 1, 4, 9, 16]
+      [0, 1, 4, 9, 16]
+  - p: "Интерфейс `concurrent.futures` одинаков, поэтому на практике модель легко поменять после профилирования. Гибрид тоже нормален: асинхронный сервер, который тяжёлую работу отдаёт в пул процессов через `loop.run_in_executor`."
+  - warning: "Для процессов функция и аргументы должны сериализоваться через pickle: лямбды и локальные функции не подойдут. На macOS и Windows процессы стартуют через spawn, поэтому точка входа обязана быть под `if __name__ == \"__main__\":`."
+  - info: "Типовой вопрос интервьюера: сколько потоков ставить? Для I/O ориентир задаёт внешний сервис и его лимиты, для CPU это число ядер (`os.cpu_count()`), не больше."
+sources:
+  - https://docs.python.org/3/library/concurrent.futures.html
+  - https://docs.python.org/3/library/multiprocessing.html

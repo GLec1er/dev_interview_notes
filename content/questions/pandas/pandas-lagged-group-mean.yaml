@@ -1,0 +1,16 @@
+slug: pandas-lagged-group-mean
+title: Среднее предыдущих измерений внутри группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame sensor типа string, seq типа Int64, value типа Float64. sensor и seq заполнены, пара уникальна. Для каждой строки вычислите среднее известных value строго предыдущих строк того же датчика по seq; если предыдущих известных значений нет, верните NA. Сохраните исходные порядок и индекс. Пример A: 2,NA,4 → NA,2,2; B: 10,20 → NA,10. Пустой вход допускается.'
+answer:
+- p: Отсортируйте строки, вычислите накопительную сумму и число известных значений, исключив вклад текущей строки, и разделите сумму на ненулевой счётчик.
+- h: Ход решения
+- p: Накопительная сумма значений с временной заменой NA на ноль и накопительный счётчик известных значений позволяют получить статистику строго до текущей строки, вычитая её вклад. При нулевом предыдущем счётчике знаменатель заменяем на NA. Пропущенное текущее значение не участвует ни в сумме, ни в счётчике, но предыдущий средний показатель остаётся доступен. Временная позиция после сортировки восстанавливает исходный порядок и индекс. Все операции выполняются отдельно по датчику. Сортировка O(n log n), память O(n).
+- code: "import pandas as pd\n\ndef prior_mean(df):\n    x = df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    known = x['value'].notna().astype('Int64')\n    values = x['value'].fillna(0)\n    sums = values.groupby(x['sensor']).cumsum()-values\n    counts = known.groupby(x['sensor']).cumsum()-known\n    x['prior_mean'] = (sums/counts.mask(counts.eq(0))).astype('Float64')\n    result = x.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','A','B','B'],dtype='string'), 'seq': pd.Series([1,2,3,1,2],dtype='Int64'), 'value': pd.Series([2,None,4,10,20],dtype='Float64')})\nout=prior_mean(df)['prior_mean']\nassert pd.isna(out.iloc[0]) and out.iloc[1:3].tolist()==[2,2]\nassert pd.isna(out.iloc[3]) and out.iloc[4]==10\nassert prior_mean(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Среднее всех записей группы включает будущие данные и создаёт утечку при расчёте признаков. Вход не содержит зарезервированного имени _pos.
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

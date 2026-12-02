@@ -1,0 +1,23 @@
+slug: python-venv
+title: "Зачем нужны виртуальные окружения и как они устроены?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое venv? Как изолируются зависимости? Чем отличаются pip, poetry, uv?"
+answer:
+  - p: "Виртуальное окружение это изолированный каталог с собственным интерпретатором (ссылкой на системный) и своим `site-packages`. Каждый проект ставит свои версии библиотек, не конфликтуя с другими и с системным Python. Создаётся командой `python -m venv .venv`, активируется скриптом `activate` или запуском `.venv/bin/python` напрямую."
+  - code: "python -m venv .venv\nsource .venv/bin/activate\npip install requests==2.32.3\npip freeze > requirements.txt\ndeactivate"
+    lang: bash
+  - h: "Как это работает"
+  - p: "Внутри окружения лежит файл `pyvenv.cfg` с путём к базовой установке. Интерпретатор, обнаружив его рядом, добавляет в `sys.path` собственный `site-packages` вместо системного. Активация лишь правит `PATH`, поэтому `python` и `pip` указывают на окружение."
+  - code: "import sys\n\nin_venv = sys.prefix != sys.base_prefix\nprint(isinstance(in_venv, bool))\nprint(sys.prefix == sys.exec_prefix)\n"
+    lang: python
+    runnable: true
+    expect: "True\nTrue"
+  - h: "Инструменты"
+  - p: "- `venv` + `pip`: встроено, минимум функций, зависимости закрепляют через `requirements.txt`\n- `poetry`: файл `pyproject.toml`, lock-файл, управление окружением и публикацией\n- `uv`: быстрый менеджер на Rust с совместимым интерфейсом pip и lock-файлом\n- `pipx`: установка CLI-приложений каждое в своё окружение"
+  - warning: "Не коммитьте `.venv` в репозиторий и не копируйте его между машинами: пути внутри абсолютные. Фиксируйте версии (lock-файл), иначе сборки на разных машинах будут давать разные результаты. Не используйте `sudo pip install`."
+sources:
+  - https://docs.python.org/3/library/venv.html
+  - https://packaging.python.org/en/latest/tutorials/installing-packages/

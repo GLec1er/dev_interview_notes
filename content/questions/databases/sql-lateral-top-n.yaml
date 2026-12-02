@@ -1,0 +1,44 @@
+slug: sql-lateral-top-n
+title: 'LATERAL: последние два заказа каждого клиента'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Для каждого клиента выведите его два последних заказа. Сравните решение через LATERAL с оконной функцией.
+- code: |
+    customers(id, name, city)
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: JOIN LATERAL позволяет подзапросу справа ссылаться на колонки строки слева, поэтому внутри можно написать ORDER BY ... LIMIT 2 для конкретного клиента.
+- h: Разбор
+- p: LATERAL похож на цикл по левой таблице, внутри которого выполняется параметризованный запрос. При индексе (customer_id, created_at DESC) он читает только нужные строки и выигрывает у row_number, который сначала нумерует все заказы. LEFT JOIN LATERAL ... ON true сохраняет клиентов без заказов.
+- code: |
+    WITH customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    ),
+    orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT c.name, o.id AS order_id, o.created_at, o.amount
+    FROM customers c
+    LEFT JOIN LATERAL (
+      SELECT id, created_at, amount FROM orders x
+      WHERE x.customer_id = c.id
+      ORDER BY created_at DESC, id DESC
+      LIMIT 2
+    ) o ON true
+    ORDER BY c.id, o.created_at DESC;
+  lang: sql
+  runnable: true
+  expect: |
+    Иван|5|2024-03-01|250
+    Иван|2|2024-01-20|300
+    Ольга|6|2024-03-10|400
+    Ольга|3|2024-02-03|700
+    Пётр|4|2024-02-15|100
+    Света|||
+- warning: Обычный JOIN LATERAL без LEFT уберёт клиентов без заказов, Света в таком случае исчезнет.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,16 @@
+slug: pandas-share-within-group
+title: Доля строки в сумме группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame team типа string и amount типа Float64. team заполнен, amount неотрицателен или NA. Добавьте share — долю amount в сумме известных amount своей команды. Для NA amount, нулевой суммы и группы без известных значений верните NA, не бесконечность. Сохраните порядок и индекс. Пример A: 2,3,NA → 0.4,0.6,NA; B: 0,0 → NA,NA.'
+answer:
+- p: Используйте groupby.transform('sum', min_count=1), замените нулевые знаменатели на NA и разделите исходные значения на групповой итог.
+- h: Ход решения
+- p: Transform возвращает групповой итог для каждой исходной строки с тем же индексом, поэтому не требуется отдельное соединение с риском размножения строк. min_count=1 делает итог полностью отсутствующей группы равным NA; нулевой итог отдельно заменяется на NA. Значение amount=NA само остаётся NA при делении. Поскольку значения неотрицательны, нулевая сумма означает, что все известные значения равны нулю; доля в таком случае не определена по контракту. Операция сохраняет исходный порядок. Для пустого входа возвращается пустой результат с новым столбцом.
+- code: "import pandas as pd\n\ndef shares(df):\n    total = df.groupby('team')['amount'].transform('sum',min_count=1)\n    return df.assign(share=(df['amount']/total.mask(total.eq(0))).astype('Float64'))\n\ndf = pd.DataFrame({'team': pd.Series(['A','A','A','B','B','C'],dtype='string'), 'amount': pd.Series([2,3,None,0,0,None],dtype='Float64')})\nout = shares(df)\nassert out['share'].iloc[:2].tolist() == [0.4,0.6]\nassert out['share'].iloc[2:].isna().all()\nassert shares(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Не заменяйте отсутствующие значения на ноль до деления: это изменит смысл отдельной строки. Нулевая сумма не должна порождать бесконечность.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html

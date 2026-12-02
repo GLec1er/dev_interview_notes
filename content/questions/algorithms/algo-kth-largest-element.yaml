@@ -1,0 +1,50 @@
+slug: algo-kth-largest-element
+title: k-й по величине элемент массива
+category: algorithms
+difficulty: medium
+companies:
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: autodesk
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
+- company: accenture
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+- company: spotify
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Spotify/5.%20All.csv
+question:
+- p: Найдите k-й по величине элемент в неотсортированном массиве (k-й в порядке убывания, дубликаты считаются отдельно).
+answer:
+- p: 'Самый практичный способ: держать min-кучу размером k. Если пришёл элемент больше корня, заменяем корень. После обработки всего массива корень кучи и есть k-й наибольший. Это O(n log k) по времени и O(k) по памяти. Лучшая теоретическая оценка - O(n) в среднем у quickselect.'
+- h: Идея решения
+- p: 'Куча хранит k лучших кандидатов, а её корень - самый маленький из них, то есть как раз k-й по величине. Для каждого нового числа сравниваем его с корнем: если оно меньше, оно точно не войдёт в топ-k. В Python удобно `heapq.heappushpop`, которая делает вставку и удаление минимума за один вызов.'
+- code: |
+    import heapq
+
+
+    def kth_largest(nums, k):
+        heap = nums[:k]
+        heapq.heapify(heap)
+        for x in nums[k:]:
+            if x > heap[0]:
+                heapq.heapreplace(heap, x)
+        return heap[0]
+
+
+    assert kth_largest([3, 2, 1, 5, 6, 4], 2) == 5
+    assert kth_largest([3, 2, 3, 1, 2, 4, 5, 5, 6], 4) == 4
+    assert kth_largest([1], 1) == 1
+    print(kth_largest([7, 7, 7], 2), heapq.nlargest(2, [3, 2, 1, 5, 6, 4])[-1])
+  lang: python
+  runnable: true
+  expect: |
+    7 5
+- h: Сложность
+- p: 'Куча: время O(n log k), память O(k). Сортировка: O(n log n) и проще. Quickselect: в среднем O(n), в худшем O(n^2), если не выбирать опорный элемент случайно.'
+- warning: 'Нужна именно min-куча, а не max-куча: в ней корень это граница отсечения. `heapq` в Python - только min-куча. Если k близко к n, выгоднее искать (n - k + 1)-й наименьший. Уточните, бывают ли дубликаты и считать ли их отдельно.'
+- info: Если данные идут потоком и не помещаются в память, куча размера k остаётся единственным подходящим вариантом.
+sources:
+- https://leetcode.com/problems/kth-largest-element-in-an-array/

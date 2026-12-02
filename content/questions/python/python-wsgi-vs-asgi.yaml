@@ -1,0 +1,56 @@
+slug: python-wsgi-vs-asgi
+title: "WSGI и ASGI: в чём разница и когда нужен ASGI?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое WSGI и ASGI? Чем они отличаются и какие серверы и фреймворки их используют?"
+answer:
+  - p: "WSGI это синхронный стандарт интерфейса между веб-сервером и Python-приложением: приложение это вызываемый объект `app(environ, start_response)`, один запрос занимает один поток или процесс воркера. ASGI это его асинхронный преемник: `async def app(scope, receive, send)`, который поддерживает asyncio, WebSocket и долгие соединения, а один воркер обслуживает много запросов одновременно."
+  - code: |
+      def app(environ, start_response):
+          body = b"hello " + environ["PATH_INFO"].encode()
+          start_response("200 OK", [("Content-Type", "text/plain")])
+          return [body]
+
+      captured = {}
+
+      def fake_start_response(status, headers):
+          captured["status"] = status
+
+      print(b"".join(app({"PATH_INFO": "/x"}, fake_start_response)), captured["status"])
+    lang: python
+    runnable: true
+    expect: |
+      b'hello /x' 200 OK
+  - code: |
+      import asyncio
+
+      async def asgi_app(scope, receive, send):
+          await send({"type": "http.response.start", "status": 200, "headers": []})
+          await send({"type": "http.response.body", "body": b"hi"})
+
+      async def main():
+          sent = []
+
+          async def send(message):
+              sent.append(message)
+
+          async def receive():
+              return {"type": "http.request"}
+
+          await asgi_app({"type": "http", "path": "/"}, receive, send)
+          print([m["type"] for m in sent])
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      ['http.response.start', 'http.response.body']
+  - h: "Кто что использует"
+  - p: "- WSGI: Flask, классический Django; серверы gunicorn, uWSGI, mod_wsgi.\n- ASGI: FastAPI, Starlette, Django (начиная с 3.0 поддерживает ASGI); серверы uvicorn, hypercorn, daphne.\n- Типичный прод: gunicorn с воркерами `uvicorn.workers.UvicornWorker` за nginx.\n- WSGI-приложение можно запустить под ASGI через адаптер (`a2wsgi`), но тогда синхронный код выполняется в потоках."
+  - warning: "Асинхронный фреймворк не ускоряет синхронный код. `def`-обработчик в FastAPI уходит в пул потоков, а блокирующий вызов внутри `async def` подвесит весь цикл. Если вся работа это CPU или синхронная БД, async не даст выигрыша."
+  - info: "Масштабирование: число воркеров по ядрам (процессы), а внутри воркера конкурентность по соединениям (потоки или event loop)."
+sources:
+  - https://peps.python.org/pep-3333/
+  - https://asgi.readthedocs.io/en/latest/

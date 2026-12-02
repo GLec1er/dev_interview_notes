@@ -1,0 +1,16 @@
+slug: pandas-flag-out-of-order
+title: Отметить события с нарушением порядка времени
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Даны события user типа string, seq типа Int64 и ts типа datetime64[ns, UTC], все заполнены; пара (user,seq) уникальна. Считайте seq порядком поступления и отметьте boolean-столбцом out_of_order строки, чьё время строго меньше максимального времени всех предыдущих событий того же пользователя. Первая строка False. Верните исходный порядок и индекс. Пример A времена 10:00,10:10,10:05,10:07 → False,False,True,True; B с одним событием → False.
+answer:
+- p: Отсортируйте по user и seq, вычислите накопительный максимум времени внутри группы и сдвиньте его на одну строку внутри той же группы. Сравните текущий ts с предыдущим максимумом.
+- h: Ход решения
+- p: 'Сравнение лишь с непосредственно предыдущим временем недостаточно: после 10:10, 10:05 событие 10:07 больше предыдущего, но всё ещё раньше уже увиденного 10:10. Накопительный максимум отражает все предыдущие события; shift внутри группы исключает текущую строку из сравнения и не переносит максимум одного пользователя в другого. Первая строка получает NaT и сравнение даёт False по заданному контракту. Временная позиция восстанавливает исходный порядок; сортировка O(n log n), память O(n). Все времена UTC, поэтому сравнение однозначно.'
+- code: "import pandas as pd\n\ndef flag_order(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','seq'])\n    maximum=x.groupby('user')['ts'].cummax()\n    prior=maximum.groupby(x['user']).shift()\n    x['out_of_order']=x['ts'].lt(prior)\n    out=x.sort_values('_pos').drop(columns='_pos'); out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:10Z','2026-01-01 10:05Z','2026-01-01 10:07Z','2026-01-01 10:00Z'],utc=True)})\nassert flag_order(df)['out_of_order'].tolist()==[False,False,True,True,False]\nassert flag_order(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Глобальный shift без группировки может перенести значение другого пользователя. Вход не содержит зарезервированного имени _pos.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cummax.html

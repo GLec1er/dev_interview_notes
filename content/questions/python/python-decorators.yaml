@@ -1,0 +1,46 @@
+slug: python-decorators
+title: "Как работают декораторы и зачем нужен functools.wraps?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое декоратор? Как написать декоратор с аргументами и почему нужен functools.wraps?"
+answer:
+  - p: "Декоратор это вызываемый объект, принимающий функцию и возвращающий новую (обычно обёртку). Запись `@deco` над функцией эквивалентна `f = deco(f)`. Применяют для логирования, кэша, проверки прав, повторных попыток. `functools.wraps` копирует имя и docstring оригинала в обёртку, чтобы интроспекция и отладка работали."
+  - code: |
+      import functools
+
+      def repeat(times):
+          def decorator(func):
+              @functools.wraps(func)
+              def wrapper(*args, **kwargs):
+                  result = None
+                  for _ in range(times):
+                      result = func(*args, **kwargs)
+                  return result
+              return wrapper
+          return decorator
+
+      @repeat(3)
+      def greet(name):
+          "Say hello."
+          print("hi", name)
+          return name
+
+      greet("bob")
+      print(greet.__name__, greet.__doc__)
+    lang: python
+    runnable: true
+    expect: |
+      hi bob
+      hi bob
+      hi bob
+      greet Say hello.
+  - h: "Разбор"
+  - p: "Декоратор с аргументами это фабрика: `repeat(3)` возвращает настоящий декоратор, который уже принимает функцию. Три уровня вложенности нормальны. Без `wraps` у обёртки было бы имя `wrapper`, а `inspect.signature` и инструменты документации вели бы себя неожиданно."
+  - p: "Декорировать можно и классы, и методы; несколько декораторов применяются снизу вверх (ближайший к функции первым)."
+  - warning: "Декоратор выполняется на этапе определения функции, а не при вызове: побочный эффект в теле самого декоратора сработает при импорте. Для асинхронных функций обёртка тоже должна быть `async def` и делать `await`, иначе вызывающий получит корутину вместо результата."
+  - info: "Тот же механизм у `@property`, `@staticmethod`, `@functools.lru_cache`, `@dataclass`: это обычные вызываемые объекты, принимающие функцию или класс."
+sources:
+  - https://docs.python.org/3/glossary.html#term-decorator
+  - https://docs.python.org/3/library/functools.html#functools.wraps

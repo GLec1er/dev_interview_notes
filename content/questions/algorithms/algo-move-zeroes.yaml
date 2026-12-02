@@ -1,0 +1,55 @@
+slug: algo-move-zeroes
+title: Move Zeroes - сдвинуть нули в конец массива на месте
+category: algorithms
+difficulty: easy
+companies:
+  - company: accenture
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+  - company: cisco
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+  - company: lyft
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/lyft_alltime.csv
+  - company: nvidia
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+  - company: paypal
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+  - company: yandex
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+question:
+  - p: |-
+      Дан массив целых чисел. Нужно переместить все нули в конец, сохранив относительный порядок ненулевых элементов, и сделать это на месте, без копии массива. Пример: [0, 1, 0, 3, 12] превращается в [1, 3, 12, 0, 0].
+answer:
+  - p: |-
+      Суть: два указателя. Указатель write помечает позицию, куда писать очередной ненулевой элемент; указатель read бежит по массиву. Каждый ненулевой элемент копируем на позицию write и сдвигаем её. После прохода заполняем хвост нулями. Один проход, O(n) по времени и O(1) по памяти.
+  - h: Пошагово
+  - p: |-
+      Инвариант: всё левее write - ненулевые элементы в исходном порядке, всё между write и read - обработано. Первый проход переносит ненулевые значения в начало, второй проход от write до конца пишет нули. Поскольку write всегда не правее read, мы никогда не затираем ещё не прочитанное значение.
+  - code: |
+      def move_zeroes(nums):
+          write = 0
+          for read in range(len(nums)):
+              if nums[read] != 0:
+                  nums[write] = nums[read]
+                  write += 1
+          for i in range(write, len(nums)):
+              nums[i] = 0
+          return nums
+
+      assert move_zeroes([0, 1, 0, 3, 12]) == [1, 3, 12, 0, 0]
+      assert move_zeroes([0]) == [0]
+      assert move_zeroes([1, 2, 3]) == [1, 2, 3]
+      assert move_zeroes([0, 0, 0]) == [0, 0, 0]
+      print(move_zeroes([0, 1, 0, 3, 12]))
+    lang: python
+    runnable: true
+    expect: |
+      [1, 3, 12, 0, 0]
+  - h: Вариант с обменами
+  - p: |-
+      Альтернатива - один проход с обменом: когда read видит ненулевой элемент, меняем местами nums[write] и nums[read]. Нулей «протаскиваем» вправо по одному. Код короче, но число записей больше: на массиве без нулей каждый элемент меняется сам с собой. Вариант с двумя проходами делает минимум записей - по одной на ненулевой элемент плюс хвост нулей.
+  - warning: |-
+      Условие «на месте» важно: построить новый список из ненулевых плюс нули и вернуть его - не засчитывается, это O(n) дополнительной памяти. Вторая ловушка - потерять порядок ненулевых элементов, если двигать нули с конца неаккуратно. Уточните, нужно ли сохранять относительный порядок: здесь нужно, это устойчивое преобразование.
+  - info: |-
+      Тот же паттерн «записывающий и читающий указатели» решает задачи удаления дубликатов из отсортированного массива, удаления заданного значения и сжатия строки на месте.
+sources:
+  - https://leetcode.com/problems/move-zeroes/

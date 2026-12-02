@@ -1,0 +1,18 @@
+slug: algo-shortest-directed-cycle
+title: Длина кратчайшего цикла в ориентированном графе
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан ориентированный граф из n вершин и список рёбер (u,v). Найдите минимальное число рёбер в непустом ориентированном цикле или −1, если цикла нет. Петли и повторные рёбра разрешены. Пример n=3, [(0,1),(1,2),(2,0)] → 3; n=2, [(0,1)] → −1; петля [(0,0)] → 1.
+answer:
+- p: 'Запустите BFS из каждой вершины s. Для каждого достижимого u проверяйте ребро u→s: оно замыкает путь в цикл длины dist[u]+1. Минимум по всем стартам — ответ.'
+- h: Инвариант и сложность
+- p: BFS находит кратчайшие расстояния по направленным рёбрам при единичной стоимости. Любой цикл через s состоит из пути s→u и последнего ребра u→s. Кратчайший путь до u не длиннее пути, взятого из оптимального цикла, поэтому проверка найдёт цикл не длиннее оптимального; меньше глобального оптимума быть не может. Обратное ребро проверяется до условия посещённости, иначе возврат в уже посещённую стартовую вершину будет пропущен. Для петли расстояние до s равно нулю, давая длину один. Время O(n(n+m)), память O(n+m) для графа и одного BFS.
+- code: "from collections import deque\n\ndef shortest_cycle(n,edges):\n    adj = [[] for _ in range(n)]\n    for u,v in edges:\n        adj[u].append(v)\n    best = float('inf')\n    for start in range(n):\n        dist = [-1]*n\n        dist[start] = 0\n        q = deque([start])\n        while q:\n            u = q.popleft()\n            for v in adj[u]:\n                if v == start:\n                    best = min(best,dist[u]+1)\n                if dist[v] == -1:\n                    dist[v] = dist[u]+1\n                    q.append(v)\n    return -1 if best == float('inf') else best\n\nassert shortest_cycle(3,[(0,1),(1,2),(2,0)]) == 3\nassert shortest_cycle(2,[(0,1)]) == -1\nassert shortest_cycle(1,[(0,0)]) == 1\nassert shortest_cycle(0,[]) == -1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Проверка только наличия цикла не определяет его минимальную длину. Направление ребра существенно.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

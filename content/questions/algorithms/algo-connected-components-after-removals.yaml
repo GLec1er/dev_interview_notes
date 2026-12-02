@@ -1,0 +1,18 @@
+slug: algo-connected-components-after-removals
+title: Связность графа после последовательных удалений рёбер
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан неориентированный граф из n вершин и список разных рёбер без петель; затем перечислены различные рёбра, которые по одному удаляются. После каждого удаления верните число компонент связности. Все удаляемые рёбра присутствуют во входе, порядок концов не важен. Пример n=3, edges=[(0,1),(1,2)], removals=[(0,1),(1,2)] → [2,3]. При пустом списке удалений верните [].
+answer:
+- p: 'Обработайте удаления в обратном порядке: сначала объедините рёбра, оставшиеся после всех удалений, затем перед добавлением каждого удалённого ребра запишите текущее число компонент.'
+- h: Инвариант и сложность
+- p: DSU легко объединяет компоненты, но не умеет эффективно разделять их при удалении. Если мысленно начать с графа после всех удалений и возвращать рёбра в обратном порядке, перед возвратом i-го ребра состояние совпадает с графом после первых i удалений исходного порядка. Записываем число компонент до каждого обратного добавления и переворачиваем ответы. Объединение разных корней уменьшает число компонент на один, ребро внутри компоненты его не меняет. Нормализация пары концов делает (u,v) и (v,u) одним неориентированным ребром. Время O((n+m+q) α(n)) амортизированно, память O(n+m+q).
+- code: "def after_removals(n,edges,removals):\n    def key(edge):\n        return tuple(sorted(edge))\n    removed = {key(e) for e in removals}\n    parent = list(range(n))\n    size = [1]*n\n    count = n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n    def union(a,b):\n        nonlocal count\n        a,b = find(a),find(b)\n        if a != b:\n            if size[a] < size[b]:\n                a,b = b,a\n            parent[b] = a\n            size[a] += size[b]\n            count -= 1\n    for edge in edges:\n        if key(edge) not in removed:\n            union(*edge)\n    out = []\n    for edge in reversed(removals):\n        out.append(count)\n        union(*edge)\n    return out[::-1]\n\nassert after_removals(3,[(0,1),(1,2)],[(0,1),(1,2)]) == [2,3]\nassert after_removals(3,[(0,1),(1,2),(0,2)],[(1,0)]) == [1]\nassert after_removals(2,[(0,1)],[]) == []\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Алгоритм предполагает разные исходные рёбра и удаления. При кратных рёбрах необходимо учитывать их количество, а не только множество.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset

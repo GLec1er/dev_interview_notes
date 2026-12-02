@@ -1,0 +1,35 @@
+slug: sql-moving-average-3
+title: Скользящее среднее за три дня
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Для ежедневных продаж посчитайте скользящее среднее по текущему и двум предыдущим дням. Первые дни считаются по доступным данным.
+- code: |
+    sales(day, amount)
+  lang: text
+answer:
+- p: Рамка ROWS BETWEEN 2 PRECEDING AND CURRENT ROW берёт текущую строку и две предыдущие. В начале ряда окно просто короче.
+- h: Разбор
+- p: Скользящие метрики строятся через avg или sum с явной рамкой. Если нужна «настоящая» тройка, то есть среднее только при наличии трёх значений, добавляют count(*) OVER (та же рамка) и показывают результат только при count = 3. ROWS считает строки, а RANGE работает по значениям ключа, и для пропусков в днях они дают разные результаты.
+- code: |
+    WITH sales(day, amount) AS (
+      VALUES (DATE '2024-01-01', 10), ('2024-01-02', 20), ('2024-01-03', 60), ('2024-01-04', 30), ('2024-01-05', 90)
+    )
+    SELECT day, amount,
+           round(avg(amount) OVER w, 2) AS ma3,
+           count(*) OVER w AS points
+    FROM sales
+    WINDOW w AS (ORDER BY day ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+    ORDER BY day;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|10|10.00|1
+    2024-01-02|20|15.00|2
+    2024-01-03|60|30.00|3
+    2024-01-04|30|36.67|3
+    2024-01-05|90|60.00|3
+- info: 'Рамку по календарным дням задают так: RANGE BETWEEN INTERVAL ''2 days'' PRECEDING AND CURRENT ROW. Она корректнее при пропущенных днях.'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

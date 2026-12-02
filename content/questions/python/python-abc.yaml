@@ -1,0 +1,24 @@
+slug: python-abc
+title: "Как работают абстрактные базовые классы (ABC)?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое abc.ABC и @abstractmethod? Чем ABC отличается от Protocol?"
+answer:
+  - p: "Класс с метаклассом `ABCMeta` (проще: наследник `abc.ABC`) может объявлять абстрактные методы. Нельзя создать экземпляр, пока подкласс не переопределит их все: ошибка возникает при инстанцировании, а не при определении. Так фиксируют обязательный контракт для наследников."
+  - code: "from abc import ABC, abstractmethod\n\nclass Storage(ABC):\n    @abstractmethod\n    def save(self, key, value): ...\n\n    @abstractmethod\n    def load(self, key): ...\n\n    def save_many(self, items):\n        for k, v in items.items():\n            self.save(k, v)\n\nclass Memory(Storage):\n    def __init__(self):\n        self.d = {}\n    def save(self, key, value):\n        self.d[key] = value\n    def load(self, key):\n        return self.d[key]\n\nclass Half(Storage):\n    def save(self, key, value): ...\n\nm = Memory()\nm.save_many({\"a\": 1})\nprint(m.load(\"a\"))\ntry:\n    Half()\nexcept TypeError as e:\n    print(\"cannot instantiate\")\n"
+    lang: python
+    runnable: true
+    expect: "1\ncannot instantiate"
+  - h: "Виртуальные подклассы и протоколы"
+  - p: "`ABC.register(cls)` объявляет класс «виртуальным» подклассом без наследования, и `isinstance` начинает возвращать `True`. Многие ABC из `collections.abc` (`Iterable`, `Sized`) проверяют структуру через `__subclasshook__`."
+  - code: "from collections.abc import Sized, Iterable\n\nclass Bag:\n    def __len__(self):\n        return 3\n\nprint(isinstance(Bag(), Sized), isinstance(Bag(), Iterable))\nprint(isinstance([], Iterable))\n"
+    lang: python
+    runnable: true
+    expect: "True False\nTrue"
+  - info: "`typing.Protocol` даёт структурную типизацию для статических анализаторов: достаточно иметь нужные методы, без наследования. ABC это номинальная типизация и проверка в рантайме; Protocol с `@runtime_checkable` проверяет только наличие атрибутов."
+  - warning: "Абстрактный метод может иметь реализацию, и потомок вызовет её через `super()`. Абстрактными можно делать и `property`, и `classmethod` (порядок декораторов: `@classmethod` сверху, `@abstractmethod` ниже)."
+sources:
+  - https://docs.python.org/3/library/abc.html
+  - https://peps.python.org/pep-3119/

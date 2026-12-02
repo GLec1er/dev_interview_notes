@@ -1,0 +1,16 @@
+slug: pandas-missing-day-grid
+title: Заполнить пропущенные дни для каждого датчика
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны readings(sensor типа string, day типа datetime64[ns], value типа Float64), даты без времени, sensor и day заполнены, пара уникальна. Для каждого имеющегося датчика создайте строки на все дни включительно от его первой до последней даты. Для добавленных дней value=NA. Верните sensor, day, value с сортировкой по sensor и day и новым индексом. Пример A: 1 января→2, 3 января→4 даёт также 2 января→NA; B с одним днём остаётся одной строкой. Пустой вход даёт пустой результат.'
+answer:
+- p: Для каждого датчика создайте диапазон дат от минимума до максимума, объедините полученный календарь с исходными измерениями через left merge с проверкой one_to_one.
+- h: Ход решения
+- p: 'Диапазон строится отдельно для каждого датчика: глобальные границы добавили бы дни вне периода его наблюдений. Входные даты нормализованы и уникальны в пределах датчика, поэтому у календаря и исходной таблицы по одному ряду на ключ; validate=''one_to_one'' обнаружит нарушение контракта. Левое соединение сохраняет синтетические даты с NA в value и не заполняет пропуски нулём. Один день порождает диапазон из одной даты. Для пустого входа возвращаем пустую копию с теми же типами. Размер результата зависит от длин диапазонов, которые могут быть существенно больше числа входных строк.'
+- code: "import pandas as pd\n\ndef complete_days(df):\n    if df.empty:\n        return df[['sensor','day','value']].copy().reset_index(drop=True)\n    ranges = [pd.DataFrame({'sensor': pd.Series([sensor]*len(days), dtype='string'), 'day': days})\n              for sensor, group in df.groupby('sensor', sort=True)\n              for days in [pd.date_range(group['day'].min(),group['day'].max(),freq='D')]]\n    calendar = pd.concat(ranges,ignore_index=True)\n    return calendar.merge(df[['sensor','day','value']],on=['sensor','day'],how='left',validate='one_to_one').sort_values(['sensor','day']).reset_index(drop=True)\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','B'], dtype='string'), 'day': pd.to_datetime(['2026-01-01','2026-01-03','2026-01-02']), 'value': pd.Series([2,4,8], dtype='Float64')})\nout = complete_days(df)\nassert out['sensor'].tolist() == ['A','A','A','B']\nassert pd.isna(out.loc[1,'value']) and out.loc[3,'value'] == 8\nassert complete_days(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Если даты содержат время, сначала согласуйте нормализацию и обработку дубликатов; здесь даты уже без времени.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.date_range.html

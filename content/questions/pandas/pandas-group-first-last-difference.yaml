@@ -1,0 +1,16 @@
+slug: pandas-group-first-last-difference
+title: Разница первого и последнего известного измерения
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame sensor типа string, seq типа Int64, value типа Float64. sensor и seq заполнены, пара уникальна. Для каждого sensor найдите последнее известное value минус первое известное по seq; если известных значений меньше двух, верните NA. При двух одинаковых значениях разница равна 0. Пример A: (1,3),(2,NA),(3,8) → 5; B: (1,4) → NA. Верните sensor и delta, сортировка по sensor.'
+answer:
+- p: Отсортируйте известные измерения, для каждого sensor возьмите первую и последнюю строки и число известных строк; присоедините результат к полному списку датчиков.
+- h: Ход решения
+- p: Фильтр NA выполняется до выбора крайних известных значений, но список датчиков берётся до фильтрации, чтобы не потерять группы только с NA. Сортировка по seq определяет порядок; groupby.first и last здесь применяются к одному столбцу уже отфильтрованных строк, поэтому не смешивают поля разных записей. COUNT показывает, достаточно ли двух наблюдений, даже если первое и последнее значения совпадают. Левое соединение возвращает NA для датчика без подходящих значений; маска count≥2 исключает одиночное наблюдение. Результат приводится к nullable Float64.
+- code: "import pandas as pd\n\ndef first_last_delta(df):\n    sensors=df[['sensor']].drop_duplicates()\n    known=df.loc[df['value'].notna()].sort_values(['sensor','seq'])\n    agg=known.groupby('sensor',as_index=False)['value'].agg(['first','last','count']).reset_index()\n    agg['delta']=(agg['last']-agg['first']).where(agg['count']>=2).astype('Float64')\n    return sensors.merge(agg[['sensor','delta']],on='sensor',how='left',validate='one_to_one').sort_values('sensor').reset_index(drop=True)\n\ndf=pd.DataFrame({'sensor':pd.Series(['A','A','A','B','C'],dtype='string'),'seq':pd.Series([1,2,3,1,1],dtype='Int64'),'value':pd.Series([3,None,8,4,None],dtype='Float64')})\nout=first_last_delta(df)\nassert out.loc[0,'delta']==5 and out['delta'].iloc[1:].isna().all()\nassert first_last_delta(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Нельзя считать одиночное измерение нулевой разницей: условие требует два известных значения. Все sensor заполнены.'
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

@@ -1,0 +1,43 @@
+slug: algo-binary-search
+title: "Бинарный поиск в отсортированном массиве"
+category: algorithms
+difficulty: easy
+companies: []
+question:
+  - p: "Дан отсортированный массив чисел и значение target. Верните индекс target или -1, если его нет. Время должно быть O(log n)."
+answer:
+  - p: "Держим отрезок поиска [lo, hi], на каждом шаге сравниваем середину с target и отбрасываем половину, где ответа быть не может. Время O(log n), память O(1). Самое важное: правильно выбрать границы и условие цикла."
+  - h: Идея решения
+  - p: "Инвариант: если target есть в массиве, он лежит внутри текущего отрезка. Для закрытых границ цикл идёт, пока lo <= hi. Середину считаем как lo + (hi - lo) // 2: в Python переполнения нет, но в языках с фиксированной шириной сумма lo + hi может переполниться. В Python для готовых задач есть модуль bisect."
+  - code: |
+      from bisect import bisect_left
+      
+      def search(nums, target):
+          lo, hi = 0, len(nums) - 1
+          while lo <= hi:
+              mid = lo + (hi - lo) // 2
+              if nums[mid] == target:
+                  return mid
+              if nums[mid] < target:
+                  lo = mid + 1
+              else:
+                  hi = mid - 1
+          return -1
+      
+      a = [-1, 0, 3, 5, 9, 12]
+      assert search(a, 9) == 4
+      assert search(a, 2) == -1
+      assert search([], 1) == -1
+      assert bisect_left(a, 3) == 2
+      print(search(a, 9))
+    lang: python
+    runnable: true
+    expect: |
+      4
+  - h: Сложность
+  - p: "Время O(log n), память O(1). Требуется доступ по индексу за O(1) и отсортированные данные."
+  - warning: "Распространённые ошибки: lo = mid или hi = mid без +1/-1 приводит к зацикливанию, неправильное условие lo < hi пропускает массив из одного элемента. Для дубликатов и поиска первой или последней позиции используйте варианты bisect_left/bisect_right."
+  - info: "Бинарный поиск применим не только к массивам: к любой монотонной функции, например к подбору минимальной скорости или ёмкости."
+sources:
+  - https://leetcode.com/problems/binary-search/
+  - https://docs.python.org/3/library/bisect.html

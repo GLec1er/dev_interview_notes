@@ -1,0 +1,16 @@
+slug: pandas-session-gap
+title: Сессии событий по разрыву времени
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string, event_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Отсортируйте события каждого пользователя по (ts, event_id), присвойте session номер от 1, начиная новую сессию только при разрыве строго больше 30 минут. Верните исходный порядок и индекс. A: 10:00, 10:30, 11:01 → 1, 1, 2; B с одним событием → 1. Пустой вход даёт пустой результат.'
+answer:
+- p: Отсортируйте строки, вычислите разницу времени внутри пользователя и отметьте первую строку и разрывы более 30 минут. Накопительная сумма признаков внутри каждой группы даст номер сессии.
+- h: Ход решения
+- p: 'Первое событие необходимо отметить явно: diff для него возвращает NaT, а сравнение NaT с интервалом не даёт истинного значения. Для остальных событий сравниваем разницу с предыдущим событием того же пользователя. Ровно 30 минут остаётся в старой сессии, 30 минут и одна секунда открывают новую. Затем cumsum отдельно по пользователю считает число начатых сессий; он не должен смешивать соседние группы. Временная позиция позволяет вернуть исходный порядок, даже если индекс повторяется. Сортировка занимает O(n log n), групповые операции линейны. В UTC нет неоднозначных локальных времён.'
+- code: "import pandas as pd\n\ndef sessions(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['user','ts','event_id'])\n    delta = ordered.groupby('user')['ts'].diff()\n    starts = delta.isna() | delta.gt(pd.Timedelta(minutes=30))\n    ordered['session'] = starts.groupby(ordered['user']).cumsum().astype('Int64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'user': pd.Series(['A','A','A','B'], dtype='string'), 'event_id': pd.Series([3,1,2,1], dtype='Int64'), 'ts': pd.to_datetime(['2026-01-01 11:01Z','2026-01-01 10:00Z','2026-01-01 10:30Z','2026-01-01 09:00Z'], utc=True)})\nassert sessions(df)['session'].tolist() == [2,1,1,1]\nassert sessions(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Проверка >= 30 минут изменила бы условие на границе. Имя _pos зарезервировано для вычисления; вход его не содержит.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.diff.html

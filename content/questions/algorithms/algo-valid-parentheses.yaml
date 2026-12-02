@@ -1,0 +1,43 @@
+slug: algo-valid-parentheses
+title: "Правильная скобочная последовательность"
+category: algorithms
+difficulty: easy
+companies:
+  - company: cisco
+    source: https://www.fastprep.io/problems/cisco-valid-parentheses
+  - company: meta
+    source: https://www.fastprep.io/problems/meta-valid-parentheses
+question:
+  - p: "Строка состоит из скобок трёх видов. Определите, закрыты ли все скобки в правильном порядке и тем же типом."
+answer:
+  - p: "Используем стек: открывающую скобку кладём в него, на закрывающей снимаем верхний элемент и проверяем соответствие типа. В конце стек должен быть пуст. Время O(n), память O(n)."
+  - h: Идея решения
+  - p: "Структура вложенности скобок это в точности поведение стека: последняя открытая должна закрыться первой. Словарь соответствий «закрывающая - открывающая» делает код компактным. Три условия неудачи: закрывающая скобка при пустом стеке, несоответствие типов и остаток незакрытых скобок в конце."
+  - code: |
+      def is_valid(s):
+          pairs = {")": "(", "]": "[", "}": "{"}
+          stack = []
+          for ch in s:
+              if ch in pairs:
+                  if not stack or stack.pop() != pairs[ch]:
+                      return False
+              else:
+                  stack.append(ch)
+          return not stack
+      
+      assert is_valid("()[]{}")
+      assert is_valid("{[()]}")
+      assert not is_valid("(]")
+      assert not is_valid("((")
+      assert not is_valid("]")
+      print(is_valid("{[()]}"))
+    lang: python
+    runnable: true
+    expect: |
+      True
+  - h: Сложность
+  - p: "Время O(n), память O(n) в худшем случае, когда все скобки открывающие."
+  - warning: "Забыть проверить пустоту стека перед pop: на строке «)» получите IndexError. Забыть проверку пустоты в конце: «(((» не должна проходить. Для одного типа скобок стек можно заменить счётчиком, для нескольких типов нельзя."
+  - info: "Тот же стек лежит в основе разбора выражений, проверки HTML-тегов и вычисления обратной польской записи."
+sources:
+  - https://leetcode.com/problems/valid-parentheses/

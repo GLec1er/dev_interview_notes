@@ -1,0 +1,16 @@
+slug: pandas-prior-row-delta
+title: Изменение показателя относительно предыдущей записи
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны item типа string, seq типа Int64, amount типа Float64. Ключи заполнены, seq уникален внутри item. Для каждой записи вычислите amount текущей строки минус amount предыдущей строки того же item по seq; если одной из двух величин нет, delta=NA. Первая строка группы тоже имеет NA. Верните исходный порядок и индекс. A: 3, NA, 8, 10 → NA, NA, NA, 2; B: 5, 4 → NA, -1. Пустой вход даёт пустой результат.'
+answer:
+- p: Отсортируйте по item и seq, выполните groupby('item').amount.diff(), приведите результат к Float64 и верните исходный порядок. Diff сравнивает соседние строки, не перескакивая через пропуски.
+- h: Ход решения
+- p: Порядок записей определяется seq, поэтому вычисление до сортировки может сравнить не те измерения. Внутри отсортированной группы diff вычитает непосредственно предыдущее значение. Если текущая или предыдущая величина отсутствует, результат также отсутствует; значение 8 после NA нельзя сравнивать с более ранним 3 без отдельного требования. Первая запись каждой группы не имеет предшественника и получает NA. Промежуточная позиция восстанавливает исходный порядок и повторяющиеся значения индекса. Сортировка занимает O(n log n), сами групповые разности линейны. Nullable Float64 явно представляет отсутствующий результат.
+- code: "import pandas as pd\n\ndef deltas(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['item','seq'])\n    ordered['delta'] = ordered.groupby('item')['amount'].diff().astype('Float64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'item': pd.Series(['A','A','A','A','B','B'], dtype='string'), 'seq': pd.Series([1,2,3,4,1,2], dtype='Int64'), 'amount': pd.Series([3,None,8,10,5,4], dtype='Float64')})\nout = deltas(df)\nassert out['delta'].iloc[:3].isna().all()\nassert out['delta'].iloc[3] == 2 and pd.isna(out['delta'].iloc[4]) and out['delta'].iloc[5] == -1\nassert deltas(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Предварительный forward fill незаметно изменит требование и даст разницу через пропущенную запись. Вход не содержит зарезервированного _pos.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.diff.html

@@ -1,0 +1,34 @@
+slug: sql-daily-complete-stock-balance
+title: Дневные остатки с пустыми днями
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Есть movements(day date, delta int not null) за период и начальный остаток 10 перед 1 января. Верните дату и остаток на конец каждого дня с 1 по 4 января 2026 включительно, даже если движений не было. Несколько движений одного дня суммируются. Пример: 1 января +3 и −1, 3 января −5 → остатки 12, 12, 7, 7. Если движений нет, все четыре остатка равны 10.'
+answer:
+- p: Сгенерируйте календарь дат, агрегируйте движения по дню и выполните LEFT JOIN. Замените отсутствующую дневную сумму на ноль и прибавьте её оконный нарастающий итог к начальному остатку.
+- h: Ход решения
+- p: Календарь задаёт все дни независимо от факта движения. Сначала агрегируем таблицу movements, чтобы каждому дню соответствовала не более одной строки; иначе окно рассчитает отдельные промежуточные значения для движений одного дня. После LEFT JOIN отсутствие строки заменяется на нулевое изменение, не на нулевой остаток. Явная рамка ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW задаёт накопление до текущего дня. Выход упорядочен по дате. Изменения вне выбранного периода исключаются; начальный остаток по условию уже учитывает историю до начала.
+- code: 'CREATE TEMP TABLE movements(day date, delta int not null);
+
+    INSERT INTO movements VALUES (''2026-01-01'',3),(''2026-01-01'',-1),(''2026-01-03'',-5);
+
+    WITH calendar AS (SELECT d::date AS day FROM generate_series(''2026-01-01''::timestamp,''2026-01-04''::timestamp,interval ''1 day'') d),
+
+    daily AS (SELECT day, sum(delta) AS change FROM movements GROUP BY day)
+
+    SELECT c.day, 10 + sum(coalesce(d.change,0)) OVER (ORDER BY c.day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+
+    FROM calendar c LEFT JOIN daily d USING(day) ORDER BY c.day;'
+  lang: sql
+  runnable: true
+  expect: '2026-01-01|12
+
+    2026-01-02|12
+
+    2026-01-03|7
+
+    2026-01-04|7'
+- warning: NULL в delta запрещён схемой. Если он разрешён, нужно заранее решить, означает ли он неизвестное движение, а не автоматически считать его нулём.
+sources:
+- https://www.postgresql.org/docs/15/functions-srf.html

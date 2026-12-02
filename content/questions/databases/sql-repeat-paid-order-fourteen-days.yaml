@@ -1,0 +1,20 @@
+slug: sql-repeat-paid-order-fourteen-days
+title: Вторая оплата в пределах четырнадцати суток
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица orders(user_id int, order_id int primary key, paid_at timestamptz not null, status text not null). Найдите user_id и время второй оплаченной покупки пользователей, у которых она произошла не позднее 14 суток после первой. Учитывайте только status=''paid'', сортируйте по paid_at и order_id. Граница включена. Все времена UTC. Если у пользователя только одна оплата, его нет в результате. Пример: оплаты 1 и 15 января включаются; 1 января и 15 января плюс секунда — нет. Две оплаты в одно время также включаются.'
+answer:
+- p: Отфильтруйте оплаченные строки до нумерации, присвойте ROW_NUMBER внутри пользователя и соедините строки с номерами 1 и 2. Сравните время второй оплаты с первой плюс interval '14 days'.
+- h: Ход решения
+- p: 'Нумерация по времени и уникальному order_id задаёт определённый порядок даже при совпадающем paid_at. Фильтр статуса должен применяться до оконной функции: отмена не должна занимать первое или второе место. Соединение двух номеров даёт не более одной строки на пользователя; отсутствие второй оплаты исключает пользователя. Поскольку сортировка не убывает по времени, отдельная проверка нижней границы не требуется. Для timestamptz интервал ''14 days'' может зависеть от часового пояса сеанса при переходе летнего времени, поэтому запрос явно задаёт UTC; при ином контракте для ровно 336 часов используйте interval ''336 hours''.'
+- code: "SET TIME ZONE 'UTC';\nCREATE TEMP TABLE orders(user_id int, order_id int primary key, paid_at timestamptz not null, status text not null);\nINSERT INTO orders VALUES\n(1,1,'2026-01-01 00:00+00','paid'),(1,2,'2026-01-15 00:00+00','paid'),\n(2,3,'2026-01-01 00:00+00','paid'),(2,4,'2026-01-15 00:00:01+00','paid'),\n(3,5,'2026-01-01 00:00+00','paid'),(3,6,'2026-01-01 00:00+00','paid'),\n(4,7,'2026-01-01 00:00+00','paid'),(4,8,'2026-01-02 00:00+00','cancelled');\nWITH ranked AS (\n SELECT *, row_number() OVER (PARTITION BY user_id ORDER BY paid_at, order_id) AS rn\n FROM orders WHERE status='paid'\n)\nSELECT a.user_id, to_char(b.paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\nFROM ranked a JOIN ranked b ON a.user_id=b.user_id AND a.rn=1 AND b.rn=2\nWHERE b.paid_at <= a.paid_at + interval '14 days'\nORDER BY a.user_id;"
+  lang: sql
+  runnable: true
+  expect: '1|2026-01-15 00:00:00
+
+    3|2026-01-01 00:00:00'
+- warning: Фильтрация статуса после row_number ошибочно учитывает отменённые заказы. paid_at объявлен NOT NULL; если в настоящей схеме он допускает NULL, его обработку нужно определить отдельно.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

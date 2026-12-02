@@ -1,0 +1,16 @@
+slug: pandas-daily-status-conversion
+title: Конверсия событий по дням без деления на ноль
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны day типа datetime64[ns] и success типа nullable boolean. Для каждого дня верните долю True среди известных success, число известных событий и число неизвестных. Если известных событий нет, доля NA. Пример день 1: True,False,NA → доля 0.5, известных 2, неизвестных 1; день 2: NA → NA,0,1. Сортируйте по day; day заполнен.'
+answer:
+- p: Группируйте по day, посчитайте sum и count для nullable boolean, а неизвестные получите как size−count. Делите сумму True на ненулевой count.
+- h: Ход решения
+- p: 'Сумма boolean считает True как единицу, а count игнорирует NA; size учитывает все строки. Разница size−count поэтому равна числу неизвестных, не смешивая их с False. Если count равен нулю, знаменатель заменяем на NA, чтобы не получить неопределённое деление. Для пустого набора получается пустая таблица. Явное приведение к Float64 и Int64 задаёт nullable-типы результата. Эта доля относится только к известным исходам: трактовка пропущенных как неуспехов дала бы иной показатель.'
+- code: "import pandas as pd\n\ndef conversion(df):\n    g=df.groupby('day')['success']\n    out=pd.DataFrame({'known':g.count(),'total':g.size(),'successes':g.sum(min_count=1)}).reset_index()\n    out['unknown']=(out['total']-out['known']).astype('Int64')\n    out['rate']=(out['successes']/out['known'].mask(out['known'].eq(0))).astype('Float64')\n    out['known']=out['known'].astype('Int64')\n    return out[['day','rate','known','unknown']].sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'day':pd.to_datetime(['2026-01-01','2026-01-01','2026-01-01','2026-01-02']),'success':pd.Series([True,False,None,None],dtype='boolean')})\nout=conversion(df)\nassert out.loc[0,'rate']==0.5 and out.loc[0,'known']==2 and out.loc[0,'unknown']==1\nassert pd.isna(out.loc[1,'rate']) and out.loc[1,'known']==0 and out.loc[1,'unknown']==1\nassert conversion(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Не считайте NA как False без прямого требования. Доля здесь не является долей от всех событий, поскольку неизвестные исключены из знаменателя.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.count.html

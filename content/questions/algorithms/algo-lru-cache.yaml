@@ -1,0 +1,56 @@
+slug: algo-lru-cache
+title: "Реализация LRU-кэша"
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: "Спроектируйте кэш фиксированной ёмкости с операциями get(key) и put(key, value), работающими за O(1). При переполнении вытесняется элемент, к которому дольше всего не обращались."
+answer:
+  - p: "Нужны две структуры: хеш-таблица для поиска ключа за O(1) и список порядка использования, из которого можно убрать любой узел и добавить в конец за O(1). Классика: словарь плюс двусвязный список. В Python роль обеих выполняет collections.OrderedDict с методами move_to_end и popitem."
+  - h: Идея решения
+  - p: "При каждом обращении (get или put существующего ключа) ключ перемещается в конец, как самый свежий. При вставке сверх ёмкости удаляется ключ из начала, самый давний. Если нужно показать, что вы понимаете механику, реализуйте двусвязный список с фиктивными головой и хвостом (sentinel), чтобы не обрабатывать краевые случаи пустого списка. Для готового решения есть functools.lru_cache."
+  - h: Код
+  - code: |
+      from collections import OrderedDict
+
+
+      class LRUCache:
+          def __init__(self, capacity):
+              self.capacity = capacity
+              self.data = OrderedDict()
+
+          def get(self, key):
+              if key not in self.data:
+                  return -1
+              self.data.move_to_end(key)
+              return self.data[key]
+
+          def put(self, key, value):
+              if key in self.data:
+                  self.data.move_to_end(key)
+              self.data[key] = value
+              if len(self.data) > self.capacity:
+                  self.data.popitem(last=False)
+
+
+      cache = LRUCache(2)
+      cache.put(1, 1)
+      cache.put(2, 2)
+      print(cache.get(1))
+      cache.put(3, 3)
+      print(cache.get(2))
+      cache.put(4, 4)
+      print(cache.get(1), cache.get(3), cache.get(4))
+    lang: python
+    runnable: true
+    expect: |
+      1
+      -1
+      -1 3 4
+  - h: Сложность
+  - p: "get и put работают за O(1), память O(capacity)."
+  - warning: "Забытое обновление порядка при put существующего ключа или при get самая частая ошибка. Обычный dict в Python 3.7+ тоже хранит порядок вставки, но не умеет перемещать ключ в конец за O(1), поэтому нужен OrderedDict. Для многопоточного кода понадобится блокировка."
+  - info: "Вопросы продолжения: LFU-кэш (вытеснение по частоте), TTL-кэш, потокобезопасная версия, распределённый кэш."
+sources:
+  - https://leetcode.com/problems/lru-cache/
+  - https://docs.python.org/3/library/collections.html#collections.OrderedDict

@@ -1,0 +1,18 @@
+slug: algo-count-inversions-stream
+title: Число предыдущих элементов больше текущего
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив целых чисел. Для каждого элемента верните число строго больших элементов среди предшествующих. Пример [3,1,3,2] → [0,1,0,2]; [2,2] → [0,0]. Пустой массив даёт пустой результат.
+answer:
+- p: Сожмите разные значения в ранги и используйте дерево Фенвика для количества уже увиденных рангов. Для значения x вычтите число предыдущих элементов ≤ x из общего числа предыдущих.
+- h: Инвариант и сложность
+- p: После координатного сжатия порядок значений сохраняется, а ранги лежат в диапазоне 1…m. Дерево хранит частоту каждого ранга среди уже обработанных элементов; префиксный запрос до ранга x включительно считает все значения ≤ x. Вычитая это число из количества обработанных, получаем строго большие элементы. Сначала отвечаем, затем увеличиваем частоту текущего ранга, иначе элемент посчитает сам себя. Сортировка и n операций дают O(n log n) времени, память O(n). Дубликаты получают одинаковый ранг и не считаются строго большими.
+- code: "from bisect import bisect_left\n\ndef previous_greater(nums):\n    values=sorted(set(nums))\n    bit=[0]*(len(values)+1)\n    out=[]\n    for seen,x in enumerate(nums):\n        rank=bisect_left(values,x)+1\n        i=rank; le=0\n        while i:\n            le += bit[i]\n            i -= i & -i\n        out.append(seen-le)\n        i=rank\n        while i < len(bit):\n            bit[i] += 1\n            i += i & -i\n    return out\n\nassert previous_greater([3,1,3,2]) == [0,1,0,2]\nassert previous_greater([2,2]) == [0,0]\nassert previous_greater([]) == []\nassert previous_greater([3,2,1]) == [0,1,2]\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Префикс должен включать текущий ранг, иначе равные предыдущие значения ошибочно попадут в ответ. Индексация дерева Фенвика начинается с единицы.
+sources:
+- https://docs.python.org/3/library/bisect.html

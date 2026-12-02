@@ -1,0 +1,42 @@
+slug: python-first-class-functions
+title: "Функции как объекты первого класса: lambda, map, filter, reduce"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что значит, что функции в Python объекты первого класса? Как работает lambda? Когда использовать map, filter и reduce?"
+answer:
+  - p: "Функцию можно присвоить переменной, передать аргументом, вернуть из другой функции и положить в коллекцию. Функции высшего порядка принимают или возвращают функции: `sorted(key=...)`, `map`, `filter`, `functools.reduce`, декораторы. `lambda` создаёт безымянную функцию из одного выражения, без операторов и аннотаций."
+  - h: "Примеры"
+  - code: |
+      from functools import reduce
+
+      print(sorted(["bb", "a", "ccc"], key=lambda s: -len(s)))
+      print(list(map(str.upper, ["a", "b"])))
+      print(list(filter(None, [0, 1, "", 2])))
+      print(reduce(lambda a, b: a * b, [1, 2, 3, 4]))
+      print((lambda x: x + 1)(1))
+
+      ops = {"add": lambda a, b: a + b, "mul": lambda a, b: a * b}
+      print(ops["mul"](3, 4))
+
+      def apply(func, *args):
+          return func(*args)
+
+      print(apply(max, 3, 9, 4), callable(apply), callable(5))
+    lang: python
+    runnable: true
+    expect: |
+      ['ccc', 'bb', 'a']
+      ['A', 'B']
+      [1, 2]
+      24
+      2
+      12
+      9 True False
+  - p: "`map` и `filter` в Python 3 возвращают ленивые итераторы. `filter(None, it)` отбрасывает ложные элементы. Словарь функций заменяет длинную цепочку `if/elif` при диспетчеризации по ключу. Для простых ключей вместо `lambda x: x[0]` есть `operator.itemgetter`, он быстрее и читается лучше."
+  - warning: "PEP 8 не рекомендует присваивать lambda имени (`f = lambda x: ...`): используйте `def`, тогда в трейсбеке будет понятное имя функции. Лямбда без параметров с захватом переменной цикла подвержена позднему связыванию. Для сложной логики лучше обычная функция."
+  - info: "Если нужен именованный предикат или преобразование, чаще читается списковое включение, чем `map` с `lambda`. А вот `functools.partial` помогает фиксировать часть аргументов у существующей функции."
+sources:
+  - https://docs.python.org/3/howto/functional.html
+  - https://docs.python.org/3/reference/expressions.html#lambda

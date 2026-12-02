@@ -1,0 +1,18 @@
+slug: db-zero-downtime-migrations
+title: "Как делать миграции схемы без простоя?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Как безопасно добавить столбец, индекс, ограничение или переименовать поле в большой таблице под нагрузкой?"
+answer:
+  - p: "Главный риск — длительные блокировки: многие `ALTER TABLE` берут `ACCESS EXCLUSIVE` и блокируют даже чтения, а очередь за этой блокировкой останавливает всю таблицу. Безопасный подход: маленькие обратимые шаги, короткие блокировки с `lock_timeout`, фоновые операции и схема «расширить, мигрировать, сжать» (expand/contract)."
+  - h: "Рецепты"
+  - p: "- **Индекс**: `CREATE INDEX CONCURRENTLY` (не блокирует запись, нельзя в транзакции; при сбое остаётся invalid-индекс, его нужно удалить).\n- **Столбец с default**: с PostgreSQL 11 `ADD COLUMN ... DEFAULT const` мгновенный. Тяжёлые вычисляемые значения заполняйте батчами.\n- **NOT NULL / CHECK / FK**: добавьте ограничение как `NOT VALID`, затем `VALIDATE CONSTRAINT` (берёт лёгкую блокировку).\n- **Переименование**: добавить новый столбец, писать в оба, перенести данные, переключить чтение, удалить старый.\n- **Смена типа**: создать новый столбец и мигрировать, а не `ALTER TYPE` с перезаписью таблицы."
+  - code: "SET lock_timeout = '3s';\nALTER TABLE orders ADD CONSTRAINT orders_total_chk CHECK (total >= 0) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_total_chk;\nCREATE INDEX CONCURRENTLY orders_created_idx ON orders (created_at);\n"
+    lang: sql
+  - warning: "Код приложения и схема должны быть совместимы в обе стороны во время выкладки: старая версия работает с новой схемой, новая со старой. Поэтому удаление столбца делается отдельным релизом после того, как код перестал его использовать."
+  - info: "Миграции данных на миллионы строк выполняйте батчами по ключу с паузами, чтобы не создавать большой лаг репликации и не держать долгих транзакций."
+sources:
+  - https://www.postgresql.org/docs/15/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY
+  - https://www.postgresql.org/docs/15/sql-altertable.html

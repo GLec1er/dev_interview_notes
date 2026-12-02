@@ -1,0 +1,45 @@
+slug: algo-connected-components-count
+title: Число компонент связности в неориентированном графе
+category: algorithms
+difficulty: medium
+companies:
+- company: amazon
+  source: https://www.fastprep.io/problems/amazon-count-connected-components
+question:
+- p: Дан граф из n вершин и список неориентированных рёбер. Посчитайте число компонент связности.
+answer:
+- p: 'Два стандартных решения: обход в глубину из каждой непосещённой вершины (каждый запуск находит одну компоненту) или union-find, где число компонент равно n минус число успешных объединений.'
+- h: Идея решения
+- p: 'Решение через DSU короче и не требует построения графа: изначально каждая вершина сама себе компонента, и для каждого ребра объединяем концы; если корни разные, счётчик уменьшается на единицу. Поиск корня сжимает путь, поэтому операции почти константные.'
+- code: |
+    def count_components(n, edges):
+        parent = list(range(n))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        comps = n
+        for a, b in edges:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+                comps -= 1
+        return comps
+
+
+    assert count_components(5, [[0, 1], [1, 2], [3, 4]]) == 2
+    assert count_components(5, [[0, 1], [1, 2], [2, 3], [3, 4]]) == 1
+    print(count_components(4, []), count_components(3, [[0, 1], [1, 0]]))
+  lang: python
+  runnable: true
+  expect: |
+    4 2
+- h: Сложность
+- p: Время O((V + E) * alpha(V)), где alpha обратная функция Аккермана (на практике не больше 4). Память O(V). DFS даёт O(V + E) по времени и O(V + E) по памяти на списки смежности.
+- warning: Изолированные вершины тоже считаются компонентами. Дубликаты рёбер и рёбра в обе стороны не должны ломать счёт, поэтому уменьшаем счётчик только при реальном слиянии. Для DFS на больших графах используйте стек вместо рекурсии.
+- info: Если рёбра приходят потоком, DSU позволяет отвечать на «сколько компонент сейчас» на лету, а обход пришлось бы запускать заново.
+sources:
+- https://leetcode.com/problems/number-of-connected-components-in-an-undirected-graph/

@@ -1,0 +1,58 @@
+slug: python-closures
+title: "Замыкания в Python: как функция запоминает окружение"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое замыкание? Как Python хранит захваченные переменные? Для чего замыкания применяют на практике?"
+answer:
+  - p: "Замыкание это функция вместе с переменными из охватывающей области, которые она использует и которые остаются живыми после выхода из внешней функции. В CPython такие переменные хранятся в ячейках (cell), на которые ссылается атрибут `__closure__`. Замыкания лежат в основе декораторов, фабрик функций, частичного применения и приватного состояния без классов."
+  - h: "Пример"
+  - code: |
+      def make_multiplier(n):
+          def mul(x):
+              return x * n
+          return mul
+
+      double = make_multiplier(2)
+      print(double(5), make_multiplier(3)(4))
+      print(double.__code__.co_freevars)
+      print(double.__closure__[0].cell_contents)
+
+      def counter():
+          count = 0
+          def inc():
+              nonlocal count
+              count += 1
+              return count
+          return inc
+
+      c1, c2 = counter(), counter()
+      print(c1(), c1(), c2())
+
+      def logged(func):
+          def wrapper(*args):
+              print("call", func.__name__)
+              return func(*args)
+          return wrapper
+
+      @logged
+      def add(a, b):
+          return a + b
+
+      print(add(1, 2))
+    lang: python
+    runnable: true
+    expect: |
+      10 12
+      ('n',)
+      2
+      1 2 1
+      call add
+      3
+  - p: "Каждый вызов внешней функции создаёт новый набор ячеек, поэтому `c1` и `c2` независимы. Захватывается переменная, а не её значение на момент создания: если внешняя переменная позже изменится, замыкание увидит новое значение. Это важно для понимания позднего связывания."
+  - warning: "Замыкание удерживает ссылки на захваченные объекты, пока живёт сама функция. Захват больших структур или циклические ссылки могут привести к утечкам памяти. Модифицировать захваченное имя можно только через `nonlocal`."
+  - info: "Замыкание и класс с одним методом решают одну задачу: хранить состояние вместе с поведением. Если состояния много или нужны несколько методов, класс читается лучше."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html#the-standard-type-hierarchy
+  - https://docs.python.org/3/reference/executionmodel.html#resolution-of-names

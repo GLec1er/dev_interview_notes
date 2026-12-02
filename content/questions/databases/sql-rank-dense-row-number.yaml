@@ -1,0 +1,35 @@
+slug: sql-rank-dense-row-number
+title: 'row_number, rank и dense_rank: в чём различие'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Покажите на примере зарплат, как отличаются три ранжирующие функции при наличии одинаковых значений.
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: row_number даёт уникальные номера, rank оставляет пропуски после ничьей, dense_rank нумерует без пропусков.
+- h: Разбор
+- p: Для зарплат 300, 200, 200, 180 функция row_number вернёт 1, 2, 3, 4, rank вернёт 1, 2, 2, 4, а dense_rank вернёт 1, 2, 2, 3. Поэтому «третья по величине зарплата» через dense_rank означает третье различное значение, а через rank такого значения может вообще не оказаться.
+- code: |
+    WITH s(name, salary) AS (
+      VALUES ('Анна', 300), ('Борис', 200), ('Вера', 200), ('Дарья', 180)
+    )
+    SELECT name, salary,
+           row_number() OVER w AS rn,
+           rank()       OVER w AS rnk,
+           dense_rank() OVER w AS dense
+    FROM s
+    WINDOW w AS (ORDER BY salary DESC)
+    ORDER BY rn;
+  lang: sql
+  runnable: true
+  expect: |
+    Анна|300|1|1|1
+    Борис|200|2|2|2
+    Вера|200|3|2|2
+    Дарья|180|4|4|3
+- warning: Без ORDER BY внутри окна ранжирующие функции теряют смысл, а при равных значениях row_number выдаёт любой порядок. Добавляйте уникальный ключ.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

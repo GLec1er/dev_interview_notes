@@ -1,0 +1,45 @@
+slug: python-late-binding-closures
+title: "Позднее связывание в замыканиях и lambda внутри цикла"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Почему список lambda, созданных в цикле, возвращает одно и то же значение? Как это исправить?"
+answer:
+  - p: "Замыкание захватывает переменную, а не её значение. Все функции, созданные в цикле, ссылаются на одну и ту же переменную цикла, и когда их вызывают после завершения цикла, они видят её последнее значение. Это называется поздним связыванием. Исправляют привязкой значения в момент создания: аргументом по умолчанию, `functools.partial` или фабричной функцией."
+  - h: "Проблема и решения"
+  - code: |
+      fs = [lambda: i for i in range(3)]
+      print([f() for f in fs])
+
+      fs = [lambda i=i: i for i in range(3)]
+      print([f() for f in fs])
+
+      from functools import partial
+      fs = [partial(lambda i: i, i) for i in range(3)]
+      print([f() for f in fs])
+
+      def make(i):
+          return lambda: i
+
+      fs = [make(i) for i in range(3)]
+      print([f() for f in fs])
+
+      x = 1
+      get = lambda: x
+      x = 2
+      print(get())
+    lang: python
+    runnable: true
+    expect: |
+      [2, 2, 2]
+      [0, 1, 2]
+      [0, 1, 2]
+      [0, 1, 2]
+      2
+  - p: "Дефолт `i=i` вычисляется в момент создания lambda, поэтому каждое значение запоминается отдельно. В фабрике `make(i)` каждый вызов создаёт свою область видимости с собственной ячейкой `i`. Тот же эффект встречается в декораторах, колбэках GUI и при регистрации обработчиков в цикле."
+  - warning: "Приём с `i=i` меняет сигнатуру: вызов `f(5)` перепишет захваченное значение. Если функции вызываются снаружи с аргументами, лучше использовать `partial` или фабрику."
+  - info: "Тот же принцип в генераторных выражениях: имена читаются в момент запроса значения, а не в момент создания генератора (кроме первого итерируемого)."
+sources:
+  - https://docs.python.org/3/faq/programming.html#why-do-lambdas-defined-in-a-loop-with-different-values-all-return-the-same-result
+  - https://docs.python-guide.org/writing/gotchas/#late-binding-closures

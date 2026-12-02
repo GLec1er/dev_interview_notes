@@ -1,0 +1,22 @@
+slug: sql-daily-net-change-positive
+title: Дни с положительным чистым изменением
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица changes(account_id int not null, day date not null, amount numeric) содержит движения. Для каждой пары счёт-день верните сумму известных amount, если она строго положительна, и число известных строк. Группа, где все amount=NULL, исключается. Пример суммы 5,−2,NULL → (3,2); 5,−5 → не выводится. Результат отсортируйте по счёту и дате.
+answer:
+- p: Группируйте по account_id и day, используйте SUM(amount) и COUNT(amount), затем отберите положительную сумму в HAVING.
+- h: Ход решения
+- p: SUM и COUNT(amount) игнорируют NULL, а COUNT(*) включил бы неизвестную строку. SUM для группы только из NULL возвращает NULL, и условие HAVING SUM(amount)>0 не является истинным, поэтому такая группа исключается без подмены её нулём. Положительные и отрицательные движения суммируются со знаком; равенство нулю не проходит строгую границу. Группировка по двум полям не смешивает дни или счета. Пустая таблица даёт пустой результат. Если NULL означает ошибку загрузки, а не игнорируемое измерение, предварительно понадобится иной контракт.
+- code: 'CREATE TEMP TABLE changes(account_id int not null,day date not null,amount numeric);
+
+    INSERT INTO changes VALUES (1,''2026-01-01'',5),(1,''2026-01-01'',-2),(1,''2026-01-01'',NULL),(1,''2026-01-02'',5),(1,''2026-01-02'',-5),(2,''2026-01-01'',NULL);
+
+    SELECT account_id,day,sum(amount),count(amount) FROM changes GROUP BY account_id,day HAVING sum(amount)>0 ORDER BY account_id,day;'
+  lang: sql
+  runnable: true
+  expect: 1|2026-01-01|3|2
+- warning: 'Не используйте COALESCE(amount,0) без явного согласования: это превратит неизвестные движения в известные нулевые значения.'
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

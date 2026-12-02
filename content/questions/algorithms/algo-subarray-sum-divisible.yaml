@@ -1,0 +1,18 @@
+slug: algo-subarray-sum-divisible
+title: Количество участков с суммой, кратной k
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив целых чисел и целое k > 0. Посчитайте непустые непрерывные участки, сумма которых делится на k без остатка. Примеры: [2,1,3], k=3 → 3: [2,1], [3], [2,1,3]; [0,0], k=2 → 3. Пустой массив даёт 0.'
+answer:
+- p: Подсчитывайте частоты остатков префиксных сумм по модулю k. Каждый новый префикс образует подходящий участок с каждым предыдущим префиксом того же остатка.
+- h: Инвариант и сложность
+- p: 'Сумма участка [i,j) равна P[j]−P[i] и кратна k тогда и только тогда, когда остатки P[i] и P[j] равны. Перед обработкой массива пустой префикс с остатком 0 встречался один раз; это позволяет учитывать участки, начинающиеся с нуля. Для каждого нового остатка добавляем его прежнюю частоту к ответу и лишь затем увеличиваем её, исключая пустой участок. Отрицательные элементы допустимы: сравнение остатков остаётся верным. Словарь хранит не более min(n+1,k) остатков. Время O(n) в среднем, память O(min(n,k)).'
+- code: "def count_divisible(nums,k):\n    freq = {0:1}\n    prefix = total = 0\n    for value in nums:\n        prefix = (prefix+value)%k\n        total += freq.get(prefix,0)\n        freq[prefix] = freq.get(prefix,0)+1\n    return total\n\nassert count_divisible([2,1,3],3) == 3\nassert count_divisible([0,0],2) == 3\nassert count_divisible([-1,1],3) == 1\nassert count_divisible([],2) == 0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Не путайте сумму, равную k, с суммой, кратной k. Добавление текущего остатка до подсчёта создаст ложный пустой участок.
+sources:
+- https://docs.python.org/3/reference/expressions.html#binary-arithmetic-operations

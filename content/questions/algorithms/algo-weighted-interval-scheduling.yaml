@@ -1,0 +1,18 @@
+slug: algo-weighted-interval-scheduling
+title: Максимальная награда за непересекающиеся задания
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Даны задания (start,end,reward), интервалы полуоткрытые, start < end. Можно выполнять непересекающиеся задания; найдите максимальную сумму наград. Отрицательные награды разрешены, пустой выбор даёт 0. Пример [(0,3,5),(2,5,8),(3,6,6)] → 11; [(0,2,-1)] → 0. Задания, касающиеся концами, совместимы.
+answer:
+- p: Отсортируйте задания по концу. Для каждого найдите бинарным поиском число предыдущих заданий с end ≤ start и сравните пропуск задания с его наградой плюс оптимум по совместимому префиксу.
+- h: Инвариант и сложность
+- p: После сортировки по концу dp[i] — лучшая награда первых i заданий. Оптимум либо не использует i-е задание и равен dp[i−1], либо использует его и может дополнить только заданиями, завершившимися не позже start. Все они образуют префикс длины p, который находится bisect_right; лучший такой выбор стоит dp[p]+reward. Сравнение двух вариантов покрывает все решения, а dp[0]=0 допускает отказ от отрицательных наград. Сортировка и бинарный поиск для каждого задания занимают O(n log n), память O(n).
+- code: "from bisect import bisect_right\n\ndef max_reward(jobs):\n    jobs=sorted(jobs,key=lambda x:x[1])\n    ends=[end for _,end,_ in jobs]\n    dp=[0]*(len(jobs)+1)\n    for i,(start,end,reward) in enumerate(jobs):\n        p=bisect_right(ends,start,0,i)\n        dp[i+1]=max(dp[i],dp[p]+reward)\n    return dp[-1]\n\nassert max_reward([(0,3,5),(2,5,8),(3,6,6)])==11\nassert max_reward([(0,2,-1)])==0\nassert max_reward([])==0\nassert max_reward([(0,1,2),(1,2,3)])==5\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Жадный выбор самого раннего конца максимизирует количество заданий, но не суммарную награду. Граница end=start допустима.
+sources:
+- https://docs.python.org/3/library/bisect.html#bisect.bisect_right

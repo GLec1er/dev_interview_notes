@@ -1,0 +1,19 @@
+slug: db-explain-vs-explain-analyze
+title: "Чем EXPLAIN отличается от EXPLAIN ANALYZE?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Что показывает EXPLAIN и чем он отличается от EXPLAIN ANALYZE?"
+answer:
+  - p: "`EXPLAIN` показывает план, который выбрал планировщик, и его оценки (стоимость, число строк), но запрос не выполняет. `EXPLAIN ANALYZE` запрос действительно выполняет и добавляет фактическое время и фактическое число строк на каждом узле. Сравнение оценок с фактом — главный способ найти проблему."
+  - h: "Как читать вывод"
+  - p: "План — дерево узлов, выполняется снизу вверх. В каждом узле: тип (Seq Scan, Index Scan, Hash Join), `cost=start..total` в условных единицах, `rows` — оценка, `actual time` и `rows` — факт, `loops` — сколько раз узел вызывался. Реальное время узла нужно умножать на loops."
+  - code: "EXPLAIN (ANALYZE, BUFFERS)\nSELECT * FROM orders WHERE customer_id = 42;\n"
+    lang: sql
+  - p: "Опция `BUFFERS` показывает, сколько страниц прочитано из кеша (hit) и с диска (read): часто важнее времени, которое зависит от прогретости кеша."
+  - warning: "`EXPLAIN ANALYZE` на `INSERT`, `UPDATE` и `DELETE` реально изменит данные. Оберните в транзакцию и откатите: `BEGIN; EXPLAIN ANALYZE ...; ROLLBACK;`. Также помните, что ANALYZE добавляет накладные расходы на замер времени."
+  - info: "Большое расхождение `rows` (оценка) и `actual rows` говорит о неверной статистике или о коррелированных столбцах, а не о проблеме самого запроса."
+sources:
+  - https://www.postgresql.org/docs/15/using-explain.html
+  - https://www.postgresql.org/docs/15/sql-explain.html

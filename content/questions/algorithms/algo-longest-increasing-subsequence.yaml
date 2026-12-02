@@ -1,0 +1,49 @@
+slug: algo-longest-increasing-subsequence
+title: "Длина наибольшей возрастающей подпоследовательности"
+category: algorithms
+difficulty: hard
+companies: []
+question:
+  - p: "Дан массив чисел. Найдите длину самой длинной строго возрастающей подпоследовательности (элементы не обязаны идти подряд, но порядок сохраняется)."
+answer:
+  - p: "Решение за O(n^2): dp[i] = 1 + max(dp[j]) по всем j < i с nums[j] < nums[i]. Быстрое решение за O(n log n): храним массив tails, где tails[k] это минимальный возможный «хвост» возрастающей подпоследовательности длины k + 1, и для каждого числа находим место бинарным поиском."
+  - h: Идея решения
+  - p: "Массив tails всегда отсортирован. Для нового x ищем первое место, где tails[i] >= x (bisect_left): если такого нет, x продлевает самую длинную цепочку и добавляется в конец; иначе x заменяет tails[i], делая хвост этой длины меньше и тем самым давая больше шансов на продолжение. Сам массив tails не является подпоследовательностью, он хранит только лучшие хвосты; длина массива и есть ответ."
+  - h: Код
+  - code: |
+      from bisect import bisect_left
+
+
+      def lis(nums):
+          tails = []
+          for x in nums:
+              i = bisect_left(tails, x)
+              if i == len(tails):
+                  tails.append(x)
+              else:
+                  tails[i] = x
+          return len(tails)
+
+
+      def lis_quadratic(nums):
+          dp = [1] * len(nums)
+          for i in range(len(nums)):
+              for j in range(i):
+                  if nums[j] < nums[i]:
+                      dp[i] = max(dp[i], dp[j] + 1)
+          return max(dp, default=0)
+
+
+      data = [10, 9, 2, 5, 3, 7, 101, 18]
+      print(lis(data), lis_quadratic(data), lis([0, 1, 0, 3, 2, 3]), lis([7, 7, 7]), lis([]))
+    lang: python
+    runnable: true
+    expect: |
+      4 4 4 1 0
+  - h: Сложность
+  - p: "Версия с бинарным поиском: время O(n log n), память O(n). Квадратичная: время O(n^2), память O(n)."
+  - warning: "Для строго возрастающей подпоследовательности нужен bisect_left; bisect_right даёт неубывающую (дубликаты разрешены). Содержимое tails нельзя выдавать за найденную подпоследовательность: чтобы её восстановить, храните индексы предшественников."
+  - info: "Задача LIS сводится к LCS массива и его отсортированной копии без повторов, но это даёт лишь O(n^2)."
+sources:
+  - https://leetcode.com/problems/longest-increasing-subsequence/
+  - https://docs.python.org/3/library/bisect.html

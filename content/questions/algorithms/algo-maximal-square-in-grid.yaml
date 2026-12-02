@@ -1,0 +1,18 @@
+slug: algo-maximal-square-in-grid
+title: Площадь наибольшего квадрата единиц
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дана прямоугольная матрица из 0 и 1. Найдите площадь наибольшего квадрата, состоящего только из единиц. Пример [[1,1,0],[1,1,1]] → 4; [[0,0]] → 0; пустая матрица → 0.
+answer:
+- p: Для каждой клетки храните сторону наибольшего квадрата единиц с правым нижним углом в ней. Если клетка равна 1, сторона равна единице плюс минимум значений сверху, слева и по диагонали.
+- h: Инвариант и сложность
+- p: Квадрат стороны s>1 заканчивается в текущей клетке тогда и только тогда, когда три соседних квадрата сверху, слева и по диагонали поддерживают сторону как минимум s−1, а сама клетка равна единице. Минимум трёх значений задаёт максимальную возможную сторону; для нуля значение равно нулю. Одномерный массив хранит предыдущую строку, слева уже записана текущая, а отдельная переменная сохраняет старую диагональ до перезаписи. Максимальную сторону возводим в квадрат. Время O(rows×cols), память O(cols).
+- code: "def maximal_square(grid):\n    if not grid or not grid[0]:\n        return 0\n    dp=[0]*(len(grid[0])+1)\n    best=0\n    for row in grid:\n        diagonal=0\n        for j,value in enumerate(row,1):\n            above=dp[j]\n            dp[j]=1+min(dp[j],dp[j-1],diagonal) if value else 0\n            best=max(best,dp[j])\n            diagonal=above\n    return best*best\n\nassert maximal_square([[1,1,0],[1,1,1]])==4\nassert maximal_square([[0,0]])==0\nassert maximal_square([])==0\nassert maximal_square([[1]])==1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Нельзя использовать только верхнего и левого соседей: без диагонали можно ошибочно включить нулевую клетку внутри квадрата.'
+sources:
+- https://docs.python.org/3/library/functions.html#min

@@ -1,0 +1,28 @@
+slug: sql-payment-refund-excess
+title: Заказы с возвратами больше суммы оплаты
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Есть payments(order_id int primary key, paid numeric not null) и refunds(refund_id int primary key, order_id int, amount numeric). Найдите оплаченные заказы, сумма известных возвратов которых строго больше оплаченной суммы. NULL amount игнорируется; отсутствие известных возвратов означает ноль. Верните order_id и сумму возвратов по order_id. Пример оплата 10, возвраты 6 и 5 → заказ попадает; оплата 10, возврат 10 → нет. Возвраты без соответствующего платежа не выводятся.
+answer:
+- p: Сначала суммируйте возвраты по order_id, затем присоедините результат к платежам и сравните COALESCE суммы с paid.
+- h: Ход решения
+- p: 'Группировка по заказу учитывает каждый возврат ровно один раз. Первичный ключ refund_id определяет отдельные операции, поэтому одинаковые суммы разных возвратов не являются дублями и обе входят в SUM. LEFT JOIN сохраняет платежи без возвратов; согласно контракту их сумма равна нулю, в том числе когда все amount равны NULL. Сравнение строгое: возврат, равный оплате, не считается превышением. Заказы, которые есть только в refunds, не попадают в результат, поскольку ведущая таблица — payments. Использование SUM(DISTINCT amount) было бы ошибкой для одинаковых независимых операций. Схема гарантирует единственный платёж на order_id.'
+- code: 'CREATE TEMP TABLE payments(order_id int primary key,paid numeric not null);
+
+    CREATE TEMP TABLE refunds(refund_id int primary key,order_id int,amount numeric);
+
+    INSERT INTO payments VALUES (1,10),(2,10),(3,1);
+
+    INSERT INTO refunds VALUES (1,1,6),(2,1,5),(3,2,10),(4,3,NULL),(5,9,20);
+
+    WITH totals AS (SELECT order_id,sum(amount) amount FROM refunds GROUP BY order_id)
+
+    SELECT p.order_id,coalesce(t.amount,0) FROM payments p LEFT JOIN totals t ON t.order_id=p.order_id WHERE coalesce(t.amount,0)>p.paid ORDER BY p.order_id;'
+  lang: sql
+  runnable: true
+  expect: 1|11
+- warning: Если NULL означает неизвестный возврат, а не игнорируемое значение, результат потребует отдельного статуса неопределённости. Условие явно выбирает игнорирование.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

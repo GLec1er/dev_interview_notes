@@ -1,0 +1,16 @@
+slug: pandas-find-changed-columns
+title: Названия изменившихся полей двух строк
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame id типа Int64 и четыре nullable-столбца a_old, b_old, a_new, b_new типа string. Для каждой строки верните список имён полей a и b, значения которых изменились; два NA равны, NA и известное значение различаются. Сохраняйте порядок a,b, порядок строк и индекс. Пример old=(x,NA), new=(y,NA) → ['a']; old=(NA,x), new=(z,NA) → ['a','b'].
+answer:
+- p: Для каждой пары старого и нового столбца постройте маску равенства с отдельной обработкой двух NA, затем сформируйте список имён для каждой строки.
+- h: Ход решения
+- p: Обычное сравнение nullable-строк может вернуть NA, а не False, поэтому равенство задаём как «оба пропущены или сравнение равно True», заполнив неопределённые сравнения False. Для каждого поля инвертируем маску и добавляем имя в установленном порядке. Два независимых поля не сводятся к сравнению всей строки без оговорки о пропусках. Возвращаем Series списков с тем же индексом; одинаковые id не влияют на результат, поскольку сравнение построчное. Для пустого DataFrame результат пустой. Реализация с явным циклом по двум полям остаётся простой при фиксированном небольшом наборе полей.
+- code: "import pandas as pd\n\ndef changed_columns(df):\n    masks=[]\n    for name in ('a','b'):\n        old,new=df[name+'_old'],df[name+'_new']\n        same=(old.isna() & new.isna()) | old.eq(new).fillna(False)\n        masks.append(~same)\n    values=[[name for name,flag in zip(('a','b'),flags) if flag] for flags in zip(*(m.tolist() for m in masks))]\n    return pd.Series(values,index=df.index,dtype='object')\n\ndf=pd.DataFrame({'id':pd.Series([1,2],dtype='Int64'),'a_old':pd.Series(['x',None],dtype='string'),'b_old':pd.Series([None,'x'],dtype='string'),'a_new':pd.Series(['y','z'],dtype='string'),'b_new':pd.Series([None,None],dtype='string')})\nassert changed_columns(df).tolist()==[['a'],['a','b']]\nassert changed_columns(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Сравнение NA с NA не даёт обычного True. Не теряйте порядок имён полей при формировании списка.
+sources:
+- https://pandas.pydata.org/docs/user_guide/missing_data.html

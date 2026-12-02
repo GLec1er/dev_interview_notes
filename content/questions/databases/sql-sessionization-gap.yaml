@@ -1,0 +1,39 @@
+slug: sql-sessionization-gap
+title: Разбиение событий на сессии по паузе в 30 минут
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'По потоку событий пользователя определите сессии: новая сессия начинается, если пауза с предыдущего события больше 30 минут. Посчитайте события и длительность каждой сессии.'
+- code: |
+    events(user_id, ts)
+  lang: text
+answer:
+- p: С помощью lag находим событие, после которого началась новая сессия, затем накопительной суммой этих флагов получаем номер сессии.
+- h: Разбор
+- p: 'Шаблон из трёх шагов: 1) пометить границы через lag, 2) нарастающей суммой флагов получить идентификатор сессии, 3) сгруппировать. Все три шага легко вынести в CTE. Тот же приём работает для серий, окон активности и дедупликации по времени.'
+- code: |
+    WITH events(user_id, ts) AS (
+      VALUES (1, TIMESTAMP '2024-01-01 10:00'), (1, '2024-01-01 10:10'), (1, '2024-01-01 10:50'),
+             (1, '2024-01-01 11:00'), (2, '2024-01-01 09:00')
+    ),
+    flagged AS (
+      SELECT user_id, ts,
+             CASE WHEN ts - lag(ts) OVER (PARTITION BY user_id ORDER BY ts) > INTERVAL '30 minutes'
+                  THEN 1 ELSE 0 END AS is_new
+      FROM events
+    ),
+    sessions AS (
+      SELECT user_id, ts, sum(is_new) OVER (PARTITION BY user_id ORDER BY ts) AS sid FROM flagged
+    )
+    SELECT user_id, sid, count(*) AS events_cnt, max(ts) - min(ts) AS duration
+    FROM sessions GROUP BY user_id, sid ORDER BY user_id, sid;
+  lang: sql
+  runnable: true
+  expect: |
+    1|0|2|00:10:00
+    1|1|2|00:10:00
+    2|0|1|00:00:00
+- warning: 'Для первого события lag равен NULL, сравнение даёт UNKNOWN, и CASE уходит в ELSE. Это верное поведение: первое событие номер сессии не меняет.'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

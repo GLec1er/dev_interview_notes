@@ -1,0 +1,51 @@
+slug: python-legb-scope
+title: "Область видимости имён: правило LEGB"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Как Python ищет имена? Что такое правило LEGB? Почему возникает `UnboundLocalError`?"
+answer:
+  - p: "Python ищет имя по цепочке областей: Local (текущая функция), Enclosing (охватывающие функции), Global (модуль), Built-in (встроенные имена). Область определяется на этапе компиляции: если имя где-то в функции присваивается, оно считается локальным во всей функции. Поэтому чтение такого имени до присваивания даёт `UnboundLocalError`, а не обращение к глобальной переменной."
+  - h: "Примеры"
+  - code: |
+      x = "global"
+
+      def outer():
+          x = "enclosed"
+          def inner():
+              return x
+          return inner()
+
+      print(outer())
+      print(len([1, 2]))
+
+      counter = 1
+
+      def broken():
+          print(counter)
+          counter = 2
+
+      try:
+          broken()
+      except UnboundLocalError as e:
+          print(type(e).__name__)
+
+      def shadow():
+          len = 3
+          return len
+
+      print(shadow(), len("abc"))
+    lang: python
+    runnable: true
+    expect: |
+      enclosed
+      2
+      UnboundLocalError
+      3 3
+  - p: "Новые области создают функции, лямбды, включения и классы (с оговорками), но не блоки `if`, `for`, `while`, `with` и `try`: переменная, созданная в цикле, остаётся доступной после него. Переопределение встроенного имени (`len`, `list`, `id`) в своей области его затеняет, и это частая причина странных ошибок."
+  - warning: "Чтение глобальной переменной в функции работает без объявлений, а присваивание создаёт локальную. Чтобы изменить глобальное имя, нужен `global`. Изменение же содержимого глобального списка через метод (`items.append`) присваиванием не является и объявления не требует."
+  - info: "Посмотреть окружение можно через `locals()`, `globals()` и `dir(builtins)`. Имена, объявленные в `class`, не видны во вложенных функциях и включениях этого класса."
+sources:
+  - https://docs.python.org/3/reference/executionmodel.html#resolution-of-names
+  - https://docs.python.org/3/tutorial/classes.html#python-scopes-and-namespaces

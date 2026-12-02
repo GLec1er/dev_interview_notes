@@ -1,0 +1,33 @@
+slug: algo-valid-anagram
+title: "Являются ли две строки анаграммами"
+category: algorithms
+difficulty: easy
+companies: []
+question:
+  - p: "Даны две строки. Определите, можно ли получить одну из другой перестановкой символов."
+answer:
+  - p: "Анаграммы имеют одинаковый мультимножественный состав символов. Сравниваем счётчики частот: Counter(s) == Counter(t). Время O(n), память O(алфавит). Альтернатива: сравнить отсортированные строки за O(n log n)."
+  - h: Идея решения
+  - p: "Сначала быстрая проверка длин: разные длины сразу означают отрицательный ответ. Затем считаем частоты. Вариант с одним счётчиком: увеличиваем по первой строке, уменьшаем по второй и проверяем, что все значения нулевые; он экономит одну структуру. Для маленького фиксированного алфавита, например строчных латинских букв, подойдёт массив из 26 ячеек."
+  - code: |
+      from collections import Counter
+      
+      def is_anagram(s, t):
+          return len(s) == len(t) and Counter(s) == Counter(t)
+      
+      assert is_anagram("listen", "silent")
+      assert not is_anagram("rat", "car")
+      assert not is_anagram("a", "ab")
+      assert is_anagram("", "")
+      print(is_anagram("anagram", "nagaram"))
+    lang: python
+    runnable: true
+    expect: |
+      True
+  - h: Сложность
+  - p: "Счётчики: время O(n), память O(k), где k число различных символов. Сортировка: O(n log n) времени и O(n) на копии строк."
+  - warning: "Уточните алфавит и регистр: юникодные строки и символы с комбинирующими знаками требуют нормализации. Сравнение set(s) == set(t) неверно, оно игнорирует кратность символов."
+  - info: "В follow-up про юникод ответ обычно один: использовать словарь вместо массива фиксированного размера."
+sources:
+  - https://leetcode.com/problems/valid-anagram/
+  - https://docs.python.org/3/library/collections.html#collections.Counter

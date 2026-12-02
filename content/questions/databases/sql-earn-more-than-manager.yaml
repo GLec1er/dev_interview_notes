@@ -1,0 +1,31 @@
+slug: sql-earn-more-than-manager
+title: Сотрудники, которые зарабатывают больше руководителя
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Найдите сотрудников, чья зарплата строго больше зарплаты прямого руководителя.
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Самосоединение по manager_id и сравнение двух зарплат в WHERE.
+- h: Разбор
+- p: Для каждого сотрудника e берём строку руководителя m и сравниваем e.salary с m.salary. Сотрудники без руководителя отпадают сами, так как сравнение с NULL не истинно. Ту же задачу можно решить коррелированным подзапросом, но соединение обычно проще и быстрее читается.
+- code: |
+    WITH employees(id, name, salary, manager_id) AS (
+      VALUES (1, 'Анна', 300, NULL), (2, 'Борис', 200, 1), (3, 'Вера', 350, 1), (4, 'Глеб', 150, 2), (5, 'Дарья', 180, 4)
+    )
+    SELECT e.name, e.salary, m.name AS manager, m.salary AS manager_salary
+    FROM employees e
+    JOIN employees m ON m.id = e.manager_id
+    WHERE e.salary > m.salary
+    ORDER BY e.id;
+  lang: sql
+  runnable: true
+  expect: |
+    Вера|350|Анна|300
+    Дарья|180|Глеб|150
+- info: Если руководителей несколько уровней, «выше начальника» легко перепутать с «выше начальника начальника». Уточняйте формулировку у интервьюера.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

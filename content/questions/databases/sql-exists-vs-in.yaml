@@ -1,0 +1,42 @@
+slug: sql-exists-vs-in
+title: 'EXISTS и IN: клиенты с крупными заказами'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Выберите клиентов, у которых есть хотя бы один заказ на сумму больше 500. Сравните EXISTS, IN и JOIN.
+- code: |
+    customers(id, name, city)
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: 'EXISTS и IN выполняют полусоединение: клиент попадает в результат один раз независимо от числа подходящих заказов. Обычный JOIN размножит строки.'
+- h: Разбор
+- p: 'Современный планировщик PostgreSQL превращает IN и EXISTS в один и тот же semi join, так что различие в основном в безопасности: NOT IN опасен из-за NULL, а EXISTS нет. JOIN подходит, если нужны данные из обеих таблиц, но тогда придётся убирать дубли через DISTINCT.'
+- code: |
+    WITH customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    ),
+    orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT 'exists' AS m, c.name FROM customers c
+    WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.amount > 500)
+    UNION ALL
+    SELECT 'in', c.name FROM customers c
+    WHERE c.id IN (SELECT customer_id FROM orders WHERE amount > 500)
+    UNION ALL
+    SELECT 'join_distinct', name FROM (
+      SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.amount > 500
+    ) j
+    ORDER BY 1, 2;
+  lang: sql
+  runnable: true
+  expect: |
+    exists|Ольга
+    in|Ольга
+    join_distinct|Ольга
+- info: Без DISTINCT вариант с JOIN вернул бы клиента столько раз, сколько у него подходящих заказов.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

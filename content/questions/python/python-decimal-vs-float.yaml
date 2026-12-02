@@ -1,0 +1,38 @@
+slug: python-decimal-vs-float
+title: "Decimal против float: когда использовать и как округлять"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Когда нужен `decimal.Decimal`? Почему `Decimal(0.1)` и `Decimal(\"0.1\")` разные? Как задать округление?"
+answer:
+  - p: "`Decimal` хранит десятичное число точно и работает по правилам десятичной арифметики с настраиваемой точностью и режимом округления. Он нужен для денег и всего, где результат обязан совпадать с бухгалтерским. Создавать `Decimal` нужно из строки или целого, а не из float, иначе в него попадёт уже накопленная двоичная ошибка."
+  - h: "Основные приёмы"
+  - code: |
+      from decimal import Decimal, getcontext, ROUND_HALF_UP
+
+      print(Decimal("0.1") + Decimal("0.2"))
+      print(Decimal(0.1))
+      price = Decimal("2.675")
+      print(price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+      print(Decimal("1.10") == Decimal("1.1"))
+      print(getcontext().prec)
+
+      try:
+          Decimal("1") + 0.1
+      except TypeError:
+          print("TypeError")
+    lang: python
+    runnable: true
+    expect: |
+      0.3
+      0.1000000000000000055511151231257827021181583404541015625
+      2.68
+      True
+      28
+      TypeError
+  - p: "Для округления до копеек используйте `quantize` с явным режимом. Режим по умолчанию в контексте `ROUND_HALF_EVEN`, а не школьное «0.5 вверх». Точность (28 значащих цифр) задаётся контекстом потока и меняется через `getcontext()`; для локальных изменений используйте `localcontext()`."
+  - warning: "Смешивать `Decimal` и `float` в арифметике нельзя, будет `TypeError`. Сравнение же разрешено и работает по точному значению. `Decimal` заметно медленнее float, поэтому для научных расчётов он не подходит."
+  - info: "В базах данных деньги хранят в `NUMERIC(p, s)`, а драйверы (psycopg) отдают их как `Decimal`. Альтернатива: хранить целое число минимальных единиц (копейки) и форматировать при выводе."
+sources:
+  - https://docs.python.org/3/library/decimal.html

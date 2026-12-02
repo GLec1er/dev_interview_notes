@@ -1,0 +1,27 @@
+slug: sql-count-distinct-null
+title: Чем отличаются COUNT(*), COUNT(col) и COUNT(DISTINCT col)
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Для таблицы клиентов посчитайте общее число строк, число клиентов с указанным городом и число различных городов.
+- code: |
+    customers(id, name, city)
+  lang: text
+answer:
+- p: COUNT(*) считает строки, COUNT(col) считает только значения, не равные NULL, а COUNT(DISTINCT col) считает уникальные ненулевые значения.
+- h: Разбор
+- p: 'Все агрегатные функции, кроме COUNT(*), пропускают NULL. Поэтому COUNT(city) для четырёх клиентов вернёт 3: у Светы город не заполнен. Москва встречается дважды, так что различных городов 2. Полезно помнить, что COUNT(1) и COUNT(*) эквивалентны, а вот COUNT(DISTINCT ...) требует сортировки или хеширования и обходится заметно дороже.'
+- code: |
+    WITH customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    )
+    SELECT count(*) AS total, count(city) AS with_city, count(DISTINCT city) AS cities
+    FROM customers;
+  lang: sql
+  runnable: true
+  expect: |
+    4|3|2
+- warning: 'Агрегат по пустому набору строк: COUNT вернёт 0, а SUM и AVG вернут NULL. Оборачивайте их в COALESCE, если нужен ноль.'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

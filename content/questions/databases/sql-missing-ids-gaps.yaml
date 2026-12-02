@@ -1,0 +1,28 @@
+slug: sql-missing-ids-gaps
+title: Пропуски в последовательности идентификаторов
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: В таблице документы нумеруются числами, но часть номеров пропущена. Найдите диапазоны пропущенных номеров.
+- code: |
+    docs(id)
+  lang: text
+answer:
+- p: Для каждой строки смотрим следующий id через lead. Если разница больше 1, между ними пропуск от id+1 до next_id-1.
+- h: Разбор
+- p: 'Это быстрее и универсальнее, чем строить все числа через generate_series и искать отсутствующие, особенно на широких диапазонах. Диапазоны перед первой и после последней записи оконным методом не находятся: они определяются границами, которые задаёт бизнес-логика.'
+- code: |
+    WITH docs(id) AS (VALUES (1), (2), (3), (7), (8), (12))
+    SELECT id + 1 AS gap_from, next_id - 1 AS gap_to
+    FROM (SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM docs) t
+    WHERE next_id - id > 1
+    ORDER BY gap_from;
+  lang: sql
+  runnable: true
+  expect: |
+    4|6
+    9|11
+- warning: Если ключ может содержать NULL или повторы, сначала приведите набор к уникальным значениям, иначе разница будет считаться неверно.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

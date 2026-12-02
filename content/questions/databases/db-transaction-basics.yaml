@@ -1,0 +1,20 @@
+slug: db-transaction-basics
+title: "Что такое транзакция и как управлять ей в SQL?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое транзакция? Как работают BEGIN, COMMIT, ROLLBACK и SAVEPOINT?"
+answer:
+  - p: "Транзакция — группа операций, которая выполняется как единое целое: либо все изменения фиксируются (`COMMIT`), либо все отменяются (`ROLLBACK`). Без явного `BEGIN` каждый отдельный оператор выполняется в собственной неявной транзакции (autocommit)."
+  - h: "Savepoint и ошибки"
+  - p: "В PostgreSQL ошибка внутри транзакции переводит её в состояние aborted: до `ROLLBACK` любые команды отклоняются. `SAVEPOINT` позволяет откатить только часть работы и продолжить. Драйверы и ORM используют savepoint для вложенных транзакций."
+  - code: "CREATE TABLE t (id int PRIMARY KEY);\nBEGIN;\nINSERT INTO t VALUES (1);\nSAVEPOINT sp;\nINSERT INTO t VALUES (2);\nROLLBACK TO sp;\nINSERT INTO t VALUES (3);\nCOMMIT;\nSELECT id FROM t ORDER BY id;\n"
+    lang: sql
+    runnable: true
+    expect: "1\n3\n"
+  - warning: "Долгие транзакции вредны: они держат блокировки, не дают VACUUM удалять мёртвые строки и раздувают таблицы. Отслеживайте их через `pg_stat_activity` (`xact_start`, состояние `idle in transaction`) и ставьте `idle_in_transaction_session_timeout`."
+  - info: "В MySQL DDL неявно завершает транзакцию, а в PostgreSQL большинство DDL транзакционно и откатывается."
+sources:
+  - https://www.postgresql.org/docs/15/tutorial-transactions.html
+  - https://www.postgresql.org/docs/15/sql-savepoint.html

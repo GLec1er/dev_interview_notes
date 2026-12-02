@@ -1,0 +1,55 @@
+slug: algo-merge-two-sorted-lists
+title: "Слияние двух отсортированных связных списков"
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: "Даны головы двух отсортированных односвязных списков. Склейте их в один отсортированный список из тех же узлов."
+answer:
+  - p: "Заводим фиктивную голову и указатель хвоста. Пока оба списка непусты, присоединяем к хвосту меньший узел и сдвигаем соответствующий указатель. Остаток непустого списка присоединяем целиком. Время O(n+m), память O(1)."
+  - h: Идея решения
+  - p: "Фиктивный узел избавляет от особого случая выбора первой головы. Перестановка существующих узлов вместо создания новых даёт O(1) дополнительной памяти. Использование нестрогого сравнения (<=) сохраняет порядок равных элементов из первого списка, то есть слияние остаётся устойчивым. Это тот же шаг, что используется в сортировке слиянием."
+  - code: |
+      class Node:
+          def __init__(self, val, next=None):
+              self.val = val
+              self.next = next
+      
+      def build(vals):
+          head = None
+          for v in reversed(vals):
+              head = Node(v, head)
+          return head
+      
+      def to_list(head):
+          out = []
+          while head:
+              out.append(head.val)
+              head = head.next
+          return out
+      
+      def merge(a, b):
+          dummy = tail = Node(0)
+          while a and b:
+              if a.val <= b.val:
+                  tail.next, a = a, a.next
+              else:
+                  tail.next, b = b, b.next
+              tail = tail.next
+          tail.next = a or b
+          return dummy.next
+      
+      assert to_list(merge(build([1, 2, 4]), build([1, 3, 4]))) == [1, 1, 2, 3, 4, 4]
+      assert to_list(merge(None, build([0]))) == [0]
+      assert merge(None, None) is None
+      print(to_list(merge(build([1, 2, 4]), build([1, 3, 4]))))
+    lang: python
+    runnable: true
+    expect: |
+      [1, 1, 2, 3, 4, 4]
+  - h: Сложность
+  - p: "Время O(n+m), память O(1). Рекурсивное слияние короче, но тратит O(n+m) стека."
+  - warning: "Не забудьте присоединить остаток после цикла. Присваивание tail.next, a = a, a.next в одной строке корректно, но перепутать порядок слева и справа легко. Для слияния k списков используйте кучу: O(N log k)."
+  - info: "Фиктивный узел это общий приём списковых задач: удаление узлов, разделение и слияние."
+sources:
+  - https://leetcode.com/problems/merge-two-sorted-lists/

@@ -1,0 +1,19 @@
+slug: algo-shortest-path-keys-doors
+title: Кратчайший путь по сетке с ключом и дверью
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана прямоугольная сетка символов: S — старт, E — цель, # — стена, . — проход, k — ключ, D — дверь. Старт и цель ровно по одному; ключ может отсутствовать или встречаться несколько раз. Ходы по четырём сторонам стоят один шаг. В D можно войти только после посещения k; ключ не расходуется. Верните минимальное число шагов или −1. Пример [''SkDE''] → 3; [''SDE''] → −1. Размеры сетки положительны.'
+answer:
+- p: Выполните BFS по состояниям (строка, столбец, есть ли ключ). Отметки посещения должны учитывать флаг ключа.
+- h: Инвариант и сложность
+- p: Одинаковая клетка без ключа и с ключом имеет разные допустимые продолжения, поэтому это разные вершины графа состояний. При входе в k флаг становится истинным, при входе в D требуется уже имеющийся ключ. Все рёбра имеют стоимость один; первый извлечённый из очереди вариант E даёт кратчайшее расстояние. Стены и границы не допускают переход. Не более 2rc состояний и четырёх переходов из каждого, поэтому время и память O(rc). Повторное посещение клетки с тем же флагом не улучшит расстояние после первого добавления в очередь.
+- code: "from collections import deque\n\ndef shortest_with_key(grid):\n    rows,cols = len(grid),len(grid[0])\n    start = next((r,c) for r in range(rows) for c in range(cols) if grid[r][c]=='S')\n    q = deque([(start[0],start[1],False,0)])\n    seen = {(start[0],start[1],False)}\n    while q:\n        r,c,key,dist = q.popleft()\n        if grid[r][c]=='E':\n            return dist\n        for dr,dc in ((1,0),(-1,0),(0,1),(0,-1)):\n            nr,nc = r+dr,c+dc\n            if not (0<=nr<rows and 0<=nc<cols):\n                continue\n            cell=grid[nr][nc]\n            if cell=='#' or (cell=='D' and not key):\n                continue\n            new_key=key or cell=='k'\n            state=(nr,nc,new_key)\n            if state not in seen:\n                seen.add(state)\n                q.append((nr,nc,new_key,dist+1))\n    return -1\n\nassert shortest_with_key(['SkDE']) == 3\nassert shortest_with_key(['SDE']) == -1\nassert shortest_with_key(['SE']) == 1\nassert shortest_with_key(['S#E'])\
+    \ == -1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Посещение клетки без ключа не должно запрещать её повторное посещение с ключом. Сетка прямоугольная и содержит только перечисленные символы.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

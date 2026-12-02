@@ -1,0 +1,20 @@
+slug: db-hash-index
+title: "Hash-индекс: когда он полезен и чем уступает B-tree?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое hash-индекс, какие запросы он поддерживает и почему его используют реже B-tree?"
+answer:
+  - p: "Hash-индекс хранит хеш значения и ссылку на строку, поэтому умеет только проверку равенства `=`. Поиск делается примерно за O(1), но диапазоны, сортировку и `ORDER BY` он не обслуживает, а уникальность и многоколоночность не поддерживает. На практике B-tree почти всегда не хуже, поэтому hash берут редко."
+  - h: "Детали и ограничения"
+  - p: "В PostgreSQL hash-индексы стали надёжными (пишутся в WAL и реплицируются) начиная с версии 10. Их плюс: размер не зависит от длины ключа, ведь хранится только 4-байтный хеш. Для очень длинных строк (URL, токены) индекс получается заметно меньше B-tree. Минус: коллизии требуют перепроверки строки, а индекс не поддерживает index-only scan."
+  - code: "CREATE TABLE sessions (token text, user_id int);\nINSERT INTO sessions SELECT md5(g::text), g FROM generate_series(1, 1000) g;\nCREATE INDEX sessions_token_hash ON sessions USING hash (token);\nSELECT user_id FROM sessions WHERE token = md5('42');\n"
+    lang: sql
+    runnable: true
+    expect: "42\n"
+  - warning: "Хеш-индекс не гарантирует порядок и не подходит под `LIKE`, `<`, `>`. В MySQL InnoDB явного hash-индекса нет: есть только внутренний adaptive hash index, которым вы не управляете. Memory-таблицы там поддерживают hash."
+  - info: "Типичный ответ-вывод: hash оправдан для длинных ключей и поиска только по равенству; во всех остальных случаях выбирайте B-tree."
+sources:
+  - https://www.postgresql.org/docs/15/hash-index.html
+  - https://www.postgresql.org/docs/15/indexes-types.html

@@ -1,0 +1,19 @@
+slug: db-optimistic-vs-pessimistic-locking
+title: "Оптимистичная и пессимистичная блокировка: в чём разница?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Сравните оптимистичную и пессимистичную блокировки. Как реализовать optimistic locking?"
+answer:
+  - p: "Пессимистичная блокировка захватывает строку заранее (`SELECT ... FOR UPDATE`) и держит до конца транзакции: конфликтов нет, но другие ждут. Оптимистичная ничего не блокирует, а при записи проверяет, что данные не изменились с момента чтения (через столбец `version`); при конфликте операция отклоняется и её повторяют."
+  - h: "Реализация версии"
+  - code: "CREATE TABLE docs (id int PRIMARY KEY, body text, version int NOT NULL DEFAULT 1);\nINSERT INTO docs VALUES (1, 'a', 1);\n-- два клиента прочитали version = 1; первый обновляет успешно\nUPDATE docs SET body = 'b', version = version + 1 WHERE id = 1 AND version = 1;\n-- второй получает 0 затронутых строк\nUPDATE docs SET body = 'c', version = version + 1 WHERE id = 1 AND version = 1;\nSELECT body, version FROM docs;\n"
+    lang: sql
+    runnable: true
+    expect: "b|2\n"
+  - p: "Когда что брать: оптимистичная подходит при редких конфликтах и длинных «пользовательских» сценариях (редактирование формы), поскольку не держит блокировок. Пессимистичная лучше при частых конфликтах на одних и тех же строках (счётчики, остатки), где повторы дороже ожидания."
+  - warning: "Для оптимистичной проверки всегда сравнивайте число затронутых строк (`rowcount`): 0 означает конфликт. Забытая проверка превращает механизм в декоративный. ORM (Hibernate `@Version`, SQLAlchemy `version_id_col`) делают это за вас."
+sources:
+  - https://www.postgresql.org/docs/15/explicit-locking.html
+  - https://docs.sqlalchemy.org/en/20/orm/versioning.html

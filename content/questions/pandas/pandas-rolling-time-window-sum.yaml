@@ -1,0 +1,16 @@
+slug: pandas-rolling-time-window-sum
+title: Сумма событий за предшествующий час
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны ts типа datetime64[ns, UTC] и amount типа Float64; ts заполнены и уникальны, amount неотрицателен или NA. Для каждой строки вычислите сумму известных amount в интервале (ts−1 час, ts], включая текущую строку. Если известных значений в окне нет, результат NA. Верните исходные порядок и индекс. Пример 10:00→2, 11:00→3, 11:30→4 даёт 2,3,7: ровно 10:00 исключается из окна 11:00.'
+answer:
+- p: Отсортируйте по ts и примените rolling('1h', closed='right', min_periods=1).sum(), затем восстановите исходный порядок.
+- h: Ход решения
+- p: Временное окно определяется расстоянием между метками, а не числом строк. closed='right' включает текущий момент и исключает левую границу, поэтому событие ровно за час не входит. min_periods=1 требует хотя бы одного известного значения; полностью отсутствующее окно возвращает NA. Уникальность ts упрощает однозначное сопоставление результата строкам. Временная позиция восстанавливает исходный порядок и индекс после обязательной сортировки. Даты в UTC исключают неоднозначность локального времени. Размер окна может значительно изменяться при неравномерном потоке.
+- code: "import pandas as pd\n\ndef hour_sum(df):\n    x=df.assign(_pos=range(len(df))).sort_values('ts')\n    rolled=x.rolling('1h',on='ts',closed='right',min_periods=1)['amount'].sum()\n    x['hour_sum']=pd.array(rolled,dtype='Float64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 11:30Z'],utc=True),'amount':pd.Series([2,3,4],dtype='Float64')})\nassert hour_sum(df)['hour_sum'].tolist()==[2,3,7]\nassert hour_sum(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Окно из трёх строк не равно окну в час. Пример предполагает свободное имя _pos и уникальные времена.
+sources:
+- https://pandas.pydata.org/docs/user_guide/window.html

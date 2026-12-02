@@ -1,0 +1,16 @@
+slug: pandas-merge-valid-many-to-one
+title: Обогатить события справочником без размножения строк
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Даны события event_id и city_id типа Int64 и справочник city_id типа Int64, name типа string. Добавьте название города к каждому событию, сохранив порядок событий; отсутствующий или неизвестный city_id даёт NA. Непустые ключи справочника обязаны быть уникальны, иначе сообщите об ошибке. Например события (1, 7), (2, NA), (3, 9) и справочник (7, Oslo), (NA, Unknown) дают Oslo, NA, NA. Пустой справочник оставляет все названия NA.
+answer:
+- p: Исключите строки справочника с отсутствующим ключом и выполните левый merge с validate='many_to_one'. Добавьте временный порядковый номер и восстановите по нему порядок и исходный индекс событий.
+- h: Ход решения
+- p: 'В pandas пропущенные ключи могут совпасть между таблицами, в отличие от обычного SQL JOIN. Поэтому сначала явно исключаем NA из правой таблицы: иначе событию без city_id ошибочно присвоится название из строки с NA. validate обнаружит повтор непустого ключа справочника до того, как он незаметно умножит события. Временная позиция позволяет вернуть порядок независимо от индекса, который может быть повторяющимся. После merge восстанавливаем именно исходный индекс; контракт не предполагает, что event_id уникален. Пустой справочник допустим, а неизвестные ключи остаются без названия.'
+- code: "import pandas as pd\n\ndef enrich(events, cities):\n    lookup = cities.loc[cities['city_id'].notna(), ['city_id', 'name']]\n    result = (events.assign(_pos=range(len(events)))\n              .merge(lookup, on='city_id', how='left', validate='many_to_one', sort=False)\n              .sort_values('_pos').drop(columns='_pos'))\n    result.index = events.index\n    return result\n\nevents = pd.DataFrame({'event_id': pd.Series([1,2,3], dtype='Int64'), 'city_id': pd.Series([7,None,9], dtype='Int64')})\ncities = pd.DataFrame({'city_id': pd.Series([7,None], dtype='Int64'), 'name': pd.Series(['Oslo','Unknown'], dtype='string')})\nout = enrich(events, cities)\nassert out['name'].iloc[0] == 'Oslo' and out['name'].iloc[1:].isna().all()\nassert enrich(events, cities.iloc[:0])['name'].isna().all()\ntry:\n    enrich(events, pd.concat([cities, cities.iloc[:1]]))\nexcept pd.errors.MergeError:\n    pass\nelse:\n    raise AssertionError('duplicate key accepted')\nprint('ok')"
+  lang: python
+- warning: Зарезервируйте служебное имя _pos либо проверьте его отсутствие во входе; в этой учебной постановке оно свободно. При наличии name в событиях нужно отдельно определить имена результирующих столбцов.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html

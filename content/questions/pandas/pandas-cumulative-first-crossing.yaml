@@ -1,0 +1,16 @@
+slug: pandas-cumulative-first-crossing
+title: Первое достижение накопленного порога
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame account типа string, event_id типа Int64, seq типа Int64 и amount типа Float64. Ключи заполнены, event_id уникален внутри account; seq и event_id задают порядок, amount известен и неотрицателен. Для каждого счёта верните event_id первого события, после которого накопленная сумма ≥ limit, limit>0. Счёт, не достигший порога, не выводится. Пример A суммы 4,3,5 при limit=10 → третий event_id; B суммы 2,2 → нет.
+answer:
+- p: Отсортируйте события, вычислите groupby.cumsum и оставьте первую строку каждой группы среди достигших порога.
+- h: Ход решения
+- p: Накопительная сумма вычисляется до фильтрации, чтобы включить все предыдущие события. Сортировка по seq и event_id задаёт однозначный порядок при совпадающем seq. После отбора total≥limit первая оставшаяся строка каждого счёта является первым достижением; drop_duplicates по account сохраняет именно её. Неотрицательность сумм соответствует смыслу пополнения; даже если порог достигнут повторно, выбирается первое достижение. Счёт без подходящих строк не попадает в результат. Пустой вход даёт пустой результат с колонками account и event_id.
+- code: "import pandas as pd\n\ndef first_crossing(df,limit):\n    x=df.sort_values(['account','seq','event_id']).copy()\n    x['total']=x.groupby('account')['amount'].cumsum()\n    return x.loc[x['total']>=limit,['account','event_id']].drop_duplicates('account').reset_index(drop=True)\n\ndf=pd.DataFrame({'account':pd.Series(['A','A','A','B','B'],dtype='string'),'event_id':pd.Series([1,2,3,1,2],dtype='Int64'),'seq':pd.Series([1,2,3,1,2],dtype='Int64'),'amount':pd.Series([4,3,5,2,2],dtype='Float64')})\nassert first_crossing(df,10).values.tolist()==[['A',3]]\nassert first_crossing(df.iloc[:0],10).empty\nprint('ok')"
+  lang: python
+- warning: 'Фильтровать строки по amount до вычисления суммы нельзя: сумма зависит от всех предыдущих событий. NA исключены условием.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumsum.html

@@ -1,0 +1,16 @@
+slug: pandas-mark-first-event-of-day
+title: Отметить первое событие пользователя за день UTC
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string, event_id типа Int64, ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Отметьте first_in_day для первой строки каждого пользователя в календарный день UTC по (ts,event_id), остальные False. Верните исходный порядок и индекс. Пример A: (id 2,10:00),(id 1,10:00),(id 3,на следующий день) → [False,True,True].'
+answer:
+- p: Получите день UTC, отсортируйте по user, day, ts, event_id и отметьте первую строку каждой группы через cumcount()==0; затем восстановите исходный порядок.
+- h: Ход решения
+- p: День берётся из UTC-времени без преобразования к местной зоне. Сортировка по времени и уникальному event_id задаёт детерминированную первую строку даже при совпадающем ts. Cumcount начинается с нуля для каждой пары user,day, поэтому ровно одна строка непустой группы получает True. Временная позиция восстанавливает исходный порядок и индекс, который может повторяться. Пустой вход даёт пустой результат. Если все события с минимальным временем нужно считать первыми, правило отличается и потребуется сравнение с групповым минимумом.
+- code: "import pandas as pd\n\ndef mark_first(df):\n    x=df.assign(_pos=range(len(df)),_day=df['ts'].dt.normalize()).sort_values(['user','_day','ts','event_id'])\n    x['first_in_day']=x.groupby(['user','_day']).cumcount().eq(0)\n    out=x.sort_values('_pos').drop(columns=['_pos','_day']);out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A'],dtype='string'),'event_id':pd.Series([2,1,3],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-02 09:00Z'],utc=True)})\nassert mark_first(df)['first_in_day'].tolist()==[False,True,True]\nassert mark_first(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Сортировка только по времени не задаёт победителя при ничьей. Имена _pos и _day зарезервированы.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumcount.html

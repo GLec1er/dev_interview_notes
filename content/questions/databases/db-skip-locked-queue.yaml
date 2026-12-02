@@ -1,0 +1,18 @@
+slug: db-skip-locked-queue
+title: "Как реализовать очередь задач в PostgreSQL через SKIP LOCKED?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Как несколько воркеров могут безопасно брать задачи из таблицы без ожидания друг друга?"
+answer:
+  - p: "Воркер выбирает свободную задачу запросом `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1`. Строки, уже заблокированные другими воркерами, пропускаются, а не ожидаются, поэтому воркеры не конкурируют за одну задачу и не простаивают. Это стандартный приём для job-очередей прямо в СУБД."
+  - h: "Паттерн"
+  - code: "WITH next AS (\n  SELECT id FROM jobs\n  WHERE status = 'pending'\n  ORDER BY id\n  LIMIT 1\n  FOR UPDATE SKIP LOCKED\n)\nUPDATE jobs SET status = 'running', started_at = now()\nFROM next WHERE jobs.id = next.id\nRETURNING jobs.*;\n"
+    lang: sql
+  - p: "Блокировка держится до конца транзакции. Если воркер упал, транзакция откатится и задача снова станет доступной. Для долгих задач чаще используют статус `running` с отметкой времени и отдельный «спасатель», чтобы не держать транзакцию открытой часами."
+  - warning: "SKIP LOCKED даёт неконсистентное представление данных: вы намеренно не видите часть строк. Его нельзя использовать для общих запросов и отчётов, только для распределения работы. Также нужен частичный индекс по `status = 'pending'`, иначе каждый воркер сканирует лишнее."
+  - info: "Для строгого порядка обработки SKIP LOCKED не подходит: задачи, пропущенные одним воркером, возьмёт другой раньше предыдущих."
+sources:
+  - https://www.postgresql.org/docs/15/sql-select.html#SQL-FOR-UPDATE-SHARE
+  - https://www.postgresql.org/docs/15/explicit-locking.html

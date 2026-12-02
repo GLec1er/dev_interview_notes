@@ -1,0 +1,35 @@
+slug: sql-running-total-window
+title: Нарастающий итог по клиентам
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Для каждого заказа выведите накопленную сумму заказов клиента на момент этого заказа.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: sum(amount) OVER (PARTITION BY customer_id ORDER BY created_at, id) считает накопительную сумму внутри клиента.
+- h: Разбор
+- p: Если в окне есть ORDER BY, по умолчанию рамка равна RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW. Для строк с одинаковым ключом сортировки RANGE засчитывает их все сразу, поэтому нарастающий итог может прыгать. Явное ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW даёт построчное накопление, а добавленный id делает порядок однозначным.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT customer_id, id, created_at, amount,
+           sum(amount) OVER (PARTITION BY customer_id ORDER BY created_at, id
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running
+    FROM orders ORDER BY customer_id, created_at, id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|1|2024-01-05|500|500
+    1|2|2024-01-20|300|800
+    1|5|2024-03-01|250|1050
+    2|3|2024-02-03|700|700
+    2|6|2024-03-10|400|1100
+    3|4|2024-02-15|100|100
+- warning: Разница между ROWS и RANGE, особенно с одинаковыми значениями сортировки, популярный вопрос на собеседовании.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,47 @@
+slug: python-positional-keyword-only
+title: "Позиционные и именованные параметры: `/` и `*` в сигнатуре"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что означают `/` и `*` в списке параметров функции? Зачем нужны keyword-only и positional-only аргументы?"
+answer:
+  - p: "Разделитель `/` помечает все параметры слева от него как только позиционные, `*` (или `*args`) все параметры справа как только именованные. Между ними обычные параметры, которые можно передавать любым способом. Так автор API фиксирует, какие аргументы называются по имени, и может позже менять имена positional-only параметров, не ломая клиентов."
+  - h: "Пример"
+  - code: |
+      import inspect
+
+      def f(a, b, /, c, *, d):
+          return a, b, c, d
+
+      print(f(1, 2, 3, d=4))
+      print(f(1, 2, c=3, d=4))
+      print(inspect.signature(f))
+
+      try:
+          f(a=1, b=2, c=3, d=4)
+      except TypeError:
+          print("positional-only passed by name")
+
+      try:
+          f(1, 2, 3, 4)
+      except TypeError:
+          print("keyword-only passed by position")
+
+      print(inspect.signature(len))
+    lang: python
+    runnable: true
+    expect: |
+      (1, 2, 3, 4)
+      (1, 2, 3, 4)
+      (a, b, /, c, *, d)
+      positional-only passed by name
+      keyword-only passed by position
+      (obj, /)
+  - p: "Keyword-only параметры удобны для флагов и опций: вызов `connect(host, timeout=5)` читается лучше, чем `connect(host, 5)`, и порядок опций можно менять без поломок. Синтаксис `/` появился в Python 3.8 (PEP 570), многие встроенные функции вроде `len` давно работали так, но выразить это в Python-коде было нельзя."
+  - warning: "После `*` у параметра без значения по умолчанию он остаётся обязательным именованным. Параметры с дефолтами можно ставить в любом порядке среди keyword-only, а вот среди обычных после параметра с дефолтом обязательный без значения не допускается."
+  - info: "Positional-only полезен, когда имя параметра не несёт смысла (`len(obj)`) или конфликтует с `**kwargs`: например `def f(self, /, **kw)` позволяет принять ключ `self` в kwargs."
+sources:
+  - https://docs.python.org/3/reference/compound_stmts.html#function-definitions
+  - https://peps.python.org/pep-0570/
+  - https://peps.python.org/pep-3102/

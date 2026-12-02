@@ -1,0 +1,19 @@
+slug: algo-distinct-island-shapes
+title: Число различных форм островов с точностью до переноса
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дана прямоугольная сетка 0/1; остров — компонента единиц по четырём сторонам. Два острова считаются одинаковой формы, если один можно получить из другого только переносом, без поворота и отражения. Найдите число различных форм. Пример [[1,1,0,1,1],[1,0,0,1,0]] → 1; [[1,0,1],[0,0,1]] → 2. Пустая сетка → 0.
+answer:
+- p: Обойдите каждый остров, соберите координаты клеток и нормализуйте их, вычтя минимальные строку и столбец. Отсортированный кортеж относительных координат служит ключом формы.
+- h: Инвариант и сложность
+- p: Обход посещает каждую клетку острова ровно один раз. Перенос прибавляет одинаковые смещения ко всем строкам и столбцам, а вычитание минимальных координат устраняет эти смещения; значит одинаковые после переноса формы дают один ключ. Обратно, совпадающий набор нормализованных координат однозначно задаёт перенос между островами. Сортировка координат исключает зависимость от порядка обхода. Повороты и отражения отдельно не нормализуются и потому считаются разными, кроме симметричных форм. Время O(rc log(rc)) в худшем случае из-за сортировки, память O(rc).
+- code: "def distinct_shapes(grid):\n    if not grid or not grid[0]:\n        return 0\n    rows,cols=len(grid),len(grid[0])\n    seen=set();shapes=set()\n    for r in range(rows):\n        for c in range(cols):\n            if not grid[r][c] or (r,c) in seen:\n                continue\n            stack=[(r,c)];seen.add((r,c));cells=[]\n            while stack:\n                x,y=stack.pop();cells.append((x,y))\n                for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):\n                    a,b=x+dx,y+dy\n                    if 0<=a<rows and 0<=b<cols and grid[a][b] and (a,b) not in seen:\n                        seen.add((a,b));stack.append((a,b))\n            min_r=min(x for x,y in cells);min_c=min(y for x,y in cells)\n            shapes.add(tuple(sorted((x-min_r,y-min_c) for x,y in cells)))\n    return len(shapes)\n\nassert distinct_shapes([[1,1,0,1,1],[1,0,0,1,0]])==1\nassert distinct_shapes([[1,0,1],[0,0,1]])==2\nassert distinct_shapes([])==0\nassert distinct_shapes([[0,0]])==0\n\
+    print('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Одинаковая площадь не означает одинаковую форму. Нормализация не должна разрешать поворот или отражение, если они не предусмотрены условием.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset

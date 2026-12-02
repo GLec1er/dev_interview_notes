@@ -1,0 +1,16 @@
+slug: pandas-unique-sequence-gaps
+title: Найти пропущенные номера в диапазоне
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame seq типа Int64, допускающий NA и дубли. Верните отсортированный Series типа Int64 с отсутствующими числами из включительного диапазона [lo,hi]. Если lo>hi, результат пуст. Пример seq=[1,2,2,5,NA], диапазон 1…5 → [3,4]; seq=[] и 2…3 → [2,3].
+answer:
+- p: Создайте диапазон целых и исключите значения, присутствующие в непустых seq, через isin; результат приведите к Int64.
+- h: Ход решения
+- p: 'Множество ожидаемых значений задаётся границами, а не минимальным и максимальным наблюдаемыми номерами: поэтому пропуски на концах также обнаруживаются. isin проверяет наличие и не размножает значения диапазона из-за дублей входа. Пропущенный ключ NA не соответствует целому номеру и исключается из множества наблюдений. Для обратного диапазона range естественно пуст. Размер результата и вычислений пропорционален длине диапазона, поэтому для очень большого диапазона лучше возвращать интервалы пропусков или использовать потоковую обработку.'
+- code: "import pandas as pd\n\ndef missing_numbers(df,lo,hi):\n    expected=pd.Series(range(lo,hi+1),dtype='Int64')\n    return expected.loc[~expected.isin(df['seq'].dropna())].reset_index(drop=True)\n\ndf=pd.DataFrame({'seq':pd.Series([1,2,2,5,None],dtype='Int64')})\nassert missing_numbers(df,1,5).tolist()==[3,4]\nassert missing_numbers(df.iloc[:0],2,3).tolist()==[2,3]\nassert missing_numbers(df,3,2).empty\nprint('ok')"
+  lang: python
+- warning: Границы включительные. Генерация каждого числа может быть слишком дорогой для очень больших диапазонов.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.isin.html

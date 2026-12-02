@@ -1,0 +1,16 @@
+slug: pandas-latest-revision-with-tombstone
+title: Актуальная версия с признаком удаления
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame item типа string, revision типа Int64, deleted типа nullable boolean и value типа string. item, revision и deleted заполнены, revision уникален внутри item. Верните последние по revision строки только тех item, чья последняя версия не удалена; value может быть NA. Сортировка по item. Пример A: (1,False,''x''),(2,True,NA) → A исключён; B: (1,True,NA),(2,False,''y'') → B с ''y''.'
+answer:
+- p: Отсортируйте по item и revision, оставьте последнюю строку каждого item, затем исключите строки с deleted=True.
+- h: Ход решения
+- p: 'Порядок действий принципиален: если сначала убрать удалённые версии, у A останется старая запись и объект ошибочно воскреснет. Последняя revision однозначна благодаря уникальности внутри item. После выбора последней строки фильтр deleted оставляет только действующие версии; пропущенное value такой версии сохраняется, поскольку удаление обозначается отдельным полем. Сортировка результата по item делает порядок определённым. Пустой вход даёт пустой результат. Если revision может повторяться, необходимо задать дополнительный ключ порядка.'
+- code: "import pandas as pd\n\ndef current(df):\n    latest=df.sort_values(['item','revision']).drop_duplicates('item',keep='last')\n    return latest.loc[~latest['deleted']].sort_values('item').reset_index(drop=True)\n\ndf=pd.DataFrame({'item':pd.Series(['A','A','B','B'],dtype='string'),'revision':pd.Series([1,2,1,2],dtype='Int64'),'deleted':pd.Series([False,True,True,False],dtype='boolean'),'value':pd.Series(['x',None,None,'y'],dtype='string')})\nout=current(df)\nassert out[['item','value']].values.tolist()==[['B','y']]\nassert current(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Фильтрация deleted до выбора последней версии восстанавливает устаревшие удалённые записи. Здесь deleted не содержит NA.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html

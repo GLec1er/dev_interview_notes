@@ -1,0 +1,25 @@
+slug: python-iterator-protocol
+title: "Что такое итератор и итерируемый объект в Python?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Чем итерируемый объект (iterable) отличается от итератора? Как работает цикл for под капотом?"
+answer:
+  - p: "Итерируемый объект умеет отдавать итератор через `__iter__`, а итератор отдаёт элементы по одному через `__next__` и бросает `StopIteration`, когда они кончились. Цикл `for` вызывает `iter(obj)`, затем многократно `next()` и гасит `StopIteration`. Итератор одноразовый: после исчерпания он остаётся пустым."
+  - h: "Как устроен for"
+  - p: "Список, строка, словарь, файл итерируемы: из каждого можно получить свежий итератор. Сам итератор тоже обязан иметь `__iter__`, возвращающий `self`, чтобы его можно было передать в `for`. Поэтому все итераторы итерируемы, но не наоборот: у списка нет `__next__`."
+  - code: "nums = [1, 2, 3]\nit = iter(nums)\nprint(next(it), next(it), next(it))\ntry:\n    next(it)\nexcept StopIteration:\n    print(\"stop\")\nprint(iter(it) is it)\nprint(hasattr(nums, \"__next__\"))\n"
+    lang: python
+    runnable: true
+    expect: "1 2 3\nstop\nTrue\nFalse"
+  - h: "Свой итератор"
+  - code: "class Countdown:\n    def __init__(self, start):\n        self.n = start\n\n    def __iter__(self):\n        return self\n\n    def __next__(self):\n        if self.n <= 0:\n            raise StopIteration\n        self.n -= 1\n        return self.n + 1\n\nc = Countdown(3)\nprint(list(c))\nprint(list(c))\n"
+    lang: python
+    runnable: true
+    expect: "[3, 2, 1]\n[]"
+  - warning: "Если `__iter__` возвращает `self`, объект можно обойти только один раз. Если нужен многократный обход, делайте контейнер, у которого `__iter__` каждый раз создаёт новый итератор (или является генератором)."
+  - info: "Старый протокол через `__getitem__` с индексами от нуля до `IndexError` тоже работает с `iter()`, но для новых классов используйте `__iter__`."
+sources:
+  - https://docs.python.org/3/library/stdtypes.html#iterator-types
+  - https://docs.python.org/3/glossary.html#term-iterator

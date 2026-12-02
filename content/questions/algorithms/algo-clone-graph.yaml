@@ -1,0 +1,59 @@
+slug: algo-clone-graph
+title: Клонирование графа
+category: algorithms
+difficulty: medium
+companies:
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: mongodb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
+- company: flexport
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Flexport/5.%20All.csv
+question:
+- p: Дана вершина связного неориентированного графа, у каждой вершины есть значение и список соседей. Верните глубокую копию графа.
+answer:
+- p: Обходим граф (DFS или BFS) и храним словарь «оригинал -> копия». Когда встречаем вершину, которая уже есть в словаре, берём готовую копию. Без словаря на цикле мы бы зациклились и создали бесконечно много копий.
+- h: Идея решения
+- p: Копию вершины создаём и записываем в словарь до обхода соседей. Затем для каждого соседа оригинала рекурсивно получаем его копию и добавляем в список соседей копии. Словарь одновременно служит и множеством посещённых.
+- code: |
+    class GNode:
+        def __init__(self, val):
+            self.val = val
+            self.neighbors = []
+
+
+    def clone(node):
+        if node is None:
+            return None
+        copies = {node: GNode(node.val)}
+        stack = [node]
+        while stack:
+            cur = stack.pop()
+            for nb in cur.neighbors:
+                if nb not in copies:
+                    copies[nb] = GNode(nb.val)
+                    stack.append(nb)
+                copies[cur].neighbors.append(copies[nb])
+        return copies[node]
+
+
+    nodes = [GNode(i) for i in range(1, 5)]
+    for a, b in [(0, 1), (1, 2), (2, 3), (3, 0)]:
+        nodes[a].neighbors.append(nodes[b])
+        nodes[b].neighbors.append(nodes[a])
+
+    copy = clone(nodes[0])
+    assert copy is not nodes[0]
+    assert [n.val for n in copy.neighbors] == [2, 4]
+    assert copy.neighbors[0].neighbors[1].neighbors[1].neighbors[1] is copy
+    print([n.val for n in copy.neighbors])
+  lang: python
+  runnable: true
+  expect: |
+    [2, 4]
+- h: Сложность
+- p: Время O(V + E), память O(V) на словарь и стек.
+- warning: 'Ключом словаря должна быть сама вершина (по идентичности), а не значение: значения могут повторяться. Не забудьте случай пустого графа. Проверка, что вы вернули именно копию, а не исходные объекты - сравнение по `is`.'
+- info: Та же схема со словарём нужна для копирования связного списка со случайным указателем.
+sources:
+- https://leetcode.com/problems/clone-graph/

@@ -1,0 +1,29 @@
+slug: python-decorating-methods-and-classes
+title: "Как декорировать методы и классы, и в чём подвохи?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Можно ли использовать класс как декоратор? Как декоратор взаимодействует с методами и self?"
+answer:
+  - p: "Декорировать можно не только функции: класс-декоратор с `__call__` хранит состояние в атрибутах, а декоратор класса получает класс и возвращает его же (или замену). Для методов обёртка получает `self` первым в `*args`, поэтому обычная функция-обёртка работает. Класс с `__call__` как декоратор метода ломает привязку, если не реализовать `__get__`."
+  - h: "Класс как декоратор"
+  - code: "import functools\n\nclass CallCounter:\n    def __init__(self, func):\n        functools.update_wrapper(self, func)\n        self.func = func\n        self.calls = 0\n\n    def __call__(self, *args, **kwargs):\n        self.calls += 1\n        return self.func(*args, **kwargs)\n\n@CallCounter\ndef hello():\n    return \"hello\"\n\nhello(); hello()\nprint(hello.calls, hello.__name__)\n"
+    lang: python
+    runnable: true
+    expect: "2 hello"
+  - h: "Проблема с методами"
+  - p: "Функции становятся методами потому, что имеют `__get__` (дескриптор). Экземпляр `CallCounter` его не имеет, так что при вызове через объект `self` не подставится и метод получит на один аргумент меньше."
+  - code: "class CallCounter:\n    def __init__(self, func):\n        self.func = func\n    def __call__(self, *args, **kwargs):\n        return self.func(*args, **kwargs)\n\nclass A:\n    @CallCounter\n    def m(self):\n        return \"ok\"\n\ntry:\n    A().m()\nexcept TypeError as e:\n    print(\"TypeError\")\n"
+    lang: python
+    runnable: true
+    expect: "TypeError"
+  - h: "Декоратор класса"
+  - code: "registry = {}\n\ndef register(cls):\n    registry[cls.__name__] = cls\n    return cls\n\n@register\nclass Plugin:\n    pass\n\nprint(registry)\n"
+    lang: python
+    runnable: true
+    expect: "{'Plugin': <class '__main__.Plugin'>}"
+  - warning: "Для классового декоратора методов добавьте `__get__`, возвращающий `functools.partial(self, instance)` или `types.MethodType(self, instance)`. Проще использовать функцию-обёртку с `functools.wraps`."
+sources:
+  - https://docs.python.org/3/reference/compound_stmts.html#function-definitions
+  - https://docs.python.org/3/howto/descriptor.html

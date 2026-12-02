@@ -1,0 +1,59 @@
+slug: python-mro-c3
+title: Что такое MRO и как Python линеаризует множественное наследование (C3)?
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: Что такое MRO? Что выведет код с ромбовидным наследованием ниже и по каким правилам Python выбирает порядок?
+  - code: |
+      class A:
+          def who(self):
+              return "A"
+
+      class B(A):
+          def who(self):
+              return "B"
+
+      class C(A):
+          def who(self):
+              return "C"
+
+      class D(B, C):
+          pass
+
+      print(D().who())
+      print([cls.__name__ for cls in D.__mro__])
+    lang: python
+answer:
+  - p: "MRO (method resolution order) — это линейный порядок, в котором Python обходит классы при поиске метода. Для новых классов он строится алгоритмом C3: порядок наследников сохраняется перед родителями, порядок баз, указанных в объявлении, соблюдается, и каждый класс встречается ровно один раз."
+  - h: Разбор примера
+  - p: "В объявлении `class D(B, C)` базы перечислены слева направо, значит `B` идёт раньше `C`. Ромб замыкается на `A`, поэтому `A` идёт после обоих потомков. Итоговая линеаризация — `D, B, C, A, object`. Поскольку `who` определён уже в `B`, вызывается `B.who`, а до `C.who` поиск просто не доходит."
+  - code: |
+      class A:
+          def who(self):
+              return "A"
+
+      class B(A):
+          def who(self):
+              return "B"
+
+      class C(A):
+          def who(self):
+              return "C"
+
+      class D(B, C):
+          pass
+
+      print(D().who())
+      print([cls.__name__ for cls in D.__mro__])
+    lang: python
+    runnable: true
+    expect: |
+      B
+      ['D', 'B', 'C', 'A', 'object']
+  - h: Правила C3
+  - p: "Алгоритм C3 объединяет линеаризации родителей и список баз, соблюдая два свойства: локальный приоритет (класс идёт раньше своих родителей, базы — в порядке объявления) и монотонность (расширение иерархии не меняет относительный порядок уже существующих классов). Посмотреть итог можно через `ClassName.__mro__` или `ClassName.mro()`."
+  - warning: "Если требования противоречат друг другу, класс не создаётся: `class E(A, B)` при `class B(A)` упадёт с `TypeError: Cannot create a consistent method resolution order`. На собеседовании могут попросить предсказать MRO «в уме» — проходите по алгоритму, а не по интуиции."
+sources:
+  - https://docs.python.org/3/howto/mro.html
+  - https://docs.python.org/3/glossary.html#term-method-resolution-order

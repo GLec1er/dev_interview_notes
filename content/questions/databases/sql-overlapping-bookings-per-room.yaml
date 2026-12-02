@@ -1,0 +1,24 @@
+slug: sql-overlapping-bookings-per-room
+title: Конфликты бронирования по комнатам
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица bookings(id int primary key, room int not null, starts timestamp not null, ends timestamp not null) содержит полуоткрытые интервалы [starts,ends), starts<ends. Найдите комнаты, где хотя бы одна пара разных бронирований пересекается. Комната выводится один раз. Пример [10:00,11:00) и [10:30,12:00) в комнате 1 → 1; [10:00,11:00) и [11:00,12:00) в комнате 2 не конфликтуют.
+answer:
+- p: Отсортируйте бронирования каждой комнаты по началу и сравните начало текущей строки с максимальным концом всех предыдущих строк. Комнаты с starts < prior_max имеют конфликт.
+- h: Ход решения
+- p: 'Сравнение только с концом предыдущей строки недостаточно: длинное бронирование может покрывать несколько более коротких. Оконный MAX по рамке всех предыдущих строк сохраняет самый дальний конец и позволяет обнаружить пересечение текущего интервала с любым предыдущим. Если starts равен prior_max, интервалы только касаются, поэтому используется строгое <. Порядок (starts,id) детерминирован при одинаковых началах, и второе из них обнаружит конфликт, если интервалы непусты. Для первой строки рамка пуста и prior_max равен NULL; сравнение не проходит. DISTINCT возвращает каждую конфликтную комнату один раз.'
+- code: 'CREATE TEMP TABLE bookings(id int primary key,room int not null,starts timestamp not null,ends timestamp not null,CHECK(starts<ends));
+
+    INSERT INTO bookings VALUES (1,1,''2026-01-01 10:00'',''2026-01-01 12:00''),(2,1,''2026-01-01 10:30'',''2026-01-01 10:40''),(3,1,''2026-01-01 11:00'',''2026-01-01 11:30''),(4,2,''2026-01-01 10:00'',''2026-01-01 11:00''),(5,2,''2026-01-01 11:00'',''2026-01-01 12:00'');
+
+    WITH x AS (SELECT *,max(ends) OVER (PARTITION BY room ORDER BY starts,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) prior_max FROM bookings)
+
+    SELECT DISTINCT room FROM x WHERE starts<prior_max ORDER BY room;'
+  lang: sql
+  runnable: true
+  expect: '1'
+- warning: LAG(ends) пропустит конфликт с более ранним длинным интервалом. Для закрытых интервалов правило границы было бы другим.
+sources:
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS

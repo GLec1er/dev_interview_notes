@@ -1,0 +1,16 @@
+slug: pandas-team-top-ties
+title: Все участники с максимальным результатом команды
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame team типа string, member типа string, score типа Float64. team и member заполнены; участники могут иметь одинаковые имена, строки различны. Верните все строки с максимальным известным score в своей команде, включая ничьи. Команда без известных score не выводится. Результат отсортируйте по team и member, исходный индекс сбросьте. Пример A: (Ann,5),(Bob,5),(Cal,NA) → Ann и Bob; B: (Dan,NA) → нет строк.'
+answer:
+- p: Вычислите максимум score по команде через transform('max') и оставьте строки, где известный score равен этому максимуму.
+- h: Ход решения
+- p: Transform возвращает групповой максимум на каждой строке без потери отдельных участников. Сравнение оставляет все равные максимуму значения; в отличие от idxmax оно не выбирает одного победителя при ничьей. Для группы только с NA максимум отсутствует, поэтому её строки явно исключаются маской notna. Имена не используются как уникальные ключи и не приводят к схлопыванию одинаковых строк. Сортировка по team и member задаёт порядок по этим полям; при полном совпадении ключей относительный порядок не существенен. Пустая таблица даёт пустой результат.
+- code: "import pandas as pd\n\ndef top_members(df):\n    maximum=df.groupby('team')['score'].transform('max')\n    mask=df['score'].notna() & df['score'].eq(maximum).fillna(False)\n    return df.loc[mask].sort_values(['team','member']).reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B'],dtype='string'),'member':pd.Series(['Ann','Bob','Cal','Dan'],dtype='string'),'score':pd.Series([5,5,None,None],dtype='Float64')})\nassert top_members(df)['member'].tolist()==['Ann','Bob']\nassert top_members(df.iloc[3:]).empty\nassert top_members(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: idxmax возвращает одну позицию и не удовлетворяет условию о всех ничьих. Не подставляйте ноль в полностью отсутствующую группу.
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

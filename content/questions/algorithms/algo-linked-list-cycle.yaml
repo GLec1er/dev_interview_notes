@@ -1,0 +1,45 @@
+slug: algo-linked-list-cycle
+title: "Обнаружение цикла в связном списке"
+category: algorithms
+difficulty: easy
+companies: []
+question:
+  - p: "Дана голова односвязного списка. Определите, есть ли в нём цикл, то есть узел, до которого можно дойти повторно, идя по next."
+answer:
+  - p: "Алгоритм Флойда: два указателя, медленный шагает на один узел, быстрый на два. Если есть цикл, быстрый догонит медленного, а если список кончился, цикла нет. Время O(n), память O(1)."
+  - h: Идея решения
+  - p: "Решение с множеством посещённых узлов тоже верно, но стоит O(n) памяти. В цикле расстояние между указателями сокращается на единицу за шаг, поэтому они обязательно встретятся внутри цикла. Условие выхода должно проверять и fast, и fast.next, иначе упадёте на узле с отсутствующим next."
+  - code: |
+      class Node:
+          def __init__(self, val):
+              self.val = val
+              self.next = None
+      
+      def has_cycle(head):
+          slow = fast = head
+          while fast and fast.next:
+              slow = slow.next
+              fast = fast.next.next
+              if slow is fast:
+                  return True
+          return False
+      
+      nodes = [Node(i) for i in range(4)]
+      for a, b in zip(nodes, nodes[1:]):
+          a.next = b
+      assert not has_cycle(nodes[0])
+      nodes[-1].next = nodes[1]
+      assert has_cycle(nodes[0])
+      assert not has_cycle(None)
+      print(has_cycle(nodes[0]))
+    lang: python
+    runnable: true
+    expect: |
+      True
+  - h: Сложность
+  - p: "Время O(n), память O(1). Сравнивать нужно узлы по тождеству (is), а не значения."
+  - warning: "Сравнение по значению даёт ложные срабатывания на повторяющихся значениях. Частый follow-up: найти вход в цикл. После встречи ставим один указатель на голову и двигаем оба по одному шагу: они встретятся во входе в цикл."
+  - info: "Флойд применим не только к спискам: он находит цикл в итерации функции x -> f(x), например в задаче о дубликате в массиве."
+sources:
+  - https://leetcode.com/problems/linked-list-cycle/
+  - https://en.wikipedia.org/wiki/Cycle_detection#Floyd's_tortoise_and_hare

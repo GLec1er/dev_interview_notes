@@ -1,0 +1,33 @@
+slug: sql-conditional-aggregation-pivot
+title: Сводная таблица через условную агрегацию
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Постройте сводку: для каждого клиента сумма заказов по месяцам январь, февраль, март в отдельных колонках.'
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: В PostgreSQL сводку делают через sum(...) FILTER (WHERE ...) либо через CASE внутри агрегата.
+- h: Разбор
+- p: FILTER присоединяется к агрегату и сокращает запись по сравнению с CASE WHEN. Для отсутствующих значений SUM вернёт NULL, поэтому их заменяют через COALESCE. Если набор колонок заранее неизвестен, нужен динамический SQL или расширение tablefunc с crosstab.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT customer_id,
+           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 1), 0) AS jan,
+           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 2), 0) AS feb,
+           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 3), 0) AS mar
+    FROM orders GROUP BY customer_id ORDER BY customer_id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|800|0|250
+    2|0|700|400
+    3|0|100|0
+- info: В стандартном SQL и MySQL FILTER нет, там используют sum(CASE WHEN ... THEN amount END).
+sources:
+- https://www.postgresql.org/docs/15/queries.html

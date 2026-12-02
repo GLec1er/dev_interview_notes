@@ -1,0 +1,30 @@
+slug: sql-rolling-three-events-average
+title: Среднее трёх последних событий пользователя
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица events(user_id int not null, event_id int primary key, ts int not null, value numeric) содержит события. Для каждого события найдите среднее value текущей и двух предыдущих строк того же пользователя по (ts,event_id), игнорируя NULL. Если все значения окна NULL, результат NULL. Пример значения 2,NULL,4,6 → 2,2,3,5. Для единственного NULL результат NULL. Верните user_id, event_id и среднее, сортировка по ним.
+answer:
+- p: Используйте AVG(value) OVER (PARTITION BY user_id ORDER BY ts,event_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW).
+- h: Ход решения
+- p: 'Рамка ROWS определяет три физические строки в заданном детерминированном порядке, а не временной диапазон и не три последних непустых значения. AVG игнорирует NULL внутри рамки; если известных значений нет, возвращает NULL. Уникальный event_id разрешает совпадение времён. Явное указание ROWS важно: стандартная рамка при ORDER BY без него учитывает группу равных значений порядка и не соответствует окну из трёх строк. Сортировка результата отдельно задаёт порядок выдачи; порядок внутри OVER определяет только вычисление.'
+- code: 'CREATE TEMP TABLE events(user_id int not null,event_id int primary key,ts int not null,value numeric);
+
+    INSERT INTO events VALUES (1,1,1,2),(1,2,2,NULL),(1,3,3,4),(1,4,4,6),(2,5,1,NULL);
+
+    SELECT user_id,event_id,coalesce(round(avg(value) OVER (PARTITION BY user_id ORDER BY ts,event_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),2)::text,''<NULL>'') FROM events ORDER BY user_id,event_id;'
+  lang: sql
+  runnable: true
+  expect: '1|1|2.00
+
+    1|2|2.00
+
+    1|3|3.00
+
+    1|4|5.00
+
+    2|5|<NULL>'
+- warning: Фильтр value IS NOT NULL до окна изменит состав строк. Округление здесь только форматирует результат примера.
+sources:
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS

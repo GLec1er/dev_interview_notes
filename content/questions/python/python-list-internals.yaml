@@ -1,0 +1,42 @@
+slug: python-list-internals
+title: "Как устроен list: динамический массив и сложность операций"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как list хранится в памяти? Почему `append` амортизированно O(1), а `insert(0, x)` O(n)? Что такое over-allocation?"
+answer:
+  - p: "`list` в CPython это динамический массив указателей на объекты. Доступ по индексу O(1), `append` амортизированно O(1) благодаря запасу выделенной памяти (over-allocation) с коэффициентом около 1.125. Вставка и удаление в начале или середине O(n), потому что нужно сдвигать элементы. Поиск `x in lst` линейный."
+  - h: "Что видно на практике"
+  - p: "При нехватке места список выделяет новый блок с запасом и копирует указатели. Размер растёт нелинейно, поэтому дорогие реаллокации происходят редко, и среднее время `append` остаётся константным. Это называется амортизированным анализом. Элементы в массиве это ссылки, а не значения, поэтому список может хранить объекты разных типов, и его размер не зависит от размера самих объектов."
+  - code: |
+      import sys
+      from collections import deque
+
+      sizes = []
+      lst = []
+      last = None
+      for i in range(20):
+          lst.append(i)
+          s = sys.getsizeof(lst)
+          if s != last:
+              sizes.append(s)
+              last = s
+      print(len(sizes) < 10)
+
+      q = deque([1, 2, 3])
+      q.popleft()
+      print(q)
+      print(sorted(["bb", "a", "cc", "d"], key=len))
+    lang: python
+    runnable: true
+    expect: |
+      True
+      deque([2, 3])
+      ['a', 'd', 'bb', 'cc']
+  - p: "Для очереди вместо `list.pop(0)` берите `collections.deque`: `popleft` O(1). Сортировка `list.sort` стабильна (Timsort), в среднем и в худшем O(n log n), а на почти отсортированных данных близка к O(n)."
+  - warning: "`lst * n` и `lst1 + lst2` создают новый список копированием ссылок. Сложность `lst.remove(x)` и `x in lst` линейная, в циклах по большим спискам это быстро превращается в O(n^2): заменяйте множеством или словарём."
+  - info: "Если нужен компактный массив чисел, используйте `array.array` или numpy: они хранят значения, а не указатели на объекты."
+sources:
+  - https://docs.python.org/3/faq/design.html#how-are-lists-implemented-in-cpython
+  - https://wiki.python.org/moin/TimeComplexity

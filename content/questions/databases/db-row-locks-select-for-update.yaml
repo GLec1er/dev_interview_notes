@@ -1,0 +1,18 @@
+slug: db-row-locks-select-for-update
+title: "Как работает SELECT FOR UPDATE и какие бывают блокировки строк?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Для чего нужен SELECT ... FOR UPDATE? Чем он отличается от FOR SHARE и FOR NO KEY UPDATE?"
+answer:
+  - p: "`SELECT ... FOR UPDATE` читает строки и ставит на них блокировку, пока транзакция не завершится: другие транзакции не смогут их изменить, удалить или заблокировать так же. Применяется в схеме «прочитал, посчитал, записал», чтобы исключить потерянное обновление без повышения уровня изоляции."
+  - h: "Виды блокировок строк"
+  - p: "- `FOR UPDATE`: самая сильная, конфликтует со всеми остальными.\n- `FOR NO KEY UPDATE`: как FOR UPDATE, но не мешает вставке дочерних строк с внешним ключом. Её берёт обычный `UPDATE`, не трогающий ключ.\n- `FOR SHARE`: разрешает другим читать с FOR SHARE, но запрещает изменение.\n- `FOR KEY SHARE`: самая слабая, берётся при проверке внешних ключей."
+  - code: "BEGIN;\nSELECT balance FROM accounts WHERE id = 1 FOR UPDATE;\nUPDATE accounts SET balance = balance - 100 WHERE id = 1;\nCOMMIT;\n"
+    lang: sql
+  - p: "Блокировки строк хранятся не в памяти, а в самой версии строки (`xmax`), поэтому их число не ограничено, но запись на диск происходит и при блокирующем чтении."
+  - warning: "Блокируйте строки в одном и том же порядке во всех транзакциях, иначе получите deadlock. Не держите блокировку во время вызовов внешних сервисов и ожидания пользователя. Для ограничения ожидания используйте `NOWAIT` или `lock_timeout`."
+sources:
+  - https://www.postgresql.org/docs/15/explicit-locking.html#LOCKING-ROWS
+  - https://www.postgresql.org/docs/15/sql-select.html

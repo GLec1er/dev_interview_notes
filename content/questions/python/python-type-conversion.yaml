@@ -1,0 +1,45 @@
+slug: python-type-conversion
+title: "Приведение типов в Python: явное и неявное"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как работают `int()`, `float()`, `str()`, `list()` и другие приведения? Есть ли неявное приведение? Какие ошибки они бросают?"
+answer:
+  - p: "Python почти не делает неявных приведений: `\"1\" + 1` это `TypeError`. Явное приведение выполняют конструкторы типов: `int`, `float`, `str`, `bool`, `list`, `tuple`, `set`, `dict`. Неявно работает только числовая «лесенка» (`int` в `float` в `complex`, `bool` как `int`) и вызов `__bool__` в условиях."
+  - h: "Правила и частые ловушки"
+  - code: |
+      print(int("42"), int(3.9), int(-3.9))
+      print(int("ff", 16), int("0x1f", 16))
+      print(float("1e3"))
+
+      try:
+          int("3.5")
+      except ValueError as e:
+          print(e)
+
+      print(list("abc"), tuple([1, 2]), set([1, 1, 2]))
+      print(dict([("a", 1), ("b", 2)]))
+      print(1 + True, bool("False"))
+
+      try:
+          "1" + 1
+      except TypeError as e:
+          print(e)
+    lang: python
+    runnable: true
+    expect: |
+      42 3 -3
+      255 31
+      1000.0
+      invalid literal for int() with base 10: '3.5'
+      ['a', 'b', 'c'] (1, 2) {1, 2}
+      {'a': 1, 'b': 2}
+      2 True
+      can only concatenate str (not "int") to str
+  - p: "`int(float)` усекает к нулю, а не округляет. Строка с дробью в `int()` не принимается, нужно сначала `float`. Некорректная строка даёт `ValueError`, неподходящий тип (например `int(None)`) даёт `TypeError`."
+  - warning: "`bool(\"False\")` это `True`, потому что строка непустая. Для разбора флагов из конфигов сравнивайте строку явно (`value.lower() in {\"1\", \"true\", \"yes\"}`)."
+  - info: "Свои классы поддерживают приведение через `__int__`, `__float__`, `__str__`, `__index__` (для индексов и срезов). `str()` вызывает `__str__`, а `repr()` вызывает `__repr__`."
+sources:
+  - https://docs.python.org/3/library/functions.html#int
+  - https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex

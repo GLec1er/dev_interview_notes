@@ -1,0 +1,34 @@
+slug: sql-latest-status-as-of
+title: Последний статус на момент отчёта
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Есть объекты objects(id int primary key) и история changes(object_id int, change_id int primary key, changed_at timestamptz not null, status text). Для каждого объекта верните id и последний status на момент T включительно, включая объекты без истории с NULL. При одинаковом времени побеждает больший change_id. Пример: у 1 статусы A в 10:00 и B в 11:00, T=10:30 → A; у 2 нет истории → NULL. Для двух изменений в 10:00 выбирайте больший ID. Отсортируйте по id.'
+answer:
+- p: Отберите историю не позже T, пронумеруйте её по убыванию времени и change_id внутри объекта, затем присоедините строку с номером 1 к objects через LEFT JOIN.
+- h: Ход решения
+- p: 'Условие времени применяется до нумерации: иначе позднее изменение получит номер 1 и после фильтрации скроет предыдущее допустимое. Дополнительный change_id устраняет неоднозначность при совпадающем времени. Условие rn=1 размещено в ON, чтобы LEFT JOIN сохранил объект, не имеющий подходящей истории. NULL в status может быть действительным последним статусом и не означает отсутствие строки; если требуется различать эти случаи, верните также change_id. Индекс (object_id, changed_at DESC, change_id DESC) полезен для альтернативного поиска по каждому объекту через LATERAL; выбор фактического плана зависит от данных.'
+- code: 'SET TIME ZONE ''UTC'';
+
+    CREATE TEMP TABLE objects(id int primary key);
+
+    CREATE TEMP TABLE changes(object_id int, change_id int primary key, changed_at timestamptz not null, status text);
+
+    INSERT INTO objects VALUES (1),(2),(3);
+
+    INSERT INTO changes VALUES (1,1,''2026-01-01 10:00+00'',''A''),(1,2,''2026-01-01 11:00+00'',''B''),(3,3,''2026-01-01 10:00+00'',''A''),(3,4,''2026-01-01 10:00+00'',''C'');
+
+    WITH ranked AS (SELECT *, row_number() OVER (PARTITION BY object_id ORDER BY changed_at DESC, change_id DESC) rn FROM changes WHERE changed_at <= ''2026-01-01 10:30+00''::timestamptz)
+
+    SELECT o.id, coalesce(r.status,''<NULL>'') FROM objects o LEFT JOIN ranked r ON r.object_id=o.id AND r.rn=1 ORDER BY o.id;'
+  lang: sql
+  runnable: true
+  expect: '1|A
+
+    2|<NULL>
+
+    3|C'
+- warning: Условие r.rn=1 в WHERE удалило бы объекты без истории. COALESCE здесь только показывает NULL в примере; реальный статус '<NULL>' будет неотличим от него.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

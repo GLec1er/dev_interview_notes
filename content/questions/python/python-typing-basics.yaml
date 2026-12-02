@@ -1,0 +1,28 @@
+slug: python-typing-basics
+title: "Как работает типизация в Python и что делают аннотации типов?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Проверяет ли Python аннотации типов во время выполнения? Зачем нужен mypy и как записывать Optional, Union, обобщённые типы?"
+answer:
+  - p: "Аннотации типов в Python это подсказки: интерпретатор их не проверяет и не применяет. Их читают статические анализаторы (mypy, pyright), IDE и библиотеки вроде pydantic. Они ловят ошибки до запуска, улучшают автодополнение и служат документацией, не меняя поведение программы."
+  - code: |
+      def double(x: int) -> int:
+          return x * 2
+
+      print(double("ab"))
+      print(double.__annotations__)
+    lang: python
+    runnable: true
+    expect: |
+      abab
+      {'x': <class 'int'>, 'return': <class 'int'>}
+  - h: "Современный синтаксис"
+  - p: "- `list[int]`, `dict[str, int]` напрямую (3.9+), без `typing.List`.\n- `int | None` вместо `Optional[int]` и `int | str` вместо `Union` (3.10+).\n- `Any` отключает проверку, `object` нет; есть `Literal`, `Final`, `TypedDict`, `Callable[[int], str]`, абстрактные `Iterable` и `Mapping` из `collections.abc`.\n- `Optional[X]` означает «X или None», а не «необязательный аргумент»."
+  - p: "Типы можно вводить постепенно (gradual typing): непомеченный код анализатор считает `Any`. Анализатор запускают в CI как линтер, например `mypy --strict` на новых модулях."
+  - warning: "Аннотации вычисляются при определении функции, поэтому ссылка на ещё не объявленный класс даёт `NameError`. Решения: строки (`\"Node\"`), `from __future__ import annotations` или Python 3.14 с отложенными аннотациями."
+  - info: "Тип `int` в аннотации принимает и `bool` (подкласс int), а `float` по соглашению PEP 484 принимает `int`; интервьюеры любят спрашивать о таких неожиданностях."
+sources:
+  - https://docs.python.org/3/library/typing.html
+  - https://peps.python.org/pep-0484/

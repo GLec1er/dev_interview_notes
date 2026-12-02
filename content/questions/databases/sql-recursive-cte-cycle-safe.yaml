@@ -1,0 +1,38 @@
+slug: sql-recursive-cte-cycle-safe
+title: Пути в графе и защита рекурсии от циклов
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Дан ориентированный граф связей между городами с циклом. Найдите все маршруты из A в D без повторного посещения вершин и выберите кратчайший по числу рёбер.
+- code: |
+    edges(src, dst)
+  lang: text
+answer:
+- p: Рекурсивный CTE накапливает массив уже пройденных вершин и не заходит в вершину, которая в нём есть. Так рекурсия гарантированно останавливается.
+- h: Разбор
+- p: Без проверки посещённых вершин цикл B -> C -> B порождал бы бесконечные пути. Условие NOT (e.dst = ANY(path)) отсекает возврат. Для больших графов число путей растёт экспоненциально, поэтому на практике задают ограничение глубины или ищут кратчайший путь пошаговым обходом в ширину с хранением посещённых вершин. В PostgreSQL 14+ есть ещё конструкция CYCLE, которая автоматически помечает циклы.
+- code: |
+    WITH RECURSIVE edges(src, dst) AS (
+      VALUES ('A', 'B'), ('B', 'C'), ('C', 'B'), ('B', 'D'), ('C', 'D'), ('A', 'C')
+    ),
+    paths AS (
+      SELECT dst AS node, ARRAY['A', dst] AS path FROM edges WHERE src = 'A'
+      UNION ALL
+      SELECT e.dst, p.path || e.dst
+      FROM paths p JOIN edges e ON e.src = p.node
+      WHERE NOT (e.dst = ANY (p.path))
+    )
+    SELECT array_to_string(path, '->') AS route, cardinality(path) - 1 AS hops
+    FROM paths WHERE node = 'D'
+    ORDER BY hops, route;
+  lang: sql
+  runnable: true
+  expect: |
+    A->B->D|2
+    A->C->D|2
+    A->B->C->D|3
+    A->C->B->D|3
+- warning: Рекурсивная часть в PostgreSQL не может ссылаться на CTE дважды и не допускает агрегаты внутри себя. Для сложных обходов лучше выносить логику в приложение.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

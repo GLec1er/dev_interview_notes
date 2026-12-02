@@ -1,0 +1,17 @@
+slug: db-redis-cache-patterns
+title: "Как использовать Redis как кеш: cache-aside, инвалидация и stampede"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Опишите паттерн cache-aside, проблемы инвалидации и защиту от cache stampede."
+answer:
+  - p: "В cache-aside приложение сначала смотрит в Redis; при промахе читает из БД, кладёт результат в кеш с TTL и возвращает. Запись идёт в БД, а запись в кеше удаляется (invalidation). Это самый распространённый подход: кеш можно потерять без последствий, но данные могут быть устаревшими."
+  - h: "Основные проблемы"
+  - p: "- **Инвалидация**: после обновления ключ нужно удалить, а не обновлять: так меньше гонок. Даже удаление уязвимо к гонке «читатель положил старое значение после удаления», поэтому ставят TTL.\n- **Cache stampede**: популярный ключ истекает, и сотни запросов одновременно идут в БД. Защита: мьютекс на пересборку (`SET NX`), случайный разброс TTL (jitter), досрочное обновление (probabilistic early expiration).\n- **Penetration**: запросы несуществующих ключей всегда бьют в БД. Кешируйте и отрицательные ответы или используйте фильтр Блума.\n- **Вытеснение**: настройте `maxmemory-policy` (`allkeys-lru`)."
+  - code: "def get_user(uid):\n    key = f'user:{uid}'\n    cached = redis.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)\n    redis.set(key, json.dumps(user), ex=300 + random.randint(0, 60))\n    return user\n"
+    lang: python
+  - warning: "Кеширование без чёткой политики устаревания приводит к трудноуловимым багам. Определите допустимую рассинхронизацию для каждого вида данных и не кешируйте то, что должно быть строго актуальным (баланс)."
+sources:
+  - https://redis.io/docs/latest/develop/use/client-side-caching/
+  - https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside

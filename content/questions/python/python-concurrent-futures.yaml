@@ -1,0 +1,39 @@
+slug: python-concurrent-futures
+title: "Как пользоваться concurrent.futures и объектами Future?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как работают ThreadPoolExecutor и ProcessPoolExecutor? Что такое Future, как получить результаты по мере готовности?"
+answer:
+  - p: "`concurrent.futures` даёт единый интерфейс пулов потоков и процессов. `submit` ставит вызов в очередь и возвращает `Future`: обещание результата, из которого `result()` достаёт значение или пробрасывает исключение. `map` возвращает результаты в порядке входа, а `as_completed` отдаёт futures по мере завершения."
+  - code: |
+      from concurrent.futures import ThreadPoolExecutor, as_completed
+      import time
+
+      def work(n):
+          time.sleep(0.05 * (3 - n))
+          if n == 2:
+              raise ValueError("bad")
+          return n
+
+      with ThreadPoolExecutor(max_workers=3) as pool:
+          futures = {pool.submit(work, n): n for n in range(3)}
+          for fut in as_completed(futures):
+              n = futures[fut]
+              try:
+                  print(n, fut.result())
+              except ValueError as e:
+                  print(n, "error", e)
+    lang: python
+    runnable: true
+    expect: |
+      2 error bad
+      1 1
+      0 0
+  - h: "Что важно знать"
+  - p: "- Контекстный менеджер вызывает `shutdown(wait=True)`: дожидается всех задач.\n- Исключение внутри задачи хранится во Future и всплывает только при `result()` или `exception()`; если не вызвать, ошибка пропадёт незамеченной.\n- `fut.cancel()` отменяет только ещё не начавшуюся задачу.\n- `wait(futures, return_when=FIRST_COMPLETED)` даёт более гибкое ожидание, а `timeout` в `result()` бросает `TimeoutError`."
+  - warning: "Тип пула выбирают по нагрузке: для CPU-кода `ThreadPoolExecutor` не даст ускорения из-за GIL. А для `ProcessPoolExecutor` на spawn-платформах нужен `__main__`-guard и сериализуемые аргументы."
+  - info: "В asyncio к пулу обращаются через `loop.run_in_executor`: он оборачивает concurrent Future в awaitable."
+sources:
+  - https://docs.python.org/3/library/concurrent.futures.html

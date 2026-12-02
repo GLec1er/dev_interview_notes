@@ -1,0 +1,16 @@
+slug: pandas-stable-deduplicate-events
+title: Удалить точные повторы событий с сохранением первого
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame event_id типа Int64, kind типа string и value типа Float64; все поля могут содержать NA. Удалите строки, совпадающие по всем трём полям, сохранив первое вхождение и исходный порядок оставшихся строк и индекс. Значения NA в одинаковых полях считаются равными. Пример (1,'a',2),(1,'a',2),(1,'a',NA) → первая и третья строки; две полностью пустые строки → одна.
+answer:
+- p: Примените drop_duplicates по трём столбцам с keep='first', не сбрасывая индекс.
+- h: Ход решения
+- p: 'По условию дубликат определяется всей тройкой, а не только event_id: одинаковый идентификатор с другим value сохраняется. keep=''first'' оставляет первую строку каждой группы повторов и сохраняет порядок исходных оставшихся строк. Для дедупликации pandas считает пропуски в соответствующих позициях совпадающими, что соответствует заданному контракту. Индекс не включён в ключ и остаётся прежним. Это удаление точных повторов не разрешает конфликтующие записи одного идентификатора; для такого разрешения нужны отдельные правила приоритета.'
+- code: "import pandas as pd\n\ndef dedup(df):\n    return df.drop_duplicates(subset=['event_id','kind','value'],keep='first')\n\ndf=pd.DataFrame({'event_id':pd.Series([1,1,1,None,None],dtype='Int64'),'kind':pd.Series(['a','a','a',None,None],dtype='string'),'value':pd.Series([2,2,None,None,None],dtype='Float64')})\nout=dedup(df)\nassert out.index.tolist()==[0,2,3]\nassert dedup(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Удаление по одному event_id потеряет записи с различным содержимым. Семантика совпадения NA здесь оговорена явно.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html

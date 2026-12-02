@@ -1,0 +1,18 @@
+slug: algo-bounded-coin-minimum
+title: Минимум монет с ограниченным запасом
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Даны положительные номиналы coins и соответствующие количества limits, а также сумма target ≥ 0. Найдите минимальное число монет для точной суммы или −1, если это невозможно. Каждый запас относится к своей позиции, одинаковые номиналы допускаются. Пример coins=[1,3], limits=[2,1], target=5 → 3; coins=[2], limits=[1], target=4 → −1. Для target=0 ответ 0.
+answer:
+- p: Обрабатывайте виды монет по одному. Для каждого вида стройте новый массив DP из предыдущего, перебирая допустимое число монет данного вида.
+- h: Инвариант и сложность
+- p: 'Перед обработкой вида old[s] содержит минимальное число монет первых видов для суммы s. Для нового вида номинала c и запаса limit перебираем t от 0 до limit и переход old[s] + t к сумме s+t·c, не превышающей target. Отдельный массив next не позволяет использовать тот же запас повторно в рамках текущего вида. После обработки всех видов значение для target оптимально по индукции: каждое допустимое решение использует некоторое t монет последнего вида и оптимальный остаток для предыдущих. Время O(target × сумма(limit+1)) в грубой оценке, память O(target). Для больших запасов возможны более быстрые оптимизации, но важно сохранить ограничение количества.'
+- code: "def min_coins(coins,limits,target):\n    inf = float('inf')\n    dp = [0]+[inf]*target\n    for coin,limit in zip(coins,limits):\n        nxt = [inf]*(target+1)\n        for s in range(target+1):\n            if dp[s] == inf:\n                continue\n            for count in range(min(limit,(target-s)//coin)+1):\n                dst = s+count*coin\n                nxt[dst] = min(nxt[dst],dp[s]+count)\n        dp = nxt\n    return -1 if dp[target] == inf else dp[target]\n\nassert min_coins([1,3],[2,1],5) == 3\nassert min_coins([2],[1],4) == -1\nassert min_coins([2,2],[1,1],4) == 2\nassert min_coins([],[],0) == 0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Обычный DP для неограниченного числа монет нарушает запас. Длины coins и limits равны, номиналы положительны, запасы неотрицательны.
+sources:
+- https://docs.python.org/3/library/functions.html#min

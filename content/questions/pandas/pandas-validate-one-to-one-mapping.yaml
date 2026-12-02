@@ -1,0 +1,16 @@
+slug: pandas-validate-one-to-one-mapping
+title: Найти ключи с несколькими известными значениями
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame key и value типа string; key заполнен, value может быть NA. Верните отсортированный Series ключей, у которых встречается более одного различного известного value. Повтор одного значения не создаёт конфликт; NA не считается значением. Пример (A,x),(A,x),(A,y),(B,NA),(B,x) → ['A']; (C,NA) → пустой результат.
+answer:
+- p: Сгруппируйте по key и вычислите nunique(dropna=True); оставьте ключи со значением больше единицы.
+- h: Ход решения
+- p: 'Nunique учитывает разные значения внутри каждой группы, поэтому повтор одинакового значения не увеличивает показатель. dropna=True исключает неизвестные значения из числа вариантов: группа с одним известным value и любым количеством NA не конфликтует по заданному контракту. Группа только с NA имеет ноль известных значений и тоже не возвращается. Отбор по >1 обнаруживает несовместимую однозначность ключа; он не определяет, какое значение является правильным. Сортировка фиксирует порядок результата, а пустая таблица даёт пустой Series.'
+- code: "import pandas as pd\n\ndef conflicting_keys(df):\n    counts=df.groupby('key')['value'].nunique(dropna=True)\n    return counts[counts>1].index.to_series(index=None).astype('string').sort_values().reset_index(drop=True)\n\ndf=pd.DataFrame({'key':pd.Series(['A','A','A','B','B','C'],dtype='string'),'value':pd.Series(['x','x','y',None,'x',None],dtype='string')})\nassert conflicting_keys(df).tolist()==['A']\nassert conflicting_keys(df.iloc[5:]).empty\nassert conflicting_keys(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Если NA означает самостоятельное допустимое значение, его исключение неверно; здесь это неизвестное значение по условию.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.nunique.html

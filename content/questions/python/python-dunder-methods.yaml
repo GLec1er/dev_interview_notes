@@ -1,0 +1,44 @@
+slug: python-dunder-methods
+title: Что такое dunder-методы и чем __str__ отличается от __repr__?
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое магические (dunder) методы? Чем `__str__` отличается от `__repr__`, и что произойдёт с хешируемостью класса, если определить `__eq__`?"
+answer:
+  - p: "Dunder-методы (double underscore) — это протоколы, через которые объект подключается к синтаксису языка: операторам, встроенным функциям и конструкциям. `__str__` задаёт «человекочитаемую» строку для `print` и `str()`, а `__repr__` — однозначное представление для разработчика, которое видно в REPL и внутри коллекций."
+  - h: Основные пары
+  - p: "`__str__` вызывается `str()` и `print`; если его нет, используется `__repr__`. `__repr__` вызывается `repr()` и при показе объекта в списках и словарях, поэтому его стоит делать похожим на выражение, создающее объект. Арифметика подключается через `__add__`/`__eq__` и подобные, протокол итерации — через `__iter__`/`__next__`, контейнерность — через `__len__`/`__getitem__`/`__contains__`."
+  - code: |
+      class Vector:
+          def __init__(self, x, y):
+              self.x, self.y = x, y
+
+          def __repr__(self):
+              return f"Vector({self.x}, {self.y})"
+
+          def __add__(self, other):
+              return Vector(self.x + other.x, self.y + other.y)
+
+          def __eq__(self, other):
+              return (self.x, self.y) == (other.x, other.y)
+
+          def __len__(self):
+              return 2
+
+      v = Vector(1, 2) + Vector(3, 4)
+      print(v)
+      print(len(v))
+      print(v == Vector(4, 6))
+      print(hash(v) if v.__hash__ else "__hash__ = None")
+    lang: python
+    runnable: true
+    expect: |
+      Vector(4, 6)
+      2
+      True
+      __hash__ = None
+  - warning: "Определив `__eq__`, вы автоматически получаете `__hash__ = None` — объект становится нехешируемым и не сможет быть ключом словаря. Это защита от нарушения контракта «равные объекты — равные хеши»: либо определяйте `__hash__` согласованно с `__eq__`, либо используйте `@dataclass(frozen=True)`, который сделает это за вас."
+  - info: "Полный список протоколов — в разделе «Data model» документации. На собеседовании часто спрашивают про `__init__`/`__new__`, `__enter__`/`__exit__`, `__getattr__`/`__getattribute__` и `__call__`."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html

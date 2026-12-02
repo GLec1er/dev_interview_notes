@@ -1,0 +1,35 @@
+slug: algorithms
+title: Алгоритмы и структуры данных
+profession: Разработчик
+description: От оценки сложности и работы с массивами до графов и динамического программирования.
+steps:
+  - title: Сложность и базовые техники
+    category: algorithms
+    questions: [algo-big-o-complexity, algo-amortized-analysis, algo-count-set-bits, algo-fast-exponentiation]
+  - title: Массивы, хеширование и префиксные суммы
+    category: algorithms
+    questions: [algo-two-sum, algo-group-anagrams, algo-product-of-array-except-self, algo-range-sum-query, algo-subarray-sum-equals-k, algo-range-addition]
+  - title: Два указателя и скользящее окно
+    category: algorithms
+    questions: [algo-valid-palindrome, algo-container-with-most-water, algo-three-sum, algo-max-sum-subarray-k, algo-longest-substring-without-repeating, algo-minimum-window-substring]
+  - title: Поиск, сортировка и интервалы
+    category: algorithms
+    questions: [algo-binary-search, algo-search-in-rotated-sorted-array, algo-koko-eating-bananas, algo-merge-sort, algo-count-inversions, algo-merge-intervals]
+  - title: Стеки, очереди и связные списки
+    category: algorithms
+    questions: [algo-valid-parentheses, algo-min-stack, algo-queue-using-stacks, algo-daily-temperatures, algo-reverse-linked-list, algo-linked-list-cycle]
+  - title: Деревья и префиксные деревья
+    category: algorithms
+    questions: [algo-binary-tree-inorder-traversal, algo-level-order-traversal, algo-validate-bst, algo-lowest-common-ancestor-binary-tree, algo-implement-trie]
+  - title: Кучи и жадный выбор
+    category: algorithms
+    questions: [algo-kth-largest-element, algo-top-k-frequent-elements, algo-merge-k-sorted-lists, algo-find-median-data-stream, algo-jump-game, algo-non-overlapping-intervals]
+  - title: Обходы графов и кратчайшие пути
+    category: algorithms
+    questions: [algo-flood-fill, algo-number-of-islands, algo-course-schedule, algo-union-find-dsu, algo-word-ladder, algo-network-delay-time]
+  - title: Перебор с возвратом
+    category: algorithms
+    questions: [algo-subsets, algo-permutations, algo-combination-sum, algo-n-queens]
+  - title: Динамическое программирование
+    category: algorithms
+    questions: [algo-climbing-stairs, algo-house-robber, algo-best-time-to-buy-and-sell-stock, algo-coin-change, algo-knapsack-01, algo-edit-distance]

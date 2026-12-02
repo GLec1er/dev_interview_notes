@@ -1,0 +1,82 @@
+slug: algo-merge-k-sorted-lists
+title: Слияние k отсортированных списков
+category: algorithms
+difficulty: hard
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: cloudflare
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cloudflare/5.%20All.csv
+- company: mongodb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: anduril
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+question:
+- p: Даны k отсортированных по возрастанию связных списков. Слейте их в один отсортированный список.
+answer:
+- p: 'Держим кучу из текущих голов всех списков. Достаём минимальный элемент, добавляем в результат и кладём в кучу следующий элемент того же списка. Размер кучи не превышает k, поэтому каждая операция стоит O(log k). Альтернатива: слияние пар по принципу «разделяй и властвуй».'
+- h: Идея решения
+- p: 'В Python кортеж `(значение, индекс списка, узел)` в куче должен иметь уникальный второй элемент: при равных значениях сравнение дошло бы до узлов, которые не сравниваются, и выбросило бы TypeError. Поэтому в кортеж добавляют порядковый индекс списка.'
+- code: |
+    import heapq
+
+
+    class ListNode:
+        def __init__(self, val=0, next=None):
+            self.val, self.next = val, next
+
+
+    def from_list(xs):
+        head = None
+        for x in reversed(xs):
+            head = ListNode(x, head)
+        return head
+
+
+    def to_list(node):
+        out = []
+        while node:
+            out.append(node.val)
+            node = node.next
+        return out
+
+
+    def merge_k(lists):
+        heap = [(n.val, i, n) for i, n in enumerate(lists) if n]
+        heapq.heapify(heap)
+        dummy = tail = ListNode()
+        while heap:
+            _, i, node = heapq.heappop(heap)
+            tail.next = node
+            tail = node
+            if node.next:
+                heapq.heappush(heap, (node.next.val, i, node.next))
+        return dummy.next
+
+
+    lists = [from_list([1, 4, 5]), from_list([1, 3, 4]), from_list([2, 6])]
+    assert to_list(merge_k(lists)) == [1, 1, 2, 3, 4, 4, 5, 6]
+    assert merge_k([]) is None
+    print(to_list(merge_k([from_list([]), from_list([0])])))
+  lang: python
+  runnable: true
+  expect: |
+    [0]
+- h: Сложность
+- p: Время O(N log k), где N общее число элементов, память O(k) на кучу. Слияние парами даёт то же O(N log k) без кучи. Последовательное слияние «накопленный результат + очередной список» - это O(N * k).
+- warning: 'Не кладите в кучу узлы без уникального тайбрейка: Python падает на сравнении `ListNode`. Не забывайте пропускать пустые списки. Не создавайте новые узлы, если условие разрешает переиспользовать существующие.'
+- info: 'Та же идея лежит в внешней сортировке: сортированные куски файлов сливаются k-путевым слиянием через кучу.'
+sources:
+- https://leetcode.com/problems/merge-k-sorted-lists/

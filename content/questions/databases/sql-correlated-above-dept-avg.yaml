@@ -1,0 +1,31 @@
+slug: sql-correlated-above-dept-avg
+title: Сотрудники с зарплатой выше средней по отделу
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Выведите сотрудников, зарплата которых выше средней по их отделу. Решите через коррелированный подзапрос и через оконную функцию.
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Коррелированный подзапрос выполняется для каждой строки внешнего запроса, а оконная функция avg() OVER (PARTITION BY dept_id) считает среднее за один проход.
+- h: Разбор
+- p: Коррелированный вариант проще читается, но формально выполняет подзапрос на каждую строку, хотя планировщик иногда оптимизирует его. Оконный вариант вычисляет среднее для партиции и сравнивает значение сразу, для этого оборачиваем его в подзапрос, так как оконные функции нельзя ставить прямо в WHERE.
+- code: |
+    WITH employees(id, name, dept_id, salary, manager_id) AS (
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+             (7, 'Жанна', NULL, 100, 2)
+    )
+    SELECT name, dept_id, salary FROM employees e
+    WHERE salary > (SELECT avg(salary) FROM employees x WHERE x.dept_id = e.dept_id)
+    ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    Анна|10|300
+    Дарья|20|180
+- warning: 'Для Жанны dept_id равен NULL: сравнение x.dept_id = NULL не истинно, подзапрос вернёт NULL, и строка не пройдёт фильтр.'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

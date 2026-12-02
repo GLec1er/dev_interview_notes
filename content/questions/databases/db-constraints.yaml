@@ -1,0 +1,18 @@
+slug: db-constraints
+title: "Какие ограничения целостности есть в SQL?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Перечислите ограничения (constraints) в SQL и зачем они нужны, если есть проверки в коде."
+answer:
+  - p: "Основные ограничения: `NOT NULL`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK`, а в PostgreSQL также `EXCLUDE`. Они гарантируют корректность данных на уровне СУБД независимо от того, какой сервис пишет, и проверяются атомарно, без гонок, в отличие от проверки в приложении «сначала SELECT, затем INSERT»."
+  - h: "Пример"
+  - code: "CREATE TABLE products (\n  id int PRIMARY KEY,\n  price numeric(10,2) NOT NULL CHECK (price >= 0),\n  sku text NOT NULL UNIQUE\n);\nDO $$ BEGIN\n  INSERT INTO products VALUES (1, -5, 'a');\nEXCEPTION WHEN check_violation THEN RAISE NOTICE 'bad price'; END $$;\nSELECT count(*) FROM products;\n"
+    lang: sql
+    runnable: true
+    expect: "0\n"
+  - p: "`EXCLUDE` обобщает уникальность: например, запрещает пересекающиеся интервалы бронирования одного номера (`EXCLUDE USING gist (room WITH =, during WITH &&)`). Ограничения можно объявлять `DEFERRABLE`, чтобы проверять в конце транзакции."
+  - warning: "Проверка в приложении не заменяет ограничение: при двух конкурентных запросах оба пройдут `SELECT` и оба вставят дубль. Проверка в коде нужна для понятных сообщений об ошибках, ограничение — для гарантии."
+sources:
+  - https://www.postgresql.org/docs/15/ddl-constraints.html

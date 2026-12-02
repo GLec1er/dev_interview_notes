@@ -1,0 +1,63 @@
+slug: algo-find-median-data-stream
+title: 'Медиана потока чисел: две кучи'
+category: algorithms
+difficulty: hard
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: spotify
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Spotify/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+- company: anduril
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+question:
+- p: Числа поступают по одному. Нужно уметь добавлять число и в любой момент возвращать медиану всех полученных.
+answer:
+- p: 'Держим две кучи: max-кучу для меньшей половины и min-кучу для большей. Размеры отличаются не более чем на один. Тогда медиана - вершина большей кучи или среднее двух вершин. Добавление O(log n), чтение медианы O(1).'
+- h: Идея решения
+- p: 'Новое число кладём в нижнюю половину (в Python храним отрицательные значения), затем переносим её максимум в верхнюю. Если верхняя стала больше нижней, возвращаем один элемент обратно. Так выполняется инвариант: все элементы нижней кучи не больше элементов верхней, а размеры отличаются максимум на единицу.'
+- code: |
+    import heapq
+
+
+    class MedianFinder:
+        def __init__(self):
+            self.low = []
+            self.high = []
+
+        def add(self, x):
+            heapq.heappush(self.low, -x)
+            heapq.heappush(self.high, -heapq.heappop(self.low))
+            if len(self.high) > len(self.low):
+                heapq.heappush(self.low, -heapq.heappop(self.high))
+
+        def median(self):
+            if len(self.low) > len(self.high):
+                return float(-self.low[0])
+            return (-self.low[0] + self.high[0]) / 2
+
+
+    m = MedianFinder()
+    res = []
+    for x in [1, 2, 3, 10]:
+        m.add(x)
+        res.append(m.median())
+    assert res == [1.0, 1.5, 2.0, 2.5]
+    print(res)
+  lang: python
+  runnable: true
+  expect: |
+    [1.0, 1.5, 2.0, 2.5]
+- h: Сложность
+- p: Добавление O(log n), медиана O(1), память O(n).
+- warning: 'Нельзя хранить всё в отсортированном списке и вставлять через `bisect.insort`: вставка линейна. Следите за знаком в max-куче на `heapq`. Типичные follow-up: если числа лежат в небольшом диапазоне, используйте счётчики по значениям; если нужна скользящая медиана, потребуется удаление произвольного элемента.'
+- info: Если все числа от 0 до 100, достаточно массива счётчиков и медиана ищется за O(100). Это пример того, как знание ограничений ускоряет решение.
+sources:
+- https://leetcode.com/problems/find-median-from-data-stream/

@@ -1,0 +1,19 @@
+slug: db-serializable-ssi
+title: "Как работает SERIALIZABLE в PostgreSQL (SSI)?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Как PostgreSQL обеспечивает уровень SERIALIZABLE и какова цена?"
+answer:
+  - p: "SERIALIZABLE в PostgreSQL построен на Serializable Snapshot Isolation (SSI): транзакции работают на снимках, как на REPEATABLE READ, но система отслеживает опасные цепочки rw-зависимостей (одна транзакция читает то, что другая пишет) и прерывает одну из участников с ошибкой сериализации, если возможен цикл. Блокировок чтения нет, но возможны ложные отказы."
+  - h: "Как это устроено"
+  - p: "Чтения регистрируются как предикатные блокировки `SIRead` (видны в `pg_locks`). Они не блокируют никого, а лишь помогают найти зависимость «читатель до писателя». Если в графе зависимостей обнаруживается структура из двух подряд идущих rw-рёбер (pivot), одну транзакцию откатывают с SQLSTATE `40001`."
+  - code: "BEGIN ISOLATION LEVEL SERIALIZABLE;\nSELECT count(*) FROM doctors WHERE on_call;\nUPDATE doctors SET on_call = false WHERE id = 1;\nCOMMIT; -- может завершиться ошибкой 40001\n"
+    lang: sql
+  - p: "Цена: дополнительная память под предикатные блокировки, возможные ложные срабатывания (блокировка уровня страницы или таблицы при нехватке ресурсов), обязательная повторяемость транзакций в коде. Взамен приложению не надо рассуждать о тонких аномалиях."
+  - warning: "SERIALIZABLE гарантирует корректность только если все конкурирующие транзакции тоже в SERIALIZABLE. Смешивание с более слабыми уровнями ломает гарантию."
+  - info: "Помечайте только читающие транзакции как `READ ONLY DEFERRABLE`: они дождутся безопасного снимка и никогда не будут прерваны."
+sources:
+  - https://www.postgresql.org/docs/15/transaction-iso.html#XACT-SERIALIZABLE
+  - https://www.postgresql.org/docs/15/applevel-consistency.html

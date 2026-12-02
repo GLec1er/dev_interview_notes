@@ -1,0 +1,55 @@
+slug: algo-symmetric-tree
+title: Является ли бинарное дерево симметричным
+category: algorithms
+difficulty: easy
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+question:
+- p: Проверьте, что бинарное дерево является зеркальным отражением самого себя относительно центра.
+answer:
+- p: 'Дерево симметрично, если его левое и правое поддеревья - зеркальные копии. Для этого пишем функцию, которая сравнивает две вершины: значения равны, левый ребёнок первой зеркален правому ребёнку второй и наоборот.'
+- h: Идея решения
+- p: Функция `mirror(a, b)` возвращает True, когда обе вершины пусты; False, если пуста только одна или значения различаются; иначе рекурсивно сравнивает пары `(a.left, b.right)` и `(a.right, b.left)`. Стартуем с `mirror(root.left, root.right)`. Итеративный вариант кладёт такие пары в очередь и сравнивает их по одной.
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def mirror(a, b):
+        if a is None and b is None:
+            return True
+        if a is None or b is None or a.val != b.val:
+            return False
+        return mirror(a.left, b.right) and mirror(a.right, b.left)
+
+
+    def is_symmetric(root):
+        return root is None or mirror(root.left, root.right)
+
+
+    assert is_symmetric(build([1, 2, 2, 3, 4, 4, 3]))
+    assert not is_symmetric(build([1, 2, 2, None, 3, None, 3]))
+    print(is_symmetric(build([1, 2, 2])), is_symmetric(build([1, 2, 3])))
+  lang: python
+  runnable: true
+  expect: |
+    True False
+- h: Сложность
+- p: Время O(n), память O(h).
+- warning: 'Нельзя сравнивать обходы «в лоб» без маркеров пустых мест: деревья разной формы могут давать одинаковые последовательности значений (например, [2,3,None] и [2,None,3]). Сравнивайте структуру, а не только значения.'
+- info: Эта задача - мягкое введение в «обход двух деревьев одновременно». Те же приёмы нужны для проверки равенства деревьев и поиска поддерева.
+sources:
+- https://leetcode.com/problems/symmetric-tree/

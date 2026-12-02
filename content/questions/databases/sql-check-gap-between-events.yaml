@@ -1,0 +1,24 @@
+slug: sql-check-gap-between-events
+title: Пользователи с паузой больше суток
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица events(user_id int not null, id int primary key, ts timestamptz not null) содержит события. Найдите пользователей, у которых между соседними событиями по (ts,id) есть пауза строго больше 24 часов. Пауза ровно 24 часа не подходит. Пример события 1 января 00:00 и 2 января 00:00:01 → пользователь включён; только одно событие → нет. Верните user_id один раз, по возрастанию.
+answer:
+- p: Вычислите LAG(ts) внутри пользователя и выберите DISTINCT пользователей с разницей больше interval '24 hours'.
+- h: Ход решения
+- p: LAG обращается к непосредственно предыдущей строке в детерминированном порядке ts,id. Для первой строки предыдущего события нет, разница NULL и условие не проходит. Строгое сравнение исключает границу ровно 24 часа; интервал задан часами, чтобы измерять физическую длительность между timestamptz, а не зависеть от календарного дня в локальной зоне. DISTINCT убирает повтор пользователя, если несколько пауз удовлетворяют условию. Одинокие и отсутствующие пользователи не возвращаются. Уникальный id разрешает совпадения времени.
+- code: 'CREATE TEMP TABLE events(user_id int not null,id int primary key,ts timestamptz not null);
+
+    INSERT INTO events VALUES (1,1,''2026-01-01 00:00+00''),(1,2,''2026-01-02 00:00:01+00''),(2,3,''2026-01-01 00:00+00''),(2,4,''2026-01-02 00:00+00''),(3,5,''2026-01-01 00:00+00'');
+
+    WITH x AS (SELECT *,lag(ts) OVER (PARTITION BY user_id ORDER BY ts,id) prev FROM events)
+
+    SELECT DISTINCT user_id FROM x WHERE ts-prev>interval ''24 hours'' ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: '1'
+- warning: Фильтрация событий до LAG способна изменить соседство и создать ложную паузу. Здесь все события участвуют в порядке.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

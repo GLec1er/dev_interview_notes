@@ -1,0 +1,25 @@
+slug: python-generator-send-close
+title: "Как работают send, throw и close у генераторов?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Объясните двустороннюю связь с генератором: send(), throw(), close(), GeneratorExit."
+answer:
+  - p: "`yield` в Python является выражением: `x = yield value` отдаёт `value` наружу, а в `x` получает то, что передали через `gen.send(...)`. Метод `throw()` бросает исключение внутрь в точке `yield`, `close()` бросает `GeneratorExit`, чтобы генератор мог прибраться. Так генераторы становятся сопрограммами."
+  - h: "send"
+  - p: "Первый вызов обязан быть `next(g)` или `g.send(None)`: он «прогревает» генератор до первого `yield`. Только после этого `send(v)` подставляет значение."
+  - code: "def averager():\n    total = 0\n    count = 0\n    avg = None\n    while True:\n        x = yield avg\n        total += x\n        count += 1\n        avg = total / count\n\na = averager()\nnext(a)\nprint(a.send(10))\nprint(a.send(20))\nprint(a.send(60))\n"
+    lang: python
+    runnable: true
+    expect: "10.0\n15.0\n30.0"
+  - h: "throw и close"
+  - code: "def worker():\n    try:\n        while True:\n            try:\n                yield\n            except ValueError:\n                print(\"recovered\")\n    finally:\n        print(\"cleanup\")\n\nw = worker()\nnext(w)\nw.throw(ValueError)\nw.close()\n"
+    lang: python
+    runnable: true
+    expect: "recovered\ncleanup"
+  - warning: "Если в ответ на `GeneratorExit` генератор сделает ещё один `yield`, `close()` поднимет `RuntimeError`. Не перехватывайте `GeneratorExit` голым `except:` без повторного бросания. Вызов `send(не None)` на непрогретом генераторе даёт `TypeError`."
+  - info: "Сборщик мусора вызывает `close()` у недоработавших генераторов, поэтому `finally` в них выполняется, но момент не гарантирован. Для детерминированной очистки оборачивайте в `contextlib.closing`."
+sources:
+  - https://docs.python.org/3/reference/expressions.html#generator-iterator-methods
+  - https://peps.python.org/pep-0342/

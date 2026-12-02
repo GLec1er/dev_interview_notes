@@ -1,0 +1,35 @@
+slug: sql
+title: Базы данных и SQL
+profession: Backend-разработчик и аналитик
+description: От фильтрации и JOIN до транзакций, диагностики запросов и масштабирования PostgreSQL.
+steps:
+  - title: Выборка, сортировка и NULL
+    category: databases
+    questions: [sql-select-where-filter, sql-order-limit-offset, db-null-three-valued-logic, sql-like-between-dates, sql-case-when-buckets]
+  - title: Объединения и подзапросы
+    category: databases
+    questions: [sql-inner-join-basic, sql-left-join-no-match, sql-full-outer-join-reconcile, sql-exists-vs-in, sql-not-in-null-trap, sql-union-vs-union-all]
+  - title: Группировка и агрегаты
+    category: databases
+    questions: [sql-group-by-count, sql-where-vs-having, sql-count-distinct-null, sql-find-duplicates-having, sql-conditional-aggregation-pivot]
+  - title: Оконные функции и аналитика
+    category: databases
+    questions: [sql-rank-dense-row-number, sql-top-n-per-group, sql-running-total-window, sql-moving-average-3, sql-lag-month-over-month, sql-sessionization-gap]
+  - title: CTE, иерархии и рекурсия
+    category: databases
+    questions: [sql-cte-monthly-share, sql-recursive-cte-hierarchy, sql-recursive-cte-cycle-safe, sql-recursive-bill-of-materials]
+  - title: Проектирование схемы и изменение данных
+    category: databases
+    questions: [db-primary-key-surrogate-vs-natural, db-constraints, db-foreign-keys-on-delete, db-normalization-1nf-3nf, db-denormalization, sql-upsert-on-conflict]
+  - title: Индексы и планы выполнения
+    category: databases
+    questions: [db-what-is-index, db-composite-index-order, db-covering-index, db-partial-index, db-explain-vs-explain-analyze, db-join-algorithms]
+  - title: Транзакции и видимость данных
+    category: databases
+    questions: [db-transaction-basics, db-acid, db-isolation-levels, db-mvcc, db-write-skew, db-serializable-ssi]
+  - title: Блокировки и эксплуатация
+    category: databases
+    questions: [db-row-locks-select-for-update, db-deadlock, db-skip-locked-queue, db-vacuum, db-bloat-autovacuum, db-zero-downtime-migrations]
+  - title: Репликация и распределение данных
+    category: databases
+    questions: [db-partitioning, db-replication-sync-async, db-logical-vs-physical-replication, db-replication-lag-read-your-writes, db-sharding, db-shard-key-choice]

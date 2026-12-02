@@ -1,0 +1,18 @@
+slug: algo-min-cost-path-with-teleports
+title: Кратчайший путь с одним бесплатным переходом
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан ориентированный граф с неотрицательными целыми весами. Можно один раз пройти любое ребро бесплатно или не использовать эту возможность. Найдите минимальную стоимость пути start→finish, либо None, если путь отсутствует. Пример [(0,1,5),(1,2,2),(0,2,10)] от 0 до 2 → 0 (бесплатно по прямому ребру); [(0,1,5),(1,2,2)] → 2. Путь из вершины в себя стоит 0.
+answer:
+- p: Запустите Дейкстру по состояниям (вершина, использован ли бесплатный переход). Для каждого ребра доступны обычный переход и, если возможность ещё не использована, бесплатный.
+- h: Инвариант и сложность
+- p: 'Одна вершина представляет два разных состояния, потому что доступные будущие переходы зависят от использованной возможности. Все веса графа состояний неотрицательны: обычное ребро имеет исходный вес, бесплатное — ноль. Поэтому Дейкстра извлекает актуальные состояния в порядке минимальной стоимости; первое извлечение любой версии finish даёт оптимум. Для каждого исходного ребра рассматриваются не более трёх переходов между слоями. Время O((n+m) log(n+m)) с кучей и устаревшими записями, память O(n+m).'
+- code: "from heapq import heappush,heappop\n\ndef min_cost(n,edges,start,finish):\n    adj=[[] for _ in range(n)]\n    for u,v,w in edges: adj[u].append((v,w))\n    inf=float('inf');dist=[[inf,inf] for _ in range(n)]\n    dist[start][0]=0;heap=[(0,start,0)]\n    while heap:\n        cost,u,used=heappop(heap)\n        if cost!=dist[u][used]: continue\n        if u==finish: return cost\n        for v,w in adj[u]:\n            for next_cost,next_used in ((cost+w,used),(cost,1)) if not used else ((cost+w,used),):\n                if next_cost<dist[v][next_used]:\n                    dist[v][next_used]=next_cost\n                    heappush(heap,(next_cost,v,next_used))\n    return None\n\nassert min_cost(3,[(0,1,5),(1,2,2),(0,2,10)],0,2)==0\nassert min_cost(3,[(0,1,5),(1,2,2)],0,2)==2\nassert min_cost(2,[],0,1) is None\nassert min_cost(1,[],0,0)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Одна отметка расстояния на вершину потеряет различие между использованной и доступной скидкой. Отрицательные веса исключены.
+sources:
+- https://docs.python.org/3/library/heapq.html

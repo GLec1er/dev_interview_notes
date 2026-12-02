@@ -1,0 +1,18 @@
+slug: algo-distinct-subsequence-count
+title: Число способов получить строку удалением символов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Даны строки source и target. Посчитайте число различных наборов позиций source, образующих target после удаления остальных символов. Пустой target получается одним способом. Пример source='bab', target='ab' → 1; source='aaa', target='aa' → 3. Символы сравниваются как элементы строк Python.
+answer:
+- p: DP[j] хранит число способов получить первые j символов target из обработанного префикса source. При совпадении символов добавляйте dp[j−1], проходя j справа налево.
+- h: Инвариант и сложность
+- p: 'Для очередного символа source каждый способ либо не использует его и уже был в dp[j], либо использует как последний символ целевого префикса и продолжает один из dp[j−1] старого состояния. Эти способы различаются набором позиций и не пересекаются. Обратный проход по j обязателен: dp[j−1] ещё относится к предыдущему префиксу source и текущий символ не может использоваться дважды. dp[0]=1 представляет пустую последовательность, включая пустой source. Время O(len(source)×len(target)), память O(len(target)); результат может быть большим.'
+- code: "def subsequences(source,target):\n    dp = [0]*(len(target)+1)\n    dp[0] = 1\n    for char in source:\n        for j in range(len(target),0,-1):\n            if char == target[j-1]:\n                dp[j] += dp[j-1]\n    return dp[-1]\n\nassert subsequences('bab','ab') == 1\nassert subsequences('aaa','aa') == 3\nassert subsequences('','') == 1\nassert subsequences('a','aa') == 0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Прямой проход по target повторно использует один символ source. Разные наборы позиций считаются разными, даже если полученная строка одинакова.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str

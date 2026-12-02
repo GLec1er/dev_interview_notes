@@ -1,0 +1,41 @@
+slug: sql-anti-join-not-exists
+title: Анти-джойн тремя способами
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Найдите отделы без сотрудников тремя способами и скажите, какой из них самый надёжный.
+- code: |
+    departments(id, name)
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Работают NOT EXISTS, LEFT JOIN ... IS NULL и NOT IN. Самый безопасный по отношению к NULL это NOT EXISTS, а NOT IN опасен.
+- h: Разбор
+- p: Планировщик PostgreSQL умеет превращать NOT EXISTS и LEFT JOIN с проверкой NULL в один и тот же Hash Anti Join, поэтому по скорости они обычно равны. NOT IN с подзапросом по колонке, где есть NULL, возвращает пустой результат. В данных ниже у Жанны dept_id равен NULL, и именно из-за этого NOT IN даёт неверный ответ.
+- code: |
+    WITH departments(id, name) AS (
+      VALUES (10, 'Разработка'), (20, 'Продажи'), (30, 'Аналитика')
+    ),
+    employees(id, name, dept_id, salary, manager_id) AS (
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+             (7, 'Жанна', NULL, 100, 2)
+    )
+    SELECT 'not_exists' AS method, string_agg(d.name, ',') AS depts
+    FROM departments d WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.dept_id = d.id)
+    UNION ALL
+    SELECT 'left_join', string_agg(d.name, ',')
+    FROM departments d LEFT JOIN employees e ON e.dept_id = d.id WHERE e.id IS NULL
+    UNION ALL
+    SELECT 'not_in', string_agg(d.name, ',')
+    FROM departments d WHERE d.id NOT IN (SELECT dept_id FROM employees);
+  lang: sql
+  runnable: true
+  expect: |
+    not_exists|Аналитика
+    left_join|Аналитика
+    not_in|
+- warning: Последняя строка результата пуста именно из-за NULL внутри подзапроса NOT IN.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

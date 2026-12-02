@@ -1,0 +1,39 @@
+slug: sql-recursive-cte-calendar
+title: 'Рекурсивный CTE: генерация последовательности дат'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Постройте календарь дней с 1 по 7 января 2024 и подсчитайте количество заказов за каждый день, включая дни без заказов.
+- code: |
+    orders(id, created_at)
+  lang: text
+answer:
+- p: Календарь можно получить рекурсивным CTE или generate_series, затем присоединить факты через LEFT JOIN и посчитать count по ключу правой таблицы.
+- h: Разбор
+- p: 'В PostgreSQL проще использовать generate_series, но рекурсивный вариант работает в любой СУБД со стандартным SQL и часто встречается в заданиях. Важно считать count(o.id), а не count(*): во втором случае каждый пустой день дал бы 1.'
+- code: |
+    WITH RECURSIVE days(d) AS (
+      SELECT DATE '2024-01-01'
+      UNION ALL
+      SELECT d + 1 FROM days WHERE d < DATE '2024-01-07'
+    ),
+    orders(id, created_at) AS (
+      VALUES (1, DATE '2024-01-02'), (2, '2024-01-02'), (3, '2024-01-05')
+    )
+    SELECT d, count(o.id) AS orders_cnt
+    FROM days LEFT JOIN orders o ON o.created_at = days.d
+    GROUP BY d ORDER BY d;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|0
+    2024-01-02|2
+    2024-01-03|0
+    2024-01-04|0
+    2024-01-05|1
+    2024-01-06|0
+    2024-01-07|0
+- warning: Условие остановки рекурсии обязательно. Без WHERE d < ... запрос будет генерировать строки бесконечно.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

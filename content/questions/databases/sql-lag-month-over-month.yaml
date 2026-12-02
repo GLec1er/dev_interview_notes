@@ -1,0 +1,33 @@
+slug: sql-lag-month-over-month
+title: 'LAG: изменение выручки к предыдущему месяцу'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Для помесячной выручки покажите значение предыдущего месяца и прирост в процентах.
+- code: |
+    monthly(month, revenue)
+  lang: text
+answer:
+- p: lag(revenue) OVER (ORDER BY month) возвращает значение предыдущей строки. Для первой строки результат NULL, если не задано значение по умолчанию.
+- h: Разбор
+- p: Оконные функции lag и lead смотрят на соседние строки внутри окна без самосоединения. Второй аргумент задаёт смещение, третий значение по умолчанию. Чтобы избежать деления на ноль при расчёте процента, делитель оборачивают в NULLIF.
+- code: |
+    WITH monthly(month, revenue) AS (
+      VALUES (DATE '2024-01-01', 800), ('2024-02-01', 800), ('2024-03-01', 650), ('2024-04-01', 975)
+    )
+    SELECT month, revenue,
+           lag(revenue) OVER (ORDER BY month) AS prev,
+           round(100.0 * (revenue - lag(revenue) OVER (ORDER BY month))
+                 / nullif(lag(revenue) OVER (ORDER BY month), 0), 1) AS growth_pct
+    FROM monthly ORDER BY month;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|800||
+    2024-02-01|800|800|0.0
+    2024-03-01|650|800|-18.8
+    2024-04-01|975|650|50.0
+- warning: Если в данных пропущен месяц, lag возьмёт предыдущую существующую строку, а не календарный месяц. Сначала дополните ряд через generate_series.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

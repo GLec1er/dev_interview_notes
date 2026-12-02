@@ -1,0 +1,49 @@
+slug: python-context-managers
+title: "Как работает with и как написать свой менеджер контекста?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что происходит при `with`? Как создать менеджер контекста классом и через contextlib?"
+answer:
+  - p: "`with` вызывает `__enter__` при входе и гарантированно `__exit__` при выходе, даже если внутри было исключение. Так закрывают файлы, освобождают замки, откатывают транзакции. Свой менеджер пишут классом с этими двумя методами или функцией-генератором с декоратором `@contextlib.contextmanager`."
+  - code: |
+      from contextlib import contextmanager
+
+      class Tag:
+          def __enter__(self):
+              print("enter")
+              return self
+
+          def __exit__(self, exc_type, exc, tb):
+              print("exit", exc_type.__name__ if exc_type else None)
+              return True
+
+      with Tag():
+          raise ValueError("boom")
+
+      @contextmanager
+      def section(name):
+          print("start", name)
+          try:
+              yield name
+          finally:
+              print("end", name)
+
+      with section("db") as s:
+          print("inside", s)
+    lang: python
+    runnable: true
+    expect: |
+      enter
+      exit ValueError
+      start db
+      inside db
+      end db
+  - h: "Детали"
+  - p: "`__exit__` получает тип, значение и traceback исключения. Если он вернёт истинное значение, исключение подавляется (как в примере); при ложном (по умолчанию `None`) исключение продолжает распространяться. В `@contextmanager` код до `yield` это enter, после это exit, а исключение попадает внутрь генератора в точку `yield`."
+  - p: "Полезные заготовки из `contextlib`: `suppress`, `closing`, `redirect_stdout`, `ExitStack` для динамического числа менеджеров, `asynccontextmanager` для `async with`."
+  - warning: "В `@contextmanager` очистку нужно оборачивать в `try/finally`: иначе при исключении внутри блока код после `yield` не выполнится. И не подавляйте исключения без нужды: вернуть `True` из `__exit__` легко случайно."
+sources:
+  - https://docs.python.org/3/library/contextlib.html
+  - https://docs.python.org/3/reference/datamodel.html#with-statement-context-managers

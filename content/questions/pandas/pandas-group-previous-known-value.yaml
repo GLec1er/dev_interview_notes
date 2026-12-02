@@ -1,0 +1,16 @@
+slug: pandas-group-previous-known-value
+title: Предыдущее известное значение внутри группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны sensor типа string, seq типа Int64 и value типа Float64. sensor и seq заполнены, пара уникальна. Для каждой строки добавьте previous_known — последнее известное value среди строго предыдущих строк датчика по seq; если его нет, NA. Сохраните исходные порядок и индекс. Пример A: 2,NA,4,NA → NA,2,2,4; B с одним значением → NA.'
+answer:
+- p: Отсортируйте по sensor и seq, выполните groupby.ffill для value и сдвиньте заполненный результат на одну строку внутри той же группы; восстановите порядок.
+- h: Ход решения
+- p: 'Forward fill переносит последнее известное значение через пропуски, а последующий групповой shift исключает текущую строку. Порядок операций важен: текущая известная величина не должна стать собственной предыдущей. Сдвиг снова выполняется отдельно по sensor, чтобы значение одного датчика не попало к другому. Временная позиция возвращает исходный порядок и индекс, который может быть неуникальным. Если до текущей строки нет известного значения, результат остаётся NA. Пустая таблица даёт пустой результат.'
+- code: "import pandas as pd\n\ndef previous_known(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    filled=x.groupby('sensor')['value'].ffill()\n    x['previous_known']=filled.groupby(x['sensor']).shift().astype('Float64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'sensor':pd.Series(['A','A','A','A','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1],dtype='Int64'),'value':pd.Series([2,None,4,None,7],dtype='Float64')})\nout=previous_known(df)['previous_known']\nassert pd.isna(out.iloc[0]) and out.iloc[1:4].tolist()==[2,2,4] and pd.isna(out.iloc[4])\nassert previous_known(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Обычный shift вернёт NA после пропущенной строки и не найдёт более раннее известное значение. Вход не содержит зарезервованного _pos.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.ffill.html

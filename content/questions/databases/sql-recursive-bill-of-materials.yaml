@@ -1,0 +1,37 @@
+slug: sql-recursive-bill-of-materials
+title: 'Спецификация изделия: суммарное количество деталей'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Изделие состоит из узлов и деталей, узлы тоже состоят из деталей и других узлов. Посчитайте, сколько каждой детали нужно на одно изделие верхнего уровня.
+- code: |
+    parts(parent, child, qty)
+  lang: text
+answer:
+- p: Рекурсивный CTE разворачивает дерево, на каждом шаге умножая количество на коэффициент вложенности, затем результат суммируется по конечным деталям.
+- h: Разбор
+- p: Количество на уровне n равно произведению qty вдоль пути от корня. Поэтому в рекурсивной части мы умножаем накопленное количество на qty связи. В конце группируем по детали и суммируем, так как одна деталь может входить в разные узлы. Для деталей без дочерних элементов (листьев) проверяем отсутствие записей в parent.
+- code: |
+    WITH RECURSIVE parts(parent, child, qty) AS (
+      VALUES ('bike', 'frame', 1), ('bike', 'wheel', 2), ('wheel', 'spoke', 36), ('wheel', 'tire', 1),
+             ('frame', 'bolt', 4), ('wheel', 'bolt', 2)
+    ),
+    explode AS (
+      SELECT child, qty FROM parts WHERE parent = 'bike'
+      UNION ALL
+      SELECT p.child, e.qty * p.qty FROM explode e JOIN parts p ON p.parent = e.child
+    )
+    SELECT child AS part, sum(qty) AS total_qty
+    FROM explode
+    WHERE child NOT IN (SELECT parent FROM parts)
+    GROUP BY child ORDER BY child;
+  lang: sql
+  runnable: true
+  expect: |
+    bolt|8
+    spoke|72
+    tire|2
+- info: Фильтр NOT IN здесь безопасен, потому что parent не содержит NULL. Иначе используйте NOT EXISTS.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,32 @@
+slug: sql-compare-account-snapshots
+title: Изменения записей между двумя снимками
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Есть old_accounts(id int primary key, balance numeric) и new_accounts с такой же схемой. Верните каждый ID из объединения снимков и статус added, removed, changed или same. Два NULL balance считаются равными; NULL и число различаются. Пример old [(1,5),(2,NULL)], new [(2,NULL),(3,7)] → removed, same, added по ID. Изменение 5 на 6 даёт changed.
+answer:
+- p: Соедините снимки FULL OUTER JOIN по ID. Сначала определите отсутствие строки по непустому первичному ключу, затем сравните balance оператором IS DISTINCT FROM.
+- h: Ход решения
+- p: FULL OUTER JOIN сохраняет ключи, присутствующие только в одном снимке, а первичные ключи не допускают NULL и позволяют отличить отсутствие строки от присутствующей строки с NULL balance. Для общих строк IS DISTINCT FROM считает два NULL равными и отличает NULL от числа; обычное <> вернуло бы UNKNOWN. CASE сначала определяет added и removed, затем changed и same. Уникальность ключей предотвращает размножение строк при соединении. При пустых снимках вывод пуст; порядок задаётся ORDER BY.
+- code: 'CREATE TEMP TABLE old_accounts(id int primary key,balance numeric);
+
+    CREATE TEMP TABLE new_accounts(id int primary key,balance numeric);
+
+    INSERT INTO old_accounts VALUES (1,5),(2,NULL),(4,5);
+
+    INSERT INTO new_accounts VALUES (2,NULL),(3,7),(4,6);
+
+    SELECT coalesce(o.id,n.id),CASE WHEN o.id IS NULL THEN ''added'' WHEN n.id IS NULL THEN ''removed'' WHEN o.balance IS DISTINCT FROM n.balance THEN ''changed'' ELSE ''same'' END FROM old_accounts o FULL JOIN new_accounts n ON o.id=n.id ORDER BY 1;'
+  lang: sql
+  runnable: true
+  expect: '1|removed
+
+    2|same
+
+    3|added
+
+    4|changed'
+- warning: Проверка balance IS NULL не показывает, отсутствует ли строка. Нужно проверять первичный ключ соответствующего снимка.
+sources:
+- https://www.postgresql.org/docs/15/functions-comparison.html

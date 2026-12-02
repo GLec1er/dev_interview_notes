@@ -1,0 +1,16 @@
+slug: pandas-latest-valid-reading
+title: Последнее корректное измерение датчика
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame sensor типа string, time типа datetime64[ns, UTC], seq типа Int64 и value типа Float64. Все sensor, time и seq заполнены, пара (sensor, seq) уникальна. Для каждого датчика выберите последнюю строку с непустым value по (time, seq); датчик без таких строк не должен попасть в результат. Результат отсортируйте по sensor и верните sensor, time, seq, value. Например у A записи (10:00, 1, 5), (10:10, 2, NA), (10:00, 3, 7) дают seq=3; у B с одним NA строка отсутствует. Для пустого входа результат пуст.
+answer:
+- p: Отфильтруйте отсутствующие value, затем отсортируйте по sensor, time, seq и оставьте последнюю строку каждого sensor через drop_duplicates(keep='last'). Так возвращается целая фактическая строка, а не смесь значений из разных строк.
+- h: Ход решения
+- p: Фильтр до сортировки означает, что более позднее отсутствующее значение не мешает выбрать последнее известное измерение. Дополнительный seq задаёт порядок среди измерений с одинаковым временем; поскольку пара (sensor, seq) уникальна, результат определён однозначно. После сортировки последняя строка каждой группы содержит максимум пары (time, seq). Удаление дублей по sensor сохраняет именно эту строку и все её поля согласованными. Датчик только с NA исчезает после фильтра, а пустая таблица остаётся пустой. Сортировка стоит O(n log n), фильтрация и удаление дублей — O(n) в типичном случае.
+- code: "import pandas as pd\n\ndef latest(df):\n    return (df.loc[df['value'].notna()]\n            .sort_values(['sensor', 'time', 'seq'])\n            .drop_duplicates('sensor', keep='last')\n            [['sensor', 'time', 'seq', 'value']].reset_index(drop=True))\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','A','B'], dtype='string'),\n 'time': pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:10Z','2026-01-01 10:00Z','2026-01-01 11:00Z'], utc=True),\n 'seq': pd.Series([1,2,3,1], dtype='Int64'), 'value': pd.Series([5,None,7,None], dtype='Float64')})\nout = latest(df)\nassert out['sensor'].tolist() == ['A'] and out['seq'].tolist() == [3]\nassert latest(df.iloc[:0]).empty\nassert latest(df.iloc[3:]).empty\nprint('ok')"
+  lang: python
+- warning: GroupBy.last по умолчанию выбирает последние непустые значения по каждому столбцу отдельно и может собрать строку, которой не было во входе. Уникальность seq внутри датчика — часть контракта.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html

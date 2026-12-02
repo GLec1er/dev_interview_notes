@@ -1,0 +1,16 @@
+slug: pandas-unique-active-months
+title: Число месяцев активности пользователя
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string и day типа datetime64[ns] без времени, оба заполнены; повторы допустимы. Верните для каждого пользователя число различных календарных месяцев, в которых были события, с сортировкой по user. Пример A: два дня января и один день февраля → 2; B: один день января → 1. Январи разных лет считаются разными месяцами.'
+answer:
+- p: Преобразуйте day к месячному Period и вычислите nunique по пользователю.
+- h: Ход решения
+- p: Period с частотой M содержит и год, и месяц, поэтому январь разных лет не объединяется. Nunique считает каждый месяц один раз независимо от количества событий и дублей. Поскольку day заполнен по условию, не требуется определять, считать ли отсутствие времени отдельным месяцем. Группировка возвращает только пользователей, представленных во входе; отдельной таблицы пользователей без событий нет. Результат приводится к Int64 и сортируется. Пустой вход даёт пустой результат.
+- code: "import pandas as pd\n\ndef active_months(df):\n    x=df.assign(month=df['day'].dt.to_period('M'))\n    out=x.groupby('user',as_index=False)['month'].nunique().rename(columns={'month':'months'})\n    out['months']=out['months'].astype('Int64')\n    return out.sort_values('user').reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'day':pd.to_datetime(['2026-01-01','2026-01-02','2026-02-01','2026-01-01'])})\nassert active_months(df).values.tolist()==[['A',2],['B',1]]\nassert active_months(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Использование только номера месяца объединит январь разных лет. Если нужны месяцы в локальной зоне, сначала преобразуйте временную метку.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.to_period.html

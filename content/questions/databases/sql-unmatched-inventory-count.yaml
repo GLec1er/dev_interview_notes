@@ -1,0 +1,34 @@
+slug: sql-unmatched-inventory-count
+title: Товары без достаточного остатка
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблицы products(id int primary key, needed int not null) и inventory(product_id int, qty int) содержат потребность и строки остатков по складам. Верните id и сумму остатков товаров, у которых она меньше needed. Несколько строк inventory суммируются; NULL qty и отсутствие строк дают вклад 0. Пример: товар 1 нужен 10, остатки 4 и 3 → попадает; товар 2 нужен 5, остатки 2 и 3 → нет; товар 3 нужен 1 без остатков → попадает. Сортировка по id.'
+answer:
+- p: Агрегируйте остатки по product_id, соедините агрегат с products через LEFT JOIN и сравните COALESCE(sum_qty, 0) с needed.
+- h: Ход решения
+- p: Агрегирование до соединения гарантирует одну строку результата на товар. SUM игнорирует NULL; если для товара известны только NULL или строки отсутствуют, результат агрегата отсутствует и COALESCE переводит его в ноль согласно условию. Фильтр недостатка ставим после LEFT JOIN, иначе товары без строк остатков потеряются. Использование INNER JOIN пропустило бы товар 3. При отрицательных qty выражение вычисляет алгебраический итог; в настоящей системе смысл отрицательных остатков нужно согласовать. Индекс по inventory(product_id) может помочь группировке или соединению, но план зависит от объёма данных.
+- code: 'CREATE TEMP TABLE products(id int primary key, needed int not null);
+
+    CREATE TEMP TABLE inventory(product_id int, qty int);
+
+    INSERT INTO products VALUES (1,10),(2,5),(3,1),(4,1);
+
+    INSERT INTO inventory VALUES (1,4),(1,3),(2,2),(2,3),(4,NULL);
+
+    WITH stock AS (SELECT product_id,sum(qty) total FROM inventory GROUP BY product_id)
+
+    SELECT p.id,coalesce(s.total,0) FROM products p LEFT JOIN stock s ON s.product_id=p.id
+
+    WHERE coalesce(s.total,0)<p.needed ORDER BY p.id;'
+  lang: sql
+  runnable: true
+  expect: '1|7
+
+    3|0
+
+    4|0'
+- warning: SUM игнорирует NULL, но само отсутствие строки и группа только с NULL различаются; здесь оба случая специально обозначены нулём.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

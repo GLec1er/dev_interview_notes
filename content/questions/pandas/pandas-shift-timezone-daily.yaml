@@ -1,0 +1,16 @@
+slug: pandas-shift-timezone-daily
+title: Сгруппировать события по местной дате
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан DataFrame ts типа datetime64[ns, UTC] и amount типа Float64. Времена заполнены, amount может быть NA. Посчитайте сумму известных amount по календарной дате в зоне Europe/Warsaw; для дня только с NA верните NA. Результат содержит day типа string YYYY-MM-DD и total типа Float64, отсортирован по дате. Пример 2026-01-01 23:30 UTC и 2026-01-02 00:30 UTC относятся к 2 января в Варшаве; суммы 2 и 3 дают 5. Один NA в другой день даёт NA.
+answer:
+- p: Преобразуйте UTC-время в Europe/Warsaw через dt.tz_convert, затем получите местную дату и сгруппируйте с sum(min_count=1).
+- h: Ход решения
+- p: 'Календарный день зависит от часового пояса: обрезка UTC-времени до даты до преобразования ошибочно разделит события примера. tz_convert преобразует уже известные моменты времени с учётом правил зоны, включая переходы летнего времени. Формат YYYY-MM-DD задаёт удобный сортируемый ключ местной даты. sum(min_count=1) оставляет NA для группы без известных сумм, а не выдаёт ноль. Пустая таблица даёт пустой результат. При наивных локальных временах потребовалась бы отдельная политика неоднозначных и несуществующих значений; здесь вход уже UTC.'
+- code: "import pandas as pd\n\ndef local_daily(df):\n    local=df['ts'].dt.tz_convert('Europe/Warsaw')\n    x=df.assign(day=local.dt.strftime('%Y-%m-%d').astype('string'))\n    out=x.groupby('day',as_index=False)['amount'].sum(min_count=1).rename(columns={'amount':'total'})\n    return out.sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'ts':pd.to_datetime(['2026-01-01 23:30Z','2026-01-02 00:30Z','2026-01-03 12:00Z'],utc=True),'amount':pd.Series([2,3,None],dtype='Float64')})\nout=local_daily(df)\nassert out['day'].tolist()==['2026-01-02','2026-01-03']\nassert out.loc[0,'total']==5 and pd.isna(out.loc[1,'total'])\nassert local_daily(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'tz_localize и tz_convert решают разные задачи: вход уже содержит UTC и требует именно преобразования зоны.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.tz_convert.html

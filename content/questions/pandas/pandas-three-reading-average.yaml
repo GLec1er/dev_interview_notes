@@ -1,0 +1,16 @@
+slug: pandas-three-reading-average
+title: Среднее трёх последних измерений
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны sensor типа string, seq типа Int64 и value типа Float64. Ключи заполнены, seq уникален внутри sensor. Отсортируйте по seq и для каждой строки найдите среднее среди неё и двух предыдущих строк датчика, игнорируя NA; если все три значения NA, результат NA. Верните исходный порядок и индекс, столбец average типа Float64. A: значения 2, NA, 4, 6 → 2, 2, 3, 5; B с одним NA → NA. Окно определяется строками, а не временем.'
+answer:
+- p: 'В каждой отсортированной группе примените rolling(window=3, min_periods=1).mean(), затем восстановите исходный порядок. min_periods считает непустые значения: окно без наблюдений остаётся NA.'
+- h: Ход решения
+- p: До rolling сортируем по sensor и seq, поскольку порядок строк на входе не гарантирован. Размер окна равен трём строкам; пропуск занимает позицию в окне, но не участвует в среднем. Поэтому для последовательности 2, NA, 4, 6 последнее окно содержит NA, 4 и 6 и даёт 5, а не среднее всех трёх известных значений. min_periods=1 разрешает вычисление при одном известном значении, а полностью отсутствующее окно остаётся пропуском. GroupBy.transform возвращает значение для каждой исходной строки отсортированной таблицы; временная позиция восстанавливает первоначальный порядок. Дополнительная память линейна, сортировка O(n log n).
+- code: "import pandas as pd\n\ndef rolling_mean(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    ordered['average'] = ordered.groupby('sensor')['value'].transform(lambda x: x.rolling(3, min_periods=1).mean()).astype('Float64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','A','A','B'], dtype='string'), 'seq': pd.Series([1,2,3,4,1], dtype='Int64'), 'value': pd.Series([2,None,4,6,None], dtype='Float64')})\nout = rolling_mean(df)\nassert out['average'].iloc[:4].tolist() == [2,2,3,5]\nassert pd.isna(out['average'].iloc[4])\nassert rolling_mean(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Не удаляйте пропуски перед rolling: они занимают место в окне. При требовании окна по времени нужна другая постановка и другой индекс.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.rolling.html

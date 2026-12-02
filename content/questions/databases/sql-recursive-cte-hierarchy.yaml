@@ -1,0 +1,35 @@
+slug: sql-recursive-cte-hierarchy
+title: 'Рекурсивный CTE: дерево подчинённых'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Выведите всех подчинённых Анны на любой глубине вместе с уровнем вложенности и цепочкой руководителей.
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Рекурсивный CTE состоит из якорной части (стартовые строки) и рекурсивной, которая присоединяет следующий уровень к уже найденному. UNION ALL склеивает уровни.
+- h: Разбор
+- p: В якоре берём корень, в рекурсивной части соединяем таблицу с самим CTE по manager_id. Колонка level увеличивается на единицу, а path накапливает путь. Рекурсия завершается, когда новый шаг не находит строк. Для данных с циклами нужна защита, иначе запрос не остановится.
+- code: |
+    WITH RECURSIVE employees(id, name, manager_id) AS (
+      VALUES (1, 'Анна', NULL), (2, 'Борис', 1), (3, 'Вера', 1), (4, 'Глеб', 2), (5, 'Дарья', 4)
+    ),
+    tree AS (
+      SELECT id, name, 0 AS level, name::text AS path FROM employees WHERE id = 1
+      UNION ALL
+      SELECT e.id, e.name, t.level + 1, t.path || ' > ' || e.name
+      FROM employees e JOIN tree t ON e.manager_id = t.id
+    )
+    SELECT level, path FROM tree WHERE level > 0 ORDER BY level, path;
+  lang: sql
+  runnable: true
+  expect: |
+    1|Анна > Борис
+    1|Анна > Вера
+    2|Анна > Борис > Глеб
+    3|Анна > Борис > Глеб > Дарья
+- warning: Тип колонки в рекурсивной части должен совпадать с типом в якоре. Поэтому path в якоре приводится к text, иначе будет ошибка о несовпадении типов.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

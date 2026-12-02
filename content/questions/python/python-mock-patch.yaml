@@ -1,0 +1,41 @@
+slug: python-mock-patch
+title: "Как использовать unittest.mock и patch в тестах?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как подменить зависимость в тесте через mock.patch? Куда именно патчить и как проверить вызовы?"
+answer:
+  - p: "`unittest.mock.patch` на время теста заменяет объект заглушкой `Mock` или `MagicMock`, которая записывает вызовы и возвращает заданные значения. Главное правило: патчить нужно то место, где имя ищется при использовании, то есть `module_under_test.name`, а не исходное место определения."
+  - code: |
+      import os
+      from unittest import mock
+
+      def fetch_status(client):
+          resp = client.get("/health")
+          return resp["status"]
+
+      client = mock.Mock()
+      client.get.return_value = {"status": "ok"}
+      print(fetch_status(client))
+      client.get.assert_called_once_with("/health")
+
+      def home_dir():
+          return os.getcwd()
+
+      with mock.patch("os.getcwd", return_value="/fake"):
+          print(home_dir())
+      print(home_dir() != "/fake")
+    lang: python
+    runnable: true
+    expect: |
+      ok
+      /fake
+      True
+  - h: "Что полезно знать"
+  - p: "- `return_value` задаёт результат, `side_effect` позволяет бросить исключение или вернуть разные значения по очереди.\n- `assert_called_with`, `call_count`, `call_args_list` проверяют, как заглушку вызывали.\n- `autospec=True` (или `create_autospec`) копирует сигнатуру настоящего объекта, и неверный вызов упадёт в тесте.\n- `patch.object(Class, \"method\")` и `patch.dict(os.environ, {...})` для частых случаев; `AsyncMock` для корутин."
+  - warning: "Если модуль делает `from os import getcwd`, патч `os.getcwd` уже не подействует: имя скопировано в пространство имён модуля, патчить нужно `mymodule.getcwd`. Без `autospec` простой `Mock` принимает любые атрибуты и вызовы, поэтому опечатка в имени метода не ловится."
+  - info: "Слишком много моков делают тест хрупким и привязанным к реализации. Для границ системы (HTTP, время, БД) мок оправдан, а внутреннюю логику лучше тестировать на настоящих объектах или через fake-реализации."
+sources:
+  - https://docs.python.org/3/library/unittest.mock.html
+  - https://docs.python.org/3/library/unittest.mock.html#where-to-patch

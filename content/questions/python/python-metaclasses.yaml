@@ -1,0 +1,25 @@
+slug: python-metaclasses
+title: "Что такое метаклассы в Python?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Что такое метакласс? Кто создаёт классы? Приведите пример применения метакласса."
+answer:
+  - p: "Класс в Python тоже объект, и его создаёт метакласс, по умолчанию `type`. Метакласс можно переопределить, чтобы вмешаться в создание класса: проверить определение, зарегистрировать, добавить атрибуты. Правило: «метаклассы нужны на 99% меньше, чем кажется»; чаще достаточно декоратора класса или `__init_subclass__`."
+  - h: "Как создаётся класс"
+  - p: "Оператор `class` собирает пространство имён тела, затем вызывает `metaclass(name, bases, namespace)`. У `type` тоже есть трёхаргументная форма, создающая класс динамически."
+  - code: "Dyn = type(\"Dyn\", (), {\"x\": 1, \"hello\": lambda self: \"hi\"})\nprint(Dyn().x, Dyn().hello(), type(Dyn))\n"
+    lang: python
+    runnable: true
+    expect: "1 hi <class 'type'>"
+  - h: "Пример: реестр и валидация"
+  - code: "class PluginMeta(type):\n    registry = {}\n\n    def __new__(mcls, name, bases, ns):\n        cls = super().__new__(mcls, name, bases, ns)\n        if bases:\n            if \"run\" not in ns:\n                raise TypeError(f\"{name} must define run\")\n            mcls.registry[name] = cls\n        return cls\n\nclass Plugin(metaclass=PluginMeta):\n    pass\n\nclass Alpha(Plugin):\n    def run(self):\n        return \"alpha\"\n\nprint(list(PluginMeta.registry))\ntry:\n    class Broken(Plugin):\n        pass\nexcept TypeError as e:\n    print(e)\nprint(type(Alpha) is PluginMeta)\n"
+    lang: python
+    runnable: true
+    expect: "['Alpha']\nBroken must define run\nTrue"
+  - warning: "Метакласс наследуется потомками, и при множественном наследовании метаклассы должны быть совместимы (один должен быть подклассом остальных), иначе `TypeError: metaclass conflict`. Для типичных задач есть более простые инструменты: `__init_subclass__`, дескрипторы, декораторы."
+  - info: "Метакласс определяет поведение класса, а не его экземпляров: методы метакласса доступны на классе (`Alpha.method()`), но не на экземплярах."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html#metaclasses
+  - https://peps.python.org/pep-3115/

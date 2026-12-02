@@ -1,0 +1,36 @@
+slug: python-pytest-fixtures
+title: "Как устроены фикстуры pytest и параметризация?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое фикстуры в pytest? Как работают scope, yield-фикстуры и parametrize?"
+answer:
+  - p: "Фикстура в pytest это функция с `@pytest.fixture`, которую тест запрашивает по имени аргумента. Фреймворк сам создаёт зависимость, передаёт тесту и убирает за ним. Scope (`function`, `class`, `module`, `session`) определяет, как часто она пересоздаётся, а `yield` в фикстуре разделяет подготовку и очистку."
+  - code: |
+      import pytest
+
+      @pytest.fixture
+      def numbers():
+          data = [1, 2, 3]
+          yield data
+          data.clear()
+
+      def test_sum(numbers):
+          assert sum(numbers) == 6
+
+      @pytest.mark.parametrize("a, b, expected", [(1, 2, 3), (0, 0, 0), (-1, 1, 0)])
+      def test_add(a, b, expected):
+          assert a + b == expected
+
+      def test_error():
+          with pytest.raises(ZeroDivisionError):
+              1 / 0
+    lang: python
+  - h: "Важные детали"
+  - p: "- Фикстуры можно класть в `conftest.py`: они доступны всем тестам каталога без импорта.\n- Фикстуры могут зависеть друг от друга; pytest строит граф и создаёт в нужном порядке.\n- `autouse=True` подключает фикстуру ко всем тестам без явного аргумента.\n- Встроенные: `tmp_path` (временный каталог), `monkeypatch` (подмена атрибутов и переменных окружения), `capsys` (перехват вывода).\n- `parametrize` порождает отдельный тест на каждый набор данных, и упавший случай виден по id."
+  - warning: "Фикстура с широким scope (`session`) возвращает один и тот же изменяемый объект всем тестам, и тесты начинают влиять друг на друга. Для изменяемого состояния оставляйте `function` или сбрасывайте его в teardown."
+  - info: "Простой assert вместо `self.assertEqual`: pytest переписывает assert и показывает значения обеих сторон при падении."
+sources:
+  - https://docs.pytest.org/en/stable/how-to/fixtures.html
+  - https://docs.pytest.org/en/stable/how-to/parametrize.html

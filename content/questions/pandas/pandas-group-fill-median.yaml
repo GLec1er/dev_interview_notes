@@ -1,0 +1,16 @@
+slug: pandas-group-fill-median
+title: Заполнить пропуски медианой внутри группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В DataFrame есть столбцы team типа string и score типа Float64. Замените отсутствующие score медианой известных значений той же команды; если у команды нет известных значений, оставьте NA. Строки с отсутствующей командой образуют собственную группу. Сохраните исходные порядок строк и индекс. Пример: (A, 2), (A, NA), (A, 8), (B, NA) → 2, 5, 8, NA. Для (NA, 4), (NA, NA) результат 4, 4.'
+answer:
+- p: Получите медиану каждой группы с помощью groupby(..., dropna=False).transform('median') и подставьте её только в пропуски через fillna. Transform возвращает результат с исходным индексом и не сокращает число строк.
+- h: Ход решения
+- p: 'Группировка с dropna=False существенна: без неё строки с отсутствующим ключом по умолчанию исключаются из группировки. Медиана игнорирует отсутствующие оценки, а если вся группа состоит из NA, результат медианы остаётся отсутствующим. Это согласуется с контрактом: мы не придумываем значение для команды без наблюдений. Transform распространяет групповой показатель на каждую строку, поэтому не требуется объединять агрегат обратно и рисковать умножением строк. Явные nullable-типы сохраняют возможность представить пропуск и дробную медиану. Пустая таблица также даёт пустой результат.'
+- code: "import pandas as pd\n\ndef fill_scores(df):\n    med = df.groupby('team', dropna=False)['score'].transform('median')\n    return df.assign(score=df['score'].fillna(med))\n\ndf = pd.DataFrame({'team': pd.Series(['A','A','A','B',None,None], dtype='string'),\n                   'score': pd.Series([2,None,8,None,4,None], dtype='Float64')})\nout = fill_scores(df)\nassert out['score'].tolist()[:3] == [2,5,8]\nassert pd.isna(out.loc[3, 'score'])\nassert out.loc[4:, 'score'].tolist() == [4,4]\nassert out.index.equals(df.index)\nassert fill_scores(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Не заменяйте отсутствующую медиану нулём без требования: это изменит смысл данных. Параметр dropna относится к ключу группы, а не к самим значениям score.'
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

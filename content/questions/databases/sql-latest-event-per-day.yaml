@@ -1,0 +1,28 @@
+slug: sql-latest-event-per-day
+title: Последнее событие каждого дня UTC
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица events(user_id int not null, event_id int primary key, ts timestamptz not null, kind text). Верните user_id, дату UTC, event_id и kind последнего события каждого пользователя за каждый день UTC. При равном ts выбирайте больший event_id; NULL kind сохраняется. Пример: два события пользователя 1 в 10:00 и 11:00 одного дня дают второе; два события в разное время по разные дни дают две строки. Результат сортируйте по пользователю и дате.'
+answer:
+- p: Преобразуйте ts в дату UTC, затем примените ROW_NUMBER по пользователю и дате с сортировкой ts DESC, event_id DESC. Оставьте номер 1.
+- h: Ход решения
+- p: 'Преобразование через AT TIME ZONE ''UTC'' фиксирует календарную дату независимо от часового пояса сеанса. Группировка по дню без пользователя смешала бы разные события, а MAX(ts) с обратным соединением могла бы вернуть несколько строк при равном времени. ROW_NUMBER вместе с уникальным event_id задаёт однозначного победителя. Мы сохраняем исходный kind, даже если он NULL: это атрибут выбранной строки, а не повод искать предыдущую непустую строку. Фильтрация rn=1 выполняется во внешнем запросе, после вычисления окна. Пустая таблица даёт пустой результат.'
+- code: 'CREATE TEMP TABLE events(user_id int not null,event_id int primary key,ts timestamptz not null,kind text);
+
+    INSERT INTO events VALUES (1,1,''2026-01-01 10:00+00'',''open''),(1,2,''2026-01-01 11:00+00'',''close''),(1,3,''2026-01-02 00:00+00'',NULL),(2,4,''2026-01-01 10:00+00'',''a''),(2,5,''2026-01-01 10:00+00'',''b'');
+
+    WITH dated AS (SELECT *, (ts AT TIME ZONE ''UTC'')::date AS day FROM events), ranked AS (SELECT *, row_number() OVER (PARTITION BY user_id,day ORDER BY ts DESC,event_id DESC) rn FROM dated)
+
+    SELECT user_id,day,event_id,coalesce(kind,''<NULL>'') FROM ranked WHERE rn=1 ORDER BY user_id,day;'
+  lang: sql
+  runnable: true
+  expect: '1|2026-01-01|2|close
+
+    1|2026-01-02|3|<NULL>
+
+    2|2026-01-01|5|b'
+- warning: COALESCE используется лишь для наглядного вывода NULL; при данных, содержащих буквальный '<NULL>', такой вывод неоднозначен.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

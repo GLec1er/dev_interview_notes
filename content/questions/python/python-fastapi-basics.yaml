@@ -1,0 +1,40 @@
+slug: python-fastapi-basics
+title: "Как устроен FastAPI: маршруты, валидация и зависимости?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Расскажите, как FastAPI обрабатывает запрос: pydantic-модели, Depends, async def против def."
+answer:
+  - p: "FastAPI это ASGI-фреймворк поверх Starlette и pydantic. Маршрут описывается функцией с аннотациями типов: параметры пути, query и тело запроса валидируются автоматически по типам, ответ сериализуется по `response_model`, а документация OpenAPI (Swagger UI) строится сама. Общую логику (сессия БД, текущий пользователь) подключают через `Depends`."
+  - code: |
+      from fastapi import Depends, FastAPI, HTTPException
+      from pydantic import BaseModel
+
+      app = FastAPI()
+
+      class ItemIn(BaseModel):
+          name: str
+          price: float
+
+      def get_db():
+          db = {"items": {}}
+          try:
+              yield db
+          finally:
+              pass
+
+      @app.post("/items/{item_id}", response_model=ItemIn)
+      async def create_item(item_id: int, item: ItemIn, db: dict = Depends(get_db)):
+          if item_id in db["items"]:
+              raise HTTPException(status_code=409, detail="exists")
+          db["items"][item_id] = item
+          return item
+    lang: python
+  - h: "Что стоит знать"
+  - p: "- Невалидные данные дают ответ 422 с описанием ошибки без вашего кода.\n- Зависимости с `yield` работают как менеджеры контекста: код после `yield` выполняется после ответа (закрытие сессии).\n- `async def` выполняется прямо в event loop, а обычный `def` FastAPI запускает в пуле потоков, поэтому блокирующий код пишут в `def`.\n- Тесты через `TestClient`, подмена зависимостей через `app.dependency_overrides`.\n- Фоновые задачи: `BackgroundTasks` для лёгких, очередь (Celery, arq) для тяжёлых."
+  - warning: "Блокирующий вызов в `async def` (синхронный драйвер БД, `requests`, `time.sleep`) подвесит все запросы воркера. Либо делайте обработчик обычным `def`, либо используйте асинхронные клиенты."
+  - info: "Pydantic проверяет типы при создании модели, а не при каждом присваивании атрибута (по умолчанию); отдельные модели для входа и выхода (`ItemIn`, `ItemOut`) не дают утечь лишним полям, например хешу пароля."
+sources:
+  - https://fastapi.tiangolo.com/tutorial/
+  - https://fastapi.tiangolo.com/async/

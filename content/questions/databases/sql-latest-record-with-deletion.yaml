@@ -1,0 +1,26 @@
+slug: sql-latest-record-with-deletion
+title: Актуальная запись с учётом удаления
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица revisions(item_id int not null, id int primary key, ts int not null, deleted boolean not null, value text) хранит версии. Для каждого item_id верните value последней версии по (ts,id), только если последняя версия не удалена. NULL value действующей версии допустим. Пример item 1: версия A, затем удаление → не выводится; item 2: удаление, затем B → B. Сортировка по item_id.'
+answer:
+- p: Пронумеруйте все версии в обратном порядке внутри item_id, затем отберите номер 1 и deleted=false.
+- h: Ход решения
+- p: 'Фильтровать удалённые версии до нумерации нельзя: тогда старое значение удалённого объекта ошибочно воскреснет. ROW_NUMBER с порядком ts DESC,id DESC выбирает однозначно последнюю запись, включая совпадающие времена. Только после выбора проверяем флаг deleted. NULL value действующей версии остаётся значением результата, а не трактуется как удаление; признак удаления задан отдельным полем. Объект, у которого все версии удалены, не выводится. Пустая таблица даёт пустой результат.'
+- code: 'CREATE TEMP TABLE revisions(item_id int not null,id int primary key,ts int not null,deleted boolean not null,value text);
+
+    INSERT INTO revisions VALUES (1,1,1,false,''A''),(1,2,2,true,NULL),(2,3,1,true,NULL),(2,4,2,false,''B''),(3,5,1,false,NULL);
+
+    WITH ranked AS (SELECT *,row_number() OVER (PARTITION BY item_id ORDER BY ts DESC,id DESC) rn FROM revisions)
+
+    SELECT item_id,coalesce(value,''<NULL>'') FROM ranked WHERE rn=1 AND NOT deleted ORDER BY item_id;'
+  lang: sql
+  runnable: true
+  expect: '2|B
+
+    3|<NULL>'
+- warning: Фильтрация deleted=false до выбора последней версии возвращает старые данные после удаления.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

@@ -1,0 +1,20 @@
+slug: python-custom-exceptions
+title: "Как правильно создавать собственные исключения?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как проектировать иерархию своих исключений? От какого класса наследоваться?"
+answer:
+  - p: "Наследуйтесь от `Exception` (не от `BaseException`), заведите базовое исключение библиотеки или приложения и от него стройте конкретные. Тогда вызывающий код может ловить либо одну ошибку, либо всю группу. Данные об ошибке храните в атрибутах, а не только в тексте сообщения."
+  - code: "class AppError(Exception):\n    \"\"\"Базовая ошибка приложения.\"\"\"\n\nclass NotFound(AppError):\n    def __init__(self, entity, ident):\n        super().__init__(f\"{entity} {ident} not found\")\n        self.entity = entity\n        self.ident = ident\n\ndef load(i):\n    raise NotFound(\"user\", i)\n\ntry:\n    load(7)\nexcept AppError as e:\n    print(type(e).__name__, e, e.ident)\n    print(e.args)\n"
+    lang: python
+    runnable: true
+    expect: "NotFound user 7 not found 7\n('user 7 not found',)"
+  - h: "Рекомендации"
+  - p: "Имена оканчивайте на `Error`. Сообщение отдавайте в `super().__init__`, чтобы работали `str(e)` и `e.args`. Не создавайте исключения на каждый случай: если вызывающему не нужно различать ситуации, достаточно встроенных `ValueError`, `KeyError`, `TypeError`. Различие должно приносить пользу при обработке."
+  - warning: "Если переопределить `__init__` и не вызвать `super().__init__` со всеми аргументами, `pickle` не сможет восстановить исключение (важно для multiprocessing, где исключения пересылаются между процессами)."
+  - info: "Исключения-предупреждения наследуйте от `Warning`, а сигналы завершения (как `StopIteration`) используйте только по назначению."
+sources:
+  - https://docs.python.org/3/tutorial/errors.html#user-defined-exceptions
+  - https://docs.python.org/3/library/exceptions.html#exception-hierarchy

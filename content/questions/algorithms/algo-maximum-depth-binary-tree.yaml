@@ -1,0 +1,72 @@
+slug: algo-maximum-depth-binary-tree
+title: Максимальная глубина бинарного дерева
+category: algorithms
+difficulty: easy
+companies:
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
+- company: accenture
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+- company: spotify
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Spotify/5.%20All.csv
+question:
+- p: Найдите максимальную глубину бинарного дерева, то есть число узлов на самом длинном пути от корня до листа.
+answer:
+- p: Глубина дерева равна 1 плюс максимум из глубин левого и правого поддеревьев; у пустого дерева глубина 0. Это классическая рекурсия по структуре дерева, а альтернатива - обход в ширину с подсчётом уровней.
+- h: Идея решения
+- p: 'База рекурсии: пустой узел даёт 0. Иначе берём большую из двух глубин детей и прибавляем единицу за текущий узел. Версия через BFS обходит дерево по уровням очередью и считает, сколько уровней прошли; она не использует системный стек и безопасна для очень глубоких деревьев.'
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    from collections import deque
+
+
+    def depth_rec(root):
+        if root is None:
+            return 0
+        return 1 + max(depth_rec(root.left), depth_rec(root.right))
+
+
+    def depth_bfs(root):
+        if root is None:
+            return 0
+        q, levels = deque([root]), 0
+        while q:
+            for _ in range(len(q)):
+                node = q.popleft()
+                if node.left:
+                    q.append(node.left)
+                if node.right:
+                    q.append(node.right)
+            levels += 1
+        return levels
+
+
+    tree = build([3, 9, 20, None, None, 15, 7])
+    assert depth_rec(tree) == depth_bfs(tree) == 3
+    assert depth_rec(None) == 0
+    print(depth_rec(tree), depth_bfs(build([1, None, 2])))
+  lang: python
+  runnable: true
+  expect: |
+    3 2
+- h: Сложность
+- p: Время O(n), так как посещаем каждый узел. Память O(h) для рекурсии и до O(w) для BFS, где w максимальная ширина уровня (до n/2 для полного дерева).
+- warning: 'Путаница в определении: глубину считают то в узлах, то в рёбрах. Уточните это у интервьюера: для дерева из одного корня ответ 1 или 0. Ещё одна ошибка: считать min вместо max или забыть, что у узла с одним ребёнком пустая сторона даёт 0, а это важно в задаче про минимальную глубину.'
+- info: Та же схема «значение из ответов для детей» лежит в основе задач про диаметр дерева, сбалансированность и максимальную сумму пути.
+sources:
+- https://leetcode.com/problems/maximum-depth-of-binary-tree/

@@ -1,0 +1,70 @@
+slug: algo-number-of-islands
+title: Количество островов в сетке
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: intel
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Intel/5.%20All.csv
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: autodesk
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
+- company: accenture
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: cloudflare
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cloudflare/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+question:
+- p: 'Дана матрица из символов `1` (суша) и `0` (вода). Посчитайте число островов: групп суши, связанных по горизонтали или вертикали.'
+answer:
+- p: Это подсчёт компонент связности на неявном графе. Проходим по сетке, и когда находим непосещённую клетку суши, увеличиваем счётчик и запускаем обход (DFS или BFS), который помечает весь остров.
+- h: Идея решения
+- p: Чтобы не создавать отдельный массив visited, можно затирать пройденную сушу, но это меняет входные данные; в примере ниже мы копируем сетку. Используем итеративный DFS на стеке, потому что рекурсия на сетке 300 на 300 легко превысит лимит глубины Python.
+- code: |
+    def count_islands(grid):
+        g = [list(row) for row in grid]
+        rows, cols = len(g), len(g[0]) if g else 0
+        count = 0
+        for r in range(rows):
+            for c in range(cols):
+                if g[r][c] != '1':
+                    continue
+                count += 1
+                g[r][c] = '0'
+                stack = [(r, c)]
+                while stack:
+                    x, y = stack.pop()
+                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                        if 0 <= nx < rows and 0 <= ny < cols and g[nx][ny] == '1':
+                            g[nx][ny] = '0'
+                            stack.append((nx, ny))
+        return count
+
+
+    grid = ['11000', '11000', '00100', '00011']
+    assert count_islands(grid) == 3
+    assert count_islands([]) == 0
+    print(count_islands(grid), count_islands(['101', '010', '101']))
+  lang: python
+  runnable: true
+  expect: |
+    3 5
+- h: Сложность
+- p: Время O(R * C), каждая клетка попадает в стек не более одного раза. Память O(R * C) в худшем случае на стек или O(min(R, C)) для BFS по диагональным фронтам.
+- warning: Помечайте клетку посещённой при добавлении в стек, а не при извлечении, иначе одна клетка попадёт в стек несколько раз. Диагональные соседи не считаются, если условие этого не говорит. Уточните, можно ли менять входную матрицу.
+- info: 'Альтернатива - union-find: объединяем соседние клетки суши и считаем число корней. Это удобно, когда клетки добавляются по одной (вариант «острова II»).'
+sources:
+- https://leetcode.com/problems/number-of-islands/

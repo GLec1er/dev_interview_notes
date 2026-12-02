@@ -1,0 +1,26 @@
+slug: sql-daily-first-purchase-count
+title: Количество первых покупателей по дням
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица purchases(user_id int not null, id int primary key, paid_at timestamptz not null) содержит оплаты. Для каждого дня UTC, когда хотя бы один пользователь совершил свою первую оплату, верните дату и число таких пользователей. Повторные оплаты не увеличивают счётчик. Пример пользователь 1 платит 1 и 2 января, пользователь 2 впервые 1 января → (1 января,2); пользователь 3 впервые 3 января → (3 января,1).
+answer:
+- p: Найдите MIN(paid_at) для каждого пользователя, переведите этот момент в дату UTC и сгруппируйте пользователей по дате.
+- h: Ход решения
+- p: Минимум даёт ровно один первый момент на пользователя независимо от числа заказов и совпадающих времён. Преобразование AT TIME ZONE 'UTC' перед приведением к date задаёт календарный день независимо от настроек сеанса. Внешний COUNT(*) считает строки пользователей, а не оплаты. Дни без первых оплат не возникают, поскольку отдельный календарь условием не задан; пустая таблица даёт пустой результат. Если требуется учитывать только успешные оплаты, фильтр статуса должен применяться до MIN, но в этой схеме каждая строка уже является оплатой.
+- code: 'CREATE TEMP TABLE purchases(user_id int not null,id int primary key,paid_at timestamptz not null);
+
+    INSERT INTO purchases VALUES (1,1,''2026-01-01 10:00+00''),(1,2,''2026-01-02 10:00+00''),(2,3,''2026-01-01 11:00+00''),(3,4,''2026-01-03 00:00+00'');
+
+    WITH firsts AS (SELECT user_id,min(paid_at) first_at FROM purchases GROUP BY user_id)
+
+    SELECT (first_at AT TIME ZONE ''UTC'')::date AS day,count(*) FROM firsts GROUP BY day ORDER BY day;'
+  lang: sql
+  runnable: true
+  expect: '2026-01-01|2
+
+    2026-01-03|1'
+- warning: Группировка всех оплат по дням посчитает повторные покупки как новых покупателей.
+sources:
+- https://www.postgresql.org/docs/15/functions-datetime.html

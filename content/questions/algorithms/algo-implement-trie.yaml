@@ -1,0 +1,62 @@
+slug: algo-implement-trie
+title: Префиксное дерево (trie)
+category: algorithms
+difficulty: medium
+companies:
+- company: lyft
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
+- company: mongodb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+question:
+- p: Реализуйте структуру trie с операциями вставки слова, точного поиска слова и проверки, есть ли слова с заданным префиксом.
+answer:
+- p: Trie - дерево, в котором каждое ребро помечено символом, а путь от корня задаёт префикс. Каждая операция идёт по символам слова, поэтому стоит O(L) и не зависит от числа сохранённых слов. Особый флаг на узле показывает, что здесь заканчивается слово.
+- h: Идея решения
+- p: Узел содержит словарь детей и признак конца слова. Вставка проходит по символам, создавая недостающие узлы. Поиск слова идёт по символам и проверяет флаг, проверка префикса отличается тем, что флаг не нужен. В Python дети удобно хранить в словаре, это экономит память для больших алфавитов.
+- code: |
+    class Trie:
+        def __init__(self):
+            self.children = {}
+            self.end = False
+
+        def insert(self, word):
+            node = self
+            for ch in word:
+                node = node.children.setdefault(ch, Trie())
+            node.end = True
+
+        def _walk(self, s):
+            node = self
+            for ch in s:
+                node = node.children.get(ch)
+                if node is None:
+                    return None
+            return node
+
+        def search(self, word):
+            node = self._walk(word)
+            return node is not None and node.end
+
+        def starts_with(self, prefix):
+            return self._walk(prefix) is not None
+
+
+    t = Trie()
+    t.insert('apple')
+    assert t.search('apple') and not t.search('app')
+    assert t.starts_with('app')
+    t.insert('app')
+    assert t.search('app')
+    print(t.search('apple'), t.search('apples'), t.starts_with('b'))
+  lang: python
+  runnable: true
+  expect: |
+    True False False
+- h: Сложность
+- p: Время O(L) на операцию, память O(суммарная длина слов) в худшем случае. Хеш-таблица ищет слово за O(L) на вычисление хеша, но не умеет искать по префиксу.
+- warning: Без флага конца слова нельзя различить `app` и префикс `apple`. Массив из 26 детей быстрее, но тратит память на пустые ячейки и привязан к алфавиту. Для экономии памяти применяют сжатый trie (radix tree), где цепочки узлов с одним ребёнком склеены.
+- info: 'Применения: автодополнение, словари, IP-маршрутизация (longest prefix match), поиск слов на сетке.'
+sources:
+- https://leetcode.com/problems/implement-trie-prefix-tree/

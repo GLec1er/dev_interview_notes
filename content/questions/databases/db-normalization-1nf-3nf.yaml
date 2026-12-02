@@ -1,0 +1,18 @@
+slug: db-normalization-1nf-3nf
+title: "Что такое нормализация и чем отличаются 1NF, 2NF, 3NF?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Объясните нормальные формы 1NF, 2NF, 3NF на примере."
+answer:
+  - p: "Нормализация — устранение избыточности и аномалий обновления через разбиение данных на связанные таблицы. **1NF**: значения атомарны, нет повторяющихся групп. **2NF**: нет зависимости от части составного ключа. **3NF**: неключевые столбцы зависят только от ключа, а не друг от друга (нет транзитивных зависимостей)."
+  - h: "Пример"
+  - p: "Таблица `orders(order_id, customer_id, customer_city, items)`. Нарушение 1NF: `items` хранит список через запятую. Нарушение 3NF: `customer_city` зависит от `customer_id`, а не от заказа; при смене города придётся менять много строк и можно получить рассинхрон. Решение: вынести клиентов в `customers`, позиции в `order_items`."
+  - code: "CREATE TABLE customers (id serial PRIMARY KEY, name text, city text);\nCREATE TABLE orders (id serial PRIMARY KEY, customer_id int REFERENCES customers(id));\nCREATE TABLE order_items (\n  order_id int REFERENCES orders(id),\n  product_id int,\n  qty int NOT NULL,\n  PRIMARY KEY (order_id, product_id)\n);\n"
+    lang: sql
+  - p: "Нормализация защищает от трёх аномалий: вставки (нельзя добавить факт без другого), обновления (нужно менять в нескольких местах) и удаления (вместе с одним фактом теряется другой)."
+  - info: "Короткий ориентир для собеседования: «каждый неключевой атрибут зависит от ключа, всего ключа и ничего, кроме ключа». На практике обычно останавливаются на 3NF или BCNF."
+sources:
+  - https://en.wikipedia.org/wiki/Database_normalization
+  - https://learn.microsoft.com/en-us/office/troubleshoot/access/database-normalization-description

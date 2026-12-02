@@ -1,0 +1,37 @@
+slug: sql-self-join-manager-name
+title: 'Самосоединение: сотрудник и его руководитель'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Выведите каждого сотрудника вместе с именем его руководителя. У тех, у кого руководителя нет, должна быть пометка «нет».
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Таблицу соединяют сама с собой под двумя разными алиасами. LEFT JOIN сохраняет сотрудников без руководителя.
+- h: Разбор
+- p: Иерархия в одной таблице хранится как ссылка manager_id на id той же таблицы. Чтобы получить имя руководителя, берём одну копию таблицы как подчинённых, вторую как руководителей и соединяем m.id = e.manager_id. INNER JOIN потерял бы директора, у которого manager_id равен NULL.
+- code: |
+    WITH employees(id, name, dept_id, salary, manager_id) AS (
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+             (7, 'Жанна', NULL, 100, 2)
+    )
+    SELECT e.name AS employee, coalesce(m.name, 'нет') AS manager
+    FROM employees e
+    LEFT JOIN employees m ON m.id = e.manager_id
+    ORDER BY e.id;
+  lang: sql
+  runnable: true
+  expect: |
+    Анна|нет
+    Борис|Анна
+    Вера|Анна
+    Глеб|Анна
+    Дарья|Глеб
+    Егор|Глеб
+    Жанна|Борис
+- warning: Для иерархий произвольной глубины самосоединения не хватает, нужен рекурсивный CTE.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

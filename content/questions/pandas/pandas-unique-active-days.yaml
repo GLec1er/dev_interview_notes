@@ -1,0 +1,16 @@
+slug: pandas-unique-active-days
+title: Число активных дней за месяц
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string и ts типа datetime64[ns, UTC], все значения заполнены. Посчитайте число разных календарных дней активности каждого пользователя в каждом месяце UTC. Верните user, month в виде строки YYYY-MM и days типа Int64, сортировка по user и month. Дубли событий одного дня считаются один раз. Пример A: два события 1 января и одно 2 января → (A, 2026-01, 2); B: одно событие 1 февраля → (B, 2026-02, 1). Пустой вход даёт пустую таблицу.'
+answer:
+- p: Нормализуйте время до UTC-дня, выделите месяц, удалите дубли (user, day), затем сгруппируйте по пользователю и месяцу и подсчитайте строки.
+- h: Ход решения
+- p: 'Нормализация до полуночи сохраняет временную зону UTC и сводит события одного календарного дня к одному значению. После удаления дублей каждая строка представляет ровно один активный день; групповой size поэтому считает дни, а не события. Месяц берём из уже нормализованной UTC-даты и форматируем в YYYY-MM: лексикографическая сортировка совпадает с календарной. Пустые месяцы и пользователи без событий в результате не появляются: отдельный календарь задача не задаёт. Группировка не должна идти только по номеру месяца, иначе январь разных лет объединится. Порядок исходных событий не влияет на результат.'
+- code: "import pandas as pd\n\ndef active_days(df):\n    days = df.assign(day=df['ts'].dt.normalize())\n    days = days.drop_duplicates(['user','day'])\n    days = days.assign(month=days['day'].dt.strftime('%Y-%m'))\n    out = days.groupby(['user','month'], as_index=False).size().rename(columns={'size':'days'})\n    out['days'] = out['days'].astype('Int64')\n    return out.sort_values(['user','month']).reset_index(drop=True)\n\ndf = pd.DataFrame({'user': pd.Series(['A','A','A','B'], dtype='string'), 'ts': pd.to_datetime(['2026-01-01 01:00Z','2026-01-01 23:00Z','2026-01-02 00:00Z','2026-02-01 00:00Z'], utc=True)})\nout = active_days(df)\nassert out[['user','month','days']].values.tolist() == [['A','2026-01',2],['B','2026-02',1]]\nassert active_days(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Подсчёт строк событий вместо уникальных дней завышает результат при повторах. Если нужен местный календарь, сначала явно преобразуйте временную зону.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.normalize.html

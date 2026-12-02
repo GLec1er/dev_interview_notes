@@ -1,0 +1,23 @@
+slug: python-init-subclass
+title: "Что такое __init_subclass__ и чем он лучше метакласса?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как отследить создание подклассов без метакласса? Для чего нужен __init_subclass__?"
+answer:
+  - p: "`__init_subclass__` это классовый метод, который Python вызывает у родителя каждый раз при создании подкласса. Он решает типичные задачи метаклассов (регистрация плагинов, проверка контракта, настройка по параметрам класса) без их сложности и конфликтов метаклассов. Параметры передаются прямо в строке `class`."
+  - code: "class Plugin:\n    registry = {}\n\n    def __init_subclass__(cls, /, name=None, **kwargs):\n        super().__init_subclass__(**kwargs)\n        cls.registry[name or cls.__name__.lower()] = cls\n\nclass Csv(Plugin):\n    pass\n\nclass Json(Plugin, name=\"js\"):\n    pass\n\nprint(sorted(Plugin.registry))\n"
+    lang: python
+    runnable: true
+    expect: "['csv', 'js']"
+  - h: "Проверка контракта"
+  - code: "class Base:\n    required = (\"handle\",)\n\n    def __init_subclass__(cls, **kwargs):\n        super().__init_subclass__(**kwargs)\n        for attr in cls.required:\n            if not callable(getattr(cls, attr, None)):\n                raise TypeError(f\"{cls.__name__} lacks {attr}\")\n\nclass Good(Base):\n    def handle(self):\n        pass\n\ntry:\n    class Bad(Base):\n        pass\nexcept TypeError as e:\n    print(e)\n"
+    lang: python
+    runnable: true
+    expect: "Bad lacks handle"
+  - p: "Дополнительно в 3.6 появился `__set_name__` для дескрипторов, закрывший другую нишу метаклассов. Метакласс остаётся нужен, когда требуется менять само пространство имён (`__prepare__`), поведение класса как объекта (`__call__`, `__getitem__` на классе) или `__new__` до создания класса."
+  - warning: "Всегда вызывайте `super().__init_subclass__(**kwargs)` в кооперативном стиле, иначе цепочка в множественном наследовании сломается. Хук не вызывается для самого класса, определяющего его, только для потомков."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html#customizing-class-creation
+  - https://peps.python.org/pep-0487/

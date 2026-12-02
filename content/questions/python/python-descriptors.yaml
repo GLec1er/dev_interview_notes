@@ -1,0 +1,25 @@
+slug: python-descriptors
+title: "Что такое дескрипторы и как они работают?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Объясните протокол дескрипторов (__get__, __set__, __set_name__). Чем data-дескриптор отличается от non-data? Где они используются?"
+answer:
+  - p: "Дескриптор это объект, лежащий в классе, у которого есть `__get__`, `__set__` или `__delete__`. Обращение к атрибуту через экземпляр вызывает эти методы вместо обычного доступа к `__dict__`. На дескрипторах построены функции-методы, `property`, `classmethod`, `staticmethod`, `__slots__` и поля ORM."
+  - h: "Data и non-data"
+  - p: "Data-дескриптор определяет `__set__` или `__delete__` и приоритетнее `__dict__` экземпляра. Non-data (только `__get__`, как у функций) уступает значению в `__dict__`. Порядок поиска: data-дескриптор типа, затем `obj.__dict__`, затем non-data дескриптор или атрибут класса."
+  - code: "class Positive:\n    def __set_name__(self, owner, name):\n        self.name = \"_\" + name\n\n    def __get__(self, obj, objtype=None):\n        if obj is None:\n            return self\n        return getattr(obj, self.name)\n\n    def __set__(self, obj, value):\n        if value <= 0:\n            raise ValueError(\"must be positive\")\n        setattr(obj, self.name, value)\n\nclass Item:\n    price = Positive()\n    qty = Positive()\n\n    def __init__(self, price, qty):\n        self.price = price\n        self.qty = qty\n\ni = Item(10, 2)\nprint(i.price * i.qty)\ntry:\n    i.qty = 0\nexcept ValueError as e:\n    print(e)\nprint(sorted(vars(i)))\n"
+    lang: python
+    runnable: true
+    expect: "20\nmust be positive\n['_price', '_qty']"
+  - h: "Функции как non-data дескрипторы"
+  - code: "class A:\n    def m(self):\n        return \"m\"\n\na = A()\nprint(A.m.__get__(a, A)() == a.m())\na.m = lambda: \"shadow\"\nprint(a.m())\n"
+    lang: python
+    runnable: true
+    expect: "True\nshadow"
+  - warning: "Дескриптор хранится в классе и общий для всех экземпляров. Данные нужно класть в экземпляр (`obj.__dict__`, `setattr`), а не в `self` дескриптора, иначе значения будут общими."
+  - info: "`__set_name__` (3.6+) сообщает дескриптору имя атрибута, так что не нужно дублировать его строкой."
+sources:
+  - https://docs.python.org/3/howto/descriptor.html
+  - https://docs.python.org/3/reference/datamodel.html#implementing-descriptors

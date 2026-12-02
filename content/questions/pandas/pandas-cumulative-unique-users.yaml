@@ -1,0 +1,16 @@
+slug: pandas-cumulative-unique-users
+title: Число уникальных пользователей с начала периода
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Даны события day типа datetime64[ns] без времени и user типа string; оба поля заполнены, повторные события допустимы. Верните для каждого имеющегося дня число различных пользователей, встретившихся в этом или более ранние дни. Дни без событий не добавляйте. Пример (1 января,A),(1 января,A),(2 января,A),(2 января,B) → 1 января:1, 2 января:2. При пустом входе результат пуст.
+answer:
+- p: Найдите первый день каждого пользователя, посчитайте число новых пользователей по этому дню, затем соедините с уникальными днями событий и вычислите накопительную сумму.
+- h: Ход решения
+- p: Каждый пользователь должен увеличить итог ровно в день первого появления. Поэтому группируем по user и берём min(day), после чего считаем пользователей по дням первого появления. Левое соединение с полным набором дней событий сохраняет дни, когда новых пользователей нет; их вклад равен нулю. Накопительная сумма по отсортированным дням даёт число пользователей, у которых первый день не позже текущего. Дубликаты событий не меняют min. Пустой вход обрабатывается отдельно, чтобы сохранить типы результата и не создавать искусственных дней.
+- code: "import pandas as pd\n\ndef cumulative_users(df):\n    if df.empty:\n        return pd.DataFrame({'day':pd.Series([],dtype='datetime64[ns]'),'users':pd.Series([],dtype='Int64')})\n    days=df[['day']].drop_duplicates().sort_values('day')\n    first=df.groupby('user')['day'].min()\n    new=first.value_counts().rename_axis('day').reset_index(name='new')\n    out=days.merge(new,on='day',how='left',validate='one_to_one').sort_values('day')\n    out['users']=out['new'].fillna(0).cumsum().astype('Int64')\n    return out[['day','users']].reset_index(drop=True)\n\ndf=pd.DataFrame({'day':pd.to_datetime(['2026-01-01','2026-01-01','2026-01-02','2026-01-02','2026-01-03']),'user':pd.Series(['A','A','A','B','B'],dtype='string')})\nassert cumulative_users(df)['users'].tolist()==[1,2,2]\nassert cumulative_users(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Нельзя суммировать ежедневные числа уникальных пользователей: один пользователь может быть активен в несколько дней.'
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

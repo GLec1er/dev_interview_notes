@@ -1,0 +1,32 @@
+slug: sql-latest-non-null-measurement
+title: Последнее известное измерение до события
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица events(id int primary key, sensor int not null, ts int not null) содержит события, readings(sensor int not null, ts int not null, reading_id int primary key, value int) — измерения. Для каждого события найдите последнее непустое value того же датчика с ts ≤ времени события; при равном времени выбирайте больший reading_id. Если измерения нет, верните NULL. Пример: значения 4 в момент 1, NULL в 2, 8 в 3; событие в 2 → 4, в 3 → 8. Сортировка по id.'
+answer:
+- p: 'Используйте LEFT JOIN LATERAL: для каждого события отберите подходящие непустые измерения, отсортируйте по времени и ID по убыванию и возьмите одно.'
+- h: Ход решения
+- p: Коррелированный подзапрос видит sensor и ts текущего события. Фильтрация value IS NOT NULL до сортировки означает поиск именно последнего известного измерения, а не значения последней строки. LIMIT 1 вместе с порядком по ts и reading_id определяет единственный результат. LEFT JOIN LATERAL сохраняет событие, если подходящей строки нет; обычный CROSS JOIN LATERAL удалил бы его. Индекс readings(sensor, ts DESC, reading_id DESC) и частичное условие value IS NOT NULL могут ускорить поиск, но применимость проверяется EXPLAIN на реальных данных.
+- code: 'CREATE TEMP TABLE events(id int primary key,sensor int not null,ts int not null);
+
+    CREATE TEMP TABLE readings(sensor int not null,ts int not null,reading_id int primary key,value int);
+
+    INSERT INTO events VALUES (1,1,2),(2,1,3),(3,2,5),(4,1,0);
+
+    INSERT INTO readings VALUES (1,1,1,4),(1,2,2,NULL),(1,3,3,7),(1,3,4,8);
+
+    SELECT e.id,coalesce(r.value::text,''<NULL>'') FROM events e LEFT JOIN LATERAL (SELECT value FROM readings r WHERE r.sensor=e.sensor AND r.ts<=e.ts AND r.value IS NOT NULL ORDER BY r.ts DESC,r.reading_id DESC LIMIT 1) r ON true ORDER BY e.id;'
+  lang: sql
+  runnable: true
+  expect: '1|4
+
+    2|8
+
+    3|<NULL>
+
+    4|<NULL>'
+- warning: Если по договорённости NULL означает явный сброс показателя, а не отсутствие измерения, фильтровать его нельзя. Здесь задана иная семантика.
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL

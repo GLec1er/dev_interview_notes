@@ -1,0 +1,32 @@
+slug: sql-where-vs-having
+title: 'WHERE и HAVING: в чём разница'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Найдите клиентов, у которых сумма заказов, сделанных начиная с февраля 2024, не меньше 700.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: WHERE фильтрует строки до группировки, HAVING фильтрует группы после агрегации. Условие по сырой колонке выгоднее ставить в WHERE.
+- h: Разбор
+- p: Заказы до февраля нужно отбросить до суммирования, поэтому дата проверяется в WHERE. Порог по сумме относится к группе и может стоять только в HAVING, потому что на этапе WHERE суммы ещё нет. Перенос условий из HAVING в WHERE уменьшает объём данных, который попадает в агрегацию.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT customer_id, sum(amount) AS total
+    FROM orders
+    WHERE created_at >= DATE '2024-02-01'
+    GROUP BY customer_id
+    HAVING sum(amount) >= 700
+    ORDER BY customer_id;
+  lang: sql
+  runnable: true
+  expect: |
+    2|1100
+- warning: Если бы условие по дате стояло в HAVING вместе с агрегатом, оно потребовало бы колонку в GROUP BY и изменило бы смысл группировки.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

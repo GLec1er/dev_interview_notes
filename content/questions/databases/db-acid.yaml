@@ -1,0 +1,18 @@
+slug: db-acid
+title: "Что означает ACID?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Расшифруйте ACID и объясните каждое свойство."
+answer:
+  - p: "ACID — набор гарантий транзакции. **Atomicity**: транзакция выполняется целиком или не выполняется вовсе. **Consistency**: она переводит базу из одного корректного состояния в другое, не нарушая ограничения. **Isolation**: параллельные транзакции не мешают друг другу в пределах уровня изоляции. **Durability**: подтверждённые данные не пропадут при сбое."
+  - h: "Как это реализуется"
+  - p: "- Атомарность: откат через undo (в PostgreSQL — старые версии строк в MVCC, незафиксированные версии просто невидимы).\n- Согласованность: ограничения (`PRIMARY KEY`, `FOREIGN KEY`, `CHECK`, триггеры). Бизнес-инварианты вне ограничений обеспечивает приложение.\n- Изоляция: MVCC и блокировки.\n- Долговечность: журнал упреждающей записи (WAL), fsync перед ответом о коммите."
+  - code: "BEGIN;\nUPDATE accounts SET balance = balance - 100 WHERE id = 1;\nUPDATE accounts SET balance = balance + 100 WHERE id = 2;\nCOMMIT;\n"
+    lang: sql
+  - warning: "Consistency в ACID — не то же самое, что consistency в CAP: в ACID это соблюдение правил целостности данных, в CAP — одинаковое значение, которое видят разные узлы. Это частый повод для уточняющего вопроса."
+  - info: "При `synchronous_commit = off` долговечность ослаблена: при сбое можно потерять последние коммиты, но целостность базы сохраняется."
+sources:
+  - https://www.postgresql.org/docs/15/tutorial-transactions.html
+  - https://www.postgresql.org/docs/15/wal-intro.html

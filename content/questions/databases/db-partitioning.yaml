@@ -1,0 +1,19 @@
+slug: db-partitioning
+title: "Партиционирование таблиц в PostgreSQL"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое партиционирование? Какие виды есть и какие преимущества дают?"
+answer:
+  - p: "Партиционирование делит одну логическую таблицу на физические части (партиции) по значению ключа. Приложение работает с родительской таблицей, а СУБД направляет вставки и читает только нужные партиции (partition pruning). PostgreSQL поддерживает декларативное партиционирование `RANGE`, `LIST` и `HASH`."
+  - h: "Пример по диапазону дат"
+  - code: "CREATE TABLE events (id int, created date NOT NULL, note text) PARTITION BY RANGE (created);\nCREATE TABLE events_2024_01 PARTITION OF events FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');\nCREATE TABLE events_2024_02 PARTITION OF events FOR VALUES FROM ('2024-02-01') TO ('2024-03-01');\nINSERT INTO events VALUES (1, '2024-01-15', 'a'), (2, '2024-02-10', 'b');\nSELECT tableoid::regclass AS part, id FROM events ORDER BY id;\n"
+    lang: sql
+    runnable: true
+    expect: "events_2024_01|1\nevents_2024_02|2\n"
+  - p: "Плюсы: быстрое удаление старых данных (`DROP`/`DETACH` партиции вместо долгого `DELETE`), меньше индексы, эффективный pruning, VACUUM работает по частям. Минусы: первичный ключ и уникальные индексы обязаны включать ключ партиционирования; нет глобального уникального индекса; много партиций (тысячи) замедляют планирование."
+  - warning: "Запрос без условия по ключу партиционирования обходит все партиции. Партиции нужно создавать заранее (cron или `pg_partman`), иначе вставка в несуществующий диапазон упадёт, если нет DEFAULT-партиции."
+  - info: "Партиционирование не заменяет шардирование: все партиции лежат на одном сервере."
+sources:
+  - https://www.postgresql.org/docs/15/ddl-partitioning.html

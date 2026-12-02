@@ -1,0 +1,24 @@
+slug: python-exceptions-try-else-finally
+title: "Как работают try, except, else и finally?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "В каком порядке выполняются блоки try/except/else/finally? Когда нужен else?"
+answer:
+  - p: "Код из `try` выполняется первым. Если возникло исключение, ищется подходящий `except`; если не возникло, выполняется `else`; `finally` выполняется всегда, даже при `return`, `break` или необработанном исключении. Блок `else` нужен, чтобы отделить код, который должен выполняться только при успехе, от того, чьи ошибки мы ловим."
+  - code: "def run(x):\n    try:\n        r = 10 / x\n    except ZeroDivisionError:\n        print(\"zero\")\n        return \"err\"\n    else:\n        print(\"ok\")\n        return r\n    finally:\n        print(\"finally\")\n\nprint(run(2))\nprint(run(0))\n"
+    lang: python
+    runnable: true
+    expect: "ok\nfinally\n5.0\nzero\nfinally\nerr"
+  - h: "Тонкости"
+  - p: "Порядок `except` важен: срабатывает первый подходящий, поэтому частные классы нужно ставить раньше общих. Ловите конкретные исключения; голый `except:` перехватывает ещё и `KeyboardInterrupt` и `SystemExit`. `except Exception` их не ловит."
+  - code: "def f():\n    try:\n        return \"try\"\n    finally:\n        print(\"cleanup\")\n\nprint(f())\n\ndef g():\n    try:\n        return \"try\"\n    finally:\n        return \"finally\"\n\nprint(g())\n"
+    lang: python
+    runnable: true
+    expect: "cleanup\ntry\nfinally"
+  - warning: "`return` внутри `finally` перекрывает возвращаемое значение и подавляет исключение. Начиная с 3.14 такое даёт предупреждение (PEP 765). Не используйте это."
+  - info: "Идиома EAFP («проще попросить прощения») предпочитает `try/except` предварительным проверкам `if`, и обычно устойчивее к гонкам, например при работе с файлами."
+sources:
+  - https://docs.python.org/3/tutorial/errors.html
+  - https://docs.python.org/3/reference/compound_stmts.html#the-try-statement

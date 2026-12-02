@@ -1,0 +1,39 @@
+slug: python-truthiness
+title: "Истинность значений в Python: что считается False"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Какие значения в Python считаются ложными? Как работают `__bool__` и `__len__`? Что возвращают `and` и `or`?"
+answer:
+  - p: "Ложными считаются `None`, `False`, нулевые числа (`0`, `0.0`, `0j`, `Decimal(0)`), пустые коллекции и строки (`\"\"`, `[]`, `()`, `{}`, `set()`, `range(0)`). Всё остальное истинно, включая непустую строку `\"0\"` и `\"False\"`. Для своих классов истинность определяет `__bool__`, а если его нет, то `__len__` (ноль значит ложь), иначе объект всегда истинен."
+  - h: "Примеры"
+  - code: |
+      vals = [0, 0.0, "", [], {}, set(), None, (), "0", [0]]
+      print(*[bool(v) for v in vals])
+
+      class Box:
+          def __len__(self):
+              return 0
+
+      class Flag(Box):
+          def __bool__(self):
+              return True
+
+      print(bool(Box()), bool(Flag()))
+      print(0 or "default")
+      print([] and 1)
+      print(1 and 2, None or [])
+    lang: python
+    runnable: true
+    expect: |
+      False False False False False False False False True True
+      False True
+      default
+      []
+      2 []
+  - p: "Операторы `and` и `or` возвращают один из операндов, а не `True`/`False`: `a or b` вернёт первый истинный операнд, `a and b` первый ложный. Поэтому `x or default` частый способ задать значение по умолчанию."
+  - warning: "Конструкция `x = x or default` ломается, если `0`, `\"\"` или `[]` допустимые значения: они будут заменены на дефолт. Если нужно отличить «нет значения» от «пустое значение», сравнивайте явно: `if x is None`."
+  - info: "Для массивов numpy и pandas `bool(array)` бросает `ValueError` (неоднозначно), там нужны `.any()` и `.all()`."
+sources:
+  - https://docs.python.org/3/library/stdtypes.html#truth-value-testing

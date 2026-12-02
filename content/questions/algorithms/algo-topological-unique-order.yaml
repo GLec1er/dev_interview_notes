@@ -1,0 +1,18 @@
+slug: algo-topological-unique-order
+title: Единственен ли порядок выполнения зависимостей
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дано n задач и направленные рёбра (a,b), означающие, что a должна быть раньше b. Определите, существует ли ровно один допустимый порядок всех задач. Дубликаты рёбер допустимы. n=0 считается имеющим один пустой порядок. Пример n=3, [(0,1),(1,2)] → True; n=3, [(0,2)] → False; цикл [(0,1),(1,0)] при n=2 → False.
+answer:
+- p: Примените алгоритм Кана. На каждом шаге ровно одна вершина должна иметь нулевую входную степень; если доступных несколько, возможны разные порядки. Если обработаны не все вершины, есть цикл.
+- h: Инвариант и сложность
+- p: Очередь содержит все ещё не обработанные вершины, зависимости которых уже выполнены. Если таких вершин две или больше, любую из них можно поставить следующей; если граф ацикличен, это приводит к различным допустимым порядкам. Поэтому отмечаем неоднозначность, но продолжаем обработку, чтобы обнаружить цикл. Если очередь пуста до обработки всех вершин, допустимого полного порядка нет. При единственной доступной вершине её выбор вынужден; индукцией весь построенный порядок единственен. Дубликаты рёбер учитываются и в степени, и при её уменьшении. Время O(n+m), память O(n+m).
+- code: "from collections import deque\n\ndef unique_order(n,edges):\n    adj = [[] for _ in range(n)]\n    degree = [0]*n\n    for a,b in edges:\n        adj[a].append(b)\n        degree[b] += 1\n    q = deque(i for i,d in enumerate(degree) if d == 0)\n    unique = True\n    processed = 0\n    while q:\n        if len(q) > 1:\n            unique = False\n        u = q.popleft()\n        processed += 1\n        for v in adj[u]:\n            degree[v] -= 1\n            if degree[v] == 0:\n                q.append(v)\n    return unique and processed == n\n\nassert unique_order(3,[(0,1),(1,2)])\nassert not unique_order(3,[(0,2)])\nassert not unique_order(2,[(0,1),(1,0)])\nassert unique_order(2,[(0,1),(0,1)])\nassert unique_order(0,[])\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Один построенный топологический порядок не доказывает его единственность. При цикле результат False даже если до цикла не возникало выбора.
+sources:
+- https://docs.python.org/3/library/graphlib.html

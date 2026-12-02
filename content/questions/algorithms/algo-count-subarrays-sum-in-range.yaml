@@ -1,0 +1,18 @@
+slug: algo-count-subarrays-sum-in-range
+title: Количество участков с суммой в заданном диапазоне
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан массив целых чисел и границы lower ≤ upper. Посчитайте непустые непрерывные участки, сумма которых находится в закрытом диапазоне [lower,upper]. Примеры [-1,2,-1], диапазон [0,1] → 3; [0,0], [0,0] → 3; пустой массив → 0.
+answer:
+- p: 'Постройте префиксные суммы и используйте сортировку слиянием: при слиянии двух половин для каждого левого префикса посчитайте правые префиксы, разность с которыми лежит в диапазоне.'
+- h: Инвариант и сложность
+- p: 'Для участка [i,j) сумма равна P[j]−P[i]. Рекурсивное разбиение массива префиксов сохраняет исходный порядок индексов: все элементы левой половины соответствуют более ранним индексам, чем элементы правой. После сортировки половин два монотонных указателя находят для каждого левого значения границы правых значений от left+lower до left+upper включительно. Их разность даёт число пересекающих разбиение участков. Внутренние пары считаются рекурсивно, затем половины сливаются. Время O(n log n), память O(n) для слияния и стека.'
+- code: "def count_range(nums,lower,upper):\n    prefix=[0]\n    for x in nums: prefix.append(prefix[-1]+x)\n    def solve(values):\n        if len(values)<=1: return 0,values\n        mid=len(values)//2\n        a_count,a=solve(values[:mid]);b_count,b=solve(values[mid:])\n        count=a_count+b_count;lo=hi=0\n        for x in a:\n            while lo<len(b) and b[lo]-x<lower: lo+=1\n            while hi<len(b) and b[hi]-x<=upper: hi+=1\n            count+=hi-lo\n        merged=[];i=j=0\n        while i<len(a) and j<len(b):\n            if a[i]<=b[j]: merged.append(a[i]);i+=1\n            else: merged.append(b[j]);j+=1\n        merged.extend(a[i:]);merged.extend(b[j:])\n        return count,merged\n    return solve(prefix)[0]\n\nassert count_range([-1,2,-1],0,1)==3\nassert count_range([0,0],0,0)==3\nassert count_range([],0,1)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Пары префиксов должны сохранять исходный порядок индексов; глобальная сортировка без рекурсивного разделения его потеряет.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range

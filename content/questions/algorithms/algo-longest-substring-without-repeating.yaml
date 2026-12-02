@@ -1,0 +1,38 @@
+slug: algo-longest-substring-without-repeating
+title: "Самая длинная подстрока без повторяющихся символов"
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: "Дана строка. Найдите длину наибольшей подстроки, в которой все символы различны."
+answer:
+  - p: "Скользящее окно с запоминанием последней позиции каждого символа. Правую границу двигаем по строке, а если символ уже встречался внутри окна, левую границу переносим сразу за его прошлое вхождение. Время O(n), память O(k) по размеру алфавита."
+  - h: Идея решения
+  - p: "Наивный перебор всех подстрок с проверкой уникальности это O(n^3) или O(n^2) с множеством. Окно переменного размера держит инвариант: внутри него нет повторов. Словарь last хранит индекс последнего вхождения, поэтому левая граница прыгает за один шаг, а не сдвигается по одному символу."
+  - code: |
+      def longest_unique(s):
+          last = {}
+          left = 0
+          best = 0
+          for right, ch in enumerate(s):
+              if ch in last and last[ch] >= left:
+                  left = last[ch] + 1
+              last[ch] = right
+              best = max(best, right - left + 1)
+          return best
+      
+      assert longest_unique("abcabcbb") == 3
+      assert longest_unique("bbbbb") == 1
+      assert longest_unique("pwwkew") == 3
+      assert longest_unique("") == 0
+      print(longest_unique("abcabcbb"))
+    lang: python
+    runnable: true
+    expect: |
+      3
+  - h: Сложность
+  - p: "Время O(n), каждый символ обрабатывается один раз. Память O(min(n, |алфавит|))."
+  - warning: "Проверка last[ch] >= left обязательна: без неё старое вхождение из-за пределов окна отодвинет левую границу назад. Ошибка со сдвигом: нужно left = last[ch] + 1, а не last[ch]. Спросите про алфавит: для ASCII хватит массива из 128 элементов."
+  - info: "Это шаблон окна «пока невалидно, сжимаем». Такой же каркас используется в задачах про не более k различных символов."
+sources:
+  - https://leetcode.com/problems/longest-substring-without-repeating-characters/

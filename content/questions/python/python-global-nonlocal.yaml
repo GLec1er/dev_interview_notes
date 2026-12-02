@@ -1,0 +1,63 @@
+slug: python-global-nonlocal
+title: "global и nonlocal: изменение переменных во внешних областях"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Чем `global` отличается от `nonlocal`? Когда они нужны? Почему изменение списка не требует объявления?"
+answer:
+  - p: "Присваивание внутри функции по умолчанию создаёт локальное имя. `global name` говорит, что присваивания относятся к имени модуля, `nonlocal name` к имени в ближайшей охватывающей функции (не в модуле). Объявления нужны только для перепривязки имени. Мутация объекта, на который имя ссылается, перепривязкой не является и работает без них."
+  - h: "Примеры"
+  - code: |
+      counter = 0
+
+      def inc():
+          global counter
+          counter += 1
+
+      inc()
+      inc()
+      print(counter)
+
+      def make():
+          n = 0
+          def step():
+              nonlocal n
+              n += 1
+              return n
+          return step
+
+      s = make()
+      print(s(), s(), s())
+
+      items = []
+
+      def add():
+          items.append(1)
+
+      add()
+      print(items)
+
+      def bad():
+          total = 0
+          def inner():
+              total += 1
+          try:
+              inner()
+          except UnboundLocalError:
+              return "UnboundLocalError"
+
+      print(bad())
+    lang: python
+    runnable: true
+    expect: |
+      2
+      1 2 3
+      [1]
+      UnboundLocalError
+  - p: "`nonlocal` позволяет реализовать счётчики, аккумуляторы и простые конечные автоматы через замыкания без классов. Имя для `nonlocal` должно уже существовать во внешней функции, иначе `SyntaxError`, а `global` создаст имя модуля, даже если его там не было."
+  - warning: "Изобилие `global` признак проблемного дизайна: функции становятся зависимыми от скрытого состояния, их сложно тестировать и они небезопасны при параллельности. Предпочитайте параметры и возвращаемые значения, либо объект с состоянием."
+  - info: "Составное присваивание `+=` тоже присваивание: `total += 1` без `nonlocal` и без значения в локальной области выбросит `UnboundLocalError`, как в примере выше."
+sources:
+  - https://docs.python.org/3/reference/simple_stmts.html#the-global-statement
+  - https://docs.python.org/3/reference/simple_stmts.html#the-nonlocal-statement
