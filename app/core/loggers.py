@@ -70,6 +70,7 @@ def configure_logger(level: str | None = None, json_logs: bool | None = None):
     for name in ("uvicorn", "uvicorn.error", "sqlalchemy.engine", "sqlalchemy.pool"):
         lg = logging.getLogger(name)
         lg.handlers = [InterceptHandler()]
+        lg.disabled = False  # alembic fileConfig мог отключить существующие логгеры
         lg.propagate = False
     # uvicorn.access отключаем: access-лог с длительностью пишет RequestIdMiddleware
     logging.getLogger("uvicorn.access").handlers = []
