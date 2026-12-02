@@ -66,6 +66,7 @@ class CategoryUpdate(BaseModel):
 class CategoryResponse(CategoryBase):
     """Схема для ответа с категорией."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     question_count: int | None = Field(None, description="Количество вопросов в категории")
 

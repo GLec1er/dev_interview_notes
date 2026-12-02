@@ -33,7 +33,8 @@ services:
     networks:
       - internal
     restart: "no"
-    command: python -m app.db.init_db
+    # схема (init_db), затем идемпотентный импорт контента; --delete-legacy сюда не добавляем
+    command: sh -c "python -m app.db.init_db && python -m app.scripts.import_content --apply"
 
   api:
     image: interviewbox-api

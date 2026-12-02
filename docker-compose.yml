@@ -81,7 +81,7 @@ services:
       - interview_network
     volumes:
       - .:/app
-    command: alembic upgrade head
+    command: sh -c "alembic upgrade head && python -m app.scripts.import_content --apply"
 
   nginx:
     image: nginx:alpine

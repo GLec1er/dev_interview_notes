@@ -18,6 +18,7 @@ from app.schemas.answer import (
     AnswerUpdateResponse,
 )
 from app.schemas.base import PaginationParams
+from app.services.content_guard import ensure_editable
 
 
 class AnswerService:
@@ -194,6 +195,7 @@ class AnswerService:
         if not existing_answer:
             log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
             return None
+        ensure_editable(existing_answer)
 
         # Подготовка данных для обновления
         update_data = data.model_dump(exclude_unset=True)
@@ -218,6 +220,7 @@ class AnswerService:
         Returns:
             True если ответ удален, False если не найден
         """
+        ensure_editable(await self.repository.get_by_id(answer_id))
         deleted = await self.repository.delete(answer_id)
 
         if deleted:

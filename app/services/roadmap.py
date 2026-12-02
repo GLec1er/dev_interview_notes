@@ -18,6 +18,7 @@ from app.schemas.roadmap import (
     RoadmapResponse,
     RoadmapUpdate,
 )
+from app.services.content_guard import ensure_editable
 from app.utils.roadmap_content import build_roadmap_detail, parse_question_id
 
 
@@ -286,6 +287,7 @@ class RoadmapService:
         roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
         if not roadmap:
             raise NotFoundError(f"Roadmap с ID {roadmap_id} не найден")
+        ensure_editable(roadmap)
 
         # Обновляем поля
         if data.title:
@@ -311,6 +313,7 @@ class RoadmapService:
         Returns:
             True если удален успешно
         """
+        ensure_editable(await self.roadmap_repo.get_by_id(roadmap_id))
         return await self.roadmap_repo.delete_by_id(roadmap_id)
 
     async def add_roadmap_item(
@@ -329,6 +332,8 @@ class RoadmapService:
         roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
         if not roadmap:
             raise NotFoundError(f"Roadmap с ID {roadmap_id} не найден")
+
+        ensure_editable(roadmap)
 
         # Проверяем категорию только если она указана
         if item_data.category_id:
@@ -367,6 +372,7 @@ class RoadmapService:
         item = await self.roadmap_item_repo.get_by_item_id(item_id)
         if not item:
             raise NotFoundError(f"Элемент с ID {item_id} не найден")
+        ensure_editable(item)
 
         # Обновляем поля
         if "category_id" in data and data["category_id"]:
@@ -401,6 +407,7 @@ class RoadmapService:
         Returns:
             True если удален успешно
         """
+        ensure_editable(await self.roadmap_item_repo.get_by_item_id(item_id))
         return await self.roadmap_item_repo.delete_by_item_id(item_id)
 
     async def get_professions(self) -> list[str]:

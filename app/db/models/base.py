@@ -1,5 +1,7 @@
-from sqlalchemy import MetaData
-from sqlalchemy.orm import declarative_base
+from datetime import datetime
+
+from sqlalchemy import TIMESTAMP, MetaData, String
+from sqlalchemy.orm import Mapped, declarative_base, mapped_column
 
 # Имена совпадают с тем, что Postgres выдаёт по умолчанию (``users_pkey``,
 # ``questions_category_id_fkey``, ``..._key``), поэтому на уже существующей БД
@@ -14,3 +16,21 @@ NAMING_CONVENTION = {
 
 metadata = MetaData(naming_convention=NAMING_CONVENTION)
 Base = declarative_base(metadata=metadata)
+
+
+class ContentManagedMixin:
+    """Происхождение записи: 'content' — управляется каталогом content/, 'admin' — создана в админке."""
+
+    source: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="admin",
+        server_default="admin",
+        comment="content — запись управляется content/, admin — создана вручную",
+    )
+    content_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="sha256 контентной части записи при импорте"
+    )
+    imported_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True, comment="Когда запись последний раз менял импорт"
+    )

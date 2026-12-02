@@ -79,6 +79,7 @@ class CompanyUpdate(BaseModel):
 class CompanyResponse(CompanyBase):
     """Схема для ответа с компанией."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID | None = None
     created_at: datetime
     updated_at: datetime

@@ -14,6 +14,7 @@ from app.schemas.category import (
     CategoryResponse,
     CategoryUpdate,
 )
+from app.services.content_guard import ensure_editable
 
 
 class CategoryInUseError(Exception):
@@ -146,6 +147,7 @@ class CategoryService:
         if not existing_category:
             log.warning(f"⚠️ Категория не найдена для обновления: {category_id}")
             return None
+        ensure_editable(existing_category)
 
         # Проверяем уникальность, если обновляются имя или слаг
         if data.name or data.slug:
@@ -177,6 +179,7 @@ class CategoryService:
         Returns:
             True если категория удалена, False если не найдена
         """
+        ensure_editable(await self.repository.get_by_id(category_id))
         # Проверяем, есть ли вопросы в категории
         question_count, step_count = await self.repository.count_dependents(category_id)
         if question_count > 0 or step_count > 0:

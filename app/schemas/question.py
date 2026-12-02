@@ -74,6 +74,7 @@ class QuestionCreate(BaseModel):
 class QuestionResponse(BaseModel):
     """Схема для ответа с вопросом."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     title: str
     slug: str

@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
-from app.db.models.base import Base
+from app.db.models.base import Base, ContentManagedMixin
 from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
 
 
@@ -67,7 +67,7 @@ class LevelCompanyInterview(str, Enum):
     SENIOR = "senior"
 
 
-class Company(Base):
+class Company(ContentManagedMixin, Base):
     """Модель компании."""
 
     __tablename__ = "companies"
@@ -126,7 +126,7 @@ class Company(Base):
     )
 
 
-class Question(Base):
+class Question(ContentManagedMixin, Base):
     """Модель вопроса."""
 
     __tablename__ = "questions"
@@ -315,7 +315,7 @@ class QuestionCompany(Base):
         return self.company.slug
 
 
-class Answer(Base):
+class Answer(ContentManagedMixin, Base):
     """Модель ответа на вопрос."""
 
     __tablename__ = "answers"
@@ -376,7 +376,7 @@ class Answer(Base):
     question: Mapped["Question"] = relationship("Question", back_populates="answers")
 
 
-class Category(Base):
+class Category(ContentManagedMixin, Base):
     """Модель категории вопросов."""
 
     __tablename__ = "categories"
@@ -454,7 +454,7 @@ class Category(Base):
 #     )
 
 
-class Roadmap(Base):
+class Roadmap(ContentManagedMixin, Base):
     """Модель дорожной карты профессии."""
 
     __tablename__ = "roadmaps"
@@ -504,7 +504,7 @@ class Roadmap(Base):
     __table_args__ = (Index("idx_roadmaps_profession_active", "profession", "is_active"),)
 
 
-class RoadmapItem(Base):
+class RoadmapItem(ContentManagedMixin, Base):
     """Модель элемента дорожной карты (связь категория-вопросы)."""
 
     __tablename__ = "roadmap_items"
@@ -556,3 +556,16 @@ class RoadmapItem(Base):
     category: Mapped["Category"] = relationship("Category")
 
     __table_args__ = (Index("idx_roadmap_items_roadmap_order", "roadmap_id", "order"),)
+
+
+class ContentImport(Base):
+    """Журнал импортов контента: когда, с какого коммита, что изменилось."""
+
+    __tablename__ = "content_imports"
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    git_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stats: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

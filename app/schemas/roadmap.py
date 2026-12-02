@@ -64,6 +64,7 @@ class RoadmapUpdate(BaseModel):
 class RoadmapResponse(BaseModel):
     """Полный ответ для roadmap."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     title: str
     slug: str

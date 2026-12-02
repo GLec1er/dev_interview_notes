@@ -17,6 +17,7 @@ from app.schemas.question import (
     QuestionUpdate,
     QuestionUpdateResponse,
 )
+from app.services.content_guard import ensure_editable
 
 
 class QuestionService:
@@ -150,6 +151,7 @@ class QuestionService:
         if not existing_question:
             log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")
             return None
+        ensure_editable(existing_question)
 
         # Подготовка данных для обновления
         update_data = data.model_dump(exclude_unset=True)
@@ -179,6 +181,9 @@ class QuestionService:
         Returns:
             True если вопрос удален, False если не найден
         """
+        from app.db.models.question import Question
+
+        ensure_editable(await self.repository.session.get(Question, question_id))
         deleted = await self.repository.delete(question_id)
 
         if deleted:

@@ -48,6 +48,7 @@ class AnswerUpdateResponse(BaseModel):
 class AnswerResponse(BaseModel):
     """Схема для ответа с ответом."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     question_id: UUID
     content: list[dict[str, Any]]

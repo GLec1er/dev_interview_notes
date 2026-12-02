@@ -50,6 +50,60 @@ jobs:
       - name: pip-audit
         run: poetry run pip-audit
 
+  content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: content
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: content
+      SMTP_SERVER: x
+      SMTP_PORT: "465"
+      SMTP_USER: x
+      SMTP_PASSWORD: x
+      SENDER_EMAIL: a@example.com
+      SENDER_NAME: x
+      PASSWORD_RESET_EXPIRE_MINUTES: "30"
+      FRONTEND_BASE_URL: http://localhost
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: content
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+      - run: poetry install --no-interaction
+      - name: check, python snippets, SQL dump
+        run: poetry run python -m app.scripts.import_content --check --run-python --dump-sql /tmp/sql
+      - name: SQL snippets vs .expect
+        run: scripts/check_sql_snippets.sh /tmp/sql
+      - name: migrations and import (dry-run, then real, then no-op)
+        run: |
+          poetry run alembic upgrade head
+          poetry run alembic check
+          poetry run python -m app.scripts.import_content --apply --dry-run
+          poetry run python -m app.scripts.import_content --apply
+          poetry run python -m app.scripts.import_content --apply | grep -q "'changed': 0"
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10

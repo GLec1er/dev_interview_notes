@@ -16,6 +16,7 @@ from app.schemas.company import (
     CompanyUpdate,
     CompanyWithQuestionsResponse,
 )
+from app.services.content_guard import ensure_editable
 
 
 class CompanyService:
@@ -174,6 +175,8 @@ class CompanyService:
         if not company:
             raise NotFoundError(f"Компания с ID {company_id} не найдена")
 
+        ensure_editable(company)
+
         # Проверяем уникальность нового слага (если был изменен)
         if data.slug and data.slug != company.slug:
             is_unique = await self.repository.is_slug_unique(data.slug, exclude_id=company_id)
@@ -208,6 +211,7 @@ class CompanyService:
         if not company:
             raise NotFoundError(f"Компания с ID {company_id} не найдена")
 
+        ensure_editable(company)
         result = await self.repository.delete_company(company_id)
         if result:
             log.info(f"✅ Компания успешно удалена: {company_id}")

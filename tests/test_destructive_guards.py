@@ -95,6 +95,7 @@ class DeleteLegacyTests(ApiTestCase):
                 difficulty="easy",
                 is_published=True,
                 category_id=cat.id,
+                source="content",
             )
             self.personal = Question(
                 title="Mine",

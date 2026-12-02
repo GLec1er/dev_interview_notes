@@ -110,7 +110,7 @@ def main() -> int:
     parser.add_argument(
         "--delete-legacy",
         action="store_true",
-        help="с --apply: удалить глобальные вопросы (user_id IS NULL), которых нет в content/; печатает список и число затронутых completions/favorites",
+        help="с --apply: удалить вопросы с source='content', которых больше нет в content/; печатает список и число затронутых completions/favorites",
     )
     parser.add_argument(
         "--yes", action="store_true", help="с --delete-legacy: не спрашивать подтверждение"

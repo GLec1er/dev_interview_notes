@@ -35,16 +35,18 @@ class Strict(BaseModel):
 
 
 class CategoryEntry(Strict):
-    slug: str
-    name: str
+    slug: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=100)
     description: str
+    renamed_from: str | None = None  # прежний slug: переименование только явной картой
 
 
 class CompanyEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
     source_slug: str
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     description: str
+    renamed_from: str | None = None
 
 
 class Block(Strict):
@@ -104,7 +106,9 @@ class CompanyLink(Strict):
 
 
 class QuestionEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
+    renamed_from: str | None = None
+    published: bool = True
     title: str = Field(min_length=5, max_length=500)
     category: str
     difficulty: Literal["easy", "medium", "hard"]
@@ -121,7 +125,8 @@ class RoadmapStep(Strict):
 
 
 class RoadmapEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
+    renamed_from: str | None = None
     title: str = Field(min_length=1, max_length=255)
     profession: str = Field(min_length=1, max_length=100)
     description: str
@@ -145,6 +150,17 @@ def _load_yaml(path: Path) -> Any:
         return yaml.safe_load(f)
 
 
+def _load_yaml_safe(path: Path, root: Path, errors: list[str]) -> Any:
+    """Читает YAML; синтаксическая ошибка или отсутствие файла попадают в errors."""
+    try:
+        return _load_yaml(path)
+    except yaml.YAMLError as e:
+        errors.append(f"{path.relative_to(root)}: YAML: {e}")
+    except OSError as e:
+        errors.append(f"{path.relative_to(root)}: {e.strerror or e}")
+    return None
+
+
 def _parse(model, data, where: str, errors: list[str]):
     try:
         return model.model_validate(data)
@@ -159,21 +175,19 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
     content = Content()
     errors = content.errors
 
-    for i, raw in enumerate(_load_yaml(root / "categories.yaml") or []):
+    for i, raw in enumerate(_load_yaml_safe(root / "categories.yaml", root, errors) or []):
         item = _parse(CategoryEntry, raw, f"categories.yaml[{i}]", errors)
         if item:
             content.categories.append(item)
-    for i, raw in enumerate(_load_yaml(root / "companies.yaml") or []):
+    for i, raw in enumerate(_load_yaml_safe(root / "companies.yaml", root, errors) or []):
         item = _parse(CompanyEntry, raw, f"companies.yaml[{i}]", errors)
         if item:
             content.companies.append(item)
 
     for path in sorted((root / "questions").glob("*/*.yaml")):
         rel = path.relative_to(root)
-        try:
-            raw = _load_yaml(path)
-        except yaml.YAMLError as e:
-            errors.append(f"{rel}: YAML: {e}")
+        raw = _load_yaml_safe(path, root, errors)
+        if raw is None:
             continue
         item = _parse(QuestionEntry, raw, str(rel), errors)
         if not item:
@@ -186,7 +200,10 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
 
     for path in sorted((root / "roadmaps").glob("*.yaml")):
         rel = path.relative_to(root)
-        item = _parse(RoadmapEntry, _load_yaml(path), str(rel), errors)
+        raw = _load_yaml_safe(path, root, errors)
+        if raw is None:
+            continue
+        item = _parse(RoadmapEntry, raw, str(rel), errors)
         if item:
             if path.stem != item.slug:
                 errors.append(f"{rel}: имя файла должно совпадать со slug ({item.slug})")
@@ -222,6 +239,11 @@ def _cross_check(content: Content) -> None:
                 errors.append(f"slug {s!r} ({kind}) должен состоять из a-z, 0-9 и дефисов")
     for d in _dupes([q.title.strip().lower() for q in content.questions]):
         errors.append(f"повтор заголовка вопроса: {d}")
+    # name уникален в БД (категории) и служит ключом связей; дубли названий ломают импорт
+    for d in _dupes([c.name.strip().lower() for c in content.categories]):
+        errors.append(f"повтор названия категории: {d}")
+    for d in _dupes([c.name.strip().lower() for c in content.companies]):
+        errors.append(f"повтор названия компании: {d}")
 
     for q in content.questions:
         where = f"questions/{q.category}/{q.slug}.yaml"
