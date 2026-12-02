@@ -1,0 +1,45 @@
+slug: ai-context-falsy-setting-signature
+title: 'Контекст для ассистента: что приложить к багу в get_setting'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: В репозитории на 40 файлов есть функция чтения вложенных настроек. Порт `0` и флаг `False` из конфига заменяются значением по умолчанию. Вы собираетесь поручить исправление ассистенту. Нужно составить минимальный контекст и промпт и отвергнуть патч, который «заодно улучшил API».
+- code: "def get_setting(cfg, path, default=None):\n    cur = cfg\n    for part in path.split(\".\"):\n        try:\n            cur = cur[part]\n        except (KeyError, TypeError):\n            return default\n    return cur or default\n"
+  lang: python
+- p: '- Контракт: отсутствующий путь (в том числе через скалярное значение) даёт `default`; существующее значение возвращается как есть, включая `0`, `""`, `False`, `[]` и явный `None`.
+
+    - Существующие вызовы передают значение по умолчанию позиционно: `get_setting(cfg, "db.port", 5432)`. Подпись не меняется.
+
+    - Готово, когда: (1) приложены тесты на `0`, `""`, `False`, `[]`, явный `None`, отсутствие и обход скаляра `db.port.x`; (2) промпт укладывается в 10 строк и содержит одну функцию, один падающий тест и запрет на смену подписи.'
+answer:
+- p: 'Хороший промпт для бага в небольшом репозитории короткий: падающий тест с выводом, одна функция, инварианты («не менять подпись, не трогать вызывающий код»), критерий готовности. Лишний контекст (весь модуль, чат трёхдневной давности) увеличивает шанс «улучшений» и противоречий. Баг: `return cur or default` превращает любое ложное значение в default; исправление - `return cur`. Ассистенты, увидев много контекста, охотно меняют API и тем самым ломают вызывающий код.'
+- h: Что класть в контекст
+- p: 'Положите: падающий тест целиком и вывод pytest; функцию и её прямых вызывающих (достаточно двух-трёх примеров вызова); одно предложение о контракте. Не кладите: весь репозиторий, историю обсуждений, соседние модули «на всякий случай». Если решение из прошлого чата важно (например, «позиционный default не трогаем»), перенесите его в файл (комментарий, тест, `CONTRIBUTING`), а не надейтесь на память беседы: длинный чат сжимается и теряет детали.'
+- h: Промпт
+- p: 'Пример рабочего промпта: «Тест `test_zero_port` падает: `get_setting(cfg, ''db.port'', 5432)` возвращает 5432 вместо 0. Исправь только функцию `get_setting` в `settings.py`. Подпись и позиционный третий аргумент не менять, обработку отсутствующего пути не менять, других файлов не трогать. Дай патч в виде диффа и перечисли, какие тесты запускал». Прямые ограничения в промпте стоят дешевле, чем сокращённый ревью после.'
+- h: Минимальный патч и неверный патч
+- p: 'Минимальный патч - замена `cur or default` на `cur`: одна строка. Типичный лишний патч: функция получает `*, default=None, strict=False`, внутри `if cur is None: return default`. Он проходит тест на ноль и `False`, но ломает все существующие вызовы с позиционным default (`TypeError`) и превращает явный `None` в «отсутствует». В демонстрации видно: все семь проверок падают на вызывающем коде, а не на самой логике, поэтому тест подписи или тест вызова из реального места обязателен.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Изменилась ли публичная подпись (имена, порядок, значения по умолчанию)?
+
+    - Есть ли в диффе файлы или функции, о которых вы не просили?
+
+    - Различает ли тест «значение ложное» и «значения нет»?
+
+    - Запущены ли именно те тесты, которые указаны, и виден ли их вывод?
+
+    - Не добавлены ли новые параметры, флаги, зависимости?'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "import inspect\n\ndef get_v0(cfg, path, default=None):             # original\n    cur = cfg\n    for part in path.split(\".\"):\n        try: cur = cur[part]\n        except (KeyError, TypeError): return default\n    return cur or default\n\ndef get_v2(cfg, path, *, default=None, strict=False):   # assistant patch: \"improved\" API, explicit-None collapses to default\n    cur = cfg\n    for part in path.split(\".\"):\n        try: cur = cur[part]\n        except (KeyError, TypeError):\n            if strict: raise\n            return default\n    return default if cur is None else cur\n\ndef get_v1(cfg, path, default=None):             # fix: one line, signature intact\n    cur = cfg\n    for part in path.split(\".\"):\n        try: cur = cur[part]\n        except (KeyError, TypeError): return default\n    return cur\n\nCFG = {\"db\": {\"port\": 0, \"name\": \"\", \"ssl\": False, \"pool\": None, \"tags\": []}}\nCHECKS = {\"zero\": (\"db.port\", 5432, 0), \"empty\": (\"db.name\"\
+    , \"x\", \"\"), \"false\": (\"db.ssl\", True, False),\n          \"empty list\": (\"db.tags\", [1], []), \"explicit None\": (\"db.pool\", 8, None),\n          \"missing\": (\"db.nope\", 7, 7), \"through scalar\": (\"db.port.x\", 9, 9)}\ndef failing(f):\n    bad = []\n    for name, (path, default, want) in CHECKS.items():\n        try: ok = f(CFG, path, default) == want       # existing callers pass default positionally\n        except TypeError: ok = False\n        if not ok: bad.append(name)\n    return sorted(bad)\n\nassert failing(get_v0) == [\"empty\", \"empty list\", \"explicit None\", \"false\", \"zero\"]\nassert failing(get_v2) == sorted(CHECKS)               # every existing call site breaks with TypeError\nassert get_v2(CFG, \"db.pool\", default=8) == 8          # and explicit None became \"missing\" in the new API\nassert failing(get_v1) == []\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Больше контекста не значит лучше. Подпись, на которую опираются вызывающие, держите в тестах и в промпте явно, иначе ассистент «улучшит» её и сломает проект там, где вы не смотрите.
+sources:
+- https://docs.python.org/3/library/inspect.html#inspect.signature
+- https://docs.python.org/3/reference/expressions.html#boolean-operations

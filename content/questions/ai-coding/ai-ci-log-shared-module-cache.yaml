@@ -1,0 +1,58 @@
+slug: ai-ci-log-shared-module-cache
+title: 'Падение в CI по логу: тесты делят кэш уровня модуля'
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: После включения случайного порядка тестов (`pytest-randomly`) в CI периодически падает `test_price_twenty`. Отдельно он проходит. В модуле цен есть процессный кэш, который нужен в продакшене. Найдите причину по логу и выберите правильное место для исправления.
+- code: "_cache = {}\n\ndef get_price(sku, fetch):\n    if sku not in _cache:\n        _cache[sku] = fetch(sku)\n    return _cache[sku]\n\ndef test_price_ten():\n    assert get_price(\"x\", lambda sku: 10) == 10\n\ndef test_price_twenty():\n    assert get_price(\"x\", lambda sku: 20) == 20\n"
+  lang: python
+- p: 'Фрагмент лога CI:'
+- code: 'FAILED tests/test_prices.py::test_price_twenty
+
+    >       assert get_price("x", lambda sku: 20) == 20
+
+    E       assert 10 == 20
+
+
+    Using --randomly-seed=1337
+
+    tests/test_prices.py::test_price_ten PASSED
+
+    tests/test_prices.py::test_price_twenty FAILED
+
+    '
+  lang: text
+- p: 'Контракт: повторный вызов с тем же `sku` не обращается к бэкенду (кэш должен остаться!); тесты независимы и проходят в любом порядке. Готово, когда: (1) тест `test_cached` проверяет, что `fetch` вызывается один раз; (2) тесты A и B проходят в обоих порядках; (3) в модуле нет изменений поведения, кроме явной функции очистки; (4) вы объяснили, почему отключение кэша и `-p no:randomly` не решения.'
+answer:
+- p: 'Лог показывает, что `get_price(''x'', ...)` вернул 10 там, где тест подставил заглушку 20: значение пришло из кэша, оставшегося от другого теста. Состояние модуля живёт на протяжении всего процесса pytest, порядок тестов определяет, кто прогреет кэш первым. Кэш нужен в продакшене, поэтому правильная правка находится на стороне тестов: функция `clear_cache()` и автоматическая фикстура, которая вызывает её перед каждым тестом.'
+- h: Чтение лога
+- p: 'Три признака порядковой зависимости: падает тест, который проходит отдельно; в логе виден seed случайного порядка (`Using --randomly-seed=...`); неверное значение пришло «из прошлого» (10 вместо 20). Повторите прогон с тем же seed (`-p randomly -p "randomly_seed=..."`), чтобы зафиксировать порядок, и сократите набор бисекцией до пары тестов. Эту работу можно поручить ассистенту, но передайте ему лог и сам порядок запуска.'
+- h: Минимальный патч
+- p: 'В модуль добавляется `def clear_cache(): _cache.clear()`; в `conftest.py` автоматическая фикстура (`@pytest.fixture(autouse=True)`) вызывает её перед и после теста. Продакшен-логика не меняется, и тест `test_cached` продолжает проверять, что бэкенд вызван один раз. Альтернатива: сделать кэш объектом (`PriceCache(fetch)`) и создавать его в каждом тесте; это лучше архитектурно, но меняет публичный API и требует согласования.'
+- h: Неверный патч ассистента
+- p: 'Самое частое: убрать кэш, `return fetch(sku)`. Тесты A и B зелёные в любом порядке, но `test_cached` краснеет, а прод теряет кэширование и нагружает бэкенд. Вторая «починка»: `pytest -p no:randomly` или переименование тестов для нужного порядка: ошибка остаётся, просто перестаёт проявляться. Третья: `@pytest.mark.flaky` и перезапуск. Все три убирают симптом, и ни одна не делает тесты независимыми.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Исправлена ли причина (общее состояние), а не порядок запуска?
+
+    - Сохранено ли продакшен-поведение, и есть ли тест, который это защищает?
+
+    - Изолирует ли фикстура все глобальные структуры: кэши, реестры, `os.environ`, `sys.modules`?
+
+    - Проходит ли набор в прямом, обратном и случайном порядке?
+
+    - Не добавлены ли `skip`, `xfail`, повторные запуски?'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "SRC_V0 = '''\n_cache = {}\ndef get_price(sku, fetch):\n    if sku not in _cache:\n        _cache[sku] = fetch(sku)\n    return _cache[sku]\n'''\nSRC_V1 = SRC_V0 + '''\ndef clear_cache():\n    _cache.clear()\n'''\nSRC_V2 = SRC_V0.replace(\"    if sku not in _cache:\\n        _cache[sku] = fetch(sku)\\n    return _cache[sku]\", \"    return fetch(sku)\")   # \"just drop the cache\"\n\nclass Fetch:                              # a counting stub\n    def __init__(self, value): self.value, self.calls = value, 0\n    def __call__(self, sku): self.calls += 1; return self.value\n\ndef t_price_ten(m):                       # test A\n    assert m[\"get_price\"](\"x\", Fetch(10)) == 10\ndef t_price_twenty(m):                    # test B: same sku, other stub\n    assert m[\"get_price\"](\"x\", Fetch(20)) == 20\ndef t_cached(m):                          # production contract: the second call does not hit the backend\n    f = Fetch(5); m[\"get_price\"](\"y\", f); m[\"get_price\"](\"y\", f)\n\
+    \    assert f.calls == 1\n\ndef run(src, order, isolate=False):\n    m = {}; exec(src, m)                  # one process = one module object, shared by all tests\n    res = []\n    for t in order:\n        if isolate: m[\"clear_cache\"]()    # what an autouse fixture does\n        try: t(m); res.append(\"pass\")\n        except AssertionError: res.append(\"FAIL\")\n    return res\n\nassert run(SRC_V0, [t_price_ten, t_price_twenty]) == [\"pass\", \"FAIL\"]   # CI order: B sees A's leftovers\nassert run(SRC_V0, [t_price_twenty, t_price_ten]) == [\"pass\", \"FAIL\"]   # any order, the second one loses\nassert run(SRC_V0, [t_price_twenty]) == [\"pass\"]                         # alone it is green\nassert run(SRC_V1, [t_price_ten, t_price_twenty, t_cached], isolate=True) == [\"pass\"] * 3\nassert run(SRC_V1, [t_cached, t_price_twenty, t_price_ten], isolate=True) == [\"pass\"] * 3\nassert run(SRC_V2, [t_price_ten, t_price_twenty, t_cached]) == [\"pass\", \"pass\", \"FAIL\"]   # green order\
+    \ bug, red contract\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Порядковая зависимость исправляется изоляцией состояния, а не фиксацией порядка. Если общее состояние нужно в продакшене, чистите его в тестовой фикстуре и сохраните тест, защищающий его поведение.
+sources:
+- https://docs.pytest.org/en/stable/how-to/fixtures.html
+- https://docs.pytest.org/en/stable/how-to/monkeypatch.html
