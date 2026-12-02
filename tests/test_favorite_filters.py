@@ -200,10 +200,10 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
             repo = QuestionRepository(session)
             filters = QuestionFilterParams(category_id=category.id)
             small, _ = await repo.get_questions_list(
-                user.id, filters, QuestionSortParams(), PaginationParams(limit=10)
+                user, filters, QuestionSortParams(), PaginationParams(limit=10)
             )
             large, _ = await repo.get_questions_list(
-                user.id, filters, QuestionSortParams(), PaginationParams(limit=1000)
+                user, filters, QuestionSortParams(), PaginationParams(limit=1000)
             )
             self.assertEqual([q.id for q in small], [q.id for q in large[:10]])
             await session.rollback()

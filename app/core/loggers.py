@@ -63,4 +63,6 @@ def configure_logger():
     return logger
 
 
-log = configure_logger()
+# Побочные эффекты (каталог logs/, sinks) выполняются в configure_logger(),
+# который вызывается из lifespan приложения, а не при импорте модуля.
+log = logger

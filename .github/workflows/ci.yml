@@ -46,7 +46,7 @@ jobs:
       # mypy вводится поэтапно: пока информационно, не блокирует
       - run: poetry run mypy
         continue-on-error: true
-      - run: poetry run pytest --cov=app --cov-report=term-missing --cov-report=xml
+      - run: poetry run pytest --cov --cov-fail-under=40 --cov-report=term-missing --cov-report=xml
       - name: pip-audit
         run: poetry export --only main --without-hashes -o /tmp/req.txt && poetry run pip-audit -r /tmp/req.txt --strict
 
