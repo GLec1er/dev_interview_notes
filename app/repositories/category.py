@@ -110,6 +110,17 @@ class CategoryRepository(BaseRepository[Category, CategoryCreate, CategoryUpdate
 
         return category
 
+    async def get_question_counts(self, category_ids: list[UUID]) -> dict[UUID, int]:
+        """Опубликованные вопросы по категориям одним GROUP BY."""
+        if not category_ids:
+            return {}
+        rows = await self.session.execute(
+            select(Question.category_id, func.count())
+            .where(Question.category_id.in_(category_ids), Question.is_published == True)
+            .group_by(Question.category_id)
+        )
+        return {category_id: count for category_id, count in rows.all()}
+
     async def get_question_count(
         self,
         category_id: UUID,

@@ -1,8 +1,9 @@
 """Router для работы с компаниями."""
 
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
@@ -18,9 +19,9 @@ from app.schemas.company import (
     CompanyResponse,
     CompanyUpdate,
 )
-from app.schemas.question import QuestionResponse
 from app.services.auth import CurrentActiveUser
 from app.services.deps import CompanyServiceDep
+from app.utils.search import MAX_QUERY_LENGTH
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/companies",
@@ -80,12 +81,14 @@ async def get_companies(
     service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
+    q: Annotated[str | None, Query(max_length=MAX_QUERY_LENGTH)] = None,
 ):
     """Получить список компаний.
 
     Args:
         pagination: Параметры пагинации
         include_inactive: Включать неактивные компании
+        q: Поиск по подстроке в названии
 
     Returns:
         CompanyListResponse со списком компаний
@@ -93,6 +96,7 @@ async def get_companies(
     return await service.get_many(
         pagination=pagination,
         include_inactive=include_inactive and current_user.is_admin,
+        q=(q or "").strip() or None,
     )
 
 
@@ -257,8 +261,12 @@ async def get_company_questions(
     company_id: UUID,
     service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
+    include: Annotated[
+        Literal["content"] | None,
+        Query(description="content — добавить блоки вопроса в элементы (режим интервью)"),
+    ] = None,
 ):
-    """Получить вопросы компании.
+    """Получить вопросы компании (лёгкие элементы без content и answers).
 
     Args:
         company_id: UUID компании
@@ -275,9 +283,10 @@ async def get_company_questions(
             company_id=company_id,
             pagination=pagination,
             is_admin=current_user.is_admin,
+            include_content=include == "content",
         )
         return CompanyQuestionsResponse(
-            items=[QuestionResponse.model_validate(q) for q in questions],
+            items=questions,
             total=total,
             page=pagination.page_number,
             page_size=pagination.limit,

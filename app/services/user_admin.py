@@ -3,13 +3,14 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictError, NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User, UserRole
 from app.repositories.user import UserRepository
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 AUDITED_FIELDS = ("first_name", "last_name", "email", "avatar_url", "is_active", "role")
 
@@ -31,10 +32,29 @@ class UserService:
     def from_session(cls, session: AsyncSession) -> "UserService":
         return cls(UserRepository(session))
 
-    async def list_users(self) -> tuple[list[User], int]:
-        total = await self.session.scalar(select(func.count()).select_from(User))
-        users = await self.repository.get_multi(limit=1000)
-        return users, total or 0
+    async def list_users(
+        self, q: str | None = None, limit: int = 1000, page_number: int = 1
+    ) -> tuple[list[User], int]:
+        """Пользователи для админки; ``q`` ищет по имени, фамилии и email. Без хеша пароля."""
+        conditions = []
+        if q and q.strip():
+            pattern = like_pattern(q)
+            conditions.append(
+                or_(
+                    User.first_name.ilike(pattern, escape=ESCAPE_CHAR),
+                    User.last_name.ilike(pattern, escape=ESCAPE_CHAR),
+                    User.email.ilike(pattern, escape=ESCAPE_CHAR),
+                )
+            )
+        total = await self.session.scalar(select(func.count()).select_from(User).where(*conditions))
+        result = await self.session.execute(
+            select(User)
+            .where(*conditions)
+            .order_by(User.created_at, User.id)
+            .offset((page_number - 1) * limit)
+            .limit(limit)
+        )
+        return list(result.scalars().all()), total or 0
 
     async def get_user(self, user_id: UUID) -> User:
         user = await self.repository.get(user_id)

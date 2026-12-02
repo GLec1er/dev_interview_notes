@@ -18,6 +18,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/home/` | Public | get_home |
 | `POST` | `/questions/` | Admin | Создание нового вопроса - таблица Question |
 | `GET` | `/questions/` | Authenticated | Получение списка вопросов с фильтрацией, сортировкой и пагинацией |
+| `GET` | `/questions/by-slug/{slug}` | Authenticated | Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev |
 | `GET` | `/questions/{question_id}` | Authenticated | Получение вопроса по ID |
 | `PUT` | `/questions/{question_id}` | Admin | Обновление вопроса по ID |
 | `DELETE` | `/questions/{question_id}` | Admin | Удаление вопроса по ID |
@@ -47,6 +48,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `DELETE` | `/questions/{question_id}/favorite` | Authenticated | Удалить вопрос из избранного |
 | `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
 | `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
+| `GET` | `/me/progress` | Authenticated | Выполненные и избранные вопросы текущего пользователя (только видимые ему) |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |
@@ -71,7 +73,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `PUT` | `/users/{user_id}` | Admin | Обновление пользователя по ID (только для админа) |
 | `PATCH` | `/users/{user_id}` | Admin | Частичное обновление: меняются только переданные поля (только для админа) |
 | `DELETE` | `/users/{user_id}` | Admin | Удаление пользователя по ID (только для админа) |
-| `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения по развитию сервиса |
+| `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP |
 <!-- endpoints:end -->
 
 System routes outside the prefix: `GET /` (welcome payload), `GET /health/live` (liveness, no DB access) and `GET /health/ready` (readiness: `200` when the database answers, `503` with `{"status": "unavailable"}` otherwise).

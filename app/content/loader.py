@@ -288,6 +288,28 @@ def _cross_check(content: Content) -> None:
                     )
 
 
+def question_positions(content: Content) -> dict[str, int]:
+    """Позиция вопроса внутри категории (с 1): порядок роадмапов, затем slug.
+
+    Ранг вопроса — минимум по роадмапам от ``(номер шага, место в шаге)``; роадмапы берутся
+    в порядке файлов. Вопросы вне роадмапов идут после них по slug. Порядок не зависит от того,
+    что ещё есть в каталоге, поэтому «следующий вопрос» стабилен между импортами.
+    """
+    rank: dict[str, tuple[int, int]] = {}
+    for roadmap in content.roadmaps:
+        for step_no, step in enumerate(roadmap.steps):
+            for place, slug in enumerate(step.questions):
+                rank[slug] = min(rank.get(slug, (step_no, place)), (step_no, place))
+    by_category: dict[str, list[QuestionEntry]] = {}
+    for q in content.questions:
+        by_category.setdefault(q.category, []).append(q)
+    positions: dict[str, int] = {}
+    for questions in by_category.values():
+        ordered = sorted(questions, key=lambda q: (q.slug not in rank, rank.get(q.slug), q.slug))
+        positions.update({q.slug: i for i, q in enumerate(ordered, start=1)})
+    return positions
+
+
 def build_answer_blocks(q: QuestionEntry, company_names: dict[str, str]) -> list[dict[str, Any]]:
     """Блоки ответа для API: текст ответа, затем источники по компаниям и общие."""
     blocks = [b.to_api() for b in q.answer]

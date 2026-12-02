@@ -2,15 +2,16 @@
 
 from uuid import UUID
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import Row, case, delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.loggers import log
-from app.db.models.question import DifficultyQuestionLevel, Question
+from app.db.models.question import Category, DifficultyQuestionLevel, Question
 from app.db.models.question_utils import QuestionFavorite
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
@@ -32,36 +33,21 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
             )
         ) is not None
 
-    async def add_to_favorites(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-    ) -> QuestionFavorite | None:
-        """Добавить вопрос в избранное.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
+    async def add_to_favorites(self, user_id: UUID, question_id: UUID) -> bool:
+        """Добавить вопрос в избранное; идемпотентно, в том числе при параллельных запросах.
 
         Returns:
-            Объект QuestionFavorite или None если уже в избранном
+            True, если запись создана этим вызовом; False, если уже была.
         """
-        # Проверяем, не в избранном ли уже вопрос
-        existing = await self.get_favorite(user_id, question_id)
-        if existing:
-            log.warning(f"⚠️ Вопрос {question_id} уже в избранном у пользователя {user_id}")
-            return existing
-
-        # Создаем новую запись
-        favorite = QuestionFavorite(
-            user_id=user_id,
-            question_id=question_id,
+        result = await self.session.execute(
+            pg_insert(QuestionFavorite)
+            .values(user_id=user_id, question_id=question_id)
+            .on_conflict_do_nothing(index_elements=["user_id", "question_id"])
         )
-        self.session.add(favorite)
-        await self.session.flush()
-
-        log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
-        return favorite
+        created = bool(result.rowcount)
+        if created:
+            log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
+        return created
 
     async def remove_from_favorites(
         self,
@@ -135,15 +121,15 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         sort_by: str = "added_at",
         sort_dir: str = "desc",
         current_user=None,
-    ) -> tuple[list[QuestionFavorite], int]:
+    ) -> tuple[list[Row], int]:
+        """Избранное одной проекцией с ``count(*) OVER()``: без ORM-сущностей и связей."""
         conditions = [QuestionFavorite.user_id == user_id]
         if current_user is not None:
             from app.repositories.question import visible_questions_clause
 
             conditions.append(visible_questions_clause(current_user))
         if q and q.strip():
-            literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
-            conditions.append(Question.title.ilike(f"%{literal}%", escape="/"))
+            conditions.append(Question.title.ilike(like_pattern(q), escape=ESCAPE_CHAR))
         if category_id:
             conditions.append(Question.category_id == category_id)
         difficulty_order = case(
@@ -159,22 +145,42 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         }.get(sort_by, QuestionFavorite.added_at)
         order = sort_column.asc() if sort_dir == "asc" else sort_column.desc()
         stmt = (
-            select(QuestionFavorite)
-            .join(Question, Question.id == QuestionFavorite.question_id)
-            .where(*conditions)
-            .order_by(order, QuestionFavorite.id.asc())
-            .options(selectinload(QuestionFavorite.question).selectinload(Question.category))
-        )
-        count_stmt = (
-            select(func.count())
+            select(
+                QuestionFavorite.id.label("favorite_id"),
+                QuestionFavorite.question_id,
+                QuestionFavorite.user_id,
+                QuestionFavorite.added_at,
+                Question.title.label("question_title"),
+                Question.difficulty.label("question_difficulty"),
+                Question.category_id.label("question_category_id"),
+                Category.name.label("question_category_name"),
+                func.count().over().label("total_count"),
+            )
             .select_from(QuestionFavorite)
             .join(Question, Question.id == QuestionFavorite.question_id)
+            .join(Category, Category.id == Question.category_id)
             .where(*conditions)
+            .order_by(order, QuestionFavorite.id.asc())
         )
-        total = (await self.session.execute(count_stmt)).scalar_one()
+        offset = 0
         if pagination:
-            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(
-                pagination.limit
+            offset = (pagination.page_number - 1) * pagination.limit
+            stmt = stmt.offset(offset).limit(pagination.limit)
+        rows = (await self.session.execute(stmt)).all()
+        if rows:
+            total = rows[0].total_count
+        elif offset:
+            # страница за последней: счётчик из пустой страницы недоступен
+            total = (
+                await self.session.scalar(
+                    select(func.count())
+                    .select_from(QuestionFavorite)
+                    .join(Question, Question.id == QuestionFavorite.question_id)
+                    .join(Category, Category.id == Question.category_id)
+                    .where(*conditions)
+                )
+                or 0
             )
-        favorites = (await self.session.execute(stmt)).scalars().all()
-        return list(favorites), total
+        else:
+            total = 0
+        return list(rows), total

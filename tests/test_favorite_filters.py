@@ -11,11 +11,11 @@ from app.schemas.base import PaginationParams
 class FavoriteQueryTests(unittest.IsolatedAsyncioTestCase):
     async def test_filters_and_sort_apply_before_pagination_for_same_user(self):
         session = MagicMock()
-        count = MagicMock()
-        count.scalar_one.return_value = 1
         rows = MagicMock()
-        rows.scalars.return_value.all.return_value = []
-        session.execute = AsyncMock(side_effect=[count, rows])
+        rows.all.return_value = []
+        # страница за последней пуста: total берётся отдельным count-запросом
+        session.execute = AsyncMock(return_value=rows)
+        session.scalar = AsyncMock(return_value=1)
         user_id, category_id = uuid4(), uuid4()
         await QuestionFavoriteRepository(session).get_user_favorite_questions(
             user_id,
@@ -25,7 +25,8 @@ class FavoriteQueryTests(unittest.IsolatedAsyncioTestCase):
             sort_by="title",
             sort_dir="asc",
         )
-        count_query, list_query = (call.args[0] for call in session.execute.await_args_list)
+        (list_query,) = (call.args[0] for call in session.execute.await_args_list)
+        (count_query,) = (call.args[0] for call in session.scalar.await_args_list)
         for query in (count_query, list_query):
             sql = str(query.compile(dialect=postgresql.dialect())).lower()
             self.assertIn("question_favorites.user_id", sql)
@@ -93,7 +94,7 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                 category_id=categories[0].id,
             )
             self.assertEqual(total, 1)
-            self.assertEqual(items[0].question.title, "cache one")
+            self.assertEqual(items[0].question_title, "cache one")
             items, total = await repo.get_user_favorite_questions(
                 users[0].id,
                 PaginationParams(limit=1, page_number=2),
@@ -101,12 +102,12 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                 sort_dir="asc",
             )
             self.assertEqual(total, 3)
-            self.assertEqual(items[0].question.title, "Cache two")
+            self.assertEqual(items[0].question_title, "Cache two")
             items, total = await repo.get_user_favorite_questions(
                 users[0].id, sort_by="difficulty", sort_dir="asc"
             )
             self.assertEqual(
-                [x.question.difficulty for x in items],
+                [x.question_difficulty for x in items],
                 [
                     DifficultyQuestionLevel.EASY,
                     DifficultyQuestionLevel.MEDIUM,
@@ -163,7 +164,7 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                         user.id, PaginationParams(limit=10), q=query
                     )
                     self.assertEqual(total, 1)
-                    self.assertEqual([item.question.title for item in items], [expected])
+                    self.assertEqual([item.question_title for item in items], [expected])
             await session.rollback()
         await engine.dispose()
 

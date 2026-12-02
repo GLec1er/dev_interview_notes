@@ -6,11 +6,13 @@ from sqlalchemy import and_, case, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.loggers import log
-from app.db.models.question import Answer, Company, Question, QuestionCompany
+from app.db.models.question import Company, Question, QuestionCompany
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.company import CompanyCreate, CompanyUpdate
+from app.schemas.question import QuestionListItem
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
@@ -44,8 +46,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         if level:
             filters.append(Company.level == level)
         if q:
-            escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            filters.append(Company.name.ilike(f"%{escaped}%", escape="\\"))
+            filters.append(Company.name.ilike(like_pattern(q), escape=ESCAPE_CHAR))
         if has_questions:
             filters.append(
                 exists(
@@ -204,49 +205,24 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         self,
         company_id: UUID,
         pagination: PaginationParams | None = None,
-    ) -> tuple[list[Question], int]:
-        """Получить вопросы компании.
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
+        """Опубликованные вопросы компании лёгкой проекцией (без content и answers)."""
+        from app.repositories.question import QuestionRepository
 
-        Args:
-            company_id: UUID компании
-            pagination: Параметры пагинации
-
-        Returns:
-            Кортеж (список вопросов, общее количество)
-        """
-        from sqlalchemy.orm import selectinload
-
-        # Подсчет общего количества
-        count_query = (
-            select(func.count())
-            .select_from(QuestionCompany)
-            .join(Question, Question.id == QuestionCompany.question_id)
-            .where(QuestionCompany.company_id == company_id)
-            .where(Question.is_published == True)
+        clauses = [
+            Question.is_published == True,
+            exists().where(
+                QuestionCompany.question_id == Question.id,
+                QuestionCompany.company_id == company_id,
+            ),
+        ]
+        return await QuestionRepository(self.session).list_page(
+            clauses,
+            [Question.created_at.desc(), Question.id.asc()],
+            pagination,
+            include_content,
         )
-        total_result = await self.session.execute(count_query)
-        total = total_result.scalar_one()
-
-        # Получение данных с пагинацией
-        query = (
-            select(Question)
-            .join(QuestionCompany, QuestionCompany.question_id == Question.id)
-            .where(QuestionCompany.company_id == company_id, Question.is_published == True)
-        )
-        query = query.options(
-            selectinload(Question.answers.and_(Answer.is_published.is_(True))),
-            selectinload(Question.company_links),
-        )
-        query = query.order_by(Question.created_at.desc(), Question.id.asc())
-
-        if pagination:
-            query = query.offset((pagination.page_number - 1) * pagination.limit)
-            query = query.limit(pagination.limit)
-
-        result = await self.session.execute(query)
-        questions = result.scalars().unique().all()
-
-        return questions, total
 
     async def is_slug_unique(self, slug: str, exclude_id: UUID | None = None) -> bool:
         """Проверить уникальность слага.

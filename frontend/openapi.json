@@ -139,11 +139,13 @@
           },
           "message": {
             "default": "пусто",
+            "maxLength": 5000,
             "title": "Message",
             "type": "string"
           },
           "subject": {
             "default": "пусто",
+            "maxLength": 200,
             "title": "Subject",
             "type": "string"
           }
@@ -500,7 +502,14 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/QuestionResponse"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QuestionListItemWithContent"
+                },
+                {
+                  "$ref": "#/components/schemas/QuestionListItem"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -888,6 +897,28 @@
         "title": "CompletionStatsResponse",
         "type": "object"
       },
+      "DifficultyFacet": {
+        "description": "Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.",
+        "properties": {
+          "easy": {
+            "default": 0,
+            "title": "Easy",
+            "type": "integer"
+          },
+          "hard": {
+            "default": 0,
+            "title": "Hard",
+            "type": "integer"
+          },
+          "medium": {
+            "default": 0,
+            "title": "Medium",
+            "type": "integer"
+          }
+        },
+        "title": "DifficultyFacet",
+        "type": "object"
+      },
       "DifficultyQuestionLevel": {
         "description": "Уровни сложности вопросов.",
         "enum": [
@@ -1017,7 +1048,7 @@
             "title": "Id"
           },
           "message": {
-            "default": "Feedback sent successfully",
+            "default": "Feedback accepted",
             "title": "Message",
             "type": "string"
           }
@@ -1223,6 +1254,199 @@
         "title": "LevelCompanyInterview",
         "type": "string"
       },
+      "ProgressResponse": {
+        "description": "Идентификаторы видимых пользователю вопросов, отмеченных выполненными и избранными.",
+        "properties": {
+          "completed_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Completed Ids",
+            "type": "array"
+          },
+          "favorite_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Favorite Ids",
+            "type": "array"
+          }
+        },
+        "title": "ProgressResponse",
+        "type": "object"
+      },
+      "QuestionBySlugResponse": {
+        "description": "Карточка вопроса: вопрос, ответы, категория и соседи по порядку внутри категории.",
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/AnswerResponse"
+            },
+            "title": "Answers",
+            "type": "array"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCategoryBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompanyResponse"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "content": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_published": {
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "next_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Следующий вопрос категории (position, id)",
+            "title": "Next Id"
+          },
+          "next_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Slug"
+          },
+          "prev_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Предыдущий вопрос категории (position, id)",
+            "title": "Prev Id"
+          },
+          "prev_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Slug"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто создал вопрос (только для аудита)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "content",
+          "difficulty",
+          "is_published",
+          "category_id",
+          "updated_at"
+        ],
+        "title": "QuestionBySlugResponse",
+        "type": "object"
+      },
       "QuestionCategoryBrief": {
         "properties": {
           "id": {
@@ -1357,11 +1581,254 @@
         "title": "QuestionCreate",
         "type": "object"
       },
+      "QuestionFacets": {
+        "properties": {
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyFacet"
+          }
+        },
+        "required": [
+          "difficulty"
+        ],
+        "title": "QuestionFacets",
+        "type": "object"
+      },
+      "QuestionListItem": {
+        "description": "Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCategoryBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompanyResponse"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_published": {
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто создал вопрос (только для аудита)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "difficulty",
+          "is_published",
+          "category_id",
+          "updated_at"
+        ],
+        "title": "QuestionListItem",
+        "type": "object"
+      },
+      "QuestionListItemWithContent": {
+        "description": "Элемент списка с блоками вопроса (``?include=content``, режим интервью).",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCategoryBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompanyResponse"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "content": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_published": {
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто создал вопрос (только для аудита)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "difficulty",
+          "is_published",
+          "category_id",
+          "updated_at",
+          "content"
+        ],
+        "title": "QuestionListItemWithContent",
+        "type": "object"
+      },
       "QuestionListResponse": {
         "properties": {
+          "facets": {
+            "$ref": "#/components/schemas/QuestionFacets"
+          },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/QuestionResponse"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QuestionListItemWithContent"
+                },
+                {
+                  "$ref": "#/components/schemas/QuestionListItem"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -1373,7 +1840,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "facets"
         ],
         "title": "QuestionListResponse",
         "type": "object"
@@ -2988,6 +3456,23 @@
           },
           {
             "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -3362,6 +3847,25 @@
             }
           },
           {
+            "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "content",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+              "title": "Include"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -3439,11 +3943,57 @@
         ]
       }
     },
+    "/api/v1/me/progress": {
+      "get": {
+        "description": "Выполненные и избранные вопросы текущего пользователя (только видимые ему)",
+        "operationId": "get_my_progress_api_v1_me_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Progress",
+        "tags": [
+          "Progress"
+        ]
+      }
+    },
     "/api/v1/questions/": {
       "get": {
         "description": "Получение списка вопросов с фильтрацией, сортировкой и пагинацией",
         "operationId": "get_questions_api_v1_questions__get",
         "parameters": [
+          {
+            "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "content",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+              "title": "Include"
+            }
+          },
           {
             "in": "query",
             "name": "is_published",
@@ -3508,6 +4058,23 @@
                 }
               ],
               "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {
@@ -3664,6 +4231,54 @@
           }
         ],
         "summary": "Create Question",
+        "tags": [
+          "Questions"
+        ]
+      }
+    },
+    "/api/v1/questions/by-slug/{slug}": {
+      "get": {
+        "description": "Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev",
+        "operationId": "get_question_by_slug_api_v1_questions_by_slug__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionBySlugResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Question By Slug",
         "tags": [
           "Questions"
         ]
@@ -5413,6 +6028,51 @@
       "get": {
         "description": "Получение списка всех пользователей (только для админа)",
         "operationId": "get_users_api_v1_users__get",
+        "parameters": [
+          {
+            "description": "Поиск по имени, фамилии и email",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Поиск по имени, фамилии и email",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_number",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page Number",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5425,6 +6085,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -5440,7 +6110,7 @@
     },
     "/api/v1/users/feedback": {
       "post": {
-        "description": "Отправка отзыва или предложения по развитию сервиса",
+        "description": "Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP",
         "operationId": "send_feedback_api_v1_users_feedback_post",
         "requestBody": {
           "content": {
@@ -5453,7 +6123,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {

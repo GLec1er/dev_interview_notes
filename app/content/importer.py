@@ -22,7 +22,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select, text
 
-from app.content.loader import Content, build_answer_blocks
+from app.content.loader import Content, build_answer_blocks, question_positions
 from app.db.database import AsyncSessionFactory
 from app.db.models.question import (
     Answer,
@@ -94,6 +94,9 @@ async def apply_content(
         await _confirm_legacy_delete(content, dry_run, confirm)
     async with AsyncSessionFactory() as session:
         try:
+            # импорт — не веб-запрос: statement_timeout приложения (5 с) для него слишком мал,
+            # а ожидание advisory lock параллельного импорта не должно обрываться им
+            await session.execute(text("SET LOCAL statement_timeout = '120s'"))
             await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CONTENT_LOCK_ID})
             stats = await _apply(session, content, delete_legacy)
             if dry_run:
@@ -188,6 +191,8 @@ async def _apply(
     for a in (await session.execute(select(Answer).order_by(Answer.created_at))).scalars().all():
         answers_by_question.setdefault(a.question_id, []).append(a)
 
+    positions = question_positions(content)
+    reordered = 0
     questions: dict[str, Question] = {}
     for q in content.questions:
         answer_blocks = build_answer_blocks(q, names)
@@ -218,6 +223,10 @@ async def _apply(
         else:
             changed = _sync(obj, fields, h, kinds["questions"], now)
         questions[q.slug] = obj
+        # позиция не входит в content_hash: порядок меняется без «обновления» вопроса
+        if obj.position != positions[q.slug]:
+            obj.position = positions[q.slug]
+            reordered += 1
         if not changed:
             continue
         await session.flush()
@@ -293,6 +302,7 @@ async def _apply(
 
     stats: dict[str, Any] = {k: dict(v) for k, v in kinds.items()}
     stats["links"] = links
+    stats["reordered"] = reordered
     stats["changed"] = sum(c.changed for c in kinds.values())
     stats["deleted"] = 0
     adopted = {k: sorted(c.adopted_slugs) for k, c in kinds.items() if c.adopted_slugs}

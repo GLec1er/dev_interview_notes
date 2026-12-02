@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.db.models.question import LevelCompanyInterview
-from app.schemas.question import QuestionResponse
+from app.schemas.question import QuestionListItem, QuestionListItemWithContent
 
 
 class CompanyBase(BaseModel):
@@ -99,7 +99,7 @@ class CompanyWithQuestionsResponse(CompanyResponse):
 class CompanyQuestionsResponse(BaseModel):
     """Страница вопросов компании (публикуемые вопросы и ответы)."""
 
-    items: list[QuestionResponse]
+    items: list[QuestionListItemWithContent | QuestionListItem]
     total: int
     page: int
     page_size: int

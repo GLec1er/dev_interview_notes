@@ -274,6 +274,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Progress
+         * @description Выполненные и избранные вопросы текущего пользователя (только видимые ему)
+         */
+        get: operations["get_my_progress_api_v1_me_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/questions/": {
         parameters: {
             query?: never;
@@ -292,6 +312,26 @@ export interface paths {
          * @description Создание нового вопроса - таблица Question
          */
         post: operations["create_question_api_v1_questions__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/questions/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Question By Slug
+         * @description Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev
+         */
+        get: operations["get_question_by_slug_api_v1_questions_by_slug__slug__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -781,7 +821,7 @@ export interface paths {
         put?: never;
         /**
          * Send Feedback
-         * @description Отправка отзыва или предложения по развитию сервиса
+         * @description Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP
          */
         post: operations["send_feedback_api_v1_users_feedback_post"];
         delete?: never;
@@ -1156,7 +1196,7 @@ export interface components {
          */
         CompanyQuestionsResponse: {
             /** Items */
-            items: components["schemas"]["QuestionResponse"][];
+            items: (components["schemas"]["QuestionListItemWithContent"] | components["schemas"]["QuestionListItem"])[];
             /** Page */
             page: number;
             /** Page Size */
@@ -1354,6 +1394,27 @@ export interface components {
             total_medium: number;
         };
         /**
+         * DifficultyFacet
+         * @description Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.
+         */
+        DifficultyFacet: {
+            /**
+             * Easy
+             * @default 0
+             */
+            easy: number;
+            /**
+             * Hard
+             * @default 0
+             */
+            hard: number;
+            /**
+             * Medium
+             * @default 0
+             */
+            medium: number;
+        };
+        /**
          * DifficultyQuestionLevel
          * @description Уровни сложности вопросов.
          * @enum {string}
@@ -1422,7 +1483,7 @@ export interface components {
             id?: number | null;
             /**
              * Message
-             * @default Feedback sent successfully
+             * @default Feedback accepted
              */
             message: string;
         };
@@ -1520,6 +1581,82 @@ export interface components {
          * @enum {string}
          */
         LevelCompanyInterview: "junior" | "middle" | "senior";
+        /**
+         * ProgressResponse
+         * @description Идентификаторы видимых пользователю вопросов, отмеченных выполненными и избранными.
+         */
+        ProgressResponse: {
+            /** Completed Ids */
+            completed_ids?: string[];
+            /** Favorite Ids */
+            favorite_ids?: string[];
+        };
+        /**
+         * QuestionBySlugResponse
+         * @description Карточка вопроса: вопрос, ответы, категория и соседи по порядку внутри категории.
+         */
+        QuestionBySlugResponse: {
+            /** Answers */
+            answers?: components["schemas"]["AnswerResponse"][];
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /**
+             * Next Id
+             * @description Следующий вопрос категории (position, id)
+             */
+            next_id?: string | null;
+            /** Next Slug */
+            next_slug?: string | null;
+            /**
+             * Prev Id
+             * @description Предыдущий вопрос категории (position, id)
+             */
+            prev_id?: string | null;
+            /** Prev Slug */
+            prev_slug?: string | null;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
+        };
         /** QuestionCategoryBrief */
         QuestionCategoryBrief: {
             /**
@@ -1595,10 +1732,111 @@ export interface components {
              */
             title: string;
         };
+        /** QuestionFacets */
+        QuestionFacets: {
+            difficulty: components["schemas"]["DifficultyFacet"];
+        };
+        /**
+         * QuestionListItem
+         * @description Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).
+         */
+        QuestionListItem: {
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
+        };
+        /**
+         * QuestionListItemWithContent
+         * @description Элемент списка с блоками вопроса (``?include=content``, режим интервью).
+         */
+        QuestionListItemWithContent: {
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
+        };
         /** QuestionListResponse */
         QuestionListResponse: {
+            facets: components["schemas"]["QuestionFacets"];
             /** Items */
-            items: components["schemas"]["QuestionResponse"][];
+            items: (components["schemas"]["QuestionListItemWithContent"] | components["schemas"]["QuestionListItem"])[];
             /** Total */
             total: number;
         };
@@ -2478,6 +2716,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_inactive?: boolean;
+                q?: string | null;
                 limit?: number;
                 page_number?: number;
             };
@@ -2674,6 +2913,8 @@ export interface operations {
     get_company_questions_api_v1_companies__company_id__questions_get: {
         parameters: {
             query?: {
+                /** @description content — добавить блоки вопроса в элементы (режим интервью) */
+                include?: "content" | null;
                 limit?: number;
                 page_number?: number;
             };
@@ -2725,13 +2966,36 @@ export interface operations {
             };
         };
     };
+    get_my_progress_api_v1_me_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressResponse"];
+                };
+            };
+        };
+    };
     get_questions_api_v1_questions__get: {
         parameters: {
             query?: {
+                /** @description content — добавить блоки вопроса в элементы (режим интервью) */
+                include?: "content" | null;
                 is_published?: boolean | null;
                 difficulty?: components["schemas"]["DifficultyQuestionLevel"] | null;
                 category_id?: string | null;
                 company_id?: string | null;
+                q?: string | null;
                 is_completed?: boolean | null;
                 exclude_inactive_categories?: boolean | null;
                 sort_by?: "created_at" | "updated_at" | "title" | "difficulty";
@@ -2785,6 +3049,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_question_by_slug_api_v1_questions_by_slug__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionBySlugResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3831,7 +4126,12 @@ export interface operations {
     };
     get_users_api_v1_users__get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Поиск по имени, фамилии и email */
+                q?: string | null;
+                limit?: number;
+                page_number?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3847,6 +4147,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3865,7 +4174,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

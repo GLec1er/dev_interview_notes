@@ -1,6 +1,7 @@
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
@@ -9,6 +10,7 @@ from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    QuestionBySlugResponse,
     QuestionCreate,
     QuestionFilterParams,
     QuestionListResponse,
@@ -83,18 +85,45 @@ async def get_questions(
     filters: QuestionFilterParams = Depends(),
     sort: QuestionSortParams = Depends(),
     pagination: PaginationParams = Depends(),
+    include: Annotated[
+        Literal["content"] | None,
+        Query(description="content — добавить блоки вопроса в элементы (режим интервью)"),
+    ] = None,
 ):
-    """Получить список вопросов с фильтрацией, сортировкой и пагинацией."""
+    """Получить страницу вопросов: лёгкие элементы без content и answers."""
     question_list, total = await service.get_many(
         current_user=current_user,
         filters=filters,
         sort=sort,
         pagination=pagination,
+        include_content=include == "content",
     )
     return QuestionListResponse(
         items=question_list,
         total=total,
+        facets=await service.get_facets(current_user, filters),
     )
+
+
+@router.get(
+    "/by-slug/{slug}",
+    response_model=QuestionBySlugResponse,
+    description="Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev",
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
+)
+async def get_question_by_slug(
+    current_user: CurrentActiveUser,
+    slug: str,
+    session: SessionDep,
+    service: QuestionServiceDep,
+):
+    return await service.get_by_slug(slug, current_user)
 
 
 @router.get(

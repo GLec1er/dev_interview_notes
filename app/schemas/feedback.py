@@ -15,4 +15,8 @@ class FeedbackResponse(BaseModel):
     """Schema for feedback response."""
 
     id: int | None = None
-    message: str = "Feedback sent successfully"
+    message: str = "Feedback accepted"
+
+
+SUBJECT_MAX_LENGTH = 200
+MESSAGE_MAX_LENGTH = 5000

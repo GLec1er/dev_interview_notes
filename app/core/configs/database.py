@@ -55,6 +55,21 @@ class DatabaseSettings(BaseSettings):
         description="Включить авто-проверку соединений",
     )
 
+    # Таймауты: запрос не может висеть дольше statement_timeout, «забытая» транзакция —
+    # дольше idle_in_transaction_timeout (иначе она держит блокировки и соединение пула)
+    db_command_timeout: float = Field(
+        default=10.0, description="Клиентский таймаут команды asyncpg, секунды"
+    )
+    db_statement_timeout_ms: int = Field(
+        default=5000, description="statement_timeout сессии Postgres, мс (0 — без ограничения)"
+    )
+    db_idle_in_transaction_timeout_ms: int = Field(
+        default=15000, description="idle_in_transaction_session_timeout, мс (0 — без ограничения)"
+    )
+    db_application_name: str = Field(
+        default="interviewbox-api", description="application_name в pg_stat_activity"
+    )
+
     # Database URLs
     @property
     def database_url(self) -> str:
@@ -63,6 +78,18 @@ class DatabaseSettings(BaseSettings):
             f"postgresql+asyncpg://{self.db_user}:{self.db_password}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
+
+    @property
+    def connect_args(self) -> dict:
+        """connect_args для asyncpg: таймауты и имя приложения."""
+        return {
+            "command_timeout": self.db_command_timeout,
+            "server_settings": {
+                "statement_timeout": str(self.db_statement_timeout_ms),
+                "idle_in_transaction_session_timeout": str(self.db_idle_in_transaction_timeout_ms),
+                "application_name": self.db_application_name,
+            },
+        }
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
