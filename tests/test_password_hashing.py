@@ -50,6 +50,41 @@ class LoginDoesNotSwallowBackendErrors(unittest.IsolatedAsyncioTestCase):
             await service.login(UserLogin(email="a@b.com", password="whatever1"))
         repo.increment_failed_login_attempts.assert_not_called()
 
+    async def test_unknown_hash_is_generic_failure_and_counts_attempt(self):
+        from passlib.exc import UnknownHashError
+
+        user = SimpleNamespace(
+            id=1, email="a@b.com", password="garbage", locked_until=None, first_name="A",
+        )
+        repo = MagicMock()
+        repo.get_by = AsyncMock(return_value=user)
+        repo.unlock_user_if_expired = AsyncMock()
+        repo.get = AsyncMock(return_value=user)
+        repo.increment_failed_login_attempts = AsyncMock(return_value=(1, None))
+        security = MagicMock()
+        security.averify_password = AsyncMock(side_effect=UnknownHashError("hash could not be identified"))
+        service = AuthService(repo, security, email_service=MagicMock())
+
+        with self.assertRaises(ValueError) as ctx:
+            await service.login(UserLogin(email="a@b.com", password="whatever1"))
+        self.assertEqual(str(ctx.exception), "Invalid credentials")
+        repo.increment_failed_login_attempts.assert_awaited_once()
+
+
+class CookieSecureTests(unittest.IsolatedAsyncioTestCase):
+    async def test_secure_flag_is_case_insensitive_for_production(self):
+        from fastapi import Response
+        from app.services import auth as auth_service
+
+        for env, expected in (("production", True), ("Production", True), ("development", False)):
+            fake = SimpleNamespace(is_production=env.lower() == "production", app=SimpleNamespace(environment=env),
+                                   auth=auth_service.settings.auth)
+            with patch.object(auth_service, "settings", fake):
+                resp = Response()
+                await auth_service.set_cookies(resp, access_token="t", refresh_token="r")
+            cookies = [h.decode() for k, h in resp.raw_headers if k == b"set-cookie"]
+            self.assertTrue(all(("Secure" in c) == expected for c in cookies), (env, cookies))
+
 
 if __name__ == "__main__":
     unittest.main()
