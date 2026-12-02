@@ -1,29 +1,46 @@
-FROM python:3.12-slim-bookworm
+# syntax=docker/dockerfile:1.7
+# Stages: builder -> dev (локальная разработка) / runtime (прод, последняя стадия = цель по умолчанию)
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
-WORKDIR /app
-
-# Установка зависимостей системы
-RUN apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
-    && rm -rf /var/lib/apt/lists/*
-
-# Установка Poetry
-RUN pip install --no-cache-dir poetry==2.2.1
-
-# Копируем pyproject.toml и poetry.lock: сборка строго по lock
+FROM ${PYTHON_IMAGE} AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 POETRY_NO_INTERACTION=1
+# poetry живёт отдельно от venv приложения и в финальный образ не попадает
+RUN python -m venv /opt/poetry && /opt/poetry/bin/pip install poetry==2.2.1 \
+    && python -m venv --without-pip /opt/venv
+WORKDIR /build
+# Сборка строго по poetry.lock; poetry ставит в активный venv (/opt/venv)
 COPY pyproject.toml poetry.lock ./
+RUN VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH /opt/poetry/bin/poetry install --only main --no-root --no-ansi \
+    && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} + \
+    && find /opt/venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +
 
-# Устанавливаем зависимости в виртуальное окружение Poetry и отключаем активацию виртуалки
-RUN poetry config virtualenvs.create false \
-    && poetry install --only main --no-root --no-interaction --no-ansi
-
-# Копируем исходники
+FROM ${PYTHON_IMAGE} AS dev
+# postgresql-client нужен только dev-compose; в прод-образе его нет
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
 COPY app/ ./app/
 COPY content/ ./content/
 COPY alembic/ ./alembic/
 COPY alembic.ini ./
-
 EXPOSE 8888
+CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none", "--reload"]
 
+FROM ${PYTHON_IMAGE} AS runtime
+ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+RUN useradd --system --uid 10001 --create-home --home-dir /home/app app
+COPY --from=builder /opt/venv /opt/venv
+WORKDIR /app
+COPY --chown=app:app app/ ./app/
+COPY --chown=app:app content/ ./content/
+COPY --chown=app:app alembic/ ./alembic/
+COPY --chown=app:app alembic.ini ./
+# logs/ нужен текущему файловому sink-у логгера (уйдёт в T1.8)
+RUN mkdir -p /app/logs && chown app:app /app /app/logs
+USER app
+EXPOSE 8888
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health/live', timeout=3)"]
 CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none"]

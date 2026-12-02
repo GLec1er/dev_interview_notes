@@ -61,13 +61,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npx eslint . --max-warnings 0
-      - run: npx tsc -b
-      - run: npm run build
-      - run: npm audit --omit=dev --audit-level=high
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - run: yarn install --frozen-lockfile
+      - run: yarn eslint . --max-warnings 0
+      - run: yarn tsc -b
+      - run: yarn build
+      - run: yarn audit --groups dependencies --level high
 
   docker:
     runs-on: ubuntu-latest

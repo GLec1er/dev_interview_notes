@@ -2,7 +2,7 @@
 
 services:
   db:
-    image: postgres:15-alpine
+    image: postgres:15-alpine3.21
     container_name: db
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
@@ -21,7 +21,9 @@ services:
       retries: 5
 
   api:
-    build: .
+    build:
+      context: .
+      target: dev
     container_name: api
     environment:
       DB_HOST: db
@@ -41,7 +43,6 @@ services:
       - interview_network
     volumes:
       - .:/app
-    command: uvicorn app.core.main:app --host 0.0.0.0 --port 8888 --ws none --reload
 
   frontend:
     build:
@@ -63,7 +64,9 @@ services:
 
   migrations:
     container_name: migrations
-    build: .
+    build:
+      context: .
+      target: dev
     environment:
       DB_HOST: db
       DB_PORT: 5432

@@ -1,20 +1,8 @@
-FROM node:20-alpine
-
+FROM node:22-alpine3.21
 WORKDIR /app
-
-# Удаляем package-lock.json если он есть, чтобы избежать конфликтов
-RUN rm -f package-lock.json
-
-# Копируем файлы зависимостей
+RUN corepack enable
 COPY ./frontend/package.json ./frontend/yarn.lock ./
-
-# Устанавливаем зависимости через yarn
 RUN yarn install --frozen-lockfile
-
-# Копируем остальные файлы frontend
 COPY ./frontend/ .
-
 EXPOSE 5173
-
-# ОБЯЗАТЕЛЬНО добавляем --host 0.0.0.0 для работы в контейнере
 CMD ["yarn", "dev", "--host", "0.0.0.0"]
