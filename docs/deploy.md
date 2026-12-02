@@ -72,8 +72,14 @@ Settings → Secrets and variables → Actions → New repository secret:
 ### 5. Подтверждение деплоя (рекомендуется)
 Settings → Environments → `production` → Required reviewers → ты. Каждый деплой будет ждать кнопку «Approve» в Actions. Когда автодеплой себя покажет, подтверждение можно снять.
 
-### 6. Первый запуск
-Actions → Deploy → Run workflow. Следи за логом: шаги скрипта печатаются с отметками времени.
+### 6. Первый запуск — на сервере, руками
+Ключ CI привязан к `deploy/deploy.sh`, а на сервере этого файла ещё нет: он появляется только с этим коммитом. Поэтому первый выкат запускается вручную, в папке проекта под пользователем `deploy`:
+```bash
+git fetch origin
+git show origin/main:deploy/deploy.sh > /tmp/deploy.sh
+PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
+```
+Скрипт печатает шаги с отметками времени. После этого `deploy/deploy.sh` лежит на месте, и дальше выкатывает GitHub Actions. Проверить его можно так: Actions → Deploy → Run workflow. На том же коммите скрипт ответит `already at …, nothing to do`.
 
 ## Откат
 Код и база откатываются вместе: старый код не понимает новую схему.

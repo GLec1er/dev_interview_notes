@@ -22,7 +22,8 @@ umask 077
 
 # `git reset` below rewrites this very file; run from a private copy so bash never reads a changed script.
 if [ -z "${DEPLOY_REEXEC:-}" ]; then
-  PROJECT_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+  # PROJECT_DIR may be given explicitly for the very first run, when the server checkout has no deploy/ yet
+  PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
   COPY="$(mktemp /tmp/interviewbox-deploy.XXXXXX)"
   cp "$0" "$COPY"
   DEPLOY_REEXEC=1 PROJECT_DIR="$PROJECT_DIR" exec bash "$COPY" "$@"
