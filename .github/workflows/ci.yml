@@ -120,8 +120,37 @@ jobs:
       - run: yarn install --frozen-lockfile
       - run: yarn eslint . --max-warnings 0
       - run: yarn tsc -b
+      - run: yarn test:cov
+      - run: yarn knip
       - run: yarn build
       - run: yarn audit --groups dependencies --level high
+
+  api-types:
+    # сгенерированные типы фронтенда должны совпадать с OpenAPI бэкенда
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+      - run: poetry install --only main --no-interaction
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - run: yarn install --frozen-lockfile
+        working-directory: frontend
+      - run: yarn gen:api
+        working-directory: frontend
+      - name: no diff in generated types
+        run: git diff --exit-code -- frontend/openapi.json frontend/src/types/api.generated.ts
 
   docker:
     runs-on: ubuntu-latest

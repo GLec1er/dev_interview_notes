@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import type { AxiosInstance } from 'axios';
+import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import Cookies from 'js-cookie';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8888/api/v1';
@@ -24,7 +24,7 @@ const requestPath = (url?: string): string => {
 class ApiClient {
   private client: AxiosInstance;
   private isRefreshing = false;
-  private failedQueue: any[] = [];
+  private failedQueue: Array<{ resolve: (token: string) => void; reject: (e: unknown) => void }> = [];
 
   constructor() {
     this.client = axios.create({
@@ -53,7 +53,7 @@ class ApiClient {
         return response;
       },
       async (error: AxiosError) => {
-        const originalRequest = error.config as any;
+        const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
         // Если ошибка 401 и это не запрос на refresh
         if (error.response?.status === 401 &&
@@ -111,8 +111,11 @@ class ApiClient {
 
             // Повторяем оригинальный запрос
             return this.client(originalRequest);
-          } catch (refreshError: any) {
-            console.error('[API] Token refresh failed:', refreshError.message);
+          } catch (refreshError: unknown) {
+            console.error(
+              '[API] Token refresh failed:',
+              refreshError instanceof Error ? refreshError.message : refreshError
+            );
             
             // Очищаем очередь с ошибкой
             this.failedQueue.forEach(({ reject }) => reject(error));

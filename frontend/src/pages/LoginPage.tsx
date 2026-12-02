@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, Visibility, VisibilityOff } from '@mui/icons-material';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/auth-context';
 import { getApiErrorMessage } from '../lib/apiError';
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;

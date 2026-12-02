@@ -1,6 +1,7 @@
 import {
   Box,
   Button,
+  Chip,
   CircularProgress,
   IconButton,
   Stack,
@@ -117,6 +118,11 @@ export const QuestionsTable = ({
                     <Typography variant="caption" sx={{ color: c.textSubtle, wordBreak: 'break-all' }}>
                       {question.slug}
                     </Typography>
+                    {question.source === 'content' && (
+                      <Tooltip title="Запись управляется каталогом content/: правьте YAML в репозитории">
+                        <Chip label="из content/" size="small" variant="outlined" sx={{ ml: 1 }} />
+                      </Tooltip>
+                    )}
                   </TableCell>
                   <TableCell>
                     <CategoryChip name={getCategoryDisplayName(question)} />
@@ -134,7 +140,12 @@ export const QuestionsTable = ({
                   <TableCell align="right">
                     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                       <Tooltip title="Редактировать">
-                        <IconButton aria-label="Редактировать" onClick={() => onEdit(question)} sx={actionButtonSx}>
+                        <IconButton
+                          aria-label="Редактировать"
+                          onClick={() => onEdit(question)}
+                          disabled={question.source === 'content'}
+                          sx={actionButtonSx}
+                        >
                           <EditIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -142,6 +153,7 @@ export const QuestionsTable = ({
                         <IconButton
                           aria-label="Удалить"
                           onClick={() => onDelete(question)}
+                          disabled={question.source === 'content'}
                           sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
                         >
                           <DeleteIcon fontSize="small" />

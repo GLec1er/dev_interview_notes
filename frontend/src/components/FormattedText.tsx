@@ -26,17 +26,25 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
     const escaped: Record<string, string> = {};
     let escapedCount = 0;
 
-    // Заменяем экранированные символы на временные маркеры
-    const processedInput = input.replace(/\\([*_`-])/g, (_match, char) => {
-      const placeholder = `__ESCAPED_${escapedCount++}__`;
-      escaped[placeholder] = char;
+    // Плейсхолдеры без markdown-символов (раньше __ESCAPED_0__ сам разбирался как жирный/курсив)
+    const stash = (value: string): string => {
+      const placeholder = `\uE000${escapedCount++}\uE001`;
+      escaped[placeholder] = value;
       return placeholder;
-    });
+    };
+
+    const processedInput = input
+      // \* \_ \` \- — экранированные символы показываем как есть
+      .replace(/\\([*_`-])/g, (_match, char: string) => stash(char))
+      // идентификаторы с подчёркиваниями (snake_case, __init__) — это текст, а не разметка
+      .replace(/__[\p{L}\p{N}_]+__|[\p{L}\p{N}]+(?:_[\p{L}\p{N}]+)+/gu, (word) => stash(word))
+      // звёздочка между буквами/цифрами (N*M) — умножение, а не курсив
+      .replace(/(?<=[\p{L}\p{N}])\*(?=[\p{L}\p{N}])/gu, () => stash('*'));
 
     // Функция для восстановления экранированных символов
     const unescape = (str: string) => {
-      return str.replace(/__ESCAPED_(\d+)__/g, (match) => {
-        return escaped[match] || match;
+      return str.replace(/\uE000\d+\uE001/g, (match) => {
+        return escaped[match] ?? match;
       });
     };
 

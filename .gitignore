@@ -218,3 +218,7 @@ design-previews/
 .venv/
 .mypy_cache/
 .ruff_cache/
+
+# frontend
+frontend/coverage/
+frontend/openapi.json.tmp

@@ -7,7 +7,7 @@ import {
   EditOutlined as EditIcon,
   KeyboardArrowUp as ScrollTopIcon,
 } from '@mui/icons-material';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { questionCompletionService } from '../../services/questionCompletionService';
 import { favoriteService } from '../../services/favoriteService';
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';

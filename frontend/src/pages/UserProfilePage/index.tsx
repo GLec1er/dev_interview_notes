@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, CircularProgress, Container, Grid, Stack } from '@mui/material';
 import { PersonOutline } from '@mui/icons-material';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { questionCompletionService } from '../../services/questionCompletionService';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { layout } from '../../theme/tokens';
