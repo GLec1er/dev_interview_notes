@@ -3,6 +3,7 @@ import { setupServer } from 'msw/node';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AuthProvider } from './AuthContext';
+import { TestQueryProvider } from '../test/renderRoutes';
 import { useAuth } from './auth-context';
 
 const BASE = 'http://localhost:8888/api/v1';
@@ -30,9 +31,9 @@ describe('AuthProvider.logout', () => {
       http.post(`${BASE}/auth/logout`, () => HttpResponse.json({ detail: 'boom' }, { status: 500 })),
     );
     render(
-      <AuthProvider>
+      <TestQueryProvider><AuthProvider>
         <Probe />
-      </AuthProvider>,
+      </AuthProvider></TestQueryProvider>,
     );
     expect(await screen.findByText('user:a@b.c')).toBeInTheDocument();
     fireEvent.click(screen.getByText('logout'));
@@ -49,9 +50,9 @@ describe('AuthProvider.logout', () => {
       }),
     );
     render(
-      <AuthProvider>
+      <TestQueryProvider><AuthProvider>
         <Probe />
-      </AuthProvider>,
+      </AuthProvider></TestQueryProvider>,
     );
     await screen.findByText('user:a@b.c');
     fireEvent.click(screen.getByText('clear-avatar'));

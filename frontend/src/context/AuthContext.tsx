@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keys } from '../queries/keys';
+import { resetUserData } from '../lib/queryClient';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
@@ -10,55 +13,49 @@ import { onSessionExpired } from '../services/api';
 import Cookies from 'js-cookie';
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
-  const userRef = useRef<User | null>(null);
-  useEffect(() => {
-    userRef.current = user;
-  }, [user]);
+  // /auth/me идёт параллельно с данными страниц. 401 — штатно «аноним»;
+  // при сетевой ошибке остаётся предыдущее значение пользователя (кэш не затирается).
+  const meQuery = useQuery({
+    queryKey: keys.me,
+    staleTime: Infinity,
+    retry: (count, err) => !(isAxiosError(err) && err.response) && count < 1,
+    queryFn: async ({ signal }): Promise<User | null> => {
+      try {
+        return await authService.getCurrentUser(signal);
+      } catch (err: unknown) {
+        if (isAxiosError(err) && err.response?.status === 401) return null;
+        throw err;
+      }
+    },
+  });
+  const user = meQuery.data ?? null;
+  const isLoading = meQuery.isPending;
 
-  // Сессия истекла (refresh отклонён): сбрасываем пользователя. ProtectedRoute сам
-  // перенаправит на /login с returnTo, а публичные страницы продолжат работать анонимно.
+  const setUser = useCallback((next: User | null) => qc.setQueryData(keys.me, next), [qc]);
+
+  // Сессия истекла (refresh отклонён): чистим весь кэш (данные прошлого пользователя) и выставляем анонима.
+  // ProtectedRoute сам перенаправит на /login с returnTo, а публичные страницы продолжат работать анонимно.
   useEffect(() => {
     onSessionExpired(() => {
-      if (userRef.current) setUser(null);
+      resetUserData(qc, keys.me, null);
     });
     return () => onSessionExpired(null);
-  }, []);
-
-  // Check if user is already logged in on mount
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const currentUser = await authService.getCurrentUser();
-        setUser(currentUser);
-      } catch (error: unknown) {
-        // Only set user to null if it's a 401 error
-        // For other errors (like network issues), keep the user state as is
-        if (isAxiosError(error) && error.response?.status === 401) {
-          setUser(null);
-        }
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    checkAuth();
-  }, []);
+  }, [qc]);
 
   const login = useCallback(async (email: string, password: string) => {
     try {
       setError(null);
       const userData = await authService.login({ email, password });
-      setUser(userData);
+      resetUserData(qc, keys.me, userData);
     } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Login failed');
       setError(errorMessage);
       throw err;
     }
-  }, []);
+  }, [qc, setUser]);
 
   const register = useCallback(async (email: string, password: string, firstName: string, lastName: string) => {
     try {
@@ -73,13 +70,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       
       // Automatically log in after registration
       const userData = await authService.login({ email, password });
-      setUser(userData);
+      resetUserData(qc, keys.me, userData);
     } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Registration failed');
       setError(errorMessage);
       throw err;
     }
-  }, []);
+  }, [qc, setUser]);
 
   const logout = useCallback(async () => {
     setError(null);
@@ -90,9 +87,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       console.warn('[auth] logout request failed:', getApiErrorMessage(err, 'Logout failed'));
     } finally {
       Cookies.remove('access_token');
-      setUser(null);
+      resetUserData(qc, keys.me, null);
     }
-  }, []);
+  }, [qc, setUser]);
 
   const updateProfile = useCallback(async (firstName?: string, lastName?: string, avatarUrl?: string | null) => {
     try {
@@ -108,7 +105,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  }, []);
+  }, [setUser]);
 
   const clearError = useCallback(() => setError(null), []);
 

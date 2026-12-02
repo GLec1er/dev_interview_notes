@@ -82,6 +82,20 @@ export interface QuestionUpdate {
 export interface QuestionListResponse {
   items: Question[];
   total: number;
+  facets?: { difficulty: Record<'easy' | 'medium' | 'hard', number> };
+}
+
+/** Ответ GET /questions/by-slug/{slug}: вопрос с ответами и соседями внутри категории. */
+export interface QuestionDetail extends Question {
+  next_id?: string | null;
+  next_slug?: string | null;
+  prev_id?: string | null;
+  prev_slug?: string | null;
+}
+
+export interface MyProgress {
+  completed_ids: string[];
+  favorite_ids: string[];
 }
 
 // Answer types

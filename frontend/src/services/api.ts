@@ -38,6 +38,7 @@ class ApiClient {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       withCredentials: true,
+      timeout: 15_000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -91,6 +92,7 @@ class ApiClient {
               {},
               { 
                 withCredentials: true,
+                timeout: 15_000,
                 headers: {
                   'Content-Type': 'application/json',
                 }
