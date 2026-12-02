@@ -143,7 +143,6 @@ describe('endpoints and payloads', () => {
     await companyService.updateCompany('co1', { description: 'd' });
     await companyService.deleteCompany('co1');
     await companyService.getCompanyQuestions('co1');
-    await companyService.getAllCompanyQuestions('co1');
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(
       expect.arrayContaining([
         'GET /companies/',

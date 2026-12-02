@@ -55,7 +55,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  }, [qc, setUser]);
+  }, [qc]);
 
   const register = useCallback(async (email: string, password: string, firstName: string, lastName: string) => {
     try {
@@ -76,7 +76,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  }, [qc, setUser]);
+  }, [qc]);
 
   const logout = useCallback(async () => {
     setError(null);
@@ -89,7 +89,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       Cookies.remove('access_token');
       resetUserData(qc, keys.me, null);
     }
-  }, [qc, setUser]);
+  }, [qc]);
 
   const updateProfile = useCallback(async (firstName?: string, lastName?: string, avatarUrl?: string | null) => {
     try {

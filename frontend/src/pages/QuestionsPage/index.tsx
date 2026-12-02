@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -19,17 +19,16 @@ import {
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { AddOutlined, ErrorOutlineOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
-import { questionService } from '../../services/questionService';
-import { categoryService } from '../../services/categoryService';
-import { questionCompletionService } from '../../services/questionCompletionService';
+import { useQueryClient } from '@tanstack/react-query';
+import { keys } from '../../queries/keys';
+import { useCompletionStats } from '../../queries/progress';
+import { useCategories, useQuestionList } from '../../queries/questions';
 import { useAuth } from '../../context/auth-context';
-import type { Category, Question } from '../../types';
+import type { Question } from '../../types';
 import { EmptyState, FilterBar, PageHeader, SearchInput } from '../../components/ui';
 import { radius, useTokens, wideFrame } from '../../theme/tokens';
 import { plural } from '../../utils/difficulty';
-import type { Difficulty } from '../../utils/difficulty';
 import { ProgressStrip } from './ProgressStrip';
-import type { CompletionSummary } from './ProgressStrip';
 import { DEFAULT_SORT_BY, DEFAULT_SORT_DIR, QuestionsFilters } from './QuestionsFilters';
 import { QuestionListItem } from './QuestionListItem';
 import { CreateQuestionDialog } from './CreateQuestionDialog';
@@ -38,21 +37,7 @@ const LIMITS = [5, 10, 20, 50];
 const DEFAULT_LIMIT = 10;
 const QUESTION_FORMS: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
 
-interface ListResult {
-  key: string;
-  page: number;
-  limit: number;
-  items: Question[];
-  total: number;
-  counts: Record<Difficulty, number>;
-  failed: boolean;
-}
-
-const countByDifficulty = (items: Question[]): Record<Difficulty, number> => ({
-  easy: items.filter((q) => q.difficulty === 'easy').length,
-  medium: items.filter((q) => q.difficulty === 'medium').length,
-  hard: items.filter((q) => q.difficulty === 'hard').length,
-});
+const NO_COUNTS = { easy: 0, medium: 0, hard: 0 };
 
 export const QuestionsPage = () => {
   const { user } = useAuth();
@@ -61,8 +46,10 @@ export const QuestionsPage = () => {
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoadingCategories, setIsLoadingCategories] = useState(true);
+  const qc = useQueryClient();
+  const categoriesQuery = useCategories({ includeInactive: true });
+  const categories = useMemo(() => (categoriesQuery.data ?? []).filter((cat) => cat.is_active), [categoriesQuery.data]);
+  const isLoadingCategories = categoriesQuery.isPending;
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(DEFAULT_LIMIT);
@@ -72,13 +59,6 @@ export const QuestionsPage = () => {
   const [isCompletedFilter, setIsCompletedFilter] = useState<boolean | undefined>(undefined);
   const [sortBy, setSortBy] = useState<string>(DEFAULT_SORT_BY);
   const [sortDir, setSortDir] = useState<string>(DEFAULT_SORT_DIR);
-
-  const [result, setResult] = useState<ListResult | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [completion, setCompletion] = useState<CompletionSummary | null>(null);
-  const [nextResult, setNextResult] = useState<{ key: string; question: Question | null } | null>(null);
-  const allQuestionsCache = useRef(new Map<string, Promise<Question[]>>());
-  const [statsKey, setStatsKey] = useState(0);
   const [openDialog, setOpenDialog] = useState(false);
 
   // Категория хранится в URL как slug (?category=python), API ждёт id.
@@ -104,44 +84,6 @@ export const QuestionsPage = () => {
   }, [unknownCategory, setSearchParams]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const stats = await questionCompletionService.getCompletionStats();
-        if (!cancelled) {
-          setCompletion({
-            completed: stats.total_completed,
-            total: stats.total,
-            percentage: stats.overall_percentage,
-          });
-        }
-      } catch (err) {
-        console.error('Failed to load completion stats:', err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [statsKey]);
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const data = await categoryService.getCategories(1, 100, true);
-        if (!cancelled) setCategories(data.items.filter((cat: Category) => cat.is_active));
-      } catch (err) {
-        console.error('Failed to load categories:', err);
-      } finally {
-        if (!cancelled) setIsLoadingCategories(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
     const query = search.trim();
     if (query === debouncedSearch) return;
     const timer = setTimeout(() => {
@@ -151,104 +93,37 @@ export const QuestionsPage = () => {
     return () => clearTimeout(timer);
   }, [search, debouncedSearch]);
 
-  const requestKey = JSON.stringify([
-    page,
-    limit,
+  const statsQuery = useCompletionStats();
+  const completion = statsQuery.data
+    ? { completed: statsQuery.data.total_completed, total: statsQuery.data.total, percentage: statsQuery.data.overall_percentage }
+    : null;
+
+  // Всегда показываем только опубликованные вопросы; поиск, сортировка и счётчики сложности считает сервер.
+  const baseFilters = {
+    q: debouncedSearch,
     difficulty,
     categoryId,
-    debouncedSearch,
     sortBy,
     sortDir,
-    isCompletedFilter ?? null,
-    reloadKey,
-  ]);
+    published: true,
+    excludeInactiveCategories: true,
+  };
+  const list = useQuestionList({ ...baseFilters, page, limit, isCompleted: isCompletedFilter }, !waitingForCategory);
 
-  useEffect(() => {
-    if (waitingForCategory) return;
-    let cancelled = false;
+  // «Следующий вопрос»: первый невыполненный при тех же фильтрах (без фильтра «сложность» учитывается как есть).
+  const nextEnabled = !waitingForCategory && isCompletedFilter !== true;
+  const nextQuery = useQuestionList({ ...baseFilters, page: 1, limit: 1, isCompleted: false }, nextEnabled);
+  const nextQuestion = nextEnabled ? (nextQuery.data?.items[0] ?? null) : null;
+  const nextLoading = nextEnabled && (nextQuery.isPending || nextQuery.isPlaceholderData);
 
-    (async () => {
-      const actualSearch = debouncedSearch.trim();
-      // Всегда показываем только опубликованные вопросы
-      const isPublished = true;
-      try {
-        const data = await questionService.getQuestions(
-          page,
-          limit,
-          isPublished,
-          difficulty || undefined,
-          sortBy,
-          sortDir,
-          categoryId || undefined,
-          true,
-          isCompletedFilter,
-        );
-
-        // Пагинация API ограничена 1000 записями. Кэшируем полную выборку
-        // отдельно от номера страницы, чтобы переходы не загружали её повторно.
-        const cacheKey = JSON.stringify([difficulty, categoryId, sortBy, sortDir, isCompletedFilter, reloadKey, statsKey]);
-        let allPromise = allQuestionsCache.current.get(cacheKey);
-        if (!allPromise) {
-          allPromise = (async () => {
-            const first = await questionService.getQuestions(1, 1000, true, difficulty || undefined, sortBy, sortDir, categoryId || undefined, true, isCompletedFilter);
-            const items = [...first.items];
-            for (let p = 2; items.length < first.total; p++) {
-              const part = await questionService.getQuestions(p, 1000, true, difficulty || undefined, sortBy, sortDir, categoryId || undefined, true, isCompletedFilter);
-              if (!part.items.length) break;
-              items.push(...part.items);
-            }
-            return items;
-          })();
-          allQuestionsCache.current.set(cacheKey, allPromise);
-          if (allQuestionsCache.current.size > 12) allQuestionsCache.current.delete(allQuestionsCache.current.keys().next().value!);
-          allPromise.catch(() => allQuestionsCache.current.delete(cacheKey));
-        }
-        const allItems = await allPromise;
-        const filtered = actualSearch ? allItems.filter(q => q.title.toLowerCase().includes(actualSearch.toLowerCase())) : allItems;
-        if (!cancelled) setResult({ key: requestKey, page, limit,
-          items: actualSearch ? filtered.slice((page - 1) * limit, page * limit) : data.items,
-          total: actualSearch ? filtered.length : data.total, counts: countByDifficulty(filtered), failed: false });
-      } catch (error) {
-        console.error('Failed to load questions:', error);
-        if (!cancelled) {
-          setResult({ key: requestKey, page, limit, items: [], total: 0, counts: { easy: 0, medium: 0, hard: 0 }, failed: true });
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [page, limit, difficulty, categoryId, debouncedSearch, sortBy, sortDir, isCompletedFilter, requestKey, waitingForCategory, statsKey, reloadKey]);
-
-  const nextKey = JSON.stringify([waitingForCategory, isCompletedFilter, difficulty, sortBy, sortDir, categoryId, debouncedSearch, statsKey, reloadKey]);
-  useEffect(() => {
-    if (waitingForCategory || isCompletedFilter === true) { setNextResult({ key: nextKey, question: null }); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        let pageNumber = 1;
-        let seen = 0;
-        do {
-          const response = await questionService.getQuestions(pageNumber++, 1000, true, difficulty || undefined, sortBy, sortDir, categoryId || undefined, true, false);
-          seen += response.items.length;
-          const candidate = response.items.find(q => q.title.toLowerCase().includes(debouncedSearch.toLowerCase()));
-          if (candidate) { if (!cancelled) setNextResult({ key: nextKey, question: candidate }); return; }
-          if (!response.items.length || seen >= response.total) break;
-        } while (!cancelled);
-        if (!cancelled) setNextResult({ key: nextKey, question: null });
-      } catch (error) { console.error('Failed to find next question:', error); if (!cancelled) setNextResult({ key: nextKey, question: null }); }
-    })();
-    return () => { cancelled = true; };
-  }, [waitingForCategory, isCompletedFilter, difficulty, sortBy, sortDir, categoryId, debouncedSearch, statsKey, reloadKey, nextKey]);
-
-  const isLoading = waitingForCategory || result?.key !== requestKey;
+  const result = list.data;
+  const failed = list.isError;
+  const isLoading = waitingForCategory || list.isPending || list.isPlaceholderData;
   const total = result?.total ?? 0;
   const totalPages = Math.ceil(total / limit);
+  const counts = result?.facets?.difficulty ?? NO_COUNTS;
 
   const visibleQuestions = result?.items ?? [];
-
-  const refreshStats = () => setStatsKey((prev) => prev + 1);
 
   const setCategoryParam = (slug: string) => {
     setSearchParams(
@@ -289,8 +164,9 @@ export const QuestionsPage = () => {
   };
 
   const handleQuestionCreated = () => {
-    setReloadKey((prev) => prev + 1);
-    refreshStats();
+    void qc.invalidateQueries({ queryKey: keys.questions.all });
+    void qc.invalidateQueries({ queryKey: keys.stats });
+    void qc.invalidateQueries({ queryKey: ['categories'] });
   };
 
   const isSortChanged = sortBy !== DEFAULT_SORT_BY || sortDir !== DEFAULT_SORT_DIR;
@@ -311,7 +187,7 @@ export const QuestionsPage = () => {
     categories.find((cat) => cat.id === question.category_id)?.name ?? question.category?.name ?? null;
 
   const renderList = () => {
-    if (isLoading && (!result || result.failed || result.items.length === 0)) {
+    if (isLoading && (!result || result.items.length === 0)) {
       return (
         <Stack spacing={1.25}>
           {Array.from({ length: Math.max(1, Math.min(limit, result?.items.length || 6)) }).map((_, i) => (
@@ -321,14 +197,14 @@ export const QuestionsPage = () => {
       );
     }
 
-    if (!isLoading && result?.failed) {
+    if (!isLoading && failed) {
       return (
         <EmptyState
           icon={<ErrorOutlineOutlined />}
           title="Не удалось загрузить вопросы"
           description="Проверьте соединение и попробуйте ещё раз."
           action={
-            <Button variant="outlined" onClick={() => setReloadKey((prev) => prev + 1)}>
+            <Button variant="outlined" onClick={() => void list.refetch()}>
               Повторить
             </Button>
           }
@@ -362,7 +238,6 @@ export const QuestionsPage = () => {
             question={question}
             categoryName={getCategoryName(question)}
             currentUserId={user?.id || undefined}
-            onCompletionChange={refreshStats}
           />
         ))}
       </Box>
@@ -491,13 +366,13 @@ export const QuestionsPage = () => {
           <QuestionsFilters categoryId={categoryId} onCategoryChange={handleCategoryChange} difficulty={difficulty} onDifficultyChange={handleDifficultyChange} isCompleted={isCompletedFilter} onCompletedChange={handleCompletionFilterSelect} sortBy={sortBy} onSortByChange={value => { setSortBy(value); setPage(1); }} sortDir={sortDir} onSortDirChange={value => { setSortDir(value); setPage(1); }} categories={categories} isLoadingCategories={isLoadingCategories} showCategory={false} showDifficulty={false} showStatus={false} showSortDirection={false} />
         </Box>
 
-        {(nextResult?.question || nextResult?.key !== nextKey || isLoading) && <Box aria-busy={isLoading || nextResult?.key !== nextKey} sx={{ height: 96, boxSizing: 'border-box', px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, border: `1px solid ${c.border}`, borderLeft: `3px solid ${c.accent}`, borderRadius: '6px', bgcolor: c.accentSoft, minWidth: 0 }}>
-          <Box sx={{ minWidth: 0, flex: 1 }}><Box sx={{ color: c.accent, fontSize: '.75rem' }}>Следующий вопрос</Box><Box sx={{ fontSize: '.875rem', fontWeight: 650, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{nextResult?.question && nextResult.key === nextKey && !isLoading ? nextResult.question.title : 'Обновляем…'}</Box></Box>
-          {nextResult?.question && nextResult.key === nextKey && !isLoading && <Button component={RouterLink} to={`/questions/${nextResult.question.id}`} variant="contained" sx={{ flexShrink: 0, bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Открыть →</Button>}
+        {nextEnabled && (nextQuestion || nextLoading || isLoading) && <Box aria-busy={isLoading || nextLoading} sx={{ height: 96, boxSizing: 'border-box', px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, border: `1px solid ${c.border}`, borderLeft: `3px solid ${c.accent}`, borderRadius: '6px', bgcolor: c.accentSoft, minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, flex: 1 }}><Box sx={{ color: c.accent, fontSize: '.75rem' }}>Следующий вопрос</Box><Box sx={{ fontSize: '.875rem', fontWeight: 650, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{nextQuestion && !nextLoading && !isLoading ? nextQuestion.title : 'Обновляем…'}</Box></Box>
+          {nextQuestion && !nextLoading && !isLoading && <Button component={RouterLink} to={`/questions/${nextQuestion.slug}`} variant="contained" sx={{ flexShrink: 0, bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Открыть →</Button>}
         </Box>}
 
         <Box aria-label={description} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderRadius: '7px', overflow: 'hidden', bgcolor: mode === 'dark' ? '#24201d' : '#fffdfa' }}>
-          {(result || completion) && <ProgressStrip completion={completion} counts={result?.counts ?? { easy: 0, medium: 0, hard: 0 }} activeDifficulty={difficulty} onDifficultySelect={handleDifficultyChange} />}
+          {(result || completion) && <ProgressStrip completion={completion} counts={counts} activeDifficulty={difficulty} onDifficultySelect={handleDifficultyChange} />}
           <Box aria-hidden sx={{ display: { xs: 'none', md: 'grid' }, gridTemplateColumns: 'minmax(0,1fr) 110px minmax(100px,.34fr) 40px', gap: 1.25, px: 2, py: 1, fontSize: '.75rem', color: c.textMuted, bgcolor: mode === 'dark' ? '#2d2521' : '#f7f1e9', borderBottom: `1px solid ${c.border}` }}><span>Вопрос</span><span>Сложность</span><span>Компании</span><span /></Box>
           {isLoading && result?.items.length ? <LinearProgress aria-label="Обновляем список вопросов" sx={{ position: 'absolute', top: 0, insetInline: 0, height: 2 }} /> : null}
           <Box sx={{ opacity: isLoading && result?.items.length ? 0.62 : 1 }}>{renderList()}</Box>
@@ -533,7 +408,7 @@ export const QuestionsPage = () => {
             {totalPages > 1 && (
               <Pagination
                 count={totalPages}
-                page={isLoading ? result?.page ?? page : page}
+                page={page}
                 disabled={isLoading}
                 onChange={(_, value) => setPage(value)}
                 shape="rounded"

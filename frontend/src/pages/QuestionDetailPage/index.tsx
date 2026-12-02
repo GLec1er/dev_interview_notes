@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Box, CircularProgress, Container, IconButton, Snackbar } from '@mui/material';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { Alert, Box, Button, CircularProgress, Container, IconButton, Snackbar, Stack } from '@mui/material';
 import {
   Add as AddIcon,
+  ArrowBack as ArrowBackIcon,
+  ArrowForward as ArrowForwardIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
   KeyboardArrowUp as ScrollTopIcon,
 } from '@mui/icons-material';
+import { useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { useAuth } from '../../context/auth-context';
-import { questionCompletionService } from '../../services/questionCompletionService';
-import { favoriteService } from '../../services/favoriteService';
+import { keys } from '../../queries/keys';
+import { useProgress, useToggleCompleted, useToggleFavorite } from '../../queries/progress';
+import { isUuid, useCategories, useQuestionDetail } from '../../queries/questions';
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';
 import { ConfirmDialog, PageHeader } from '../../components/ui';
 import { layout, useTokens } from '../../theme/tokens';
@@ -18,44 +23,64 @@ import { AnswersSection } from './AnswersSection';
 import { AnswerDialog, QuestionEditDialog } from './EditDialogs';
 import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
-import { useNextQuestion } from './useNextQuestion';
 import { useQuestionAdmin } from './useQuestionAdmin';
-import { useQuestionDetail } from './useQuestionDetail';
 import type { Notify, Severity } from './utils';
 
 export const QuestionDetailPage = () => {
+  // Параметр маршрута: slug (или id в старых ссылках).
   const { questionId } = useParams<{ questionId: string }>();
   // Новый ключ при переходе к другому вопросу сбрасывает всё локальное состояние страницы.
-  return <QuestionDetailView key={questionId} questionId={questionId} />;
+  return <QuestionDetailView key={questionId} slugOrId={questionId} />;
 };
 
-const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
+const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const qc = useQueryClient();
+  const { user, isAuthenticated } = useAuth();
   const { c } = useTokens();
   const isAdmin = Boolean(user?.is_admin);
 
-  const { isLoading, error, question, answers, answersError, categories, category, reload, removeAnswer } =
-    useQuestionDetail(questionId);
-  const nextId = useNextQuestion(question);
+  const detail = useQuestionDetail(slugOrId);
+  const question = detail.data ?? null;
+  const answers = question?.answers ?? [];
+  const categories = useCategories({ includeInactive: true }).data ?? [];
+  const category = question?.category ?? categories.find((cat) => cat.id === question?.category_id) ?? null;
+  const prevSlug = question?.prev_slug ?? question?.prev_id ?? null;
+  const nextSlug = question?.next_slug ?? question?.next_id ?? null;
+  const error = !detail.isError
+    ? null
+    : isAxiosError(detail.error) && detail.error.response?.status === 404
+      ? 'Вопрос не найден'
+      : 'Не удалось загрузить вопрос';
+
+  const progress = useProgress();
+  const toggleCompleted = useToggleCompleted();
+  const toggleFavorite = useToggleFavorite();
+  const isCompleted = question ? progress.completed.has(question.id) : false;
+  const isBookmarked = question ? progress.favorites.has(question.id) : false;
 
   const [toast, setToast] = useState<{ message: string; severity: Severity } | null>(null);
   const notify = useCallback<Notify>((message, severity = 'success') => setToast({ message, severity }), []);
 
   const [expandedSolutions, setExpandedSolutions] = useState<number[]>([0]);
-  const [isBookmarked, setIsBookmarked] = useState(false);
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [isCompletionLoading, setIsCompletionLoading] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
 
   const admin = useQuestionAdmin({
-    questionId,
     question,
     isAdmin,
-    reload,
-    removeAnswer,
     notify,
-    onQuestionDeleted: () => navigate('/questions'),
+    onQuestionSaved: (slug) => {
+      void qc.invalidateQueries({ queryKey: keys.questions.all });
+      // slug мог измениться: старый адрес больше не откроется
+      if (slug && slug !== question?.slug) navigate(`/questions/${slug}`, { replace: true });
+    },
+    onQuestionDeleted: () => {
+      navigate('/questions');
+      // Открытую карточку не перезапрашиваем (она уже удалена): помечаем устаревшими, перезагрузятся при показе.
+      void qc.invalidateQueries({ queryKey: keys.questions.all, refetchType: 'none' });
+      void qc.invalidateQueries({ queryKey: keys.stats, refetchType: 'none' });
+    },
+    onAnswersChanged: () => void qc.invalidateQueries({ queryKey: keys.questions.all }),
   });
 
   useEffect(() => {
@@ -64,70 +89,45 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  // Старая ссылка по id: заменяем адрес на канонический slug.
   useEffect(() => {
-    if (!questionId) return;
-    let cancelled = false;
-
-    questionCompletionService
-      .isQuestionCompleted(questionId)
-      .then((result) => {
-        if (!cancelled) setIsCompleted(result.is_completed);
-      })
-      .catch((err) => console.error('Failed to check completion status:', err));
-
-    favoriteService
-      .isFavorite(questionId)
-      .then((result) => {
-        if (!cancelled) setIsBookmarked(result.is_favorited);
-      })
-      .catch((err) => console.error('Failed to check favorite status:', err));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [questionId]);
+    if (slugOrId && question?.slug && isUuid(slugOrId) && question.slug !== slugOrId) {
+      navigate(`/questions/${question.slug}`, { replace: true });
+    }
+  }, [slugOrId, question?.slug, navigate]);
 
   const handleSolutionToggle = (index: number) => {
     setExpandedSolutions((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
   };
 
-  const handleBookmarkToggle = async () => {
-    if (!questionId) return;
-    try {
-      if (isBookmarked) {
-        await favoriteService.removeFromFavorites(questionId);
-        setIsBookmarked(false);
-        notify('Удалено из избранного');
-      } else {
-        await favoriteService.addToFavorites(questionId);
-        setIsBookmarked(true);
-        notify('Добавлено в избранное');
-      }
-    } catch (err) {
-      console.error('Failed to toggle favorite:', err);
-      notify('Ошибка при обновлении избранного', 'error');
-    }
+  const handleBookmarkToggle = () => {
+    if (!question) return;
+    const on = !isBookmarked;
+    toggleFavorite.mutate(
+      { id: question.id, on },
+      {
+        onSuccess: () => notify(on ? 'Добавлено в избранное' : 'Удалено из избранного'),
+        onError: (err) => {
+          console.error('Failed to toggle favorite:', err);
+          notify('Ошибка при обновлении избранного', 'error');
+        },
+      },
+    );
   };
 
-  const handleToggleCompletion = async () => {
-    if (!questionId) return;
-    try {
-      setIsCompletionLoading(true);
-      if (isCompleted) {
-        await questionCompletionService.unmarkQuestionComplete(questionId);
-        setIsCompleted(false);
-        notify('Отметка выполнения удалена');
-      } else {
-        await questionCompletionService.markQuestionComplete(questionId);
-        setIsCompleted(true);
-        notify('Вопрос отмечен как выполненный');
-      }
-    } catch (err) {
-      console.error('Failed to toggle completion:', err);
-      notify('Ошибка при обновлении статуса', 'error');
-    } finally {
-      setIsCompletionLoading(false);
-    }
+  const handleToggleCompletion = () => {
+    if (!question) return;
+    const on = !isCompleted;
+    toggleCompleted.mutate(
+      { id: question.id, on },
+      {
+        onSuccess: () => notify(on ? 'Вопрос отмечен как выполненный' : 'Отметка выполнения удалена'),
+        onError: (err) => {
+          console.error('Failed to toggle completion:', err);
+          notify('Ошибка при обновлении статуса', 'error');
+        },
+      },
+    );
   };
 
   const handleShareQuestion = async () => {
@@ -140,7 +140,7 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
     }
   };
 
-  if (isLoading) {
+  if (detail.isPending) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
         <CircularProgress size={28} />
@@ -148,7 +148,7 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
     );
   }
 
-  if (error || !question) {
+  if (!question) {
     return (
       <Container maxWidth="lg">
         <Box sx={{ maxWidth: layout.readingWidth, mx: 'auto', pb: 10 }}>
@@ -161,13 +161,14 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
 
   const actionProps = {
     isCompleted,
-    completionLoading: isCompletionLoading,
+    // Статус прохождения ещё не загружен: нажатие не имело бы смысла
+    completionLoading: isAuthenticated && !progress.isSuccess,
     onToggleCompletion: handleToggleCompletion,
     isBookmarked,
     onToggleBookmark: handleBookmarkToggle,
     onShare: handleShareQuestion,
-    nextId,
-    onNext: () => nextId && navigate(`/questions/${nextId}`),
+    hasNext: Boolean(nextSlug),
+    onNext: () => nextSlug && navigate(`/questions/${nextSlug}`),
     onAll: () => navigate('/questions'),
   };
 
@@ -219,8 +220,7 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
 
           <AnswersSection
             answers={answers}
-            loadFailed={answersError}
-            onRetry={reload}
+            onRetry={() => void detail.refetch()}
             expanded={expandedSolutions}
             onToggle={handleSolutionToggle}
             isAdmin={isAdmin}
@@ -228,6 +228,29 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
             onEdit={admin.openAnswerEdit}
             onDelete={admin.openAnswerDelete}
           />
+
+          {(prevSlug || nextSlug) && (
+            <Stack
+              component="nav"
+              aria-label="Соседние вопросы"
+              direction="row"
+              justifyContent="space-between"
+              sx={{ mt: 4, pt: 2, borderTop: `1px solid ${c.border}` }}
+            >
+              {prevSlug ? (
+                <Button component={RouterLink} to={`/questions/${prevSlug}`} color="inherit" startIcon={<ArrowBackIcon />}>
+                  Предыдущий
+                </Button>
+              ) : (
+                <span />
+              )}
+              {nextSlug && (
+                <Button component={RouterLink} to={`/questions/${nextSlug}`} color="inherit" endIcon={<ArrowForwardIcon />}>
+                  Следующий
+                </Button>
+              )}
+            </Stack>
+          )}
 
           <MobileActionBar {...actionProps} />
         </Box>

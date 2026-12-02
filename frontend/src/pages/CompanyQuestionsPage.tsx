@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Container, FormControl, IconButton, InputLabel, LinearProgress, MenuItem, Select, Stack, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, FormControl, IconButton, InputLabel, LinearProgress, MenuItem, Select, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
 import {
   CheckCircle as CheckCircleIcon,
   RadioButtonUnchecked as CheckCircleOutlineIcon,
@@ -9,30 +9,27 @@ import {
   BusinessOutlined as BusinessIcon,
   ChevronLeft, ChevronRight,
 } from '@mui/icons-material';
+import { isAxiosError } from 'axios';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { EmptyState, PageHeader, SearchInput } from '../components/ui';
-import { companyService } from '../services/companyService';
-import { questionCompletionService } from '../services/questionCompletionService';
+import { useCompany, useCompanyQuestions, useToggleCompletedWithCompanies } from '../queries/companies';
+import { useProgress } from '../queries/progress';
 import { useTokens, wideFrame } from '../theme/tokens';
 import { getDifficultyColors, getDifficultyLabel } from '../utils/difficulty';
-import type { Company, Question } from '../types';
+import type { Question } from '../types';
 import { CompanyLogo } from './CompaniesPage/CompanyLogo';
 
-interface LoadedData {
-  key: string;
-  company: Company | null;
-  questions: Question[];
-  completed: Record<string, boolean>;
-  error: boolean;
-  statusesError: boolean;
-}
+const NO_QUESTIONS: Question[] = [];
 
 export const CompanyQuestionsPage = () => {
   const navigate = useNavigate();
   const { companyId } = useParams<{ companyId: string }>();
   const { c, mode } = useTokens();
 
-  const [data, setData] = useState<LoadedData | null>(null);
+  const companyQuery = useCompany(companyId);
+  const questionsQuery = useCompanyQuestions(companyId);
+  const progress = useProgress();
+  const toggleCompleted = useToggleCompletedWithCompanies();
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
   const [completionError, setCompletionError] = useState(false);
   const [search, setSearch] = useState('');
@@ -42,51 +39,19 @@ export const CompanyQuestionsPage = () => {
   const [reservedListHeight, setReservedListHeight] = useState(0);
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
-  const isLoading = !data || data.key !== companyId;
-
-  useEffect(() => {
-    if (!companyId) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const [companyData, questionsData] = await Promise.all([
-          companyService.getCompany(companyId),
-          companyService.getAllCompanyQuestions(companyId),
-        ]);
-        const items: Question[] = questionsData.items || [];
-        const statuses = await Promise.all(
-          items.map((q) =>
-            questionCompletionService
-              .isQuestionCompleted(q.id)
-              .then((result) => result.is_completed)
-              .catch(() => null),
-          ),
-        );
-        if (cancelled) return;
-        const completed: Record<string, boolean> = {};
-        items.forEach((q, i) => {
-          completed[q.id] = statuses[i] === true;
-        });
-        setData({ key: companyId, company: companyData, questions: items, completed, error: false, statusesError: statuses.some(status => status === null) });
-      } catch (error) {
-        console.error('Failed to load data:', error);
-        if (!cancelled) setData({ key: companyId, company: null, questions: [], completed: {}, error: true, statusesError: false });
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [companyId]);
+  const isLoading = companyQuery.isPending || questionsQuery.isPending;
+  const loadError = companyQuery.isError || questionsQuery.isError;
+  const notFound = isAxiosError(companyQuery.error) && companyQuery.error.response?.status === 404;
+  const statusesError = progress.isError;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
   }, [search]);
 
-  const company = isLoading ? null : data.company;
-  const questions = useMemo(() => (isLoading ? [] : data.questions), [isLoading, data]);
-  const completedMap = isLoading ? {} : data.completed;
+  const company = companyQuery.data ?? null;
+  const questions = questionsQuery.data?.items ?? NO_QUESTIONS;
+  const completed = progress.completed;
 
   const filteredQuestions = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase();
@@ -113,7 +78,7 @@ export const CompanyQuestionsPage = () => {
 
   const categoryIds = new Set(questions.map(question => question.category_id).filter(Boolean));
   const commonCategory = categoryIds.size === 1 ? questions.find(question => question.category?.name)?.category?.name : undefined;
-  const completedCount = questions.filter((q) => completedMap[q.id]).length;
+  const completedCount = questions.filter((q) => completed.has(q.id)).length;
   const completionPercent = questions.length > 0 ? Math.round((completedCount / questions.length) * 100) : 0;
 
   const handleStartInterview = (index: number) => {
@@ -121,16 +86,11 @@ export const CompanyQuestionsPage = () => {
   };
 
   const handleToggleCompletion = async (questionId: string) => {
-    if (!data) return;
-    const wasCompleted = Boolean(data.completed[questionId]);
+    const wasCompleted = completed.has(questionId);
     setPendingIds((prev) => ({ ...prev, [questionId]: true }));
     try {
-      if (wasCompleted) {
-        await questionCompletionService.unmarkQuestionComplete(questionId);
-      } else {
-        await questionCompletionService.markQuestionComplete(questionId);
-      }
-      setData((prev) => (prev ? { ...prev, completed: { ...prev.completed, [questionId]: !wasCompleted } } : prev));
+      await toggleCompleted.mutateAsync({ id: questionId, on: !wasCompleted });
+      setCompletionError(false);
     } catch (err) {
       console.error('Failed to toggle completion:', err);
       setCompletionError(true);
@@ -143,24 +103,25 @@ export const CompanyQuestionsPage = () => {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !loadError) {
     return (
-      <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
-          <CircularProgress size={28} />
-        </Box>
+      <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }} aria-busy>
+        <Skeleton variant="rounded" width={110} height={36} sx={{ mb: 2 }} />
+        <Skeleton variant="rounded" height={150} sx={{ mb: 4, borderRadius: '12px' }} />
+        <Skeleton variant="text" width={140} height={36} sx={{ mb: 1.5 }} />
+        <Skeleton variant="rounded" height={6 * 44 + 90} sx={{ borderRadius: '9px' }} />
       </Container>
     );
   }
 
-  if (!company) {
+  if (loadError || !company) {
     return (
       <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
         <PageHeader title="Компания" back={{ to: '/companies', label: 'Компании' }} />
         <EmptyState
           icon={<BusinessIcon />}
-          title={data.error ? 'Не удалось загрузить компанию' : 'Компания не найдена'}
-          description={data.error ? 'Обновите страницу или попробуйте позже.' : 'Возможно, она была удалена или ссылка устарела.'}
+          title={!notFound ? 'Не удалось загрузить компанию' : 'Компания не найдена'}
+          description={!notFound ? 'Обновите страницу или попробуйте позже.' : 'Возможно, она была удалена или ссылка устарела.'}
           action={
             <Button variant="outlined" onClick={() => navigate('/companies')}>
               К списку компаний
@@ -174,7 +135,7 @@ export const CompanyQuestionsPage = () => {
   return (
     <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <Button onClick={() => navigate('/companies')} sx={{ mb: 2 }}>← Компании</Button>
-      {(data.statusesError || completionError) && <Alert severity="error" sx={{ mb: 2 }}>Не удалось загрузить или сохранить статус прохождения. Обновите страницу и попробуйте снова.</Alert>}
+      {(statusesError || completionError) && <Alert severity="error" sx={{ mb: 2 }}>Не удалось загрузить или сохранить статус прохождения. Обновите страницу и попробуйте снова.</Alert>}
       <Box sx={{ mb: 4, border: `1px solid ${c.border}`, borderRadius: '12px', bgcolor: mode === 'dark' ? '#24201d' : '#fffdfa', display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1fr) minmax(250px, 30%)' }, overflow: 'hidden' }}>
         <Stack direction="row" spacing={2} alignItems="flex-start" sx={{ p: { xs: 2, md: 3 }, minWidth: 0 }}>
           <CompanyLogo company={company} size={64} />
@@ -183,7 +144,7 @@ export const CompanyQuestionsPage = () => {
         <Box sx={{ p: 2, bgcolor: mode === 'dark' ? '#2d2521' : '#f7f1e9', borderLeft: { md: `1px solid ${c.border}` }, borderTop: { xs: `1px solid ${c.border}`, md: 0 } }}>
           <Stack direction="row" justifyContent="space-between" gap={2}><Typography variant="caption" color="text.secondary">Прогресс</Typography><Typography variant="caption" sx={{ fontWeight: 700 }}>{completedCount} из {questions.length}</Typography></Stack>
           <LinearProgress variant="determinate" value={completionPercent} aria-label={`Пройдено ${completedCount} из ${questions.length}`} sx={{ my: 1.25, height: 5, bgcolor: mode === 'dark' ? '#45372f' : '#e2d9cf', '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }} />
-          <Button variant="contained" fullWidth startIcon={<PlayArrowIcon />} disabled={!questions.length || data.statusesError} onClick={() => handleStartInterview(Math.max(0, questions.findIndex(q => !completedMap[q.id])))} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Начать собеседование</Button>
+          <Button variant="contained" fullWidth startIcon={<PlayArrowIcon />} disabled={!questions.length || statusesError} onClick={() => handleStartInterview(Math.max(0, questions.findIndex(q => !completed.has(q.id))))} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Начать собеседование</Button>
         </Box>
       </Box>
       <Stack direction="row" alignItems="baseline" gap={1.5} flexWrap="wrap" sx={{ mb: 1.5 }}><Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>Вопросы</Typography>{commonCategory && <Typography variant="caption" color="text.secondary">{commonCategory}</Typography>}</Stack>
@@ -192,7 +153,7 @@ export const CompanyQuestionsPage = () => {
         <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, gridTemplateColumns: 'minmax(0,1fr) 120px 58px', gap: 1.5, px: 2, py: 1, fontSize: '.75rem', color: c.textMuted, bgcolor: mode === 'dark' ? '#2d2521' : '#f7f1e9', borderBlock: `1px solid ${c.border}` }}><span>Вопрос</span><span>Сложность</span><span>Статус</span></Box>
         <Box ref={listRef} sx={{ minHeight: questions.length ? { xs: Math.max(6 * 60, reservedListHeight), sm: Math.max(6 * 44, reservedListHeight) } : 0 }}>
         {questions.length === 0 ? <EmptyState icon={<QuizIcon />} title="Нет доступных вопросов" description="Для этой компании вопросы пока не добавлены." /> : filteredQuestions.length === 0 ? <EmptyState compact icon={<SearchOffIcon />} title="Вопросы не найдены" description="Попробуйте изменить запрос." /> : visibleQuestions.map((question) => {
-          const isCompleted = Boolean(completedMap[question.id]);
+          const isCompleted = completed.has(question.id);
           const label = isCompleted ? 'Снять отметку «Выполнено»' : 'Отметить как выполненный';
           const color = getDifficultyColors(question.difficulty, mode).fg;
           return <Box key={question.id} sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr) 44px', sm: 'minmax(0,1fr) 120px 58px' }, gridTemplateAreas: { xs: '"title status" "difficulty status"', sm: '"title difficulty status"' }, alignItems: 'center', gap: { xs: .5, sm: 1.5 }, px: 2, py: { xs: .75, sm: .25 }, minHeight: { xs: 60, sm: 44 }, borderBottom: `1px solid ${c.border}`, '&:last-of-type': { borderBottom: 0 }, '&:hover': { bgcolor: c.surfaceHover } }}>

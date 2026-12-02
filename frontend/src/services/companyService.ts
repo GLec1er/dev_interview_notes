@@ -60,17 +60,6 @@ export const companyService = {
     await api.delete(`/companies/${companyId}`);
   },
 
-  async getAllCompanyQuestions(companyId: string): Promise<QuestionListResponse> {
-    const first = await this.getCompanyQuestions(companyId, 1, 1000);
-    const items = [...first.items];
-    for (let page = 2; items.length < first.total; page++) {
-      const next = await this.getCompanyQuestions(companyId, page, 1000);
-      if (!next.items.length) break;
-      items.push(...next.items);
-    }
-    return { items, total: first.total };
-  },
-
   async getCompanyQuestions(
     companyId: string,
     pageNumber: number = 1,

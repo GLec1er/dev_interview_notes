@@ -29,6 +29,9 @@ import type { QuestionFormData } from './utils';
 interface QuestionFormDialogProps {
   open: boolean;
   isEditing: boolean;
+  loadingQuestion?: boolean;
+  loadFailed?: boolean;
+  onRetry?: () => void;
   formData: QuestionFormData;
   onFormChange: (patch: Partial<QuestionFormData>) => void;
   content: ContentBlock[];
@@ -53,6 +56,9 @@ const LOADING_HELPER = 'Загрузка…';
 export const QuestionFormDialog = ({
   open,
   isEditing,
+  loadingQuestion = false,
+  loadFailed = false,
+  onRetry,
   formData,
   onFormChange,
   content,
@@ -88,6 +94,24 @@ export const QuestionFormDialog = ({
       <DialogTitle>{isEditing ? 'Редактирование вопроса' : 'Новый вопрос'}</DialogTitle>
 
       <DialogContent dividers>
+        {loadingQuestion && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+            <CircularProgress size={28} aria-label="Загрузка вопроса" />
+          </Box>
+        )}
+        {loadFailed && (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={onRetry}>
+                Повторить
+              </Button>
+            }
+          >
+            Не удалось загрузить вопрос.
+          </Alert>
+        )}
+        {!loadingQuestion && !loadFailed && (<>
         {error && (
           <Alert severity="error" onClose={onErrorClose} sx={{ mb: 2 }}>
             {error}
@@ -215,6 +239,7 @@ export const QuestionFormDialog = ({
         ) : (
           <ContentEditor content={content} onChange={onContentChange} maxHeight="400px" />
         )}
+        </>)}
       </DialogContent>
 
       <DialogActions>
@@ -224,7 +249,7 @@ export const QuestionFormDialog = ({
         <Button
           variant="contained"
           onClick={onSave}
-          disabled={!canSave || saving}
+          disabled={!canSave || saving || loadingQuestion || loadFailed}
           startIcon={saving ? <CircularProgress size={14} color="inherit" /> : undefined}
         >
           Сохранить

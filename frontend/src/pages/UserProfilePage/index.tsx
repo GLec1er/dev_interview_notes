@@ -1,54 +1,22 @@
-import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, CircularProgress, Container, Grid, Stack } from '@mui/material';
 import { PersonOutline } from '@mui/icons-material';
 import { useAuth } from '../../context/auth-context';
-import { questionCompletionService } from '../../services/questionCompletionService';
+import { useCompletionStats } from '../../queries/progress';
+import { useCompletionStatsByCategory } from '../../queries/profile';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { layout } from '../../theme/tokens';
 import { ProfileSummary } from './ProfileSummary';
 import { ProfileSettings } from './ProfileSettings';
 import { CategoryProgress } from './CategoryProgress';
-import type { CategoryStat, CompletionStats } from './common';
-
-interface StatsState {
-  status: 'loading' | 'ready' | 'error';
-  stats: CompletionStats | null;
-  categories: CategoryStat[];
-}
 
 export const UserProfilePage = () => {
   const { user, isLoading: authLoading } = useAuth();
-  const userId = user?.id;
-  const [statsState, setStatsState] = useState<StatsState>({ status: 'loading', stats: null, categories: [] });
-
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-
-    (async () => {
-      const [statsRes, categoriesRes] = await Promise.allSettled([
-        questionCompletionService.getCompletionStats(),
-        questionCompletionService.getCompletionStatsByCategory(),
-      ]);
-      if (cancelled) return;
-
-      if (statsRes.status === 'rejected') console.error('Failed to load completion stats:', statsRes.reason);
-      if (categoriesRes.status === 'rejected') {
-        console.error('Failed to load completion stats by category:', categoriesRes.reason);
-      }
-
-      setStatsState({
-        status: statsRes.status === 'fulfilled' ? 'ready' : 'error',
-        stats: statsRes.status === 'fulfilled' ? statsRes.value : null,
-        categories: categoriesRes.status === 'fulfilled' ? (categoriesRes.value.items ?? []) : [],
-      });
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
+  const statsQuery = useCompletionStats();
+  const categoriesQuery = useCompletionStatsByCategory();
+  const stats = statsQuery.data ?? null;
+  const status = statsQuery.isError ? 'error' : statsQuery.isPending ? 'loading' : 'ready';
+  const categories = categoriesQuery.data ?? [];
 
   if (authLoading) {
     return (
@@ -86,12 +54,12 @@ export const UserProfilePage = () => {
       <PageHeader title="Профиль" description="Личные данные и прогресс подготовки." />
       <Grid container spacing={3} alignItems="flex-start">
         <Grid size={{ xs: 12, md: 4 }} sx={{ position: { md: 'sticky' }, top: { md: layout.headerHeight + 24 } }}>
-          <ProfileSummary user={user} stats={statsState.stats} status={statsState.status} />
+          <ProfileSummary user={user} stats={stats} status={status} />
         </Grid>
         <Grid size={{ xs: 12, md: 8 }}>
           <Stack spacing={3}>
             <ProfileSettings user={user} />
-            {statsState.categories.length > 0 && <CategoryProgress items={statsState.categories} />}
+            {categories.length > 0 && <CategoryProgress items={categories} />}
           </Stack>
         </Grid>
       </Grid>

@@ -60,7 +60,8 @@ export const useToggleCompleted = () =>
   useToggle(
     'completed_ids',
     (id, on) => (on ? questionCompletionService.markQuestionComplete(id) : questionCompletionService.unmarkQuestionComplete(id)),
-    [keys.stats],
+    // списки вопросов: фильтр «выполнено» и блок «Следующий вопрос» зависят от прогресса
+    [keys.stats, ['questions', 'list']],
   );
 
 export const useToggleFavorite = () =>

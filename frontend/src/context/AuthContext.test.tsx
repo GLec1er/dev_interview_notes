@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AuthProvider } from './AuthContext';
-import { TestQueryProvider } from '../test/renderRoutes';
+import { TestQueryProvider } from '../test/TestQueryProvider';
 import { useAuth } from './auth-context';
 
 const BASE = 'http://localhost:8888/api/v1';
