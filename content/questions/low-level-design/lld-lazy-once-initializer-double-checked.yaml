@@ -1,0 +1,41 @@
+slug: lld-lazy-once-initializer-double-checked
+title: Ленивая однократная инициализация под конкуренцией
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: 'Сервис создаёт дорогой объект (клиент базы, загруженную модель) при первом обращении. Реализуйте `Lazy(factory)` с `get()`: фабрика вызывается ровно один раз, даже если 16 потоков одновременно попросили значение.'
+- p: 'Требования:
+
+    - конструктор `Lazy` ничего не вызывает; первый `get()` создаёт значение, последующие возвращают его же
+
+    - параллельные первые вызовы не создают дубликатов; быстрый путь после инициализации не берёт lock
+
+    - если фабрика упала, исключение уходит вызывающему, а значение остаётся неинициализированным: следующий `get()` попробует снова
+
+    - `None` — допустимый результат фабрики и не считается «пусто»'
+- p: Как доказать, что фабрика не вызывается дважды при гонке, и что ошибка инициализации не «залипает»?
+answer:
+- p: 'Классическая двойная проверка: сначала читаем значение без lock, и только если пусто, берём lock и проверяем ещё раз. Вторая проверка необходима: пока поток ждал lock, другой уже мог инициализировать значение. Пустоту обозначаем собственным объектом-сентинелом, а не `None`.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `_value` (по умолчанию `_EMPTY`), `Lock`, `factory`. В CPython чтение и запись атрибута — атомарные операции присваивания ссылки, поэтому быстрый путь безопасен; присваивание происходит только после успешного вызова фабрики, значит читатель без lock никогда не увидит полусозданное значение.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: фабрика успешно выполняется не более одного раза; `get` либо возвращает полностью созданное значение, либо бросает исключение. Контракт: ошибка не кэшируется (так же ведёт себя и `functools.cache`), потому что типичные причины — временные (сеть). Потокобезопасность рекурсивной инициализации не гарантируется: фабрика, вызывающая `get()` того же объекта, зависнет на `Lock` — это ошибка проектирования.'
+- h: Конкурентность
+- p: 'Двойная проверка корректна в Python благодаря атомарности присваивания и GIL; в других языках требует `volatile` и барьеров памяти. Главная цена lock — только на первых вызовах. Не нужно использовать `RLock` ради рекурсии: он скрыл бы цикл вместо того, чтобы его выявить.'
+- h: Тесты
+- p: 'Шестнадцать потоков стартуют по `Barrier`, фабрика намеренно медленная (окно гонки): она вызвана один раз, все получили один и тот же объект. Фабрика, падающая дважды и успешная на третий раз: первые два `get` бросают исключение, третий возвращает значение и далее не вызывает фабрику. Фабрика, возвращающая `None`, вызывается один раз. Конструктор фабрику не вызывает.'
+- code: "import threading\n\n\nclass Lazy:\n    \"\"\"Ленивая однократная инициализация. Ошибка не кэшируется: следующий вызов попробует снова.\"\"\"\n\n    _EMPTY = object()\n\n    def __init__(self, factory):\n        self._factory, self._value = factory, self._EMPTY\n        self._lock = threading.Lock()\n\n    def get(self):\n        value = self._value\n        if value is not self._EMPTY:  # быстрый путь без lock: чтение ссылки атомарно\n            return value\n        with self._lock:\n            if self._value is self._EMPTY:  # повторная проверка: пока ждали lock, мог успеть другой\n                self._value = self._factory()  # при исключении значение остаётся пустым\n            return self._value\n\n    @property\n    def ready(self):\n        return self._value is not self._EMPTY\n\n\ncalls = []\ndef make():\n    calls.append(1)\n    return {\"cfg\": len(calls)}\n\nlazy = Lazy(make)\nassert not lazy.ready and calls == []                # конструктор ничего не вызывает\n\
+    first = lazy.get()\nassert lazy.get() is first and calls == [1] and lazy.ready\n\nattempts = []\ndef flaky():\n    attempts.append(1)\n    if len(attempts) < 3:\n        raise ConnectionError(\"not yet\")\n    return \"connected\"\nlz = Lazy(flaky)\nfor _ in range(2):\n    try:\n        lz.get(); raise SystemExit(\"no error\")\n    except ConnectionError:\n        pass\nassert lz.get() == \"connected\" and lz.get() == \"connected\" and len(attempts) == 3\nassert Lazy(lambda: None).get() is None              # None — допустимое значение, не «пусто»\n\nbarrier, built, results = threading.Barrier(16), [], []\ndef slow_factory():\n    built.append(1)\n    threading.Event().wait(0.05)                     # окно гонки: фабрика работает долго\n    return object()\nshared = Lazy(slow_factory)\ndef worker():\n    barrier.wait()\n    results.append(shared.get())\nts = [threading.Thread(target=worker) for _ in range(16)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(built) == 1 and\
+    \ len({id(r) for r in results}) == 1   # одна инициализация, один объект\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: чем это лучше модульной глобальной переменной (отсрочка и контролируемая ошибка)? Как реализовать через `functools.cached_property` и какие у него проблемы с потоками (в версиях до 3.12 внутренний lock был общий на класс)? Как сделать сброс (`reset`) и повторную инициализацию? Как отменить дорогую инициализацию?'
+- warning: 'Типичная ошибка: проверять `if self._value is None` только вне lock и создавать объект там же. Два потока одновременно видят «пусто», оба создают объект, и один из них теряется вместе со своими соединениями.'
+sources:
+- https://docs.python.org/3/library/threading.html#lock-objects
+- https://docs.python.org/3/library/functools.html#functools.cached_property

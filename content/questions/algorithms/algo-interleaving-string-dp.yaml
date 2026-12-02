@@ -1,0 +1,24 @@
+slug: algo-interleaving-string-dp
+title: 'Чередование двух строк: можно ли получить третью'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны строки a, b и c. Можно ли получить c, перемешав символы a и b так, чтобы порядок символов внутри каждой из них сохранился? Примеры: («ab», «cd», «acbd») → да; («ab», «cd», «adbc») → нет (d до b нарушает порядок a); пустые строки → да; («a», «», «b») → нет.'
+answer:
+- p: 'Динамика dp[i][j]: можно ли составить первые i + j символов c из первых i символов a и первых j символов b. Последний символ берётся либо из a, либо из b. Таблица сводится к одной строке длины |b| + 1. Время O(|a| · |b|).'
+- h: Идея и инвариант
+- p: 'dp[i][j] истинно, если (dp[i − 1][j] и a[i − 1] == c[i + j − 1]) или (dp[j − 1] в той же строке и b[j − 1] == c[i + j − 1]). Предварительное условие |a| + |b| == |c| отсекает остальное. При сжатии до одной строки значение dp[j] перед присваиванием хранит dp[i − 1][j], а dp[j − 1] уже обновлено для текущего i, поэтому порядок обхода слева направо важен. Жадная стратегия вроде «брать символ из той строки, которая подходит» неверна при совпадающих символах: нужно рассмотреть обе ветви. Рекурсия с запоминанием даёт то же самое; без запоминания время экспоненциально.'
+- h: Код
+- code: "def is_interleave(a, b, c):\n    if len(a) + len(b) != len(c):\n        return False\n    dp = [False] * (len(b) + 1)\n    for i in range(len(a) + 1):\n        for j in range(len(b) + 1):\n            if i == 0 and j == 0:\n                dp[j] = True\n                continue\n            ok = False\n            if i > 0 and a[i - 1] == c[i + j - 1] and dp[j]:\n                ok = True\n            if j > 0 and b[j - 1] == c[i + j - 1] and dp[j - 1]:\n                ok = True\n            dp[j] = ok\n    return dp[len(b)]\n\n\nassert is_interleave(\"ab\", \"cd\", \"acbd\")\nassert not is_interleave(\"ab\", \"cd\", \"adbc\")\nassert is_interleave(\"\", \"\", \"\")\nassert not is_interleave(\"a\", \"\", \"b\")\nassert is_interleave(\"aab\", \"aac\", \"aaaabc\")\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(|a| · |b|), память O(|b|).
+- warning: 'Жадный выбор при равных символах даёт неверный ответ: «aab» и «aac» дают «aaaabc» только при правильном распределении. Проверьте длину заранее и пустые строки.'
+sources:
+- https://en.wikipedia.org/wiki/Dynamic_programming
+- https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str

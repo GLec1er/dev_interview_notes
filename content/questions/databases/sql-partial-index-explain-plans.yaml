@@ -1,0 +1,36 @@
+slug: sql-partial-index-explain-plans
+title: Частичный индекс и план выполнения
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Таблица jobs(id, status, created_at) содержит 100 000 строк, из которых только каждая тысячная в статусе pending. Очередь читает самые старые ожидающие задания: WHERE status = ''pending'' ORDER BY created_at LIMIT 5. Создайте индекс, оптимальный для этого запроса, покажите план (EXPLAIN (COSTS OFF)) и проверьте, что частичный индекс более чем в 20 раз меньше обычного индекса по created_at.'
+answer:
+- p: Частичный индекс CREATE INDEX … (created_at) WHERE status = 'pending' содержит только 100 из 100 000 строк, поэтому крошечный и быстрый, и планировщик использует его для запросов, в WHERE которых есть такое же условие. Для запроса про статус done такой индекс не применим вообще.
+- h: Ход решения
+- p: 'Планировщик может использовать частичный индекс, только если условие запроса логически следует из предиката индекса; здесь это точное совпадение status = ''pending''. Индекс сразу возвращает строки в порядке created_at, поэтому LIMIT 5 останавливается после пяти элементов без сортировки. Для done частичный индекс бесполезен: он не хранит эти строки, и такой запрос обслуживается другим индексом либо последовательным сканированием. Размер полного индекса по created_at в сотни раз больше, значит, больше записей в кэше и дороже поддержка при вставках. После загрузки данных нужен ANALYZE, иначе статистика пустая и план может отличаться. Условие запроса с параметром ($1) не всегда подходит частичному индексу: при общем плане планировщик не знает значения, поэтому литерал в WHERE надёжнее.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE jobs(id serial PRIMARY KEY, status text NOT NULL, created_at int NOT NULL);
+
+    INSERT INTO jobs(status, created_at)
+
+    SELECT CASE WHEN g % 1000 = 0 THEN ''pending'' ELSE ''done'' END, g FROM generate_series(1, 100000) g;
+
+    CREATE INDEX jobs_pending_idx ON jobs(created_at) WHERE status = ''pending'';
+
+    CREATE INDEX jobs_full_idx ON jobs(created_at);
+
+    ANALYZE jobs;
+
+    EXPLAIN (COSTS OFF) SELECT id FROM jobs WHERE status = ''pending'' ORDER BY created_at LIMIT 5;
+
+    SELECT pg_relation_size(''jobs_pending_idx'') * 20 < pg_relation_size(''jobs_full_idx'') AS partial_much_smaller;
+
+    '
+  lang: sql
+  runnable: true
+  expect: "Limit\n  ->  Index Scan using jobs_pending_idx on jobs\nt\n"
+- warning: 'Частичный индекс не подходит запросам, чьё условие не следует из предиката индекса. Не полагайтесь на планы без ANALYZE: статистика влияет на выбор между индексом и последовательным сканированием.'
+sources:
+- https://www.postgresql.org/docs/15/indexes-partial.html
+- https://www.postgresql.org/docs/15/sql-explain.html

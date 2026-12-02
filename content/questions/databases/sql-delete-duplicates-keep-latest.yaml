@@ -1,0 +1,41 @@
+slug: sql-delete-duplicates-keep-latest
+title: Удалить дубликаты, оставив самую свежую запись
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В contacts(id serial, email, name, updated_at) для некоторых email есть несколько записей. Удалите лишние так, чтобы для каждого email осталась одна запись с наибольшим updated_at; при равных updated_at остаётся запись с большим id. Верните число удалённых строк и затем оставшиеся записи, отсортированные по email. Пример: у a@x.io три записи, две из них с одинаковой датой — остаётся запись с большим id.'
+answer:
+- p: Пронумеруйте записи внутри email оконной функцией ROW_NUMBER() по (updated_at DESC, id DESC) и удалите все строки с номером больше 1. В PostgreSQL это удобно сделать через DELETE … USING ранжированного CTE с RETURNING, чтобы сразу посчитать удалённые.
+- h: Ход решения
+- p: 'Сначала ранжирование: строка с номером 1 — «победитель» группы. Тайбрейкер id DESC обязателен, иначе при равных updated_at победитель выбирается произвольно и результат может отличаться между запусками. DELETE … USING соединяет таблицу с CTE по id и удаляет только строки с rn > 1. Предложение RETURNING внутри CTE даёт набор удалённых строк, и внешний запрос считает их количество в той же команде. Модифицирующие CTE выполняются всегда, даже если на них нет ссылки, но чтобы увидеть счётчик, на CTE нужно сослаться. До удаления полезно выполнить тот же ранжирующий запрос как SELECT и просмотреть список; удаление выполняйте в транзакции. После очистки добавьте уникальное ограничение на email, чтобы дубли не возвращались.'
+- code: |
+    CREATE TEMP TABLE contacts(id serial PRIMARY KEY, email text NOT NULL, name text NOT NULL, updated_at timestamp NOT NULL);
+    INSERT INTO contacts(email, name, updated_at) VALUES
+    ('a@x.io','Ann','2026-01-01 10:00'),
+    ('a@x.io','Ann B','2026-02-01 10:00'),
+    ('a@x.io','Ann C','2026-02-01 10:00'),
+    ('b@x.io','Bob','2026-01-05 09:00'),
+    ('c@x.io','Cy','2026-01-07 09:00'),
+    ('c@x.io','Cy Two','2026-01-06 09:00');
+    WITH ranked AS (
+      SELECT id, row_number() OVER (PARTITION BY email ORDER BY updated_at DESC, id DESC) AS rn
+      FROM contacts
+    ), gone AS (
+      DELETE FROM contacts c USING ranked r
+      WHERE r.id = c.id AND r.rn > 1
+      RETURNING c.id
+    )
+    SELECT 'deleted' AS what, count(*)::text AS value FROM gone;
+    SELECT id, email, name FROM contacts ORDER BY email;
+  lang: sql
+  runnable: true
+  expect: |
+    deleted|3
+    3|a@x.io|Ann C
+    4|b@x.io|Bob
+    5|c@x.io|Cy
+- warning: Без тайбрейкера порядок среди равных updated_at недетерминирован. Удаление без предварительного просмотра и транзакции рискованно. Без уникального ограничения дубли вернутся.
+sources:
+- https://www.postgresql.org/docs/15/sql-delete.html
+- https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING

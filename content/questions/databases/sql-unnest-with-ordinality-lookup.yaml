@@ -1,0 +1,34 @@
+slug: sql-unnest-with-ordinality-lookup
+title: Развернуть массив идентификаторов с позицией и справочником
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В playlists(id, name, track_ids int[]) порядок элементов массива — порядок воспроизведения; tracks(id, title) — справочник. Выведите для каждого плейлиста все элементы с позицией (начиная с 1) и названием трека; идентификатор, которого нет в справочнике, показывайте как <missing>. Повторяющиеся идентификаторы должны выводиться повторно, пустой плейлист в результат не попадает. Пример: массив {3, 1, 3, 4} даёт четыре строки, трек 3 встречается дважды.'
+answer:
+- p: Разверните массив через CROSS JOIN LATERAL unnest(track_ids) WITH ORDINALITY AS u(track_id, pos) и присоедините справочник LEFT JOIN. WITH ORDINALITY добавляет номер элемента, который и задаёт порядок.
+- h: Ход решения
+- p: 'unnest превращает массив в набор строк, а WITH ORDINALITY добавляет столбец с номером элемента, считая с единицы; без него порядок массива после соединений не сохранить. LATERAL позволяет ссылаться на столбец p.track_ids из предыдущей таблицы списка FROM. CROSS JOIN LATERAL для пустого массива не даёт ни одной строки, поэтому пустой плейлист пропадает; чтобы сохранить его с NULL-позицией, нужен LEFT JOIN LATERAL … ON true. LEFT JOIN со справочником оставляет идентификаторы без трека, а coalesce подставляет метку. Дубликаты в массиве сохраняются, потому что unnest возвращает каждый элемент. Хранение связей в массиве удобно для порядка, но лишает ссылочной целостности: внешние ключи на элементы массива не задать, поэтому для постоянных связей лучше отдельная таблица с позицией.'
+- code: |
+    CREATE TEMP TABLE playlists(id int PRIMARY KEY, name text NOT NULL, track_ids int[] NOT NULL);
+    CREATE TEMP TABLE tracks(id int PRIMARY KEY, title text NOT NULL);
+    INSERT INTO tracks VALUES (1,'Intro'),(2,'Verse'),(3,'Chorus'),(4,'Outro');
+    INSERT INTO playlists VALUES (1,'Mix','{3,1,3,4}'),(2,'Empty','{}'),(3,'Solo','{2,99}');
+    SELECT p.name, u.pos, coalesce(t.title, '<missing>') AS title
+    FROM playlists p
+    CROSS JOIN LATERAL unnest(p.track_ids) WITH ORDINALITY AS u(track_id, pos)
+    LEFT JOIN tracks t ON t.id = u.track_id
+    ORDER BY p.id, u.pos;
+  lang: sql
+  runnable: true
+  expect: |
+    Mix|1|Chorus
+    Mix|2|Intro
+    Mix|3|Chorus
+    Mix|4|Outro
+    Solo|1|Verse
+    Solo|2|<missing>
+- warning: Не полагайтесь на порядок результата unnest без WITH ORDINALITY и ORDER BY. Для сохранения пустых массивов нужен LEFT JOIN LATERAL … ON true, а не CROSS JOIN.
+sources:
+- https://www.postgresql.org/docs/15/functions-array.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-TABLEFUNCTIONS

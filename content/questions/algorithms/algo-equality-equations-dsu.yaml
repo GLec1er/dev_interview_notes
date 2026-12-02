@@ -1,0 +1,25 @@
+slug: algo-equality-equations-dsu
+title: Выполнимость равенств и неравенств между переменными
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан список условий вида «a==b» или «a!=b», где a и b — строчные латинские буквы. Определите, можно ли присвоить буквам значения так, чтобы все условия выполнялись. Пример: [«a==b», «b!=a»] → false. Пример 2: [«a==b», «b==c», «a==c»] → true. Пример 3: [«a==b», «b!=c», «c==a»] → false. Пример 4: [«a!=a»] → false.'
+answer:
+- p: 'Сначала объединяем в системе непересекающихся множеств все пары из равенств, затем проверяем каждое неравенство: если его левая и правая буквы оказались в одной компоненте, система противоречива. Порядок условий не важен: равенство транзитивно, поэтому важна только итоговая компонента.'
+- h: Идея и инвариант
+- p: 'Равенство — отношение эквивалентности, и класс эквивалентности строится объединением. Неравенство нарушено ровно тогда, когда его концы лежат в одном классе — тогда значения обязаны совпасть. Если все неравенства проходят, назначим каждому классу своё уникальное значение — все условия выполнены. Две фазы нельзя смешивать: неравенство, обработанное до последующих равенств, может быть нарушено позже. Время почти линейно по числу условий (с сжатием путей и объединением по размеру). Проверка здесь — полный перебор присваиваний букв a–d значениями 0–3 на случайных наборах условий.'
+- h: Код
+- code: "import random\nfrom itertools import product\n\n\ndef satisfiable(eqs):\n    parent = list(range(26))\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    for e in eqs:\n        if e[1] == \"=\":\n            parent[find(ord(e[0]) - 97)] = find(ord(e[3]) - 97)\n    return all(\n        find(ord(e[0]) - 97) != find(ord(e[3]) - 97) for e in eqs if e[1] == \"!\"\n    )\n\n\ndef brute(eqs):\n    letters = \"abcd\"\n    for vals in product(range(4), repeat=4):\n        v = dict(zip(letters, vals))\n        if all((v[e[0]] == v[e[3]]) == (e[1] == \"=\") for e in eqs):\n            return True\n    return False\n\n\nassert satisfiable([\"a==b\", \"b!=a\"]) is False\nassert satisfiable([\"a==b\", \"b==c\", \"a==c\"]) is True\nassert satisfiable([\"a==b\", \"b!=c\", \"c==a\"]) is False\nassert satisfiable([\"a!=a\"]) is False\nfor _ in range(3000):\n    eqs = [random.choice(\"abcd\") + random.choice([\"\
+    ==\", \"!=\"]) + random.choice(\"abcd\") for _ in range(random.randint(0, 6))]\n    assert satisfiable(eqs) == brute(eqs), eqs\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(m·α(26)), память O(1).
+- warning: Обрабатывать неравенства нужно строго после всех равенств. Условие «a!=a» всегда противоречиво. Букв может быть меньше 26, поэтому список parent строим по алфавиту, а не по входу.
+sources:
+- https://cp-algorithms.com/data_structures/disjoint_set_union.html
+- https://leetcode.com/problems/satisfiability-of-equality-equations/

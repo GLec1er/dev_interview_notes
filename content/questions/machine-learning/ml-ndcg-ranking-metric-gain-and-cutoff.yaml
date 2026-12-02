@@ -1,0 +1,24 @@
+slug: ml-ndcg-ranking-metric-gain-and-cutoff
+title: 'NDCG@k: как считается, чем отличаются варианты gain и что значит отсечка'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'Поиск возвращает 5 документов; экспертные оценки релевантности в том порядке, в котором их выдала модель: [3, 2, 0, 1, 0]. Посчитайте NDCG@3.'
+- p: Объясните роль дисконта, идеального порядка и отсечки k, различие между линейным и экспоненциальным gain (2^rel − 1), и почему NDCG разных запросов нельзя сравнивать без нормировки.
+- info: 'Из проверки: при линейном gain (так считает sklearn.ndcg_score) NDCG@3 ≈ 0.947; при экспоненциальном gain получается другое число, поэтому всегда указывайте вариант. Уровень: middle, ранжирование и поиск.'
+answer:
+- p: 'DCG@k суммирует gain документов в топ-k с логарифмическим дисконтом по позиции: gain_i / log2(i+1). NDCG делит DCG на DCG идеальной перестановки тех же документов, поэтому лежит в [0, 1] и сопоставим между запросами. Всё, что ниже отсечки k, на метрику не влияет; вариант gain (линейный или 2^rel − 1) меняет число, и его нужно фиксировать.'
+- h: Идея и свойства
+- p: 'Дисконт моделирует внимание пользователя: первая позиция важнее третьей. Нормировка на идеальный порядок убирает эффект запросов с большим числом релевантных документов. Но нормировка использует только размеченные документы: если разметили лишь то, что показала старая система, идеал занижен, а NDCG завышен (проблема неполной разметки).'
+- p: 'Экспоненциальный gain сильнее подчёркивает документы с высокой оценкой и принят в статьях по LTR; линейный проще. Сравнивая библиотеки, проверьте это: числа разойдутся без видимой причины.'
+- h: Типичные ошибки
+- p: 'Ничьи: если модель выдаёт одинаковые оценки, порядок определяется случайно или порядком строк. Нужно либо разрешить ничьи усреднением, либо добавить детерминированный тай-брейкер. Запросы без релевантных документов дают 0/0: решите заранее, считать их нулём или исключать, и опишите это. Усреднять нужно по запросам, а не по всем документам. И наконец, офлайн-NDCG на логах показов смещён позицией: пользователи кликают выше показанное.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.metrics import ndcg_score\n\nrel = np.array([[3, 2, 0, 1, 0]])          # true relevance in the order the model ranked the items\nscores = np.array([[5., 4, 3, 2, 1]])      # model scores that induce exactly this order\nideal = np.sort(rel[0])[::-1]\n\ndef dcg(r, k, gain):\n    r = np.asarray(r)[:k]\n    return (gain(r) / np.log2(np.arange(2, r.size + 2))).sum()\n\nk = 3\nexp_gain = lambda r: 2.0 ** r - 1          # the \"exponential\" gain used in most papers\nlin_gain = lambda r: r.astype(float)       # what sklearn.ndcg_score uses\nndcg_exp = dcg(rel[0], k, exp_gain) / dcg(ideal, k, exp_gain)\nndcg_lin = dcg(rel[0], k, lin_gain) / dcg(ideal, k, lin_gain)\nassert abs(ndcg_lin - ndcg_score(rel, scores, k=k)) < 1e-12\nassert ndcg_exp != ndcg_lin                # the gain definition changes the number\n# perfect order = 1; swapping the two best items lowers it\nassert ndcg_score(rel, rel.astype(float), k=k) == 1.0\nassert ndcg_score(rel, np.array([[4.,\
+    \ 5, 3, 2, 1]]), k=k) < ndcg_lin\n# items below the cutoff do not matter\nassert ndcg_score(rel, np.array([[5., 4, 3, 1, 2]]), k=k) == ndcg_lin\nprint(\"ok\")\n"
+  lang: python
+- warning: Считать NDCG по всем позициям, когда продукт показывает только 3, либо не нормировать на идеал и сравнивать сырой DCG между запросами. Ещё ошибка — считать идеал по документам, попавшим в выдачу, а не по всем размеченным.
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html
+- https://scikit-learn.org/stable/modules/model_evaluation.html#discounted-cumulative-gain

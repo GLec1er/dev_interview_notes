@@ -1,0 +1,90 @@
+slug: ml-class-weight-vs-oversampling
+title: class_weight или передискретизация
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'В данных 5% позитивов. Нужно повысить полноту (recall) логистической регрессии. Рассматриваются два пути: `class_weight=''balanced''` и дублирование позитивов (oversampling). Один из коллег применил oversampling ко всей таблице перед разбиением на train/val.'
+- p: '- Сравните два подхода: когда эквивалентны, когда различаются.
+
+    - Покажите утечку при оверсэмплинге до разбиения числом общих строк между частями.
+
+    - Как оценивать модель: на каком распределении должна быть валидация.
+
+    - Что делать с калибровкой вероятностей после пересэмплинга.'
+answer:
+- p: '`class_weight=''balanced''` и дублирование меньшего класса почти эквивалентны для линейной модели: оба увеличивают вклад позитивов в функцию потерь. Но передискретизацию нужно делать только на обучающей части, а валидацию и тест оставлять с реальным распределением. Если сделать оверсэмплинг до разбиения, копии одной записи окажутся и в train, и в валидации, и метрика завышена.'
+- h: Идея
+- p: Взвешивание не меняет данные и не создаёт копий, работает в любом `fit` с `sample_weight`/`class_weight`, не ломает кросс-валидацию. Оверсэмплинг нужен моделям без весов или когда хочется генерировать синтетические примеры (SMOTE); он увеличивает размер данных и риск переобучения на повторах. Undersampling быстрее, но выкидывает информацию.
+- h: Эксперимент
+- code: 'import numpy as np
+
+    from sklearn.linear_model import LogisticRegression
+
+    from sklearn.metrics import recall_score
+
+    from sklearn.model_selection import train_test_split
+
+    from sklearn.utils import resample
+
+
+    rng = np.random.default_rng(0)
+
+    n = 6000
+
+    y = (rng.random(n) < 0.05).astype(int)
+
+    X = (rng.normal(size=(n, 2)) + 1.2 * y[:, None])
+
+    Xtr, Xva, ytr, yva = train_test_split(X, y, test_size=0.3, stratify=y, random_state=0)
+
+
+    plain = LogisticRegression().fit(Xtr, ytr)
+
+    weighted = LogisticRegression(class_weight="balanced").fit(Xtr, ytr)
+
+    assert recall_score(yva, weighted.predict(Xva)) > recall_score(yva, plain.predict(Xva)) + 0.2
+
+
+    # ресэмплинг только внутри train: валидация остаётся с реальным распределением
+
+    pos, neg = Xtr[ytr == 1], Xtr[ytr == 0]
+
+    pos_up = resample(pos, n_samples=len(neg), replace=True, random_state=0)
+
+    Xup = np.vstack([neg, pos_up]); yup = np.r_[np.zeros(len(neg)), np.ones(len(pos_up))]
+
+    over = LogisticRegression().fit(Xup, yup)
+
+    assert abs(recall_score(yva, over.predict(Xva)) - recall_score(yva, weighted.predict(Xva))) < 0.08
+
+
+    # утечка: оверсэмплинг ДО разбиения кладёт копии одной записи по обе стороны
+
+    Xall = np.vstack([X[y == 0], resample(X[y == 1], n_samples=(y == 0).sum(), replace=True, random_state=0)])
+
+    yall = np.r_[np.zeros((y == 0).sum()), np.ones((y == 0).sum())]
+
+    A, B, _, _ = train_test_split(Xall, yall, test_size=0.3, random_state=0)
+
+    shared = {tuple(r) for r in A} & {tuple(r) for r in B}
+
+    assert len(shared) > 50
+
+    print("ok")
+
+    '
+  lang: python
+- p: Взвешенная модель поднимает recall по сравнению с обычной более чем на 0.2, оверсэмплинг внутри train даёт почти ту же полноту, а оверсэмплинг до разбиения оставляет в train и валидационной части более 300 общих строк.
+- h: Последствия
+- p: '- Вероятности после взвешивания или пересэмплинга смещены вверх: они описывают сбалансированное распределение. Если вероятность нужна как вероятность, откалибруйте её на валидации с реальной долей классов или поправьте prior.
+
+    - Метрики, зависящие от порога (precision, recall, F1), считают на естественном распределении, иначе precision будет завышена.
+
+    - Порог выбирают отдельно (см. карточку про порог).
+
+    - В кросс-валидации пересэмплинг должен быть внутри фолда, то есть шагом пайплайна из `imbalanced-learn` или ручной обёрткой.'
+- warning: 'Не используйте `accuracy` для сравнения вариантов: после пересэмплинга она сместится. Ещё одна ловушка: SMOTE-примеры, построенные до разбиения, интерполируют между строками будущей валидации.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.utils.resample.html

@@ -1,0 +1,24 @@
+slug: sql-first-event-after-threshold
+title: Первое событие после накопленного порога
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица deposits(account_id int not null,id int primary key,ts int not null,amount int not null) содержит неотрицательные пополнения. Для каждого счёта найдите ID события сразу после первого достижения накопленной суммы 10. Если порог не достигнут или после достижения нет события, счёт не выводите. Порядок (ts,id). Пример суммы 4,6,2 → третий id; 10 без следующего события → нет.
+answer:
+- p: Вычислите накопительную сумму и LEAD(id) по счёту, затем выберите первую строку с суммой ≥10 и непустым следующим ID.
+- h: Ход решения
+- p: Окна должны вычисляться до фильтрации, чтобы LEAD видел все исходные события, включая те, что идут после достижения порога. Нарастающая сумма использует явную рамку ROWS и детерминированный порядок ts,id. После вычисления выбираем первую строку, достигшую порога, через ROW_NUMBER на отфильтрованных строках. Если у неё нет следующего события, счёт не выводится; нельзя брать следующую строку только среди достигших порога без сохранения исходного LEAD. Неотрицательные amounts заданы контрактом.
+- code: 'CREATE TEMP TABLE deposits(account_id int not null,id int primary key,ts int not null,amount int not null CHECK(amount>=0));
+
+    INSERT INTO deposits VALUES (1,1,1,4),(1,2,2,6),(1,3,3,2),(2,4,1,10),(3,5,1,2);
+
+    WITH x AS (SELECT *,sum(amount::bigint) OVER w total,lead(id) OVER w next_id FROM deposits WINDOW w AS (PARTITION BY account_id ORDER BY ts,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)), y AS (SELECT *,row_number() OVER (PARTITION BY account_id ORDER BY ts,id) rn FROM x WHERE total>=10)
+
+    SELECT account_id,next_id FROM y WHERE rn=1 AND next_id IS NOT NULL ORDER BY account_id;'
+  lang: sql
+  runnable: true
+  expect: 1|3
+- warning: Условие касается события сразу после первого достижения, а не первого события, которое само достигло порога.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

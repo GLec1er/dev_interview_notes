@@ -1,0 +1,39 @@
+slug: sql-rollup-subtotals-with-grouping
+title: Подытоги по ROLLUP и различение NULL
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица sales(region text, product text, amount numeric) содержит продажи; region и product могут быть NULL (неизвестно). Постройте отчёт по region и product, подытог по каждому региону и общий итог в одном запросе. Подытоговые строки помечайте значением ALL, настоящий NULL выводите как <none>. Сортировка: сначала детальные строки региона, затем его подытог, общий итог последним. Пример: строка с region = NULL и product = pen — обычная группа, а не итог.'
+answer:
+- p: 'Используйте GROUP BY ROLLUP (region, product) и функцию grouping(): она возвращает 1 в строках, где столбец свёрнут в итог, и 0 для обычных значений, в том числе для настоящего NULL. По ней выбирайте метку ALL или <none>.'
+- h: Ход решения
+- p: 'ROLLUP (a, b) создаёт наборы группировок (a, b), (a) и пустой, то есть детальные строки, подытоги по первому столбцу и общий итог. В итоговых строках свёрнутый столбец содержит NULL, который неотличим от настоящего NULL в данных, поэтому без grouping() отчёт вводит в заблуждение. CASE с grouping(region) = 1 даёт ALL, иначе coalesce(region, ''<none>'') показывает настоящую неизвестность. Порядок задаётся по grouping(region), затем по значению (NULLS LAST), затем по grouping(product): так подытог региона идёт сразу после его деталей, а общий итог — последним. Аналогично работают CUBE и явные GROUPING SETS, если нужны другие комбинации подытогов.'
+- code: |
+    CREATE TEMP TABLE sales(region text, product text, amount numeric NOT NULL);
+    INSERT INTO sales VALUES
+    ('east','pen',10),('east','pen',5),('east','ink',20),('east',NULL,7),
+    ('west','pen',8),('west','ink',12),(NULL,'pen',3);
+    SELECT CASE WHEN grouping(region) = 1 THEN 'ALL' ELSE coalesce(region, '<none>') END AS region,
+           CASE WHEN grouping(product) = 1 THEN 'ALL' ELSE coalesce(product, '<none>') END AS product,
+           sum(amount) AS total
+    FROM sales
+    GROUP BY ROLLUP (region, product)
+    ORDER BY grouping(region), region NULLS LAST, grouping(product), product NULLS LAST;
+  lang: sql
+  runnable: true
+  expect: |
+    <none>|pen|3
+    <none>|ALL|3
+    east|<none>|7
+    east|ink|20
+    east|pen|15
+    east|ALL|42
+    west|ink|12
+    west|pen|8
+    west|ALL|20
+    ALL|ALL|65
+- warning: 'Не определяйте итоговую строку условием region IS NULL: она совпадёт и с настоящими NULL. Порядок по умолчанию для ROLLUP не гарантирован, нужен явный ORDER BY.'
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUPING-SETS
+- https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-GROUPING-TABLE

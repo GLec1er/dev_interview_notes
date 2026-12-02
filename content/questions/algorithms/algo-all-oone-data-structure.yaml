@@ -1,0 +1,38 @@
+slug: algo-all-oone-data-structure
+title: Счётчики ключей с O(1) на inc, dec, max и min
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Спроектируйте структуру со строковыми ключами и целыми счётчиками: inc(key) увеличивает счётчик (новый ключ начинается с 1), dec(key) уменьшает на 1 и удаляет ключ при нуле (для отсутствующего ключа ничего не делает), get_max_key() и get_min_key() возвращают любой ключ с наибольшим и наименьшим счётчиком или пустую строку, если ключей нет. Все четыре операции за O(1) в среднем. Пример: inc(x), inc(y), inc(y): max = y, min = x; dec(y), dec(y): max = x, min = x; dec(x): оба get возвращают пустую строку.'
+answer:
+- p: Корзины по значению счётчика в двусвязном списке в возрастающем порядке; в каждой корзине множество ключей; словарь ключ → корзина. inc и dec переносят ключ в соседнюю корзину (создают её при необходимости, удаляют опустевшую), max и min берутся с хвоста и головы списка.
+- h: Идея и инвариант
+- p: 'Счётчик меняется ровно на 1, поэтому ключ всегда переезжает в соседнюю по значению корзину. Список корзин упорядочен, значит, у вставки новой корзины всего две позиции (сразу после текущей или перед ней) и поиск не нужен. Для чистоты кода используем два сторожа: голова со счётчиком 0 и хвост со счётчиком +inf; ключ без счётчика считается лежащим в корзине головы.
+
+
+    inc: берём корзину ключа (или голову), смотрим следующую; если её счётчик не равен cnt + 1, вставляем новую после текущей; кладём ключ туда, обновляем словарь, из старой корзины удаляем ключ, и пустую корзину (кроме головы) выкидываем из списка. dec симметрично: при счётчике 1 ключ просто удаляется из словаря, иначе уезжает в корзину cnt − 1 (создаётся перед текущей, если её нет).
+
+
+    get_max_key берёт любой ключ из корзины перед хвостом, get_min_key из корзины после головы; если корзин нет, возвращаем пустую строку. Любой ключ из множества — это O(1): next(iter(set)).
+
+
+    В проверке структура сравнивается со словарём на случайных последовательностях операций на пяти ключах, при каждой операции проверяется значение max и min, а в конце инвариант: счётчики корзин строго возрастают, пустых корзин нет и множество счётчиков равно множеству значений в эталоне.
+
+
+    Это основа и других задач на O(1): LFU-кэш (там ключи по частоте обращений), счётчики с возможностью массового сброса.'
+- h: Код
+- code: "import random\n\n\nclass Bucket:\n    __slots__ = (\"cnt\", \"keys\", \"prev\", \"next\")\n\n    def __init__(self, cnt):\n        self.cnt, self.keys, self.prev, self.next = cnt, set(), None, None\n\n\nclass AllOne:\n    def __init__(self):\n        self.head, self.tail = Bucket(0), Bucket(float(\"inf\"))\n        self.head.next, self.tail.prev = self.tail, self.head\n        self.where = {}                      # ключ -> корзина с его счётчиком\n\n    def _insert_after(self, b, cnt):\n        nb = Bucket(cnt)\n        nb.prev, nb.next = b, b.next\n        b.next.prev = nb\n        b.next = nb\n        return nb\n\n    @staticmethod\n    def _unlink(b):\n        b.prev.next, b.next.prev = b.next, b.prev\n\n    def inc(self, key):\n        b = self.where.get(key, self.head)\n        nxt = b.next\n        if nxt.cnt != b.cnt + 1:\n            nxt = self._insert_after(b, b.cnt + 1)\n        nxt.keys.add(key)\n        self.where[key] = nxt\n        if b is not self.head:\n        \
+    \    b.keys.discard(key)\n            if not b.keys:\n                self._unlink(b)\n\n    def dec(self, key):\n        if key not in self.where:\n            return\n        b = self.where[key]\n        if b.cnt == 1:\n            del self.where[key]\n        else:\n            prv = b.prev\n            if prv.cnt != b.cnt - 1:\n                prv = self._insert_after(prv, b.cnt - 1)\n            prv.keys.add(key)\n            self.where[key] = prv\n        b.keys.discard(key)\n        if not b.keys:\n            self._unlink(b)\n\n    def get_max_key(self):\n        b = self.tail.prev\n        return \"\" if b is self.head else next(iter(b.keys))\n\n    def get_min_key(self):\n        b = self.head.next\n        return \"\" if b is self.tail else next(iter(b.keys))\n\n\na = AllOne()\na.inc(\"x\"); a.inc(\"y\"); a.inc(\"y\")\nassert a.get_max_key() == \"y\" and a.get_min_key() == \"x\"\na.dec(\"y\"); a.dec(\"y\")\nassert a.get_max_key() == \"x\" and a.get_min_key() == \"x\"\na.dec(\"\
+    x\")\nassert a.get_max_key() == \"\" and a.get_min_key() == \"\"\na.dec(\"zzz\")\n\nfor _ in range(500):\n    a, ref = AllOne(), {}\n    for _ in range(80):\n        k = random.choice(\"abcde\")\n        if random.random() < 0.6:\n            a.inc(k)\n            ref[k] = ref.get(k, 0) + 1\n        else:\n            a.dec(k)\n            if k in ref:\n                ref[k] -= 1\n                if ref[k] == 0:\n                    del ref[k]\n        if ref:\n            assert ref[a.get_max_key()] == max(ref.values())\n            assert ref[a.get_min_key()] == min(ref.values())\n        else:\n            assert a.get_max_key() == \"\" == a.get_min_key()\n    # внутренний инвариант: корзины строго по возрастанию, без пустых\n    cnts, b = [], a.head.next\n    while b is not a.tail:\n        assert b.keys\n        cnts.append(b.cnt)\n        b = b.next\n    assert cnts == sorted(set(ref.values()))\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Все операции O(1) в среднем (хэш-таблица). Память O(число ключей).
+- warning: 'Ошибки: не удалять пустые корзины (get_max тогда указывает на пустое множество); при dec до нуля оставлять ключ в словаре; для inc ключа без корзины забыть, что он стартует с корзины головы; вставлять новую корзину, не обновляя prev/next с обеих сторон; использовать сортированный список или кучу и терять O(1).'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset
+- https://docs.python.org/3/library/stdtypes.html#dict

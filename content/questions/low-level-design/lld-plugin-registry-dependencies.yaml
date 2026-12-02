@@ -1,0 +1,41 @@
+slug: lld-plugin-registry-dependencies
+title: Реестр плагинов с зависимостями, порядком запуска и откатом
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Приложение загружает плагины, у каждого из которых есть список зависимостей. Нужен реестр, который запускает плагины в корректном порядке и аккуратно откатывается, если один из них не стартовал.
+- p: '- `register(name, deps=(), start=fn, stop=fn)`; `order() -> list[name]`; `start_all()`; `stop_all()`.
+
+    - Порядок: зависимость всегда раньше зависимого; при равных условиях — в порядке регистрации (результат детерминирован).
+
+    - Ошибки `PluginError`: повторная регистрация имени, зависимость от незарегистрированного плагина (сообщение называет оба имени), цикл (сообщение показывает цепочку `a -> b -> a`).
+
+    - Если `start` одного плагина упал, уже запущенные останавливаются в обратном порядке запуска, исходное исключение пробрасывается.
+
+    - `stop_all()` останавливает запущенные плагины в обратном порядке и идемпотентна.
+
+    - Пример: `app` зависит от `db` и `log`, `db` зависит от `log` -> порядок `log, db, app`.'
+answer:
+- p: 'Порядок запуска — топологическая сортировка графа зависимостей обходом в глубину: посещаем плагины в порядке регистрации, зависимости в порядке объявления, добавляем плагин в результат после всех его зависимостей. Три цвета состояния (нет, в пути, готов) ловят цикл и дают цепочку из стека пути. Время O(V + E).'
+- h: Состояние и инварианты
+- p: 'Реестр хранит словарь описаний и список запущенных плагинов в порядке запуска. Инвариант списка запущенных: для каждого плагина все его зависимости стоят в списке раньше. Поэтому остановка в обратном порядке всегда останавливает зависимых раньше зависимостей. При ошибке старта откат использует тот же список, поэтому не требует отдельной логики.'
+- h: Ошибки и откат
+- p: 'Валидация целого графа выполняется в `order()` до запуска любого плагина: пользователь получает ошибку конфигурации без побочных эффектов. Ошибка старта — другой класс проблем: часть плагинов уже работает, и их нужно остановить. Исключения самих `stop` при откате подавляются (иначе они затрут первопричину), но в реальной системе их логируют. Оставшаяся тонкость: плагин, у которого `start` упал, считается незапущенным и `stop` для него не вызывается.'
+- h: Вариации
+- p: Необязательные зависимости (мягкие), версии и диапазоны совместимости, параллельный запуск независимых плагинов по уровням графа (алгоритм Кана по слоям), горячая выгрузка плагина с проверкой, что от него никто не зависит, ленивая загрузка по требованию. Рекурсивный обход упирается в лимит глубины при цепочках в тысячи плагинов — тогда нужен итеративный вариант.
+- h: Тесты
+- p: Порядок на ромбе зависимостей; цикл из трёх; отсутствующая зависимость; откат при ошибке в середине списка с проверкой порядка остановки; повторный `stop_all`.
+- h: Реализация и тесты
+- code: "class PluginError(Exception): pass\nclass Registry:\n    def __init__(self): self.p, self.running = {}, []\n    def register(self, name, deps=(), start=lambda: None, stop=lambda: None):\n        if name in self.p: raise PluginError(f\"duplicate plugin {name}\")\n        self.p[name] = (tuple(deps), start, stop)\n    def order(self):\n        out, state = [], {}\n        def visit(n, path):\n            if state.get(n) == 2: return\n            if state.get(n) == 1: raise PluginError(\"cycle: \" + \" -> \".join(path[path.index(n):] + [n]))\n            if n not in self.p: raise PluginError(f\"missing dependency {n} (needed by {path[-1]})\")\n            state[n] = 1\n            for d in self.p[n][0]: visit(d, path + [n])\n            state[n] = 2; out.append(n)\n        for n in self.p: visit(n, [])\n        return out\n    def start_all(self):\n        for n in self.order():\n            if n in self.running: continue\n            try: self.p[n][1]()\n            except BaseException:\n\
+    \                self.stop_all(); raise\n            self.running.append(n)\n    def stop_all(self):\n        while self.running:\n            n = self.running.pop()\n            try: self.p[n][2]()\n            except Exception: pass\nlog = []\ndef mk(name): return dict(start=lambda: log.append(\"+\" + name), stop=lambda: log.append(\"-\" + name))\nr = Registry()\nr.register(\"app\", [\"db\", \"log\"], **mk(\"app\")); r.register(\"db\", [\"log\"], **mk(\"db\")); r.register(\"log\", **mk(\"log\"))\nassert r.order() == [\"log\", \"db\", \"app\"]\nr.start_all(); r.stop_all(); r.stop_all()\nassert log == [\"+log\", \"+db\", \"+app\", \"-app\", \"-db\", \"-log\"]\ndef bad(): raise RuntimeError(\"db down\")\nlog.clear(); r = Registry()\nr.register(\"log\", **mk(\"log\")); r.register(\"db\", [\"log\"], start=bad); r.register(\"app\", [\"db\"], **mk(\"app\"))\ntry: r.start_all(); assert False\nexcept RuntimeError: pass\nassert log == [\"+log\", \"-log\"] and r.running == []\nfor build, msg\
+    \ in [(lambda r: (r.register(\"a\", [\"b\"]), r.register(\"b\", [\"c\"]), r.register(\"c\", [\"a\"])), \"cycle: a -> b -> c -> a\"),\n                   (lambda r: r.register(\"a\", [\"zzz\"]), \"missing dependency zzz (needed by a)\")]:\n    r = Registry(); build(r)\n    try: r.order(); assert False\n    except PluginError as e: assert str(e) == msg, str(e)\nr = Registry(); r.register(\"x\")\ntry: r.register(\"x\"); assert False\nexcept PluginError: pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не проверяйте зависимости лениво в момент запуска: половина плагинов уже стартует, и ошибка конфигурации превращается в частичное состояние. Не останавливайте при откате плагин, чей `start` не завершился, и не позволяйте исключению из `stop` затереть первопричину. Не определяйте порядок по алфавиту: он должен зависеть от графа, а при равенстве — от регистрации.'
+sources:
+- https://docs.python.org/3/library/graphlib.html
+- https://docs.python.org/3/reference/compound_stmts.html#the-try-statement

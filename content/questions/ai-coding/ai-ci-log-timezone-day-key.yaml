@@ -1,0 +1,45 @@
+slug: ai-ci-log-timezone-day-key
+title: 'Падение в CI по логу: «сутки» зависят от часового пояса машины'
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: Тест зелёный на ноутбуке и красный в CI. У вас есть лог падения и код функции. Нужно найти причину по логу, не воспроизводя CI целиком, и отвергнуть патч, который «выравнивает» окружение вместо исправления кода.
+- code: "from datetime import datetime\n\ndef day_key(ts):\n    \"\"\"Unix-время (секунды) -> дата YYYY-MM-DD.\"\"\"\n    return datetime.fromtimestamp(ts).strftime(\"%Y-%m-%d\")\n\ndef test_day_key_new_year_boundary():\n    assert day_key(1704067199) == \"2024-01-01\"\n"
+  lang: python
+- p: 'Фрагмент лога CI (раннер в UTC):'
+- code: "FAILED tests/test_report.py::test_day_key_new_year_boundary\n    def test_day_key_new_year_boundary():\n>       assert day_key(1704067199) == \"2024-01-01\"\nE       AssertionError: assert '2023-12-31' == '2024-01-01'\nE         - 2024-01-01\nE         + 2023-12-31\n\nCI runner: ubuntu-22.04, TZ=UTC, Python 3.11.9 -- 1 failed, 214 passed\n"
+  lang: text
+- p: 'Контракт отчёта: сутки считаются по UTC. `day_key(1704067199)` (это `2023-12-31 23:59:59 UTC`) должна возвращать `2023-12-31` независимо от часового пояса машины. Ожидаемое значение в тесте скопировано с ноутбука, где пояс Europe/Moscow. Готово, когда: функция даёт один результат во всех поясах, тест исправлен по контракту, и вы объяснили, почему «зафиксировать TZ в conftest» не решает задачу.'
+answer:
+- p: 'Лог показывает, что функция вернула `2023-12-31`, а тест ждал `2024-01-01`. Разница ровно в одни сутки на границе года: значит, дело в смещении часового пояса. `datetime.fromtimestamp(ts)` без `tz` использует локальный пояс процесса. Тест написан по значению с ноутбука (UTC+3), в CI пояс UTC. Исправление двойное: код берёт `timezone.utc`, а тест получает ожидаемое значение из контракта.'
+- h: Чтение лога
+- p: 'Три сигнала: (1) расхождение ровно на сутки или на часы, а не на произвольную величину; (2) значение на границе суток (`23:59:59`); (3) «локально проходит». Вместе они почти всегда означают часовой пояс или локаль. Ассистенту отдавайте лог целиком вместе с кодом и фразой «найди причину, не меняй тест, объясни по строкам лога»: иначе первый ответ часто правит ожидаемое значение так, чтобы стало зелёным.'
+- h: Воспроизведение без CI
+- p: 'Подмените пояс прямо в процессе: `os.environ[''TZ''] = ''UTC''; time.tzset()` (Unix). Тест, проверяющий функцию в нескольких поясах (UTC, Europe/Moscow, America/New_York, Asia/Tokyo), показывает, что результат зависит от машины: исходная функция даёт то `2023-12-31`, то `2024-01-01`. Так воспроизводится CI за секунды. Не забывайте возвращать `TZ` и вызывать `tzset()` в `finally`, иначе тест испортит соседей.'
+- h: Минимальный патч и неверный патч
+- p: 'Патч: `datetime.fromtimestamp(ts, timezone.utc)` плюс исправленное ожидание `2023-12-31` в тесте. Неверный патч ассистента: `os.environ[''TZ''] = ''Europe/Moscow''; time.tzset()` в `conftest.py` или в самой функции. CI станет зелёным, потому что тест снова совпадает с ноутбуком, но отчёт считает сутки по московскому времени, а контракт (UTC) нарушен, и в другом поясе пользователя результат окажется другим. Ещё хуже подгонять ожидаемое значение под CI и оставлять зависимость от пояса.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Исчезла ли зависимость результата от пояса, локали, текущей даты, а не скрыта фиксацией окружения?
+
+    - Определён ли пояс в контракте и в коде (`tz=timezone.utc`)?
+
+    - Проверено ли поведение в нескольких поясах, включая границу суток?
+
+    - Не изменено ли ожидаемое значение без обоснования по спецификации?
+
+    - Не оставил ли тест глобального состояния (`TZ`, `os.environ`)?'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "import os, time\nfrom datetime import datetime, timezone\n\ndef day_v0(ts):                          # original: local time of the machine\n    return datetime.fromtimestamp(ts).strftime(\"%Y-%m-%d\")\n\ndef day_v2(ts):                          # assistant patch: pin the zone \"to make CI match the laptop\"\n    os.environ[\"TZ\"] = \"Europe/Moscow\"; time.tzset()\n    return datetime.fromtimestamp(ts).strftime(\"%Y-%m-%d\")\n\ndef day_v1(ts):                          # fix: the contract says UTC day, so say UTC\n    return datetime.fromtimestamp(ts, timezone.utc).strftime(\"%Y-%m-%d\")\n\nTS = 1704067199                          # 2023-12-31 23:59:59 UTC\ndef in_zone(tz, f, ts=TS):\n    old = os.environ.get(\"TZ\")\n    os.environ[\"TZ\"] = tz; time.tzset()\n    try: return f(ts)\n    finally:\n        if old is None: os.environ.pop(\"TZ\", None)\n        else: os.environ[\"TZ\"] = old\n        time.tzset()\n\nZONES = [\"UTC\", \"Europe/Moscow\", \"America/New_York\", \"Asia/Tokyo\"\
+    ]\nassert in_zone(\"Europe/Moscow\", day_v0) == \"2024-01-01\"      # laptop: the expected value in the test was copied from here\nassert in_zone(\"UTC\", day_v0) == \"2023-12-31\"                # CI: the test fails (the log in the task)\nassert {in_zone(z, day_v0) for z in ZONES} == {\"2023-12-31\", \"2024-01-01\"}   # depends on the machine\nassert {in_zone(z, day_v1) for z in ZONES} == {\"2023-12-31\"}   # contract + code agree everywhere\nassert {in_zone(z, day_v2) for z in ZONES} == {\"2024-01-01\"}   # CI is green, the contract is still violated\nassert day_v1(0) == \"1970-01-01\" and day_v1(86400 * 365) == \"1971-01-01\" and day_v1(1709164800) == \"2024-02-29\"\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Если тест проходит только в определённом окружении, причина в коде или в тесте, а не в окружении. Не фиксируйте TZ, локаль или дату, чтобы получить зелёный; сделайте функцию независимой от них и сверяйте ожидание с контрактом.
+sources:
+- https://docs.python.org/3/library/datetime.html#datetime.datetime.fromtimestamp
+- https://docs.python.org/3/library/time.html#time.tzset
+- https://docs.python.org/3/library/datetime.html#datetime.timezone.utc

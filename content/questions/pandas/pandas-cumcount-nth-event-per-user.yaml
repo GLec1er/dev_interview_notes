@@ -1,0 +1,39 @@
+slug: pandas-cumcount-nth-event-per-user
+title: N-е событие каждого пользователя
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками user_id (int64), ts (datetime64[ns]) и kind (string). Для каждого пользователя найдите время третьего события по порядку ts; при равных ts порядок задаёт исходная позиция строки. Пользователи с менее чем тремя событиями в результат не входят. Верните user_id и third_ts, сортировка по user_id. Пример: события пользователя в 10:00, 10:05, 10:05 и 11:00 дают третьим вторую запись с 10:05.'
+answer:
+- p: Отсортируйте строки по (user_id, ts) устойчивой сортировкой, пронумеруйте внутри пользователя через groupby(...).cumcount() и оставьте строки с номером 2 (счёт с нуля). Устойчивая сортировка сохраняет исходный порядок равных ts.
+- h: Ход решения
+- p: cumcount возвращает порядковый номер строки внутри группы в текущем порядке данных, поэтому порядок нужно задать заранее. Устойчивая сортировка (kind="stable") сохраняет исходный порядок строк с равным ts, что и требует условие; по умолчанию quicksort для нескольких ключей этого не гарантирует. Фильтр cumcount == 2 автоматически исключает пользователей с менее чем тремя событиями, потому что у них такого номера нет. Тип времени остаётся datetime64, а user_id — int64. Тот же приём даёт первое, последнее (cumcount(ascending=False)) и любое n-е событие без самосоединений и без apply.
+- code: |
+    import pandas as pd
+
+
+    def third_event(df):
+        ordered = df.sort_values(["user_id", "ts"], kind="stable")
+        ordered["n"] = ordered.groupby("user_id").cumcount()
+        out = ordered[ordered["n"] == 2][["user_id", "ts"]].rename(columns={"ts": "third_ts"})
+        return out.sort_values("user_id").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user_id": pd.Series([1, 1, 1, 1, 2, 2], dtype="int64"),
+        "ts": pd.to_datetime(["2026-01-01 11:00", "2026-01-01 10:05", "2026-01-01 10:00", "2026-01-01 10:05",
+                              "2026-01-01 09:00", "2026-01-01 09:30"]),
+        "kind": pd.Series(["a", "b", "c", "d", "e", "f"], dtype="string"),
+    })
+    res = third_event(df)
+    assert res["user_id"].tolist() == [1]
+    assert res["third_ts"].iloc[0] == pd.Timestamp("2026-01-01 10:05")
+    assert str(res["user_id"].dtype) == "int64"
+    assert third_event(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: Без явной сортировки cumcount считает по текущему порядку строк. Неустойчивая сортировка может перемешать равные ts.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.cumcount.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.sort_values.html

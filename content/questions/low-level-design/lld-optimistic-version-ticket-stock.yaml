@@ -1,0 +1,41 @@
+slug: lld-optimistic-version-ticket-stock
+title: Продажа билетов с оптимистичной блокировкой по версии
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: Остаток билетов на мероприятие хранится в хранилище «ключ — значение» с версиями. Атомарной операции «уменьши на n» у хранилища нет, есть только чтение с версией и условная запись `put_if(key, expected_version, value)`. Постройте поверх неё продажу без потерянных обновлений и без ухода остатка в минус.
+- p: '- `VersionedStore`: `get(key, default) -> (version, value)`; `put_if(key, expected_version, value) -> bool` (версия растёт на 1 при успешной записи).
+
+    - `update(store, key, fn, default, max_tries)`: читает, применяет чистую функцию `fn`, пытается записать с прочитанной версией; при конфликте повторяет с новым чтением.
+
+    - Ошибки доменной функции (`SoldOut`) пробрасываются сразу и не повторяются; исчерпание попыток — `TooMuchContention`.
+
+    - `buy(store, event, n)`: уменьшает остаток на `n` или бросает `SoldOut`; остаток не уходит ниже нуля.
+
+    - 30 потоков по одному билету при остатке 20: продано ровно 20; 8 потоков по 200 инкрементов счётчика дают ровно 1600.'
+answer:
+- p: Оптимистичный цикл «прочитал версию, посчитал, записал, если версия не изменилась» превращает неатомарное чтение-изменение-запись в атомарное. Конфликт означает, что кто-то успел раньше, — просто повторяем с новым значением. Условие «остаток не меньше `n`» проверяется внутри чистой функции на свежем значении, поэтому в минус уйти невозможно.
+- h: Идея и инвариант
+- p: 'Инвариант: успешная запись происходит только если версия в хранилище совпадает с прочитанной, то есть между чтением и записью никто не менял значение. Тогда результат `fn(value)` вычислен от актуального значения. Каждый успешный `put_if` увеличивает версию, и версия служит счётчиком успешных обновлений: после 20 продаж версия `1 + 20`.'
+- h: Требования к функции
+- p: '`fn` должна быть **чистой** и быстрой: она будет выполнена несколько раз, пока не повезёт. Побочные эффекты внутри (письмо, запись в журнал, выдача билета) допустимы только после успешного `put_if`. Ошибка доменной логики (`SoldOut`) выбрасывается внутри `fn` на свежем значении и прекращает цикл: повторять нечего.'
+- h: Контракт ошибок
+- p: '`TooMuchContention` — отдельное исключение для случая, когда за `max_tries` попыток запись не удалась; его надо отличать от `SoldOut`, потому что клиент может повторить запрос позже. Без ограничения числа попыток высококонкурентный ключ приведёт к живой блокировке: потоки вечно мешают друг другу. На практике добавляют небольшую случайную паузу между попытками.'
+- h: Сравнение с блокировками
+- p: Оптимистичный подход выигрывает при редких конфликтах и когда между чтением и записью нет долгой работы; при горячем ключе (распродажа одного события) число повторов растёт, и пессимистичная блокировка или условный `UPDATE tickets SET left = left - n WHERE left >= n` эффективнее. В SQL роль версии играет столбец `version` или значение самого остатка в условии `WHERE`; проверку числа затронутых строк делают так же, как мы проверяем результат `put_if`.
+- h: Тесты
+- p: 'Детерминированный конфликт: поток читает версию, другой обновляет, запись по старой версии возвращает `False`; продажа по одному билету 30 потоками; пакетная продажа не создаёт частичных результатов; бесконечный конфликт доходит до `TooMuchContention`.'
+- h: Реализация и тесты
+- code: "import threading\n\nclass SoldOut(Exception): pass\nclass TooMuchContention(Exception): pass\n\nclass VersionedStore:\n    def __init__(self):\n        self._d, self._lock = {}, threading.Lock()\n\n    def get(self, key, default=None):\n        with self._lock:\n            return self._d.get(key, (0, default))\n\n    def put_if(self, key, expected_version, value):\n        with self._lock:\n            if self._d.get(key, (0, None))[0] != expected_version:\n                return False\n            self._d[key] = (expected_version + 1, value)\n            return True\n\ndef update(store, key, fn, default, max_tries=10_000):\n    for _ in range(max_tries):\n        version, value = store.get(key, default)\n        new = fn(value)                      # чистая функция: может выполниться много раз\n        if store.put_if(key, version, new):\n            return new\n    raise TooMuchContention(key)\n\ndef buy(store, event, n=1):\n    def dec(left):\n        if left < n:\n        \
+    \    raise SoldOut(event)\n        return left - n\n    return update(store, event, dec, 0)\n\ns = VersionedStore()\nassert s.put_if(\"ev\", 0, 20) and not s.put_if(\"ev\", 0, 99)       # создание, повтор отклонён\nv, _ = s.get(\"ev\"); assert v == 1\nassert s.put_if(\"ev\", 1, 19)\nassert not s.put_if(\"ev\", 1, 5)                                   # устаревшая версия\nassert s.get(\"ev\") == (2, 19)\nassert buy(s, \"ev\", 4) == 15\ntry: buy(s, \"ev\", 16); assert False\nexcept SoldOut: pass\nassert s.get(\"ev\") == (3, 15)                                     # отказ не менял версию\ns.put_if(\"ev\", 3, 20)\nsold = []\ndef w(i):\n    try: buy(s, \"ev\"); sold.append(i)\n    except SoldOut: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(30)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(sold) == 20 and s.get(\"ev\") == (4 + 20, 0)\ncnt = VersionedStore()\ndef inc():\n    for _ in range(200):\n        update(cnt, \"c\", lambda x: x + 1, 0)\nts = [threading.Thread(target=inc)\
+    \ for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert cnt.get(\"c\") == (1600, 1600)\nclass Stubborn:\n    def get(self, key, default=None): return (0, default)\n    def put_if(self, *a): return False\ntry: update(Stubborn(), \"k\", lambda x: x, 0, max_tries=5); assert False\nexcept TooMuchContention: pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не вычисляйте новое значение вне цикла (`left = get(); ... put_if(left - n)` один раз без повтора): при конфликте обновление просто теряется или, хуже, применяется к устаревшему значению. Не помещайте побочные эффекты внутрь `fn` — при повторах письмо уйдёт несколько раз.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://www.postgresql.org/docs/15/transaction-iso.html

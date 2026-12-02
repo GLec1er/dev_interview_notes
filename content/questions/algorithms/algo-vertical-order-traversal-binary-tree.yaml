@@ -1,0 +1,25 @@
+slug: algo-vertical-order-traversal-binary-tree
+title: Вертикальный обход бинарного дерева
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Каждой вершине бинарного дерева присваивается координата (строка, столбец): корень — (0, 0), левый ребёнок вершины (r, c) — (r + 1, c − 1), правый — (r + 1, c + 1). Верните значения вершин, сгруппированные по столбцам слева направо; внутри столбца сверху вниз, а при одинаковой строке — по возрастанию значения. Пример: дерево [3, 9, 20, null, null, 15, 7] → [[9], [3, 15], [20], [7]]. Пример 2: [1, 2, 3, 4, 5, 6, 7] → [[4], [2], [1, 5, 6], [3], [7]].'
+answer:
+- p: Обходим дерево (в ширину), записывая для каждой вершины тройку (столбец, строка, значение). Затем сортируем тройки и группируем значения по столбцам. Сортировка по кортежу сразу даёт нужные три уровня порядка.
+- h: Идея и инвариант
+- p: 'Порядок внутри столбца определяется парой (строка, значение), а между столбцами — самим столбцом. Обход в ширину сохраняет порядок по строкам, но при равных строках порядок по значению всё равно требует сортировки, поэтому проще собрать все тройки и отсортировать целиком за O(n log n). Группировка — по столбцу через defaultdict или itertools.groupby по отсортированному списку. Независимая сверка: рекурсивный DFS, собирающий те же тройки, и сравнение результатов на случайных деревьях.'
+- h: Код
+- code: "import random\nfrom collections import defaultdict, deque\n\n\nclass Node:\n    def __init__(self, val):\n        self.val, self.left, self.right = val, None, None\n\n\ndef build(vals):\n    nodes = [None if v is None else Node(v) for v in vals]\n    kids = nodes[::-1]\n    root = kids.pop()\n    for n in nodes:\n        if n:\n            if kids:\n                n.left = kids.pop()\n            if kids:\n                n.right = kids.pop()\n    return root\n\n\ndef vertical(root):\n    cols = defaultdict(list)\n    q = deque([(root, 0, 0)])\n    while q:\n        n, r, c = q.popleft()\n        cols[c].append((r, n.val))\n        if n.left:\n            q.append((n.left, r + 1, c - 1))\n        if n.right:\n            q.append((n.right, r + 1, c + 1))\n    return [[v for _, v in sorted(cols[c])] for c in sorted(cols)]\n\n\ndef brute(root):\n    triples = []\n\n    def go(n, r, c):\n        if n:\n            triples.append((c, r, n.val))\n            go(n.left, r + 1, c - 1)\n\
+    \            go(n.right, r + 1, c + 1)\n\n    go(root, 0, 0)\n    triples.sort()\n    out, cur = [], None\n    for c, r, v in triples:\n        if c != cur:\n            out.append([])\n            cur = c\n        out[-1].append(v)\n    return out\n\n\nassert vertical(build([3, 9, 20, None, None, 15, 7])) == [[9], [3, 15], [20], [7]]\nassert vertical(build([1, 2, 3, 4, 5, 6, 7])) == [[4], [2], [1, 5, 6], [3], [7]]\nfor _ in range(1000):\n    n = random.randint(1, 12)\n    objs = [Node(random.randint(0, 5)) for _ in range(n)]\n    for i in range(1, n):\n        while True:\n            p = random.randrange(i)\n            side = random.choice([\"left\", \"right\"])\n            if getattr(objs[p], side) is None:\n                setattr(objs[p], side, objs[i])\n                break\n    assert vertical(objs[0]) == brute(objs[0])\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n), память O(n).
+- warning: При одинаковых строке и столбце значения идут по возрастанию — не по порядку обхода. Столбцы нужно сортировать по номеру, а не по порядку появления.
+sources:
+- https://leetcode.com/problems/vertical-order-traversal-of-a-binary-tree/
+- https://docs.python.org/3/library/collections.html#collections.defaultdict

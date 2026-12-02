@@ -1,0 +1,49 @@
+slug: ai-flaky-ttl-cache-clock
+title: 'Флакующий тест TTL-кэша: чинить время, а не паузы'
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: В небольшом репозитории есть кэш с временем жизни записи. Тест `test_get_before_expiry` падает в CI примерно один раз из тридцати, локально всегда зелёный. Вы просите ассистента починить флак. Нужно понять причину, принять правильный патч и отвергнуть «лечение» увеличением таймаута.
+- code: "import time\n\nclass TTLCache:\n    def __init__(self, ttl): self.ttl, self.d = ttl, {}\n    def set(self, k, v): self.d[k] = (v, time.monotonic() + self.ttl)\n    def get(self, k):\n        if k in self.d and time.monotonic() >= self.d[k][1]:\n            del self.d[k]\n            return None\n        return self.d[k][0] if k in self.d else None\n\ndef test_get_before_expiry():\n    c = TTLCache(0.05)          # 50 мс «с запасом»\n    c.set(\"a\", 1)\n    assert c.get(\"a\") == 1\n"
+  lang: python
+- p: '- Контракт: запись живёт `ttl` секунд, на границе (`now == expires_at`) она уже просрочена, просроченная запись удаляется при чтении.
+
+    - Публичный вызов `TTLCache(ttl)` должен продолжать работать у существующих потребителей.
+
+    - Готово, когда: (1) есть детерминированный тест границы 9 -> живо, 10 -> просрочено без `sleep`; (2) тест с настоящими часами не зависит от нагрузки машины; (3) вы объяснили, почему «поднять ttl до 0.5» не лечит.'
+answer:
+- p: 'Флак здесь не в логике, а в зависимости от реального времени: между `set` и `get` планировщик может остановить процесс на любое число миллисекунд, а тест молча предполагает «меньше 50 мс». Правильный патч превращает время в параметр (`clock`), а тест двигает фальшивые часы руками. Ассистент по умолчанию предложит `sleep` подлиннее или retry-декоратор: это переносит порог, но не убирает недетерминизм.'
+- h: Воспроизведение
+- p: 'Не пытайтесь поймать флак запуском в цикле, смоделируйте причину: подмените `time.monotonic` часами, которые прыгают на секунду при каждом чтении (так выглядит пауза GC или перегруженный раннер). Исходный тест падает детерминированно, и теперь это красный тест, который можно показать ассистенту вместе с логом. Хороший флак-промпт содержит три вещи: трассу падения, код под тестом и вывод «что изменилось между запусками» (нагрузка, порядок, время).'
+- h: Минимальный патч
+- p: 'В конструктор добавляется `clock=time.monotonic`, `set` и `get` вызывают `self.clock()`. Подпись `TTLCache(ttl)` совместима, остальной код не трогается. Обратите внимание на тонкость: значение по умолчанию связывается при определении функции, поэтому подмена `time.monotonic` в тесте на такие часы уже не действует, и боевой тест остаётся честным. Тест границы пишется с целыми числами (9 и 1), чтобы не получить ошибку сложения float на самой границе.'
+- h: Неверный патч ассистента
+- p: 'Типичное «исправление»: ttl 0.05 -> 0.5, `time.sleep(0.01)` перед `get`, `@pytest.mark.flaky(reruns=3)`. Все три реагируют на симптом. Под имитацией паузы в одну секунду тест с ttl 0.5 падает так же, как исходный: запас всего лишь угаданная длина паузы. Retry к тому же скрывает настоящие регрессии и удлиняет CI. Отдельный антипаттерн: мокать `time.monotonic` глобально во всём наборе, это ломает чужие тесты и сам asyncio.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Исчезла ли зависимость от реального времени, сети, порядка тестов, а не просто сдвинулся порог?
+
+    - Есть ли тест, который падал до патча и проходит после (проверьте, откатив патч)?
+
+    - Не изменилась ли публичная подпись и поведение на границе?
+
+    - Не добавлены ли `sleep`, retry, `skip`, ослабленный assert?
+
+    - Размер диффа соответствует размеру причины?
+
+    - Вариации для собеседования: те же часы для токенов с истечением, rate limiter, дебаунс.'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "import time\n\nclass OldCache:                      # v0: reads time.monotonic() through the module at call time\n    def __init__(self, ttl): self.ttl, self.d = ttl, {}\n    def set(self, k, v): self.d[k] = (v, time.monotonic() + self.ttl)\n    def get(self, k):\n        if k in self.d and time.monotonic() >= self.d[k][1]:\n            del self.d[k]\n            return None\n        return self.d[k][0] if k in self.d else None\n\nclass TTLCache:                      # fix: the clock is injected, default is the real one\n    def __init__(self, ttl, clock=time.monotonic): self.ttl, self.d, self.clock = ttl, {}, clock\n    def set(self, k, v): self.d[k] = (v, self.clock() + self.ttl)\n    def get(self, k):\n        if k in self.d and self.clock() >= self.d[k][1]:\n            del self.d[k]\n            return None\n        return self.d[k][0] if k in self.d else None\n\nclass Stall:                         # a CI box under load: every clock read jumps by 1 s\n    t = 0.0\n    def\
+    \ __call__(self): self.t += 1.0; return self.t\n\ndef flaky_test(cls):                 # original: real clock, \"50 ms is plenty\"\n    c = cls(0.05); c.set(\"a\", 1); assert c.get(\"a\") == 1\ndef wider_margin_test(cls):          # \"fix\" by the assistant: ttl 10x larger\n    c = cls(0.5); c.set(\"a\", 1); assert c.get(\"a\") == 1\nclass Fake:\n    t = 100\n    def __call__(self): return self.t\ndef fake_clock_test(cls):            # deterministic: time is a variable\n    clk = Fake(); c = cls(10, clock=clk); c.set(\"a\", 1)\n    clk.t += 9; assert c.get(\"a\") == 1\n    clk.t += 1; assert c.get(\"a\") is None and \"a\" not in c.d   # expires exactly at ttl\n\ndef under_stall(test, cls):\n    real, time.monotonic = time.monotonic, Stall()\n    try: test(cls); return \"pass\"\n    except AssertionError: return \"FAIL\"\n    finally: time.monotonic = real\n\nassert flaky_test(OldCache) is None          # on an idle machine it passes: that is why it is flaky\nassert under_stall(flaky_test,\
+    \ OldCache) == \"FAIL\"\nassert under_stall(wider_margin_test, OldCache) == \"FAIL\"   # margin is just a guess about the stall length\nassert under_stall(flaky_test, TTLCache) == \"pass\"          # real clock was bound at def time, stall cannot reach it\nfake_clock_test(TTLCache)\ntry: fake_clock_test(OldCache); assert False\nexcept TypeError: pass                        # old class cannot be driven by a fake clock at all\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Флак нельзя «починить» длиннее паузой, ретраем или пометкой skip: пока тест читает настоящее время, вероятность падения только уменьшается. Проверяйте патч обратным откатом: красный тест до и зелёный после, причём красный должен воспроизводиться без везения.'
+sources:
+- https://docs.python.org/3/library/time.html#time.monotonic
+- https://docs.python.org/3/library/unittest.mock.html
+- https://docs.pytest.org/en/stable/how-to/fixtures.html

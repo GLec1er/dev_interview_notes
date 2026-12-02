@@ -1,0 +1,55 @@
+slug: algo-median-of-two-sorted-arrays
+title: Медиана двух отсортированных массивов
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Даны два отсортированных по неубыванию массива a и b, хотя бы один из них непуст. Найдите медиану объединённого массива за O(log(min(m, n))), не сливая массивы. При чётной общей длине медиана — среднее двух центральных элементов. Пример: [1, 3] и [2] → 2.0; [1, 2] и [3, 4] → 2.5; [] и [5] → 5.0; [1, 1] и [1, 1] → 1.0.'
+answer:
+- p: Бинарным поиском разрезайте более короткий массив на позиции i, а второй — на позицию j = (m + n + 1) // 2 − i, чтобы левая часть содержала половину элементов. Разрез верен, когда максимум левых частей не больше минимума правых. Тогда медиана берётся из границ. Время O(log min(m, n)).
+- h: Идея и инвариант
+- p: 'Любое разбиение объединённого массива на левую и правую половины одинакового размера (левая на единицу больше при нечётной длине) задаётся числом i элементов, взятых слева из a; из b берём j = half − i. Разбиение корректно, если a[i−1] ≤ b[j] и b[j−1] ≤ a[i]: тогда все левые элементы не больше всех правых. Если a[i−1] > b[j], слева из a взято слишком много и i надо уменьшить, иначе увеличить. Границы за краями массивов заменяем на ±∞, чтобы не писать отдельные случаи. Поиск идёт по короткому массиву, поэтому j всегда неотрицательно и не выходит за пределы. Для нечётной длины ответ — max левых границ, для чётной — среднее max левых и min правых.'
+- h: Код
+- code: |
+    def median_sorted(a, b):
+        if not a and not b:
+            raise ValueError("both arrays are empty")
+        if len(a) > len(b):
+            a, b = b, a
+        m, n = len(a), len(b)
+        half = (m + n + 1) // 2
+        lo, hi = 0, m
+        inf = float("inf")
+        while lo <= hi:
+            i = (lo + hi) // 2
+            j = half - i
+            a_left = a[i - 1] if i > 0 else -inf
+            a_right = a[i] if i < m else inf
+            b_left = b[j - 1] if j > 0 else -inf
+            b_right = b[j] if j < n else inf
+            if a_left <= b_right and b_left <= a_right:
+                left = max(a_left, b_left)
+                if (m + n) % 2:
+                    return float(left)
+                return (left + min(a_right, b_right)) / 2
+            if a_left > b_right:
+                hi = i - 1
+            else:
+                lo = i + 1
+
+
+    assert median_sorted([1, 3], [2]) == 2.0
+    assert median_sorted([1, 2], [3, 4]) == 2.5
+    assert median_sorted([], [5]) == 5.0
+    assert median_sorted([1, 1], [1, 1]) == 1.0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(log min(m, n)), память O(1).
+- warning: Искать нужно по более короткому массиву, иначе j может стать отрицательным. Слияние двух массивов даёт O(m + n) и обычно не принимается, когда просят логарифм.
+sources:
+- https://leetcode.com/problems/median-of-two-sorted-arrays/
+- https://docs.python.org/3/library/statistics.html#statistics.median

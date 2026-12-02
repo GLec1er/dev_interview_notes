@@ -1,0 +1,50 @@
+slug: ai-patch-mutable-default-accumulator
+title: 'Изменяемый аргумент по умолчанию в патче ИИ: состояние между вызовами'
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: '`add_tag(tag, tags=None)` возвращает новый список с добавленным тегом и не изменяет переданный `tags`. Нужно, чтобы при отсутствии `tags` результат начинался с пустого списка. Вы просите ИИ «упростить, убрав проверку на None».'
+- p: 'Код до правки:'
+- code: "def add_tag(tag, tags=None):\n    result = list(tags) if tags else []\n    result.append(tag)\n    return result\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def add_tag(tag, tags=[]):\n    tags.append(tag)\n    return tags\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_default_start():\n    assert add_tag(\"a\") == [\"a\"]\n\n\ndef test_with_existing():\n    assert add_tag(\"b\", [\"x\"]) == [\"x\", \"b\"]\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: Значение по умолчанию создаётся один раз при определении функции. Патч мутирует этот общий список, поэтому каждый вызов без `tags` видит теги всех предыдущих, а переданный список изменяется на месте — оба свойства контракта нарушены. Видимые тесты вызывают функцию по одному разу, и баг не проявляется.
+- h: Почему патч не годится
+- p: 'Классический «питоновский» дефект, который модель воспроизводит, потому что `tags=[]` выглядит естественно. Он опасен тем, что тесты, запущенные в порядке, где `add_tag(''a'')` вызывается первым, проходят; результат зависит от порядка и числа вызовов (флаки в продакшене и в наборе тестов). Кроме того, патч меняет вход вызывающего: функция была чистой, стала с побочным эффектом. Для ревью полезно правило: любое изменение, добавляющее состояние на уровне модуля или определения функции, нужно сопровождать тестом из двух последовательных вызовов.'
+- h: Тест, который это показывает
+- p: Два свойства — независимость вызовов и неизменность входа — лежат в разных тестах, потому что нарушаются независимо. Тест из двух вызовов подряд — универсальный детектор общего состояния.
+- code: "def test_calls_are_independent():\n    add_tag(\"a\")\n    assert add_tag(\"b\") == [\"b\"]\n\n\ndef test_input_not_mutated():\n    src = [\"x\"]\n    add_tag(\"y\", src)\n    assert src == [\"x\"]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Неизменяемое значение по умолчанию (`()`) и построение нового списка. Нет ветки `None`, нет мутации, результат всегда новый список. Если нужен изменяемый аргумент по умолчанию, используйте `None` и создавайте объект внутри.
+- code: "def add_tag(tag, tags=()):\n    return [*tags, tag]\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef add_tag_before(tag, tags=None):\n    result = list(tags) if tags else []\n    result.append(tag)\n    return result\n\ndef add_tag_ai(tag, tags=[]):\n    tags.append(tag)\n    return tags\n\ndef add_tag_fixed(tag, tags=()):\n    return [*tags, tag]\n\ndef test_default_start(impl):\n    assert impl(\"a\") == [\"a\"]\n\n\ndef test_with_existing(impl):\n    assert impl(\"b\", [\"x\"]) == [\"x\", \"b\"]\n\ndef test_calls_are_independent(impl):\n    impl(\"a\")\n    assert impl(\"b\") == [\"b\"]\n\n\ndef test_input_not_mutated(impl):\n    src = [\"x\"]\n    impl(\"y\", src)\n    assert src == [\"x\"]\n\nVIS = [test_default_start, test_with_existing]\nHID = [test_calls_are_independent, test_input_not_mutated]\n# исходный код: видимые тесты проходят,\
+    \ скрытые проходят\nassert all(passes(t, add_tag_before) for t in VIS) is True\nassert all(passes(t, add_tag_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, add_tag_ai) for t in VIS)\nassert not all(passes(t, add_tag_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, add_tag_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- В diff ищите `=[]`, `={}`, `=set()` в сигнатурах и изменяемые значения на уровне модуля.
+
+    - Тест из двух последовательных вызовов проверяет отсутствие скрытого состояния.
+
+    - Линтеры ловят шаблон: ruff B006, pylint W0102.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: проверить патч единственным вызовом. Скрытое состояние проявляется только при повторных вызовах и зависит от порядка тестов.'
+sources:
+- https://docs.python.org/3/reference/compound_stmts.html#function-definitions
+- https://docs.python.org/3/faq/programming.html#why-are-default-values-shared-between-objects

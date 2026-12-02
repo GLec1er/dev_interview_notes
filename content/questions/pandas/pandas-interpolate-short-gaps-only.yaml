@@ -1,0 +1,19 @@
+slug: pandas-interpolate-short-gaps-only
+title: Интерполяция только коротких пропусков по датчикам
+category: pandas
+difficulty: hard
+companies: []
+question:
+- p: 'Дан DataFrame readings с колонками sensor (string), ts (datetime64[ns]) и value (Float64, есть NA), строки отсортированы по (sensor, ts), шаг по времени постоянный. Заполните NA линейной интерполяцией внутри каждого датчика, но только для пропусков, лежащих строго между двумя известными значениями и состоящих не более чем из 2 подряд идущих NA. Более длинные пропуски остаются целиком пустыми (не заполняйте их частично), как и пропуски в начале и конце датчика; соседние датчики не должны влиять друг на друга. Пример: датчик a: 1, NA, 3, NA, NA, NA, 7 → 1, 2, 3, NA, NA, NA, 7; датчик b: NA, 4, NA, NA, 10 → NA, 4, 6, 8, 10.'
+answer:
+- p: 'Интерполируйте внутри групп с limit_area="inside", затем верните NA туда, где исходный пропуск был длиннее 2. Длину пропуска считайте как размер серии подряд идущих NA внутри датчика. Параметр limit тут не подходит: он заполняет первые n значений длинного пропуска, то есть частично.'
+- h: Ход решения
+- p: 'Требование «либо весь пропуск, либо ничего» не выражается через limit, потому что limit заполняет начало длинного пропуска. Поэтому строим две вещи. Первая — интерполированная копия с limit_area="inside" (границы датчика не трогает). Вторая — длина серии NA для каждой строки: номер серии получаем как кумулятивную сумму смен состояния «NA / не NA» внутри датчика, а размер серии — через groupby по (sensor, run).transform("size"). Затем маской оставляем интерполированное значение только там, где исходное было NA и длина серии ≤ 2, а во всех остальных строках — исходное.'
+- p: 'Группировать нужно именно по датчику: если интерполировать всю колонку целиком, пропуск в начале датчика b получит значения из конца датчика a. Для неравных интервалов времени вместо method="linear" используйте method="time" с DatetimeIndex, но тогда индекс должен быть временным внутри каждой группы. Тип Float64 с NA: interpolate для nullable-типов поддерживается, но в старых версиях проще работать через float64 с NaN и вернуть Float64 в конце; в решении ниже так и сделано.'
+- h: Код
+- code: "import numpy as np\nimport pandas as pd\n\nNA = np.nan\nrows = []\nfor sensor, vals in {\"a\": [1, NA, 3, NA, NA, NA, 7], \"b\": [NA, 4, NA, NA, 10]}.items():\n    for i, v in enumerate(vals):\n        rows.append((sensor, pd.Timestamp(\"2024-01-01\") + pd.Timedelta(hours=i), v))\nreadings = pd.DataFrame(rows, columns=[\"sensor\", \"ts\", \"value\"])\nreadings[\"sensor\"] = readings[\"sensor\"].astype(\"string\")\nreadings[\"value\"] = readings[\"value\"].astype(\"Float64\")\n\n\ndef fill_short(df, max_gap=2):\n    x = df[\"value\"].astype(\"float64\")\n    na = x.isna()\n    run = na.ne(na.groupby(df[\"sensor\"]).shift()).groupby(df[\"sensor\"]).cumsum()\n    size = na.groupby([df[\"sensor\"], run]).transform(\"size\")\n    inter = x.groupby(df[\"sensor\"]).transform(lambda g: g.interpolate(limit_area=\"inside\"))\n    keep = na & (size > max_gap)\n    out = inter.where(~keep, np.nan)\n    res = df.copy()\n    res[\"value\"] = out.astype(\"Float64\")\n    return res\n\n\nres =\
+    \ fill_short(readings)\na = res[res[\"sensor\"] == \"a\"][\"value\"].tolist()\nb = res[res[\"sensor\"] == \"b\"][\"value\"].tolist()\nassert a[:3] == [1.0, 2.0, 3.0] and a[3:6] == [pd.NA] * 3 and a[6] == 7.0\nassert b[0] is pd.NA and b[1:] == [4.0, 6.0, 8.0, 10.0]\nassert str(res[\"value\"].dtype) == \"Float64\" and res[\"value\"].notna().sum() == 8\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Не используйте limit=2 вместо проверки длины серии: он заполнит первые две строки длинного пропуска. Не интерполируйте колонку целиком без groupby и не забудьте limit_area="inside", иначе крайние NA будут заполнены или протянуты.'
+sources:
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.Series.interpolate.html

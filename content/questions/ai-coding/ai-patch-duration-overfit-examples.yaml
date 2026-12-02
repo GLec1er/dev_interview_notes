@@ -1,0 +1,57 @@
+slug: ai-patch-duration-overfit-examples
+title: Патч parse_duration подогнан под примеры из тикета
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`parse_duration(s)` переводит строки вида `1h30m`, `45m`, `90s`, `2h` в секунды. Допустимы любые сочетания единиц `h`, `m`, `s` в этом порядке; неверный формат — `ValueError`. В тикете три примера: `90s` -> 90, `2m` -> 120, `1h30m` -> 5400.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: 'import re
+
+    '
+  lang: python
+- p: 'Код до правки:'
+- code: "def parse_duration(s):\n    return int(s[:-1]) * 60  # поддерживает только минуты\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def parse_duration(s):\n    m = re.fullmatch(r\"(\\d+)h(\\d+)m\", s)\n    if m:\n        return int(m[1]) * 3600 + int(m[2]) * 60\n    if s.endswith(\"s\"):\n        return int(s[:-1])\n    return int(s[:-1]) * 60\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_ticket_examples():\n    assert parse_duration(\"90s\") == 90\n    assert parse_duration(\"2m\") == 120\n    assert parse_duration(\"1h30m\") == 5400\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч разбирает ровно те три формы, что перечислены в тикете: `NhMm`, `Ns`, `Nm`. Строки `2h`, `1h1m1s` и `45m10s` из заявленного класса «любые сочетания» дают неверный результат или исключение, а неверные форматы не отклоняются. Это переобучение на примеры: код соответствует тестам, но не спецификации.'
+- h: Почему патч не годится
+- p: 'Когда требование сформулировано примерами, ИИ склонен выводить из них минимальное правило, которое их удовлетворяет, вместо общей грамматики. Признаки в diff: несколько узких регулярных выражений и цепочка `if`, каждая из которых соответствует одному примеру; отсутствие ветки с `ValueError`; финальный `else`, принимающий всё остальное как минуты (`5x` даст 300). Хороший приём ревью: выписать грамматику из текста тикета (здесь: необязательные группы `h`, `m`, `s` строго в этом порядке) и сгенерировать входы из неё, включая пропуск каждой группы, а затем входы, нарушающие грамматику.'
+- h: Тест, который это показывает
+- p: Скрытые тесты — это ещё несколько точек той же грамматики (пропуск минут, все три единицы, часть единиц) и отдельный тест на отклонение пустой строки, неизвестной единицы и неверного порядка.
+- code: "def test_other_combinations():\n    assert parse_duration(\"2h\") == 7200\n    assert parse_duration(\"1h1m1s\") == 3661\n    assert parse_duration(\"45m10s\") == 2710\n\n\ndef test_invalid_format():\n    assert raises(ValueError, parse_duration, \"\")\n    assert raises(ValueError, parse_duration, \"5x\")\n    assert raises(ValueError, parse_duration, \"1m1h\")\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Одно регулярное выражение с тремя необязательными группами, `fullmatch` для строгости и явная проверка пустой строки (иначе все группы пусты и она совпала бы). Время O(длина строки).
+- code: "def parse_duration(s):\n    m = re.fullmatch(r\"(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?\", s)\n    if not s or not m:\n        raise ValueError(f\"bad duration: {s!r}\")\n    h, mi, se = (int(x or 0) for x in m.groups())\n    return h * 3600 + mi * 60 + se\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport re\n\ndef parse_duration_before(s):\n    return int(s[:-1]) * 60  # поддерживает только минуты\n\ndef parse_duration_ai(s):\n    m = re.fullmatch(r\"(\\d+)h(\\d+)m\", s)\n    if m:\n        return int(m[1]) * 3600 + int(m[2]) * 60\n    if s.endswith(\"s\"):\n        return int(s[:-1])\n    return int(s[:-1]) * 60\n\ndef parse_duration_fixed(s):\n    m = re.fullmatch(r\"(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?\", s)\n    if not s or not m:\n        raise ValueError(f\"bad duration: {s!r}\")\n    h, mi, se = (int(x or 0) for x in m.groups())\n    return h * 3600 + mi * 60 + se\n\ndef test_ticket_examples(impl):\n    assert impl(\"90s\") == 90\n    assert impl(\"2m\") == 120\n    assert impl(\"1h30m\") == 5400\n\ndef test_other_combinations(impl):\n\
+    \    assert impl(\"2h\") == 7200\n    assert impl(\"1h1m1s\") == 3661\n    assert impl(\"45m10s\") == 2710\n\n\ndef test_invalid_format(impl):\n    assert raises(ValueError, impl, \"\")\n    assert raises(ValueError, impl, \"5x\")\n    assert raises(ValueError, impl, \"1m1h\")\n\nVIS = [test_ticket_examples]\nHID = [test_other_combinations, test_invalid_format]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, parse_duration_before) for t in VIS) is False\nassert all(passes(t, parse_duration_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, parse_duration_ai) for t in VIS)\nassert not all(passes(t, parse_duration_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, parse_duration_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Сколько веток в патче и соответствует ли каждая ровно одному примеру из тикета?
+
+    - Выпишите грамматику входа и придумайте по входу на каждую вариацию и каждое нарушение.
+
+    - Есть ли «всё остальное» ветка, которая принимает мусор?
+
+    - Для чистых функций добавляйте property-тест или сравнение с эталоном на случайных входах.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: расширять набор примеров по одному вместо проверки грамматики. Каждый новый пример «чинит» патч, но не гарантирует, что следующий не сломается.'
+sources:
+- https://docs.python.org/3/library/re.html#re.fullmatch
+- https://docs.python.org/3/library/re.html#re.Match.groups

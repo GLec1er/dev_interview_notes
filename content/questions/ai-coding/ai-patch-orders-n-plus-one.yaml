@@ -1,0 +1,56 @@
+slug: ai-patch-orders-n-plus-one
+title: Патч добавляет имя клиента в заказы запросом на каждый заказ
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`list_orders(db)` должна вернуть список заказов с полем `customer_name`. Страница показывает до 50 заказов, запросов к БД должно быть не больше двух вне зависимости от числа заказов. Сейчас имя не возвращается вовсе.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: "class FakeDB:\n    def __init__(self, orders, customers):\n        self._orders, self._customers = orders, customers\n        self.queries = 0\n\n    def orders(self):\n        self.queries += 1\n        return list(self._orders)\n\n    def customer(self, cid):\n        self.queries += 1\n        return self._customers[cid]\n\n    def customers(self, ids):\n        self.queries += 1\n        return {i: self._customers[i] for i in set(ids)}\n\n\ndef make_db(n):\n    orders = [{\"id\": i, \"customer_id\": i % 5, \"total\": 10 * i} for i in range(n)]\n    return FakeDB(orders, {c: f\"c{c}\" for c in range(5)})\n"
+  lang: python
+- p: 'Код до правки:'
+- code: "def list_orders(db):\n    return [{\"id\": o[\"id\"], \"total\": o[\"total\"]} for o in db.orders()]\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def list_orders(db):\n    result = []\n    for o in db.orders():\n        name = db.customer(o[\"customer_id\"])\n        result.append({\"id\": o[\"id\"], \"total\": o[\"total\"], \"customer_name\": name})\n    return result\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_names_present():\n    res = list_orders(make_db(3))\n    assert res[1] == {\"id\": 1, \"total\": 10, \"customer_name\": \"c1\"}\n    assert [r[\"id\"] for r in res] == [0, 1, 2]\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч даёт правильный ответ, но делает по одному запросу на каждый заказ: для 50 заказов 51 запрос вместо двух. Это N+1. Функциональные тесты на трёх заказах зелёные; ошибка видна только в тесте, который считает запросы на большом входе.'
+- h: Почему патч не годится
+- p: 'N+1 невидим для тестов, которые сравнивают значения: ответ одинаков. Он проявляется на объёме и в латентности (каждый запрос — сетевой раунд). ИИ пишет «читаемый» цикл с `db.customer(id)` внутри, потому что так выглядит прямое решение. Ревьюеру надо искать вызов к БД, API или файлу внутри цикла или comprehension. Правильный тест не мерит время (оно нестабильно), а считает обращения к зависимости через фейк со счётчиком — детерминированно и быстро. Для ORM то же самое: lazy-load атрибута внутри цикла (`select_related`/`joinedload`/`selectinload` решают проблему).'
+- h: Тест, который это показывает
+- p: Тест строит 50 заказов и ограничивает число запросов константой, не зависящей от размера. Фейк `FakeDB` считает обращения; в реальном проекте то же делает счётчик запросов драйвера или `assertNumQueries`.
+- code: "def test_query_count_does_not_grow():\n    db = make_db(50)\n    list_orders(db)\n    assert db.queries <= 2\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Один запрос за заказами, один пакетный за клиентами по набору `customer_id`, склейка в памяти по словарю. Запросов ровно два, сложность O(n) по памяти; в SQL это эквивалентно JOIN либо `WHERE id IN (...)`.
+- code: "def list_orders(db):\n    orders = db.orders()\n    names = db.customers([o[\"customer_id\"] for o in orders])\n    return [\n        {\"id\": o[\"id\"], \"total\": o[\"total\"], \"customer_name\": names[o[\"customer_id\"]]}\n        for o in orders\n    ]\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nclass FakeDB:\n    def __init__(self, orders, customers):\n        self._orders, self._customers = orders, customers\n        self.queries = 0\n\n    def orders(self):\n        self.queries += 1\n        return list(self._orders)\n\n    def customer(self, cid):\n        self.queries += 1\n        return self._customers[cid]\n\n    def customers(self, ids):\n        self.queries += 1\n        return {i: self._customers[i] for i in set(ids)}\n\n\ndef make_db(n):\n    orders = [{\"id\": i, \"customer_id\": i % 5, \"total\": 10 * i} for i in range(n)]\n    return FakeDB(orders, {c: f\"c{c}\" for c in range(5)})\n\ndef list_orders_before(db):\n    return [{\"id\": o[\"id\"], \"total\": o[\"total\"]} for o in db.orders()]\n\ndef list_orders_ai(db):\n\
+    \    result = []\n    for o in db.orders():\n        name = db.customer(o[\"customer_id\"])\n        result.append({\"id\": o[\"id\"], \"total\": o[\"total\"], \"customer_name\": name})\n    return result\n\ndef list_orders_fixed(db):\n    orders = db.orders()\n    names = db.customers([o[\"customer_id\"] for o in orders])\n    return [\n        {\"id\": o[\"id\"], \"total\": o[\"total\"], \"customer_name\": names[o[\"customer_id\"]]}\n        for o in orders\n    ]\n\ndef test_names_present(impl):\n    res = impl(make_db(3))\n    assert res[1] == {\"id\": 1, \"total\": 10, \"customer_name\": \"c1\"}\n    assert [r[\"id\"] for r in res] == [0, 1, 2]\n\ndef test_query_count_does_not_grow(impl):\n    db = make_db(50)\n    impl(db)\n    assert db.queries <= 2\n\nVIS = [test_names_present]\nHID = [test_query_count_does_not_grow]\n# исходный код: видимые тесты падают, скрытые проходят\nassert all(passes(t, list_orders_before) for t in VIS) is False\nassert all(passes(t, list_orders_before)\
+    \ for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, list_orders_ai) for t in VIS)\nassert not all(passes(t, list_orders_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, list_orders_fixed) for t in VIS + HID)\ndb = make_db(50)\nlist_orders_calls = {}\nfor impl in (list_orders_ai, list_orders_fixed):\n    d = make_db(50)\n    impl(d)\n    list_orders_calls[impl.__name__] = d.queries\nassert list_orders_calls == {\"list_orders_ai\": 51, \"list_orders_fixed\": 2}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Ищите запросы, HTTP-вызовы и чтение файлов внутри `for` и comprehension.
+
+    - Тест на количество обращений к зависимости — константа от размера входа.
+
+    - Проверьте обе границы: 0 заказов (не должно быть запроса с пустым `IN ()`) и один клиент на все заказы.
+
+    - Для ORM смотрите на lazy-атрибуты в цикле.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: оценивать патч по ответу. Корректность значения и корректность стоимости — разные свойства, и второе проверяется отдельным тестом.'
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html
+- https://docs.python.org/3/library/unittest.mock.html

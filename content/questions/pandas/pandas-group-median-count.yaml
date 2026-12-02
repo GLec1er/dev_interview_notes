@@ -1,0 +1,16 @@
+slug: pandas-group-median-count
+title: Медиана и число известных оценок по командам
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны team типа string и score типа Float64, team заполнен, score может быть NA. Для каждой команды верните count известных оценок и median. Группа только с NA остаётся с count=0 и median=NA. Пример A: 1,3,5,NA → 3 и 3; B: NA → 0 и NA; C: 2,3 → 2 и 2.5. Сортируйте по team.'
+answer:
+- p: Группируйте по team и агрегируйте score функциями count и median, затем задайте nullable-типы результата.
+- h: Ход решения
+- p: 'Count исключает пропуски, а медиана вычисляется по известным значениям. Для чётного числа значений pandas берёт среднее двух центральных, поэтому результат может быть дробным. Группу только с NA нельзя удалить до группировки: она должна остаться в результате с нулевым числом известных значений и отсутствующей медианой. Группа без строк вообще не представлена без отдельного справочника команд. Пустая таблица даёт пустой результат. Порядок задаётся явной сортировкой по team.'
+- code: "import pandas as pd\n\ndef medians(df):\n    out=df.groupby('team',as_index=False).agg(count=('score','count'),median=('score','median'))\n    out['count']=out['count'].astype('Int64');out['median']=out['median'].astype('Float64')\n    return out.sort_values('team').reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','A','B','C','C'],dtype='string'),'score':pd.Series([1,3,5,None,None,2,3],dtype='Float64')})\nout=medians(df)\nassert out.loc[0,'count']==3 and out.loc[0,'median']==3\nassert out.loc[1,'count']==0 and pd.isna(out.loc[1,'median'])\nassert out.loc[2,'median']==2.5\nassert medians(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Не заполняйте отсутствующие оценки нулями: медиана и число известных значений изменятся.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.median.html

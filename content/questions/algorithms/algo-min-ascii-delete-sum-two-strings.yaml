@@ -1,0 +1,30 @@
+slug: algo-min-ascii-delete-sum-two-strings
+title: Равные строки за минимальную ASCII-сумму удалений
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны две строки s и t, длина каждой до 1000. Разрешено удалять из любой строки любые символы. Стоимость удаления символа равна его коду (ord). Найдите минимальную суммарную стоимость удалений, после которых строки станут равны. Примеры: s = "sea", t = "eat" → 231 (удалить ''s'' из s: 115, и ''t'' из t: 116); s = "ab", t = "ba" → 194 (оставить "b": удалить два ''a'' по 97); s = "abc", t = "abc" → 0; s = "", t = "xy" → 241.'
+answer:
+- p: 'Оставшаяся равная строка — общая подпоследовательность, а удалённое стоит total − 2·вес(оставшейся). Поэтому минимизация удалений равна максимизации веса общей подпоследовательности: dp[i][j] = лучший вес для префиксов. Совпадение даёт dp[i−1][j−1] + ord(символа), иначе max соседей. Время O(n·m), память O(min(n, m)) на двух строках.'
+- h: Идея и инвариант
+- p: 'Это вариант LCS, где длина заменена весом символов. Пусть оставшаяся строка — K. Тогда из s удалено sum(s) − sum(K), из t — sum(t) − sum(K), всего sum(s) + sum(t) − 2·sum(K). Значит, нужно найти общую подпоследовательность с наибольшей суммой кодов. Рекуррент: если s[i−1] == t[j−1], то dp[i][j] = dp[i−1][j−1] + ord(s[i−1]); иначе max(dp[i−1][j], dp[i][j−1]).
+
+
+    Важно, что при совпадении символов брать его всегда не хуже, чем пропустить (веса положительны), поэтому ветка «пропустить оба» не нужна. Если веса могли бы быть нулевыми или отрицательными, доказательство развалилось бы — здесь ord ≥ 1.
+
+
+    Память: dp[i] зависит только от dp[i−1], поэтому хватает двух массивов длины m + 1. Цену можно считать и напрямую (dp на минимум удалений с переходами «удалить s[i]» и «удалить t[j]»), результат тот же; формулу через вес общей подпоследовательности проще проверить перебором.'
+- h: Код
+- code: "def min_delete_sum(s, t):\n    total = sum(map(ord, s)) + sum(map(ord, t))\n    prev = [0] * (len(t) + 1)\n    for ch in s:\n        cur = [0] * (len(t) + 1)\n        for j, d in enumerate(t, 1):\n            if ch == d:\n                cur[j] = prev[j - 1] + ord(ch)\n            else:\n                cur[j] = max(prev[j], cur[j - 1])\n        prev = cur\n    return total - 2 * prev[-1]\n\n\ndef subseqs(s):\n    res = {\"\"}\n    for ch in s:\n        res |= {x + ch for x in res}\n    return res\n\n\ndef brute(s, t):\n    common = subseqs(s) & subseqs(t)\n    total = sum(map(ord, s)) + sum(map(ord, t))\n    return min(total - 2 * sum(map(ord, k)) for k in common)\n\n\nassert min_delete_sum(\"sea\", \"eat\") == 231\nassert min_delete_sum(\"ab\", \"ba\") == 194\nassert min_delete_sum(\"abc\", \"abc\") == 0\nassert min_delete_sum(\"\", \"xy\") == 241\nimport random\nrandom.seed(3)\nfor _ in range(300):\n    s = \"\".join(random.choice(\"abcd\") for _ in range(random.randint(0, 7)))\n\
+    \    t = \"\".join(random.choice(\"abcd\") for _ in range(random.randint(0, 7)))\n    assert min_delete_sum(s, t) == brute(s, t), (s, t)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·m), память O(m).
+- warning: Классическая ошибка — минимизировать число удалений (вычитать длину LCS), игнорируя цену. Для "ab" и "ba" количество удалений одинаково при любом выборе, но дешевле оставить 'b' и удалить две 'a' (194), чем оставить 'a' (196). Ещё одна ловушка — забыть, что пустая строка тоже общая подпоследовательность (случай s = "").
+sources:
+- https://docs.python.org/3/library/itertools.html

@@ -1,0 +1,45 @@
+slug: pandas-melt-peak-month-per-entity
+title: Месяц пика по широкой таблице
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame в широком формате: колонка id (string) и три колонки jan, feb, mar типа Float64 с пропусками (NA). Для каждого id найдите месяц с максимальным известным значением и само значение. При равных максимумах выбирайте более ранний месяц календаря. Если у id все три значения NA, не включайте его в результат. Верните id, month и value (Float64), сортировка по id. Пример: (jan=5, feb=9, mar=9) → feb и 9; (NA, NA, NA) → отсутствует; (3, NA, 3) → jan и 3.'
+answer:
+- p: Преобразуйте таблицу в длинный формат через melt, удалите строки с NA, затем отсортируйте по значению по убыванию и порядку месяца по возрастанию и возьмите первую строку каждой группы. Порядок месяцев задайте упорядоченным Categorical, чтобы ничья разрешалась календарём, а не алфавитом.
+- h: Ход решения
+- p: После melt каждая пара (id, month) становится строкой, так что поиск пика сводится к «первой строке группы после сортировки». Алфавитный порядок месяцев (feb < jan < mar) дал бы неверное разрешение ничьих, поэтому month приводим к ordered Categorical с порядком jan, feb, mar и сортируем по нему. dropna убирает пропуски до выбора максимума, а группа, где все значения отсутствовали, исчезает сама, поскольку не остаётся строк. drop_duplicates(subset="id") после сортировки оставляет первую строку каждой группы; groupby.head(1) эквивалентен, но чуть сложнее по смыслу. Типы Float64 и string сохраняются, потому что melt переносит dtype значений; month возвращаем строкой, чтобы категориальный тип не просочился в результат.
+- code: |
+    import pandas as pd
+
+    MONTHS = ["jan", "feb", "mar"]
+
+
+    def peak_month(df):
+        long = df.melt(id_vars="id", value_vars=MONTHS, var_name="month", value_name="value")
+        long = long.dropna(subset=["value"])
+        long["order"] = pd.Categorical(long["month"], categories=MONTHS, ordered=True)
+        long = long.sort_values(["id", "value", "order"], ascending=[True, False, True])
+        top = long.drop_duplicates(subset="id")[["id", "month", "value"]]
+        top = top.assign(month=top["month"].astype("string"), value=top["value"].astype("Float64"))
+        return top.sort_values("id").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "id": pd.Series(["a", "b", "c", "d"], dtype="string"),
+        "jan": pd.Series([5, None, 3, None], dtype="Float64"),
+        "feb": pd.Series([9, None, None, 4], dtype="Float64"),
+        "mar": pd.Series([9, None, 3, 4], dtype="Float64"),
+    })
+    res = peak_month(df)
+    assert res["id"].tolist() == ["a", "c", "d"]
+    assert res["month"].tolist() == ["feb", "jan", "feb"]
+    assert res["value"].tolist() == [9.0, 3.0, 4.0]
+    assert str(res["value"].dtype) == "Float64"
+    assert peak_month(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: Сортировка по названию месяца как по строке путает порядок. Для лет и месяцев с пропущенными колонками перечисляйте value_vars явно, чтобы лишние колонки не попали в melt.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.melt.html
+- https://pandas.pydata.org/docs/user_guide/categorical.html

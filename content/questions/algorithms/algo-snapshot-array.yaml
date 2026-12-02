@@ -1,0 +1,55 @@
+slug: algo-snapshot-array
+title: Массив со снимками состояния
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте массив фиксированной длины, изначально заполненный нулями, с операциями set(i, v), snap() и get(i, snap_id). snap() запоминает текущее состояние и возвращает его номер (0, 1, 2, …), get возвращает значение элемента на момент снимка. Копировать весь массив при каждом снимке нельзя: снимков и обновлений много. Пример: длина 2; set(0, 5); snap() → 0; set(0, 6); get(0, 0) → 5; snap() → 1; get(0, 1) → 6; get(1, 0) → 0.'
+answer:
+- p: Для каждого индекса храните список пар (номер снимка, значение), добавляя запись только при изменении. get ищет бинарным поиском последнюю запись с номером снимка не больше запрошенного. set — O(1), snap — O(1), get — O(log k), память пропорциональна числу изменений.
+- h: Идея и инвариант
+- p: 'Снимок не копирует данные, а лишь увеличивает счётчик. Значение элемента на момент снимка s — это последняя запись об элементе, сделанная до или в рамках снимка s. Поэтому для каждого индекса поддерживаем отсортированный по номеру снимка список, а повторный set внутри одного периода между снимками перезаписывает последнюю запись, не добавляя новую. Начальное значение 0 хранится как запись (0, 0), чтобы поиск всегда находил ответ. Запрос — bisect_right по номерам снимков и взятие предыдущей записи. Ошибка: хранить в записи номер текущего снимка до его увеличения, но искать с bisect_left — тогда значение, записанное перед снимком, теряется.'
+- h: Код
+- code: |
+    from bisect import bisect_right
+
+
+    class SnapshotArray:
+        def __init__(self, length):
+            self.snap_id = 0
+            self.history = [[(0, 0)] for _ in range(length)]
+
+        def set(self, index, value):
+            h = self.history[index]
+            if h[-1][0] == self.snap_id:
+                h[-1] = (self.snap_id, value)
+            else:
+                h.append((self.snap_id, value))
+
+        def snap(self):
+            self.snap_id += 1
+            return self.snap_id - 1
+
+        def get(self, index, snap_id):
+            h = self.history[index]
+            i = bisect_right(h, (snap_id, float("inf"))) - 1
+            return h[i][1]
+
+
+    sa = SnapshotArray(2)
+    sa.set(0, 5)
+    assert sa.snap() == 0
+    sa.set(0, 6)
+    assert sa.get(0, 0) == 5
+    assert sa.snap() == 1 and sa.get(0, 1) == 6 and sa.get(1, 0) == 0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: set и snap — O(1), get — O(log k) по числу записей индекса; память O(числа изменений).
+- warning: Копирование массива на каждый snap даёт O(n) на снимок и память O(n·снимков). Несколько set между снимками должны перезаписывать запись, иначе список раздувается.
+sources:
+- https://docs.python.org/3/library/bisect.html
+- https://leetcode.com/problems/snapshot-array/

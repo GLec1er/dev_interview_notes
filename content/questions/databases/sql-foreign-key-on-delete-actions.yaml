@@ -1,0 +1,22 @@
+slug: sql-foreign-key-on-delete-actions
+title: Действия внешнего ключа при удалении родителя
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Есть родитель parent(id) и три дочерние таблицы со ссылкой на него: c_cascade (ON DELETE CASCADE), c_null (ON DELETE SET NULL) и c_restrict (ON DELETE RESTRICT). В родителе строки 1 и 2, в каждой дочерней таблице есть строки для родителя 2, а в c_cascade и c_null — ещё и для родителя 1. Удалите родителя 1, затем попробуйте удалить родителя 2 и покажите результат: сколько строк осталось в c_cascade, сколько строк c_null получили NULL, сколько родителей осталось и что вторая попытка заблокирована.'
+answer:
+- p: CASCADE удаляет дочерние строки вместе с родителем, SET NULL обнуляет ссылку (столбец должен допускать NULL), RESTRICT запрещает удаление, пока есть дочерние строки. Любое нарушение откатывает весь оператор DELETE, включая каскадные действия.
+- h: Ход решения
+- p: 'Родитель 1 не имеет строк в c_restrict, поэтому удаляется: его строка в c_cascade исчезает, а в c_null ссылка становится NULL. Родитель 2 заблокирован c_restrict: в блоке с EXCEPTION ловим foreign_key_violation и пишем отметку, при этом откатываются и каскадные изменения того же оператора — поэтому родитель 2 остаётся и его строки в c_cascade и c_null не тронуты. Отличие RESTRICT от NO ACTION (значение по умолчанию): NO ACTION проверяется в конце оператора и может быть отложено до конца транзакции (DEFERRABLE), RESTRICT — сразу и отложить нельзя. Индекс по ссылающемуся столбцу не создаётся автоматически, а без него каскады и проверки сканируют дочернюю таблицу целиком.'
+- h: Запрос
+- code: "CREATE TEMP TABLE parent(id int PRIMARY KEY);\nCREATE TEMP TABLE c_cascade(id int PRIMARY KEY, pid int REFERENCES parent(id) ON DELETE CASCADE);\nCREATE TEMP TABLE c_null(id int PRIMARY KEY, pid int REFERENCES parent(id) ON DELETE SET NULL);\nCREATE TEMP TABLE c_restrict(id int PRIMARY KEY, pid int REFERENCES parent(id) ON DELETE RESTRICT);\nCREATE TEMP TABLE log(msg text);\nINSERT INTO parent VALUES (1), (2);\nINSERT INTO c_cascade VALUES (1, 1), (2, 2);\nINSERT INTO c_null VALUES (1, 1), (2, 2);\nINSERT INTO c_restrict VALUES (1, 2);\nDELETE FROM parent WHERE id = 1;\nDO $$\nBEGIN\n  BEGIN\n    DELETE FROM parent WHERE id = 2;\n  EXCEPTION WHEN foreign_key_violation THEN\n    INSERT INTO log VALUES ('blocked');\n  END;\nEND $$;\nSELECT (SELECT count(*) FROM c_cascade) AS cascade_rows,\n       (SELECT count(*) FROM c_null WHERE pid IS NULL) AS nulled,\n       (SELECT count(*) FROM parent) AS parents,\n       (SELECT string_agg(msg, ',') FROM log) AS second_delete;\n"
+  lang: sql
+  runnable: true
+  expect: '1|1|1|blocked
+
+    '
+- warning: 'SET NULL не сработает для столбца NOT NULL. Не забывайте индекс по ссылающемуся столбцу: без него каскадное удаление медленное.'
+sources:
+- https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-FK
+- https://www.postgresql.org/docs/15/sql-createtable.html

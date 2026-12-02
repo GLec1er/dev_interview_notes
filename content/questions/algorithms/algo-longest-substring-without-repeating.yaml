@@ -2,7 +2,11 @@ slug: algo-longest-substring-without-repeating
 title: "Самая длинная подстрока без повторяющихся символов"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: google
+  source: https://www.fastprep.io/problems/google-longest-substring-without-repeating-characters
+- company: akuna-capital
+  source: https://www.fastprep.io/problems/akuna-longest-substring-without-repeating-characters
 question:
   - p: "Дана строка. Найдите длину наибольшей подстроки, в которой все символы различны."
 answer:

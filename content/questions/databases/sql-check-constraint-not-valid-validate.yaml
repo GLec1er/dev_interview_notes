@@ -1,0 +1,50 @@
+slug: sql-check-constraint-not-valid-validate
+title: 'Добавить CHECK к таблице с плохими данными: NOT VALID и VALIDATE'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В orders(id, qty, price) есть строки с нулевым или отрицательным количеством и отрицательной ценой. Нужно ввести ограничение qty > 0 AND price >= 0 без остановки работы. Покажите порядок: найти плохие строки, добавить ограничение с NOT VALID, убедиться, что новые плохие строки отвергаются, а хорошие принимаются, что VALIDATE пока падает из-за старых данных, затем исправить данные и успешно проверить ограничение. Пример: строки 2, 3 и 4 нарушают правило.'
+answer:
+- p: ALTER TABLE … ADD CONSTRAINT … CHECK (…) NOT VALID создаёт ограничение, которое проверяется только для новых и изменяемых строк и не сканирует таблицу. После очистки данных VALIDATE CONSTRAINT проверяет старые строки с лёгкой блокировкой.
+- h: Ход решения
+- p: 'Обычный ADD CONSTRAINT сканирует всю таблицу под сильной блокировкой, что опасно для больших таблиц. NOT VALID пропускает проверку существующих строк, но сразу защищает от новых нарушений. VALIDATE CONSTRAINT затем сканирует таблицу, не блокируя записи, и либо помечает ограничение проверенным, либо падает с ошибкой, пока плохие строки остаются. Порядок работы: найти нарушения запросом с тем же условием, исправить или удалить их, затем валидировать. Флаг convalidated в pg_constraint показывает состояние. Условие CHECK возвращает истину для NULL, поэтому там, где значение не должно быть NULL, нужен NOT NULL отдельно (в примере столбцы объявлены NOT NULL).'
+- code: |
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, qty int NOT NULL, price numeric NOT NULL);
+    CREATE TEMP TABLE log(id serial, step text, result text);
+    INSERT INTO orders VALUES (1,2,10),(2,0,5),(3,-1,7),(4,3,-2),(5,1,1);
+    INSERT INTO log(step, result) SELECT 'bad rows before', string_agg(id::text, ',' ORDER BY id) FROM orders WHERE NOT (qty > 0 AND price >= 0);
+    ALTER TABLE orders ADD CONSTRAINT qty_price_ok CHECK (qty > 0 AND price >= 0) NOT VALID;
+    DO $$
+    BEGIN
+      BEGIN
+        INSERT INTO orders VALUES (6, 1, 1);
+        INSERT INTO log(step, result) VALUES ('new good row', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('new good row', 'rejected'); END;
+      BEGIN
+        INSERT INTO orders VALUES (7, 0, 1);
+        INSERT INTO log(step, result) VALUES ('new bad row', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('new bad row', 'rejected'); END;
+      BEGIN
+        ALTER TABLE orders VALIDATE CONSTRAINT qty_price_ok;
+        INSERT INTO log(step, result) VALUES ('validate with old bad rows', 'ok');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('validate with old bad rows', 'failed'); END;
+    END $$;
+    DELETE FROM orders WHERE NOT (qty > 0 AND price >= 0);
+    ALTER TABLE orders VALIDATE CONSTRAINT qty_price_ok;
+    INSERT INTO log(step, result) SELECT 'validated', convalidated::text FROM pg_constraint WHERE conname = 'qty_price_ok';
+    INSERT INTO log(step, result) SELECT 'rows left', count(*)::text FROM orders;
+    SELECT step, result FROM log ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    bad rows before|2,3,4
+    new good row|inserted
+    new bad row|rejected
+    validate with old bad rows|failed
+    validated|true
+    rows left|3
+- warning: Ограничение NOT VALID не проверяет старые строки, пока не выполнен VALIDATE. CHECK пропускает NULL, поэтому не заменяет NOT NULL.
+sources:
+- https://www.postgresql.org/docs/15/sql-altertable.html
+- https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-CHECK-CONSTRAINTS

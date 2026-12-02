@@ -1,0 +1,61 @@
+slug: ai-fix-tasks-sort-none-last
+title: Сортировка задач падает на пустом сроке и ломает порядок
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: Список задач сортируется по сроку и приоритету. Как только у какой-нибудь задачи нет срока, страница падает с `TypeError`. Исправьте так, чтобы задачи без срока оказывались в конце и порядок был предсказуем.
+- h: Модуль
+- code: "def sort_tasks(tasks):\n    \"\"\"tasks: [{'id', 'due': 'YYYY-MM-DD' или None, 'priority': int}]\"\"\"\n    return sorted(tasks, key=lambda t: (t[\"due\"], -t[\"priority\"]))\n"
+  lang: python
+- h: Тесты, которые задают «готово»
+- code: "def ids(rows):\n    return [t[\"id\"] for t in rows]\n\n\ndef t(i, due, prio):\n    return {\"id\": i, \"due\": due, \"priority\": prio}\n\n\ndef test_none_due_goes_last(ns):\n    rows = [t(1, None, 9), t(2, \"2024-01-02\", 1), t(3, \"2024-01-01\", 1)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [3, 2, 1]\n\n\ndef test_priority_desc_within_same_due(ns):\n    rows = [t(1, \"2024-01-01\", 1), t(2, \"2024-01-01\", 5)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [2, 1]\n\n\ndef test_tasks_without_due_ordered_by_priority(ns):\n    rows = [t(1, None, 1), t(2, None, 5)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [2, 1]\n\n\ndef test_full_tie_keeps_input_order_and_input_untouched(ns):\n    rows = [t(1, \"2024-01-01\", 3), t(2, \"2024-01-01\", 3), t(3, \"2024-01-01\", 3)]\n    snapshot = list(rows)\n    assert ids(ns[\"sort_tasks\"](rows)) == [1, 2, 3]\n    assert rows == snapshot\n"
+  lang: python
+- p: 'Критерии: раньше срок раньше в списке; без срока в конце; при равном сроке выше приоритет раньше; полностью равные задачи сохраняют входной порядок; входной список не меняется.'
+answer:
+- p: '**Кратко (20 секунд).** Python не сравнивает `None` со строкой, поэтому в ключ нужен явный признак «нет срока» первой компонентой: `(due is None, due or "", -priority)`. `False < True`, значит задачи со сроком идут раньше, а `or ""` лишь подставляет сравнимое значение.'
+- h: Почему это ломается
+- p: 'Ключ `(None, -5)` против `("2024-01-01", -1)` вынуждает сравнить `None` и `str`, а это `TypeError`. Дефект возникает только на данных, где срок отсутствует, поэтому тесты с «нормальными» задачами его не видят. Простое исправление «подставить пустую строку» создаёт обратную проблему: пустая строка меньше любой даты.'
+- h: 'Воспроизведение: тест до патча'
+- p: 'Прогон исходного модуля даёт падения: `test_none_due_goes_last`. Падает тест, где задача без срока соседствует с датированными: исключение возникает уже при первом сравнении ключей. Остальные три теста проходят на исходном коде, потому что в них нет смешения `None` и строк, и они сторожат вторичный порядок, стабильность и неизменяемость входа при правке ключа.'
+- h: Минимальный патч
+- code: '- key=lambda t: (t["due"], -t["priority"])
+
+    + key=lambda t: (t["due"] is None, t["due"] or "", -t["priority"])
+
+    '
+  lang: text
+- p: 'Инвариант: ключ любой задачи это кортеж одного и того же типа, элементы которого всегда сравнимы между собой: `(bool, str, int)`. Первая компонента «нет срока» выносит такие задачи в конец, вторая не участвует в сравнении у группы без срока (всегда `""`), третья задаёт приоритет. Стабильность `sorted` сохраняет порядок равных элементов, `sorted` не мутирует вход, в отличие от `list.sort`.'
+- h: Типичный неверный патч от AI
+- p: 'Ассистент подставляет `t["due"] or ""`: исключение исчезает, но пустая строка меньше любой даты, и задачи без срока оказываются в начале списка вместо конца. Падает `test_none_due_goes_last`. Ту же ошибку делают с датой-заглушкой `"9999-12-31"` (она «работает» до тех пор, пока в данных не появится валидный срок позже заглушки или другой формат даты).'
+- code: "SRC = r'''def sort_tasks(tasks):\n    \"\"\"tasks: [{'id', 'due': 'YYYY-MM-DD' или None, 'priority': int}]\"\"\"\n    return sorted(tasks, key=lambda t: (t[\"due\"], -t[\"priority\"]))\n'''\ndef ids(rows):\n    return [t[\"id\"] for t in rows]\n\n\ndef t(i, due, prio):\n    return {\"id\": i, \"due\": due, \"priority\": prio}\n\n\ndef test_none_due_goes_last(ns):\n    rows = [t(1, None, 9), t(2, \"2024-01-02\", 1), t(3, \"2024-01-01\", 1)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [3, 2, 1]\n\n\ndef test_priority_desc_within_same_due(ns):\n    rows = [t(1, \"2024-01-01\", 1), t(2, \"2024-01-01\", 5)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [2, 1]\n\n\ndef test_tasks_without_due_ordered_by_priority(ns):\n    rows = [t(1, None, 1), t(2, None, 5)]\n    assert ids(ns[\"sort_tasks\"](rows)) == [2, 1]\n\n\ndef test_full_tie_keeps_input_order_and_input_untouched(ns):\n    rows = [t(1, \"2024-01-01\", 3), t(2, \"2024-01-01\", 3), t(3, \"2024-01-01\", 3)]\n    snapshot = list(rows)\n\
+    \    assert ids(ns[\"sort_tasks\"](rows)) == [1, 2, 3]\n    assert rows == snapshot\n\n\nALL = [test_none_due_goes_last, test_priority_desc_within_same_due, test_tasks_without_due_ordered_by_priority, test_full_tie_keeps_input_order_and_input_untouched]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''key=lambda t: (t[\"due\"], -t[\"priority\"])''', r'''key=lambda t: (t[\"due\"] is None, t[\"due\"] or \"\", -t[\"priority\"])'''),\n]\nBAD = [\n    (r'''key=lambda t: (t[\"due\"], -t[\"priority\"])''', r'''key=lambda t: (t[\"due\"] or \"\", -t[\"priority\"])'''),\n]\nassert failing(SRC) == {'test_none_due_goes_last'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC,\
+    \ BAD)) == {'test_none_due_goes_last'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- p: 'Скрипт проверяет три факта: исходный код падает на `test_none_due_goes_last`; патч проходит все тесты; неверный патч не проходит `test_none_due_goes_last`.'
+- h: Крайние случаи и варианты
+- p: '- Пустая строка вместо `None` в данных: нормализуйте вход или считайте её отсутствием срока.
+
+    - Даты разных форматов сравниваются как строки неверно: сначала разберите в `date`.
+
+    - В SQL: `ORDER BY due NULLS LAST` в PostgreSQL, а в других СУБД поведение `NULL` по умолчанию различается.
+
+    - Несколько направлений сортировки в ключе: числовое поле инвертируется знаком, строковое нет.'
+- h: Чеклист ревью AI-патча
+- p: '- Все ли компоненты ключа сравнимы для любых допустимых данных, включая `None`.
+
+    - Где в порядке оказываются «пустые» значения и записано ли это в контракте.
+
+    - Не заменено ли отсутствие значения магической константой.
+
+    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
+
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+- warning: Магическая замена `None` на пустую строку или далёкую дату только сдвигает место ошибки. Явный флаг первой компонентой ключа выражает намерение и не зависит от данных.
+sources:
+- https://docs.python.org/3/howto/sorting.html
+- https://docs.python.org/3/library/stdtypes.html#comparisons

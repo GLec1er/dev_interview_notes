@@ -1,0 +1,18 @@
+slug: pandas-str-contains-literal-na
+title: 'Поиск подстроки в строковой колонке: regex, регистр и NA'
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В колонке message (string, возможны NA) нужно отметить строки, содержащие литерал «disk (sda)» без учёта регистра. NA считать «не найдено». Пример: [«Error: disk (sda)», «warn: disk sda», «ok», NA, «DISK (SDA) failed»] → [True, False, False, False, True]. Покажите, как по умолчанию regex=True меняет результат: скобки становятся группой.'
+answer:
+- p: Используйте Series.str.contains(литерал, case=False, na=False, regex=False). regex=False трактует шаблон буквально, case=False убирает различие регистров, na=False превращает пропуски в False. С regex=True скобки задают группу, и шаблон «disk (sda)» совпадает со строкой «disk sda», но не с «disk (sda)».
+- h: Идея и инвариант
+- p: 'По умолчанию contains использует регулярные выражения, поэтому спецсимволы ( ) . + * ? [ ] требуют экранирования; для литерала проще передать regex=False. Параметр na задаёт результат для пропусков: без него для строкового типа в маске остаётся NA, и дальнейшая фильтрация может вести себя неожиданно. case=False работает и в литеральном режиме. Если искомая строка приходит от пользователя, regex=True опасен: можно получить ошибку шаблона или чрезмерно дорогое выражение, а re.escape решает проблему. Для нескольких вариантов собирают шаблон через «|» из экранированных строк. Предупреждение об использовании групп захвата (UserWarning) тоже подсказывает, что шаблон вышел не таким, как задумано.'
+- h: Код
+- code: "import pandas as pd\n\nmessage = pd.Series([\"Error: disk (sda)\", \"warn: disk sda\", \"ok\", None, \"DISK (SDA) failed\"], dtype=\"string\")\nliteral = message.str.contains(\"disk (sda)\", case=False, na=False, regex=False)\nassert literal.tolist() == [True, False, False, False, True]\nimport warnings\nwith warnings.catch_warnings():\n    warnings.simplefilter(\"ignore\")\n    as_regex = message.str.contains(\"disk (sda)\", case=False, na=False)\nassert as_regex.tolist() == [False, True, False, False, False]\nassert message.str.contains(\"disk\", na=False).sum() == 2\nprint(\"ok\")\n"
+  lang: python
+- warning: Спецсимволы в шаблоне при regex=True меняют смысл; для пользовательского ввода экранируйте или выключайте regex. Без na=False в маске остаются NA.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.str.contains.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.str.html

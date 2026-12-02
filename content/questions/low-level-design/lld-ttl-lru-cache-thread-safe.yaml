@@ -1,0 +1,42 @@
+slug: lld-ttl-lru-cache-thread-safe
+title: Потокобезопасный LRU-кэш с TTL и подменяемыми часами
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Реализуйте in-process кэш `TTLCache(capacity, ttl, clock)`, который вытесняет по LRU и одновременно забывает записи старше `ttl` секунд. Кэш используют из многих потоков веб-сервера.
+- p: 'Требования:
+
+    - `get(key, default=None)` возвращает значение и делает ключ самым свежим; протухшую запись удаляет и возвращает `default`
+
+    - `put(key, value)` перезаписывает значение и заново запускает TTL; при переполнении сначала выбрасываются протухшие записи, затем самые давние
+
+    - размер никогда не превышает `capacity`; при `capacity < 1` или `ttl <= 0` бросается `ValueError`
+
+    - время берётся из параметра `clock` (вызываемый объект), а не из `time.time()`, чтобы тесты не спали'
+- p: Какие тесты докажут корректность? Опишите границу TTL (запись живёт строго меньше `ttl`), порядок вытеснения и проверку инварианта размера под нагрузкой из нескольких потоков.
+answer:
+- p: 'Кэш строится на `OrderedDict` (порядок = давность использования) и одном `Lock`. Каждая запись хранит момент истечения, а не момент вставки: тогда `get` сравнивает его с текущим временем без арифметики. Часы приходят параметром, поэтому «прошло 10 секунд» в тесте означает `clock.t = 10`.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `OrderedDict key -> (expires_at, value)`, `capacity`, `ttl`, `clock`, `Lock`. Конец словаря — самая свежая запись, начало — кандидат на вытеснение. `get` и `put` делают `move_to_end`, поэтому все операции кроме чистки протухших занимают O(1).'
+- h: Инварианты и контракт ошибок
+- p: 'Инвариант 1: `len(data) <= capacity` после каждого публичного вызова. Инвариант 2: протухшая запись никогда не возвращается; граница включительная, `expires_at <= now` значит «уже нет». Протухшие удаляются лениво при чтении, а при переполнении сканируются целиком, это O(n) только в момент переполнения; если это дорого, заведите вторую структуру (heap по `expires_at`) или фоновую чистку. Ошибки конструктора это `ValueError`, отсутствие ключа ошибкой не является.'
+- h: Конкурентность
+- p: 'Одна блокировка на весь кэш проста и корректна: `get` изменяет порядок, поэтому он тоже пишущая операция, и RW-lock здесь ничего не даёт. Критическая секция короткая и не вызывает чужой код. Не вызывайте под lock загрузчик значения (фабрику) — это превращает кэш в узкое горлышко и открывает путь к взаимной блокировке; для этого нужен singleflight (см. отдельную задачу). Если нагрузка огромна, шардируйте кэш по хэшу ключа на несколько независимых экземпляров.'
+- h: Тесты
+- p: 'Детерминированные тесты на фиктивных часах: порядок вытеснения (`get` продлевает жизнь в LRU, но не TTL), граница `t == ttl`, протухшие вытесняются раньше живых, повторный `put` обновляет TTL, невалидные параметры. Стресс-тест: 8 потоков по 2000 операций над 80 ключами при `capacity=50`, внутри потоков проверяем `len <= capacity`. Стресс не доказывает отсутствие гонок, он лишь ловит грубые нарушения инварианта.'
+- code: "import threading\nfrom collections import OrderedDict\n\n\nclass TTLCache:\n    \"\"\"LRU-кэш с TTL. Время приходит снаружи, чтобы тесты были детерминированными.\"\"\"\n\n    def __init__(self, capacity, ttl, clock):\n        if capacity < 1 or ttl <= 0:\n            raise ValueError(\"capacity >= 1 и ttl > 0\")\n        self._cap, self._ttl, self._clock = capacity, ttl, clock\n        self._data = OrderedDict()  # key -> (expires_at, value); конец = самый свежий\n        self._lock = threading.Lock()\n\n    def get(self, key, default=None):\n        with self._lock:\n            item = self._data.get(key)\n            if item is None:\n                return default\n            if item[0] <= self._clock():  # протух: удаляем лениво\n                del self._data[key]\n                return default\n            self._data.move_to_end(key)\n            return item[1]\n\n    def put(self, key, value):\n        with self._lock:\n            now = self._clock()\n            self._data[key]\
+    \ = (now + self._ttl, value)\n            self._data.move_to_end(key)\n            if len(self._data) > self._cap:\n                for k in [k for k, (exp, _) in self._data.items() if exp <= now]:\n                    del self._data[k]  # сначала выбрасываем протухшее\n                while len(self._data) > self._cap:\n                    self._data.popitem(last=False)  # затем самое давнее\n\n    def __len__(self):\n        with self._lock:\n            return len(self._data)\n\n\nclass Clock:\n    def __init__(self):\n        self.t = 0.0\n\n    def __call__(self):\n        return self.t\n\n\nclock = Clock()\nc = TTLCache(2, 10, clock)\nc.put(\"a\", 1); c.put(\"b\", 2)\nassert c.get(\"a\") == 1            # a теперь свежее b\nc.put(\"c\", 3)                     # вытесняет b\nassert c.get(\"b\") is None and c.get(\"a\") == 1 and c.get(\"c\") == 3\nclock.t = 9.99\nassert c.get(\"a\") == 1\nclock.t = 10.0                    # граница: expires_at <= now -> протухло\nassert c.get(\"\
+    a\") is None\nc.put(\"x\", 1); c.put(\"y\", 2)      # переполнение при протухших a, c: они уходят первыми\nassert len(c) == 2 and c.get(\"x\") == 1\nfor bad in [(0, 1), (1, 0)]:\n    try:\n        TTLCache(*bad, clock); raise SystemExit(\"no error\")\n    except ValueError:\n        pass\n\nbig = TTLCache(50, 1000, clock)\ndef work(seed):\n    for i in range(2000):\n        k = (seed * 31 + i) % 80\n        big.put(k, i)\n        big.get((k + 7) % 80)\n        assert len(big) <= 50\nts = [threading.Thread(target=work, args=(s,)) for s in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(big) <= 50\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: как сделать `get_or_load` без «толпы» одинаковых загрузок? Как добавить jitter к TTL, чтобы записи не протухали одновременно? Зачем хранить `expires_at`, а не `created_at` (чтобы TTL мог быть разным для разных записей)? Как посчитать hit rate, не создав новое место для гонки (счётчики под тем же lock)? Почему нельзя использовать `functools.lru_cache` (нет TTL, нет явной инвалидации).'
+- warning: 'Типичная ошибка: брать время через `time.time()` внутри кэша. Тест либо спит, либо flaky, а системные часы могут прыгать назад; для интервалов используйте `time.monotonic`, а чтобы тестировать — подмену часов.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.OrderedDict
+- https://docs.python.org/3/library/threading.html#lock-objects
+- https://docs.python.org/3/library/time.html#time.monotonic

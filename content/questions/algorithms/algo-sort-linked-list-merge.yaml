@@ -1,0 +1,25 @@
+slug: algo-sort-linked-list-merge
+title: Сортировка связного списка слиянием
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Отсортируйте односвязный список по возрастанию за O(n log n) времени. Менять значения в узлах необязательно, достаточно переставить ссылки. Сортировка должна быть устойчивой: равные значения сохраняют порядок. Примеры: [4, 2, 1, 3] → [1, 2, 3, 4]; [5, 1, 5, 0] → [0, 1, 5, 5]; [] → []; [9] → [9].'
+answer:
+- p: Разделите список пополам медленным и быстрым указателями, отсортируйте половины рекурсивно и слейте двумя указателями. Слияние устойчиво, если при равенстве берётся узел из левой половины. Время O(n log n), память O(log n) на стек рекурсии.
+- h: Идея и инвариант
+- p: 'Для связных списков слияние лучше быстрой сортировки: нет произвольного доступа, а слияние работает последовательно и не требует дополнительного массива. Разрезание требует аккуратности: медленный указатель должен остановиться на конце первой половины, а не на начале второй, иначе рекурсия не сократит размер на списке из двух узлов и зациклится. Поэтому быстрый указатель стартует с head.next. После нахождения середины связь разрывается. Устойчивость обеспечивает условие «меньше или равно» для узла из левой половины. Итеративная восходящая версия работает за O(1) памяти, но заметно сложнее.'
+- h: Код
+- code: "class ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val, self.next = val, nxt\n\n\ndef from_list(items):\n    head = None\n    for v in reversed(items):\n        head = ListNode(v, head)\n    return head\n\n\ndef to_list(node):\n    out = []\n    while node:\n        out.append(node.val)\n        node = node.next\n    return out\n\n\ndef merge(a, b):\n    dummy = tail = ListNode()\n    while a and b:\n        if a.val <= b.val:\n            tail.next, a = a, a.next\n        else:\n            tail.next, b = b, b.next\n        tail = tail.next\n    tail.next = a or b\n    return dummy.next\n\n\ndef sort_list(head):\n    if head is None or head.next is None:\n        return head\n    slow, fast = head, head.next\n    while fast and fast.next:\n        slow, fast = slow.next, fast.next.next\n    right, slow.next = slow.next, None\n    return merge(sort_list(head), sort_list(right))\n\n\nassert to_list(sort_list(from_list([4, 2, 1, 3]))) == [1, 2, 3, 4]\nassert to_list(sort_list(from_list([5,\
+    \ 1, 5, 0]))) == [0, 1, 5, 5]\nassert to_list(sort_list(None)) == []\nassert to_list(sort_list(from_list([9]))) == [9]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n), память O(log n).
+- warning: Если быстрый указатель стартует с head, а не с head.next, список из двух узлов не делится и рекурсия бесконечна. При равных значениях берите узел левой половины, иначе сортировка неустойчива.
+sources:
+- https://en.wikipedia.org/wiki/Merge_sort
+- https://docs.python.org/3/library/stdtypes.html#list.sort

@@ -1,0 +1,33 @@
+slug: sql-materialized-view-refresh-concurrently
+title: 'Материализованное представление: устаревание и REFRESH CONCURRENTLY'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Сделайте материализованное представление daily_totals с суммой продаж по дням, затем добавьте новые продажи и покажите, что представление отстаёт от таблицы до обновления. Обновите его без блокировки чтения и убедитесь, что данные совпали. Пример: после вставки новой продажи 2 июня итог по дню в представлении остаётся прежним, пока не выполнен REFRESH.'
+answer:
+- p: Материализованное представление хранит результат запроса и не обновляется само. Для обновления без блокировки читателей используйте REFRESH MATERIALIZED VIEW CONCURRENTLY, для чего нужен уникальный индекс без условий на представлении.
+- h: Ход решения
+- p: 'В отличие от обычного представления, материализованное хранит строки физически, поэтому читать из него быстро, но данные устаревают. Обычный REFRESH блокирует чтение на время пересборки, а CONCURRENTLY строит новую версию во временной таблице и применяет разницу, поэтому читатели не блокируются; цена — больше работы и обязательный уникальный индекс. Первое обновление после создания WITH NO DATA нельзя выполнить с CONCURRENTLY. Представление нельзя строить на временных таблицах. Частоту обновления выбирают по допустимому устареванию: по расписанию или после пакетной загрузки. Для постоянной свежести подходят обычные представления или инкрементальные агрегаты.'
+- code: |
+    CREATE TABLE sales(day date NOT NULL, amount numeric NOT NULL);
+    INSERT INTO sales VALUES ('2026-06-01',10),('2026-06-01',5),('2026-06-02',7);
+    CREATE MATERIALIZED VIEW daily_totals AS SELECT day, sum(amount) AS total FROM sales GROUP BY day;
+    CREATE UNIQUE INDEX daily_totals_day ON daily_totals(day);
+    INSERT INTO sales VALUES ('2026-06-02',3),('2026-06-03',1);
+    CREATE TEMP TABLE log(id serial, step text, result text);
+    INSERT INTO log(step, result) SELECT 'view before refresh', string_agg(day || '=' || total, ',' ORDER BY day) FROM daily_totals;
+    INSERT INTO log(step, result) SELECT 'table now', string_agg(day || '=' || t, ',' ORDER BY day) FROM (SELECT day, sum(amount) t FROM sales GROUP BY day) x;
+    REFRESH MATERIALIZED VIEW CONCURRENTLY daily_totals;
+    INSERT INTO log(step, result) SELECT 'view after refresh', string_agg(day || '=' || total, ',' ORDER BY day) FROM daily_totals;
+    SELECT step, result FROM log ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    view before refresh|2026-06-01=15,2026-06-02=7
+    table now|2026-06-01=15,2026-06-02=10,2026-06-03=1
+    view after refresh|2026-06-01=15,2026-06-02=10,2026-06-03=1
+- warning: REFRESH CONCURRENTLY без уникального индекса завершится ошибкой. Материализованное представление нельзя использовать, если нужна гарантированно свежая цифра.
+sources:
+- https://www.postgresql.org/docs/15/sql-creatematerializedview.html
+- https://www.postgresql.org/docs/15/sql-refreshmaterializedview.html

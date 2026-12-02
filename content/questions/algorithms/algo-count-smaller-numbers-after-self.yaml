@@ -1,0 +1,53 @@
+slug: algo-count-smaller-numbers-after-self
+title: Сколько меньших элементов справа
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Для массива чисел верните массив такой же длины, где i-й элемент — число индексов j > i, для которых nums[j] < nums[i]. Квадратичный перебор слишком медленный для n = 10⁵. Пример: [5, 2, 6, 1] → [2, 1, 1, 0]; [1, 1] → [0, 0]; [−1] → [0]; [3, 2, 1] → [2, 1, 0].'
+answer:
+- p: Сожмите значения до рангов, пройдите массив справа налево и храните в дереве Фенвика, сколько раз встречался каждый ранг. Для текущего элемента ответ — префиксная сумма по рангам строго меньше его ранга; затем увеличьте счётчик его ранга. Время O(n log n), память O(n).
+- h: Идея и инвариант
+- p: 'Просмотр справа налево гарантирует, что в структуре лежат ровно элементы с большими индексами. Нужно быстро считать, сколько из них меньше текущего значения. Для этого значения заменяют рангами 1…k (дубликаты получают одинаковый ранг), а счётчики встречаемости ведут в BIT: запрос prefix(rank − 1) возвращает число элементов с меньшим рангом, update(rank, 1) добавляет текущий. Строгое «меньше» достигается запросом до rank − 1, поэтому равные элементы не учитываются. Альтернатива — сортировка слиянием с подсчётом инверсий по индексам, она даёт те же O(n log n) без отдельной структуры, но сложнее для чтения.'
+- h: Код
+- code: |
+    def count_smaller(nums):
+        ranks = {v: i + 1 for i, v in enumerate(sorted(set(nums)))}
+        size = len(ranks)
+        tree = [0] * (size + 1)
+
+        def add(i):
+            while i <= size:
+                tree[i] += 1
+                i += i & -i
+
+        def prefix(i):
+            total = 0
+            while i > 0:
+                total += tree[i]
+                i -= i & -i
+            return total
+
+        result = [0] * len(nums)
+        for idx in range(len(nums) - 1, -1, -1):
+            r = ranks[nums[idx]]
+            result[idx] = prefix(r - 1)
+            add(r)
+        return result
+
+
+    assert count_smaller([5, 2, 6, 1]) == [2, 1, 1, 0]
+    assert count_smaller([1, 1]) == [0, 0]
+    assert count_smaller([-1]) == [0] and count_smaller([]) == []
+    assert count_smaller([3, 2, 1]) == [2, 1, 0]
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n log n), память O(n).
+- warning: 'Запрос должен идти до rank − 1, иначе равные значения будут посчитаны как меньшие. Не забывайте сжатие координат: значения могут быть отрицательными или очень большими.'
+sources:
+- https://leetcode.com/problems/count-of-smaller-numbers-after-self/
+- https://cp-algorithms.com/data_structures/fenwick.html

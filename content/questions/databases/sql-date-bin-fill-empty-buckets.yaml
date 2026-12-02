@@ -1,0 +1,30 @@
+slug: sql-date-bin-fill-empty-buckets
+title: Корзины по 15 минут через date_bin и пустые интервалы
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В hits(ts, n) лежат события с временными метками. Посчитайте число событий в корзинах по 15 минут, начиная с полуночи, и покажите также пустые корзины между 10:00 и 11:00 с нулём. Пример: события в 10:03, 10:14, 10:15, 10:44, 11:01 → 10:00 — 2, 10:15 — 1, 10:30 — 1, 10:45 — 0, 11:00 — 1.'
+answer:
+- p: date_bin(интервал, метка, начало) (PostgreSQL 14+) округляет метку вниз до границы корзины от заданного начала. Для пустых корзин сгенерируйте сетку generate_series с тем же шагом и соедините её LEFT JOIN с агрегатом.
+- h: Ход решения
+- p: 'date_trunc умеет только календарные единицы (час, день), а date_bin — произвольный шаг, например 15 минут или 7 суток от заданного начала отсчёта. Начало отсчёта определяет выравнивание: от другой точки границы сдвинутся. Агрегация создаёт строки только для непустых корзин, поэтому ряд получается с дырками; сетка generate_series даёт все корзины, а LEFT JOIN с coalesce превращает отсутствие в ноль. Сетка и корзины должны строиться от одного начала и шага, иначе соединение не совпадёт. Для строк с часовым поясом лучше работать с timestamptz и явно указывать начало в нужной зоне. На длинных диапазонах сетка занимает память: ограничивайте её периодом отчёта.'
+- h: Запрос
+- code: "CREATE TEMP TABLE hits(ts timestamp, n int);\nINSERT INTO hits VALUES ('2026-04-01 10:03',1),('2026-04-01 10:14',1),('2026-04-01 10:15',1),('2026-04-01 10:44',1),('2026-04-01 11:01',1);\nWITH grid AS (\n  SELECT g AS bucket FROM generate_series('2026-04-01 10:00'::timestamp, '2026-04-01 11:00'::timestamp, interval '15 minutes') g\n), agg AS (\n  SELECT date_bin(interval '15 minutes', ts, timestamp '2026-04-01 00:00') AS bucket, sum(n) AS cnt FROM hits GROUP BY 1\n)\nSELECT to_char(g.bucket, 'HH24:MI') || '|' || coalesce(a.cnt, 0)\nFROM grid g LEFT JOIN agg a USING (bucket) ORDER BY g.bucket;\n"
+  lang: sql
+  runnable: true
+  expect: '10:00|2
+
+    10:15|1
+
+    10:30|1
+
+    10:45|0
+
+    11:00|1
+
+    '
+- warning: Начало отсчёта влияет на границы корзин. Сетка и date_bin должны использовать одинаковые начало и шаг, иначе LEFT JOIN ничего не найдёт.
+sources:
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-BIN
+- https://www.postgresql.org/docs/15/functions-srf.html

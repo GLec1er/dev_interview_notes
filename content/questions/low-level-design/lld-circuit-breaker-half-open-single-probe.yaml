@@ -1,0 +1,42 @@
+slug: lld-circuit-breaker-half-open-single-probe
+title: 'Circuit breaker: closed, open, half-open с одной пробой'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: Клиент вызывает нестабильный внешний сервис. Реализуйте `CircuitBreaker(threshold, reset_timeout, clock)`, который после серии ошибок перестаёт ходить в сервис, а затем осторожно проверяет, ожил ли он.
+- p: 'Требования:
+
+    - `closed`: вызовы идут; `threshold` ошибок подряд переводят в `open`, успех обнуляет серию
+
+    - `open`: вызовы немедленно получают `CircuitOpen`, функция не вызывается; через `reset_timeout` — состояние `half_open`
+
+    - `half_open`: ровно один пробный вызов; остальные параллельные получают `CircuitOpen`. Успех пробы — `closed`, ошибка — снова `open` с новым таймером
+
+    - результат вызова, начатого до открытия цепи, но завершившегося позже, не должен менять состояние'
+- p: Какие тесты нужны? Переходы между состояниями на фиктивных часах и отдельный потоковый тест, который доказывает, что в `half_open` пробный вызов один.
+answer:
+- p: 'Классический автомат из трёх состояний под одним `Lock`. Тонкость в том, что `call` делится на две критические секции: `_before` решает, пускать ли вызов (и объявляет его пробой), `_after` фиксирует результат. Саму функцию вызываем вне lock, иначе медленный сервис заблокирует всех.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `state`, счётчик подряд идущих ошибок, `opened_at`, флаг `probe_busy`. `_before` возвращает признак «этот вызов — проба». Только проба в `half_open` меняет состояние по результату; обычные вызовы, завершившиеся в `open` или `half_open`, игнорируются: их результат относится к прошлой эпохе.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: в `open` внешняя функция не вызывается; в `half_open` одновременно выполняется не более одной пробы; при смене состояния счётчик ошибок сбрасывается. Ошибка пробы заново взводит таймер от текущего момента. Контракт: `CircuitOpen` — отдельный тип исключения, чтобы вызывающий код отличал «не пытались» от «пытались и упало». Исключения функции пробрасываются как есть. Считаем ошибкой `Exception`, но не `KeyboardInterrupt`.'
+- h: Конкурентность
+- p: 'Без флага пробы два потока одновременно перейдут в `half_open` и оба пошлют запрос: «осторожная проверка» превратится в мини-шторм. Поэтому флаг и переход состояния меняются в одной критической секции. Не держите lock во время вызова `fn`; не используйте один и тот же объект для разных сервисов — у каждого свой автомат.'
+- h: Тесты
+- p: 'Тесты по часам: две ошибки, успех (серия обнулена), три ошибки — `open`; в `open` функция не вызвана (счётчик вызовов пуст); `29.9` — ещё `open`; `30.0` — проба; ошибка пробы — `open` с таймером от `30`; успех — `closed`. Потоковый тест: проба блокируется на `Event`, в этот момент второй вызов обязан получить `CircuitOpen`; после освобождения состояние `closed`.'
+- code: "import threading\n\n\nclass CircuitOpen(Exception):\n    pass\n\n\nclass CircuitBreaker:\n    \"\"\"closed -> (threshold подряд ошибок) -> open -> (reset_timeout) -> half_open -> closed|open.\"\"\"\n\n    def __init__(self, threshold, reset_timeout, clock):\n        if threshold < 1 or reset_timeout <= 0:\n            raise ValueError(\"threshold >= 1, reset_timeout > 0\")\n        self._threshold, self._timeout, self._clock = threshold, reset_timeout, clock\n        self._lock = threading.Lock()\n        self.state, self._fails, self._opened_at, self._probe_busy = \"closed\", 0, 0.0, False\n\n    def call(self, fn, *args, **kwargs):\n        probe = self._before()\n        try:\n            result = fn(*args, **kwargs)\n        except Exception:\n            self._after(False, probe)\n            raise\n        self._after(True, probe)\n        return result\n\n    def _before(self):\n        with self._lock:\n            if self.state == \"open\":\n                if self._clock()\
+    \ - self._opened_at < self._timeout:\n                    raise CircuitOpen(\"open\")\n                self.state, self._probe_busy = \"half_open\", False\n            if self.state == \"half_open\":\n                if self._probe_busy:\n                    raise CircuitOpen(\"probe in flight\")  # пробный вызов только один\n                self._probe_busy = True\n                return True\n            return False\n\n    def _after(self, ok, probe):\n        with self._lock:\n            if probe:  # итог пробы решает судьбу half_open\n                self._probe_busy = False\n                self.state, self._fails = (\"closed\", 0) if ok else (\"open\", 0)\n                if not ok:\n                    self._opened_at = self._clock()\n            elif self.state == \"closed\":  # запоздалые результаты в open/half_open игнорируем\n                self._fails = 0 if ok else self._fails + 1\n                if self._fails >= self._threshold:\n                    self.state, self._opened_at\
+    \ = \"open\", self._clock()\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\ndef boom():\n    raise OSError(\"down\")\n\nclock = Clock()\ncb = CircuitBreaker(3, 30, clock)\nfor _ in range(2):\n    try: cb.call(boom)\n    except OSError: pass\nassert cb.call(lambda: \"fine\") == \"fine\"          # успех обнуляет серию\nfor _ in range(3):\n    try: cb.call(boom)\n    except OSError: pass\nassert cb.state == \"open\"\ncalls = []\ntry:\n    cb.call(lambda: calls.append(1)); raise SystemExit(\"no error\")\nexcept CircuitOpen:\n    assert calls == []                              # в open функция не вызывается\nclock.t = 29.9\ntry:\n    cb.call(lambda: 1); raise SystemExit(\"no error\")\nexcept CircuitOpen:\n    pass\nclock.t = 30.0\ntry: cb.call(boom)                                   # проба провалилась -> снова open, таймер заново\nexcept OSError: pass\nassert cb.state == \"open\"\nclock.t = 59.9\ntry:\n    cb.call(lambda: 1); raise SystemExit(\"no error\"\
+    )\nexcept CircuitOpen:\n    pass\nclock.t = 60.0\nassert cb.call(lambda: \"back\") == \"back\" and cb.state == \"closed\"\n\n# В half_open проба одна: пока она висит, остальные получают CircuitOpen.\ncb2 = CircuitBreaker(1, 5, clock)\ntry: cb2.call(boom)\nexcept OSError: pass\nclock.t = 100.0\nentered, release, out = threading.Event(), threading.Event(), []\ndef slow_probe():\n    entered.set(); release.wait(5); return \"probe\"\nt = threading.Thread(target=lambda: out.append(cb2.call(slow_probe)))\nt.start(); assert entered.wait(5)\ntry:\n    cb2.call(lambda: 1); raise SystemExit(\"no error\")\nexcept CircuitOpen:\n    pass\nrelease.set(); t.join()\nassert out == [\"probe\"] and cb2.state == \"closed\"\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: считать ошибки подряд или долю за окно (скользящее окно, минимальное число вызовов)? Как различать тайм-ауты и бизнес-ошибки? Как отдавать fallback? Как сочетать с retry (retry внутри breaker или снаружи, и почему повторы нужно ограничивать)? Как экспортировать состояние в метрики?'
+- warning: 'Типичная ошибка: пускать в `half_open` все запросы подряд. Лишь вылечившийся сервис тут же получает полную нагрузку накопившегося трафика и падает снова.'
+sources:
+- https://martinfowler.com/bliki/CircuitBreaker.html
+- https://docs.python.org/3/library/threading.html#lock-objects

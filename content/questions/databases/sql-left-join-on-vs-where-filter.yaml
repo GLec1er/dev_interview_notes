@@ -1,0 +1,64 @@
+slug: sql-left-join-on-vs-where-filter
+title: 'LEFT JOIN: условие в ON или в WHERE'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: 'Таблицы: customers(id, name) и orders(id, customer_id, status). Нужно вывести каждого клиента и число его оплаченных заказов (status = ''paid''), в том числе нули для клиентов без оплаченных заказов. Покажите, чем отличается фильтр `status = ''paid''` в условии соединения от того же фильтра в WHERE. Данные: Анна — заказы paid, cancelled, paid; Борис — один cancelled; Вера — заказов нет. Ожидаемый результат: Анна 2, Борис 0, Вера 0.'
+answer:
+- p: 'Условие по правой таблице внутри ON решает, какие строки правой стороны подходят для соединения, но левые строки при этом сохраняются. То же условие в WHERE выполняется уже после соединения: строки с NULL в правой части отбрасываются, и LEFT JOIN фактически превращается в INNER JOIN. Борис и Вера пропадут, останется только Анна.'
+- h: Разбор
+- p: 'Порядок вычисления логический: сначала соединение (ON), затем WHERE, затем GROUP BY. LEFT JOIN гарантирует, что каждая строка левой таблицы встретится в результате хотя бы раз; если подходящих строк справа нет, правая часть заполняется NULL. Условие в ON участвует в определении «подходящей» строки: заказ Бориса со статусом cancelled не подходит, значит, для него будет одна строка с NULL, и count(o.id) даст 0, так как count по выражению пропускает NULL.
+
+
+    Условие в WHERE получает уже готовые строки. Для Веры и Бориса o.status равен NULL, выражение NULL = ''paid'' даёт NULL, и такие строки отбрасываются, как и любые, не прошедшие проверку. Результат становится тем же, что у INNER JOIN, но запрос выглядит как внешний, и ошибку сложно заметить по коду. В примере оба варианта собраны в одном выводе, чтобы различие было видно сразу.
+
+
+    Практическое правило: условия, которые описывают, какие строки правой таблицы нужно присоединять (статус, период), идут в ON; условия, которые отбирают итоговые строки левой стороны (город клиента, активность), идут в WHERE. Исключение — анти-джойн: проверка `o.id IS NULL` в WHERE нужна именно после соединения, потому что она ищет отсутствие совпадений.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE customers (id int PRIMARY KEY, name text);
+
+    CREATE TEMP TABLE orders (id int PRIMARY KEY, customer_id int, status text);
+
+    INSERT INTO customers VALUES (1, ''Анна''), (2, ''Борис''), (3, ''Вера'');
+
+    INSERT INTO orders VALUES (1, 1, ''paid''), (2, 1, ''cancelled''), (3, 2, ''cancelled''), (4, 1, ''paid'');
+
+
+    SELECT ''filter_in_on'' AS variant, c.name, count(o.id) AS paid_orders
+
+    FROM customers c
+
+    LEFT JOIN orders o ON o.customer_id = c.id AND o.status = ''paid''
+
+    GROUP BY c.id, c.name
+
+    UNION ALL
+
+    SELECT ''filter_in_where'', c.name, count(o.id)
+
+    FROM customers c
+
+    LEFT JOIN orders o ON o.customer_id = c.id
+
+    WHERE o.status = ''paid''
+
+    GROUP BY c.id, c.name
+
+    ORDER BY 1, 2;
+
+    '
+  lang: sql
+  runnable: true
+  expect: 'filter_in_on|Анна|2
+
+    filter_in_on|Борис|0
+
+    filter_in_on|Вера|0
+
+    filter_in_where|Анна|2
+
+    '
+- warning: 'Для INNER JOIN положение условия не важно, поэтому привычка писать всё в WHERE маскирует проблему, пока не появится LEFT JOIN. Считайте count(o.id), а не count(*): count(*) вернёт 1 для клиента без совпадений, потому что строка с NULL всё равно существует.'
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM

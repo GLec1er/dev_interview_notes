@@ -1,0 +1,50 @@
+slug: ai-patch-parse-bool-silent-default
+title: ИИ-рефакторинг parse_bool молча превратил ошибку в False
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: 'Функция `parse_bool(s)` читает флаги из переменных окружения. Контракт: известные значения дают True или False, всё остальное — `ValueError`, чтобы опечатка в конфиге не прошла незамеченной. Вы просите ИИ «упростить» функцию.'
+- p: 'Код до правки:'
+- code: "def parse_bool(s):\n    v = s.strip().lower()\n    if v in (\"true\", \"1\", \"yes\", \"on\"):\n        return True\n    if v in (\"false\", \"0\", \"no\", \"off\"):\n        return False\n    raise ValueError(f\"not a boolean: {s!r}\")\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def parse_bool(s):\n    return s.strip().lower() in (\"true\", \"1\", \"yes\", \"on\")\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_true_values():\n    assert parse_bool(\"TRUE\") is True\n    assert parse_bool(\" yes \") is True\n    assert parse_bool(\"1\") is True\n\n\ndef test_false_values():\n    assert parse_bool(\"off\") is False\n    assert parse_bool(\"0\") is False\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч короче и читается лучше, но поведение изменено: любая незнакомая строка теперь тихо означает False. Флаг `FEATURE_ENABLED=ture` отключит функцию без единого сообщения. Исключение было частью контракта, и видимые тесты его не проверяли — поэтому ИИ его «не заметил».'
+- h: Почему патч не годится
+- p: 'Модель оптимизирует код под видимое поведение: в тестах есть только допустимые значения, а ветка `raise` выглядит лишней. Но отрицательные пути — это самое частое место тихих регрессий при рефакторинге. Здесь ломается сразу три вещи: пустая строка (переменная задана, но пуста) даёт False вместо ошибки; опечатки не диагностируются; вызывающий код, который ловил `ValueError` для fallback на значение по умолчанию, перестаёт его получать. Ревьюер должен сопоставить каждую ветку старого кода с веткой нового; пропавшая ветка — красный флаг.'
+- h: Тест, который это показывает
+- p: 'Тест фиксирует то, чего не было в видимых: три разных «не булевых» значения (опечатка, пустая строка, почти-значение) должны давать `ValueError`.'
+- code: "def test_unknown_value_is_an_error():\n    assert raises(ValueError, parse_bool, \"maybe\")\n    assert raises(ValueError, parse_bool, \"\")\n    assert raises(ValueError, parse_bool, \"tru\")\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'Оставить обе ветки, но вынести значения в константы-множества: код короче исходного, исключение сохранено. Проверка идёт по нормализованной строке, поэтому регистр и пробелы не влияют.'
+- code: "TRUE = {\"true\", \"1\", \"yes\", \"on\"}\nFALSE = {\"false\", \"0\", \"no\", \"off\"}\n\n\ndef parse_bool(s):\n    v = s.strip().lower()\n    if v in TRUE:\n        return True\n    if v in FALSE:\n        return False\n    raise ValueError(f\"not a boolean: {s!r}\")\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef parse_bool_before(s):\n    v = s.strip().lower()\n    if v in (\"true\", \"1\", \"yes\", \"on\"):\n        return True\n    if v in (\"false\", \"0\", \"no\", \"off\"):\n        return False\n    raise ValueError(f\"not a boolean: {s!r}\")\n\ndef parse_bool_ai(s):\n    return s.strip().lower() in (\"true\", \"1\", \"yes\", \"on\")\n\nTRUE = {\"true\", \"1\", \"yes\", \"on\"}\nFALSE = {\"false\", \"0\", \"no\", \"off\"}\n\n\ndef parse_bool_fixed(s):\n    v = s.strip().lower()\n    if v in TRUE:\n        return True\n    if v in FALSE:\n        return False\n    raise ValueError(f\"not a boolean: {s!r}\")\n\ndef test_true_values(impl):\n    assert impl(\"TRUE\") is True\n    assert impl(\" yes \") is True\n    assert impl(\"1\") is True\n\n\
+    \ndef test_false_values(impl):\n    assert impl(\"off\") is False\n    assert impl(\"0\") is False\n\ndef test_unknown_value_is_an_error(impl):\n    assert raises(ValueError, impl, \"maybe\")\n    assert raises(ValueError, impl, \"\")\n    assert raises(ValueError, impl, \"tru\")\n\nVIS = [test_true_values, test_false_values]\nHID = [test_unknown_value_is_an_error]\n# исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, parse_bool_before) for t in VIS) is True\nassert all(passes(t, parse_bool_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, parse_bool_ai) for t in VIS)\nassert not all(passes(t, parse_bool_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, parse_bool_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Для каждого `raise` и каждого ранней ветки в старом коде найдите соответствие в новом.
+
+    - Просите ИИ сначала написать тесты на отрицательные пути, потом рефакторить.
+
+    - Тихое значение по умолчанию вместо ошибки — отдельный класс дефектов: ищите `return False`/`return None` в конце функции.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: считать, что «короче = лучше». Краткость, достигнутая удалением обработки ошибок, меняет контракт, а не упрощает реализацию.'
+sources:
+- https://docs.python.org/3/library/exceptions.html#ValueError
+- https://docs.python.org/3/reference/expressions.html#membership-test-operations

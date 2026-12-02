@@ -1,0 +1,40 @@
+slug: lld-parking-lot-sizes
+title: Парковка с местами трёх размеров
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Спроектируйте парковку, где места бывают малыми (S), средними (M) и большими (L). Транспорт может занять место своего размера или большего. Нужна выдача билета при въезде и освобождение места по билету при выезде.
+- p: '- `Lot({"S": 2, "M": 1, "L": 1})`; `park(plate, size) -> ticket`, `leave(ticket) -> spot`, `free_count()`.
+
+    - Выбирается свободное место наименьшего подходящего размера, среди равных — с наименьшим номером.
+
+    - Ошибки: нет места — `LotFull`; номер уже на парковке — `AlreadyParked`; неизвестный или уже использованный билет — `BadTicket`.
+
+    - Место, освобождённое билетом, снова доступно; билет одноразовый.
+
+    - `park` и `leave` — O(log n) по числу мест.'
+answer:
+- p: 'Для каждого размера хранится куча свободных номеров мест. `park` перебирает размеры от нужного вверх и берёт из первой непустой кучи минимальный номер: это даёт «наименьший подходящий размер» (большие места сберегаются для больших машин) и детерминированный выбор. Билет — запись `ticket -> (plate, spot)`, которая удаляется при выезде.'
+- h: Состояние и интерфейс
+- p: '`free[size]` — min-heap номеров мест, `tickets` — активные билеты, `plates` — номера машин внутри. Номера мест глобально уникальны (`S1, S2, M1, L1`) и содержат размер, поэтому при возврате понятно, в какую кучу положить место. Билеты выдаёт монотонный счётчик, а не случайное число: повторов не бывает, а порядок удобно читать в тестах.'
+- h: Инварианты
+- p: Каждое физическое место либо в одной куче свободных, либо ровно в одном активном билете, никогда в обоих и никогда ни там, ни там. Один номер машины — не больше одного активного билета. Эти два утверждения проверяются функцией `check()` в тестах после каждой операции.
+- h: Контракт ошибок
+- p: '`LotFull` — штатная ситуация, на которую кассир реагирует табло «мест нет». `BadTicket` одинаково отвечает и на несуществующий, и на уже закрытый билет: иначе по тексту ошибки можно перебирать чужие билеты. При `LotFull` и `AlreadyParked` состояние не меняется: проверки идут до `heappop`.'
+- h: Варианты и расширения
+- p: 'Тарификация по времени добавляет в билет время въезда и считает цену в `leave` из внедряемых часов. Машины, занимающие два соседних места, требуют уже не кучи, а поиска свободного отрезка. Параллельные въезды решаются одним замком вокруг `park` и `leave`: операции короткие.'
+- h: Тесты
+- p: Малая машина занимает S, при заполнении S — M, затем L; большая машина не помещается в S/M; после выезда освободившееся место снова выдаётся; повторный выезд по тому же билету падает; повторный въезд того же номера падает; проверка `check()` в конце.
+- h: Реализация и тесты
+- code: "import heapq\n\nclass LotError(Exception): pass\nclass LotFull(LotError): pass\nclass AlreadyParked(LotError): pass\nclass BadTicket(LotError): pass\n\nORDER = \"SML\"\n\nclass Lot:\n    def __init__(self, counts):\n        self.free = {s: [(i, s + str(i)) for i in range(1, counts.get(s, 0) + 1)] for s in ORDER}\n        self.total = sum(counts.values())\n        self.tickets, self.plates, self._n = {}, set(), 0\n\n    def park(self, plate, size):\n        if plate in self.plates:\n            raise AlreadyParked(plate)\n        for s in ORDER[ORDER.index(size):]:\n            if self.free[s]:\n                _, spot = heapq.heappop(self.free[s])\n                self._n += 1\n                self.tickets[self._n] = (plate, spot)\n                self.plates.add(plate)\n                return self._n\n        raise LotFull(size)\n\n    def leave(self, ticket):\n        if ticket not in self.tickets:\n            raise BadTicket(ticket)\n        plate, spot = self.tickets.pop(ticket)\n\
+    \        self.plates.discard(plate)\n        heapq.heappush(self.free[spot[0]], (int(spot[1:]), spot))\n        return spot\n\n    def free_count(self):\n        return sum(len(h) for h in self.free.values())\n\n    def check(self):\n        spots = [sp for h in self.free.values() for _, sp in h] + [sp for _, sp in self.tickets.values()]\n        assert len(spots) == len(set(spots)) == self.total\n        assert len(self.plates) == len(self.tickets)\n\nlot = Lot({\"S\": 2, \"M\": 1, \"L\": 1})\nt1 = lot.park(\"a\", \"S\"); t2 = lot.park(\"b\", \"S\"); t3 = lot.park(\"c\", \"S\"); t4 = lot.park(\"d\", \"S\")\nassert [lot.tickets[t][1] for t in (t1, t2, t3, t4)] == [\"S1\", \"S2\", \"M1\", \"L1\"]\nlot.check()\ntry: lot.park(\"e\", \"S\"); assert False\nexcept LotFull: pass\ntry: lot.park(\"a\", \"L\"); assert False\nexcept AlreadyParked: pass\nassert lot.leave(t3) == \"M1\"\ntry: lot.leave(t3); assert False\nexcept BadTicket: pass\ntry: lot.park(\"big\", \"L\"); assert False\nexcept LotFull:\
+    \ pass\nassert lot.tickets[lot.park(\"f\", \"M\")][1] == \"M1\" and lot.free_count() == 0\nlot.leave(t4); lot.check()\nassert lot.tickets[lot.park(\"g\", \"L\")][1] == \"L1\"\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не выбирайте «первое свободное место любого размера»: маленькая машина займёт большое место, и следующая большая машина получит отказ при формально свободной парковке. Ещё одна ошибка — хранить свободные места списком и искать минимум линейно; куча даёт O(log n).'
+sources:
+- https://docs.python.org/3/library/heapq.html

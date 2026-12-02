@@ -1,0 +1,41 @@
+slug: lld-layered-config-provenance
+title: Слоистая конфигурация с глубоким слиянием и указанием источника значения
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: 'Приложение читает настройки из нескольких слоёв: значения по умолчанию, файл, переменные окружения. Нужно слить слои и уметь ответить, откуда взялось итоговое значение.'
+- p: '- `merge(layers) -> (values, sources)`; `layers` — список `(имя, dict)` от низшего приоритета к высшему. Вложенные словари сливаются по ключам: пути вида `db.port`.
+
+    - Значения, не являющиеся словарями (в том числе списки), заменяются целиком, без поэлементного слияния.
+
+    - Если слой заменяет словарь скаляром (`db = ''sqlite''`) или скаляр словарём, старые значения по этому пути удаляются.
+
+    - `sources[path]` — имя слоя, чьё значение победило.
+
+    - `env_layer(environ, prefix, defaults) -> dict`: переменные `APP_DB__PORT=6543` превращаются в путь `db.port`; значение приводится к типу значения по умолчанию (`int`, `float`, `bool` по `true/1/yes`, иначе строка). Чужие переменные игнорируются.
+
+    - Пример: defaults `{''db'': {''host'': ''h'', ''port'': 1}, ''debug'': False}`, файл `{''db'': {''port'': 2}}`, env `APP_DEBUG=yes` -> `db.port = 2 (file)`, `db.host = ''h'' (defaults)`, `debug = True (env)`.'
+answer:
+- p: 'Слои превращаются в плоские пути, после чего слияние — обычное «последний выигрывает» по ключу пути с одним уточнением: запись пути стирает конфликтующие потомки и предков. Источник записывается рядом со значением. Время — O(число путей × число путей) в простейшем варианте; префиксное дерево уменьшает конфликтную проверку.'
+- h: Состояние и инварианты
+- p: 'Плоский словарь путей не содержит пары ключей, в которой один — префикс другого (`db` и `db.host`): это инвариант структуры, ради которого запись пути удаляет конфликтующие ключи. Благодаря ему развёртывание обратно в дерево однозначно. Источник хранится для каждого пути отдельно, поэтому вопрос «откуда `db.host`?» отвечает за O(1), даже когда `db.port` пришёл из другого слоя.'
+- h: Решения
+- p: 'Списки заменяются, а не склеиваются: слияние списков делает поведение слоя непредсказуемым (как убрать элемент из списка по умолчанию?). Приведение типа берётся из значений по умолчанию: оно фиксирует схему и защищает от строки `''false''`, которая в Python истинна. Переменные с двойным подчёркиванием как разделитель вложенности — распространённое соглашение, потому что одиночное подчёркивание встречается в именах настроек.'
+- h: Типичные ошибки
+- p: 'Поверхностное слияние `dict.update`, затирающее соседние вложенные ключи. Приведение `bool(''false'')`. Мутация слоёв по умолчанию, из-за чего разные запуски влияют друг на друга. Потеря источника значений, после чего диагностика «почему включён режим отладки» превращается в поиск. Вариации: валидация обязательных ключей, секреты и их маскирование при выводе, перезагрузка при изменении файла, режим «показать эффективную конфигурацию» с источниками.'
+- h: Тесты
+- p: Слияние вложенных ключей; замена списков; замена словаря скаляром и обратно; источники; приведение типов окружения; игнорирование чужих переменных; неизменность входных слоёв.
+- h: Реализация и тесты
+- code: "def flatten(d, prefix=\"\"):\n    for k, v in d.items():\n        p = f\"{prefix}{k}\"\n        if isinstance(v, dict) and v: yield from flatten(v, p + \".\")\n        else: yield p, v\ndef merge(layers):\n    val, src = {}, {}\n    for name, d in layers:\n        for p, v in flatten(d):\n            for k in [k for k in val if k.startswith(p + \".\") or p.startswith(k + \".\")]:\n                del val[k], src[k]\n            val[p], src[p] = v, name\n    return val, src\ndef coerce(raw, like):\n    if isinstance(like, bool): return raw.lower() in (\"true\", \"1\", \"yes\")\n    if isinstance(like, (int, float)): return type(like)(raw)\n    return raw\ndef env_layer(environ, prefix, defaults):\n    flat, out = dict(flatten(defaults)), {}\n    for k, raw in environ.items():\n        if not k.startswith(prefix): continue\n        path = k[len(prefix):].lower().replace(\"__\", \".\")\n        node = out\n        *head, last = path.split(\".\")\n        for h in head: node = node.setdefault(h,\
+    \ {})\n        node[last] = coerce(raw, flat.get(path, \"\"))\n    return out\ndefaults = {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False, \"tags\": [\"a\", \"b\"], \"ratio\": 0.5}\nfile_ = {\"db\": {\"port\": 2}, \"tags\": [\"c\"]}\nenv = env_layer({\"APP_DEBUG\": \"yes\", \"APP_DB__HOST\": \"prod\", \"APP_RATIO\": \"0.75\", \"OTHER\": \"x\", \"APP_NEW__KEY\": \"v\"}, \"APP_\", defaults)\nassert env == {\"debug\": True, \"db\": {\"host\": \"prod\"}, \"ratio\": 0.75, \"new\": {\"key\": \"v\"}}\nval, src = merge([(\"defaults\", defaults), (\"file\", file_), (\"env\", env)])\nassert val == {\"db.host\": \"prod\", \"db.port\": 2, \"debug\": True, \"tags\": [\"c\"], \"ratio\": 0.75, \"new.key\": \"v\"}\nassert src[\"db.port\"] == \"file\" and src[\"db.host\"] == \"env\" and src[\"debug\"] == \"env\" and src[\"tags\"] == \"file\"\nval, src = merge([(\"d\", defaults), (\"f\", {\"db\": \"sqlite\"})])\nassert val[\"db\"] == \"sqlite\" and \"db.host\" not in val and src[\"db\"] == \"\
+    f\" and src[\"debug\"] == \"d\"\nval, src = merge([(\"d\", {\"db\": \"sqlite\"}), (\"f\", {\"db\": {\"host\": \"x\"}})])\nassert val == {\"db.host\": \"x\"} and src == {\"db.host\": \"f\"}\nassert defaults == {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False, \"tags\": [\"a\", \"b\"], \"ratio\": 0.5}\nassert env_layer({\"APP_DEBUG\": \"false\", \"APP_N\": \"3\"}, \"APP_\", {\"debug\": True, \"n\": 1}) == {\"debug\": False, \"n\": 3}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не используйте `dict.update` для вложенных настроек: он затирает соседние вложенные ключи. `bool(''false'')` истинно, поэтому булевы значения окружения требуют явного разбора. Не теряйте источник значения: без него вопрос «почему включён режим отладки» превращается в раскопки.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict.update
+- https://docs.python.org/3/library/os.html#os.environ

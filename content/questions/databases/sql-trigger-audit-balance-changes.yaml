@@ -1,0 +1,37 @@
+slug: sql-trigger-audit-balance-changes
+title: Аудит изменений остатка триггером
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Для accounts(id, balance) нужен журнал audit(account_id, old_balance, new_balance): записывать только реальные изменения остатка, включая массовый UPDATE. Реализуйте AFTER UPDATE-триггер уровня строки, выполните обновление остатка счёта 1 на +10, обновление счёта 2 без изменения значения и обнуление всех остатков, выведите журнал. Пример: UPDATE, не изменивший значение, не должен оставить записи.'
+answer:
+- p: Создайте функцию-триггер на PL/pgSQL, которая сравнивает NEW.balance и OLD.balance через IS DISTINCT FROM и пишет в журнал только при отличии, и повесьте её на AFTER UPDATE FOR EACH ROW.
+- h: Ход решения
+- p: 'Триггер уровня строки срабатывает для каждой изменённой строки, в том числе при массовом UPDATE, и видит старую и новую версию через OLD и NEW. IS DISTINCT FROM корректно сравнивает с учётом NULL и позволяет не логировать «пустые» обновления вроде SET balance = balance. AFTER-триггер выполняется после записи строки и подходит для аудита, потому что журнал фиксируется в той же транзакции: откат обновления откатит и запись журнала. Цена — дополнительная запись на каждую строку; для больших массовых операций применяют триггер уровня оператора с таблицами переходов (REFERENCING). В примере функция создана в схеме pg_temp только для временной демонстрации.'
+- code: |
+    CREATE TEMP TABLE accounts(id int PRIMARY KEY, balance numeric NOT NULL);
+    CREATE TEMP TABLE audit(id serial, account_id int, old_balance numeric, new_balance numeric);
+    CREATE FUNCTION pg_temp.log_change() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF NEW.balance IS DISTINCT FROM OLD.balance THEN
+        INSERT INTO audit(account_id, old_balance, new_balance) VALUES (OLD.id, OLD.balance, NEW.balance);
+      END IF;
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER accounts_audit AFTER UPDATE ON accounts FOR EACH ROW EXECUTE FUNCTION pg_temp.log_change();
+    INSERT INTO accounts VALUES (1,100),(2,50);
+    UPDATE accounts SET balance = balance + 10 WHERE id = 1;
+    UPDATE accounts SET balance = balance WHERE id = 2;
+    UPDATE accounts SET balance = 0;
+    SELECT account_id, old_balance, new_balance FROM audit ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|100|110
+    1|110|0
+    2|50|0
+- warning: 'Сравнение NEW.balance <> OLD.balance не срабатывает при NULL; нужен IS DISTINCT FROM. Триггеры скрывают побочные эффекты: документируйте их.'
+sources:
+- https://www.postgresql.org/docs/15/plpgsql-trigger.html
+- https://www.postgresql.org/docs/15/sql-createtrigger.html

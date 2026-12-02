@@ -1,0 +1,22 @@
+slug: sql-sessions-cross-midnight
+title: Сессии, пересекающие границу UTC-дня
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица sessions(id int primary key, started timestamptz not null, ended timestamptz not null) содержит интервалы [started,ended), started<ended. Найдите сессии, которые содержат моменты двух разных календарных UTC-дней. Если ended ровно в полночь, следующий день не входит. Пример 23:00–00:00 → нет; 23:00–00:00:01 → да. Сортируйте по id.
+answer:
+- p: Сравните UTC-дату начала с UTC-датой момента непосредственно перед исключённой правой границей, используя точность timestamp PostgreSQL в одну микросекунду.
+- h: Ход решения
+- p: 'Интервал полуоткрытый: момент ended не принадлежит сессии, поэтому сравнение дат start и ended ошибочно включит завершение ровно в полночь. PostgreSQL хранит timestamp с точностью до микросекунды; вычитание одной микросекунды от ended даёт последний представимый момент интервала. Преобразование обоих моментов к UTC до получения даты исключает зависимость от часового пояса сеанса. Для непустого интервала условие гарантирует started<ended. Если источник использует иную точность или непрерывную математическую модель времени, следует формализовать границы отдельно.'
+- code: 'CREATE TEMP TABLE sessions(id int primary key,started timestamptz not null,ended timestamptz not null,CHECK(started<ended));
+
+    INSERT INTO sessions VALUES (1,''2026-01-01 23:00+00'',''2026-01-02 00:00+00''),(2,''2026-01-01 23:00+00'',''2026-01-02 00:00:01+00''),(3,''2026-01-01 10:00+00'',''2026-01-01 11:00+00'');
+
+    SELECT id FROM sessions WHERE (started AT TIME ZONE ''UTC'')::date < ((ended-interval ''1 microsecond'') AT TIME ZONE ''UTC'')::date ORDER BY id;'
+  lang: sql
+  runnable: true
+  expect: '2'
+- warning: Подход использует точность PostgreSQL timestamp; нельзя автоматически переносить микросекундный сдвиг на системы с другой точностью.
+sources:
+- https://www.postgresql.org/docs/15/datatype-datetime.html

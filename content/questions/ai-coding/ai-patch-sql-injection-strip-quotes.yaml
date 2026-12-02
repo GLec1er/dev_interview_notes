@@ -1,0 +1,55 @@
+slug: ai-patch-sql-injection-strip-quotes
+title: Патч от SQL-инъекции вырезает кавычки вместо параметров запроса
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: 'Отчёт безопасности: `find_user(conn, name)` уязвима к SQL-инъекции (`x'' OR ''1''=''1` возвращает всех). Нужно исправить так, чтобы работали и обычные имена, включая `O''Brien`.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: "import sqlite3\n\n\ndef make_conn():\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)\")\n    conn.executemany(\"INSERT INTO users (id, name) VALUES (?, ?)\", [(1, \"alice\"), (2, \"O'Brien\"), (3, \"bob\")])\n    return conn\n"
+  lang: python
+- p: 'Код до правки:'
+- code: "def find_user(conn, name):\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def find_user(conn, name):\n    name = name.replace(\"'\", \"\")\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_plain_lookup():\n    assert find_user(make_conn(), \"alice\") == [(1, \"alice\")]\n\n\ndef test_injection_returns_nothing():\n    assert find_user(make_conn(), \"x' OR '1'='1\") == []\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч закрывает показанный эксплойт, удаляя апострофы, но не меняет главного: данные по-прежнему вклеиваются в текст SQL. Заодно ломается легитимный ввод: `O''Brien` превращается в `OBrien` и не находится. Правильное решение — параметризованный запрос, где драйвер передаёт значение отдельно от текста запроса.'
+- h: Почему патч не годится
+- p: 'Фильтрация и экранирование строк вручную — это чёрный список, а не защита. Он покрывает только вектор из отчёта; любой другой контекст вставки (числовое поле, `ORDER BY`, `LIKE`, другая кодировка кавычек, обратный слэш в MySQL) остаётся уязвимым. Побочный эффект — потеря данных: пользователь с апострофом в имени не может быть найден или, хуже, найдётся другой. Видимые тесты проверяют только эксплойт из тикета, поэтому патч «работает». Ревьюер должен задать два вопроса: идёт ли пользовательское значение в текст запроса и сохраняется ли корректный ввод с «опасными» символами.'
+- h: Тест, который это показывает
+- p: 'Тест на легитимные данные с апострофом: он красный и у исходного кода (апостроф ломает запрос), и у патча (имя искажается), поэтому патч не исправляет, а подменяет проблему: вместо ошибки получается тихая потеря данных.'
+- code: "def test_apostrophe_in_real_name():\n    assert find_user(make_conn(), \"O'Brien\") == [(2, \"O'Brien\")]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'Плейсхолдер `?` (в psycopg — `%s`) и значение отдельным аргументом. Драйвер никогда не интерпретирует значение как SQL, поэтому экранировать ничего не нужно. Для идентификаторов (имя колонки, направление сортировки) параметры не работают: используйте белый список разрешённых значений.'
+- code: "def find_user(conn, name):\n    return conn.execute(\"SELECT id, name FROM users WHERE name = ?\", (name,)).fetchall()\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport sqlite3\n\n\ndef make_conn():\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)\")\n    conn.executemany(\"INSERT INTO users (id, name) VALUES (?, ?)\", [(1, \"alice\"), (2, \"O'Brien\"), (3, \"bob\")])\n    return conn\n\ndef find_user_before(conn, name):\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n\ndef find_user_ai(conn, name):\n    name = name.replace(\"'\", \"\")\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n\ndef find_user_fixed(conn, name):\n    return conn.execute(\"SELECT id, name FROM users WHERE name = ?\", (name,)).fetchall()\n\ndef test_plain_lookup(impl):\n\
+    \    assert impl(make_conn(), \"alice\") == [(1, \"alice\")]\n\n\ndef test_injection_returns_nothing(impl):\n    assert impl(make_conn(), \"x' OR '1'='1\") == []\n\ndef test_apostrophe_in_real_name(impl):\n    assert impl(make_conn(), \"O'Brien\") == [(2, \"O'Brien\")]\n\nVIS = [test_plain_lookup, test_injection_returns_nothing]\nHID = [test_apostrophe_in_real_name]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, find_user_before) for t in VIS) is False\nassert all(passes(t, find_user_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, find_user_ai) for t in VIS)\nassert not all(passes(t, find_user_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, find_user_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Ищите f-строки, `%`-форматирование и конкатенацию, из которых строится SQL.
+
+    - Тесты безопасности должны включать и атаку, и корректный ввод со спецсимволами.
+
+    - Идентификаторы и `ORDER BY` — белый список, а не экранирование.
+
+    - Не принимайте «санитизацию» как замену параметров.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: проверять патч только тем эксплойтом, который в тикете. Вырезание или экранирование символов проходит этот тест и оставляет класс уязвимости открытым.'
+sources:
+- https://docs.python.org/3/library/sqlite3.html#sqlite3-placeholders
+- https://www.postgresql.org/docs/15/sql-prepare.html

@@ -1,0 +1,43 @@
+slug: lld-bounded-connection-pool-condition
+title: Ограниченный пул соединений с таймаутом и закрытием
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Напишите `Pool(factory, size)`, который выдаёт потокам не более `size` соединений одновременно, создаёт их лениво, ждёт освобождения с таймаутом и корректно закрывается.
+- p: 'Требования:
+
+    - `acquire(timeout=None)` отдаёт простаивающее соединение, создаёт новое, если лимит не достигнут, иначе ждёт; при истечении — `TimeoutError`
+
+    - `release(conn, broken=False)` возвращает соединение в пул; сломанное — уничтожает и освобождает слот
+
+    - контекстный менеджер `connection()` сам освобождает соединение, в том числе при исключении
+
+    - ошибка в `factory` не должна «съедать» слот; `close()` будит ждущих (`PoolClosed`) и больше не выдаёт соединения'
+- p: Какие тесты доказывают, что лимит соблюдается, ожидание завершается по таймауту, а слоты не утекают при ошибках создания и при закрытии?
+answer:
+- p: 'Пул держит список простаивающих соединений и счётчик созданных, всё под `threading.Condition`. `acquire` ждёт на условии «есть idle или есть свободный слот». Соединение создаётся вне lock: сетевой вызов под блокировкой остановил бы весь пул.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `idle` (стек), `created`, `closed`, `Condition`. Слот резервируется (`created += 1`) под lock до создания, чтобы два потока не создали лишнее соединение; если `factory` упала — слот возвращается через `_drop_slot` и ждущего будят `notify`.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: `created <= size`; `len(idle) <= created`; соединение принадлежит ровно одному потоку или лежит в `idle`. Таймаут считается от дедлайна `monotonic`, а не как «`timeout` на каждое пробуждение»: из-за ложных пробуждений иначе ожидание растянется. Контракт ошибок: `TimeoutError` при исчерпании, `PoolClosed` после `close`, исключение фабрики пробрасывается. Сломанное соединение возвращать нельзя.'
+- h: Конкурентность
+- p: '`Condition.wait` обязательно в цикле `while`, потому что после пробуждения условие может быть уже ложным (другой поток успел забрать соединение). `release` делает `notify()` одного ждущего — он получает соединение, `close` — `notify_all`. Утечки соединений предотвращает `contextmanager` с `finally`.'
+- h: Тесты
+- p: 'Нагрузочный тест: 8 потоков по 20 захватов при `size=2`; внутри измеряем число одновременных держателей — максимум 2, создано не более 2. Таймаут: оба соединения заняты, `acquire(timeout=0.05)` — `TimeoutError`. Сломанное соединение уменьшает `created`. Фабрика, всегда бросающая ошибку, три раза подряд не должна оставить `created > 0`. `close` будит ждущего потока исключением `PoolClosed`.'
+- code: "import threading\nimport time\nfrom contextlib import contextmanager\n\n\nclass PoolClosed(Exception):\n    pass\n\n\nclass Pool:\n    \"\"\"Ограниченный пул: не больше size соединений, acquire ждёт с таймаутом.\"\"\"\n\n    def __init__(self, factory, size):\n        if size < 1:\n            raise ValueError(\"size >= 1\")\n        self._factory, self._size = factory, size\n        self._idle, self._created, self._closed = [], 0, False\n        self._cond = threading.Condition()\n\n    def acquire(self, timeout=None):\n        deadline = None if timeout is None else time.monotonic() + timeout\n        with self._cond:\n            while True:\n                if self._closed:\n                    raise PoolClosed()\n                if self._idle:\n                    return self._idle.pop()\n                if self._created < self._size:\n                    self._created += 1  # слот резервируем под lock, соединение строим вне lock\n                    break\n               \
+    \ left = None if deadline is None else deadline - time.monotonic()\n                if left is not None and left <= 0:\n                    raise TimeoutError(\"pool exhausted\")\n                self._cond.wait(left)\n        try:\n            return self._factory()\n        except BaseException:\n            self._drop_slot()\n            raise\n\n    def _drop_slot(self):\n        with self._cond:\n            self._created -= 1\n            self._cond.notify()\n\n    def release(self, conn, broken=False):\n        if broken:\n            return self._drop_slot()\n        with self._cond:\n            if self._closed:\n                self._created -= 1\n            else:\n                self._idle.append(conn)\n                self._cond.notify()\n\n    @contextmanager\n    def connection(self, timeout=None):\n        conn = self.acquire(timeout)\n        broken = False\n        try:\n            yield conn\n        except ConnectionError:\n            broken = True  # сломанное\
+    \ соединение в пул не возвращаем\n            raise\n        finally:\n            self.release(conn, broken)\n\n    def close(self):\n        with self._cond:\n            self._closed = True\n            self._created -= len(self._idle)\n            self._idle.clear()\n            self._cond.notify_all()\n\n\nmade = []\ndef factory():\n    made.append(object()); return made[-1]\n\npool = Pool(factory, 2)\ninside, peak, lk = [0], [0], threading.Lock()\ndef worker():\n    for _ in range(20):\n        with pool.connection(timeout=5):\n            with lk:\n                inside[0] += 1; peak[0] = max(peak[0], inside[0])\n            time.sleep(0.0005)\n            with lk:\n                inside[0] -= 1\nts = [threading.Thread(target=worker) for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert peak[0] <= 2 and len(made) <= 2 and inside[0] == 0\n\na, b = pool.acquire(), pool.acquire()\ntry:\n    pool.acquire(timeout=0.05); raise SystemExit(\"no error\")\nexcept\
+    \ TimeoutError:\n    pass\npool.release(a); pool.release(b)\n\ntry:                                    # сломанное соединение освобождает слот, не попадая в idle\n    with pool.connection() as c:\n        raise ConnectionError(\"reset\")\nexcept ConnectionError:\n    pass\nassert c not in pool._idle and pool._created == len(pool._idle) == 1\nwith pool.connection() as c2:\n    pass                                # слот освободился: пул снова выдаёт соединения\ndef bad_factory():\n    raise OSError(\"no db\")\np2 = Pool(bad_factory, 1)\nfor _ in range(3):                      # неудачное создание не «съедает» слот навсегда\n    try: p2.acquire(timeout=0.05)\n    except OSError: pass\nassert p2._created == 0\n\np3 = Pool(factory, 1); p3.acquire()\nres = []\ndef waiter():\n    try: p3.acquire(timeout=5)\n    except PoolClosed: res.append(\"closed\")\nt = threading.Thread(target=waiter); t.start(); time.sleep(0.05)\np3.close(); t.join(5)\nassert res == [\"closed\"]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: как проверять соединение на «протухание» перед выдачей (health check, максимальный возраст)? Как сделать честную очередь ожидающих (FIFO), а не «кто успел»? Что делать, если поток не вернул соединение (лиз с таймаутом)? Чем пул потоков отличается от пула соединений? Нужен ли минимальный размер (прогрев)?'
+- warning: 'Типичная ошибка: создавать соединение под общим lock или не откатывать счётчик при исключении фабрики. Первое замораживает пул на время сетевого вызова, второе незаметно сокращает ёмкость пула до нуля.'
+sources:
+- https://docs.python.org/3/library/threading.html#condition-objects
+- https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager
+- https://docs.python.org/3/library/time.html#time.monotonic

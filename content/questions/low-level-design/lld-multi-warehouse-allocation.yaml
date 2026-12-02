@@ -1,0 +1,44 @@
+slug: lld-multi-warehouse-allocation
+title: 'Распределение заказа по складам: целиком с одного или разбиением'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: 'Заказ содержит несколько позиций (sku — количество). Остатки лежат на нескольких складах. Нужно атомарно распределить заказ: по возможности отгрузить с одного склада, иначе разбить на минимальное разумное число отправок. При нехватке любой позиции не должно измениться ничего.'
+- p: '- `Allocator({warehouse: {sku: qty}})`; `allocate(order) -> {warehouse: {sku: qty}}`; `restore(plan)`.
+
+    - Если есть склад, покрывающий заказ целиком, план состоит из одного склада (при нескольких подходящих — с наименьшим именем).
+
+    - Иначе каждая позиция добирается со складов; предпочтение складам, которые уже участвуют в плане, затем складам с наибольшим остатком по этой позиции; ничья — по имени.
+
+    - Нехватка любой позиции — `Insufficient` с полным словарём недостающих количеств; остатки не меняются.
+
+    - Сумма по плану каждой позиции равна заказу; остатки не уходят ниже нуля; `restore` возвращает остатки точно.
+
+    - Пустой заказ и неположительное количество — `ValueError`; параллельные заказы не продают больше, чем есть.'
+answer:
+- p: 'Алгоритм в три шага под одним замком: проверка выполнимости (для каждого sku суммарный остаток по всем складам не меньше заказа), поиск единого склада и, если его нет, жадное разбиение; затем списание по плану. Выполнимость определяется только суммами по позициям, потому что позиции независимы, поэтому нехватка обнаруживается до любых изменений, и откат не нужен.'
+- h: Идея и инварианты
+- p: 'Инвариант: запас на складе не меньше нуля, а `остаток + план = исходный остаток` для каждой пары склад-sku (закон сохранения, который удобно проверять в тесте). Выполнимость заказа не зависит от порядка выбора складов: если для каждого sku сумма остатков не меньше заказа, жадное разбиение всегда найдёт распределение, ведь для одной позиции любой порядок складов набирает нужное количество.'
+- h: Почему «минимум отправок» — только эвристика
+- p: 'Задача выбрать наименьшее число складов, покрывающих все позиции с учётом количеств, сводится к покрытию множества и NP-трудна. Поэтому сначала проверяем самый ценный случай (один склад), а для разбиения используем жадную эвристику «сначала склады, уже вошедшие в план». Точный перебор разумен лишь при очень малом числе складов (2^k подмножеств). Этот выбор стоит явно проговорить с интервьюером: ожидается не оптимальность, а обоснованность и предсказуемость результата.'
+- h: Контракт ошибок
+- p: '`Insufficient.short` содержит все недостающие позиции сразу, а не первую: UI покажет полный список, а пользователь одним шагом поправит корзину. До изменения состояния выполняются все проверки; поэтому исключение никогда не оставляет частично списанных остатков. `restore` принимает ровно тот план, который вернул `allocate`, и используется при отмене заказа.'
+- h: Конкуренция
+- p: 'Один замок на аллокатор; это нормально, пока операция короткая и локальна. Если склады независимы и заказов много, замок можно разделить по складам, но тогда списание по плану должно брать замки в порядке имён складов (см. задачу о переводах между счетами), а выбор плана превращается в «оптимистичный»: чтение, план, условное списание и повтор при конфликте.'
+- h: Тесты
+- p: Заказ целиком с одного склада выбирает наименьшее имя; разбиение с добором; нехватка двух позиций возвращает обе и не меняет остатки; закон сохранения и суммы плана на случайных данных; соответствие `Insufficient` проверке по суммам; гонка потоков за общий остаток.
+- h: Реализация и тесты
+- code: "import random, threading\n\nclass Insufficient(Exception):\n    def __init__(self, short):\n        super().__init__(short)\n        self.short = short\n\nclass Allocator:\n    def __init__(self, stock):\n        self.s = {w: dict(d) for w, d in stock.items()}\n        self._lock = threading.Lock()\n\n    def _total(self, sku):\n        return sum(d.get(sku, 0) for d in self.s.values())\n\n    def allocate(self, order):\n        if not order or any(q <= 0 for q in order.values()):\n            raise ValueError(order)\n        with self._lock:\n            short = {k: q - self._total(k) for k, q in order.items() if self._total(k) < q}\n            if short:\n                raise Insufficient(short)\n            plan = {}\n            for w in sorted(self.s):\n                if all(self.s[w].get(k, 0) >= q for k, q in order.items()):\n                    plan = {w: dict(order)}\n                    break\n            else:\n                for sku in sorted(order):\n           \
+    \         need = order[sku]\n                    for w in sorted(self.s, key=lambda w: (w not in plan, -self.s[w].get(sku, 0), w)):\n                        take = min(need, self.s[w].get(sku, 0))\n                        if take:\n                            plan.setdefault(w, {})[sku] = take\n                            need -= take\n                        if need == 0:\n                            break\n            for w, items in plan.items():\n                for sku, q in items.items():\n                    self.s[w][sku] -= q\n            return plan\n\n    def restore(self, plan):\n        with self._lock:\n            for w, items in plan.items():\n                for sku, q in items.items():\n                    self.s[w][sku] = self.s[w].get(sku, 0) + q\n\na = Allocator({\"w1\": {\"A\": 5, \"B\": 1}, \"w2\": {\"A\": 5, \"B\": 5}, \"w3\": {\"A\": 9}})\nassert a.allocate({\"A\": 4, \"B\": 1}) == {\"w1\": {\"A\": 4, \"B\": 1}}          # целиком, наименьшее имя\nassert a.allocate({\"\
+    A\": 4, \"B\": 3}) == {\"w2\": {\"A\": 4, \"B\": 3}}\nbefore = {w: dict(d) for w, d in a.s.items()}\ntry: a.allocate({\"A\": 100, \"B\": 100}); assert False\nexcept Insufficient as e: assert e.short == {\"A\": 100 - 11, \"B\": 100 - 2}\nassert a.s == before\nplan = a.allocate({\"A\": 8, \"B\": 2})                  # w3 даёт 8 A, но B только у w1/w2 -> два склада\nassert sum(p[\"A\"] for p in plan.values() if \"A\" in p) == 8 and sum(p.get(\"B\", 0) for p in plan.values()) == 2\na.restore(plan); assert a.s == before\nfor bad in ({}, {\"A\": 0}, {\"A\": -1}):\n    try: a.allocate(bad); assert False\n    except ValueError: pass\nrandom.seed(9)\nfor _ in range(400):\n    stock = {\"w%d\" % i: {k: random.randint(0, 6) for k in \"ABC\" if random.random() < 0.7} for i in range(3)}\n    a = Allocator(stock)\n    start = {w: dict(d) for w, d in a.s.items()}\n    order = {k: random.randint(1, 9) for k in \"ABC\" if random.random() < 0.6} or {\"A\": 1}\n    feasible = all(sum(d.get(k, 0) for d\
+    \ in start.values()) >= q for k, q in order.items())\n    try:\n        plan = a.allocate(order)\n    except Insufficient as e:\n        assert not feasible and a.s == start\n        continue\n    assert feasible\n    for k, q in order.items():\n        assert sum(p.get(k, 0) for p in plan.values()) == q\n    for w in start:\n        for k in set(start[w]) | set(order):\n            assert a.s[w].get(k, 0) + plan.get(w, {}).get(k, 0) == start[w].get(k, 0)\n            assert a.s[w].get(k, 0) >= 0\n    if any(all(d.get(k, 0) >= q for k, q in order.items()) for d in start.values()):\n        assert len(plan) == 1\nb = Allocator({\"w1\": {\"A\": 5}, \"w2\": {\"A\": 5}}); ok = []\ndef worker(i):\n    try: b.allocate({\"A\": 1}); ok.append(i)\n    except Insufficient: pass\nts = [threading.Thread(target=worker, args=(i,)) for i in range(20)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(ok) == 10 and b._total(\"A\") == 0\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не списывайте склад за складом по ходу построения плана и не откатывайте при нехватке: исключение посередине или параллельный заказ оставят остатки в промежуточном состоянии. Сначала полная проверка выполнимости и построение плана, затем применение. Не обещайте оптимальное число отправок — задача NP-трудна.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/functions.html#sorted

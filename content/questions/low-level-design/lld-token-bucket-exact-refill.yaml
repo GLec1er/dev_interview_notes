@@ -1,0 +1,42 @@
+slug: lld-token-bucket-exact-refill
+title: Токен-бакет с точным пополнением и подсказкой retry_after
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Реализуйте ограничитель частоты на токен-бакете для одного клиента. Бакет вмещает `capacity` токенов и пополняется со скоростью `rate` токенов в секунду. Время даёт внедряемая функция `clock`.
+- p: '- `TokenBucket(capacity, rate, clock)`; `try_acquire(n=1) -> bool`; `retry_after(n=1)` — через сколько секунд запрос на `n` токенов пройдёт.
+
+    - В начале бакет полон. Токенов никогда не больше `capacity`.
+
+    - Запрос, на который не хватает токенов, отклоняется без изменения состояния (токены не списываются частично).
+
+    - `n <= 0` или `n > capacity` — `ValueError`: такой запрос не пройдёт никогда.
+
+    - Если часы пошли назад (коррекция времени), токены не должны ни пропадать, ни появляться.
+
+    - Пополнение вычисляется точно, без накопления ошибок плавающей арифметики на долгих интервалах.'
+answer:
+- p: 'Состояние — число токенов и время последнего пополнения. Фоновый таймер не нужен: при каждом обращении токены «догоняются» формулой `min(capacity, tokens + elapsed·rate)`. Для точности токены и время хранятся в `Fraction`, и тогда тысячи мелких шагов дают тот же результат, что и один большой.'
+- h: Идея и инвариант
+- p: 'Инвариант: `0 <= tokens <= capacity` после каждой операции, а `last` не убывает. Из него следует главное свойство: число принятых токенов за любой интервал длины `T` не превышает `capacity + rate·T`. Ленивое пополнение эквивалентно непрерывному, потому что между обращениями с токенами ничего не происходит.'
+- h: Состояние и интерфейс
+- p: '`tokens: Fraction`, `last: Fraction`. `try_acquire` атомарно (под замком) делает пополнение, проверку и списание. `retry_after` — чистая функция состояния: `(n - tokens) / rate`, если токенов не хватает, и `0` иначе. Она не списывает токены, поэтому вызывается из обработчика отказа для заголовка `Retry-After`.'
+- h: Контракт ошибок
+- p: 'Отказ — это возвращаемое значение `False`, а не исключение: ограничитель вызывается в горячем пути, а отказ — обычный исход. `ValueError` — только для невозможных запросов; без него клиент с `n > capacity` получал бы бесконечные отказы с осмысленным, но бесполезным `retry_after`. Если часы шагнули назад, `last` не меняется и пополнение пропускается, пока время не догонит `last`.'
+- h: Точность
+- p: 'С числами `float` ошибка накапливается: после миллиона шагов по 0.1 секунды сумма отличается от 100000. Для ограничителя это обычно терпимо, но граничные тесты на «ровно один токен в момент 0.5 с» становятся хрупкими. `Fraction` даёт точные проверки; в продакшене чаще применяют целые «микротокены» и целые микросекунды.'
+- h: Тесты
+- p: Опустошение, отказ без списания, пополнение через `retry_after` (в момент `retry_after` запрос проходит, на миг раньше — нет), потолок `capacity` после долгого простоя, ход часов назад, и свойство верхней границы на случайных последовательностях.
+- h: Реализация и тесты
+- code: "import random, threading\nfrom fractions import Fraction as F\n\nclass TokenBucket:\n    def __init__(self, capacity, rate, clock):\n        self.cap, self.rate, self.clock = F(capacity), F(rate), clock\n        self.tokens, self.last = self.cap, F(clock())\n        self._lock = threading.Lock()\n\n    def _refill(self):\n        now = F(self.clock())\n        if now > self.last:\n            self.tokens = min(self.cap, self.tokens + (now - self.last) * self.rate)\n            self.last = now\n\n    def try_acquire(self, n=1):\n        if n <= 0 or n > self.cap:\n            raise ValueError(n)\n        with self._lock:\n            self._refill()\n            if self.tokens < n:\n                return False\n            self.tokens -= n\n            return True\n\n    def retry_after(self, n=1):\n        with self._lock:\n            self._refill()\n            return max(F(0), (n - self.tokens) / self.rate)\n\nt = [F(0)]\nb = TokenBucket(10, 2, lambda: t[0])\nassert b.try_acquire(10)\
+    \ and not b.try_acquire(1)\nassert b.retry_after(1) == F(1, 2) and b.tokens == 0\nt[0] = F(1, 2) - F(1, 100); assert not b.try_acquire(1)\nt[0] = F(1, 2); assert b.try_acquire(1) and not b.try_acquire(1)\nt[0] = F(1000); assert b.try_acquire(10) and not b.try_acquire(1)   # потолок capacity\nt[0] = F(900); assert not b.try_acquire(1)                          # время назад: ничего нового\nt[0] = F(1000) + F(1, 2); assert b.try_acquire(1)\nfor bad in (0, 11):\n    try: b.try_acquire(bad); assert False\n    except ValueError: pass\nrandom.seed(5)\nfor _ in range(200):\n    t = [F(0)]; b = TokenBucket(5, F(3, 2), lambda: t[0]); got = 0\n    for _ in range(60):\n        t[0] += F(random.randint(0, 20), 10)\n        n = random.randint(1, 5)\n        if b.try_acquire(n):\n            got += n\n        assert 0 <= b.tokens <= 5\n        assert got <= 5 + F(3, 2) * t[0]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не храните `last` как «время последнего запроса» и не обновляйте его при отказе без пополнения токенов: тогда частые отказные запросы бесконечно «съедают» интервал и бакет никогда не наполняется. Обновляйте `last` строго вместе с токенами.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/fractions.html

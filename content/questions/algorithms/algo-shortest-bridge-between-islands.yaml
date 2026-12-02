@@ -1,0 +1,26 @@
+slug: algo-shortest-bridge-between-islands
+title: Кратчайший мост между двумя островами
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'На сетке из 0 (вода) и 1 (суша) ровно два острова: острова — это группы клеток 1, соединённых по четырём сторонам. За одну операцию клетку воды можно превратить в сушу. Найдите минимальное число операций, чтобы острова соединились. Пример: [[0,1],[1,0]] → 1. Пример 2: [[0,1,0],[0,0,0],[0,0,1]] → 2. Пример 3: [[1,1,1,1,1],[1,0,0,0,1],[1,0,1,0,1],[1,0,0,0,1],[1,1,1,1,1]] → 1.'
+answer:
+- p: 'Находим любой один остров поиском в глубину (с явным стеком), помечаем его клетки и кладём в очередь как набор источников. Затем многоисточниковый обход в ширину по воде: первый раз, когда достигаем клетку второго острова, число пройденных уровней — ответ.'
+- h: Идея и инвариант
+- p: Каждый уровень BFS отвечает «клетки воды на расстоянии d от первого острова». Достигнув чужой суши на шаге d, мы прошли d − 1 клеток воды (текущий уровень считается по клеткам воды); в коде удобно считать пройденные уровни воды. Первое достижение гарантирует минимум, потому что BFS расширяется равномерно во всех направлениях. Другой путь — найти оба острова и взять минимум манхэттенских расстояний минус один; он верен именно для ровно двух островов, так как между ближайшими клетками двух островов нет чужой суши, и мы используем его как независимую проверку на малых случайных сетках.
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\ndef bridge(grid):\n    n, m = len(grid), len(grid[0])\n    seen = [[False] * m for _ in range(n)]\n    start = next((i, j) for i in range(n) for j in range(m) if grid[i][j])\n    q, stack = deque(), [start]\n    seen[start[0]][start[1]] = True\n    while stack:\n        i, j = stack.pop()\n        q.append((i, j, 0))\n        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):\n            a, b = i + di, j + dj\n            if 0 <= a < n and 0 <= b < m and grid[a][b] and not seen[a][b]:\n                seen[a][b] = True\n                stack.append((a, b))\n    while q:\n        i, j, d = q.popleft()\n        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):\n            a, b = i + di, j + dj\n            if 0 <= a < n and 0 <= b < m and not seen[a][b]:\n                if grid[a][b]:\n                    return d\n                seen[a][b] = True\n                q.append((a, b, d + 1))\n    return -1\n\n\ndef islands(grid):\n\
+    \    n, m = len(grid), len(grid[0])\n    comp, res = {}, []\n    for i in range(n):\n        for j in range(m):\n            if grid[i][j] and (i, j) not in comp:\n                cells, st = [], [(i, j)]\n                comp[(i, j)] = 1\n                while st:\n                    x, y = st.pop()\n                    cells.append((x, y))\n                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):\n                        a, b = x + dx, y + dy\n                        if 0 <= a < n and 0 <= b < m and grid[a][b] and (a, b) not in comp:\n                            comp[(a, b)] = 1\n                            st.append((a, b))\n                res.append(cells)\n    return res\n\n\ndef brute(grid):\n    a, b = islands(grid)\n    return min(abs(x - u) + abs(y - v) for x, y in a for u, v in b) - 1\n\n\nassert bridge([[0, 1], [1, 0]]) == 1\nassert bridge([[0, 1, 0], [0, 0, 0], [0, 0, 1]]) == 2\nassert bridge([[1, 1, 1, 1, 1], [1, 0, 0, 0, 1], [1, 0, 1, 0, 1], [1, 0, 0, 0,\
+    \ 1], [1, 1, 1, 1, 1]]) == 1\ntested = 0\nwhile tested < 1500:\n    n, m = random.randint(2, 6), random.randint(2, 6)\n    g = [[int(random.random() < 0.3) for _ in range(m)] for _ in range(n)]\n    if sum(g[i][j] for i in range(n) for j in range(m)) and len(islands(g)) == 2:\n        assert bridge(g) == brute(g), g\n        tested += 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(nm), память O(nm).
+- warning: 'Не смешивайте уровни: расстояние в клетках воды на единицу меньше расстояния до клетки суши. Помечайте клетки при постановке в очередь, а не при извлечении, иначе клетки будут обрабатываться многократно.'
+sources:
+- https://leetcode.com/problems/shortest-bridge/
+- https://cp-algorithms.com/graph/breadth-first-search.html

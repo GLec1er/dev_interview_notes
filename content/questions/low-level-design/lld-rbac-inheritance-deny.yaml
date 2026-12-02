@@ -1,0 +1,41 @@
+slug: lld-rbac-inheritance-deny
+title: Проверка прав по ролям с наследованием и приоритетом запретов
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: В сервисе документов права выдаются ролями. Роли наследуют друг друга, права записываются шаблонами (`doc:read`, `doc:*`, `*`), а явный запрет сильнее любого разрешения.
+- p: '- `role(name, allow=(), deny=(), parents=())`; `assign(user, role)`; `can(user, perm) -> bool`.
+
+    - Шаблон `*` совпадает с любым правом; `ns:*` — с любым правом пространства (`doc:*` совпадает с `doc:read`, но не с `docs:read` и не с `doc`); иначе — точное равенство.
+
+    - Пользователь получает права всех своих ролей и всех их предков (наследование транзитивно, допускает несколько родителей).
+
+    - Если хоть один шаблон запрета подходит — отказ, даже если разрешение дано шаблоном `*` или более специфичным. Нет совпадений — отказ.
+
+    - Родители должны быть определены заранее (`KeyError`); повторное определение роли не должно создавать цикл (`ValueError`); неизвестный пользователь — `False`.
+
+    - Пример: `viewer: allow doc:read`; `editor(parent viewer): allow doc:write`; `admin(parent editor): allow *`; запрет `doc:delete` на `editor` лишает права удаления и `admin`.'
+answer:
+- p: 'Права пользователя — объединение разрешений и запретов по замыканию его ролей по наследованию. Проверка: сначала любой подходящий запрет даёт `False`, затем любое подходящее разрешение — `True`, иначе `False`. Замыкание строится обходом графа ролей с множеством посещённых, поэтому ромбовидное наследование безопасно.'
+- h: Состояние и инварианты
+- p: 'Роль — тройка `(allow, deny, parents)`. Граф ролей — ациклический: это инвариант, который нужно удерживать при каждом определении, поскольку повторное определение уже существующей роли может добавить ребро «вверх». Проверка: имя новой роли не должно входить в замыкание её родителей. Решение `can` — чистая функция от текущего графа и назначений.'
+- h: Модель «запрет побеждает»
+- p: 'Это самая простая из безопасных моделей: запрет нельзя случайно «перекрыть» ролью выше. Цена — невозможность «исключения из запрета» (администратору всё же нужно удалить документ): такие случаи решают отдельной ролью, не наследующей запрещающую, либо переходом к моделям с приоритетами и областями действия (см. иерархические ACL). Нужно также обсудить порядок вычисления в больших системах: шаблоны индексируют по пространству имён, а результаты кэшируют на пользователя с инвалидацией при изменении ролей.'
+- h: Типичные ошибки
+- p: 'Проверка по первому найденному правилу в порядке обхода: результат зависит от порядка ролей. Рекурсия без множества посещённых на ромбовидном наследовании и бесконечная рекурсия на цикле. Шаблон `doc:*`, реализованный через `startswith(''doc'')`, пропускающий `docs:read`. Отсутствие проверки существования родителя, из-за которой опечатка в имени тихо превращается в роль без прав.'
+- h: Тесты
+- p: Наследование прав; запрет у предка перекрывает разрешение потомка; границы шаблонов; несколько ролей; неизвестный пользователь; цикл при переопределении; несуществующий родитель.
+- h: Реализация и тесты
+- code: "class Rbac:\n    def __init__(self): self.roles, self.users = {}, {}\n    def _closure(self, names):\n        seen, stack = set(), list(names)\n        while stack:\n            r = stack.pop()\n            if r not in seen: seen.add(r); stack.extend(self.roles[r][2])\n        return seen\n    def role(self, name, allow=(), deny=(), parents=()):\n        for p in parents:\n            if p not in self.roles: raise KeyError(p)\n        if name in self._closure(parents): raise ValueError(f\"cycle through {name}\")\n        self.roles[name] = (set(allow), set(deny), tuple(parents))\n    def assign(self, user, role):\n        if role not in self.roles: raise KeyError(role)\n        self.users.setdefault(user, set()).add(role)\n    @staticmethod\n    def _m(pat, perm): return pat == \"*\" or pat == perm or (pat.endswith(\":*\") and perm.startswith(pat[:-1]))\n    def can(self, user, perm):\n        rs = self._closure(self.users.get(user, ()))\n        if any(Rbac._m(p, perm) for r in\
+    \ rs for p in self.roles[r][1]): return False\n        return any(Rbac._m(p, perm) for r in rs for p in self.roles[r][0])\nr = Rbac()\nr.role(\"viewer\", allow=[\"doc:read\"]); r.role(\"editor\", allow=[\"doc:write\"], parents=[\"viewer\"])\nr.role(\"admin\", allow=[\"*\"], parents=[\"editor\"])\nfor u, role in [(\"v\", \"viewer\"), (\"e\", \"editor\"), (\"a\", \"admin\")]: r.assign(u, role)\nassert r.can(\"v\", \"doc:read\") and not r.can(\"v\", \"doc:write\")\nassert r.can(\"e\", \"doc:read\") and r.can(\"e\", \"doc:write\") and not r.can(\"e\", \"user:ban\")\nassert r.can(\"a\", \"doc:delete\") and r.can(\"a\", \"user:ban\") and not r.can(\"nobody\", \"doc:read\")\nr.role(\"editor\", allow=[\"doc:write\"], deny=[\"doc:delete\"], parents=[\"viewer\"])\nassert not r.can(\"a\", \"doc:delete\") and r.can(\"a\", \"doc:write\") and r.can(\"a\", \"user:ban\")\nr.role(\"docs\", allow=[\"doc:*\"]); r.assign(\"d\", \"docs\")\nassert r.can(\"d\", \"doc:read\") and not r.can(\"d\", \"docs:read\"\
+    ) and not r.can(\"d\", \"doc\")\nr.role(\"left\", allow=[\"x\"], parents=[\"viewer\"]); r.role(\"right\", allow=[\"y\"], parents=[\"viewer\"])\nr.role(\"top\", parents=[\"left\", \"right\"]); r.assign(\"t\", \"top\")\nassert r.can(\"t\", \"x\") and r.can(\"t\", \"y\") and r.can(\"t\", \"doc:read\")\nfor bad, exc in [(lambda: r.role(\"viewer\", parents=[\"admin\"]), ValueError), (lambda: r.role(\"n\", parents=[\"ghost\"]), KeyError),\n                 (lambda: r.assign(\"u\", \"ghost\"), KeyError), (lambda: r.role(\"viewer\", parents=[\"viewer\"]), ValueError)]:\n    try: bad(); assert False\n    except exc: pass\nassert r.can(\"v\", \"doc:read\")\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не решайте «по первому совпавшему правилу»: результат будет зависеть от порядка ролей. Не обходите граф наследования без множества посещённых — ромбы и циклы зациклят проверку. Шаблон `ns:*` должен сравнивать префикс вместе с двоеточием, иначе пространство `docs` попадёт под `doc`.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset
+- https://docs.python.org/3/library/stdtypes.html#str.startswith

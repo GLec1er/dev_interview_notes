@@ -1,0 +1,31 @@
+slug: ml-onehot-unseen-categories
+title: Новая категория в проде ломает кодирование
+category: machine-learning
+difficulty: easy
+companies: []
+question:
+- p: Модель обучена на признаке `city` с тремя городами и редкими значениями. В проде приходит заявка из города, которого не было в обучении, и сервис падает с `ValueError` из `OneHotEncoder`.
+- p: Объясните, какие есть настройки `OneHotEncoder` для неизвестных и редких категорий, чем они отличаются и какие побочные эффекты у каждой.
+- p: '- Обучающая выборка: msk 5, spb 4, kzn 1, nsk 1.
+
+    - В тесте встречаются `msk`, `ekb` (новый) и `kzn` (редкий).
+
+    - Нужны проверяемые ответы про форму и названия выходных колонок.'
+answer:
+- p: '`OneHotEncoder` по умолчанию бросает ошибку на категории, которых не было при `fit`. Для прода ставят `handle_unknown=''ignore''`: неизвестное значение кодируется строкой из нулей. Если нужно ещё и сливать редкие значения, используют `handle_unknown=''infrequent_if_exist''` с `min_frequency` или `max_categories`: редкие и новые идут в одну колонку `infrequent_sklearn`.'
+- h: Что выбирать
+- p: '- `error` (по умолчанию): хорош на этапе разработки, потому что ловит изменение схемы данных, но неприемлем для сервиса без обработки исключений.
+
+    - `ignore`: все нули; для линейной модели это эквивалентно «категории референсного уровня», что может быть неверным смыслово. Деревья просто пойдут по другой ветке.
+
+    - `infrequent_if_exist` + `min_frequency`: редкие категории (где мало данных для надёжной оценки коэффициента) делят одну колонку с новыми. Это и компактнее, и честнее: модель видела «редких» в обучении и умеет с ними работать.'
+- h: Проверка
+- code: "import pandas as pd\nfrom sklearn.preprocessing import OneHotEncoder\n\ntrain = pd.DataFrame({\"city\": [\"msk\"] * 5 + [\"spb\"] * 4 + [\"kzn\", \"nsk\"]})\ntest = pd.DataFrame({\"city\": [\"msk\", \"ekb\", \"kzn\"]})\n\nstrict = OneHotEncoder().fit(train)\ntry:\n    strict.transform(test)\n    raise SystemExit(\"must fail\")\nexcept ValueError:\n    pass\n\nenc = OneHotEncoder(handle_unknown=\"ignore\").fit(train)\nout = enc.transform(test).toarray()\nassert list(enc.categories_[0]) == [\"kzn\", \"msk\", \"nsk\", \"spb\"]\nassert out[1].sum() == 0                  # неизвестный город: все нули\nassert out[0].tolist() == [0, 1, 0, 0]\n\n# редкие категории сливаются в одну колонку\nrare = OneHotEncoder(handle_unknown=\"infrequent_if_exist\", min_frequency=3).fit(train)\nnames = list(rare.get_feature_names_out())\nassert names == [\"city_msk\", \"city_spb\", \"city_infrequent_sklearn\"], names\no2 = rare.transform(test).toarray()\nassert o2[1].tolist() == [0, 0, 1] and o2[2].tolist()\
+    \ == [0, 0, 1]\nprint(\"ok\")\n"
+  lang: python
+- h: Тонкости
+- p: Порядок колонок определяется отсортированными категориями на момент `fit`; сохраняйте энкодер вместе с моделью, а не пересчитывайте по новым данным. Для высокой кардинальности (тысячи значений) one-hot раздувает матрицу, и тогда применяют target encoding внутри CV, хеширование или эмбеддинги. Параметр `drop='first'` нужен только для линейных моделей без регуляризации (мультиколлинеарность), для остальных он не нужен и усложняет интерпретацию.
+- warning: '`pd.get_dummies` отдельно на train и test даёт разные наборы колонок: новые категории исчезают, порядок плывёт. Для воспроизводимой подготовки используйте обучаемый энкодер в пайплайне.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OneHotEncoder.html
+- https://scikit-learn.org/stable/modules/preprocessing.html#encoding-categorical-features

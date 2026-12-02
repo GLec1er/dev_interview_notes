@@ -9,6 +9,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
 - company: flexport
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Flexport/5.%20All.csv
+- company: abridge
+  source: https://www.fastprep.io/problems/abridge-clone-graph
 question:
 - p: Дана вершина связного неориентированного графа, у каждой вершины есть значение и список соседей. Верните глубокую копию графа.
 answer:

@@ -1,0 +1,26 @@
+slug: sql-jsonb-to-recordset-order-lines
+title: Строки заказа из jsonb-массива через jsonb_to_recordset
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В orders(id, payload jsonb) заказ хранит массив позиций: заказ 1 — pen (2 шт. по 1.5) и ink (1 по 7), заказ 2 — pen (4 по 1.5) и pad (1 без цены). Разверните позиции в строки с типами, посчитайте по артикулу выручку qty·price и число позиций. Позиция без цены даёт выручку NULL (не 0). Выведите артикул, выручку и число строк.'
+answer:
+- p: 'jsonb_to_recordset превращает массив объектов в набор строк с заданными столбцами и типами: AS r(sku text, qty int, price numeric). Вызывается через неявный LATERAL, поэтому имеет доступ к столбцу payload каждой строки orders.'
+- h: Ход решения
+- p: 'Типы указываются явно, и отсутствующее поле становится NULL — поэтому qty·price для pad равно NULL, а sum по группе игнорирует NULL, но если все значения группы NULL, результат NULL, и COALESCE нужен, только когда желателен 0. count(*) считает строки, count(price) — только известные цены. Преобразование типа числовых полей из JSON к numeric сохраняет десятичные значения без ошибки округления двоичной дроби. Для вложенных объектов можно использовать jsonb_to_record, а для массива скаляров — jsonb_array_elements_text. Если в данных ключ называется иначе, поле просто остаётся NULL, а не вызывает ошибку, что маскирует опечатки: проверяйте число непустых значений.'
+- h: Запрос
+- code: "CREATE TEMP TABLE orders(id int, payload jsonb);\nINSERT INTO orders VALUES\n  (1, '[{\"sku\":\"pen\",\"qty\":2,\"price\":1.5},{\"sku\":\"ink\",\"qty\":1,\"price\":7}]'),\n  (2, '[{\"sku\":\"pen\",\"qty\":4,\"price\":1.5},{\"sku\":\"pad\",\"qty\":1}]');\nSELECT r.sku, sum(r.qty * r.price) AS revenue, count(*) AS lines\nFROM orders o, jsonb_to_recordset(o.payload) AS r(sku text, qty int, price numeric)\nGROUP BY r.sku\nORDER BY r.sku;\n"
+  lang: sql
+  runnable: true
+  expect: 'ink|7|1
+
+    pad||1
+
+    pen|9.0|2
+
+    '
+- warning: 'Отсутствующее поле становится NULL, а не ошибкой: опечатка в ключе даст пустые значения. Сумма группы из одних NULL — NULL, а не 0.'
+sources:
+- https://www.postgresql.org/docs/15/functions-json.html
+- https://www.postgresql.org/docs/15/datatype-json.html

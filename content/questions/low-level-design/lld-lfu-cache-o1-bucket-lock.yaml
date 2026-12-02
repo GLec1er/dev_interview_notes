@@ -1,0 +1,43 @@
+slug: lld-lfu-cache-o1-bucket-lock
+title: LFU-кэш с O(1) операциями и потокобезопасностью
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: Реализуйте `LFUCache(capacity)`, который при переполнении вытесняет наименее часто используемый ключ, а среди равных по частоте — наиболее давно использованный. Все операции за O(1), доступ из многих потоков.
+- p: 'Требования:
+
+    - `get(key, default=None)` и `put(key, value)` увеличивают частоту ключа; `put` существующего ключа обновляет значение и тоже считается использованием
+
+    - новый ключ при переполнении вытесняет ключ с минимальной частотой, при равенстве — самый давний
+
+    - `capacity < 1` — `ValueError`; размер не превышает `capacity`
+
+    - структура должна выдерживать параллельные `get`/`put` без нарушения внутренней согласованности'
+- p: Как проверить корректность вытеснения, а не только размер? Подумайте об эталонной медленной модели и случайных последовательностях операций.
+answer:
+- p: 'Три словаря: `key -> value`, `key -> freq` и `freq -> OrderedDict(ключи по давности)`, плюс `min_freq`. Использование ключа переносит его из корзины `f` в корзину `f+1` (в конец, как самый свежий). Вытеснение — `popitem(last=False)` из корзины `min_freq`. Всё это O(1).'
+- h: Интерфейс и состояние
+- p: 'Состояние защищено одним `Lock`. Главная тонкость — `min_freq`: если после переноса корзина `min_freq` опустела, минимум увеличивается на 1 (ключ как раз в корзине `f+1`). После вставки нового ключа `min_freq = 1`. Пустые корзины удаляются, чтобы словарь корзин не рос.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: набор ключей в `vals`, `freq` и объединении корзин одинаков; `min_freq` равен минимальной непустой частоте; `len <= capacity`. Вытеснение выполняется до вставки нового ключа, иначе новый ключ мог бы вытеснить сам себя. Ошибка конструктора — `ValueError`. Обновление значения существующего ключа не должно приводить к вытеснению.'
+- h: Конкурентность
+- p: 'Поскольку `get` изменяет структуру (частоты), он не может быть «читающей» операцией: одного `Lock` достаточно, а RW-lock бесполезен. Тест на потоках проверяет не результаты, а внутреннюю согласованность: размер, совпадение наборов ключей и суммарный размер корзин. Для горячих кэшей шардируют по хэшу ключа.'
+- h: Тесты
+- p: 'Базовый сценарий: ёмкость 2, ключ 1 прочитан, вставка 3 вытесняет 2; затем вставка 4 вытесняет 1, а не 3 (частоты равны, 1 давнее). Главный тест — сверка со «наивной» реализацией (поиск минимума по `(freq, last_used)` за O(n)) на 300 случайных последовательностях: результаты `get` и размеры обязаны совпасть. Плюс стресс на 6 потоках с проверкой согласованности структур.'
+- code: "import random\nimport threading\nfrom collections import OrderedDict, defaultdict\n\n\nclass LFUCache:\n    \"\"\"O(1) get/put. Вытесняется ключ с минимальной частотой, среди равных - самый давний.\"\"\"\n\n    def __init__(self, capacity):\n        if capacity < 1:\n            raise ValueError(\"capacity >= 1\")\n        self._cap = capacity\n        self._vals, self._freq = {}, {}\n        self._buckets = defaultdict(OrderedDict)  # частота -> ключи по давности\n        self._min = 0\n        self._lock = threading.Lock()\n\n    def _touch(self, key):\n        f = self._freq[key]\n        bucket = self._buckets[f]\n        del bucket[key]\n        if not bucket:\n            del self._buckets[f]\n            if self._min == f:\n                self._min = f + 1\n        self._freq[key] = f + 1\n        self._buckets[f + 1][key] = None\n\n    def get(self, key, default=None):\n        with self._lock:\n            if key not in self._vals:\n                return default\n   \
+    \         self._touch(key)\n            return self._vals[key]\n\n    def put(self, key, value):\n        with self._lock:\n            if key in self._vals:\n                self._vals[key] = value\n                self._touch(key)\n                return\n            if len(self._vals) >= self._cap:\n                bucket = self._buckets[self._min]\n                victim, _ = bucket.popitem(last=False)\n                if not bucket:\n                    del self._buckets[self._min]\n                del self._vals[victim], self._freq[victim]\n            self._vals[key], self._freq[key] = value, 1\n            self._buckets[1][key] = None\n            self._min = 1\n\n    def __len__(self):\n        with self._lock:\n            return len(self._vals)\n\n\nclass Naive:  # эталон: O(n) на вытеснение\n    def __init__(self, cap):\n        self.cap, self.d, self.tick = cap, {}, 0\n\n    def get(self, k):\n        if k not in self.d:\n            return None\n        self.tick += 1\n\
+    \        v, f, _ = self.d[k]\n        self.d[k] = (v, f + 1, self.tick)\n        return v\n\n    def put(self, k, v):\n        self.tick += 1\n        if k in self.d:\n            self.d[k] = (v, self.d[k][1] + 1, self.tick)\n            return\n        if len(self.d) >= self.cap:\n            del self.d[min(self.d, key=lambda x: (self.d[x][1], self.d[x][2]))]\n        self.d[k] = (v, 1, self.tick)\n\n\nc = LFUCache(2)\nc.put(1, \"a\"); c.put(2, \"b\")\nassert c.get(1) == \"a\"\nc.put(3, \"c\")                       # частоты: 1 -> 2, 2 -> 1: уходит 2\nassert c.get(2) is None and c.get(3) == \"c\"\nc.put(4, \"d\")                       # у 1 и 3 частоты 2: уходит давний из них, то есть 1\nassert c.get(1) is None and c.get(3) == \"c\" and c.get(4) == \"d\"\n\nrng = random.Random(7)\nfor _ in range(300):\n    cap = rng.randint(1, 4)\n    fast, slow = LFUCache(cap), Naive(cap)\n    for _ in range(60):\n        k = rng.randint(0, 6)\n        if rng.random() < 0.5:\n            v = rng.randint(0,\
+    \ 99); fast.put(k, v); slow.put(k, v)\n        else:\n            assert fast.get(k) == slow.get(k)\n    assert len(fast) == len(slow.d) <= cap\n\nbig = LFUCache(20)\ndef work(seed):\n    r = random.Random(seed)\n    for _ in range(3000):\n        k = r.randint(0, 60)\n        big.put(k, k); big.get(r.randint(0, 60))\nts = [threading.Thread(target=work, args=(s,)) for s in range(6)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(big) <= 20 and set(big._vals) == set(big._freq)\nassert sum(len(b) for b in big._buckets.values()) == len(big)\ntry:\n    LFUCache(0); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: проблема «старого горячего» (ключ с большой частотой никогда не вытесняется, даже когда перестал быть нужен) и как её лечат (затухание частот, TinyLFU/W-TinyLFU, окно)? Чем LFU лучше LRU при сканирующих нагрузках? Как реализовать `delete` и не сломать `min_freq` (пересчёт только если опустела минимальная корзина)? Нужен ли TTL?'
+- warning: 'Типичная ошибка: не обновлять `min_freq` при переносе из пустеющей минимальной корзины. Структура тихо вытесняет не того: `min_freq` указывает на несуществующую корзину, и вместо вытеснения возникает `KeyError` или неверная жертва.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.OrderedDict
+- https://docs.python.org/3/library/collections.html#collections.defaultdict
+- https://docs.python.org/3/library/threading.html#lock-objects

@@ -1,0 +1,45 @@
+slug: ai-minimal-diff-slugify-characterization
+title: 'Характеризующие тесты: чинить акценты, не трогая остальное'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Генератор URL-идентификаторов превращает `Café au lait` в `caf-au-lait`. Нужно добавить транслитерацию акцентов так, чтобы все прежние результаты (используются в уже опубликованных ссылках) остались такими же. Ассистент предлагает «упростить» регулярку.
+- code: "import re\n\ndef slugify(title):\n    s = title.strip().lower()\n    s = re.sub(r\"[^a-z0-9]+\", \"-\", s)\n    return s.strip(\"-\")\n"
+  lang: python
+- p: '- Прежнее поведение для ASCII сохраняется: `Hello,  World! -> hello-world`, `  --A--   -> a`, `a_b -> a-b`, `v2.0 (beta) -> v2-0-beta`, пустая строка и `!!!` -> пустая строка, табуляции и переводы строк -> дефис.
+
+    - Новое: `Café au lait -> cafe-au-lait`, `Crème brûlée -> creme-brulee`, `naïve -> naive`.
+
+    - Результат всегда ASCII. Готово, когда зафиксированы характеризующие тесты на старые результаты и добавлены новые, дифф минимален.'
+answer:
+- p: 'Сначала закрепите существующее поведение характеризующими тестами (они пишутся по текущему выводу), потом добавляйте новое. Минимальный патч: две строки с `unicodedata.normalize(''NFKD'', ...)` и `encode(''ascii'', ''ignore'')`. Рефакторинг на `re.sub(r''\W+'', ''-'', ...)` внешне эквивалентен, но `\w` Unicode-aware и включает `_`, поэтому `a_b` остаётся `a_b`, а `é` остаётся в URL.'
+- h: Характеризующие тесты
+- p: 'Для чужого кода и чужих публичных ссылок «правильное» поведение определяется тем, что уже выдавалось. Запустите функцию на 8-10 разнообразных входах, зафиксируйте результаты как ожидаемые и только затем меняйте код. Тесты должны включать пустую строку, строку из знаков, подчёркивание, цифры, табуляцию и перевод строки: именно такие границы ассистент «упрощает» без предупреждения. Теперь любое изменение результата для ASCII бросается в глаза.'
+- h: Минимальный патч
+- p: 'Добавляются две строки перед существующими: нормализация в NFKD разделяет букву и диакритический знак, `encode(''ascii'', ''ignore'').decode()` выбрасывает не-ASCII. Всё остальное не трогается. Ограничения нужно проговорить: `ß` и кириллица исчезнут (для них нужна отдельная таблица транслитерации), а NFKD заменяет и совместимые символы (`ﬁ -> fi`). Это сознательное сужение, его проверяет тест, а не комментарий в ревью.'
+- h: Неверный патч ассистента
+- p: 'Замена регулярки на `\W+` «убирает дублирование»: тесты на обычные заголовки зелёные, но `a_b` теперь остаётся с подчёркиванием, `Café` превращается в `café` с буквой не из ASCII, а старый тест на `a_b -> a-b` падает. Ссылки, уже выданные пользователям, меняются. Часто ассистент ещё добавляет зависимость `python-slugify`, которой нет в окружении и которая иначе обрабатывает символы.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Есть ли характеризующие тесты на прежнее поведение и проходят ли они без изменений?
+
+    - Дифф ограничен причиной (две строки), без переименований и переносов?
+
+    - Не добавлена ли зависимость?
+
+    - Что происходит с символами, которых нет в таблице (кириллица, эмодзи), и совпадает ли это с решением продукта?
+
+    - Идемпотентна ли функция (`slugify(slugify(x)) == slugify(x)`)?'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "import re, unicodedata\n\ndef slug_v0(title):                      # original\n    s = title.strip().lower()\n    s = re.sub(r\"[^a-z0-9]+\", \"-\", s)\n    return s.strip(\"-\")\n\ndef slug_v1(title):                      # fix: two added lines, the rest is untouched\n    s = unicodedata.normalize(\"NFKD\", title).encode(\"ascii\", \"ignore\").decode()\n    s = s.strip().lower()\n    s = re.sub(r\"[^a-z0-9]+\", \"-\", s)\n    return s.strip(\"-\")\n\ndef slug_v2(title):                      # assistant \"cleanup\": \\w is Unicode and includes the underscore\n    return re.sub(r\"[\\W]+\", \"-\", title.strip().lower()).strip(\"-\")\n\nPINNED = [(\"Hello,  World!\", \"hello-world\"), (\"  --A--  \", \"a\"), (\"a_b\", \"a-b\"), (\"v2.0 (beta)\", \"v2-0-beta\"),\n          (\"\", \"\"), (\"!!!\", \"\"), (\"Tab\\tand\\nnewline\", \"tab-and-newline\"), (\"ABC123\", \"abc123\")]\nNEW = [(\"Café au lait\", \"cafe-au-lait\"), (\"Crème brûlée\", \"creme-brulee\"), (\"naïve\", \"naive\")]\n\
+    \ndef failing(f, cases): return [s for s, want in cases if f(s) != want]\n\nassert failing(slug_v0, PINNED) == [] and failing(slug_v0, NEW) == [s for s, _ in NEW]   # old code: bug only in NEW\nassert failing(slug_v1, PINNED) == [] and failing(slug_v1, NEW) == []\nbad = failing(slug_v2, PINNED)\nassert \"a_b\" in bad                                                    # underscore survives\nassert slug_v2(\"Café\") == \"café\" and not slug_v2(\"Café\").isascii()   # non-ASCII leaks into URLs\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Прежде чем менять функцию, на которую уже опираются внешние ссылки, закрепите её текущее поведение тестами. «Эквивалентный» рефакторинг регулярки почти всегда не эквивалентен на краях.
+sources:
+- https://docs.python.org/3/library/unicodedata.html#unicodedata.normalize
+- https://docs.python.org/3/library/re.html#regular-expression-syntax

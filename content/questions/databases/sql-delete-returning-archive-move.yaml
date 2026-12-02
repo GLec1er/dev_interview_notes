@@ -1,0 +1,24 @@
+slug: sql-delete-returning-archive-move
+title: 'Перенос строк в архив одним оператором: DELETE … RETURNING'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В tasks(id, status, closed_at) нужно переместить в tasks_archive все выполненные задачи, закрытые до 1 марта 2026 года, так, чтобы строка не потерялась и не осталась дублем даже при сбое между шагами. Пример: задачи 1 и 4 (done, январь) переезжают в архив, 2 (open) и 3 (done, апрель) остаются.'
+answer:
+- p: 'Модифицирующий CTE: WITH moved AS (DELETE … RETURNING *) INSERT INTO tasks_archive SELECT * FROM moved. Удаление и вставка выполняются в одном операторе, поэтому атомарны: либо переехали все выбранные строки, либо ни одна.'
+- h: Ход решения
+- p: Два отдельных оператора (INSERT … SELECT, затем DELETE) оставляют окно, в котором параллельная транзакция может изменить строку между шагами; в одном операторе перенос выполняется на одном снимке данных. RETURNING * отдаёт удалённые строки со всеми столбцами, поэтому архивная таблица, созданная через LIKE, принимает их без перечисления. Если таблица архива имеет другой набор столбцов, перечисляйте их явно. Для больших объёмов удаляйте пачками с ограничением (по первичному ключу из подзапроса с LIMIT и FOR UPDATE SKIP LOCKED), чтобы не держать долгую транзакцию и блокировки. Внешние ключи на удаляемые строки нужно учесть заранее, иначе удаление упадёт или каскадно заденет другие таблицы.
+- h: Запрос
+- code: "CREATE TEMP TABLE tasks(id int PRIMARY KEY, status text, closed_at date);\nCREATE TEMP TABLE tasks_archive(LIKE tasks);\nINSERT INTO tasks VALUES (1,'done','2026-01-10'),(2,'open',NULL),(3,'done','2026-04-01'),(4,'done','2026-01-20');\nWITH moved AS (\n  DELETE FROM tasks WHERE status = 'done' AND closed_at < '2026-03-01' RETURNING *\n)\nINSERT INTO tasks_archive SELECT * FROM moved;\nSELECT 'tasks|' || string_agg(id::text, ',' ORDER BY id) FROM tasks;\nSELECT 'archive|' || string_agg(id::text, ',' ORDER BY id) FROM tasks_archive;\n"
+  lang: sql
+  runnable: true
+  expect: 'tasks|2,3
+
+    archive|1,4
+
+    '
+- warning: Не разделяйте перенос на два оператора вне транзакции. Если столбцы таблиц различаются, SELECT * из CTE не подойдёт. Большие переносы делайте пачками.
+sources:
+- https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING
+- https://www.postgresql.org/docs/15/dml-returning.html

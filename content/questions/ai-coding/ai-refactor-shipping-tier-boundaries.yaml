@@ -1,0 +1,68 @@
+slug: ai-refactor-shipping-tier-boundaries
+title: 'Рефакторинг тарифов доставки: граница тарифа не должна сдвинуться'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: 'Функция расчёта доставки разрослась из вложенных `if`. Ассистенту поручили «переписать на таблицу тарифов, чтобы добавлять новые легко». Прежде чем что-то менять, нужно зафиксировать фактическое поведение (characterization tests), включая странные места: они работают в проде, и вы не знаете, кто на них полагается.'
+- p: '- Публичная сигнатура `shipping_cents(weight_kg, zone, order_cents)` и результаты не меняются ни для одного входа.
+
+    - Сначала напишите тесты на текущее поведение (они зелёные на исходнике), потом рефакторинг.
+
+    - Особое внимание границам весов и порядку применения зональных правил.
+
+    - Исправлять «подозрительные» места в этой задаче нельзя: их выносят в отдельный тикет.'
+- p: 'Исходный модуль `shipping.py`:'
+- code: "def shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    if weight_kg < 1:\n        fee = 300\n    elif weight_kg <= 5:\n        fee = 500\n    elif weight_kg <= 20:\n        fee = 900\n    else:\n        fee = 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_tier_edges():\n    cases = [(0.5, 300), (1, 500), (5, 500), (5.01, 900), (20, 900)]\n    for w, fee in cases:\n        assert shipping_cents(w, \"city\", 100) == fee, w\n\n\ndef test_overweight_truncates():\n    assert shipping_cents(20.9, \"city\", 0) == 900\n    assert shipping_cents(21, \"city\", 0) == 1000\n    assert shipping_cents(25.5, \"city\", 0) == 1400\n\n\ndef test_remote_surcharge_even_for_big_order():\n    assert shipping_cents(1, \"remote\", 9000) == 900\n\n\ndef test_free_local_threshold():\n    assert shipping_cents(1, \"local\", 5000) == 0\n    assert shipping_cents(1, \"local\", 4999) == 500\n\n\ndef test_unknown_zone_no_discount():\n    assert shipping_cents(1, \"eu\", 9000) == 500\n\n\ndef test_invalid_weight():\n    assert raises(ValueError, shipping_cents, 0, \"city\", 100)\n    assert raises(ValueError, shipping_cents, -2, \"\
+    city\", 100)\n"
+  lang: python
+- p: Сделайте рефакторинг, разбив функцию на именованные части, и объясните, на чём ломается «табличный» вариант с `bisect_left`.
+answer:
+- p: 'Безопасный рефакторинг начинается не с кода, а с тестов, которые описывают то, что код делает сейчас, а не то, что он «должен». Для функции тарифов самые опасные места — границы: у первого тарифа граница исключающая (`< 1`), у остальных включающая (`<= 5`, `<= 20`). Табличная переписка с `bisect_left` естественно делает все границы включающими и сдвигает вес ровно 1 кг в другой тариф.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Поведение зафиксировано тестами на границах: 0.5, 1, 5, 5.01, 20, 20.9, 21 — каждое значение с ожидаемой суммой, снятой запуском исходника.
+
+    - Рефакторинг меняет структуру, но не результат: тесты зелёные до и после без правки тестов.
+
+    - Странности остаются: `int(weight_kg - 20)` отбрасывает дробную часть, неизвестная зона не получает скидку, удалённая зона получает надбавку даже при большом заказе.
+
+    - Правки «заодно» запрещены: изменения поведения и рефакторинг идут разными коммитами.
+
+    - Цель структуры — чтобы новый тариф добавлялся в одном месте, но не ценой переписывания условий границ.'
+- h: Сначала падающий тест
+- p: 'Здесь «красного» шага для исходника нет: тесты описывают существующее поведение и зелёные сразу. Проверка их полезности другая: сломайте функцию мутацией (замените `<= 5` на `< 5` или `< 1` на `<= 1`) и убедитесь, что хотя бы один тест краснеет. Если мутация выживает, характеризующих тестов не хватает.'
+- h: Минимальный патч
+- p: 'Безопасный минимальный рефакторинг — извлечение функций с сохранением самих сравнений: `_base_fee` отвечает за вес, `_zone_adjust` за зону; порядок применения (сначала вес, потом зона) сохранён. Для ещё более «табличного» вида нужна структура, где граничные операции записаны явно (например, пары «верхняя граница, включающая она или нет»).'
+- code: "def _base_fee(weight_kg):\n    if weight_kg < 1:\n        return 300\n    if weight_kg <= 5:\n        return 500\n    if weight_kg <= 20:\n        return 900\n    return 900 + 100 * int(weight_kg - 20)\n\n\ndef _zone_adjust(fee, zone, order_cents):\n    if zone == \"remote\":\n        return fee + 400\n    if zone == \"local\" and order_cents >= 5000:\n        return 0\n    return fee\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    return _zone_adjust(_base_fee(weight_kg), zone, order_cents)\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: Ассистент превращает цепочку в `bisect_left([1, 5, 20], w)` и три цены. На `0.5`, `5`, `20` результат совпадает, и поверхностная проверка проходит. Но `bisect_left` для веса ровно 1 возвращает индекс 0, то есть 300 вместо 500. Набор из пары «обычных» весов (0.5, 5, 20) этого не заметит; сломанную границу показывает любой тест с весом ровно 1, а название `test_tier_edges` прямо указывает на причину.
+- code: "from bisect import bisect_left\n\nBOUNDS = [1, 5, 20]\nFEES = [300, 500, 900]\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    i = bisect_left(BOUNDS, weight_kg)\n    fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    if weight_kg < 1:\n        fee = 300\n    elif weight_kg <= 5:\n        fee = 500\n    elif weight_kg <= 20:\n        fee = 900\n    else:\n        fee = 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n'''\n\n# --- верный патч\nGOOD = r'''\ndef _base_fee(weight_kg):\n    if weight_kg < 1:\n        return 300\n    if weight_kg <= 5:\n        return 500\n\
+    \    if weight_kg <= 20:\n        return 900\n    return 900 + 100 * int(weight_kg - 20)\n\n\ndef _zone_adjust(fee, zone, order_cents):\n    if zone == \"remote\":\n        return fee + 400\n    if zone == \"local\" and order_cents >= 5000:\n        return 0\n    return fee\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    return _zone_adjust(_base_fee(weight_kg), zone, order_cents)\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nfrom bisect import bisect_left\n\nBOUNDS = [1, 5, 20]\nFEES = [300, 500, 900]\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    i = bisect_left(BOUNDS, weight_kg)\n    fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n'''\n\n# --- тесты, определяющие готовность\n\
+    TESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_tier_edges():\n    cases = [(0.5, 300), (1, 500), (5, 500), (5.01, 900), (20, 900)]\n    for w, fee in cases:\n        assert shipping_cents(w, \"city\", 100) == fee, w\n\n\ndef test_overweight_truncates():\n    assert shipping_cents(20.9, \"city\", 0) == 900\n    assert shipping_cents(21, \"city\", 0) == 1000\n    assert shipping_cents(25.5, \"city\", 0) == 1400\n\n\ndef test_remote_surcharge_even_for_big_order():\n    assert shipping_cents(1, \"remote\", 9000) == 900\n\n\ndef test_free_local_threshold():\n    assert shipping_cents(1, \"local\", 5000) == 0\n    assert shipping_cents(1, \"local\", 4999) == 500\n\n\ndef test_unknown_zone_no_discount():\n    assert shipping_cents(1, \"eu\", 9000) == 500\n\n\ndef test_invalid_weight():\n    assert raises(ValueError, shipping_cents, 0, \"city\", 100)\n    assert raises(ValueError, shipping_cents,\
+    \ -2, \"city\", 100)\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_remote_surcharge_even_for_big_order', 'test_free_local_threshold', 'test_tier_edges', 'test_unknown_zone_no_discount'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Тесты на текущее поведение написаны и зелёные ДО правки; их не редактируют в том же диффе.
+
+    - Мутационная проверка вручную: исказите одну границу — тесты должны покраснеть.
+
+    - Дифф не содержит ни одного изменённого литерала вроде 500, 900, 5000, кроме перемещения.
+
+    - Рефакторинг не «чинит» странности; их список вынесен в описание PR.'
+- info: 'Промпт после уточнения: «Перепиши shipping_cents на небольшие функции без изменения результата. Не меняй ни одной границы и числа. Сначала прогони приложенные characterization-тесты на исходнике, потом на результате; если считаешь, что поведение странное, не исправляй, а перечисли в конце».'
+- warning: Типичная ошибка — доверять «рефакторингу без изменения поведения» без граничных тестов. Замена цепочки условий таблицей и бинарным поиском почти всегда сдвигает ровно одну границу, а обычные значения этого не покажут.
+sources:
+- https://docs.python.org/3/library/bisect.html#bisect.bisect_left
+- https://docs.python.org/3/library/bisect.html

@@ -1,0 +1,24 @@
+slug: algo-longest-substring-at-most-k-distinct
+title: Самая длинная подстрока не более чем с k разными символами
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана строка s и целое k ≥ 0. Найдите длину самой длинной подстроки, в которой не больше k различных символов. Примеры: «eceba», k = 2 → 3 (подстрока «ece»); «aa», k = 1 → 2; «abc», k = 0 → 0; пустая строка → 0.'
+answer:
+- p: 'Скользящее окно со словарём частот. Расширяем правый конец, а пока различных символов больше k, сдвигаем левый. Допустимость окна монотонна: сужение не увеличивает число различных символов. Время O(n), память O(k).'
+- h: Идея и инвариант
+- p: 'Инвариант: после обработки правого конца окно [left, right] содержит не более k различных символов и left минимально. Монотонность следует из того, что любая подстрока допустимой подстроки тоже допустима, поэтому левая граница никогда не отступает назад, и каждая позиция посещается дважды. Ключи с нулевой частотой удаляйте из словаря: иначе len(freq) считает символы, которых в окне уже нет. При k = 0 окно всегда пустое, ответ 0; в цикле это происходит автоматически, если проверка стоит после добавления символа. Для Unicode строка считается по кодовым точкам, комбинируемые символы нужно уточнить. Вариант «ровно k» требует разности двух подсчётов — другая задача.'
+- h: Код
+- code: "def longest_k_distinct(s, k):\n    freq = {}\n    left = best = 0\n    for right, ch in enumerate(s):\n        freq[ch] = freq.get(ch, 0) + 1\n        while len(freq) > k:\n            old = s[left]\n            freq[old] -= 1\n            if freq[old] == 0:\n                del freq[old]\n            left += 1\n        best = max(best, right - left + 1)\n    return best\n\n\nassert longest_k_distinct(\"eceba\", 2) == 3\nassert longest_k_distinct(\"aa\", 1) == 2\nassert longest_k_distinct(\"abc\", 0) == 0\nassert longest_k_distinct(\"\", 3) == 0\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(min(n, k + 1)).
+- warning: Если не удалять ключи с нулевой частотой, окно будет сужаться чаще нужного. Проверьте k = 0 и k, превышающее число разных символов в строке.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict
+- https://en.wikipedia.org/wiki/Sliding_window_protocol

@@ -1,0 +1,30 @@
+slug: sql-timestamptz-local-day-dst
+title: Календарные сутки в часовом поясе и переход на зимнее время
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'События хранятся как timestamptz. Нужно считать их по календарным суткам города America/New_York, а не по UTC. Покажите расхождение для событий около перехода на зимнее время 1 ноября 2026 года: 04:30 UTC и 06:30 UTC 1 ноября, 03:00 UTC и 12:00 UTC 2 ноября. Выведите число событий по датам в UTC и по местным датам, а также длину местных суток 1 ноября.'
+answer:
+- p: 'Переведите время в нужную зону оператором AT TIME ZONE ''America/New_York'': из timestamptz он даёт местный timestamp без зоны, от которого берётся ::date. Суточные границы нужно строить также в зоне, потому что в день перехода сутки имеют 25 часов (осенью) или 23 (весной).'
+- h: Ход решения
+- p: timestamptz хранит абсолютный момент (в UTC); часовой пояс сессии влияет только на отображение и на приведение к date. Поэтому приведение ::date без явной зоны зависит от настройки соединения и даёт нестабильные результаты. Явная форма (колонка AT TIME ZONE 'зона')::date не зависит от сессии. Для границ суток timestamp '2026-11-01' AT TIME ZONE 'America/New_York' даёт момент полуночи по местному времени; разница между двумя такими полуночами равна 25 часам, и фиксированный сдвиг в 24 часа ошибся бы. Названия зон из базы IANA учитывают переходы, а смещения вида '−05:00' — нет. Для отчётов по дням храните зону в справочнике и приводите время при выборке или в представлении.
+- h: Запрос
+- code: "SET TIME ZONE 'UTC';\nCREATE TEMP TABLE e(id int, at timestamptz);\nINSERT INTO e VALUES (1,'2026-11-01 04:30+00'),(2,'2026-11-01 06:30+00'),(3,'2026-11-02 03:00+00'),(4,'2026-11-02 12:00+00');\nSELECT line FROM (\n  SELECT 1 AS k, d, 'utc|' || d || '|' || count(*) AS line\n  FROM (SELECT (at AT TIME ZONE 'UTC')::date AS d FROM e) t GROUP BY d\n  UNION ALL\n  SELECT 2, d, 'ny|' || d || '|' || count(*)\n  FROM (SELECT (at AT TIME ZONE 'America/New_York')::date AS d FROM e) t GROUP BY d\n  UNION ALL\n  SELECT 3, NULL, 'day_hours|' || round(extract(epoch FROM (timestamp '2026-11-02' AT TIME ZONE 'America/New_York') - (timestamp '2026-11-01' AT TIME ZONE 'America/New_York')) / 3600)\n) t ORDER BY k, d;\n"
+  lang: sql
+  runnable: true
+  expect: 'utc|2026-11-01|2
+
+    utc|2026-11-02|2
+
+    ny|2026-11-01|3
+
+    ny|2026-11-02|1
+
+    day_hours|25
+
+    '
+- warning: Приведение ::date без AT TIME ZONE зависит от настроек сессии. Фиксированное смещение вместо названия зоны не учитывает переходы; сутки не всегда равны 24 часам.
+sources:
+- https://www.postgresql.org/docs/15/datatype-datetime.html#DATATYPE-TIMEZONES
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT

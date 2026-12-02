@@ -1,0 +1,24 @@
+slug: algo-max-width-binary-tree
+title: Максимальная ширина уровня бинарного дерева
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Ширина уровня — расстояние между самым левым и самым правым существующими узлами этого уровня, где пустые позиции между ними тоже считаются, как в полном бинарном дереве. Найдите максимальную ширину по всем уровням. Пример: корень 1 с детьми 3 и 2; у 3 есть дети 5 и 3, у 2 только правый ребёнок 9. На третьем уровне позиции 0, 1 и 3 заняты, ширина 4. Один узел → 1, пустое дерево → 0.'
+answer:
+- p: 'Обходите дерево по уровням и приписывайте узлам индексы как в куче: у ребёнка слева 2i, справа 2i + 1. Ширина уровня равна индексу последнего узла минус индекс первого плюс 1. Чтобы индексы не росли без границы, вычитайте индекс первого узла уровня.'
+- h: Идея и инвариант
+- p: 'Пустые позиции не хранятся, но их учитывают номера: если у узла нет левого ребёнка, правый всё равно получает 2i + 1, и зазор виден в разности индексов. Без нормализации индекс на глубине 1000 имеет 1000 бит; Python это выдерживает, но в языках с 64-битными целыми будет переполнение. Нормализация: на каждом уровне запоминаем индекс первого узла и вычитаем его из индексов детей. Тогда внутри уровня значения остаются малыми относительно ширины. Поиск в ширину использует память O(w) по максимальной ширине, поиск в глубину с запоминанием первого индекса на каждой глубине — O(h) без очереди.'
+- h: Код
+- code: "from collections import deque\n\n\nclass Node:\n    def __init__(self, val, left=None, right=None):\n        self.val, self.left, self.right = val, left, right\n\n\ndef max_width(root):\n    if root is None:\n        return 0\n    best = 0\n    level = deque([(root, 0)])\n    while level:\n        first = level[0][1]\n        best = max(best, level[-1][1] - first + 1)\n        for _ in range(len(level)):\n            node, idx = level.popleft()\n            idx -= first\n            if node.left:\n                level.append((node.left, 2 * idx))\n            if node.right:\n                level.append((node.right, 2 * idx + 1))\n    return best\n\n\ntree = Node(1, Node(3, Node(5), Node(3)), Node(2, None, Node(9)))\nassert max_width(tree) == 4\nassert max_width(Node(1)) == 1\nassert max_width(None) == 0\nassert max_width(Node(1, Node(2, None, Node(3)))) == 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(w), где w — максимальная ширина.
+- warning: 'Считать только существующие узлы уровня неверно: пустые позиции между крайними узлами входят в ширину. Не забывайте нормализацию, иначе глубокое «перекошенное» дерево даст переполнение.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque
+- https://en.wikipedia.org/wiki/Binary_tree

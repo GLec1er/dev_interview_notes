@@ -1,0 +1,18 @@
+slug: algo-longest-alternating-parity-subarray
+title: Самый длинный участок с чередованием чётности
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив целых чисел. Найдите максимальную длину непрерывного участка, в котором чётность соседних элементов чередуется. Пример [1,2,3,4,6] → 4; [2,2] → 1; пустой массив → 0. Отрицательные числа допустимы.
+answer:
+- p: 'Проходите массив, поддерживая длину текущей серии: если чётность отличается от предыдущей, увеличьте длину, иначе начните серию заново с единицы.'
+- h: Инвариант и сложность
+- p: Любой допустимый участок, заканчивающийся в текущей позиции, либо продолжает предыдущую допустимую серию при различной чётности, либо состоит только из текущего элемента при совпадающей чётности. Поэтому инвариант длины текущей серии сохраняется после каждого шага. Максимум по позициям даёт ответ. Пустой вход обрабатывается отдельно. Операция x%2 в Python даёт 0 для чётных и 1 для нечётных, включая отрицательные числа. Время O(n), память O(1).
+- code: "def longest_alternating(nums):\n    if not nums:return 0\n    run=best=1\n    for i in range(1,len(nums)):\n        run=run+1 if nums[i]%2!=nums[i-1]%2 else 1\n        best=max(best,run)\n    return best\n\nassert longest_alternating([1,2,3,4,6])==4\nassert longest_alternating([2,2])==1\nassert longest_alternating([])==0\nassert longest_alternating([-1,2,-3])==3\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Подмассив непрерывный: нельзя пропускать элементы с одинаковой чётностью.'
+sources:
+- https://docs.python.org/3/reference/expressions.html#binary-arithmetic-operations

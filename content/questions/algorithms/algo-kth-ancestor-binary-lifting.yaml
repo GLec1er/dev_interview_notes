@@ -1,0 +1,25 @@
+slug: algo-kth-ancestor-binary-lifting
+title: k-й предок вершины (бинарные подъёмы)
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дано дерево из n вершин в виде массива parent (parent[0] = −1 — корень). Нужно обрабатывать до 5·10^4 запросов kth(v, k): вернуть k-го предка вершины v или −1, если такого нет. Пример: parent = [−1, 0, 0, 1, 1, 2]; kth(3, 1) = 1, kth(5, 2) = 0, kth(5, 3) = −1, kth(4, 0) = 4. Простой подъём по одному шагу слишком медленен: глубина может быть 5·10^4, а k — любым.'
+answer:
+- p: 'Предподсчёт таблицы up[j][v] — 2^j-го предка вершины v: up[0] = parent, up[j][v] = up[j−1][ up[j−1][v] ]. Запрос раскладывает k в двоичную запись и прыгает по степеням двойки, это O(log n) на запрос и O(n log n) на построение.'
+- h: Идея и инвариант
+- p: 'Любое k однозначно записывается суммой степеней двойки, а предок на 2^j шагов — это два подряд предка на 2^(j−1). Если на каком-то прыжке получаем −1 (вышли за корень), ответ −1 и дальше можно не идти. Если k не меньше 2^LOG, где LOG = n.bit_length(), предка точно нет: глубина вершины меньше n ≤ 2^LOG. Те же таблицы дают LCA: сначала выравниваем глубины прыжками, затем поднимаем обе вершины вместе, пока предки различны. Сравнение с наивным подъёмом по одному шагу в проверке покрывает все вершины и k до n + 2.'
+- h: Код
+- code: "import random\n\n\nclass TreeAncestor:\n    def __init__(self, n, parent):\n        self.log = max(1, n.bit_length())\n        up = [parent[:]]\n        for j in range(1, self.log):\n            prev = up[-1]\n            up.append([-1 if prev[v] == -1 else prev[prev[v]] for v in range(n)])\n        self.up = up\n\n    def kth(self, v, k):\n        j = 0\n        while k and v != -1 and j < self.log:\n            if k & 1:\n                v = self.up[j][v]\n            k >>= 1\n            j += 1\n        return v if k == 0 else -1\n\n\ndef naive(parent, v, k):\n    for _ in range(k):\n        if v == -1:\n            return -1\n        v = parent[v]\n    return v\n\n\nta = TreeAncestor(6, [-1, 0, 0, 1, 1, 2])\nassert ta.kth(3, 1) == 1 and ta.kth(5, 2) == 0 and ta.kth(5, 3) == -1 and ta.kth(4, 0) == 4\nfor _ in range(300):\n    n = random.randint(1, 20)\n    par = [-1] + [random.randrange(i) for i in range(1, n)]\n    t = TreeAncestor(n, par)\n    for v in range(n):\n        for\
+    \ k in range(n + 3):\n            assert t.kth(v, k) == naive(par, v, k), (par, v, k)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Построение O(n log n) времени и памяти, запрос O(log n).
+- warning: Перемножение предков надо проверять на −1 перед обращением к таблице, иначе обращение up[j−1][−1] молча вернёт последний элемент списка. Для больших k учитывайте, что цикл по битам должен завершаться, когда биты закончились.
+sources:
+- https://cp-algorithms.com/graph/lca_binary_lifting.html
+- https://leetcode.com/problems/kth-ancestor-of-a-tree-node/

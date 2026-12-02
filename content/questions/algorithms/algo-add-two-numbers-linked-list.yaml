@@ -1,0 +1,24 @@
+slug: algo-add-two-numbers-linked-list
+title: Сложение двух чисел, заданных связными списками
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Два неотрицательных числа записаны в односвязных списках цифрами в обратном порядке: в голове лежит младший разряд. Верните сумму в том же формате, не преобразуя списки в целые числа. Примеры: [3, 1] и [9, 9] (13 + 99) → [2, 1, 1]; [5] и [5] → [0, 1]; [0] и [0] → [0]. Ведущих нулей в старших разрядах нет, кроме самого числа 0.'
+answer:
+- p: Идите по обоим спискам одновременно, складывая цифры и перенос. Цифра результата — сумма по модулю 10, новый перенос — целая часть деления на 10. Цикл продолжается, пока есть узлы или перенос. Время O(max(n, m)), память O(1) без учёта результата.
+- h: Идея и инвариант
+- p: 'Инвариант: перед каждым шагом перенос равен 0 или 1, поскольку сумма двух цифр и переноса не превосходит 19. Если один список короче, его недостающие цифры считаем нулями. Условие цикла включает ненулевой перенос, иначе в конце теряется старший разряд (99 + 1). Фиктивная голова упрощает построение результата, не заставляя отдельно обрабатывать первый узел. Преобразование в int возможно в Python, но на других языках переполняется, а в Python упирается в лимит длины десятичной строки; идти по цифрам безопаснее. Вариант с порядком «старший разряд первым» решают стеками или разворотом списков.'
+- h: Код
+- code: "class ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val, self.next = val, nxt\n\n\ndef from_list(items):\n    head = None\n    for v in reversed(items):\n        head = ListNode(v, head)\n    return head\n\n\ndef to_list(node):\n    out = []\n    while node:\n        out.append(node.val)\n        node = node.next\n    return out\n\n\ndef add_numbers(a, b):\n    dummy = tail = ListNode()\n    carry = 0\n    while a or b or carry:\n        total = carry + (a.val if a else 0) + (b.val if b else 0)\n        carry, digit = divmod(total, 10)\n        tail.next = ListNode(digit)\n        tail = tail.next\n        a = a.next if a else None\n        b = b.next if b else None\n    return dummy.next\n\n\nassert to_list(add_numbers(from_list([3, 1]), from_list([9, 9]))) == [2, 1, 1]\nassert to_list(add_numbers(from_list([5]), from_list([5]))) == [0, 1]\nassert to_list(add_numbers(from_list([0]), from_list([0]))) == [0]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(max(n, m)), память O(1) сверх результата.
+- warning: Не забывайте финальный перенос и разную длину списков. Не меняйте входные списки, если условие этого не разрешает.
+sources:
+- https://en.wikipedia.org/wiki/Linked_list
+- https://en.wikipedia.org/wiki/Carry_(arithmetic)

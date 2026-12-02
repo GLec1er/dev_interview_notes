@@ -1,0 +1,34 @@
+slug: algo-bst-iterator-inorder-stack
+title: Итератор по BST с памятью O(h)
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте класс BSTIterator для двоичного дерева поиска: конструктор принимает корень; has_next() сообщает, остались ли значения; next() возвращает следующее по возрастанию; peek() возвращает его, не сдвигаясь. Сложность next и peek амортизированно O(1), память O(h), заранее строить отсортированный список запрещено. Пример: дерево из вставок 7, 3, 15, 9, 20: подряд next() даёт 3, 7; после этого peek() = 9; следующие next() дают 9, 15, 20, потом has_next() = False. Для пустого дерева has_next() = False.'
+answer:
+- p: 'Держим стек из вершин «пути влево»: на вершине стека всегда следующий по возрастанию элемент. next() снимает вершину и закидывает в стек левую цепочку её правого поддерева. Каждая вершина попадает в стек и выходит из него ровно один раз: амортизированно O(1) на вызов, память O(h).'
+- h: Идея и инвариант
+- p: 'Инвариант: стек хранит ровно тех предков следующей вершины, у которых мы ещё не обработали саму вершину и правое поддерево; на самом верху лежит минимальный из оставшихся ключей. В начале кладём левую цепочку от корня: нижняя вершина этой цепочки, самая левая, это минимум.
+
+
+    После next() снимаем вершину v. Её левое поддерево уже пройдено (мы ею и пришли), поэтому остаются правое поддерево v и вершины ниже в стеке. Правое поддерево целиком больше v и меньше следующего предка, значит, надо положить левую цепочку правого ребёнка. Тогда на вершине стека снова минимум.
+
+
+    Один вызов next() может положить до h вершин, но в сумме за n вызовов в стек будет положено n вершин (каждая раз), поэтому амортизированная стоимость O(1), а худший случай одного вызова O(h). Память не больше высоты, потому что в стеке только один путь от корня вниз. Это главное отличие от наивного решения «сделать inorder в список»: тот требует O(n) памяти и работы в конструкторе.
+
+
+    peek() не меняет состояние, потому что вершина стека уже и есть ответ. Обычное расширение: has_prev и prev (двунаправленный итератор). Тогда понадобится второй стек для правой цепочки или запоминание прошлых значений. Другой вариант: итератор по диапазону [lo, hi] — при добавлении в стек пропускаем вершины меньше lo.'
+- h: Код
+- code: "import random\n\n\nclass Node:\n    def __init__(self, val):\n        self.val = val\n        self.left = None\n        self.right = None\n\n\ndef insert(root, val):\n    if root is None:\n        return Node(val)\n    cur = root\n    while True:\n        if val < cur.val:\n            if cur.left is None:\n                cur.left = Node(val)\n                return root\n            cur = cur.left\n        else:\n            if cur.right is None:\n                cur.right = Node(val)\n                return root\n            cur = cur.right\n\n\nclass BSTIterator:\n    def __init__(self, root):\n        self.stack = []\n        self._push_left(root)\n\n    def _push_left(self, node):\n        while node:\n            self.stack.append(node)\n            node = node.left\n\n    def has_next(self):\n        return bool(self.stack)\n\n    def peek(self):\n        return self.stack[-1].val\n\n    def next(self):\n        node = self.stack.pop()\n        self._push_left(node.right)\n\
+    \        return node.val\n\n\nroot = None\nfor v in [7, 3, 15, 9, 20]:\n    root = insert(root, v)\nit = BSTIterator(root)\nout = []\nout.append(it.next())\nout.append(it.next())\nassert it.peek() == 9 and it.has_next()\nout.append(it.next())\nout.append(it.next())\nout.append(it.next())\nassert out == [3, 7, 9, 15, 20] and not it.has_next()\nempty = BSTIterator(None)\nassert not empty.has_next()\n\nfor _ in range(500):\n    vals = random.sample(range(100), random.randint(0, 25))\n    root = None\n    for v in vals:\n        root = insert(root, v)\n    it = BSTIterator(root)\n    exp = sorted(vals)\n    got = []\n    while it.has_next():\n        assert it.peek() == exp[len(got)]\n        got.append(it.next())\n    assert got == exp\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: 'next и peek: амортизированно O(1), худший случай одного вызова O(h). Память O(h). Конструктор O(h).'
+- warning: 'Типичные ошибки: класть в стек всё дерево сразу (получается O(n) памяти); после next() забыть добавить цепочку правого ребёнка, из-за чего итерация останавливается рано; обращаться к стеку в has_next через len без bool и допускать пустое дерево (корень None) в конструкторе. Если дерево меняется во время обхода, итератор становится недействительным: в реальных библиотеках это ошибка concurrent modification.'
+sources:
+- https://docs.python.org/3/tutorial/datastructures.html#using-lists-as-stacks
+- https://docs.python.org/3/library/stdtypes.html#iterator-types

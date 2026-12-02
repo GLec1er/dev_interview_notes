@@ -1,0 +1,42 @@
+slug: lld-in-memory-fs-paths-errors
+title: 'Файловая система в памяти: пути, ошибки и рекурсивное удаление'
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Для тестов нужен упрощённый виртуальный диск: деревья каталогов и текстовые файлы в памяти, с поведением, похожим на POSIX.'
+- p: '- `mkdir(path, parents=False)`, `write(path, data)`, `read(path)`, `ls(path)`, `rm(path, recursive=False)`.
+
+    - Пути абсолютные; `.` и пустые сегменты игнорируются, `..` поднимается на уровень выше (выше корня не уходит): `/a/./b//../c` — это `/a/c`. Относительный путь — ошибка.
+
+    - `ls` каталога возвращает отсортированные имена, `ls` файла — список из его имени.
+
+    - Ошибки `FsError(code)`: `ENOENT` (нет такого), `EEXIST` (уже есть), `ENOTDIR` (компонент пути — файл), `EISDIR` (операция над каталогом, как над файлом), `ENOTEMPTY` (удаление непустого каталога без `recursive`), `EINVAL` (относительный путь, операция над корнем).
+
+    - `mkdir` без `parents` требует существующий родитель и отсутствие имени; с `parents` создаёт цепочку и не падает на существующем каталоге (но падает, если на пути файл).
+
+    - `write` создаёт или перезаписывает файл; родитель должен быть каталогом.'
+answer:
+- p: 'Дерево хранится вложенными словарями: каталог — `dict`, файл — `str`. Путь нормализуется в список сегментов, затем обход по дереву с типизированными ошибками. Все операции стоят O(глубина пути), кроме рекурсивного удаления (O(1) отцепление поддерева) и `ls` (O(k log k) на сортировку имён).'
+- h: Состояние и инварианты
+- p: 'Корень — всегда словарь; значение узла либо `dict`, либо `str`. Инвариант: путь однозначно определяет узел после нормализации, поэтому нормализация выполняется первой и единообразно. Операция либо завершается полностью, либо не меняет дерево: все проверки (существование родителя, тип узла, занятость имени) выполняются до единственной мутации.'
+- h: Контракт ошибок
+- p: 'Коды ошибок позволяют вызывающему коду различать ситуации без разбора текста: `ENOENT` для отсутствующего, `ENOTDIR` для прохода «сквозь» файл, `EISDIR` для чтения каталога, `ENOTEMPTY` для защиты от случайного удаления. Это знакомые коды POSIX, и интервьюер ожидает, что вы их различаете. Удаление корня запрещено явно. Нормализация `..` выше корня упирается в корень — как в настоящей системе.'
+- h: Расширения
+- p: Метаданные (размер, время изменения), права доступа, жёсткие и символические ссылки (потребуется защита от циклов), перемещение (`mv`) с проверкой «каталог в себя», поиск по шаблону, итератор `walk`. Для нескольких потоков операции над деревом нужно сериализовать или защищать замком на каталог.
+- h: Типичные ошибки
+- p: Нормализация, смешанная с обходом, из-за чего `..` обрабатывается не везде. `mkdir -p`, молча заменяющий файл каталогом. Удаление, которое сначала чистит содержимое, а потом падает на проверке, оставляя половину дерева. Возврат несортированного `ls`, делающего тесты нестабильными.
+- h: Реализация и тесты
+- code: "class FsError(Exception):\n    def __init__(self, code, path=\"\"): super().__init__(f\"{code}: {path}\"); self.code = code\nclass FS:\n    def __init__(self): self.root = {}\n    @staticmethod\n    def _parts(path):\n        if not path.startswith(\"/\"): raise FsError(\"EINVAL\", path)\n        out = []\n        for p in path.split(\"/\"):\n            if p == \"..\": out and out.pop()\n            elif p not in (\"\", \".\"): out.append(p)\n        return out\n    def _walk(self, parts, path):\n        node = self.root\n        for p in parts:\n            if not isinstance(node, dict): raise FsError(\"ENOTDIR\", path)\n            if p not in node: raise FsError(\"ENOENT\", path)\n            node = node[p]\n        return node\n    def _dir(self, parts, path):\n        n = self._walk(parts, path)\n        if not isinstance(n, dict): raise FsError(\"ENOTDIR\", path)\n        return n\n    def _node(self, path): return self._walk(self._parts(path), path)\n    def mkdir(self,\
+    \ path, parents=False):\n        parts = self._parts(path)\n        if not parts: raise FsError(\"EEXIST\", path)\n        node = self._dir(parts[:-1], path) if not parents else self._ensure(parts[:-1], path)\n        if parts[-1] in node:\n            if parents and isinstance(node[parts[-1]], dict): return\n            raise FsError(\"EEXIST\", path)\n        node[parts[-1]] = {}\n    def _ensure(self, parts, path):\n        node = self.root\n        for p in parts:\n            if p not in node: node[p] = {}\n            if not isinstance(node[p], dict): raise FsError(\"ENOTDIR\", path)\n            node = node[p]\n        return node\n    def write(self, path, data):\n        parts = self._parts(path)\n        if not parts: raise FsError(\"EISDIR\", path)\n        d = self._dir(parts[:-1], path)\n        if isinstance(d.get(parts[-1]), dict): raise FsError(\"EISDIR\", path)\n        d[parts[-1]] = data\n    def read(self, path):\n        n = self._node(path)\n        if isinstance(n,\
+    \ dict): raise FsError(\"EISDIR\", path)\n        return n\n    def ls(self, path):\n        n = self._node(path)\n        return sorted(n) if isinstance(n, dict) else [self._parts(path)[-1]]\n    def rm(self, path, recursive=False):\n        parts = self._parts(path)\n        if not parts: raise FsError(\"EINVAL\", path)\n        d = self._dir(parts[:-1], path)\n        if parts[-1] not in d: raise FsError(\"ENOENT\", path)\n        if isinstance(d[parts[-1]], dict) and d[parts[-1]] and not recursive: raise FsError(\"ENOTEMPTY\", path)\n        del d[parts[-1]]\ndef code(fn, *a, **k):\n    try: fn(*a, **k)\n    except FsError as e: return e.code\n    return None\nfs = FS()\nfs.mkdir(\"/a\"); fs.mkdir(\"/a/b/c\", parents=True); fs.write(\"/a/./b//../f.txt\", \"hi\")\nassert fs.ls(\"/a\") == [\"b\", \"f.txt\"] and fs.read(\"/a/b/../f.txt\") == \"hi\" and fs.ls(\"/a/f.txt\") == [\"f.txt\"] and fs.ls(\"/\") == [\"a\"]\nassert code(fs.mkdir, \"/x/y\") == \"ENOENT\" and code(fs.mkdir, \"\
+    /a\") == \"EEXIST\" and code(fs.mkdir, \"rel\") == \"EINVAL\"\nassert code(fs.mkdir, \"/a/f.txt/z\", parents=True) == \"ENOTDIR\" and code(fs.read, \"/a/f.txt/z\") == \"ENOTDIR\"\nassert code(fs.read, \"/a\") == \"EISDIR\" and code(fs.write, \"/a\", \"x\") == \"EISDIR\" and code(fs.read, \"/zz\") == \"ENOENT\"\nassert code(fs.mkdir, \"/a/b\", parents=True) is None and code(fs.rm, \"/a\") == \"ENOTEMPTY\" and code(fs.rm, \"/\") == \"EINVAL\"\nfs.rm(\"/a/b/c\"); fs.rm(\"/a/b\"); assert fs.ls(\"/a\") == [\"f.txt\"]\nfs.rm(\"/a\", recursive=True); assert fs.ls(\"/\") == [] and code(fs.rm, \"/a\") == \"ENOENT\"\nfs.mkdir(\"/q\"); assert fs.ls(\"/../../q/..\") == [\"q\"]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не смешивайте нормализацию пути с обходом и не оставляйте частично выполненные операции при ошибке: проверки идут до мутации. `mkdir -p`, который молча заменяет файл каталогом, — тихая порча данных. Не возвращайте `ls` в произвольном порядке.'
+sources:
+- https://docs.python.org/3/library/pathlib.html#pure-paths
+- https://docs.python.org/3/library/errno.html

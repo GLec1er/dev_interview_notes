@@ -1,0 +1,55 @@
+slug: algo-kth-smallest-pair-distance
+title: k-я по величине разница между парами
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив целых чисел nums длиной n ≥ 2 и число k, 1 ≤ k ≤ n(n−1)/2. Рассмотрим абсолютные разности |nums[i] − nums[j]| для всех пар i < j. Верните k-ю по возрастанию из этих n(n−1)/2 разностей (с повторами). Пример: [1, 3, 1], k=1 → 0; [1, 6, 1], k=3 → 5; [1, 2, 4, 7], k=4 → 3. Перебор всех пар O(n²) для n = 10⁵ слишком медленный.'
+answer:
+- p: 'Бинарный поиск по значению разности: для кандидата d два указателя на отсортированном массиве считают, сколько пар имеют разность не больше d. Наименьшее d, для которого счётчик не меньше k, и есть ответ. Время O(n log n + n log W), W — размах значений.'
+- h: Идея и инвариант
+- p: 'Функция count(d) = число пар с разностью ≤ d монотонно не убывает, поэтому подходит бинарный поиск по ответу на отрезке [0, max−min]. Считаем пары после сортировки: для каждого правого конца j сдвигаем левую границу i, пока nums[j]−nums[i] > d; тогда j−i пар заканчиваются в j. Сдвиг i только вперёд, поэтому подсчёт линеен. Ищем наименьшее d с count(d) ≥ k: такое d обязательно достигается реальной разностью, ведь count скачет только в точках существующих разностей. Поэтому возвращать нужно именно найденное нижнее значение, а не серединное. Дубликаты естественно дают разность 0 и учитываются как пары.'
+- h: Код
+- code: |
+    def kth_pair_distance(nums, k):
+        a = sorted(nums)
+        lo, hi = 0, a[-1] - a[0]
+
+        def count(d):
+            total = 0
+            i = 0
+            for j in range(len(a)):
+                while a[j] - a[i] > d:
+                    i += 1
+                total += j - i
+            return total
+
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if count(mid) >= k:
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+
+
+    def brute(nums, k):
+        d = sorted(abs(x - y) for i, x in enumerate(nums) for y in nums[i + 1:])
+        return d[k - 1]
+
+
+    assert kth_pair_distance([1, 3, 1], 1) == 0
+    assert kth_pair_distance([1, 6, 1], 3) == 5
+    assert kth_pair_distance([1, 2, 4, 7], 4) == 3
+    assert kth_pair_distance([5, 5], 1) == 0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n log n) на сортировку плюс O(n log W) на бинарный поиск; память O(1) сверх копии массива.
+- warning: 'Пары считаются по индексам, а не по различным значениям: два равных числа дают разность 0. Следите за нижней границей поиска: она должна быть 0, а не min(nums).'
+sources:
+- https://docs.python.org/3/library/bisect.html
+- https://leetcode.com/problems/find-k-th-smallest-pair-distance/

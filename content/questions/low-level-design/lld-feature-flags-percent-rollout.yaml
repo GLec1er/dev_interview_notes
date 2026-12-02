@@ -1,0 +1,41 @@
+slug: lld-feature-flags-percent-rollout
+title: Фича-флаги с процентным включением и переопределениями
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Команда включает новую функциональность постепенно: сначала 5% пользователей, затем 25%, потом всем. Нужна библиотека флагов с детерминированным распределением и ручными исключениями.'
+- p: '- `Flags.define(name, enabled=True, percent=0, allow=(), deny=(), rules=(), salt='''')`; `is_on(name, user_id, attrs=None) -> bool`.
+
+    - Порядок решения: неизвестный или выключенный флаг (`enabled=False`, аварийный выключатель) -> `False`; `user_id` в `deny` -> `False`; в `allow` -> `True`; сработало правило `rules` (пара `(атрибут, множество значений)` по `attrs`) -> `True`; иначе процентное включение.
+
+    - Процентное включение детерминировано: один и тот же пользователь получает один и тот же ответ при каждом вызове и на каждом сервере; пользователь определяет «корзина» из 10000 по хэшу от имени флага, соли и `user_id`.
+
+    - Монотонность: повышение `percent` включает флаг только новым пользователям, ранее включённые остаются включёнными.
+
+    - Флаги независимы: распределения по разным флагам не должны совпадать (хэш зависит от имени флага).
+
+    - `percent` вне `[0, 100]` — `ValueError`. Доля включённых на 10000 пользователях при 20% отличается от 20% не более чем на 1 процентный пункт.'
+answer:
+- p: Решение принимается цепочкой приоритетов, а процентное включение — это сравнение корзины пользователя `bucket(flag, user) in [0, 10000)` с порогом `percent * 100`. Корзина берётся из SHA-256 от `флаг:соль:пользователь`, поэтому не нужно хранить назначения, а повышение порога монотонно добавляет новых пользователей.
+- h: Состояние и инварианты
+- p: 'Конфигурация флагов неизменна при вычислении; решение — чистая функция от конфигурации, `user_id` и атрибутов. Монотонность следует из того, что корзина пользователя от порога не зависит: включён тот, у кого `bucket < порог`, а порог только растёт. Соль нужна, чтобы «перемешать» пользователей при перезапуске эксперимента: смена соли даёт новое независимое разбиение.'
+- h: Порядок приоритетов
+- p: 'Аварийный выключатель выше всего: когда функциональность ломает прод, его должно хватать одной настройки. Далее запрет выше разрешения (внутренний тестировщик, которого нужно исключить из эксперимента, не должен включаться по правилу). Явные списки и правила стоят выше процента, а процент — последний. Этот порядок нужно записать в документации флага, потому что при инциденте его читают в спешке.'
+- h: Типичные ошибки
+- p: 'Случайное число на каждый вызов: пользователь видит функцию то включённой, то выключенной. Хэш только от `user_id`: у всех флагов одни и те же «счастливчики» (первые 5% всегда подопытные). `hash()` Python для строк зависит от `PYTHONHASHSEED` и различается между процессами — для распределения нужен стабильный хэш. Целочисленное деление, обнуляющее доли процента. Вариации: версии конфигурации, аудит изменений, анонимные пользователи (ключ — идентификатор устройства), зависимые флаги.'
+- h: Тесты
+- p: Детерминированность; монотонность при росте процента; независимость двух флагов; доля включённых; приоритеты `enabled/deny/allow/rules`; валидация `percent`.
+- h: Реализация и тесты
+- code: "import hashlib\ndef bucket(flag, user_id, salt=\"\"):\n    h = hashlib.sha256(f\"{flag}:{salt}:{user_id}\".encode()).digest()\n    return int.from_bytes(h[:8], \"big\") % 10000\nclass Flags:\n    def __init__(self): self.f = {}\n    def define(self, name, enabled=True, percent=0, allow=(), deny=(), rules=(), salt=\"\"):\n        if not 0 <= percent <= 100: raise ValueError(percent)\n        self.f[name] = dict(enabled=enabled, percent=percent, allow=set(allow), deny=set(deny),\n                            rules=list(rules), salt=salt)\n    def is_on(self, name, user_id, attrs=None):\n        f = self.f.get(name)\n        if f is None or not f[\"enabled\"] or user_id in f[\"deny\"]: return False\n        if user_id in f[\"allow\"]: return True\n        if any((attrs or {}).get(a) in vals for a, vals in f[\"rules\"]): return True\n        return bucket(name, user_id, f[\"salt\"]) < round(f[\"percent\"] * 100)\nfl, users = Flags(), range(10000)\nfl.define(\"new-ui\", percent=20)\n\
+    on20 = {u for u in users if fl.is_on(\"new-ui\", u)}\nassert abs(len(on20) - 2000) <= 100 and on20 == {u for u in users if fl.is_on(\"new-ui\", u)}\nfl.define(\"new-ui\", percent=35)\non35 = {u for u in users if fl.is_on(\"new-ui\", u)}\nassert on20 <= on35 and 3400 <= len(on35) <= 3600\nfl.define(\"other\", percent=35)\nother = {u for u in users if fl.is_on(\"other\", u)}\nassert len(on35 & other) < 0.5 * len(on35)\nfl.define(\"x\", percent=0, allow={1}, deny={2}, rules=[(\"country\", {\"DE\", \"FR\"})])\nassert fl.is_on(\"x\", 1) and not fl.is_on(\"x\", 3) and fl.is_on(\"x\", 3, {\"country\": \"FR\"})\nassert not fl.is_on(\"x\", 2, {\"country\": \"FR\"}) and not fl.is_on(\"x\", 3, {\"country\": \"US\"})\nfl.define(\"x\", enabled=False, percent=100, allow={1}); assert not fl.is_on(\"x\", 1)\nfl.define(\"full\", percent=100); fl.define(\"none\", percent=0)\nassert all(fl.is_on(\"full\", u) for u in range(300)) and not any(fl.is_on(\"none\", u) for u in range(300))\nassert not fl.is_on(\"\
+    missing\", 1)\nfor bad in (-1, 100.5):\n    try: fl.define(\"b\", percent=bad); assert False\n    except ValueError: pass\nfl.define(\"half\", percent=12.5); assert 1150 <= sum(fl.is_on(\"half\", u) for u in users) <= 1350\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не используйте `random` и встроенный `hash()` строк: первый даёт мерцание функции, второй различается между процессами. Не берите хэш только от `user_id` без имени флага: у разных флагов окажутся одни и те же подопытные. Помните, что смена соли перераспределяет всех пользователей.'
+sources:
+- https://docs.python.org/3/library/hashlib.html
+- https://docs.python.org/3/library/stdtypes.html#int.from_bytes

@@ -1,0 +1,58 @@
+slug: ai-patch-retry-charge-without-idempotency
+title: Патч добавляет ретраи платежа без ключа идемпотентности
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: 'Платёжный шлюз иногда отвечает `Timeout`. Нужно добавить до трёх попыток в `charge_with_retry(gw, amount)`. Особенность шлюза: при таймауте списание могло уже пройти, а ответ потерялся. Шлюз принимает необязательный `key`: повторный вызов с тем же ключом возвращает прежний результат и не списывает повторно.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: "import uuid\n\n\nclass Timeout(Exception):\n    pass\n\n\nclass Gateway:\n    def __init__(self, timeouts=0):\n        self.charges = {}  # key -> результат; ключ None заменяется уникальным объектом\n        self.timeouts = timeouts\n\n    def charge(self, amount, key=None):\n        k = key if key is not None else object()\n        if k not in self.charges:\n            self.charges[k] = {\"id\": len(self.charges) + 1, \"amount\": amount}\n        if self.timeouts > 0:  # списали, но ответ потерялся\n            self.timeouts -= 1\n            raise Timeout()\n        return self.charges[k]\n"
+  lang: python
+- p: 'Код до правки:'
+- code: "def charge_with_retry(gw, amount):\n    return gw.charge(amount)\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def charge_with_retry(gw, amount):\n    for attempt in range(3):\n        try:\n            return gw.charge(amount)\n        except Timeout:\n            if attempt == 2:\n                raise\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_success():\n    assert charge_with_retry(Gateway(), 500)[\"amount\"] == 500\n\n\ndef test_recovers_after_one_timeout():\n    assert charge_with_retry(Gateway(timeouts=1), 500)[\"amount\"] == 500\n\n\ndef test_gives_up_after_three_attempts():\n    assert raises(Timeout, charge_with_retry, Gateway(timeouts=5), 500)\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч повторяет вызов `charge` без ключа идемпотентности. Если списание прошло, а ответ потерялся, каждая попытка создаёт новое списание: при двух таймаутах клиента спишут три раза. Видимые тесты проверяют только возвращаемое значение. Исправление — один ключ на операцию, переданный во все попытки.'
+- h: Почему патч не годится
+- p: 'Ретрай корректен только для идемпотентных операций. Платёж — классический пример неидемпотентной: «таймаут» означает «результат неизвестен», а не «не выполнено». ИИ добавляет повторы как механическое улучшение надёжности, но не знает семантики шлюза, поэтому ваши требования о ключе нужно проверять явно. Важные детали: ключ создаётся до цикла (ключ на попытку не поможет); повторять стоит только ошибки, при которых результат допустимо перепроверять; между попытками нужна пауза с экспоненциальной задержкой и джиттером; после исчерпания попыток исключение пробрасывается. Тест должен моделировать именно «выполнено, но ответ потерян», иначе фейк-шлюз, который просто падает до списания, ничего не покажет.'
+- h: Тест, который это показывает
+- p: Фейк-шлюз списывает до броска `Timeout`. Тест считает число списаний в шлюзе, а не результат вызова, потому что результат (последний ответ) выглядит нормально при любом числе дублей.
+- code: "def test_customer_charged_once():\n    gw = Gateway(timeouts=2)\n    charge_with_retry(gw, 500)\n    assert len(gw.charges) == 1\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Сгенерировать `uuid4` один раз до цикла и передавать его в каждую попытку. Шлюз по ключу возвращает исходный результат. В прод-коде добавьте паузу между попытками и логирование; сам ключ стоит сохранять вместе с заказом, чтобы повтор после перезапуска не создал новую операцию.
+- code: "def charge_with_retry(gw, amount):\n    key = uuid.uuid4().hex  # один ключ на всю операцию, а не на попытку\n    for attempt in range(3):\n        try:\n            return gw.charge(amount, key=key)\n        except Timeout:\n            if attempt == 2:\n                raise\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport uuid\n\n\nclass Timeout(Exception):\n    pass\n\n\nclass Gateway:\n    def __init__(self, timeouts=0):\n        self.charges = {}  # key -> результат; ключ None заменяется уникальным объектом\n        self.timeouts = timeouts\n\n    def charge(self, amount, key=None):\n        k = key if key is not None else object()\n        if k not in self.charges:\n            self.charges[k] = {\"id\": len(self.charges) + 1, \"amount\": amount}\n        if self.timeouts > 0:  # списали, но ответ потерялся\n            self.timeouts -= 1\n            raise Timeout()\n        return self.charges[k]\n\ndef charge_with_retry_before(gw, amount):\n    return gw.charge(amount)\n\ndef charge_with_retry_ai(gw, amount):\n    for attempt in range(3):\n     \
+    \   try:\n            return gw.charge(amount)\n        except Timeout:\n            if attempt == 2:\n                raise\n\ndef charge_with_retry_fixed(gw, amount):\n    key = uuid.uuid4().hex  # один ключ на всю операцию, а не на попытку\n    for attempt in range(3):\n        try:\n            return gw.charge(amount, key=key)\n        except Timeout:\n            if attempt == 2:\n                raise\n\ndef test_success(impl):\n    assert impl(Gateway(), 500)[\"amount\"] == 500\n\n\ndef test_recovers_after_one_timeout(impl):\n    assert impl(Gateway(timeouts=1), 500)[\"amount\"] == 500\n\n\ndef test_gives_up_after_three_attempts(impl):\n    assert raises(Timeout, impl, Gateway(timeouts=5), 500)\n\ndef test_customer_charged_once(impl):\n    gw = Gateway(timeouts=2)\n    impl(gw, 500)\n    assert len(gw.charges) == 1\n\nVIS = [test_success, test_recovers_after_one_timeout, test_gives_up_after_three_attempts]\nHID = [test_customer_charged_once]\n# исходный код: видимые тесты падают,\
+    \ скрытые падают\nassert all(passes(t, charge_with_retry_before) for t in VIS) is False\nassert all(passes(t, charge_with_retry_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, charge_with_retry_ai) for t in VIS)\nassert not all(passes(t, charge_with_retry_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, charge_with_retry_fixed) for t in VIS + HID)\ngw = Gateway(timeouts=2)\ncharge_with_retry_ai(gw, 500)\nassert len(gw.charges) == 3  # клиента списали трижды\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Идемпотентна ли операция, которую обернули в ретрай?
+
+    - Ключ создаётся один раз на логическую операцию, а не на попытку.
+
+    - Какие исключения повторяются: только временные, не бизнес-ошибки.
+
+    - Фейк в тесте моделирует «выполнено, ответ потерян».
+
+    - Есть ли пауза и ограничение числа попыток?
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: оборачивать в ретрай любой вызов, который «иногда падает». Для побочных эффектов (платежи, письма, заказы) ретрай без идемпотентности превращает сбой сети в дублированные операции.'
+sources:
+- https://docs.python.org/3/library/uuid.html#uuid.uuid4
+- https://sre.google/sre-book/handling-overload/

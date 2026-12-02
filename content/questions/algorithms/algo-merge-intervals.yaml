@@ -2,7 +2,9 @@ slug: algo-merge-intervals
 title: "Слияние пересекающихся интервалов"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: atlassian
+  source: https://www.fastprep.io/problems/atlassian-merge-overlapping-intervals
 question:
   - p: "Дан список интервалов [начало, конец]. Объедините все пересекающиеся интервалы и верните минимальный набор непересекающихся."
 answer:

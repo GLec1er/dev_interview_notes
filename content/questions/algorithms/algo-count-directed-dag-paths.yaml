@@ -1,0 +1,18 @@
+slug: algo-count-directed-dag-paths
+title: Число путей в ориентированном ациклическом графе
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан ориентированный ациклический граф из n вершин и список различных рёбер, а также start и finish. Посчитайте направленные пути между ними; путь из вершины в неё саму длины ноль считается одним. Пример рёбра [(0,1),(0,2),(1,3),(2,3)] от 0 до 3 → 2; [(0,1)] от 0 до 2 → 0. Параллельных рёбер нет.
+answer:
+- p: Найдите топологический порядок и распространяйте число путей от start вдоль каждого исходящего ребра.
+- h: Инвариант и сложность
+- p: В топологическом порядке все предшественники вершины обрабатываются раньше неё. Изначально ways[start]=1 соответствует пустому пути до старта. Каждый путь до u можно продолжить ребром u→v, поэтому добавляем ways[u] к ways[v]. Пути с разными последними рёбрами различны и не пересчитываются. Ацикличность гарантирует, что после обработки всех предшественников ways[v] окончательно. Время и память O(n+m); число путей может быть экспоненциальным, но Python хранит целые произвольной длины.
+- code: "from collections import deque\n\ndef path_count(n,edges,start,finish):\n    adj=[[] for _ in range(n)];degree=[0]*n\n    for u,v in edges: adj[u].append(v);degree[v]+=1\n    q=deque(i for i,d in enumerate(degree) if d==0)\n    ways=[0]*n;ways[start]=1\n    while q:\n        u=q.popleft()\n        for v in adj[u]:\n            ways[v]+=ways[u];degree[v]-=1\n            if degree[v]==0:q.append(v)\n    return ways[finish]\n\nassert path_count(4,[(0,1),(0,2),(1,3),(2,3)],0,3)==2\nassert path_count(3,[(0,1)],0,2)==0\nassert path_count(1,[],0,0)==1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Граф по условию ацикличен. При циклах число маршрутов с повторением вершин может быть бесконечным.
+sources:
+- https://docs.python.org/3/library/graphlib.html

@@ -1,0 +1,25 @@
+slug: algo-sum-of-distances-in-tree
+title: Суммы расстояний от каждой вершины дерева
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дано неориентированное дерево из n вершин (рёбра заданы парами). Для каждой вершины i найдите сумму расстояний до всех остальных вершин. Пример: n = 4, рёбра 0–1, 0–2, 0–3 → [3, 5, 5, 5]. Пример 2: цепочка 0–1–2 → [3, 2, 3]. Решение должно работать за O(n), n до 10^5, без рекурсии.'
+answer:
+- p: 'Переподвешивание корня (rerooting): за один проход считаем размеры поддеревьев и сумму расстояний для корня 0, затем одним проходом сверху вниз переносим ответ: при переходе корня из p в ребёнка c все cnt[c] вершин поддерева c приближаются на 1, остальные n − cnt[c] удаляются на 1.'
+- h: Идея и инвариант
+- p: 'Формула: ans[c] = ans[p] − cnt[c] + (n − cnt[c]). Для корня ans[0] = сумма глубин вершин, их получаем обходом в ширину. Размеры cnt считаем, обрабатывая вершины в порядке, обратном порядку обхода, и добавляя размер ребёнка к родителю. Затем идём в прямом порядке обхода: к моменту посещения c его родитель уже обработан. Порядок обхода в ширину даёт сразу и родителей, поэтому рекурсия не нужна. Вариант перебора из каждой вершины O(n²) годится только как проверка — по нему мы и сверяем решение. Тот же приём применим к задачам «максимум по всем корням» (например, высота дерева от каждой вершины).'
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\ndef sum_dist(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n        g[v].append(u)\n    parent, depth, order = [-1] * n, [0] * n, []\n    q = deque([0])\n    seen = [False] * n\n    seen[0] = True\n    while q:\n        v = q.popleft()\n        order.append(v)\n        for w in g[v]:\n            if not seen[w]:\n                seen[w] = True\n                parent[w] = v\n                depth[w] = depth[v] + 1\n                q.append(w)\n    cnt = [1] * n\n    for v in reversed(order):\n        if parent[v] != -1:\n            cnt[parent[v]] += cnt[v]\n    ans = [0] * n\n    ans[0] = sum(depth)\n    for v in order[1:]:\n        ans[v] = ans[parent[v]] - cnt[v] + (n - cnt[v])\n    return ans\n\n\ndef brute(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n        g[v].append(u)\n    res = []\n    for s in range(n):\n        dist = {s: 0}\n\
+    \        q = deque([s])\n        while q:\n            v = q.popleft()\n            for w in g[v]:\n                if w not in dist:\n                    dist[w] = dist[v] + 1\n                    q.append(w)\n        res.append(sum(dist.values()))\n    return res\n\n\nassert sum_dist(4, [(0, 1), (0, 2), (0, 3)]) == [3, 5, 5, 5]\nassert sum_dist(3, [(0, 1), (1, 2)]) == [3, 2, 3]\nassert sum_dist(1, []) == [0]\nfor _ in range(2000):\n    n = random.randint(1, 9)\n    e = [(random.randrange(i), i) for i in range(1, n)]\n    assert sum_dist(n, e) == brute(n, e), (n, e)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: 'Сдвигайте ответ по ребру в правильную сторону: cnt[c] вершин ближе на 1, остальные дальше на 1. Не считайте размеры до построения порядка обхода, а на цепочке из 10^5 вершин не используйте рекурсивный DFS.'
+sources:
+- https://leetcode.com/problems/sum-of-distances-in-tree/
+- https://cp-algorithms.com/graph/breadth-first-search.html

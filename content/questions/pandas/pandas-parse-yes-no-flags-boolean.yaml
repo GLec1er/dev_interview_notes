@@ -1,0 +1,20 @@
+slug: pandas-parse-yes-no-flags-boolean
+title: Разбор текстовых флагов в булев тип с отчётом о мусоре
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дана колонка raw типа string с ответами анкеты: "Yes", " y ", "TRUE", "1", "no", "N", "false", "0", пустая строка, NA и неизвестные значения вроде "maybe". Верните два результата: flags — Series dtype boolean, где значения yes/y/true/1 дают True, no/n/false/0 дают False (регистр и пробелы по краям не важны), пустая строка и NA дают NA; и bad — отсортированный список уникальных нормализованных неизвестных значений (они в flags тоже NA). Индекс сохраните. Пример: ["Yes", " n ", "", NA, "maybe", "TRUE", "Maybe "] → flags [True, False, NA, NA, NA, True, NA], bad ["maybe"].'
+answer:
+- p: Нормализуйте строку через str.strip().str.lower(), преобразуйте словарём через map, затем приведите к boolean. Неизвестные значения — это непустые нормализованные строки, у которых после map получилось NA. Их список собираем из тех же масок, поэтому «пусто» и «мусор» различаются.
+- h: Ход решения
+- p: 'Три состояния — истина, ложь и неизвестно — естественно выражаются типом boolean, а не bool или object. map по словарю возвращает NaN для отсутствующих ключей; нужно различать два сорта пропусков: «пользователь не ответил» (NA или пустая строка) и «ответил непонятно» (мусор, который надо показать). Поэтому сначала считаем нормализованный ряд norm, потом маску unknown = norm.notna() & (norm != "") & mapped.isna(). Значения NA в маске обрабатываем явно, чтобы не получить NA вместо True/False при индексации.'
+- p: 'Не используйте astype(bool): любая непустая строка, включая "no", станет True, а NA вызовет ошибку или станет True в зависимости от типа. Не полагайтесь на str.contains("y"): "maybe" содержит «y». Если словарь допустимых значений меняется, держите его константой и тестируйте отдельно. Для больших данных можно строить ключи через pd.Categorical и категорий-маппинг, но на небольшом словаре map быстрее и проще. Результат bad удобно передавать в лог качества данных.'
+- h: Код
+- code: "import pandas as pd\n\nMAP = {\"yes\": True, \"y\": True, \"true\": True, \"1\": True,\n       \"no\": False, \"n\": False, \"false\": False, \"0\": False}\n\n\ndef parse_flags(raw):\n    norm = raw.str.strip().str.lower()\n    mapped = norm.map(MAP)\n    flags = pd.Series(pd.array(mapped.where(mapped.notna(), None).tolist(), dtype=\"boolean\"), index=raw.index)\n    unknown = norm.notna() & (norm != \"\") & mapped.isna()\n    bad = sorted(norm[unknown.fillna(False)].unique().tolist())\n    return flags, bad\n\n\nraw = pd.Series([\"Yes\", \" n \", \"\", pd.NA, \"maybe\", \"TRUE\", \"Maybe \", \"0\"], dtype=\"string\", index=list(\"abcdefgh\"))\nflags, bad = parse_flags(raw)\nassert flags.tolist() == [True, False, pd.NA, pd.NA, pd.NA, True, pd.NA, False]\nassert str(flags.dtype) == \"boolean\" and list(flags.index) == list(\"abcdefgh\")\nassert bad == [\"maybe\"]\nf2, b2 = parse_flags(pd.Series([\"y\", \"N\"], dtype=\"string\"))\nassert f2.tolist() == [True, False] and b2 == []\n\
+    print(\"ok\")\n"
+  lang: python
+- warning: 'Не применяйте astype(bool) к строкам: "no" станет True. Различайте пустой ответ и непонятный: первый — NA, второй — NA плюс запись в отчёт.'
+sources:
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/user_guide/boolean.html
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.Series.map.html

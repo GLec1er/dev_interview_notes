@@ -1,0 +1,25 @@
+slug: algo-shortest-removal-sum-divisible
+title: Кратчайший отрезок, удаление которого делает сумму кратной p
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив неотрицательных целых nums (длина до 10^5, значения до 10^9) и p ≥ 1. Нужно удалить непрерывный отрезок (возможно, пустой, но не весь массив), чтобы сумма оставшихся элементов делилась на p. Верните минимальную длину удаляемого отрезка или −1, если это невозможно. Пример: nums = [3,1,4,2], p = 6 → 1 (убираем 4); [6,3,5,2], p = 9 → 2 (убираем [5,2]); [1,2,3], p = 3 → 0; [1,2,3], p = 7 → −1. Время O(n).'
+answer:
+- p: 'Пусть r = сумма mod p. Нужен самый короткий отрезок, сумма которого ≡ r (mod p). Идём по префиксным остаткам и держим словарь «остаток → последний индекс». Для текущего префикса cur ищем остаток (cur − r) mod p: расстояние до его последнего индекса — кандидат. Отрезок длины n запрещён. Время O(n), память O(min(n, p)).'
+- h: Идея и инвариант
+- p: 'Сумма отрезка (i, j] равна pref[j] − pref[i]. Условие «остаток общей суммы после удаления равен нулю» превращается в pref[j] − pref[i] ≡ r (mod p), то есть pref[i] ≡ pref[j] − r (mod p). Для каждого j нужен ближайший слева такой i — последний индекс с нужным остатком. Поэтому остаток текущего префикса записываем в словарь после поиска, иначе найдётся пустой отрезок; случай r = 0 (ответ 0) разбираем сразу до цикла. Начальное состояние: остаток 0 на индексе 0 (пустой префикс).'
+- p: 'Ограничение «не весь массив» проверяем в конце: если лучший отрезок имеет длину n, возвращаем −1, потому что пустая сумма делится на p, но по условию удалять весь массив нельзя. Модуль берём при каждом сложении, чтобы числа не росли; в Python это необязательно для корректности, зато ускоряет и повторяет поведение 64-битных языков. Очевидный наивный перебор отрезков даёт O(n²) и не проходит по ограничениям. Тест на r = 0 (ответ 0) и на случай p > суммы (когда всё определяется целиком) обязателен.'
+- h: Код
+- code: "def min_removal(nums, p):\n    n = len(nums)\n    r = sum(nums) % p\n    if r == 0:\n        return 0\n    last = {0: 0}\n    cur = 0\n    best = n\n    for j, v in enumerate(nums, 1):\n        cur = (cur + v) % p\n        need = (cur - r) % p\n        if need in last:\n            best = min(best, j - last[need])\n        last[cur] = j\n    return -1 if best >= n else best\n\n\ndef brute(nums, p):\n    n = len(nums)\n    best = None\n    for i in range(n):\n        for j in range(i, n + 1):\n            if j - i == n:\n                continue\n            if (sum(nums) - sum(nums[i:j])) % p == 0:\n                if best is None or j - i < best:\n                    best = j - i\n    return -1 if best is None else best\n\n\nimport random\nassert min_removal([3, 1, 4, 2], 6) == 1\nassert min_removal([6, 3, 5, 2], 9) == 2\nassert min_removal([1, 2, 3], 3) == 0\nassert min_removal([1, 2, 3], 7) == -1\nrandom.seed(5)\nfor _ in range(600):\n    nums = [random.randint(0, 9) for _ in\
+    \ range(random.randint(1, 8))]\n    p = random.randint(1, 12)\n    assert min_removal(nums, p) == brute(nums, p), (nums, p)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(min(n, p)).
+- warning: 'Запись last[cur] нужно делать после проверки для текущего j: иначе при need == cur найдётся сам же индекс и получится отрезок длины 0. И не забудьте запретить удаление всего массива.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#mapping-types-dict

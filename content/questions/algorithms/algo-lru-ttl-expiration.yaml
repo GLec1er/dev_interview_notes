@@ -1,0 +1,18 @@
+slug: algo-lru-ttl-expiration
+title: Кэш с истечением времени и ограничением размера
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Спроектируйте последовательный кэш capacity≥0 с put(key,value,expires,now) и get(key,now). Запись считается истёкшей при expires≤now; get возвращает None для отсутствующей или истёкшей записи, иначе значение и помечает запись недавно использованной. При put и переполнении удалите наименее недавно использованную запись. Время now не убывает; put получает now и очищает все истёкшие записи перед вставкой. Значения None запрещены. Пример ёмкость 1: put(''a'',1,5,0), get(''a'',5)→None; put(''b'',2,9,5), get(''b'',6)→2.'
+answer:
+- p: Для небольшого кэша используйте OrderedDict для порядка LRU и при put удаляйте все истёкшие записи полным проходом. Get проверяет срок конкретной записи и перемещает её в конец.
+- h: Инвариант и сложность
+- p: На каждом put сначала удаляем все записи с expires≤now, чтобы просроченные ключи не вытеснили действующие. Если новый срок уже истёк, удаляем прежнюю запись этого ключа и не вставляем новую. Иначе обновляем запись в конце порядка; при превышении capacity удаляем первый элемент. Get проверяет срок до перемещения, чтобы просроченная запись не стала недавно использованной. Очистка полного кэша при put занимает O(capacity), операции словаря в среднем O(1); память O(capacity). При крупных объёмах можно добавить кучу сроков с версиями и учитывать устаревшие записи кучи.
+- code: "from collections import OrderedDict\n\nclass Cache:\n    def __init__(self,capacity):\n        self.capacity=capacity;self.data=OrderedDict()\n    def put(self,key,value,expires,now):\n        for k,(_,end) in list(self.data.items()):\n            if end<=now:del self.data[k]\n        self.data.pop(key,None)\n        if expires<=now:return\n        self.data[key]=(value,expires)\n        while len(self.data)>self.capacity:self.data.popitem(last=False)\n    def get(self,key,now):\n        if key not in self.data:return None\n        value,expires=self.data[key]\n        if expires<=now:\n            del self.data[key];return None\n        self.data.move_to_end(key)\n        return value\n\nc=Cache(1);c.put('a',1,5,0);assert c.get('a',5) is None\nc.put('b',2,9,5);assert c.get('b',6)==2\nc.put('c',3,10,6);assert c.get('b',6) is None\nz=Cache(0);z.put('x',1,3,0);assert z.get('x',0) is None\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Это последовательный кэш без конкурентного доступа. None зарезервирован для отсутствия, а обновление уже истёкшим сроком удаляет прежнее значение.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.OrderedDict

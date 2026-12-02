@@ -1,0 +1,32 @@
+slug: sql-null-safe-join-is-not-distinct-from
+title: 'Соединение по столбцам с NULL: IS NOT DISTINCT FROM'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица a(id, region) соединяется со справочником b(region, mgr), в обеих таблицах region может быть NULL. Обычное равенство не соединяет NULL с NULL. Покажите разницу между a.region = b.region и a.region IS NOT DISTINCT FROM b.region для данных: a — (1, eu), (2, NULL), (3, us); b — (eu, kim), (NULL, unassigned), (asia, lee). Для строк без пары менеджер выводится как «-».'
+answer:
+- p: Сравнение с NULL через = даёт NULL, и такая пара отбрасывается. IS NOT DISTINCT FROM считает два NULL равными, так что строка 2 получает менеджера unassigned. Условие не использует hash join, поэтому на больших таблицах медленнее; альтернативы — замена NULL на сентинел и индекс по выражению.
+- h: Ход решения
+- p: 'IS NOT DISTINCT FROM — null-безопасное равенство: истинно, если значения равны или оба NULL, и никогда не возвращает NULL. Поэтому оно удобно для сверки таблиц и слияния снимков. Платой становится планирование: PostgreSQL не умеет выполнять такое условие как hash join или merge join в общем случае, и остаётся вложенный цикл. Практичный обход: соединять по coalesce(region, ''∅'') с индексом по этому выражению (значение сентинела не должно встречаться в данных) либо разделить запрос на два (непустые ключи по равенству и NULL-ключи по IS NULL) и объединить результат. Отдельно решите, должна ли строка с NULL вообще находить пару: это вопрос смысла данных, а не техники. LEFT JOIN сохраняет строки без пары.'
+- h: Запрос
+- code: "CREATE TEMP TABLE a(id int, region text);\nCREATE TEMP TABLE b(region text, mgr text);\nINSERT INTO a VALUES (1,'eu'),(2,NULL),(3,'us');\nINSERT INTO b VALUES ('eu','kim'),(NULL,'unassigned'),('asia','lee');\nSELECT line FROM (\n  SELECT 1 AS k, a.id, 'eq|' || a.id || '|' || coalesce(b.mgr, '-') AS line\n  FROM a LEFT JOIN b ON a.region = b.region\n  UNION ALL\n  SELECT 2, a.id, 'null_safe|' || a.id || '|' || coalesce(b.mgr, '-')\n  FROM a LEFT JOIN b ON a.region IS NOT DISTINCT FROM b.region\n) t ORDER BY k, id;\n"
+  lang: sql
+  runnable: true
+  expect: 'eq|1|kim
+
+    eq|2|-
+
+    eq|3|-
+
+    null_safe|1|kim
+
+    null_safe|2|unassigned
+
+    null_safe|3|-
+
+    '
+- warning: 'Условие с IS NOT DISTINCT FROM плохо использует индексы и хэш-соединения. Решите, нужен ли смысл «NULL равен NULL»: часто это ошибка данных, а не ключ.'
+sources:
+- https://www.postgresql.org/docs/15/functions-comparison.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM

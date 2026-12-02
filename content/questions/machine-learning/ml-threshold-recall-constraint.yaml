@@ -1,0 +1,90 @@
+slug: ml-threshold-recall-constraint
+title: Выбор порога при требовании к полноте
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'Антифрод-модель выдаёт вероятность мошенничества, доля мошенников 3%. Бизнес требует: ловить не менее 80% мошенничества (recall), при этом максимизировать точность. Порог 0.5 даёт recall менее 0.3.'
+- p: '- Опишите, на какой выборке выбирается порог и как проверяется на тесте.
+
+    - Найдите порог по `precision_recall_curve` под ограничением recall >= 0.8.
+
+    - Объясните, почему на тесте recall не совпадёт с 0.8 ровно и как сообщать неопределённость.
+
+    - Что поменяется, если распределение в проде сдвинется.'
+answer:
+- p: 'Порог 0.5 не священен: при редком классе вероятности низкие, и 0.5 почти ничего не ловит. Порог выбирают на валидации как точку PR-кривой, удовлетворяющую бизнес-ограничению (recall не ниже 0.8) с максимальной precision, и затем фиксируют и проверяют на тесте. Финальный отчёт: precision и recall на тесте при выбранном пороге, а не метрика, посчитанная на тех же данных, где порог подбирался.'
+- h: Алгоритм
+- p: '`precision_recall_curve` возвращает массивы `precision`, `recall` длиной на единицу больше `thresholds`: последняя точка (precision=1, recall=0) не имеет порога, её отбрасывают срезом `[:-1]`. Дальше маска `recall >= 0.8`, внутри неё максимум precision, соответствующий порог. Порог выбирается на валидации, поэтому на ней ограничение выполнено по построению, а на тесте оно выполняется приближённо.'
+- code: 'import numpy as np
+
+    from sklearn.linear_model import LogisticRegression
+
+    from sklearn.metrics import precision_recall_curve, precision_score, recall_score
+
+    from sklearn.model_selection import train_test_split
+
+
+    rng = np.random.default_rng(0)
+
+    n = 30000
+
+    y = (rng.random(n) < 0.03).astype(int)
+
+    X = rng.normal(size=(n, 2)) + 1.5 * y[:, None]
+
+    Xtr, Xrest, ytr, yrest = train_test_split(X, y, test_size=0.5, stratify=y, random_state=0)
+
+    Xva, Xte, yva, yte = train_test_split(Xrest, yrest, test_size=0.5, stratify=yrest, random_state=0)
+
+
+    clf = LogisticRegression().fit(Xtr, ytr)
+
+    pva = clf.predict_proba(Xva)[:, 1]
+
+    prec, rec, thr = precision_recall_curve(yva, pva)
+
+    # требование бизнеса: recall >= 0.8, при этом максимальная precision
+
+    ok = rec[:-1] >= 0.8
+
+    best = np.argmax(np.where(ok, prec[:-1], -1))
+
+    t = thr[best]
+
+
+    pte = clf.predict_proba(Xte)[:, 1]
+
+    r_te = recall_score(yte, pte >= t)
+
+    p_te = precision_score(yte, pte >= t)
+
+    r_default = recall_score(yte, pte >= 0.5)
+
+    print(round(t, 3), round(r_te, 2), round(p_te, 2), round(r_default, 2))
+
+    assert t < 0.5 and r_default < 0.5          # порог 0.5 не подходит при редком классе
+
+    assert 0.7 < r_te < 0.9                      # на тесте recall близок к целевому
+
+    assert recall_score(yva, pva >= t) >= 0.8    # на валидации ограничение выполнено по построению
+
+    print("ok")
+
+    '
+  lang: python
+- p: В примере выбранный порог около 0.04, а recall на тесте около 0.86, precision около 0.18; на порог 0.5 recall меньше 0.3.
+- h: Неопределённость и дрейф
+- p: '- Число позитивов в валидации мало, поэтому порог шумный: используйте бутстрап для интервала либо запас (выбирайте порог под recall 0.85, если нужно 0.8 гарантированно).
+
+    - При сдвиге доли мошенничества precision меняется (она зависит от распространённости), а recall при неизменном распределении позитивов остаётся.
+
+    - Порог нужно пересматривать при переобучении модели и мониторить в проде.
+
+    - Если ограничение звучит в деньгах, то порог выбирают по ожидаемой стоимости: `cost_FN * FN + cost_FP * FP`.
+
+    - Откалиброванные вероятности делают порог интерпретируемым.'
+- warning: 'Не подбирайте порог на тесте: тогда тест превращается в валидацию, а итоговые числа получаются оптимистичными. И не берите порог на обучающей выборке: на ней модель уверена сильнее, чем на новых данных.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.precision_recall_curve.html
+- https://scikit-learn.org/stable/modules/classification_threshold.html

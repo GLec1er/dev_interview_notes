@@ -1,0 +1,33 @@
+slug: sql-anti-join-composite-key-null
+title: Анти-джойн по составному ключу с NULL
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Есть таблицы shipped_lines(order_id, line_no) и invoice_lines(order_id, line_no): в выставленных счетах из-за старой выгрузки встречается line_no = NULL. Найдите отгруженные позиции без счёта. Сравните три записи: `(order_id, line_no) NOT IN (подзапрос)`, `NOT EXISTS` с обычным равенством и `NOT EXISTS` с null-безопасным сравнением `IS NOT DISTINCT FROM`. Данные: отгружено (10,1), (10,2), (11,1), (12,NULL), (14,1); в счетах (10,1), (10,NULL), (11,NULL), (12,NULL), (13,5). Для каждого варианта выведите число найденных строк и их список.'
+answer:
+- p: 'NOT IN по строковому конструктору возвращает почти пустой результат: сравнение (10,2) с (10,NULL) даёт NULL, и такая позиция не попадает в вывод; остаётся только (14,1). NOT EXISTS с равенством показывает все четыре непарных позиции, включая (12,NULL), потому что NULL = NULL не истинно. NOT EXISTS с IS NOT DISTINCT FROM считает NULL равным NULL и возвращает (10,2), (11,1), (14,1). Выбор зависит от того, считать ли NULL в ключе значением.'
+- h: Разбор
+- p: 'Сравнение составных значений в SQL идёт по полям. Для (a, b) = (c, d) результат — AND равенств: если хотя бы одно поле даёт ложь, итог ложь; если ложи нет, а есть NULL, итог NULL. Для строки (10,2) и (10,NULL) первое поле равно, второе даёт NULL, итог NULL. Предикат NOT IN истинен только если все сравнения ложны; одно NULL превращает результат в «неизвестно», и строка отбрасывается. Так любая неполная строка в подзапросе «закрывает» все отгрузки того же order_id.
+
+
+    NOT EXISTS проверяет наличие подходящей строки по явному условию. i.line_no = s.line_no при NULL с любой стороны не истинно, поэтому строка просто «не нашлась» и отгрузка попадает в вывод. Для (12,NULL) это может быть неверно, если NULL в ключе означает «линия не указана» в обеих таблицах. Тогда нужно явное решение: IS NOT DISTINCT FROM считает два NULL одинаковыми, и отгрузка (12,NULL) считается выставленной.
+
+
+    Заметьте, что (11,1) не закрыта в обоих вариантах NOT EXISTS: счёт (11,NULL) не говорит, к какой позиции он относится. Что делать с такой строкой — вопрос данных, а не SQL: либо чинить загрузку, либо явно задать правило. Запрос лишь должен вести себя предсказуемо при NULL, поэтому выбор оператора нужно делать осознанно.'
+- h: Запрос
+- code: "CREATE TEMP TABLE shipped_lines (order_id int, line_no int);\nCREATE TEMP TABLE invoice_lines (order_id int, line_no int);\nINSERT INTO shipped_lines VALUES (10, 1), (10, 2), (11, 1), (12, NULL), (14, 1);\nINSERT INTO invoice_lines VALUES (10, 1), (10, NULL), (11, NULL), (12, NULL), (13, 5);\n\nWITH v(variant, order_id, line_no) AS (\n  SELECT 'not_in', s.order_id, s.line_no\n  FROM shipped_lines s\n  WHERE (s.order_id, s.line_no) NOT IN (SELECT order_id, line_no FROM invoice_lines)\n  UNION ALL\n  SELECT 'not_exists_eq', s.order_id, s.line_no\n  FROM shipped_lines s\n  WHERE NOT EXISTS (\n    SELECT 1 FROM invoice_lines i\n    WHERE i.order_id = s.order_id AND i.line_no = s.line_no)\n  UNION ALL\n  SELECT 'not_exists_null_safe', s.order_id, s.line_no\n  FROM shipped_lines s\n  WHERE NOT EXISTS (\n    SELECT 1 FROM invoice_lines i\n    WHERE i.order_id = s.order_id AND i.line_no IS NOT DISTINCT FROM s.line_no)\n)\nSELECT variant,\n       count(*) AS n,\n       string_agg(order_id\
+    \ || ':' || COALESCE(line_no::text, 'NULL'), ', '\n                  ORDER BY order_id, line_no) AS lines\nFROM v\nGROUP BY variant\nORDER BY variant;\n"
+  lang: sql
+  runnable: true
+  expect: 'not_exists_eq|4|10:2, 11:1, 12:NULL, 14:1
+
+    not_exists_null_safe|3|10:2, 11:1, 14:1
+
+    not_in|1|14:1
+
+    '
+- warning: NOT IN с подзапросом, содержащим NULL, — источник тихих потерь строк, а не ошибок. Если колонка в подзапросе объявлена NOT NULL, NOT IN безопасен; в остальных случаях используйте NOT EXISTS или LEFT JOIN ... IS NULL. Для проверки пустоты в LEFT JOIN берите колонку, которая в правой таблице никогда не NULL.
+sources:
+- https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/functions-comparison.html

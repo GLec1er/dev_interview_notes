@@ -1,0 +1,42 @@
+slug: lld-worker-pool-bounded-queue-futures
+title: Пул воркеров с ограниченной очередью и Future
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Напишите `WorkerPool(workers, queue_size)`: фиксированное число потоков выполняет задачи из ограниченной очереди, а вызывающий получает `Future` с результатом или исключением.'
+- p: 'Требования:
+
+    - `submit(fn, *args)` не блокируется: принимает задачу или бросает `PoolBusy`, если очередь полна
+
+    - исключение задачи попадает во `Future`, поток-воркер продолжает работу
+
+    - `shutdown()` дожидается всех уже принятых задач, затем останавливает потоки; повторный вызов безвреден
+
+    - `submit` после `shutdown` — `RuntimeError`; отменённые `Future` пропускаются'
+- p: Как детерминированно проверить переполнение очереди и что `shutdown` не теряет принятые задачи?
+answer:
+- p: '`queue.Queue(maxsize)` даёт потокобезопасную очередь. Потоки забирают элементы `(future, fn, args)`; результат кладут в `Future` из `concurrent.futures`. Остановка идёт через сентинелы `None`: по одному на поток, поставленные после последней задачи, поэтому очередь выбирается до конца.'
+- h: Интерфейс и состояние
+- p: 'Состояние: очередь, список потоков, флаг `closed`, `Lock`. `submit` под lock проверяет `closed` и делает `put_nowait`: это закрывает гонку «задача принята после начала остановки». Отказ при переполнении — это backpressure: вызывающий решает, повторить, пропустить или показать пользователю «занято».'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: каждая принятая задача выполняется ровно один раз либо отменена; `Future` всегда завершается (результат или исключение). Воркер ловит `BaseException` и кладёт его во `Future`, иначе «молчаливо умрёт» поток и очередь перестанет разбираться. `set_running_or_notify_cancel` корректно обрабатывает отмену из вызывающего кода. Контракт ошибок: `PoolBusy` — состояние нагрузки, `RuntimeError` — ошибка использования.'
+- h: Конкурентность
+- p: '`shutdown` под lock ставит `closed` и кладёт сентинелы блокирующим `put` (воркеры его освободят), затем `join` вне lock. Неблокирующий `submit` не может удерживать lock долго. Не делайте `result()` внутри задачи, которая ждёт задачу того же пула: при полностью занятых воркерах получится дедлок.'
+- h: Тесты
+- p: 'Тест: два воркера, очередь 2; блокируем оба воркера `Event`, убеждаясь через `started`, что они действительно заняты; две задачи встают в очередь, пятая — `PoolBusy`; отпускаем ворота — все результаты верны. Задача `1/0` даёт `ZeroDivisionError` из `result()`, а следующая задача выполняется. После `shutdown` все принятые результаты готовы, `submit` падает с `RuntimeError`, повторный `shutdown` не виснет.'
+- code: "import queue\nimport threading\nfrom concurrent.futures import Future\n\n\nclass PoolBusy(Exception):\n    pass\n\n\nclass WorkerPool:\n    \"\"\"N потоков и ограниченная очередь. submit не блокируется: либо принял, либо PoolBusy.\"\"\"\n\n    def __init__(self, workers, queue_size):\n        self._q = queue.Queue(queue_size)\n        self._lock = threading.Lock()\n        self._closed = False\n        self._threads = [threading.Thread(target=self._run, daemon=True) for _ in range(workers)]\n        for t in self._threads:\n            t.start()\n\n    def submit(self, fn, *args):\n        fut = Future()\n        with self._lock:\n            if self._closed:\n                raise RuntimeError(\"pool closed\")\n            try:\n                self._q.put_nowait((fut, fn, args))\n            except queue.Full:\n                raise PoolBusy(\"queue full\") from None\n        return fut\n\n    def _run(self):\n        while True:\n            item = self._q.get()\n           \
+    \ if item is None:  # сентинел: очередь до него уже выбрана\n                return\n            fut, fn, args = item\n            if not fut.set_running_or_notify_cancel():\n                continue\n            try:\n                fut.set_result(fn(*args))\n            except BaseException as exc:\n                fut.set_exception(exc)\n\n    def shutdown(self):\n        with self._lock:\n            if self._closed:\n                return\n            self._closed = True\n            for _ in self._threads:\n                self._q.put(None)  # после всех принятых задач\n        for t in self._threads:\n            t.join()\n\n\npool = WorkerPool(workers=2, queue_size=2)\nstarted, gate = [threading.Event(), threading.Event()], threading.Event()\ndef blocker(i):\n    started[i].set(); gate.wait(5); return i\nf0, f1 = pool.submit(blocker, 0), pool.submit(blocker, 1)\nassert started[0].wait(5) and started[1].wait(5)      # оба рабочих заняты\nq1, q2 = pool.submit(lambda: \"q1\"),\
+    \ pool.submit(lambda: \"q2\")  # заполнили очередь\ntry:\n    pool.submit(lambda: \"overflow\"); raise SystemExit(\"no error\")\nexcept PoolBusy:\n    pass\ngate.set()\nassert (f0.result(5), f1.result(5), q1.result(5), q2.result(5)) == (0, 1, \"q1\", \"q2\")\n\nerr = pool.submit(lambda: 1 / 0)\ntry:\n    err.result(5); raise SystemExit(\"no error\")\nexcept ZeroDivisionError:\n    pass                                               # исключение уехало во Future, поток жив\nassert pool.submit(lambda: \"alive\").result(5) == \"alive\"\n\nresults = []\nfor i in range(2):\n    results.append(pool.submit(lambda i=i: i * i))\npool.shutdown()                                        # принятые задачи досчитаны\nassert [f.result(0) for f in results] == [0, 1]\ntry:\n    pool.submit(lambda: 1); raise SystemExit(\"no error\")\nexcept RuntimeError:\n    pass\npool.shutdown()                                        # повторный shutdown безвреден\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: чем отличается от `ThreadPoolExecutor` (у него неограниченная очередь по умолчанию)? Какие политики отказа бывают (caller-runs, drop-oldest, блокировка с таймаутом)? Как сделать `shutdown(now=True)`? Как приоритизировать задачи (`PriorityQueue`) и не допустить голодания? Почему число потоков для I/O и для CPU выбирают по-разному?'
+- warning: 'Типичная ошибка: воркер не ловит исключения задачи. Один необработанный сбой убивает поток, пул тихо теряет мощность, а в итоге очередь перестаёт разбираться и всё зависает.'
+sources:
+- https://docs.python.org/3/library/queue.html
+- https://docs.python.org/3/library/concurrent.futures.html#future-objects
+- https://docs.python.org/3/library/threading.html

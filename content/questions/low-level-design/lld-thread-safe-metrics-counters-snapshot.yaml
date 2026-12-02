@@ -1,0 +1,40 @@
+slug: lld-thread-safe-metrics-counters-snapshot
+title: Потокобезопасные счётчики метрик со срезом и сбросом
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Сервис считает события (`hit`, `miss`, `error`) из многих потоков, а отдельный поток раз в секунду забирает накопленное и обнуляет. Напишите класс `Metrics`, в котором ни одно событие не теряется и не считается дважды.
+- p: 'Требования:
+
+    - `inc(name, n=1)` увеличивает счётчик; отрицательное `n` — `ValueError` (счётчик монотонный)
+
+    - `get(name)` возвращает текущее значение, для неизвестного имени — 0
+
+    - `snapshot_and_reset()` атомарно возвращает копию всех значений и обнуляет счётчики
+
+    - потоки-читатели не должны удерживать внутренние структуры после возврата из метода'
+- p: Как проверить, что события не теряются, если читатель работает одновременно с писателями? Сформулируйте инвариант, который можно проверить в тесте.
+answer:
+- p: 'Одна блокировка, словарь счётчиков и «подмена» словаря при сбросе. Главный инвариант: сумма всех срезов плюс остаток в конце равна числу сделанных `inc`. Для проверки в тесте он идеален, потому что не зависит от расписания потоков.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `Counter` и `Lock`. `inc` делает `counts[name] += n` под lock. `snapshot_and_reset` под lock берёт копию и заменяет словарь пустым, а возвращает копию уже вне lock: вызывающий код может спокойно обрабатывать срез, не мешая писателям.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: счётчики неотрицательны и не убывают между срезами; срезы не пересекаются по событиям. Почему нужен lock, если `+=` на `int` в CPython «почти атомарен»? Потому что `x += 1` — это чтение, сложение и запись, потоки могут переключиться между ними; кроме того, для чтения и обнуления нужна атомарная пара, которой у отдельных операций нет. Ошибка контракта (`n < 0`) — `ValueError`, неизвестный счётчик — это 0, а не `KeyError`.'
+- h: Конкурентность
+- p: Простой `Lock` достаточен; блокировка держится считанные микросекунды. Если писателей очень много, используйте шардированные счётчики (по одному на поток) и суммируйте при срезе, но сначала измерьте, что lock действительно узкое место. Не вызывайте под lock логирование или сеть.
+- h: Тесты
+- p: 'Базовые проверки: `inc`, `get`, повторный сброс возвращает `{}`, отрицательное значение отклоняется. Главный тест: 8 писателей по 20 000 `inc`, параллельно читатель в цикле вызывает `snapshot_and_reset`; в конце собираем последний срез и сравниваем сумму срезов с `8 * 20 000`. Не пишите тест, который «доказывает» гонку у нелоченой версии: результат зависит от версии интерпретатора и расписания.'
+- code: "import threading\nfrom collections import Counter\n\n\nclass Metrics:\n    \"\"\"Именованные счётчики. inc и snapshot_and_reset атомарны относительно друг друга.\"\"\"\n\n    def __init__(self):\n        self._counts = Counter()\n        self._lock = threading.Lock()\n\n    def inc(self, name, n=1):\n        if n < 0:\n            raise ValueError(\"счётчик монотонный: n >= 0\")\n        with self._lock:\n            self._counts[name] += n\n\n    def get(self, name):\n        with self._lock:\n            return self._counts[name]\n\n    def snapshot_and_reset(self):\n        with self._lock:\n            snap, self._counts = dict(self._counts), Counter()\n        return snap  # копия, поэтому читающий не держит наш lock\n\n\nm = Metrics()\nm.inc(\"hit\"); m.inc(\"hit\", 4); m.inc(\"miss\", 0)\nassert m.get(\"hit\") == 5 and m.get(\"nope\") == 0\nassert m.snapshot_and_reset() == {\"hit\": 5, \"miss\": 0}\nassert m.snapshot_and_reset() == {}\ntry:\n    m.inc(\"x\", -1); raise SystemExit(\"\
+    no error\")\nexcept ValueError:\n    pass\n\nN_THREADS, N_INC = 8, 20000\nstop = threading.Event()\nsnapshots = []\n\ndef writer():\n    for _ in range(N_INC):\n        m.inc(\"req\")\n\ndef reader():\n    while not stop.is_set():\n        snapshots.append(m.snapshot_and_reset())\n\nrd = threading.Thread(target=reader)\nws = [threading.Thread(target=writer) for _ in range(N_THREADS)]\nrd.start(); [w.start() for w in ws]; [w.join() for w in ws]\nstop.set(); rd.join()\nsnapshots.append(m.snapshot_and_reset())\n# Ничего не потеряно и не посчитано дважды: сумма срезов равна числу инкрементов.\nassert sum(s.get(\"req\", 0) for s in snapshots) == N_THREADS * N_INC\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: что изменится в free-threaded сборке Python (никаких допущений про GIL быть не должно)? Как отдавать метрики в формате Prometheus (счётчик не сбрасывается, сбрасывается только дельта)? Чем отличаются gauge, counter и histogram? Как сделать `inc` без lock через `itertools.count` — и почему это плохая идея, когда нужен сброс.'
+- warning: 'Типичная ошибка: читать счётчики и потом отдельно очищать их двумя операциями. События, пришедшие между ними, пропадают без следа.'
+sources:
+- https://docs.python.org/3/library/threading.html#lock-objects
+- https://docs.python.org/3/library/collections.html#collections.Counter

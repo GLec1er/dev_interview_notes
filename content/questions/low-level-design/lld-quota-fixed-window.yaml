@@ -1,0 +1,40 @@
+slug: lld-quota-fixed-window
+title: Квоты арендаторов с фиксированным окном
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Сервис ограничивает арендаторов по числу операций за окно времени (например, 100 запросов в минуту). Реализуйте счётчик квот с внедряемыми часами.
+- p: '- `Quota(limit, window, clock)`; `consume(tenant, n=1) -> remaining`; `sweep()`.
+
+    - Окно — отрезок `[k*window, (k+1)*window)`; в начале нового окна счётчик обнуляется.
+
+    - Запрос, который не помещается целиком, отклоняется без частичного расхода: `QuotaExceeded` с полем `retry_after` (секунды до начала следующего окна).
+
+    - `n <= 0` или `n > limit` — `ValueError` (такой запрос не выполнится никогда).
+
+    - Тенанты независимы; память не растёт бесконечно: `sweep()` удаляет записи прошлых окон.'
+answer:
+- p: 'На арендатора хранится пара `(номер окна, израсходовано)`. Номер окна — `now // window`. Если номер в записи отличается от текущего, запись сбрасывается. Операция атомарна под замком: проверка «влезает ли» и увеличение счётчика не должны разделяться. Отказ не меняет счётчик, поэтому повторы отклонённых запросов не «съедают» квоту.'
+- h: Идея и состояние
+- p: Состояние — один словарь `tenant -> [window_id, used]`. Это O(1) памяти на арендатора, в отличие от скользящего окна по журналу запросов, которое занимает до `limit` отметок времени. Ленивый сброс (при обращении) избавляет от фонового таймера, а `sweep()` нужен лишь чтобы не копить записи неактивных арендаторов.
+- h: Инварианты
+- p: В любом окне `used <= limit`; сумма принятых `n` в окне не превосходит `limit`; отклонённый запрос ничего не меняет. `retry_after` положителен и не превышает `window`.
+- h: Контракт ошибок
+- p: 'Исключение `QuotaExceeded` несёт `retry_after`, из которого HTTP-слой строит заголовок `Retry-After`. Разделение `ValueError` и `QuotaExceeded` важно: первое — баг вызывающего (его не надо повторять), второе — штатное состояние (повторять после паузы). Всё-или-ничего для пакета `n` выбрано сознательно: частичный расход заставляет клиента разбираться, что же обработано.'
+- h: Известный недостаток
+- p: 'Фиксированное окно допускает всплеск до `2·limit` на стыке окон: `limit` запросов в последнюю секунду одного окна и `limit` в первую секунду следующего. Если это недопустимо, используют скользящее окно (журнал отметок), скользящий счётчик с взвешиванием соседних окон или токен-бакет (см. отдельную задачу). Выбор нужно проговорить: у фиксированного окна простая семантика и тривиальное хранение.'
+- h: Тесты
+- p: 'Точная граница окна (время `window` уже новое окно), отказ с правильным `retry_after`, отказ без частичного расхода (осталось 3, просят 5, затем просят 3 — успех), независимость арендаторов, `sweep()` и гонка из потоков: при лимите 25 и 100 потоках по одной единице успешных ровно 25.'
+- h: Реализация и тесты
+- code: "import threading\n\nclass QuotaExceeded(Exception):\n    def __init__(self, retry_after):\n        super().__init__(retry_after)\n        self.retry_after = retry_after\n\nclass Quota:\n    def __init__(self, limit, window, clock):\n        self.limit, self.window, self.clock = limit, window, clock\n        self._s, self._lock = {}, threading.Lock()\n\n    def consume(self, tenant, n=1):\n        if n <= 0 or n > self.limit:\n            raise ValueError(n)\n        with self._lock:\n            now = self.clock()\n            wid = now // self.window\n            rec = self._s.get(tenant)\n            if rec is None or rec[0] != wid:\n                rec = self._s[tenant] = [wid, 0]\n            if rec[1] + n > self.limit:\n                raise QuotaExceeded((wid + 1) * self.window - now)\n            rec[1] += n\n            return self.limit - rec[1]\n\n    def sweep(self):\n        with self._lock:\n            wid = self.clock() // self.window\n            for t in [t for\
+    \ t, r in self._s.items() if r[0] != wid]:\n                del self._s[t]\n\nt = [0]\nq = Quota(5, 60, lambda: t[0])\nassert q.consume(\"a\", 2) == 3\ntry: q.consume(\"a\", 5); assert False\nexcept QuotaExceeded as e: assert e.retry_after == 60\nassert q.consume(\"a\", 3) == 0                  # отказ не расходовал квоту\nt[0] = 59\ntry: q.consume(\"a\"); assert False\nexcept QuotaExceeded as e: assert e.retry_after == 1\nassert q.consume(\"b\") == 4                     # другой арендатор\nt[0] = 60\nassert q.consume(\"a\") == 4                     # новое окно ровно на границе\nfor bad in (0, -1, 6):\n    try: q.consume(\"a\", bad); assert False\n    except ValueError: pass\nq.sweep(); assert set(q._s) == {\"a\"}\nq2 = Quota(25, 60, lambda: 0); ok = []\ndef w():\n    try: q2.consume(\"x\"); ok.append(1)\n    except QuotaExceeded: pass\nts = [threading.Thread(target=w) for _ in range(100)]\n[x.start() for x in ts]; [x.join() for x in ts]\nassert len(ok) == 25\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не обнуляйте счётчик по таймеру «каждые 60 секунд»: сдвиг таймера относительно окна клиентов, пропущенный тик и гонка между сбросом и `consume` дают то слишком мягкую, то слишком жёсткую квоту. Номер окна, вычисленный из времени запроса, не зависит от тиков.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/exceptions.html#Exception

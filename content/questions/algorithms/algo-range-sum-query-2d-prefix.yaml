@@ -1,0 +1,25 @@
+slug: algo-range-sum-query-2d-prefix
+title: Сумма в прямоугольнике по двумерным префиксным суммам
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана матрица целых чисел. Нужно отвечать на множество запросов sum_region(r1, c1, r2, c2) — сумма элементов в прямоугольнике с углами (r1, c1) и (r2, c2) включительно. Пример: матрица [[3, 0, 1], [5, 6, 3], [1, 2, 0]]: sum_region(1, 1, 2, 2) = 11, sum_region(0, 0, 0, 2) = 4, sum_region(2, 0, 2, 0) = 1. Построение — один раз за O(nm), каждый запрос за O(1).'
+answer:
+- p: 'Строим таблицу P размера (n+1)×(m+1), где P[i][j] — сумма прямоугольника от начала матрицы до строки i−1 и столбца j−1. Запрос по формуле включений и исключений: P[r2+1][c2+1] − P[r1][c2+1] − P[r2+1][c1] + P[r1][c1].'
+- h: Идея и инвариант
+- p: 'P[i][j] = a[i−1][j−1] + P[i−1][j] + P[i][j−1] − P[i−1][j−1]: два перекрывающихся прямоугольника складываем, их пересечение вычитаем. Лишняя нулевая строка и столбец избавляют от проверок границ. В запросе вычитаются верхняя полоса и левая полоса, а угловой прямоугольник, вычтенный дважды, прибавляется обратно. Типичные ошибки — перепутать включительные индексы и смещение на единицу. Сверка — прямое суммирование для случайных прямоугольников.'
+- h: Код
+- code: "import random\n\n\nclass NumMatrix:\n    def __init__(self, a):\n        n, m = len(a), len(a[0]) if a else 0\n        self.p = [[0] * (m + 1) for _ in range(n + 1)]\n        for i in range(n):\n            for j in range(m):\n                self.p[i + 1][j + 1] = a[i][j] + self.p[i][j + 1] + self.p[i + 1][j] - self.p[i][j]\n\n    def sum_region(self, r1, c1, r2, c2):\n        p = self.p\n        return p[r2 + 1][c2 + 1] - p[r1][c2 + 1] - p[r2 + 1][c1] + p[r1][c1]\n\n\nnm = NumMatrix([[3, 0, 1], [5, 6, 3], [1, 2, 0]])\nassert nm.sum_region(1, 1, 2, 2) == 11 and nm.sum_region(0, 0, 0, 2) == 4 and nm.sum_region(2, 0, 2, 0) == 1\nfor _ in range(300):\n    n, m = random.randint(1, 6), random.randint(1, 6)\n    a = [[random.randint(-9, 9) for _ in range(m)] for _ in range(n)]\n    nm = NumMatrix(a)\n    for _ in range(30):\n        r1 = random.randrange(n); r2 = random.randrange(r1, n)\n        c1 = random.randrange(m); c2 = random.randrange(c1, m)\n        assert nm.sum_region(r1,\
+    \ c1, r2, c2) == sum(a[i][j] for i in range(r1, r2 + 1) for j in range(c1, c2 + 1))\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Построение O(nm), запрос O(1), память O(nm).
+- warning: Не забудьте добавить назад пересечение двух вычтенных полос. Без нулевой границы формулы запросов превращаются в набор условий на краях.
+sources:
+- https://leetcode.com/problems/range-sum-query-2d-immutable/
+- https://en.wikipedia.org/wiki/Summed-area_table

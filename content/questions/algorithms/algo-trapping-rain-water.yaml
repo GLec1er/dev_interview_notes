@@ -2,7 +2,9 @@ slug: algo-trapping-rain-water
 title: "Сколько воды задерживается между столбцами"
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+  - company: bloomberg
+    source: https://www.fastprep.io/problems/bloomberg-trapping-rain-water
 question:
   - p: "Дан профиль местности в виде высот столбцов шириной 1. После дождя вода собирается между столбцами. Нужно посчитать общий объём воды."
 answer:

@@ -1,0 +1,29 @@
+slug: algo-furthest-building-with-bricks-ladders
+title: Как далеко можно пройти по зданиям с кирпичами и лестницами
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив высот зданий heights; вы стоите на здании 0 и идёте вправо, переходя с i на i+1. Если следующее здание не выше, переход бесплатен. Если выше на d, нужно либо d кирпичей, либо одна лестница (любой высоты). Есть bricks кирпичей и ladders лестниц. Верните индекс самого дальнего здания, до которого можно дойти.
+
+    Ограничения: до 10^5 зданий, высоты до 10^9, bricks до 10^9, ladders ≤ n.
+
+    Пример 1: heights=[4,2,7,6,9,14,12], bricks=5, ladders=1 → 4. Пример 2: heights=[4,12,2,7,3,18,20,3,19], bricks=10, ladders=2 → 7. Пример 3: heights=[14,3,19,3], bricks=17, ladders=0 → 3.'
+answer:
+- p: Все положительные подъёмы кладём в мин-кучу. Пока подъёмов не больше ladders, закрываем их лестницами. Как только подъёмов больше, самый маленький из них переходит с лестницы на кирпичи; если кирпичей не хватило, останавливаемся перед этим подъёмом.
+- h: Идея и инвариант
+- p: 'Инвариант: для каждого префикса маршрута лестницы стоят на ladders самых больших подъёмов, а кирпичи тратятся на остальные. Это оптимально по обменному аргументу: лестница экономит d кирпичей, поэтому выгоднее ставить её на большие d. Куча хранит ровно подъёмы, закрытые лестницами; при добавлении нового мы вытесняем минимальный и оплачиваем его кирпичами. Пока затраты на кирпичи не превышают запас, префикс достижим. Так как достижимость монотонна по длине префикса (если дошли до i, то дошли и до всех меньших), первый провал и есть ответ.'
+- p: 'Крайние случаи: ladders = 0 (кучу не используем, сразу тратим кирпичи); ladders ≥ числа подъёмов (дойдём до конца); одно здание (ответ 0); убывающие высоты. Типичные ошибки: возвращать i + 1 вместо i при провале (путаница индекса «здания, до которого дошли» и «подъёма, который не смогли преодолеть»); держать в куче все подъёмы и вытеснять максимум (инвертированная логика); использовать бинарный поиск по ответу и сортировку на каждом шаге, что даёт O(n log n) на проверку и лишний log. Варианты: минимальное число кирпичей для достижения здания k при заданных лестницах (параметрический поиск), версия, где у лестницы ограниченная высота, и версия со стоимостью лестницы в монетах.'
+- h: Код
+- code: "import heapq, random\nfrom itertools import combinations\n\ndef furthest_building(heights, bricks, ladders):\n    heap = []  # минимальные подъёмы, закрытые лестницами\n    for i in range(len(heights) - 1):\n        climb = heights[i + 1] - heights[i]\n        if climb <= 0:\n            continue\n        heapq.heappush(heap, climb)\n        if len(heap) > ladders:\n            bricks -= heapq.heappop(heap)\n            if bricks < 0:\n                return i\n    return len(heights) - 1\n\ndef brute(heights, bricks, ladders):\n    best = 0\n    for target in range(1, len(heights)):\n        climbs = [heights[i + 1] - heights[i] for i in range(target) if heights[i + 1] > heights[i]]\n        ok = False\n        for r in range(0, min(ladders, len(climbs)) + 1):\n            for idx in combinations(range(len(climbs)), r):\n                rest = sum(c for i, c in enumerate(climbs) if i not in idx)\n                if rest <= bricks:\n                    ok = True\n        if ok:\n\
+    \            best = target\n    return best\n\nassert furthest_building([4, 2, 7, 6, 9, 14, 12], 5, 1) == 4\nassert furthest_building([4, 12, 2, 7, 3, 18, 20, 3, 19], 10, 2) == 7\nassert furthest_building([14, 3, 19, 3], 17, 0) == 3\nassert furthest_building([5], 0, 0) == 0\nrandom.seed(5)\nfor _ in range(3000):\n    h = [random.randint(1, 12) for _ in range(random.randint(1, 8))]\n    b, l = random.randint(0, 12), random.randint(0, 3)\n    assert furthest_building(h, b, l) == brute(h, b, l), (h, b, l)\nprint('ok')\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log L), где L = min(ladders, число подъёмов) — размер кучи; память O(L). При ladders = 0 куча пуста, и решение превращается в линейный проход.
+- warning: 'Нельзя ставить лестницы на первые ladders подъёмов и больше их не пересматривать: следующий подъём может оказаться больше, и лестницу нужно уметь передавать ему, а кирпичи платить за вытесненный меньший. Другая ошибка: считать кирпичи для спусков и равных высот, их нужно пропускать.'
+sources:
+- https://docs.python.org/3/library/heapq.html

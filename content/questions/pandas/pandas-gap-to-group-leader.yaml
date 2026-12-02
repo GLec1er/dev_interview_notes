@@ -1,0 +1,19 @@
+slug: pandas-gap-to-group-leader
+title: Отставание от лидера группы с пропущенными значениями
+category: pandas
+difficulty: easy
+companies: []
+question:
+- p: 'Дан DataFrame df с колонками team (string), member (string) и points (Int64, могут быть NA). Для каждой строки вычислите gap — на сколько очков участник отстаёт от лучшего в своей команде (максимум по команде минус его points), и is_leader — равны ли его очки максимуму команды. Если points у участника NA, gap и is_leader равны NA; если вся команда без данных, максимум NA, и результат NA для всех её строк. Порядок строк и индекс сохраните, gap должен иметь тип Int64, is_leader — boolean. Пример: A: 10, 7, NA → gap 0, 3, NA; B: NA, NA → NA, NA.'
+answer:
+- p: 'Вычислите максимум команды через groupby(...)["points"].transform("max"): он возвращает Series, выровненную с исходным индексом. Затем gap = max − points и is_leader = points == max — обе операции в nullable-типах сами распространяют NA, ручная обработка не нужна.'
+- h: Ход решения
+- p: 'transform возвращает результат той же длины и с тем же индексом, поэтому присваивание новых колонок не требует merge и не меняет порядок строк. Для группы, где все значения NA, max пропускает NA и даёт NA (для Int64 — pd.NA), значит и gap, и сравнение для всех её строк будут NA. Сравнение == с pd.NA в nullable-типах даёт NA, а не False, и колонка получает dtype boolean. Это согласуется с условием: «неизвестно» не превращается в «не лидер».'
+- p: 'Если points объявлен как float64 с NaN, transform("max") тоже сработает, но сравнение NaN == NaN даст False, а не NA, и разница в семантике незаметно изменит ответ. Поэтому тип данных — часть решения: сначала приведите колонку к Int64. Альтернативы вроде groupby.apply с лямбдой дают тот же результат, но медленнее и легко ломают индекс. Если нужен лидер по строгому максимуму без ничьих, добавьте проверку count совпадений через второй transform.'
+- h: Код
+- code: "import pandas as pd\n\ndf = pd.DataFrame({\n    \"team\": pd.Series([\"A\", \"A\", \"A\", \"B\", \"B\", \"C\"], dtype=\"string\"),\n    \"member\": pd.Series([\"x\", \"y\", \"z\", \"p\", \"q\", \"r\"], dtype=\"string\"),\n    \"points\": pd.Series([10, 7, pd.NA, pd.NA, pd.NA, 4], dtype=\"Int64\"),\n})\n\n\ndef add_gap(df):\n    top = df.groupby(\"team\")[\"points\"].transform(\"max\")\n    out = df.copy()\n    out[\"gap\"] = (top - out[\"points\"]).astype(\"Int64\")\n    out[\"is_leader\"] = (out[\"points\"] == top).astype(\"boolean\")\n    return out\n\n\nres = add_gap(df)\nassert res[\"gap\"].tolist() == [0, 3, pd.NA, pd.NA, pd.NA, 0]\nassert res[\"is_leader\"].tolist() == [True, False, pd.NA, pd.NA, pd.NA, True]\nassert str(res[\"gap\"].dtype) == \"Int64\" and str(res[\"is_leader\"].dtype) == \"boolean\"\nassert res.index.equals(df.index) and list(res[\"member\"]) == list(df[\"member\"])\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Не заменяйте NA нулём перед вычитанием: участник без данных получит gap = максимуму команды, будто он набрал 0 очков. И не используйте float-колонку: NaN == NaN даёт False, а не NA.'
+sources:
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.core.groupby.DataFrameGroupBy.transform.html
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/user_guide/boolean.html

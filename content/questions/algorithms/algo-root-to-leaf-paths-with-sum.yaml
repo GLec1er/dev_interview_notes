@@ -1,0 +1,24 @@
+slug: algo-root-to-leaf-paths-with-sum
+title: Все пути от корня до листа с заданной суммой
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дано бинарное дерево с целыми значениями (возможны отрицательные) и число target. Верните все пути от корня до листа, сумма значений которых равна target; пути перечислите слева направо. Лист — узел без детей, пустое дерево даёт []. Пример: дерево 1 с левым поддеревом 2(4, 5) и правым 3(None, 6): target 8 → [[1, 2, 5]]; target 10 → [[1, 3, 6]]; target 7 → [[1, 2, 4]]; target 100 → [].'
+answer:
+- p: 'Поиск в глубину с общим списком-путём: заходя в узел, добавляйте значение и уменьшайте остаток; в листе при нулевом остатке копируйте путь в результат; при возврате удаляйте значение. Время O(n · h) из-за копирования путей, память O(h).'
+- h: Идея и инвариант
+- p: 'Суммы с отрицательными значениями не позволяют отсекать ветку при остатке ≤ 0, поэтому обход всегда доходит до листьев. Проверка суммы только в листе обязательна: частичный путь с нужной суммой в середине не считается. Копия пути (list(path)) нужна, потому что общий список изменяется при возврате. Если узел имеет только одного ребёнка, он не лист: проверка «нет ни левого, ни правого» исключает ложное срабатывание на пустой ссылке. Количество найденных путей зависит от формы дерева, поэтому худшая оценка включает размер вывода. Итеративный вариант с явным стеком нужен при очень глубоких деревьях и ограничении рекурсии Python.'
+- h: Код
+- code: "class Node:\n    def __init__(self, val, left=None, right=None):\n        self.val, self.left, self.right = val, left, right\n\n\ndef path_sums(root, target):\n    result, path = [], []\n\n    def dfs(node, remaining):\n        if node is None:\n            return\n        path.append(node.val)\n        remaining -= node.val\n        if node.left is None and node.right is None:\n            if remaining == 0:\n                result.append(list(path))\n        else:\n            dfs(node.left, remaining)\n            dfs(node.right, remaining)\n        path.pop()\n\n    dfs(root, target)\n    return result\n\n\ntree = Node(1, Node(2, Node(4), Node(5)), Node(3, None, Node(6)))\nassert path_sums(tree, 8) == [[1, 2, 5]]\nassert path_sums(tree, 10) == [[1, 3, 6]]\nassert path_sums(tree, 7) == [[1, 2, 4]]\nassert path_sums(tree, 100) == []\nassert path_sums(None, 0) == []\nassert path_sums(Node(-3, Node(3)), 0) == [[-3, 3]]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n · h), память O(h).
+- warning: Сумма в нелистовом узле не считается ответом. Не добавляйте в результат сам список path, а его копию. Отрицательные значения запрещают отсечение по остатку.
+sources:
+- https://en.wikipedia.org/wiki/Depth-first_search
+- https://docs.python.org/3/library/stdtypes.html#list

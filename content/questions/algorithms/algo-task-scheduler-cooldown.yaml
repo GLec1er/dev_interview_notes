@@ -1,0 +1,61 @@
+slug: algo-task-scheduler-cooldown
+title: Расписание задач с паузой между одинаковыми
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана строка tasks, каждая буква — задача одного типа, и число n ≥ 0. За один такт выполняется одна задача или процессор простаивает. Две задачи одного типа должны быть разделены минимум n тактами (между ними не менее n других тактов, задач или простоев). Порядок задач разрешено менять. Найдите минимальное число тактов. Пример: "AAABBB", n=2 → 8 (A B _ A B _ A B); "AAAB", n=0 → 4; "AAAABC", n=2 → 10.'
+answer:
+- p: Ответ — max(len(tasks), (f−1)·(n+1) + c), где f — максимальная частота типа, c — число типов с такой частотой. Самые частые задачи задают «каркас» из f−1 полных блоков по n+1 такт, остальное заполняет паузы; если задач больше каркаса, простоев нет вообще.
+- h: Идея и инвариант
+- p: 'Возьмём тип с максимальной частотой f. Между его копиями нужно оставить по n других тактов, то есть f−1 блоков длины n+1, после них последний хвост из c задач (все типы с частотой f ставятся в конце). Нижняя граница — (f−1)(n+1)+c. Остальные задачи не требуют лишних простоев: их можно разложить по пустым ячейкам блоков, а типы с меньшей частотой автоматически удовлетворяют паузе, потому что распределяются по тем же блокам не чаще одного раза на блок. Если задач больше, чем ячеек каркаса, ячеек хватает всегда — тогда ответ просто len(tasks). Формулу удобно проверять жадным моделированием с кучей: на каждом такте брать доступную задачу с наибольшим остатком.'
+- h: Код
+- code: |
+    from collections import Counter, deque
+
+
+    def min_slots(tasks, n):
+        if not tasks:
+            return 0
+        counts = Counter(tasks).values()
+        f = max(counts)
+        c = sum(1 for v in counts if v == f)
+        return max(len(tasks), (f - 1) * (n + 1) + c)
+
+
+    def brute(tasks, n):
+        letters = sorted(set(tasks))
+        start = (tuple(tasks.count(x) for x in letters), (0,) * len(letters))
+        seen = {start}
+        queue = deque([(start, 0)])
+        while queue:
+            (rem, cool), steps = queue.popleft()
+            if not any(rem):
+                return steps
+            nxt = [(rem, tuple(max(0, c - 1) for c in cool))]
+            for i in range(len(letters)):
+                if rem[i] and cool[i] == 0:
+                    r = list(rem); r[i] -= 1
+                    cl = [max(0, c - 1) for c in cool]; cl[i] = n
+                    nxt.append((tuple(r), tuple(cl)))
+            for st in nxt:
+                if st not in seen:
+                    seen.add(st)
+                    queue.append((st, steps + 1))
+
+
+    assert min_slots("AAABBB", 2) == 8
+    assert min_slots("AAAB", 0) == 4
+    assert min_slots("AAAABC", 2) == 10
+    assert min_slots("", 5) == 0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(len(tasks)) на подсчёт частот, память O(числа типов).
+- warning: 'Формула без max(len(tasks), …) ошибается, когда типов много и простоев не нужно: "ABCD", n=1 даёт нижнюю границу меньше 4. Не путайте паузу «минимум n тактов между» с «каждые n тактов».'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.Counter
+- https://leetcode.com/problems/task-scheduler/

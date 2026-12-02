@@ -1,0 +1,44 @@
+slug: lld-payment-hold-capture
+title: 'Предавторизация: удержание, частичное списание и отмена'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: Кошелёк поддерживает двухшаговую оплату. Сначала `authorize` блокирует сумму на срок `ttl` (баланс не меняется, но доступная сумма уменьшается). Затем `capture` списывает до заблокированной суммы, остаток освобождается; либо `void` снимает блокировку. Нужна корректная работа с повторами и истечением срока.
+- p: '- `Wallet(balance, ttl, clock)`; `authorize(hold_id, amount)`; `capture(hold_id, amount=None) -> captured`; `void(hold_id)`; `available()`; `balance()`.
+
+    - `available = balance - сумма активных блокировок`; блокировка активна, пока `now < created + ttl` и она не завершена.
+
+    - `authorize` при `available < amount` — `InsufficientFunds`; повтор того же `hold_id` с той же суммой — без эффекта, с другой — `Conflict`.
+
+    - `capture` суммой не больше блокировки списывает её с баланса, остаток возвращается; повтор с той же суммой идемпотентен, с другой — `InvalidState`; истёкшая блокировка — `HoldExpired`.
+
+    - `void` идемпотентен; после `capture` — `InvalidState`.
+
+    - Гонка: десять потоков авторизуют по 30 при балансе 100 — успешных ровно три.'
+answer:
+- p: 'У блокировки четыре состояния: `active`, `captured`, `voided` и «истекла» (вычисляется по часам, не хранится). Доступная сумма всегда вычисляется из баланса и активных блокировок, а не хранится, поэтому истечение и отмена мгновенно освобождают деньги без фонового процесса. Списание частью блокировки закрывает блокировку целиком: остаток не остаётся висеть.'
+- h: Состояние и интерфейс
+- p: '`balance: int`, `holds[hold_id] = {amount, exp, state, captured}`. Функция `_active(h, now)` — единственное место, где определяется «действующая блокировка»: `state == "active" and now < exp`. Все методы вызывают её, чтобы определение не разошлось между `available`, `capture` и `void`.'
+- h: Инварианты
+- p: 1) `0 <= available <= balance` при всех операциях. 2) Блокировка списывается не более одного раза, и сумма списания `<=` суммы блокировки. 3) Баланс уменьшается только в `capture`. 4) Истёкшая блокировка не может быть захвачена, даже если никто ещё не «очищал» запись. Именно пункт 4 ломается в реализациях с фоновой очисткой раз в минуту.
+- h: Контракт ошибок
+- p: 'Идемпотентность разделяется на «тот же результат» и «другая просьба»: повторный `capture` на ту же сумму — успех, на другую — `InvalidState`, иначе клиент с ошибкой в сумме получит ответ «успех» и решит, что списано столько, сколько он просил. `void` после `capture` — ошибка, а не молчаливый успех: деньги уже списаны. `capture(hold_id)` без суммы списывает всю блокировку.'
+- h: Особые случаи
+- p: 'Нулевая и отрицательная сумма — `ValueError`. Сумма списания больше блокировки — `ValueError` (в реальных платёжных системах допускается превышение на небольшой процент, но это отдельное правило). Ровно в момент `exp` блокировка уже истекла: граница правая исключающая, как и в задаче с удержанием места.'
+- h: Тесты
+- p: Блокировка уменьшает `available`, но не `balance`; частичное списание возвращает остаток; истечение возвращает деньги без вызова очистки; границы TTL; повторы `capture` и `void`; гонка авторизаций.
+- h: Реализация и тесты
+- code: "import threading\n\nclass WalletError(Exception): pass\nclass InsufficientFunds(WalletError): pass\nclass Conflict(WalletError): pass\nclass InvalidState(WalletError): pass\nclass HoldExpired(WalletError): pass\n\nclass Wallet:\n    def __init__(self, balance, ttl, clock):\n        self._bal, self._ttl, self._clock = balance, ttl, clock\n        self._h, self._lock = {}, threading.Lock()\n\n    @staticmethod\n    def _active(h, now):\n        return h[\"state\"] == \"active\" and now < h[\"exp\"]\n\n    def _available(self, now):\n        return self._bal - sum(h[\"amount\"] for h in self._h.values() if self._active(h, now))\n\n    def available(self):\n        with self._lock:\n            return self._available(self._clock())\n\n    def balance(self):\n        return self._bal\n\n    def authorize(self, hid, amount):\n        if amount <= 0:\n            raise ValueError(amount)\n        with self._lock:\n            now = self._clock()\n            if hid in self._h:\n      \
+    \          if self._h[hid][\"amount\"] != amount:\n                    raise Conflict(hid)\n                return\n            if self._available(now) < amount:\n                raise InsufficientFunds(hid)\n            self._h[hid] = {\"amount\": amount, \"exp\": now + self._ttl, \"state\": \"active\", \"captured\": 0}\n\n    def capture(self, hid, amount=None):\n        with self._lock:\n            h = self._h.get(hid)\n            if h is None:\n                raise InvalidState(hid)\n            amount = h[\"amount\"] if amount is None else amount\n            if h[\"state\"] == \"captured\":\n                if h[\"captured\"] != amount:\n                    raise InvalidState(hid)\n                return amount\n            if h[\"state\"] == \"voided\":\n                raise InvalidState(hid)\n            if not self._active(h, self._clock()):\n                raise HoldExpired(hid)\n            if not 0 < amount <= h[\"amount\"]:\n                raise ValueError(amount)\n\
+    \            self._bal -= amount\n            h[\"state\"], h[\"captured\"] = \"captured\", amount\n            return amount\n\n    def void(self, hid):\n        with self._lock:\n            h = self._h.get(hid)\n            if h is None or h[\"state\"] == \"captured\":\n                raise InvalidState(hid)\n            h[\"state\"] = \"voided\"\n\nt = [0]\nw = Wallet(100, 10, lambda: t[0])\nw.authorize(\"h1\", 60); assert (w.available(), w.balance()) == (40, 100)\nw.authorize(\"h1\", 60)\ntry: w.authorize(\"h1\", 61); assert False\nexcept Conflict: pass\ntry: w.authorize(\"h2\", 41); assert False\nexcept InsufficientFunds: pass\nassert w.capture(\"h1\", 25) == 25 and (w.available(), w.balance()) == (75, 75)\nassert w.capture(\"h1\", 25) == 25\ntry: w.capture(\"h1\", 26); assert False\nexcept InvalidState: pass\ntry: w.void(\"h1\"); assert False\nexcept InvalidState: pass\nw.authorize(\"h2\", 50); assert w.available() == 25\nt[0] = 9; assert w.available() == 25\nt[0] = 10; assert\
+    \ w.available() == 75          # h2 истекла ровно на границе\ntry: w.capture(\"h2\"); assert False\nexcept HoldExpired: pass\nw.authorize(\"h3\", 75); w.void(\"h3\"); w.void(\"h3\"); assert w.available() == 75\ntry: w.capture(\"h3\"); assert False\nexcept InvalidState: pass\nt[0] = 0; w2 = Wallet(100, 10, lambda: 0); ok = []\ndef worker(i):\n    try: w2.authorize(\"x%d\" % i, 30); ok.append(i)\n    except InsufficientFunds: pass\nts = [threading.Thread(target=worker, args=(i,)) for i in range(10)]\n[x.start() for x in ts]; [x.join() for x in ts]\nassert len(ok) == 3 and w2.available() == 10\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не уменьшайте баланс при `authorize` и не возвращайте остаток вручную при `capture`: два места, меняющие одну величину, расходятся при повторе или сбое. Баланс меняется только при списании, а блокировки лишь вычитаются при расчёте доступной суммы.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/time.html

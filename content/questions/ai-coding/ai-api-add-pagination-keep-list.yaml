@@ -1,0 +1,68 @@
+slug: ai-api-add-pagination-keep-list
+title: 'Пагинация списка заказов: новая функция рядом, а не новая форма ответа'
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: UI заказов тормозит на больших списках, нужна пагинация. Сейчас `list_orders(status=None)` возвращает список, и его читают отчёты, экспорт и тесты других модулей. Ассистенту предлагают «добавить пагинацию в list_orders». Нужно решить, как расширить API, не ломая никого.
+- p: '- `list_orders(status=None)` по-прежнему возвращает `list` всех подходящих заказов в порядке `id`.
+
+    - Новая функция `list_orders_page(status=None, *, after_id=0, limit=3)` возвращает `{"items": [...], "next": last_id | None}`: следующая страница начинается после `next`, `None` означает конец.
+
+    - Постраничный обход собирает все заказы без дублей и пропусков, порядок по `id`.
+
+    - `limit < 1` — `ValueError`.'
+- p: 'Исходный модуль `orders.py`:'
+- code: "ORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None):\n    return [o for o in ORDERS if status is None or o[\"status\"] == status]\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_old_list_returns_list():\n    res = list_orders()\n    assert isinstance(res, list)\n    assert [o[\"id\"] for o in res] == [1, 2, 3, 4, 5, 6, 7]\n\n\ndef test_old_status_filter():\n    assert [o[\"id\"] for o in list_orders(\"done\")] == [2, 4, 6]\n\n\ndef test_page_walk_covers_all_without_duplicates():\n    ids, after = [], 0\n    while True:\n        page = list_orders_page(after_id=after, limit=3)\n        ids += [o[\"id\"] for o in page[\"items\"]]\n        if page[\"next\"] is None:\n            break\n        after = page[\"next\"]\n    assert ids == [1, 2, 3, 4, 5, 6, 7]\n\n\ndef test_page_with_filter_and_exact_end():\n    page = list_orders_page(\"open\", limit=4)\n    assert [o[\"id\"] for o in page[\"items\"]] == [1, 3, 5, 7]\n    assert page[\"next\"] is None\n\n\ndef test_page_limit_validation():\n    assert raises(ValueError, list_orders_page,\
+    \ limit=0)\n"
+  lang: python
+- p: Расширьте API для пагинации и объясните, что именно ломает патч, меняющий возвращаемое значение существующей функции.
+answer:
+- p: 'У возвращаемого значения есть «форма», и она — самая жёсткая часть публичного API: вызывающие итерируют, индексируют и сравнивают результат. Пагинация естественно требует конверта (`items`, `next`), поэтому ассистент меняет форму существующей функции, и все старые читатели получают словарь вместо списка. Безопасный путь — новая функция рядом, а старая остаётся и, при желании, делегирует в новую.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Старый вызов: тот же тип (`list`), тот же порядок, те же фильтры. Тестируется отдельно от новой функции.
+
+    - Новая функция: курсор по `id` (keyset), а не по смещению: вставки и удаления между запросами не приводят к дублям и пропускам на стыке страниц.
+
+    - `next` — `id` последнего элемента страницы, если после него есть ещё строки, иначе `None`; поэтому последняя страница ровно по `limit` не создаёт пустой хвост.
+
+    - Валидация `limit` явная; `after_id=0` — начало.
+
+    - Сложность одной страницы в учебной реализации O(n) фильтрация; в БД это `WHERE id > :after ORDER BY id LIMIT :n` по индексу.'
+- h: Сначала падающий тест
+- p: 'На исходнике красные три теста постраничной функции (`NameError`); два теста старого API зелёные и обязаны остаться таковыми. Тест `test_page_with_filter_and_exact_end` закрепляет тонкий случай: четыре подходящих заказа при `limit=4` — это последняя страница, и `next` равен `None`, а не `7`.'
+- h: Минимальный патч
+- p: Новая функция строится на старой и не меняет её; `next` выставляется только при наличии лишних строк (`len(rows) > limit`). Старые вызывающие не затронуты ни по типу результата, ни по именам.
+- code: "ORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None):\n    return [o for o in ORDERS if status is None or o[\"status\"] == status]\n\n\ndef list_orders_page(status=None, *, after_id=0, limit=3):\n    if limit < 1:\n        raise ValueError(\"limit must be >= 1\")\n    rows = [o for o in list_orders(status) if o[\"id\"] > after_id]\n    page = rows[:limit]\n    more = len(rows) > limit\n    return {\"items\": page, \"next\": page[-1][\"id\"] if more else None}\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Патч добавляет в `list_orders` параметры и возвращает конверт, а `list_orders_page` делает синонимом. Тесты пагинации зелёные, но всякий `for o in list_orders():` теперь итерирует по ключам словаря, а `len(list_orders())` возвращает 2. Красные оба теста старого API, и они же показывают всю поверхность поломки. Изменение «по умолчанию возвращает первую страницу» дополнительно меняет смысл вызова: список теряется молча, без ошибки.'
+- code: "ORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None, *, after_id=0, limit=3):\n    if limit < 1:\n        raise ValueError(\"limit must be >= 1\")\n    rows = [o for o in ORDERS if (status is None or o[\"status\"] == status) and o[\"id\"] > after_id]\n    page = rows[:limit]\n    more = len(rows) > limit\n    return {\"items\": page, \"next\": page[-1][\"id\"] if more else None}\n\n\nlist_orders_page = list_orders\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None):\n    return [o for o in ORDERS if status is None or o[\"status\"] == status]\n'''\n\n# --- верный патч\nGOOD = r'''\nORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None):\n    return [o for o in ORDERS if status is None or o[\"status\"] == status]\n\n\ndef list_orders_page(status=None, *, after_id=0, limit=3):\n    if limit < 1:\n        raise ValueError(\"limit must be >= 1\")\n    rows = [o for\
+    \ o in list_orders(status) if o[\"id\"] > after_id]\n    page = rows[:limit]\n    more = len(rows) > limit\n    return {\"items\": page, \"next\": page[-1][\"id\"] if more else None}\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nORDERS = [{\"id\": i, \"status\": \"open\" if i % 2 else \"done\"} for i in range(1, 8)]\n\n\ndef list_orders(status=None, *, after_id=0, limit=3):\n    if limit < 1:\n        raise ValueError(\"limit must be >= 1\")\n    rows = [o for o in ORDERS if (status is None or o[\"status\"] == status) and o[\"id\"] > after_id]\n    page = rows[:limit]\n    more = len(rows) > limit\n    return {\"items\": page, \"next\": page[-1][\"id\"] if more else None}\n\n\nlist_orders_page = list_orders\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_old_list_returns_list():\n    res = list_orders()\n    assert isinstance(res, list)\n\
+    \    assert [o[\"id\"] for o in res] == [1, 2, 3, 4, 5, 6, 7]\n\n\ndef test_old_status_filter():\n    assert [o[\"id\"] for o in list_orders(\"done\")] == [2, 4, 6]\n\n\ndef test_page_walk_covers_all_without_duplicates():\n    ids, after = [], 0\n    while True:\n        page = list_orders_page(after_id=after, limit=3)\n        ids += [o[\"id\"] for o in page[\"items\"]]\n        if page[\"next\"] is None:\n            break\n        after = page[\"next\"]\n    assert ids == [1, 2, 3, 4, 5, 6, 7]\n\n\ndef test_page_with_filter_and_exact_end():\n    page = list_orders_page(\"open\", limit=4)\n    assert [o[\"id\"] for o in page[\"items\"]] == [1, 3, 5, 7]\n    assert page[\"next\"] is None\n\n\ndef test_page_limit_validation():\n    assert raises(ValueError, list_orders_page, limit=0)\n'''\n\nassert failed(ORIG, TESTS) == {'test_page_limit_validation', 'test_page_with_filter_and_exact_end', 'test_page_walk_covers_all_without_duplicates'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD,\
+    \ TESTS) == {'test_old_list_returns_list', 'test_old_status_filter'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Существующие функции возвращают тот же тип и ту же форму; смена возвращаемого типа — это новая функция.
+
+    - Новое поведение включается явно (новое имя или параметр, а не изменение дефолта).
+
+    - Курсор устойчив к изменению данных между запросами; смещение (`offset`) — повод спросить, почему.
+
+    - Обход по страницам покрыт тестом «собрали всё, без дублей»; граница ровно на последней странице проверена.'
+- info: 'Промпт после уточнения: «Добавь постраничную выдачу заказов как НОВУЮ функцию list_orders_page(status=None, *, after_id=0, limit=3) с курсором по id, возвращающую {items, next}. list_orders() не менять: тип, порядок и фильтр прежние. Приложены тесты и для старого, и для нового API».'
+- warning: 'Типичная ошибка — «добавить пагинацию в существующую функцию». Меняя форму ответа, вы ломаете всех вызывающих сразу, причём без исключения: словарь итерируется так же охотно, как список, только по ключам.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#typesseq
+- https://docs.python.org/3/tutorial/controlflow.html#keyword-only-arguments

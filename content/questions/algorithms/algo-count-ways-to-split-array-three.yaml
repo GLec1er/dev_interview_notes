@@ -1,0 +1,18 @@
+slug: algo-count-ways-to-split-array-three
+title: Число разбиений массива на три равные суммы
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив целых чисел. Посчитайте способы разрезать его на три непустых непрерывных участка с одинаковой суммой. Пример [1,1,1,1,1,1] → 1; [0,0,0,0] → 3; [1,2] → 0.
+answer:
+- p: Если общая сумма делится на три, проходите возможные позиции второго разреза и поддерживайте число более ранних префиксов с суммой total/3.
+- h: Инвариант и сложность
+- p: 'Для разрезов после i и j (i<j<n) три суммы равны тогда и только тогда, когда P[i]=total/3 и P[j]=2·total/3. При каждом допустимом j сначала добавляем к ответу число ранее увиденных первых разрезов, затем учитываем текущий префикс как возможный первый для будущих j. Такой порядок важен при total=0: один и тот же разрез не может быть первым и вторым одновременно. Последнюю позицию не рассматриваем, чтобы третий участок был непуст. Время O(n), память O(1), отрицательные значения допустимы.'
+- code: "def split_three(nums):\n    n=len(nums);total=sum(nums)\n    if n<3 or total%3:return 0\n    first=total//3;prefix=0;seen=answer=0\n    for i in range(n-1):\n        prefix+=nums[i]\n        if prefix==2*first:answer+=seen\n        if prefix==first:seen+=1\n    return answer\n\nassert split_three([1,1,1,1,1,1])==1\nassert split_three([0,0,0,0])==3\nassert split_three([1,2])==0\nassert split_three([1,-1,0])==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Первый и второй разрезы должны быть различны, а все три части непусты. Порядок обновления особенно важен при нулевой сумме.
+sources:
+- https://docs.python.org/3/library/functions.html#sum

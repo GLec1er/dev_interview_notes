@@ -1,0 +1,26 @@
+slug: algo-nodes-at-distance-k-binary-tree
+title: Вершины на расстоянии k от заданной в бинарном дереве
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дано бинарное дерево с различными значениями в вершинах, значение target и число k. Верните значения всех вершин, находящихся ровно на k рёбер от вершины target (расстояние считается в любом направлении: вниз и вверх через родителей), в отсортированном виде. Пример: дерево [3, 5, 1, 6, 2, 0, 8, null, null, 7, 4] (обход по уровням), target = 5, k = 2 → [1, 4, 7]. Пример 2: k = 0 → [5]. Пример 3: target = 5, k = 3 → [0, 8]. Решение за O(n).'
+answer:
+- p: Дерево не хранит ссылок на родителей, поэтому сначала обходом строим словарь parent. Затем от target запускаем поиск в ширину по трём направлениям (левый, правый, родитель) с множеством посещённых; вершины, достигнутые на k-м уровне, — ответ.
+- h: Идея и инвариант
+- p: 'Добавление ссылки на родителя превращает дерево в неориентированный граф, в котором BFS по уровням даёт расстояния напрямую. Множество посещённых нужно, чтобы не вернуться к только что покинутой вершине. Альтернатива — рекурсия, возвращающая расстояние до target и разбирающая «другую» ветвь для предков; она не требует словаря, но сложнее. Для k = 0 ответ — сама вершина. Если k больше диаметра, результат пуст. Проверка: расстояния между всеми парами по формуле depth[u] + depth[v] − 2·depth[lca(u, v)], вычисленной по спискам предков, на случайных деревьях.'
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\nclass Node:\n    def __init__(self, val):\n        self.val, self.left, self.right = val, None, None\n\n\ndef build(vals):\n    nodes = [None if v is None else Node(v) for v in vals]\n    kids = nodes[::-1]\n    root = kids.pop()\n    for n in nodes:\n        if n:\n            if kids:\n                n.left = kids.pop()\n            if kids:\n                n.right = kids.pop()\n    return root\n\n\ndef at_distance(root, target, k):\n    parent, by_val = {root: None}, {}\n    st = [root]\n    while st:\n        n = st.pop()\n        by_val[n.val] = n\n        for c in (n.left, n.right):\n            if c:\n                parent[c] = n\n                st.append(c)\n    start = by_val[target]\n    seen, q = {start}, deque([(start, 0)])\n    out = []\n    while q:\n        n, d = q.popleft()\n        if d == k:\n            out.append(n.val)\n            continue\n        for nb in (n.left, n.right, parent[n]):\n            if\
+    \ nb and nb not in seen:\n                seen.add(nb)\n                q.append((nb, d + 1))\n    return sorted(out)\n\n\ndef brute(nodes, par, target, k):\n    def anc(v):\n        a = [v]\n        while par[a[-1]] is not None:\n            a.append(par[a[-1]])\n        return a\n\n    def dist(u, v):\n        au, av = anc(u), anc(v)\n        common = next(x for x in au if x in av)\n        return au.index(common) + av.index(common)\n\n    return sorted(v for v in nodes if dist(target, v) == k)\n\n\nt = build([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4])\nassert at_distance(t, 5, 2) == [1, 4, 7] and at_distance(t, 5, 0) == [5] and at_distance(t, 5, 3) == [0, 8]\nfor _ in range(500):\n    n = random.randint(1, 12)\n    objs = [Node(i) for i in range(n)]\n    par = {0: None}\n    for i in range(1, n):\n        while True:\n            p = random.randrange(i)\n            side = random.choice([\"left\", \"right\"])\n            if getattr(objs[p], side) is None:\n                setattr(objs[p],\
+    \ side, objs[i])\n                par[i] = p\n                break\n            if objs[p].left and objs[p].right:\n                continue\n    tgt, k = random.randrange(n), random.randint(0, 6)\n    assert at_distance(objs[0], tgt, k) == brute(list(range(n)), par, tgt, k)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: Без множества посещённых BFS бесконечно ходит между родителем и ребёнком. Значения должны быть уникальными, иначе target нельзя найти по значению.
+sources:
+- https://leetcode.com/problems/all-nodes-distance-k-in-binary-tree/
+- https://cp-algorithms.com/graph/breadth-first-search.html

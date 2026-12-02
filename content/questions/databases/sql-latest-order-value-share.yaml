@@ -1,0 +1,26 @@
+slug: sql-latest-order-value-share
+title: Доля последнего заказа в расходах клиента
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица orders(user_id int not null,id int primary key,ts int not null,amount numeric not null) содержит неотрицательные суммы заказов. Для каждого клиента верните ID последнего заказа по (ts,id) и его долю в сумме всех заказов клиента. При нулевой общей сумме доля NULL. Пример суммы 2,3 → последний ID и 0.6; единственный заказ на 0 → NULL. Сортировка по user_id.
+answer:
+- p: В одном уровне вычислите ROW_NUMBER в обратном порядке и SUM(amount) по пользователю, затем для номера 1 разделите amount на NULLIF(total,0).
+- h: Ход решения
+- p: ROW_NUMBER выбирает один последний заказ, включая правило разрешения одинакового времени по id. Оконная сумма вычисляется по всем строкам пользователя до внешней фильтрации, поэтому знаменатель не теряет предыдущие заказы. NULLIF(total,0) предотвращает деление на ноль и возвращает NULL по заданному контракту. Поскольку amount non-null и неотрицателен, нулевой итог означает отсутствие положительных сумм. Пользователь без заказов не представлен; отдельный справочник клиентов не задан. Порядок внутри окна выбора и итоговая сортировка решают разные задачи.
+- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,ts int not null,amount numeric not null CHECK(amount>=0));
+
+    INSERT INTO orders VALUES (1,1,1,2),(1,2,2,3),(2,3,1,0);
+
+    WITH x AS (SELECT *,row_number() OVER (PARTITION BY user_id ORDER BY ts DESC,id DESC) rn,sum(amount) OVER (PARTITION BY user_id) total FROM orders)
+
+    SELECT user_id,id,coalesce(round(amount/nullif(total,0),2)::text,''<NULL>'') FROM x WHERE rn=1 ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: '1|2|0.60
+
+    2|3|<NULL>'
+- warning: Если фильтровать до SUM, знаменатель станет суммой одного последнего заказа и доля ошибочно будет равна 1.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

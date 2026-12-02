@@ -1,0 +1,32 @@
+slug: sql-customer-spending-bands
+title: Клиенты по диапазонам общей выручки
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблицы customers(id int primary key) и orders(id int primary key, customer_id int, amount numeric not null) содержат клиентов и неотрицательные суммы заказов. Разделите всех клиентов на диапазоны total=0, 0<total<100 и total≥100; верните число клиентов в каждом диапазоне, включая пустые диапазоны с нулём. Заказы с неизвестным customer_id игнорируются. Пример totals 0,50,100 → по одному клиенту в каждой группе.
+answer:
+- p: Агрегируйте заказы по клиенту, присоедините сумму к customers слева, определите диапазон CASE и присоедините подсчёты к фиксированному списку диапазонов.
+- h: Ход решения
+- p: Левое соединение сохраняет клиентов без заказов и даёт им нулевую сумму. CASE задаёт непересекающиеся границы; сумма ровно 100 относится к верхней группе. Агрегирование заказов до соединения сохраняет по одной строке клиента. Фиксированный список диапазонов с LEFT JOIN обеспечивает вывод нулевого счётчика для пустой группы, в том числе когда нет клиентов вообще. Неизвестные customer_id не связываются с customers. Неотрицательность сумм необходима для исчерпывающего разбиения на эти три диапазона.
+- code: 'CREATE TEMP TABLE customers(id int primary key);
+
+    CREATE TEMP TABLE orders(id int primary key,customer_id int,amount numeric not null CHECK(amount>=0));
+
+    INSERT INTO customers VALUES (1),(2),(3);
+
+    INSERT INTO orders VALUES (1,2,50),(2,3,100),(3,9,500);
+
+    WITH totals AS (SELECT customer_id,sum(amount) total FROM orders GROUP BY customer_id), bands AS (SELECT c.id,CASE WHEN coalesce(t.total,0)=0 THEN 0 WHEN t.total<100 THEN 1 ELSE 2 END band FROM customers c LEFT JOIN totals t ON t.customer_id=c.id), counts AS (SELECT band,count(*) n FROM bands GROUP BY band)
+
+    SELECT b.band,coalesce(c.n,0) FROM (VALUES (0),(1),(2)) b(band) LEFT JOIN counts c USING(band) ORDER BY b.band;'
+  lang: sql
+  runnable: true
+  expect: '0|1
+
+    1|1
+
+    2|1'
+- warning: Фиксированный список диапазонов нужен, чтобы пустая группа не исчезла из результата. Заказы неизвестных клиентов не создают клиентов.
+sources:
+- https://www.postgresql.org/docs/15/functions-conditional.html

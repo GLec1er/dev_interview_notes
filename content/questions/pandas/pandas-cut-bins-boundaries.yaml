@@ -1,0 +1,18 @@
+slug: pandas-cut-bins-boundaries
+title: 'Возрастные группы: границы интервалов в pd.cut'
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Series age (Int64, возможны NA) нужно разбить на группы: minor — до 18 лет, young — от 18 до 34, mid — от 35 до 64, senior — от 65. Границы относятся к верхней группе (18 уже young, 35 уже mid, 65 уже senior). NA остаётся NA. Пример: [17, 18, 25, 34, 35, 64, 65, NA] → [minor, young, young, young, mid, mid, senior, NA]. Результат — упорядоченный categorical.'
+answer:
+- p: Используйте pd.cut с bins = [0, 18, 35, 65, inf], right=False и labels. При right=False интервалы имеют вид [a, b), так что значение на границе уходит в верхнюю группу. NA не попадает ни в один интервал и остаётся NA.
+- h: Идея и инвариант
+- p: 'По умолчанию right=True: интервалы (a, b], и 18 попало бы в minor. Параметр include_lowest=True добавляет в первый интервал левую границу, но это нужно только при right=True: иначе значение, равное минимальной границе, не попадёт никуда и станет NA. Значения вне границ тоже дают NA, поэтому верхняя граница np.inf страхует от неожиданных больших значений, а нижняя 0 — от отрицательных, которые стоит считать ошибкой данных. labels делает категории читаемыми; ordered=True сохраняет порядок для сортировки и сравнения. Для квантильных групп применяют qcut, но у него границы определяются данными, а при совпадающих квантилях нужен duplicates=''drop''. Контроль: число NA в результате равно числу NA в исходных данных плюс число значений вне границ.'
+- h: Код
+- code: "import numpy as np\nimport pandas as pd\n\nLABELS = [\"minor\", \"young\", \"mid\", \"senior\"]\n\n\ndef age_group(age):\n    return pd.cut(age, bins=[0, 18, 35, 65, np.inf], right=False, labels=LABELS)\n\n\nage = pd.Series([17, 18, 25, 34, 35, 64, 65, None], dtype=\"Int64\")\ngroup = age_group(age)\nassert [None if pd.isna(v) else v for v in group] == [\"minor\", \"young\", \"young\", \"young\", \"mid\", \"mid\", \"senior\", None]\nassert group.dtype.ordered and list(group.cat.categories) == LABELS\nassert group.isna().sum() == age.isna().sum()\nright_closed = pd.cut(pd.Series([18]), bins=[0, 18, 35], labels=[\"a\", \"b\"])\nassert right_closed.iloc[0] == \"a\"\nprint(\"ok\")\n"
+  lang: python
+- warning: 'При right=True значение на границе уходит в нижнюю группу. Значения вне [первая граница, последняя граница) молча становятся NA: проверяйте число NA.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.cut.html
+- https://pandas.pydata.org/docs/reference/api/pandas.qcut.html

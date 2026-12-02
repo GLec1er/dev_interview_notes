@@ -1,0 +1,28 @@
+slug: algo-smallest-string-with-swaps
+title: Наименьшая строка при разрешённых обменах позиций
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана строка s из строчных латинских букв и список пар индексов pairs[i] = [a, b]. Символы на позициях a и b можно менять местами любое число раз, в любом порядке и для любых пар из списка. Верните лексикографически наименьшую строку, которую можно получить. Ограничения: 1 <= len(s) <= 10^5, 0 <= len(pairs) <= 10^5. Примеры: s="dcab", pairs=[[0,3],[1,2]] -> "bacd"; s="dcab", pairs=[[0,3],[1,2],[0,2]] -> "abcd"; s="cba", pairs=[] -> "cba".'
+answer:
+- p: Индексы, связанные парами, образуют компоненты, внутри компоненты символы можно переставить как угодно. Поэтому для каждой компоненты сортируем её символы и расставляем по её индексам по возрастанию. Компоненты ищем через union-find.
+- h: 'Идея: компоненты связности и сортировка внутри'
+- p: 'Ключевой факт: обмены вдоль рёбер связного графа порождают все перестановки позиций компоненты (любая перестановка раскладывается в транспозиции вдоль рёбер дерева, достаточно остовного дерева). Значит, символы компоненты можно расположить в любом порядке, а индексы компоненты независимы от других компонент. Лексикографически наименьший результат получаем, если на самый ранний индекс компоненты ставим наименьший символ, на следующий - следующий и так далее: это ровно сортировка символов и сортировка индексов компоненты.
+
+
+    Реализация: DSU со сжатием путей объединяет концы пар; затем группируем индексы по корню (при обходе i от 0 до n - 1 списки индексов получаются уже отсортированными), сортируем символы группы и записываем. Код сверен с полным перебором всех достижимых строк (BFS по состояниям) на случайных строках до шести символов.'
+- p: 'Вариации: ограничить число обменов (тогда задача сложнее и зависит от расстояний), считать наибольшую строку (сортировка по убыванию), разрешить обмены только между соседними в компоненте элементами (получится минимальное число обменов, как в сортировке пузырьком по дереву).'
+- h: Код
+- code: "import random\nfrom collections import defaultdict, deque\n\n\ndef smallest_string(s, pairs):\n    n = len(s)\n    parent = list(range(n))\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    for a, b in pairs:\n        ra, rb = find(a), find(b)\n        if ra != rb:\n            parent[ra] = rb\n    groups = defaultdict(list)\n    for i in range(n):\n        groups[find(i)].append(i)\n    res = [''] * n\n    for idx in groups.values():\n        for i, ch in zip(idx, sorted(s[i] for i in idx)):\n            res[i] = ch\n    return ''.join(res)\n\n\ndef brute(s, pairs):\n    seen = {s}\n    queue = deque([s])\n    while queue:\n        cur = queue.popleft()\n        for a, b in pairs:\n            t = list(cur)\n            t[a], t[b] = t[b], t[a]\n            t = ''.join(t)\n            if t not in seen:\n                seen.add(t)\n                queue.append(t)\n    return min(seen)\n\
+    \n\nassert smallest_string(\"dcab\", [(0, 3), (1, 2)]) == \"bacd\"\nassert smallest_string(\"dcab\", [(0, 3), (1, 2), (0, 2)]) == \"abcd\"\nassert smallest_string(\"cba\", []) == \"cba\"\nrandom.seed(4)\nfor _ in range(400):\n    n = random.randint(1, 6)\n    s = ''.join(random.choice(\"abc\") for _ in range(n))\n    pairs = [(random.randrange(n), random.randrange(n)) for _ in range(random.randint(0, 5))]\n    assert smallest_string(s, pairs) == brute(s, pairs)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O((n + m) * alpha(n) + n log n), память O(n).
+- warning: 'Не пытайтесь жадно менять пары в порядке списка: порядок пар не важен, важна связность. Не забывайте, что пары транзитивны: [0,3] и [3,5] делают допустимой перестановку позиций 0 и 5 без прямой пары. Сортировать индексы группы отдельно не нужно, если группы собираются обходом i по возрастанию.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.defaultdict

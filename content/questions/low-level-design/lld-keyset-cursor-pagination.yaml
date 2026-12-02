@@ -1,0 +1,45 @@
+slug: lld-keyset-cursor-pagination
+title: Курсорная пагинация по ключу с подписанным курсором
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'Лента событий постоянно пополняется, и пагинация через `offset` даёт дубликаты и пропуски: пока пользователь листает, на первую страницу добавляются новые записи. Нужна пагинация по ключу сортировки с непрозрачным курсором, который нельзя подделать.'
+- p: '- `Feed(secret)`; `add(ts, id, body)`; `page(cursor=None, limit=2) -> (items, next_cursor)`.
+
+    - Порядок ленты — по ключу `(ts, id)` по возрастанию; `id` разрешает равные `ts`. Ключ уникален.
+
+    - Курсор кодирует ключ последнего возвращённого элемента (`base64(json)` + подпись HMAC-SHA256); страница выдаёт элементы строго после ключа курсора.
+
+    - `next_cursor is None`, если элементов после страницы нет (в том числе когда число элементов кратно `limit`).
+
+    - Испорченный, подделанный или чужой курсор — `BadCursor`; `limit < 1` — `ValueError`.
+
+    - Вставки и удаления между запросами не вызывают дубликатов; элемент, вставленный позади курсора, при этом проходе не показывается (это допустимо и документируется); новые элементы впереди курсора будут увидены.
+
+    - Поиск позиции — `O(log n)` двоичным поиском по отсортированным ключам.'
+answer:
+- p: 'Страница ищется по ключу, а не по смещению: двоичный поиск находит первую позицию после ключа курсора, срез из `limit` элементов формирует страницу, а ключ её последнего элемента кодируется в новый курсор. Подпись HMAC защищает от подмены курсора. Поскольку позиция определяется значением ключа, вставки и удаления не сдвигают уже увиденные элементы.'
+- h: Состояние и инварианты
+- p: 'Ключи хранятся в отсортированном списке, тела — в словаре по ключу. Инвариант: курсор — это значение ключа, а не номер позиции, поэтому он остаётся корректным при любых изменениях набора. Объединение страниц при неизменном наборе равно всему списку без повторов и пропусков; при вставках позади курсора элемент просто не попадёт в текущий проход, но появится при новом проходе с начала.'
+- h: Курсор и безопасность
+- p: 'Курсор непрозрачен для клиента: формат можно менять без поломки клиентов. Подпись нужна потому, что курсор, разобранный без проверки, превращается во внешний ввод: клиент может подставить чужой ключ (в мультиарендной системе — ключ, ведущий в чужие данные) или некорректные значения. Сравнение подписей — `hmac.compare_digest`, постоянное по времени. Курсор имеет смысл снабдить сроком жизни и идентификатором арендатора в подписанных данных.'
+- h: Сравнение с offset
+- p: '`offset` стоит O(offset) в базе данных (приходится пропускать строки) и нестабилен при изменениях. В SQL аналог — `WHERE (ts, id) > (:ts, :id) ORDER BY ts, id LIMIT :n` с составным индексом по `(ts, id)`. Недостаток курсорной пагинации — нет прыжков на страницу N и общего числа страниц; для интерфейсов с номерами страниц она не подходит.'
+- h: Типичные ошибки
+- p: 'Ключ без уникализирующего `id`: при равных `ts` на границе страницы теряются записи. Кодирование позиции вместо ключа. Курсор без подписи. `next_cursor`, возвращаемый всегда, из-за чего последняя страница порождает лишний пустой запрос. Некорректный `base64` не обработан и даёт `500` вместо `400`.'
+- h: Тесты
+- p: Обход без изменений; вставка и удаление между страницами; кратное число элементов; подделка курсора; чужой секрет; мусорные строки; границы `limit`.
+- h: Реализация и тесты
+- code: "import base64, bisect, hashlib, hmac, json\nclass BadCursor(Exception): pass\nclass Feed:\n    def __init__(self, secret): self.secret, self.keys, self.body = secret, [], {}\n    def add(self, ts, id_, body):\n        k = (ts, id_)\n        if k in self.body: raise ValueError(f\"duplicate key {k}\")\n        bisect.insort(self.keys, k); self.body[k] = body\n    def remove(self, ts, id_): self.keys.remove((ts, id_)); del self.body[(ts, id_)]\n    def _sig(self, raw): return hmac.new(self.secret, raw, hashlib.sha256).hexdigest()[:16]\n    def _enc(self, k):\n        raw = json.dumps(list(k)).encode()\n        return base64.urlsafe_b64encode(raw).decode() + \".\" + self._sig(raw)\n    def _dec(self, cursor):\n        try:\n            b, sig = cursor.split(\".\")\n            raw = base64.urlsafe_b64decode(b)\n            if not hmac.compare_digest(sig, self._sig(raw)): raise ValueError\n            ts, id_ = json.loads(raw)\n            return (ts, id_)\n        except (ValueError,\
+    \ TypeError, AttributeError): raise BadCursor(cursor) from None\n    def page(self, cursor=None, limit=2):\n        if limit < 1: raise ValueError(limit)\n        i = 0 if cursor is None else bisect.bisect_right(self.keys, self._dec(cursor))\n        ks = self.keys[i:i + limit]\n        nxt = self._enc(ks[-1]) if ks and i + limit < len(self.keys) else None\n        return [(k, self.body[k]) for k in ks], nxt\ndef walk(feed, limit, hook=None):\n    out, cur, n = [], None, 0\n    while True:\n        items, cur = feed.page(cur, limit); out += items; n += 1\n        if hook: hook(n)\n        if cur is None: return out\nf = Feed(b\"s3cret\")\nfor i in range(1, 8): f.add(100 + i // 2, i, f\"e{i}\")\nallk = [(100 + i // 2, i) for i in range(1, 8)]\nassert [k for k, _ in walk(f, 3)] == allk and [k for k, _ in walk(f, 7)] == allk and [k for k, _ in walk(f, 1)] == allk\nitems, cur = f.page(limit=7); assert cur is None\ndef mutate(n):\n    if n == 1: f.add(50, 99, \"old\"); f.remove(*allk[3]);\
+    \ f.add(200, 1, \"new\")\nseen = [k for k, _ in walk(f, 2, mutate)]\nassert len(seen) == len(set(seen)) and seen == sorted(seen) and (50, 99) not in seen and (200, 1) in seen and allk[3] not in seen\nassert allk[0] in seen and allk[1] in seen and allk[2] in seen and allk[4] in seen\n_, cur = f.page(limit=2); a, b = cur.split(\".\")\nfor bad in [a + \".0000000000000000\", \"garbage\", \"\", a, cur + \"x\", 5, Feed(b\"other\")._enc((1, 1))]:\n    try: f.page(bad); assert False, bad\n    except BadCursor: pass\ntry: f.page(limit=0); assert False\nexcept ValueError: pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не кодируйте в курсоре номер позиции: любая вставка сдвинет всё и вернёт дубликаты. Ключ сортировки должен быть уникальным (добавляйте `id`), иначе на границе страниц теряются записи с равным `ts`. Не принимайте неподписанный курсор и не возвращайте `next_cursor`, когда данных больше нет.'
+sources:
+- https://docs.python.org/3/library/hmac.html
+- https://docs.python.org/3/library/bisect.html

@@ -1,0 +1,52 @@
+slug: sql-fetch-first-with-ties
+title: 'Топ-N с ничьими: FETCH FIRST … WITH TIES'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В scores(player, pts) нужно вывести двух лучших игроков по очкам, но если на втором месте несколько игроков с одинаковым результатом, показать их всех. Сравните LIMIT 2, FETCH FIRST 2 ROWS WITH TIES и фильтр rank() <= 2. Пример: ann 90, bob/cy/dee по 85, eve 70 → LIMIT с тайбрейком по имени даёт ann, bob; WITH TIES даёт ann, bob, cy, dee.'
+answer:
+- p: FETCH FIRST n ROWS WITH TIES (PostgreSQL 13+) возвращает первые n строк по ORDER BY и все следующие строки, равные последней по ключам сортировки. Результат совпадает с rank() <= n, но записывается без оконной функции.
+- h: Ход решения
+- p: 'LIMIT режет ровно n строк, и при ничьей в хвосте набор зависит от дополнительной сортировки: без тайбрейка порядок равных строк не определён. WITH TIES требует ORDER BY, потому что «равенство» определяется именно его столбцами; в сортировку нельзя добавлять уникальный тайбрейк, иначе ничьих не останется. Эквивалент через rank() <= 2 нужен, когда помимо фильтра нужен сам ранг или нужно ограничение внутри групп. Для топа в каждой группе применяют LATERAL или rank() с PARTITION BY. Строк может оказаться больше n, и клиентский код не должен предполагать фиксированный размер страницы. Для постраничного вывода ничьи неудобны; используйте уникальный ключ.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE scores(player text, pts int);
+
+    INSERT INTO scores VALUES (''ann'',90),(''bob'',85),(''cy'',85),(''dee'',85),(''eve'',70),(''fay'',60);
+
+    CREATE TEMP TABLE log(n serial, step text, names text);
+
+    INSERT INTO log(step, names)
+
+    SELECT ''limit'', string_agg(player, '','' ORDER BY pts DESC, player)
+
+    FROM (SELECT * FROM scores ORDER BY pts DESC, player LIMIT 2) t;
+
+    INSERT INTO log(step, names)
+
+    SELECT ''with_ties'', string_agg(player, '','' ORDER BY pts DESC, player)
+
+    FROM (SELECT * FROM scores ORDER BY pts DESC FETCH FIRST 2 ROWS WITH TIES) t;
+
+    INSERT INTO log(step, names)
+
+    SELECT ''rank'', string_agg(player, '','' ORDER BY pts DESC, player)
+
+    FROM (SELECT player, pts, rank() OVER (ORDER BY pts DESC) AS r FROM scores) t WHERE r <= 2;
+
+    SELECT step || ''|'' || names FROM log ORDER BY n;
+
+    '
+  lang: sql
+  runnable: true
+  expect: 'limit|ann,bob
+
+    with_ties|ann,bob,cy,dee
+
+    rank|ann,bob,cy,dee
+
+    '
+- warning: WITH TIES без ORDER BY недопустим. Добавление уникального тайбрейка в ORDER BY уничтожает ничьи. Размер результата может превысить N.
+sources:
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
+- https://www.postgresql.org/docs/15/functions-window.html

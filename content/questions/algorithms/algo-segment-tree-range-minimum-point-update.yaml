@@ -1,0 +1,25 @@
+slug: algo-segment-tree-range-minimum-point-update
+title: 'Дерево отрезков: минимум на отрезке с обновлениями'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте структуру для массива из n чисел с операциями update(i, v) — записать значение v в позицию i, и query(l, r) — минимум на отрезке индексов [l, r] включительно. Пример: для [5, 2, 8, 1, 9]: query(0, 2) = 2, после update(1, 10) query(0, 2) = 5 и query(1, 4) = 1. Обе операции должны работать за O(log n), n до 2·10^5.'
+answer:
+- p: 'Нижнее (итеративное) дерево отрезков хранится в массиве длины 2n: листья занимают позиции n..2n−1, а узел i — минимум детей 2i и 2i+1. Обновление идёт от листа к корню, запрос поднимает границы l и r навстречу, собирая минимум по узлам, полностью лежащим в отрезке.'
+- h: Идея и инвариант
+- p: 'Для запроса на полуинтервале [l, r) с позициями l += n, r += n: если l нечётно — узел l целиком в отрезке, берём его и l += 1; если r нечётно — берём r − 1 и r −= 1; затем l //= 2, r //= 2. Это работает для любого n, не только степени двойки, и не требует рекурсии. Обновление пересчитывает предков листа: pos //= 2, tree[pos] = min(tree[2pos], tree[2pos+1]). Сверка — наивный список с min на срезе. Для обновлений на отрезке и суммы пригодится ленивая версия, а для сумм с точечными изменениями проще дерево Фенвика.'
+- h: Код
+- code: "import random\n\n\nclass MinTree:\n    def __init__(self, a):\n        self.n = len(a)\n        self.t = [float(\"inf\")] * self.n + list(a)\n        for i in range(self.n - 1, 0, -1):\n            self.t[i] = min(self.t[2 * i], self.t[2 * i + 1])\n\n    def update(self, i, v):\n        i += self.n\n        self.t[i] = v\n        while i > 1:\n            i //= 2\n            self.t[i] = min(self.t[2 * i], self.t[2 * i + 1])\n\n    def query(self, l, r):\n        res = float(\"inf\")\n        l += self.n\n        r += self.n + 1\n        while l < r:\n            if l & 1:\n                res = min(res, self.t[l])\n                l += 1\n            if r & 1:\n                r -= 1\n                res = min(res, self.t[r])\n            l //= 2\n            r //= 2\n        return res\n\n\nst = MinTree([5, 2, 8, 1, 9])\nassert st.query(0, 2) == 2\nst.update(1, 10)\nassert st.query(0, 2) == 5 and st.query(1, 4) == 1\nfor _ in range(300):\n    n = random.randint(1, 12)\n    a =\
+    \ [random.randint(-20, 20) for _ in range(n)]\n    st = MinTree(a)\n    for _ in range(40):\n        if random.random() < 0.4:\n            i, v = random.randrange(n), random.randint(-20, 20)\n            a[i] = v\n            st.update(i, v)\n        else:\n            l = random.randrange(n)\n            r = random.randrange(l, n)\n            assert st.query(l, r) == min(a[l:r + 1])\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Построение O(n), update и query O(log n).
+- warning: 'Не смешивайте включительный и полуоткрытый отрезки: здесь query принимает [l, r], а цикл работает на [l, r + 1). Для n не степень двойки итеративная схема корректна только с описанным порядком проверки нечётности.'
+sources:
+- https://cp-algorithms.com/data_structures/segment_tree.html
+- https://codeforces.com/blog/entry/18051

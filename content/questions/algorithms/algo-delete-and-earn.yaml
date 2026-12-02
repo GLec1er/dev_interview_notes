@@ -1,0 +1,24 @@
+slug: algo-delete-and-earn
+title: 'Удалить и заработать: сведение к задаче о грабителе'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив положительных целых. За ход выберите значение x, получите x очков за каждое вхождение (удаляя их все) и удалите также все вхождения x − 1 и x + 1. Найдите максимум очков. Примеры: [3, 4, 2] → 6 (взять 4 и 2); [2, 2, 3, 3, 3, 4] → 9 (взять 3 три раза); [1, 1, 1, 2, 4, 5, 5] → 13 (взять все 1 и все 5: 3 + 10); [] → 0.'
+answer:
+- p: 'Сгруппируйте числа: gain(v) = v · count(v). Значения v и v + 1 несовместимы, отсюда задача о грабителе по отсортированным различным значениям, где «соседство» означает разницу ровно 1. Динамика хранит лучший результат с взятым и пропущенным последним значением.'
+- h: Идея и инвариант
+- p: 'Выбор значения v берёт все его вхождения, ведь это всегда выгодно: очки положительны, а запрет на соседние значения от количества не зависит. Поэтому остаётся выбрать подмножество значений без пар соседних по числу, максимизируя сумму gain. При разрыве между значениями больше 1 они независимы, и лучшее суммируется. Для v = prev + 1: take = skip + gain, skip = max(take, skip). Иначе take = max(take, skip) + gain. Массив значений можно не создавать полностью: достаточно отсортированных ключей счётчика, что важно при больших значениях и разреженных данных. Время O(n + u log u), где u — число различных значений.'
+- h: Код
+- code: "from collections import Counter\n\n\ndef delete_and_earn(nums):\n    counts = Counter(nums)\n    take = skip = 0\n    prev = None\n    for v in sorted(counts):\n        gain = v * counts[v]\n        if prev is not None and v == prev + 1:\n            take, skip = skip + gain, max(take, skip)\n        else:\n            take, skip = max(take, skip) + gain, max(take, skip)\n        prev = v\n    return max(take, skip)\n\n\nassert delete_and_earn([3, 4, 2]) == 6\nassert delete_and_earn([2, 2, 3, 3, 3, 4]) == 9\nassert delete_and_earn([1, 1, 1, 2, 4, 5, 5]) == 13\nassert delete_and_earn([]) == 0\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n + u log u), память O(u).
+- warning: 'Не считайте соседними все различные значения: соседство — это разница ровно 1. Разрыв в значениях делает группы независимыми.'
+sources:
+- https://en.wikipedia.org/wiki/Dynamic_programming
+- https://docs.python.org/3/library/collections.html#collections.Counter

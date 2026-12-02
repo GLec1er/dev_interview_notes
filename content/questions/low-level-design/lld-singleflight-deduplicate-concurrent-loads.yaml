@@ -1,0 +1,42 @@
+slug: lld-singleflight-deduplicate-concurrent-loads
+title: 'Singleflight: схлопывание одинаковых параллельных загрузок'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: 'Кэш промахнулся на популярном ключе, и сотни потоков одновременно пошли в базу за одним и тем же значением. Реализуйте `SingleFlight.do(key, fn)`: пока загрузка по ключу выполняется, остальные вызовы ждут её результат вместо запуска `fn`.'
+- p: 'Требования:
+
+    - первый вызов по ключу («лидер») выполняет `fn`, параллельные вызовы («последователи») получают тот же результат
+
+    - ошибка `fn` передаётся всем ждущим; после завершения запись о ключе удаляется, следующий вызов запускает `fn` заново
+
+    - результат не кэшируется после завершения (кэш — отдельный слой)
+
+    - разные ключи не мешают друг другу; lock не удерживается во время `fn`'
+- p: Как детерминированно доказать, что `fn` выполнилась один раз, если нужно подождать, пока все последователи встанут в очередь?
+answer:
+- p: 'На ключ заводится объект «вызов» с `Event` завершения. Под lock проверяем словарь: если записи нет — мы лидер и создаём её; если есть — последователь. Лидер выполняет `fn` вне lock, сохраняет результат/ошибку, удаляет ключ из словаря и ставит `Event`; последователи ждут `Event` и читают результат.'
+- h: Интерфейс и состояние
+- p: 'Состояние: `dict key -> Call(done, value, error, waiters)` и `Lock`. Счётчик `waiters` существует для тестов и метрик: он позволяет тесту дождаться, пока все последователи присоединились, а не «спать и надеяться». Запись удаляется до `done.set()`, поэтому вызовы после завершения уже не присоединяются к чужому результату.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: для одного ключа в любой момент не более одного выполнения `fn`; каждый вызвавший получает либо значение, либо ту же ошибку; запись не переживает завершение вызова. Исключение лидера хранится в `error` и поднимается во всех потоках. Замечание: один и тот же объект исключения в нескольких потоках делит `__traceback__`; если это важно, оборачивайте его в новое исключение с `from`. Ловим `BaseException`, чтобы последователи не зависли навсегда, если лидер прерван.'
+- h: Конкурентность
+- p: 'Критическая секция короткая: только словарь. Если бы `fn` выполнялась под общим lock, singleflight превратился бы в глобальную очередь. `finally` обязан удалить запись и выставить `Event`: иначе исключение лидера повесит всех ждущих. Лидер, который завис, вешает и последователей — поэтому для production нужны таймауты на ожидание.'
+- h: Тесты
+- p: 'Десять потоков, лидер блокируется на `Event`; тест ждёт `waiters == 9` в цикле с коротким сном, затем отпускает: `fn` вызвана один раз, все получили одно значение. Следующий вызов после завершения запускает `fn` снова. Ошибка: четыре потока получают один и тот же `Boom`, а следующий вызов после сбоя проходит нормально («ошибка не залипает»). Разные ключи — независимые вызовы.'
+- code: "import threading\nimport time\n\n\nclass _Call:\n    def __init__(self):\n        self.done = threading.Event()\n        self.value = self.error = None\n        self.waiters = 0\n\n\nclass SingleFlight:\n    \"\"\"Параллельные вызовы с одним ключом делят один запуск fn. Результат НЕ кэшируется.\"\"\"\n\n    def __init__(self):\n        self._lock = threading.Lock()\n        self._calls = {}\n\n    def do(self, key, fn):\n        with self._lock:\n            call = self._calls.get(key)\n            leader = call is None\n            if leader:\n                call = self._calls[key] = _Call()\n            else:\n                call.waiters += 1\n        if leader:\n            try:\n                call.value = fn()\n            except BaseException as exc:\n                call.error = exc\n            finally:\n                with self._lock:\n                    del self._calls[key]  # следующий вызов запустит fn заново\n                call.done.set()\n        else:\n   \
+    \         call.done.wait()\n        if call.error is not None:\n            raise call.error\n        return call.value\n\n    def waiters(self, key):\n        with self._lock:\n            call = self._calls.get(key)\n            return call.waiters if call else 0\n\n\nsf, runs, release = SingleFlight(), [], threading.Event()\ndef load():\n    runs.append(1)\n    release.wait(5)\n    return \"value\"\n\nout = []\nts = [threading.Thread(target=lambda: out.append(sf.do(\"k\", load))) for _ in range(10)]\n[t.start() for t in ts]\nwhile sf.waiters(\"k\") < 9:          # ждём, пока все 9 последователей встанут в очередь\n    time.sleep(0.001)\nrelease.set(); [t.join() for t in ts]\nassert out == [\"value\"] * 10 and len(runs) == 1\n\nassert sf.do(\"k\", lambda: \"second\") == \"second\"   # после завершения кэша нет\n\nclass Boom(Exception):\n    pass\ngate, errs = threading.Event(), []\ndef failing():\n    gate.wait(5); raise Boom()\ndef call():\n    try: sf.do(\"e\", failing)\n    except\
+    \ Boom as e: errs.append(e)\nts = [threading.Thread(target=call) for _ in range(4)]\n[t.start() for t in ts]\nwhile sf.waiters(\"e\") < 3:\n    time.sleep(0.001)\ngate.set(); [t.join() for t in ts]\nassert len(errs) == 4 and len({id(e) for e in errs}) == 1   # одна и та же ошибка у всех\nassert sf.do(\"e\", lambda: \"recovered\") == \"recovered\"       # ошибка не залипает\n\nassert sf.do(\"a\", lambda: 1) == 1 and sf.do(\"b\", lambda: 2) == 2\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: как добавить таймаут ожидания последователя и что делать, если лидер завис? Нужно ли кэшировать ошибки (negative caching) и на какое время? Как совместить с TTL-кэшем (singleflight вокруг загрузки при промахе)? Чем отличается от lock на ключ (lock сериализует, singleflight схлопывает)? Как отменить загрузку, если ждущих не осталось?'
+- warning: 'Типичная ошибка: после лидера последователь повторно запускает `fn` «на всякий случай». Тогда вся защита от «толпы» исчезает, и база получает N запросов вместо одного.'
+sources:
+- https://pkg.go.dev/golang.org/x/sync/singleflight
+- https://docs.python.org/3/library/threading.html#event-objects
+- https://docs.python.org/3/library/threading.html#lock-objects

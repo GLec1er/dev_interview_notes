@@ -1,0 +1,40 @@
+slug: sql-update-from-latest-price-returning
+title: Обновить цены из таблицы изменений и увидеть, что изменилось
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В products(id, name, price) хранятся цены, а в price_changes(product_id, new_price, effective) — запланированные изменения; для одного товара их может быть несколько, new_price бывает NULL (изменение отменено), а product_id — ссылаться на несуществующий товар. Примените для каждого товара последнее по effective непустое изменение, не трогая строки, где цена не поменяется, и верните изменённые товары. Затем покажите итоговые цены. Пример: для товара 1 действует изменение от 10 марта.'
+answer:
+- p: Выберите последнее непустое изменение для каждого товара через DISTINCT ON (product_id) … ORDER BY product_id, effective DESC и примените его командой UPDATE … FROM с условием price IS DISTINCT FROM new_price и RETURNING.
+- h: Ход решения
+- p: 'DISTINCT ON оставляет по одной строке на product_id с наибольшим effective, но NULL-изменения нужно отфильтровать до выбора, иначе отменённое изменение «победит» и обнулит цену, а точнее нарушит NOT NULL. Соединение UPDATE … FROM связывает товар с выбранным изменением; несуществующий product_id просто не находит пары и пропускается. Условие IS DISTINCT FROM корректно сравнивает с учётом NULL и не даёт бессмысленных обновлений неизменённых строк, которые порождают лишние версии строк (раздувание таблицы) и срабатывание триггеров. RETURNING в CTE возвращает уже новые значения, поэтому по нему удобно строить журнал изменений. Одна строка товара может быть обновлена только один раз: в UPDATE … FROM с несколькими подходящими строками применяется произвольная из них, поэтому дедупликация обязательна.'
+- code: |
+    CREATE TEMP TABLE products(id int PRIMARY KEY, name text NOT NULL, price numeric(10,2) NOT NULL);
+    CREATE TEMP TABLE price_changes(product_id int NOT NULL, new_price numeric(10,2), effective date NOT NULL);
+    INSERT INTO products VALUES (1,'pen',10.00),(2,'ink',20.00),(3,'pad',5.00);
+    INSERT INTO price_changes VALUES (1,12.00,'2026-03-01'),(1,13.50,'2026-03-10'),(2,NULL,'2026-03-05'),(4,9.00,'2026-03-05');
+    WITH latest AS (
+      SELECT DISTINCT ON (product_id) product_id, new_price
+      FROM price_changes
+      WHERE new_price IS NOT NULL
+      ORDER BY product_id, effective DESC
+    ), changed AS (
+      UPDATE products p SET price = l.new_price
+      FROM latest l
+      WHERE l.product_id = p.id AND p.price IS DISTINCT FROM l.new_price
+      RETURNING p.id, p.name, p.price
+    )
+    SELECT id, name, price FROM changed ORDER BY id;
+    SELECT id, price FROM products ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|pen|13.50
+    1|13.50
+    2|20.00
+    3|5.00
+- warning: Если не отфильтровать NULL до DISTINCT ON, отменённое изменение может вытеснить актуальное. UPDATE … FROM с несколькими совпадениями на строку применяет произвольное из них без предупреждения.
+sources:
+- https://www.postgresql.org/docs/15/sql-update.html
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT

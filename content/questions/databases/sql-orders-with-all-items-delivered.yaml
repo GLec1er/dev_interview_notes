@@ -1,0 +1,26 @@
+slug: sql-orders-with-all-items-delivered
+title: Заказы, у которых доставлены все позиции
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблицы orders(id int primary key) и items(id int primary key, order_id int, delivered boolean) содержат заказы и позиции. Найдите заказы хотя бы с одной позицией, у которых все позиции имеют delivered=true. NULL delivered считается недоставленной позицией. Пример заказ 1: true,true → подходит; заказ 2: true,NULL → нет; заказ 3 без позиций → нет. Сортируйте по id.'
+answer:
+- p: Проверьте EXISTS хотя бы одной позиции и NOT EXISTS позиции, для которой delivered IS NOT TRUE.
+- h: Ход решения
+- p: 'Проверка наличия позиции исключает пустой заказ: без неё универсальное условие для пустого множества было бы истинным. IS NOT TRUE охватывает как false, так и NULL, что соответствует условию. Два EXISTS не размножают заказ и не зависят от числа его позиций. Заказы, которых нет в orders, не возвращаются, даже если на них ссылаются строки items. Индекс items(order_id) может помочь обоим подзапросам; реальный план зависит от данных.'
+- code: 'CREATE TEMP TABLE orders(id int primary key);
+
+    CREATE TEMP TABLE items(id int primary key,order_id int,delivered boolean);
+
+    INSERT INTO orders VALUES (1),(2),(3),(4);
+
+    INSERT INTO items VALUES (1,1,true),(2,1,true),(3,2,true),(4,2,NULL),(5,4,false);
+
+    SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id=o.id) AND NOT EXISTS (SELECT 1 FROM items i WHERE i.order_id=o.id AND i.delivered IS NOT TRUE) ORDER BY o.id;'
+  lang: sql
+  runnable: true
+  expect: '1'
+- warning: Обычное NOT delivered не считает NULL истинным условием и ошибочно пропустит неизвестную доставку.
+sources:
+- https://www.postgresql.org/docs/15/functions-comparison.html

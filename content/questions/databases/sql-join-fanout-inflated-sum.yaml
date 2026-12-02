@@ -1,0 +1,30 @@
+slug: sql-join-fanout-inflated-sum
+title: 'Размножение строк при JOIN: завышенные суммы'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Есть orders(id, customer, total) и items(order_id, sku): в заказе несколько позиций, у некоторых заказов позиций нет. Нужно посчитать сумму заказов и число позиций по клиентам. Покажите, что sum(o.total) после JOIN с items завышает выручку (сумма заказа повторяется для каждой позиции) и теряет заказы без позиций, а затем получите верный результат. Пример: клиент ann с заказами 100 (3 позиции) и 50 (1 позиция): наивная сумма 350, верная 150.'
+answer:
+- p: JOIN «один ко многим» дублирует строки «одной» стороны, поэтому агрегаты по ней искажаются. Сначала сведите «многие» к уровню «одного» (count позиций по заказу через LEFT JOIN и GROUP BY id заказа), и только затем агрегируйте по клиенту.
+- h: Ход решения
+- p: 'Это ловушка размножения (fan-out): после соединения заказа с тремя позициями его total присутствует три раза, и sum утраивает его. Внутреннее соединение дополнительно исключает заказы без позиций. Корректные способы: агрегировать дочернюю таблицу до соединения (подзапрос или CTE с GROUP BY order_id), использовать LEFT JOIN, чтобы сохранить заказы без позиций, или считать сумму из исходной таблицы заказов, а количество позиций брать отдельным подзапросом. sum(DISTINCT total) не лечит проблему: два разных заказа с одинаковой суммой схлопнутся. Контроль: сумма по клиентам должна совпадать с sum(total) по исходной таблице. Такой же эффект возникает при соединении двух дочерних таблиц одновременно: тогда нужны два независимых подзапроса.'
+- h: Запрос
+- code: "CREATE TEMP TABLE orders(id int, customer text, total numeric(8,2));\nCREATE TEMP TABLE items(order_id int, sku text);\nINSERT INTO orders VALUES (1,'ann',100),(2,'ann',50),(3,'bob',70),(4,'cy',30);\nINSERT INTO items VALUES (1,'x'),(1,'y'),(1,'z'),(2,'x'),(3,'y');\nWITH naive AS (\n  SELECT o.customer, sum(o.total) AS s FROM orders o JOIN items i ON i.order_id = o.id GROUP BY o.customer\n), per_order AS (\n  SELECT o.customer, o.total, count(i.sku) AS n FROM orders o LEFT JOIN items i ON i.order_id = o.id GROUP BY o.id, o.customer, o.total\n), correct AS (\n  SELECT customer, sum(total) AS s, sum(n) AS n FROM per_order GROUP BY customer\n)\nSELECT line FROM (\n  SELECT 1 AS k, customer, 'naive|' || customer || '|' || s AS line FROM naive\n  UNION ALL\n  SELECT 2, customer, 'correct|' || customer || '|' || s || '|' || n FROM correct\n) t ORDER BY k, customer;\n"
+  lang: sql
+  runnable: true
+  expect: 'naive|ann|350.00
+
+    naive|bob|70.00
+
+    correct|ann|150.00|4
+
+    correct|bob|70.00|1
+
+    correct|cy|30.00|0
+
+    '
+- warning: sum(DISTINCT ...) не исправляет размножение. После любого соединения «один ко многим» сверяйте итог с исходной таблицей.
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM
+- https://www.postgresql.org/docs/15/functions-aggregate.html

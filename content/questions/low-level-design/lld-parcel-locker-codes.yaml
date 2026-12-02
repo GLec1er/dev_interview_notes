@@ -1,0 +1,43 @@
+slug: lld-parcel-locker-codes
+title: 'Почтовые ячейки: одноразовые коды, срок хранения и блокировка перебора'
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Постамат выдаёт посылки по одноразовому коду. Курьер кладёт посылку в свободную ячейку и получает код, получатель вводит номер ячейки и код. Посылки хранятся ограниченное время, а перебор кода должен блокироваться.
+- p: '- `Lockers(count, ttl, clock, gen, max_attempts=3)`; `deposit() -> (locker, code)`; `pickup(locker, code)`; `collect_expired() -> [lockers]`; `unlock(locker)`.
+
+    - Для новой посылки выбирается свободная ячейка с наименьшим номером; нет свободных — `NoFreeLocker`.
+
+    - Верный код открывает ячейку один раз и освобождает её; повторное использование кода — `EmptyLocker`.
+
+    - Неверный код — `WrongCode`; после `max_attempts` подряд неверных вводов ячейка блокируется (`LockedOut`) даже для верного кода, пока оператор не вызовет `unlock`.
+
+    - Посылка старше `ttl` недоступна получателю (`Expired`); оператор забирает просроченные через `collect_expired`, и ячейки освобождаются.
+
+    - Код сравнивается за постоянное время, в состоянии хранится только его хэш.'
+answer:
+- p: У занятой ячейки хранятся хэш кода, срок годности и счётчик неверных попыток. Верный код сбрасывает ячейку, неверный увеличивает счётчик, и на пороге ячейка блокируется. Просрочка проверяется по внедряемым часам в момент `pickup`, без фонового процесса, поэтому правило «после `ttl` — нельзя» выполняется точно.
+- h: Состояние и интерфейс
+- p: '`slots[i] = None | {hash, exp, fails}` — и есть «занята/свободна». Хэш (`sha256`) вместо самого кода: если дамп состояния утечёт, коды не раскрываются. Сравнение через `hmac.compare_digest` устраняет утечку по времени. Генератор кода внедряется (`gen`) — в тестах он детерминирован, в боевой среде это `secrets` с достаточной энтропией (шесть цифр дают лишь 10⁶ вариантов, поэтому защита держится на блокировке перебора, а не на длине кода).'
+- h: Инварианты
+- p: '1) Ячейка занята тогда и только тогда, когда в ней лежит посылка. 2) Код действует один раз: после успеха ячейка очищена. 3) Счётчик неудач растёт только на неверных кодах и сбрасывается лишь при `unlock` или новой посылке. 4) Заблокированная ячейка не открывается даже верным кодом: иначе перебор можно продолжать, ловя «успех».'
+- h: Контракт ошибок
+- p: '`WrongCode` сообщает оставшееся число попыток (удобно UI), `LockedOut` и `Expired` — разные исходы с разными действиями: к оператору либо к службе поддержки отправителя. Порядок проверок: пустая ячейка, блокировка, срок, затем код — так по ответу нельзя узнать, верен ли код, у заблокированной или просроченной ячейки.'
+- h: Конкуренция
+- p: 'Два одновременных `pickup` с верным кодом: один успех и один `EmptyLocker`. Для этого проверка и очистка должны находиться под одним замком. Для `deposit` под тем же замком выбирается ячейка, иначе курьеры получат одну и ту же.'
+- h: Тесты
+- p: Выдача по возрастанию номеров; верный код дважды; три неверных и блокировка с верным кодом; `unlock`; граница TTL (ровно `ttl` — уже просрочено); `collect_expired`; гонка двух получателей.
+- h: Реализация и тесты
+- code: "import hashlib, hmac, threading\n\nclass LockerError(Exception): pass\nclass NoFreeLocker(LockerError): pass\nclass EmptyLocker(LockerError): pass\nclass WrongCode(LockerError): pass\nclass LockedOut(LockerError): pass\nclass Expired(LockerError): pass\n\ndef digest(code):\n    return hashlib.sha256(code.encode()).hexdigest()\n\nclass Lockers:\n    def __init__(self, count, ttl, clock, gen, max_attempts=3):\n        self.slots, self.ttl, self.clock = [None] * count, ttl, clock\n        self.gen, self.max = gen, max_attempts\n        self._lock = threading.Lock()\n\n    def deposit(self):\n        with self._lock:\n            for i, s in enumerate(self.slots):\n                if s is None:\n                    code = self.gen()\n                    self.slots[i] = {\"h\": digest(code), \"exp\": self.clock() + self.ttl, \"fails\": 0}\n                    return i, code\n            raise NoFreeLocker()\n\n    def pickup(self, i, code):\n        with self._lock:\n            s =\
+    \ self.slots[i]\n            if s is None:\n                raise EmptyLocker(i)\n            if s[\"fails\"] >= self.max:\n                raise LockedOut(i)\n            if self.clock() >= s[\"exp\"]:\n                raise Expired(i)\n            if not hmac.compare_digest(s[\"h\"], digest(code)):\n                s[\"fails\"] += 1\n                raise WrongCode(self.max - s[\"fails\"])\n            self.slots[i] = None\n\n    def collect_expired(self):\n        with self._lock:\n            now = self.clock()\n            out = [i for i, s in enumerate(self.slots) if s and now >= s[\"exp\"]]\n            for i in out:\n                self.slots[i] = None\n            return out\n\n    def unlock(self, i):\n        with self._lock:\n            if self.slots[i]:\n                self.slots[i][\"fails\"] = 0\n\nt, codes = [0], iter([\"111\", \"222\", \"333\", \"444\"])\nL = Lockers(2, 100, lambda: t[0], lambda: next(codes))\nassert L.deposit() == (0, \"111\") and L.deposit() ==\
+    \ (1, \"222\")\ntry: L.deposit(); assert False\nexcept NoFreeLocker: pass\nL.pickup(0, \"111\")\ntry: L.pickup(0, \"111\"); assert False\nexcept EmptyLocker: pass\nfor left in (2, 1, 0):\n    try: L.pickup(1, \"bad\"); assert False\n    except WrongCode as e: assert e.args == (left,)\ntry: L.pickup(1, \"222\"); assert False\nexcept LockedOut: pass\nL.unlock(1); t[0] = 99\ntry: L.pickup(1, \"000\"); assert False\nexcept WrongCode: pass\nt[0] = 100\ntry: L.pickup(1, \"222\"); assert False\nexcept Expired: pass\nassert L.collect_expired() == [1] and L.slots == [None, None]\nassert L.deposit() == (0, \"333\")\ndone = []\ndef w(i):\n    try: L.pickup(0, \"333\"); done.append(i)\n    except EmptyLocker: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(5)]\n[x.start() for x in ts]; [x.join() for x in ts]\nassert len(done) == 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не сбрасывайте счётчик неудач при каждой правильной попытке чужой ячейки и не давайте верному коду открывать заблокированную ячейку: иначе перебор шестизначного кода занимает минуты. Не логируйте и не храните код в открытом виде — достаточно хэша.'
+sources:
+- https://docs.python.org/3/library/hmac.html#hmac.compare_digest
+- https://docs.python.org/3/library/hashlib.html

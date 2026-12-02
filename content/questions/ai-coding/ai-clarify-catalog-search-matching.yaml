@@ -1,0 +1,67 @@
+slug: ai-clarify-catalog-search-matching
+title: '«Поиск по названию»: подстрока, префикс слова или токены'
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: 'Задача: «добавь поиск по названию в каталог». Сейчас есть только точное совпадение. Перед промптом нужно решить, что считается совпадением: подстрока, начало слова, все слова запроса; учитывается ли регистр; что возвращать на пустой запрос. Зафиксируйте ответы тестами.'
+- p: '- `search(names, query) -> list[str]` сохраняет порядок `names`.
+
+    - Запрос разбивается на слова; название подходит, если каждое слово запроса — префикс какого-либо слова названия (без учёта регистра).
+
+    - Совпадение внутри слова не считается: `tea` не находит `Steak House`.
+
+    - Пустой запрос (или из пробелов) — `[]`.
+
+    - Точное совпадение по-прежнему находится.'
+- p: 'Исходный модуль `catalog.py`:'
+- code: "def search(names, query):\n    return [n for n in names if n == query]\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def test_exact_still_found():\n    assert search([\"Tea\", \"Coffee\"], \"Tea\") == [\"Tea\"]\n\n\ndef test_prefix_of_word_case_insensitive():\n    assert search([\"Steak House\", \"Green Tea\"], \"ste\") == [\"Steak House\"]\n\n\ndef test_not_inside_word():\n    assert search([\"Steak House\", \"Green Tea\"], \"tea\") == [\"Green Tea\"]\n\n\ndef test_all_query_words_required():\n    names = [\"Green Tea\", \"Tea Green\", \"Green Salad\", \"Tea House\"]\n    assert search(names, \"green tea\") == [\"Green Tea\", \"Tea Green\"]\n\n\ndef test_empty_query():\n    assert search([\"Tea\"], \"\") == []\n    assert search([\"Tea\"], \"   \") == []\n"
+  lang: python
+- p: Задайте вопросы, реализуйте поиск и объясните, какие два теста отвергают самый короткий вариант `query in name`.
+answer:
+- p: '«Поиск» — слово с десятком значений: подстрока в названии, начало слова, поиск по нескольким словам в любом порядке, с опечатками, с морфологией. Самое короткое решение (`query in name`) задаёт молчаливо первое, и пользователи начинают получать `Steak House` на запрос `tea`. Вопросы к владельцу задачи занимают минуту, а ответы превращаются в тесты.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Совпадение: каждое слово запроса — префикс слова названия; регистр игнорируется через `casefold`.
+
+    - Порядок результата — порядок исходного списка (ранжирования нет; его появление — отдельное требование).
+
+    - Пустой запрос возвращает `[]`, а не весь каталог: иначе случайно пустое поле поиска показывает всё.
+
+    - Сложность O(N · W) по числу названий и слов; для больших каталогов этот контракт потом переносят в индекс, поэтому его стоит сначала зафиксировать.
+
+    - Опечатки, морфология и транслитерация — вне контракта; об этом должен знать заказчик.'
+- h: Сначала падающий тест
+- p: 'На исходнике красные три теста нового поведения; `test_exact_still_found` и `test_empty_query` зелёные (пустой запрос случайно не совпадает ни с чем). Для варианта `query in name` красными станут тест «не внутри слова», тест «все слова запроса» (`green tea` не найдёт `Tea Green`: целая подстрока не встречается при другом порядке слов) и тест пустого запроса (`""` содержится везде).'
+- h: Минимальный патч
+- p: Названия разбиваются на слова, запрос — на токены; условие `all(any(startswith))` выражает «каждое слово запроса — начало какого-то слова». Нормализация регистра одна на всю функцию.
+- code: "def search(names, query):\n    tokens = query.casefold().split()\n    if not tokens:\n        return []\n    out = []\n    for name in names:\n        words = name.casefold().split()\n        if all(any(w.startswith(t) for w in words) for t in tokens):\n            out.append(name)\n    return out\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: '`query.lower() in n.lower()` проходит самый очевидный пример (`ste` → `Steak House`), поэтому выглядит верным. Но `tea` находит `Steak House` (подстрока внутри слова), запрос `green tea` не находит `Tea Green` (другой порядок слов), а пустая строка возвращает весь каталог. Всё это тихие несоответствия ожиданиям пользователя.'
+- code: "def search(names, query):\n    return [n for n in names if query.lower() in n.lower()]\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef search(names, query):\n    return [n for n in names if n == query]\n'''\n\n# --- верный патч\nGOOD = r'''\ndef search(names, query):\n    tokens = query.casefold().split()\n    if not tokens:\n        return []\n    out = []\n    for name in names:\n        words = name.casefold().split()\n        if all(any(w.startswith(t) for w in words) for t in tokens):\n            out.append(name)\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef search(names, query):\n    return [n for n in names if query.lower() in n.lower()]\n'''\n\n# --- тесты, определяющие готовность\n\
+    TESTS = r'''\ndef test_exact_still_found():\n    assert search([\"Tea\", \"Coffee\"], \"Tea\") == [\"Tea\"]\n\n\ndef test_prefix_of_word_case_insensitive():\n    assert search([\"Steak House\", \"Green Tea\"], \"ste\") == [\"Steak House\"]\n\n\ndef test_not_inside_word():\n    assert search([\"Steak House\", \"Green Tea\"], \"tea\") == [\"Green Tea\"]\n\n\ndef test_all_query_words_required():\n    names = [\"Green Tea\", \"Tea Green\", \"Green Salad\", \"Tea House\"]\n    assert search(names, \"green tea\") == [\"Green Tea\", \"Tea Green\"]\n\n\ndef test_empty_query():\n    assert search([\"Tea\"], \"\") == []\n    assert search([\"Tea\"], \"   \") == []\n'''\n\nassert failed(ORIG, TESTS) == {'test_not_inside_word', 'test_prefix_of_word_case_insensitive', 'test_all_query_words_required'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_not_inside_word', 'test_empty_query', 'test_all_query_words_required'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Вопросы: подстрока или начало слова? несколько слов — И или ИЛИ? регистр? порядок результатов? пустой запрос? ё/е, диакритика?
+
+    - Тесты построены на «ложных друзьях»: данные, где наивная и нужная реализации расходятся.
+
+    - Нет скрытого ранжирования: порядок результата задан и проверен.
+
+    - Крайние входы (пусто, пробелы, один символ) описаны в контракте.'
+- info: 'Промпт после уточнения: «Реализуй search(names, query): запрос делится на слова, название подходит, если каждое слово запроса является началом какого-либо слова названия (casefold). Совпадение внутри слова не считается. Пустой запрос — []. Порядок как во входном списке. Тесты приложены».'
+- warning: Типичная ошибка — выбрать реализацию по одному примеру из тикета. Один пример совместим с несколькими контрактами; различия видны только на данных, подобранных так, чтобы контракты расходились.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#str.casefold
+- https://docs.python.org/3/library/stdtypes.html#str.startswith

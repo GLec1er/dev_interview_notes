@@ -1,0 +1,24 @@
+slug: sql-products-with-unique-cheapest-offer
+title: Товары с единственным самым дешёвым предложением
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица offers(id int primary key, product_id int not null, price numeric) содержит предложения. Найдите товары, у которых минимальная известная цена встречается ровно у одного предложения; верните product_id, ID этого предложения и цену. NULL price игнорируется. Пример товар 1: 5,7 → ID цены 5; товар 2: 3,3 → не выводится; только NULL → не выводится.'
+answer:
+- p: Вычислите минимальную известную цену по товару, присоедините предложения с этой ценой и оставьте группы с единственной строкой.
+- h: Ход решения
+- p: MIN игнорирует NULL и возвращает NULL для группы без известных цен; условие равенства не присоединит её к предложению. Для товара с несколькими предложениями по одинаковой минимальной цене группировка увидит более одной строки и исключит товар. HAVING COUNT(*)=1 обеспечивает единственность, после чего MIN(id) извлекает ID единственной строки, а не определяет победителя по минимальному ID. Повторные предложения с разными ID считаются разными. Пустая таблица даёт пустой результат.
+- code: 'CREATE TEMP TABLE offers(id int primary key,product_id int not null,price numeric);
+
+    INSERT INTO offers VALUES (1,1,5),(2,1,7),(3,2,3),(4,2,3),(5,3,NULL);
+
+    WITH mins AS (SELECT product_id,min(price) price FROM offers GROUP BY product_id)
+
+    SELECT m.product_id,min(o.id),m.price FROM mins m JOIN offers o ON o.product_id=m.product_id AND o.price=m.price GROUP BY m.product_id,m.price HAVING count(*)=1 ORDER BY m.product_id;'
+  lang: sql
+  runnable: true
+  expect: 1|1|5
+- warning: ROW_NUMBER=1 произвольно выбрал бы одного из равных минимальных предложений, хотя по условию ничья исключает товар.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

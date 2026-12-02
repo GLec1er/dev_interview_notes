@@ -1,0 +1,25 @@
+slug: algo-k-smallest-pair-sums-heap
+title: k пар с наименьшими суммами из двух массивов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны два массива, отсортированных по возрастанию, и число k. Из каждого массива берётся по одному элементу, образуя пару (a, b). Верните k пар с наименьшими суммами a + b (при равных суммах допустима любая). Пример: [1, 7, 11], [2, 4, 6], k = 3 → [[1,2], [1,4], [1,6]]. Пример 2: [1, 1, 2], [1, 2, 3], k = 2 → [[1,1], [1,1]]. Если пар меньше k, верните все. Размеры до 10^5, перебор всех пар недопустим.'
+answer:
+- p: 'Это слияние отсортированных «строк»: для каждого i последовательность сумм nums1[i] + nums2[j] возрастает по j. Кладём в мин-кучу (сумма, i, 0) для первых min(k, len1) значений i, затем k раз извлекаем минимум и добавляем соседа (i, j + 1).'
+- h: Идея и инвариант
+- p: 'Инициализировать нужно только первые k строк: пара с большим i не может войти в ответ раньше пар с меньшими i и тем же j, так как массив возрастает. Каждый извлечённый элемент даёт ровно одного преемника в своей строке, поэтому дубликаты пар не возникают без множества посещённых. Размер кучи не больше k, время O(k log k). Проверка сравнивает мультимножество сумм с k наименьшими суммами из полного перебора всех пар на малых входах и убеждается, что возвращённые пары реально существуют.'
+- h: Код
+- code: "import heapq\nimport random\n\n\ndef k_smallest_pairs(a, b, k):\n    if not a or not b:\n        return []\n    h = [(a[i] + b[0], i, 0) for i in range(min(k, len(a)))]\n    heapq.heapify(h)\n    out = []\n    while h and len(out) < k:\n        _, i, j = heapq.heappop(h)\n        out.append([a[i], b[j]])\n        if j + 1 < len(b):\n            heapq.heappush(h, (a[i] + b[j + 1], i, j + 1))\n    return out\n\n\nassert k_smallest_pairs([1, 7, 11], [2, 4, 6], 3) == [[1, 2], [1, 4], [1, 6]]\nassert k_smallest_pairs([1, 1, 2], [1, 2, 3], 2) == [[1, 1], [1, 1]]\nassert k_smallest_pairs([], [1], 3) == []\nfor _ in range(2000):\n    a = sorted(random.randint(0, 8) for _ in range(random.randint(0, 5)))\n    b = sorted(random.randint(0, 8) for _ in range(random.randint(0, 5)))\n    k = random.randint(1, 12)\n    res = k_smallest_pairs(a, b, k)\n    allsums = sorted(x + y for x in a for y in b)[:k]\n    assert sorted(x + y for x, y in res) == allsums, (a, b, k)\n    assert all(x in a and\
+    \ y in b for x, y in res)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(k log k), память O(k).
+- warning: Не кладите в кучу все len1·len2 пар. Следующим кандидатом строки становится (i, j + 1), а не (i + 1, j) — иначе пары повторяются и нужно множество посещённых.
+sources:
+- https://leetcode.com/problems/find-k-pairs-with-smallest-sums/
+- https://docs.python.org/3/library/heapq.html

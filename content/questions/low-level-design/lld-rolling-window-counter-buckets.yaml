@@ -1,0 +1,41 @@
+slug: lld-rolling-window-counter-buckets
+title: Скользящий счётчик событий на кольце корзин
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Дашборду нужно «сколько запросов за последние 10 секунд» без хранения каждого события. Реализуйте `RollingCounter(window, buckets, clock)` на кольцевом буфере корзин.
+- p: 'Требования:
+
+    - `add(n=1)` прибавляет события к текущей корзине
+
+    - `total()` возвращает число событий в последних `buckets` корзинах (окно `window` секунд с точностью до ширины корзины)
+
+    - память O(buckets) независимо от числа событий; устаревшие корзины очищаются лениво, без фонового потока
+
+    - `window <= 0` или `buckets < 1` — `ValueError`; безопасно при параллельных вызовах'
+- p: Как убедиться в корректности скользящего окна на границах и при пропусках времени (долгих паузах без событий)? Как сверить результат с эталоном?
+answer:
+- p: 'Время делится на корзины шириной `window / buckets`. Номер корзины — `floor(now / width)`, слот в кольце — `номер % buckets`. В слоте хранится не только счётчик, но и номер корзины, которой он принадлежит: если слот занят «старой» корзиной, перед записью его обнуляют. Так не нужен фоновый чистильщик.'
+- h: Интерфейс и состояние
+- p: 'Состояние: два массива длины `buckets` (идентификаторы и счётчики) и `Lock`. `total` суммирует лишь корзины, чей номер лежит в `(b - buckets, b]` для текущего номера `b`: слоты, которые давно не обновляли, автоматически не попадают в сумму, даже если там что-то лежит.'
+- h: Инварианты и контракт ошибок
+- p: 'Инварианты: сумма равна числу событий в последних `buckets` корзинах; точность — до одной корзины (событие может «жить» на долю ширины корзины дольше или меньше). Время идёт вперёд; при откате часов события окажутся в «будущей» корзине, это стоит оговорить. Ошибки параметров — `ValueError`. Сумма за прошедшее окно без активности равна 0 без каких-либо чисток.'
+- h: Конкурентность
+- p: 'Все операции под одним `Lock`: они короткие (O(buckets) для `total`). Если вызывать `total` очень часто, можно держать общую сумму и вычитать затираемые корзины, но тогда нужно аккуратно учитывать пропущенные слоты. Для горячего пути шардируйте счётчики по потокам.'
+- h: Тесты
+- p: 'Окно 10 с и 5 корзин (ширина 2): события в `t=0` и `t=4`; в `9.9` итог 3, в `10.0` корзина 0 выпала, итог 2, в `13.9` — всё ещё 2, в `14.0` — 0. Затирание слота: корзина 7 занимает слот корзины 2. Сверка с эталоном на 200 случайных сценариях (случайные шаги времени, включая нулевые и большие) — суммы совпадают. Стресс: 8 потоков по 5000 `add` дают 40 000.'
+- code: "import random\nimport threading\n\n\nclass RollingCounter:\n    \"\"\"Сколько событий за последние window секунд, с точностью до ширины корзины.\"\"\"\n\n    def __init__(self, window, buckets, clock):\n        if window <= 0 or buckets < 1:\n            raise ValueError(\"window > 0, buckets >= 1\")\n        self._n, self._width, self._clock = buckets, window / buckets, clock\n        self._ids, self._counts = [None] * buckets, [0] * buckets  # кольцо: номер корзины и счётчик\n        self._lock = threading.Lock()\n\n    def add(self, n=1):\n        with self._lock:\n            b = int(self._clock() // self._width)\n            i = b % self._n\n            if self._ids[i] != b:  # слот занят старой корзиной: переиспользуем лениво\n                self._ids[i], self._counts[i] = b, 0\n            self._counts[i] += n\n\n    def total(self):\n        with self._lock:\n            b = int(self._clock() // self._width)\n            return sum(c for id_, c in zip(self._ids, self._counts)\n\
+    \                       if id_ is not None and b - self._n < id_ <= b)\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\nclock = Clock()\nrc = RollingCounter(window=10, buckets=5, clock=clock)   # ширина корзины 2 с\nrc.add()                                  # t=0 -> корзина 0\nclock.t = 4.0; rc.add(2)                  # корзина 2\nclock.t = 9.9; assert rc.total() == 3     # окно покрывает корзины 0..4\nclock.t = 10.0; assert rc.total() == 2    # корзина 0 вышла из окна\nclock.t = 13.9; assert rc.total() == 2    # корзина 2 ещё в окне (ids 2..6)\nclock.t = 14.0; assert rc.total() == 0    # окно сдвинулось: ids 3..7\nclock.t = 14.1; rc.add(5)                 # корзина 7 занимает слот 2, затирая корзину 2\nassert rc.total() == 5\nclock.t = 100.0; assert rc.total() == 0   # всё устарело, чистить ничего не нужно\n\n# Сверка с эталоном: события в корзинах, окно = последние n корзин.\nrng = random.Random(3)\nfor _ in range(200):\n    n, w = rng.randint(1,\
+    \ 6), rng.choice([2, 4, 6, 12])\n    c, rc = Clock(), None\n    rc, events, width = RollingCounter(w, n, c), [], w / n\n    for _ in range(80):\n        c.t += rng.choice([0, 0.5, 1, 3, 7])\n        if rng.random() < 0.6:\n            k = rng.randint(1, 3); rc.add(k); events.append((int(c.t // width), k))\n        b = int(c.t // width)\n        assert rc.total() == sum(k for eb, k in events if b - n < eb <= b)\n\nclock.t = 0.0\nshared = RollingCounter(10, 5, clock)\nts = [threading.Thread(target=lambda: [shared.add() for _ in range(5000)]) for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert shared.total() == 40000\ntry:\n    RollingCounter(0, 1, clock); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Варианты и вопросы интервьюера
+- p: 'Вопросы: чем отличается от журнала временных меток (точность против памяти)? Как посчитать скорость в секунду (сумма / ширина окна)? Как реализовать процентили (гистограммы на корзину)? Как выбрать число корзин (больше — точнее, но дороже `total`)? Что делать, если события приходят с опозданием (запись в старую корзину по метке события)?'
+- warning: 'Типичная ошибка: хранить в слоте только счётчик без номера корзины. После паузы старые значения в «пропущенных» слотах будут ошибочно засчитаны в новое окно.'
+sources:
+- https://docs.python.org/3/library/threading.html#lock-objects
+- https://docs.python.org/3/library/time.html#time.monotonic

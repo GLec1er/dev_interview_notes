@@ -1,0 +1,22 @@
+slug: sql-unique-nulls-not-distinct-pg15
+title: UNIQUE NULLS NOT DISTINCT в PostgreSQL 15
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Нужно, чтобы пара (k, scope) была уникальной, где scope может быть NULL («без области»). С обычным UNIQUE (k, scope) две строки ('x', NULL) допускаются, потому что NULL не равен NULL. Создайте две таблицы — с обычным ограничением и с UNIQUE NULLS NOT DISTINCT, добавьте дважды ('x', NULL) и покажите, что первая таблица принимает оба дубликата (2 строки), а вторая отклоняет повтор (1 строка и отметка в журнале).
+answer:
+- p: 'В PostgreSQL 15 появился параметр NULLS NOT DISTINCT для уникального ограничения и индекса: при нём NULL считаются равными, и дубликат (x, NULL) нарушает уникальность. По умолчанию (NULLS DISTINCT) поведение прежнее — стандартное для SQL.'
+- h: Ход решения
+- p: 'До PostgreSQL 15 приходилось строить частичные уникальные индексы: один по (k) WHERE scope IS NULL и один по (k, scope) WHERE scope IS NOT NULL, либо индекс по выражению с COALESCE(scope, -1). Новый параметр заменяет эти обходы одним ограничением и работает с ON CONFLICT. Ограничение действует на весь набор столбцов: если NULL хотя бы в одном из них, и остальные равны, строки считаются дубликатами. Миграцию на существующие данные придётся проверять: уже есть дубликаты с NULL — создание ограничения упадёт. Для первичного ключа NULL запрещён в любом случае.'
+- h: Запрос
+- code: "CREATE TEMP TABLE a(k text, scope int, UNIQUE (k, scope));\nCREATE TEMP TABLE b(k text, scope int, UNIQUE NULLS NOT DISTINCT (k, scope));\nCREATE TEMP TABLE log(msg text);\nINSERT INTO a VALUES ('x', NULL), ('x', NULL);\nINSERT INTO b VALUES ('x', NULL);\nDO $$\nBEGIN\n  BEGIN\n    INSERT INTO b VALUES ('x', NULL);\n  EXCEPTION WHEN unique_violation THEN\n    INSERT INTO log VALUES ('dup rejected');\n  END;\nEND $$;\nSELECT (SELECT count(*) FROM a) AS plain_unique, (SELECT count(*) FROM b) AS nulls_not_distinct, (SELECT string_agg(msg, ',') FROM log) AS b_second_insert;\n"
+  lang: sql
+  runnable: true
+  expect: '2|1|dup rejected
+
+    '
+- warning: Обычное UNIQUE пропускает любое число строк с NULL в ключе. Параметр доступен только с PostgreSQL 15; в более ранних версиях нужны частичные индексы.
+sources:
+- https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-UNIQUE-CONSTRAINTS
+- https://www.postgresql.org/docs/15/release-15.html

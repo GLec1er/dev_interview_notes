@@ -1,0 +1,36 @@
+slug: sql-pivot-jsonb-object-agg-quarters
+title: 'Сводная таблица без фиксированных колонок: jsonb_object_agg по кварталам'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица sales(product, quarter, amount), кварталов в данных заранее неизвестно (могут появиться ''Q5'' или метки вида ''2026-Q1''). Постройте для каждого товара одну строку, где суммы по кварталам собраны в один объект jsonb, и выведите строкой через разделитель |: товар, объект, значение за ''Q2'' (0, если нет) и общую сумму по объекту. Порядок по товару. Пример: ink имеет Q2 = 20 и Q4 = 1 + 2 = 3, то есть объект {"Q2": 20, "Q4": 3}, значение Q2 = 20, всего 23.'
+answer:
+- p: Сначала группируем по (product, quarter), чтобы получить одну сумму на ключ, затем jsonb_object_agg(quarter, total) собирает объект для товара. Нет квартала — нет ключа; значение вынимаем оператором ->> и coalesce. Колонки не фиксируются в тексте запроса, поэтому новые кварталы ничего не ломают.
+- h: Ход решения
+- p: 'Классический pivot через sum(CASE WHEN quarter = ''Q1'' THEN amount END) требует знать набор колонок при написании запроса, а crosstab из расширения tablefunc тоже требует перечислить типы выходных колонок. Если колонки динамические, удобно вернуть объект и разобрать его на клиенте или в приложении.
+
+
+    Важна предварительная группировка. jsonb_object_agg при повторе ключа не суммирует: в jsonb остаётся последнее значение для ключа, остальные теряются без ошибки. Поэтому два Q1 у товара pen без внутреннего GROUP BY дали бы 10 или 5 (какое окажется последним), а не 15. Внутренний запрос превращает их в одну строку с суммой.
+
+
+    jsonb хранит ключи отсортированными (сначала по длине, затем по байтам) и убирает дубликаты, поэтому текстовый вывод объекта детерминирован, что удобно для тестов; тип json сохранил бы порядок вставки и дубли. Значение отсутствующего ключа через -> даёт NULL, а через ->> текст или NULL, поэтому coalesce(by_q ->> ''Q2'', ''0'') даёт 0 для товара без второго квартала.
+
+
+    Для суммы всех значений объект раскладывается jsonb_each_text, значения приводятся к int. Если значения могут быть дробными, приводите к numeric. Когда набор колонок стабилен, а запрос идёт в BI-инструмент, предпочтительнее явные колонки с FILTER (WHERE quarter = ''Q1''): они типизированы и индексируемы в отчётах.'
+- h: Запрос
+- code: "CREATE TEMP TABLE sales(product text, quarter text, amount int);\nINSERT INTO sales VALUES\n  ('pen','Q1',10),('pen','Q1',5),('pen','Q3',7),\n  ('ink','Q2',20),('ink','Q4',1),('ink','Q4',2),\n  ('pad','Q1',4);\nWITH t AS (\n  SELECT product, quarter, sum(amount) AS total\n  FROM sales GROUP BY product, quarter\n), p AS (\n  SELECT product, jsonb_object_agg(quarter, total) AS by_q\n  FROM t GROUP BY product\n)\nSELECT product || '|' || by_q::text || '|' ||\n       coalesce(by_q ->> 'Q2', '0') || '|' ||\n       (SELECT coalesce(sum(value::int), 0) FROM jsonb_each_text(by_q))\nFROM p\nORDER BY product;\n"
+  lang: sql
+  runnable: true
+  expect: 'ink|{"Q2": 20, "Q4": 3}|20|23
+
+    pad|{"Q1": 4}|0|4
+
+    pen|{"Q1": 15, "Q3": 7}|0|22
+
+    '
+- warning: 'Ошибки: агрегировать сразу сырые строки в jsonb_object_agg и потерять повторы ключа; ожидать порядка ключей как при вставке (его нет у jsonb); забыть, что ->> возвращает текст и без приведения не складывается; ожидать, что отсутствующий ключ будет нулём, а не NULL.'
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/functions-json.html
+- https://www.postgresql.org/docs/15/datatype-json.html

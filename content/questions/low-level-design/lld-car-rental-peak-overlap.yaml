@@ -1,0 +1,42 @@
+slug: lld-car-rental-peak-overlap
+title: 'Аренда автомобилей: доступность по пиковому пересечению'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: У прокатной компании в каждой категории (economy, suv, ...) есть `k` автомобилей. Клиент бронирует категорию на период `[start, end)`. Конкретный автомобиль выдаётся при получении, а не при бронировании. Нужно принимать бронь тогда и только тогда, когда все принятые брони категории можно разложить по `k` автомобилям без пересечений.
+- p: '- `Fleet({category: k})`; `book(category, start, end) -> booking_id`; `cancel(booking_id)`; `assign(category) -> {booking_id: car_no}`.
+
+    - Бронь принимается, если после неё максимальное число одновременно активных броней категории не превышает `k`.
+
+    - Нет доступных машин — `NoCar`; `start >= end` — `ValueError`; неизвестная категория — `UnknownCategory`.
+
+    - `assign` строит назначение автомобилей для всех текущих броней и должно успешно работать для любого набора, принятого `book`.
+
+    - Решение `book` совпадает с полным перебором назначений на случайных малых данных.'
+answer:
+- p: 'Для интервалов ключевой факт: набор полуинтервалов можно разложить по `k` ресурсам тогда и только тогда, когда никакая точка не покрыта более чем `k` интервалами (пиковая загрузка). Поэтому `book` не закрепляет машину, а проверяет пик: обходом событий начал и концов по пересекающимся броням. Конкретные машины назначает `assign` жадным проходом по времени начала.'
+- h: Почему не назначать машину сразу
+- p: 'Если закрепить за бронью конкретный автомобиль первым подходящим (first-fit) при поступлении, можно отвергнуть набор, который помещается: ранние брони «заняли не те» машины, а перекладывать их нельзя. Хранение только числа и проверка пика эквивалентны оптимальному раскладу, потому что назначение откладывается до момента, когда все брони известны. В тесте ниже найден конкретный случай, где first-fit отказывает, а пик допускает.'
+- h: Инвариант и алгоритм
+- p: 'Принятый набор имеет пик `<= k`. Проверка новой брони: берём пересекающиеся с ней брони плюс новую, сортируем события `(время, +1/-1)` так, чтобы конец обрабатывался раньше начала в одно и то же время (полуинтервалы касаются без конфликта), и считаем бегущую сумму; максимум не должен превысить `k`. Время O(m log m) по числу пересекающихся броней. `assign`: брони по возрастанию начала, свободные машины в куче; освобождаем машины, чей конец не позже начала текущей брони, — оптимальная жадная раскраска интервального графа.'
+- h: Контракт ошибок
+- p: 'Отказ `NoCar` не меняет состояния. Разные категории независимы. Отмена удаляет бронь, и инвариант пика сохраняется автоматически: удаление интервала не может увеличить пик. Валидация времени идёт первой.'
+- h: Что обсудить
+- p: 'Конкуренция: проверка и вставка — под одним замком на категорию. Буфер между арендами (мойка 30 минут) — расширение `end` на размер буфера при проверке. Апгрейд категории при нехватке — отдельная политика: тогда задача превращается в двудольное паросочетание, а не в простую раскраску.'
+- h: Тесты
+- p: Касающиеся интервалы не конфликтуют; три одновременные брони при `k=2` отклоняются; отмена освобождает слот; для случайных наборов решение `book` совпадает с перебором назначений, а `assign` не даёт пересечений на одной машине.
+- h: Реализация и тесты
+- code: "import heapq, random, itertools\n\nclass NoCar(Exception): pass\nclass UnknownCategory(Exception): pass\n\nclass Fleet:\n    def __init__(self, cars):\n        self.k, self.b, self.cat, self._n = dict(cars), {c: {} for c in cars}, {}, 0\n\n    def book(self, category, start, end):\n        if category not in self.k:\n            raise UnknownCategory(category)\n        if start >= end:\n            raise ValueError((start, end))\n        near = [(s, e) for s, e in self.b[category].values() if s < end and start < e]\n        ev = sorted([(s, 1) for s, e in near + [(start, end)]] + [(e, -1) for s, e in near + [(start, end)]],\n                    key=lambda x: (x[0], x[1]))\n        cur = peak = 0\n        for _, d in ev:\n            cur += d\n            peak = max(peak, cur)\n        if peak > self.k[category]:\n            raise NoCar(category)\n        self._n += 1\n        self.b[category][self._n], self.cat[self._n] = (start, end), category\n        return self._n\n\n    def\
+    \ cancel(self, bid):\n        del self.b[self.cat.pop(bid)][bid]\n\n    def assign(self, category):\n        free, busy, out = list(range(self.k[category])), [], {}\n        heapq.heapify(free)\n        for bid, (s, e) in sorted(self.b[category].items(), key=lambda x: x[1]):\n            while busy and busy[0][0] <= s:\n                heapq.heappush(free, heapq.heappop(busy)[1])\n            car = heapq.heappop(free)\n            out[bid] = car\n            heapq.heappush(busy, (e, car))\n        return out\n\ndef feasible(ivs, k):\n    for cs in itertools.product(range(k), repeat=len(ivs)):\n        if all(not (a[0] < b[1] and b[0] < a[1]) for car in range(k)\n               for a, b in itertools.combinations([iv for iv, c in zip(ivs, cs) if c == car], 2)):\n            return True\n    return False\n\nf = Fleet({\"eco\": 2, \"suv\": 1})\nf.book(\"eco\", 0, 10); f.book(\"eco\", 5, 15); f.book(\"eco\", 10, 12)   # касание в 10 допустимо\ntry: f.book(\"eco\", 6, 11); assert False\nexcept\
+    \ NoCar: pass\nb = f.book(\"suv\", 0, 5); f.book(\"suv\", 5, 9)\ntry: f.book(\"suv\", 4, 6); assert False\nexcept NoCar: pass\nf.cancel(b); f.book(\"suv\", 4, 5)\nrandom.seed(11); first_fit_gap = False\nfor _ in range(300):\n    k = random.randint(1, 2); f = Fleet({\"c\": k}); acc = []; ff = [[] for _ in range(k)]\n    for _ in range(6):\n        s = random.randint(0, 8); e = s + random.randint(1, 4)\n        ok_bf = feasible(acc + [(s, e)], k)\n        try: f.book(\"c\", s, e); ok = True\n        except NoCar: ok = False\n        assert ok == ok_bf, (acc, s, e)\n        if ok:\n            acc.append((s, e))\n            for lane in ff:\n                if all(e <= x or y <= s for x, y in lane):\n                    lane.append((s, e)); break\n            else:\n                first_fit_gap = True       # first-fit не нашёл машину, а набор допустим\n    a = f.assign(\"c\")\n    for x, y in itertools.combinations(f.b[\"c\"].items(), 2):\n        (i, (s1, e1)), (j, (s2, e2)) = x, y\n\
+    \        assert a[i] != a[j] or not (s1 < e2 and s2 < e1)\nassert first_fit_gap\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не проверяйте доступность условием «число пересекающихся броней < k»: такое правило излишне строгое: новая бронь на неделю пересекается с тремя короткими бронями, идущими одна за другой, но одновременно из них занята лишь одна машина, и при `k=2` бронь допустима. Корректное условие — пик одновременной загрузки в какой-то точке времени. И не закрепляйте машину при бронировании без возможности перекладки.'
+sources:
+- https://docs.python.org/3/library/heapq.html
+- https://docs.python.org/3/library/itertools.html#itertools.product

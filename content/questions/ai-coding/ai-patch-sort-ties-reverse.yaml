@@ -1,0 +1,50 @@
+slug: ai-patch-sort-ties-reverse
+title: Упрощение сортировки лидерборда сломало порядок при равных очках
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: '`leaderboard(players)` сортирует игроков по очкам по убыванию, при равных очках — по имени по алфавиту. ИИ предлагает «убрать лишний tuple-ключ и использовать `reverse=True`».'
+- p: 'Код до правки:'
+- code: "def leaderboard(players):\n    return sorted(players, key=lambda p: (-p[\"score\"], p[\"name\"]))\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def leaderboard(players):\n    return sorted(players, key=lambda p: p[\"score\"], reverse=True)\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_orders_by_score():\n    ps = [{\"name\": \"a\", \"score\": 1}, {\"name\": \"b\", \"score\": 3}, {\"name\": \"c\", \"score\": 2}]\n    assert [p[\"name\"] for p in leaderboard(ps)] == [\"b\", \"c\", \"a\"]\n\n\ndef test_empty():\n    assert leaderboard([]) == []\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: '`sorted` стабилен, а `reverse=True` сохраняет исходный порядок равных элементов. Поэтому при ничьих патч возвращает игроков в порядке входа, а не по имени: второй критерий исчез. Видимые тесты без ничьих это не замечают.'
+- h: Почему патч не годится
+- p: 'Патч удаляет второй ключ сортировки, который выглядел как «шум», но кодировал бизнес-правило. Результат зависит от порядка входа, то есть от порядка строк в БД: на проде порядок ничьих будет «плавать», пользователи увидят разные таблицы при одинаковых данных. Важное наблюдение для ревью: тесты сортировки без равных ключей почти бесполезны. Хорошая привычка — всегда добавлять в тест данные с ничьими, и подавать их в разном порядке, чтобы поймать зависимость от входа.'
+- h: Тест, который это показывает
+- p: 'Тест содержит ничью (`bob` и `amy` по 5), поданную в обратном алфавитном порядке: стабильная сортировка по одному ключу оставит `bob` перед `amy`.'
+- code: "def test_ties_by_name():\n    ps = [{\"name\": \"bob\", \"score\": 5}, {\"name\": \"amy\", \"score\": 5}, {\"name\": \"cat\", \"score\": 7}]\n    assert [p[\"name\"] for p in leaderboard(ps)] == [\"cat\", \"amy\", \"bob\"]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'Либо вернуть исходный составной ключ `(-score, name)` (самый простой вариант, он же исходный), либо воспользоваться стабильностью: сначала сортировка по вторичному ключу, затем по первичному с `reverse=True`. Оба решения O(n log n); второе — два прохода, но пригодно, когда ключи нельзя «перевернуть» знаком.'
+- code: "def leaderboard(players):\n    by_name = sorted(players, key=lambda p: p[\"name\"])\n    return sorted(by_name, key=lambda p: p[\"score\"], reverse=True)\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef leaderboard_before(players):\n    return sorted(players, key=lambda p: (-p[\"score\"], p[\"name\"]))\n\ndef leaderboard_ai(players):\n    return sorted(players, key=lambda p: p[\"score\"], reverse=True)\n\ndef leaderboard_fixed(players):\n    by_name = sorted(players, key=lambda p: p[\"name\"])\n    return sorted(by_name, key=lambda p: p[\"score\"], reverse=True)\n\ndef test_orders_by_score(impl):\n    ps = [{\"name\": \"a\", \"score\": 1}, {\"name\": \"b\", \"score\": 3}, {\"name\": \"c\", \"score\": 2}]\n    assert [p[\"name\"] for p in impl(ps)] == [\"b\", \"c\", \"a\"]\n\n\ndef test_empty(impl):\n    assert impl([]) == []\n\ndef test_ties_by_name(impl):\n    ps = [{\"name\": \"bob\", \"score\": 5}, {\"name\": \"amy\", \"score\": 5}, {\"\
+    name\": \"cat\", \"score\": 7}]\n    assert [p[\"name\"] for p in impl(ps)] == [\"cat\", \"amy\", \"bob\"]\n\nVIS = [test_orders_by_score, test_empty]\nHID = [test_ties_by_name]\n# исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, leaderboard_before) for t in VIS) is True\nassert all(passes(t, leaderboard_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, leaderboard_ai) for t in VIS)\nassert not all(passes(t, leaderboard_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, leaderboard_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Сортировка: есть ли в тесте равные ключи и разный порядок входа?
+
+    - `reverse=True` и стабильность: порядок равных не переворачивается.
+
+    - Любое «лишнее» условие в ключе — спросите, какое правило оно кодирует.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: решить, что исходный составной ключ был избыточным. Если требование нигде не записано, его выясняет тест, а не догадка модели.'
+sources:
+- https://docs.python.org/3/howto/sorting.html#sort-stability-and-complex-sorts
+- https://docs.python.org/3/library/functions.html#sorted

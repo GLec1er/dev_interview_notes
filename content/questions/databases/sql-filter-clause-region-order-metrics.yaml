@@ -1,0 +1,36 @@
+slug: sql-filter-clause-region-order-metrics
+title: 'Условная агрегация: оплаты, доля возвратов и чистая выручка по регионам'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица orders(id, region, status, amount), статусы ''paid'', ''refunded'', ''cancelled''. Для каждого региона одним запросом выведите: число заказов, число оплаченных, сумму оплаченных (0, если их нет), долю возвратов в процентах среди оплаченных и возвращённых (NULL, если таких заказов нет; одна цифра после запятой) и чистую выручку (оплаты минус возвраты). Пример: north: 4 заказа, 2 оплачено на 150.00, возврат 1 из 3 учитываемых даёт 33.3, чистая выручка 120.00; east состоит только из отменённых заказов: сумма 0, доля NULL.'
+answer:
+- p: Агрегат с FILTER (WHERE …) считает только строки, удовлетворяющие условию, и заменяет CASE внутри агрегата; сумма по пустому набору даёт NULL, поэтому её оборачиваем в coalesce. Деление защищаем NULLIF(знаменатель, 0), чтобы получить NULL, а не ошибку.
+- h: Ход решения
+- p: 'Условная агрегация собирает несколько метрик за один проход по таблице, в отличие от нескольких подзапросов с отдельным сканированием. FILTER появился в стандарте SQL:2003, а в PostgreSQL работает с любым агрегатом. Эквивалент через CASE: sum(CASE WHEN status = ''paid'' THEN amount END); он даёт то же, но FILTER короче и работает для count(*) без трюков вида sum(CASE WHEN … THEN 1 ELSE 0 END).
+
+
+    Поведение на пустых наборах. sum и avg по нулю строк возвращают NULL, а count возвращает 0. Поэтому для региона east сумма оплаченных без coalesce была бы NULL, а число оплаченных 0. Для доли знаменатель считаем только по значимым статусам, иначе отменённые заказы разбавят показатель; при знаменателе 0 NULLIF превращает деление в NULL, который честно говорит «показатель не определён» и не маскируется нулём.
+
+
+    Чистая выручка использует CASE с ELSE 0 и вычитанием возвратов: тут нужна одна сумма с разными знаками, и FILTER был бы менее удобен. В числе с типом numeric(8,2) деление 100.0 * … даёт numeric, поэтому round с двумя аргументами допустим; для double precision двухаргументного round в PostgreSQL нет.
+
+
+    Регион без заказов в таблице вообще не появится: чтобы показать пустые регионы, нужен LEFT JOIN со справочником регионов, и фильтры по статусу тогда надо вносить в FILTER, а не в WHERE.'
+- h: Запрос
+- code: "CREATE TEMP TABLE orders(id int PRIMARY KEY, region text, status text, amount numeric(8,2));\nINSERT INTO orders VALUES\n  (1,'north','paid',100.00),(2,'north','paid',50.00),(3,'north','refunded',30.00),(4,'north','cancelled',20.00),\n  (5,'south','paid',80.00),(6,'south','refunded',40.00),(7,'south','refunded',60.00),\n  (8,'east','cancelled',15.00),(9,'east','cancelled',25.00);\nSELECT region,\n       count(*) AS total,\n       count(*) FILTER (WHERE status = 'paid') AS paid,\n       coalesce(sum(amount) FILTER (WHERE status = 'paid'), 0) AS paid_sum,\n       round(100.0 * count(*) FILTER (WHERE status = 'refunded')\n             / NULLIF(count(*) FILTER (WHERE status IN ('paid','refunded')), 0), 1) AS refund_pct,\n       sum(CASE WHEN status = 'paid' THEN amount WHEN status = 'refunded' THEN -amount ELSE 0 END) AS net\nFROM orders\nGROUP BY region\nORDER BY region;\n"
+  lang: sql
+  runnable: true
+  expect: 'east|2|0|0||0
+
+    north|4|2|150.00|33.3|120.00
+
+    south|3|1|80.00|66.7|-20.00
+
+    '
+- warning: 'Ошибки: фильтр статуса в WHERE убивает все остальные метрики региона; забыть coalesce вокруг sum и получить NULL вместо 0; делить на count(*) всех заказов; использовать целочисленное деление (100 * a / b), которое отбрасывает дробную часть; сравнивать NULL долю как число.'
+sources:
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+- https://www.postgresql.org/docs/15/functions-conditional.html#FUNCTIONS-COALESCE-NVL-IFNULL
+- https://www.postgresql.org/docs/15/functions-conditional.html#FUNCTIONS-NULLIF

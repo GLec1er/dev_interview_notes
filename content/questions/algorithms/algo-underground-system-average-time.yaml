@@ -1,0 +1,51 @@
+slug: algo-underground-system-average-time
+title: Среднее время поездки между станциями
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Система учёта метро поддерживает check_in(id, station, t) — вход пассажира, check_out(id, station, t) — выход и average(start, end) — среднее время всех завершённых поездок со станции start на станцию end. Пассажир одновременно находится не более чем в одной поездке; направление важно (A→B и B→A — разные маршруты). Запросы average делаются только для маршрутов с хотя бы одной завершённой поездкой. Пример: пассажир 1 вошёл на A в момент 3 и вышел на B в 8, пассажир 2 вошёл на A в 10 и вышел на B в 20: average(A, B) → 7.5.'
+answer:
+- p: Храните незавершённые поездки в словаре id → (станция, время входа), а по маршрутам — пары (суммарное время, число поездок). При выходе запись пассажира удаляется, а его длительность добавляется в агрегат маршрута. Среднее — сумма / число. Все операции O(1).
+- h: Идея и инвариант
+- p: 'Для среднего достаточно двух чисел на маршрут, а не списка всех длительностей, поэтому память зависит от числа маршрутов, а не поездок. Ключ маршрута — кортеж (start, end); он упорядочен, что естественно различает направления. При check_out удаляем запись о входе, чтобы словарь не рос и чтобы повторное использование идентификатора было корректным. Деление выполняем как вещественное; если нужно избежать накопления ошибок, храним сумму целых и делим только при запросе. Расширения: скользящее окно для «среднего за последний час» потребует хранить поездки по времени, а несколько одновременных поездок одного пассажира — ключ из (id, номер поездки).'
+- h: Код
+- code: |
+    class UndergroundSystem:
+        def __init__(self):
+            self.open = {}
+            self.routes = {}
+
+        def check_in(self, uid, station, t):
+            self.open[uid] = (station, t)
+
+        def check_out(self, uid, station, t):
+            start, t0 = self.open.pop(uid)
+            total, count = self.routes.get((start, station), (0, 0))
+            self.routes[(start, station)] = (total + t - t0, count + 1)
+
+        def average(self, start, end):
+            total, count = self.routes[(start, end)]
+            return total / count
+
+
+    us = UndergroundSystem()
+    us.check_in(1, "A", 3)
+    us.check_out(1, "B", 8)
+    us.check_in(2, "A", 10)
+    us.check_out(2, "B", 20)
+    assert us.average("A", "B") == 7.5
+    us.check_in(3, "B", 30)
+    us.check_out(3, "A", 35)
+    assert us.average("B", "A") == 5.0 and us.average("A", "B") == 7.5
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Все операции O(1), память O(P + R), где P — пассажиры в пути, R — число маршрутов.
+- warning: Маршрут A→B и B→A — разные ключи. Не храните все длительности без необходимости и не забывайте удалять запись входа при выходе.
+sources:
+- https://leetcode.com/problems/design-underground-system/
+- https://docs.python.org/3/library/stdtypes.html#dict

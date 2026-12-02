@@ -1,0 +1,28 @@
+slug: sql-upsert-only-if-newer
+title: 'Условный UPSERT: обновлять строку, только если данные новее'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица prices(sku, price, updated_at) принимает пакеты изменений из таблицы incoming. Для существующего sku строка обновляется только если updated_at во входящей записи строго больше сохранённого; новые sku вставляются; устаревшие записи игнорируются. Нужно узнать, какие ключи реально изменились. Пример: a (в базе 10.00, вход 12.00 с более ранним временем) не меняется, b (20.00 → 25.00 новее) обновляется, c вставляется.'
+answer:
+- p: INSERT … ON CONFLICT (ключ) DO UPDATE SET … WHERE условие. Условие в WHERE пропускает конфликтные строки, не удовлетворяющие ему; такие строки не обновляются и не попадают в RETURNING. Остальные вставляются или обновляются атомарно.
+- h: Ход решения
+- p: 'В EXCLUDED доступна входящая версия строки, в имени таблицы — существующая. Условие prices.updated_at < EXCLUDED.updated_at защищает от перезаписи свежих данных старыми при повторной или перемешанной доставке: операция становится идемпотентной и устойчивой к порядку. RETURNING выдаёт только вставленные и обновлённые строки, поэтому по нему легко узнать, что изменилось, а пропущенные устаревшие строки в результат не попадают. Если во входном наборе один ключ повторяется, PostgreSQL выдаёт ошибку «cannot affect row a second time»: перед вставкой нужно оставить по одной записи на ключ (DISTINCT ON с сортировкой по времени). Равные метки времени условие пропускает; если нужно обновлять и при равенстве, используйте <=, но тогда повтор той же доставки изменит строку без смысла.'
+- h: Запрос
+- code: "CREATE TEMP TABLE prices(sku text PRIMARY KEY, price numeric(8,2), updated_at timestamp);\nINSERT INTO prices VALUES ('a',10,'2026-05-01 10:00'),('b',20,'2026-05-01 10:00');\nCREATE TEMP TABLE incoming(sku text, price numeric(8,2), updated_at timestamp);\nINSERT INTO incoming VALUES ('a',12,'2026-05-01 09:00'),('b',25,'2026-05-01 11:00'),('c',5,'2026-05-01 08:00');\nWITH up AS (\n  INSERT INTO prices SELECT * FROM incoming\n  ON CONFLICT (sku) DO UPDATE SET price = EXCLUDED.price, updated_at = EXCLUDED.updated_at\n  WHERE prices.updated_at < EXCLUDED.updated_at\n  RETURNING sku\n)\nSELECT 'changed|' || string_agg(sku, ',' ORDER BY sku) FROM up;\nSELECT sku || '|' || price FROM prices ORDER BY sku;\n"
+  lang: sql
+  runnable: true
+  expect: 'changed|b,c
+
+    a|10.00
+
+    b|25.00
+
+    c|5.00
+
+    '
+- warning: 'Дубли ключа во входном пакете приводят к ошибке. Строки, не прошедшие WHERE, молча пропускаются и не видны в RETURNING: сверяйте число обработанных строк при необходимости.'
+sources:
+- https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
+- https://www.postgresql.org/docs/15/dml-returning.html

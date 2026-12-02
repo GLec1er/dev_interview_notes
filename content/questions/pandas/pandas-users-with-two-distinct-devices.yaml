@@ -1,0 +1,16 @@
+slug: pandas-users-with-two-distinct-devices
+title: Ровно два устройства на пользователя в pandas
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string и device типа string; user заполнен, device может быть NA, повторы допустимы. Верните отсортированный Series пользователей ровно с двумя различными известными устройствами. Пример A: phone,phone,web,NA → A; B: phone,NA → не подходит; C: a,b,c → не подходит.'
+answer:
+- p: Группируйте по user и примените nunique(dropna=True), затем оставьте значения, равные двум.
+- h: Ход решения
+- p: Nunique считает каждый известный device один раз, независимо от количества сессий; dropna=True исключает неизвестный device. Поэтому пользователь с одним известным устройством и несколькими NA не получает ложное второе устройство. Пустая таблица даёт пустой Series. Пользователь без строк не представлен, но всё равно не мог бы удовлетворять условию о двух устройствах. Если NA означает отдельную реальную категорию устройства, потребуется другая семантика.
+- code: "import pandas as pd\n\ndef users_two_devices(df):\n    counts=df.groupby('user')['device'].nunique(dropna=True)\n    return counts[counts.eq(2)].index.to_series(index=None).astype('string').sort_values().reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B','B','C','C','C'],dtype='string'),'device':pd.Series(['phone','phone','web',None,'phone',None,'a','b','c'],dtype='string')})\nassert users_two_devices(df).tolist()==['A']\nassert users_two_devices(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Количество строк сессий не равно количеству разных устройств. NA не считается устройством.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.nunique.html

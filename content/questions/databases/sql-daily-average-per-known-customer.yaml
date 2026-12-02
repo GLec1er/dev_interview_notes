@@ -1,0 +1,26 @@
+slug: sql-daily-average-per-known-customer
+title: Средняя дневная сумма на клиента с покупками
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица orders(id int primary key, customer_id int not null, day date not null, amount numeric not null) содержит заказы. Для каждого дня верните среднюю сумму заказов на одного клиента, совершившего заказ в этот день. Пример в день 1 клиент A купил на 2 и 4, клиент B на 6 → средняя сумма 6; клиент C без заказа в этот день не учитывается. Сортировка по day.
+answer:
+- p: Сначала суммируйте заказы по (day,customer_id), затем вычислите AVG этих клиентских сумм по дню.
+- h: Ход решения
+- p: Первый уровень гарантирует одну строку на клиента за день независимо от числа заказов. Второй уровень даёт каждому активному клиенту одинаковый вес; AVG(amount) непосредственно по заказам ошибочно при разном количестве покупок. Клиенты без заказа отсутствуют в таблице и не входят в знаменатель по условию. Значения amount известны, поэтому пустой клиентской суммы не возникает. Дни без заказов отсутствуют в результате; при необходимости полного календаря нужен отдельный источник дат. Точность округления определяется требованиями вывода; пример использует ROUND до двух знаков.
+- code: 'CREATE TEMP TABLE orders(id int primary key,customer_id int not null,day date not null,amount numeric not null);
+
+    INSERT INTO orders VALUES (1,1,''2026-01-01'',2),(2,1,''2026-01-01'',4),(3,2,''2026-01-01'',6),(4,1,''2026-01-02'',5);
+
+    WITH per_customer AS (SELECT day,customer_id,sum(amount) total FROM orders GROUP BY day,customer_id)
+
+    SELECT day,round(avg(total),2) FROM per_customer GROUP BY day ORDER BY day;'
+  lang: sql
+  runnable: true
+  expect: '2026-01-01|6.00
+
+    2026-01-02|5.00'
+- warning: Среднее по заказам отличается от среднего по активным клиентам, если клиенты сделали разное число заказов.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

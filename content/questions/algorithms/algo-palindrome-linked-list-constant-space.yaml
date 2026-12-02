@@ -1,0 +1,25 @@
+slug: algo-palindrome-linked-list-constant-space
+title: Палиндром в связном списке за O(1) памяти
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Определите, является ли односвязный список палиндромом (читается одинаково с начала и с конца). Нужна O(n) времени и O(1) дополнительной памяти, поэтому копирование значений в массив не подходит. После проверки список должен остаться в исходном виде. Примеры: [1, 2, 2, 1] → да; [1, 2, 3, 2, 1] → да; [1, 2] → нет; [] → да.'
+answer:
+- p: Найдите середину быстрым и медленным указателями, разверните вторую половину на месте, сравните её с первой, затем разверните обратно и подключите. Для нечётной длины центральный элемент пропускается автоматически, потому что сравнение идёт по длине второй половины.
+- h: Идея и инвариант
+- p: 'Быстрый указатель проходит список за n / 2 шагов, и медленный оказывается в середине: для нечётной длины в центральном узле, для чётной — в начале второй половины. Разворачиваем всё, что идёт после медленного (для нечётной длины центр остаётся в конце первой половины). Сравниваем, пока не закончится развёрнутая половина. Затем вторая половина разворачивается обратно, чтобы не оставлять побочных изменений: в многопоточном или повторно используемом коде это важно. Альтернатива — рекурсивное сравнение с глубиной n: оно проще, но расходует стек и не соответствует ограничению по памяти. Пустой список и один узел — палиндромы.'
+- h: Код
+- code: "class ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val, self.next = val, nxt\n\n\ndef from_list(items):\n    head = None\n    for v in reversed(items):\n        head = ListNode(v, head)\n    return head\n\n\ndef to_list(node):\n    out = []\n    while node:\n        out.append(node.val)\n        node = node.next\n    return out\n\n\ndef reverse(head):\n    prev = None\n    while head:\n        head.next, prev, head = prev, head, head.next\n    return prev\n\n\ndef is_palindrome(head):\n    slow = fast = head\n    while fast and fast.next:\n        slow, fast = slow.next, fast.next.next\n    second = reverse(slow)\n    a, b, ok = head, second, True\n    while b:\n        if a.val != b.val:\n            ok = False\n            break\n        a, b = a.next, b.next\n    reverse(second)\n    return ok\n\n\nlst = from_list([1, 2, 3, 2, 1])\nassert is_palindrome(lst) and to_list(lst) == [1, 2, 3, 2, 1]\nassert is_palindrome(from_list([1, 2, 2, 1]))\nassert not is_palindrome(from_list([1,\
+    \ 2]))\nassert is_palindrome(None)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(1).
+- warning: 'Не оставляйте вторую половину развёрнутой: после проверки восстановите список. Сравнивайте по длине второй половины, иначе при нечётной длине центр сравнится сам с собой лишний раз.'
+sources:
+- https://en.wikipedia.org/wiki/Linked_list
+- https://en.wikipedia.org/wiki/Palindrome

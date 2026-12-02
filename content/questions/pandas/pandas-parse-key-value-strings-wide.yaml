@@ -1,0 +1,18 @@
+slug: pandas-parse-key-value-strings-wide
+title: Разбор строк «ключ=значение;…» в таблицу
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В Series s лежат строки вида «a=1;b=2», «b=5», пропуск и «a=3;c=x» — набор пар ключ=значение через точку с запятой, в разных строках разные ключи. Преобразуйте в DataFrame: одна строка на исходную строку, столбец на ключ (в алфавитном порядке), значения строками, отсутствующий ключ и пропуск исходной строки дают NA. Индекс должен совпасть с индексом s. Пример: строка 0 → a=«1», b=«2»; строка 1 → b=«5»; строка 2 → все NA; строка 3 → a=«3», c=«x».'
+answer:
+- p: Делим по «;» и разворачиваем списки через explode, затем делим пары по первому «=» с expand=True и получаем длинную таблицу (строка, ключ, значение). Поворачиваем её pivot в широкую и приводим индекс к исходному через reindex — так строки с пропуском возвращаются полностью из NA.
+- h: Идея
+- p: 'Длинная форма — естественный промежуточный шаг: explode сохраняет исходный индекс, поэтому после rename_axis и reset_index мы знаем, к какой строке принадлежит пара. split(''='', n=1) защищает значения, в которых тоже встречается «=». pivot падает с ошибкой, если в одной строке ключ повторяется, и это полезно: данные с дублями ключей нужно решать осознанно (оставить первый, последний или собрать список). reindex(s.index) возвращает пропущенные строки. Типы значений остаются строками; числа приводятся отдельно через pd.to_numeric(errors=''coerce'') по нужным столбцам.'
+- h: Код
+- code: "import pandas as pd\n\ns = pd.Series([\"a=1;b=2\", \"b=5\", pd.NA, \"a=3;c=x\"], dtype=\"string\")\nparts = s.dropna().str.split(\";\").explode()\nkv = parts.str.split(\"=\", n=1, expand=True)\nkv.columns = [\"key\", \"value\"]\nwide = (\n    kv.rename_axis(\"row\").reset_index()\n    .pivot(index=\"row\", columns=\"key\", values=\"value\")\n    .reindex(s.index)\n)\nassert list(wide.columns) == [\"a\", \"b\", \"c\"]\nassert len(wide) == 4 and list(wide.index) == [0, 1, 2, 3]\nassert wide.loc[0, \"a\"] == \"1\" and wide.loc[0, \"b\"] == \"2\"\nassert wide.loc[1, \"b\"] == \"5\" and pd.isna(wide.loc[1, \"a\"])\nassert wide.loc[2].isna().all()\nassert wide.loc[3, \"a\"] == \"3\" and wide.loc[3, \"c\"] == \"x\"\nprint(\"ok\")\n"
+  lang: python
+- warning: Если ключ повторяется внутри строки, pivot вызовет ошибку — решайте, какое значение оставить. Не используйте split без n=1, если значения могут содержать «=».
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.str.split.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.pivot.html

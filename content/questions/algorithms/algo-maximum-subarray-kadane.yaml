@@ -2,7 +2,9 @@ slug: algo-maximum-subarray-kadane
 title: "Максимальная сумма непрерывного подмассива (Кадане)"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: upstart
+  source: https://www.fastprep.io/problems/upstart-maximum-subarray
 question:
   - p: "Дан массив целых чисел (возможно, с отрицательными). Найдите непрерывный подмассив с наибольшей суммой и верните эту сумму."
 answer:

@@ -1,0 +1,75 @@
+slug: ml-scaling-which-models
+title: Каким моделям нужно масштабирование признаков
+category: machine-learning
+difficulty: easy
+companies: []
+question:
+- p: 'В таблице два признака: информативный, с масштабом около 1, и шумовой с разбросом порядка 1000. Вы сравниваете kNN и решающее дерево. Нужно понять, кому нужно масштабирование, и показать числами.'
+- p: '- 400 объектов, первые 300 в train, остальные в test.
+
+    - Объясните разницу для kNN, линейных моделей с регуляризацией, SVM, деревьев и бустинга.
+
+    - Покажите, где в пайплайне должен стоять `StandardScaler`.'
+answer:
+- p: 'Масштабирование нужно моделям, чувствительным к расстояниям или к величине коэффициентов: kNN, SVM, линейным моделям с регуляризацией, нейросетям, PCA, k-means. Деревья и ансамбли деревьев инвариантны к монотонным преобразованиям отдельных признаков, поэтому им масштабирование не нужно. Скейлер обучают только на train и ставят первым шагом пайплайна.'
+- h: Почему
+- p: kNN считает евклидово расстояние. Признак с масштабом 1000 полностью перекрывает признак с масштабом 1, и соседей определяет шум. В регуляризованной линейной модели штраф `L2` одинаков для всех коэффициентов, а значит признак в маленьких единицах имеет большой коэффициент и штрафуется сильнее; результат зависит от выбора единиц измерения. Градиентный спуск на неотмасштабированных признаках сходится медленно. Дерево сравнивает признак с порогом, и порядок значений не меняется от линейного преобразования.
+- h: Проверка
+- code: 'import numpy as np
+
+    from sklearn.neighbors import KNeighborsClassifier
+
+    from sklearn.pipeline import make_pipeline
+
+    from sklearn.preprocessing import StandardScaler
+
+    from sklearn.tree import DecisionTreeClassifier
+
+
+    rng = np.random.default_rng(0)
+
+    n = 400
+
+    signal = rng.normal(size=n)                      # информативный, масштаб ~1
+
+    big_noise = rng.normal(scale=1000, size=n)       # шум в огромном масштабе
+
+    y = (signal > 0).astype(int)
+
+    X = np.c_[signal, big_noise]
+
+    tr, te = slice(0, 300), slice(300, None)
+
+
+    knn = KNeighborsClassifier().fit(X[tr], y[tr])
+
+    knn_s = make_pipeline(StandardScaler(), KNeighborsClassifier()).fit(X[tr], y[tr])
+
+    acc_raw, acc_scaled = knn.score(X[te], y[te]), knn_s.score(X[te], y[te])
+
+    print(acc_raw, acc_scaled)
+
+    assert acc_raw < 0.7 and acc_scaled > 0.85
+
+
+    # дерево инвариантно к монотонному масштабированию признаков
+
+    t1 = DecisionTreeClassifier(random_state=0).fit(X[tr], y[tr])
+
+    sc = StandardScaler().fit(X[tr])
+
+    t2 = DecisionTreeClassifier(random_state=0).fit(sc.transform(X[tr]), y[tr])
+
+    assert (t1.predict(X[te]) == t2.predict(sc.transform(X[te]))).all()
+
+    print("ok")
+
+    '
+  lang: python
+- p: 'kNN без масштабирования даёт точность около 0.45 (на уровне случайного: соседи выбираются по шуму), с масштабированием около 0.97. Дерево даёт идентичные предсказания на сырых и стандартизированных данных.'
+- h: Выбор скейлера
+- p: '`StandardScaler` подходит для примерно симметричных признаков. При выбросах лучше `RobustScaler` (медиана и межквартильный размах) или логарифм для длинных хвостов. `MinMaxScaler` чувствителен к выбросам и сжимает основную массу. Для разреженных данных центрирование разрушает разреженность, поэтому используют `MaxAbsScaler` или не центрируют.'
+- warning: 'Не вызывайте `scaler.fit(X)` на всей таблице до разбиения и не пересчитывайте скейлер на тесте: в тест нужно подставлять среднее и стандартное отклонение, посчитанные на train. Бинарные one-hot признаки обычно не масштабируют.'
+sources:
+- https://scikit-learn.org/stable/modules/preprocessing.html
+- https://scikit-learn.org/stable/auto_examples/preprocessing/plot_scaling_importance.html

@@ -1,0 +1,50 @@
+slug: ai-patch-dedupe-set-order
+title: ИИ-патч ускорил дедупликацию через set и потерял порядок
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: Функция `dedupe(items)` убирает повторы и должна сохранять порядок первых вхождений. Она медленная (O(n²)), и вы просите ИИ-помощника ускорить её. Элементы хешируемы.
+- p: 'Код до правки:'
+- code: "def dedupe(items):\n    seen = []\n    out = []\n    for x in items:\n        if x not in seen:\n            seen.append(x)\n            out.append(x)\n    return out\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def dedupe(items):\n    return list(set(items))\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_empty():\n    assert dedupe([]) == []\n\n\ndef test_removes_repeats():\n    assert dedupe([1, 1, 2]) == [1, 2]\n\n\ndef test_no_repeats():\n    assert dedupe([1, 2, 3]) == [1, 2, 3]\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч превращает контракт «повторы убраны, порядок первых вхождений сохранён» в «повторы убраны». Видимые тесты случайно зелёные: у малых целых чисел порядок в set совпадает с возрастающим. Достаточно одного теста с неотсортированным входом, чтобы это вскрыть. Правильная версия за O(n) — `dict.fromkeys`.'
+- h: Почему патч не годится
+- p: 'Порядок элементов в set не определён: для малых int он обычно возрастающий (поэтому `[1, 2, 3]` проходит), для строк зависит от хеш-рандомизации и может меняться между запусками. Поэтому тест на строках может быть даже нестабильным, а не просто красным. Главная ошибка ревью — проверять патч теми же входами, что и ИИ: тесты написаны под старую реализацию, где порядок получался побочным эффектом, и ни один из них порядок явно не фиксирует. Оптимизация должна сохранять наблюдаемое поведение, а наблюдаемое поведение здесь включает порядок.'
+- h: Тест, который это показывает
+- p: 'Нужен вход, в котором порядок первых вхождений отличается от отсортированного и от любого «естественного» порядка хеша: `[3, 1, 3, 2]`. Второй ассерт на строках подстраховывает от случайного совпадения.'
+- code: "def test_keeps_first_occurrence_order():\n    assert dedupe([3, 1, 3, 2]) == [3, 1, 2]\n    assert dedupe([\"b\", \"a\", \"b\"]) == [\"b\", \"a\"]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'С Python 3.7 словарь хранит порядок вставки, а `dict.fromkeys` оставляет первое вхождение каждого ключа. Время O(n), память O(n). Если элементы нехешируемы, быстрого решения нет: нужен ключ (например, `repr` или кортеж) либо возврат к списку `seen` с оговоркой о стоимости.'
+- code: "def dedupe(items):\n    return list(dict.fromkeys(items))\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef dedupe_before(items):\n    seen = []\n    out = []\n    for x in items:\n        if x not in seen:\n            seen.append(x)\n            out.append(x)\n    return out\n\ndef dedupe_ai(items):\n    return list(set(items))\n\ndef dedupe_fixed(items):\n    return list(dict.fromkeys(items))\n\ndef test_empty(impl):\n    assert impl([]) == []\n\n\ndef test_removes_repeats(impl):\n    assert impl([1, 1, 2]) == [1, 2]\n\n\ndef test_no_repeats(impl):\n    assert impl([1, 2, 3]) == [1, 2, 3]\n\ndef test_keeps_first_occurrence_order(impl):\n    assert impl([3, 1, 3, 2]) == [3, 1, 2]\n    assert impl([\"b\", \"a\", \"b\"]) == [\"b\", \"a\"]\n\nVIS = [test_empty, test_removes_repeats, test_no_repeats]\nHID = [test_keeps_first_occurrence_order]\n#\
+    \ исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, dedupe_before) for t in VIS) is True\nassert all(passes(t, dedupe_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, dedupe_ai) for t in VIS)\nassert not all(passes(t, dedupe_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, dedupe_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Если оптимизация заменяет структуру данных, выпишите, какие свойства старой структуры (порядок, дубликаты, изменяемость) были частью контракта.
+
+    - Добавляйте тест на свойство (порядок, стабильность), а не только на «значения совпали».
+
+    - Проверьте, что тест не зависит от хеш-рандомизации: запустите его с `PYTHONHASHSEED=0` и `=1`.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка ревью: принять «тесты зелёные» как доказательство эквивалентности рефакторинга. Зелёные тесты показывают лишь, что проверенные входы не различают старую и новую версию; различающий вход нужно придумать самому.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict.fromkeys
+- https://docs.python.org/3/library/stdtypes.html#set

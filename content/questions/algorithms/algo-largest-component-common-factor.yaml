@@ -1,0 +1,28 @@
+slug: algo-largest-component-common-factor
+title: Наибольшая компонента чисел с общим делителем
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив различных натуральных чисел nums. Построим граф: числа a и b соединены ребром, если у них есть общий делитель больше 1 (то есть gcd(a, b) > 1). Верните размер наибольшей компоненты связности. Ограничения: 1 <= len(nums) <= 2 * 10^4, 1 <= nums[i] <= 10^5. Примеры: [4,6,15,35] -> 4; [20,50,9,63] -> 2; [2,3,6,7,4,12,21,39] -> 8; [1,5] -> 1.'
+answer:
+- p: 'Не перебираем пары чисел. Объединяем каждое число с его простыми делителями в одном union-find: числа с общим простым делителем попадают в одну компоненту автоматически.'
+- h: 'Идея: DSU по простым делителям'
+- p: 'Прямое решение проверяет gcd каждой пары: O(n^2 log C) - слишком медленно. Заметим, что gcd(a, b) > 1 тогда и только тогда, когда у a и b есть общий простой делитель p. Поэтому заводим в DSU вершину для каждого простого числа и соединяем число x со всеми простыми делителями x. Два числа окажутся в одной компоненте, если у них есть общий простой, и транзитивность DSU даёт ровно связность в исходном графе (путь a - p - b эквивалентен ребру через общий простой).
+
+
+    Разложение на простые делаем пробными делениями до корня: O(sqrt(max)) на число, что для 10^5 даёт около 316 шагов. Для большого числа запросов используют решето с наименьшим простым делителем. Затем считаем размеры по корням только для исходных чисел (простые вершины не считаем). Число 1 не имеет простых делителей и остаётся одиночной компонентой. Код сверен с парным перебором по gcd на случайных наборах.'
+- p: 'Вариации: задать порог (общий делитель не меньше k), найти размер компонент для чисел в диапазоне, обработать запросы «связаны ли a и b» после построения. Идея замены попарных связей на связь через промежуточную сущность (простой делитель, строка, столбец) применяется и в задаче о камнях в строках и столбцах.'
+- h: Код
+- code: "import random\nfrom math import gcd\n\n\ndef largest_component(nums):\n    parent = {}\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    def union(a, b):\n        parent[find(a)] = find(b)\n\n    for x in nums:\n        parent.setdefault(x, x)\n        n, p = x, 2\n        while p * p <= n:\n            if n % p == 0:\n                parent.setdefault(('p', p), ('p', p))\n                union(x, ('p', p))\n                while n % p == 0:\n                    n //= p\n            p += 1\n        if n > 1:\n            parent.setdefault(('p', n), ('p', n))\n            union(x, ('p', n))\n    count = {}\n    best = 0\n    for x in nums:\n        r = find(x)\n        count[r] = count.get(r, 0) + 1\n        best = max(best, count[r])\n    return best\n\n\ndef brute(nums):\n    m = len(nums)\n    p = list(range(m))\n\n    def f(x):\n        while p[x] != x:\n            x = p[x]\n    \
+    \    return x\n\n    for i in range(m):\n        for j in range(i + 1, m):\n            if gcd(nums[i], nums[j]) > 1:\n                p[f(i)] = f(j)\n    cnt = {}\n    for i in range(m):\n        cnt[f(i)] = cnt.get(f(i), 0) + 1\n    return max(cnt.values())\n\n\nassert largest_component([4, 6, 15, 35]) == 4\nassert largest_component([20, 50, 9, 63]) == 2\nassert largest_component([2, 3, 6, 7, 4, 12, 21, 39]) == 8\nassert largest_component([1, 5]) == 1\nassert largest_component([7]) == 1\nrandom.seed(13)\nfor _ in range(500):\n    nums = random.sample(range(1, 60), random.randint(1, 10))\n    assert largest_component(nums) == brute(nums)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n * sqrt(max) * alpha), память O(n + число простых).
+- warning: 'Нельзя считать компоненты вместе с вершинами-простыми: они не числа массива и завысят размер. Не забывайте про число 1 и про простое число, которое встречается один раз: оно образует компоненту из одного элемента. Если значения массива могут повторяться, размер считается по индексам, и в коде нужно заводить вершины по индексам, а не по значениям.'
+sources:
+- https://docs.python.org/3/library/math.html#math.gcd

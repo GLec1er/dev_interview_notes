@@ -1,0 +1,34 @@
+slug: sql-business-days-excluding-holidays
+title: Рабочие дни между датами без праздников
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В tasks(id, opened, closed) заданы даты открытия и закрытия задач, в holidays(day) — праздничные дни. Для каждой задачи посчитайте число рабочих дней, включая обе границы: будни с понедельника по пятницу, не являющиеся праздниками. Праздник, выпавший на выходной, не должен вычитаться второй раз. Сортировка по id. Пример: задача с 29 апреля по 12 мая 2026 года при праздниках 1 и 11 мая даёт 8 рабочих дней.'
+answer:
+- p: 'Сгенерируйте все даты периода через generate_series, присоедините праздники и посчитайте дни, у которых isodow меньше 6 и нет праздника: count(*) FILTER (WHERE …). Фильтр в одной агрегатной функции не вычитает праздник на выходной повторно.'
+- h: Ход решения
+- p: 'Перечисление календарных дней функцией generate_series даёт по строке на день, поэтому счёт идёт по существующим датам, а не по арифметике. Выражение extract(isodow FROM day) возвращает 1 для понедельника и 7 для воскресенья, и условие < 6 оставляет будни. LEFT JOIN с holidays добавляет признак праздника, а FILTER совмещает оба условия в одном выражении: праздник в субботу уже исключён днём недели и повторно не вычитается, как это произошло бы при формуле «будни минус праздники». Границы включены, поэтому однодневная задача может дать 1 или 0. Диапазон открытия > закрытия дал бы пустой набор и ноль, что стоит явно проверять в данных. generate_series с типом date и интервалом возвращает timestamp, поэтому приведение к date обязательно для соединения с праздниками.'
+- code: |
+    CREATE TEMP TABLE holidays(day date PRIMARY KEY);
+    INSERT INTO holidays VALUES ('2026-05-01'),('2026-05-11'),('2026-05-09'),('2026-05-02');
+    CREATE TEMP TABLE tasks(id int PRIMARY KEY, opened date NOT NULL, closed date NOT NULL);
+    INSERT INTO tasks VALUES (1,'2026-04-29','2026-05-12'),(2,'2026-05-04','2026-05-04'),(3,'2026-05-02','2026-05-03');
+    SELECT t.id,
+           count(d.day) FILTER (WHERE extract(isodow FROM d.day) < 6 AND h.day IS NULL) AS business_days
+    FROM tasks t
+    CROSS JOIN LATERAL generate_series(t.opened, t.closed, interval '1 day') AS g(ts)
+    CROSS JOIN LATERAL (SELECT g.ts::date AS day) d
+    LEFT JOIN holidays h ON h.day = d.day
+    GROUP BY t.id
+    ORDER BY t.id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|8
+    2|1
+    3|0
+- warning: 'Формула «будни минус праздники» вычитает праздники на выходные дважды. generate_series над date возвращает timestamp: без приведения к date соединение с праздниками не сработает.'
+sources:
+- https://www.postgresql.org/docs/15/functions-srf.html
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-EXTRACT

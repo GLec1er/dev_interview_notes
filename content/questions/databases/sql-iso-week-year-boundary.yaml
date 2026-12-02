@@ -1,0 +1,33 @@
+slug: sql-iso-week-year-boundary
+title: Недельные суммы и ISO-год на стыке лет
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица sales(day date, amount numeric) содержит продажи около Нового года. Посчитайте суммы по неделям ISO в виде метки "IYYY-Www" и покажите дни, у которых наивная метка «календарный год + номер недели ISO» отличается от правильной. Пример: 1 января 2027 года относится к неделе 53 ISO-года 2026, а наивная метка даёт 2027-W53.'
+answer:
+- p: 'Для ISO-недель используйте формат to_char(day, ''IYYY-"W"IW''): IYYY — ISO-год, IW — номер недели. Смешение YYYY с IW даёт метки несуществующих недель на стыке лет.'
+- h: Ход решения
+- p: 'ISO-неделя начинается в понедельник, а первая неделя года — та, в которой четверг принадлежит новому году. Поэтому первые дни января могут относиться к последней неделе предыдущего ISO-года, а последние дни декабря — к первой неделе следующего. Календарный год из YYYY в сочетании с IW создаёт метки вроде 2027-W53, которой не существует. Правильные пары: IYYY с IW либо date_trunc(''week'', day), которая возвращает понедельник недели и сортируется как дата. Группировка по номеру недели без года сливает недели разных лет. Для вывода по понедельнику date_trunc проще и удобнее для соединений с календарём.'
+- code: |
+    CREATE TEMP TABLE sales(day date NOT NULL, amount numeric NOT NULL);
+    INSERT INTO sales VALUES ('2026-12-28',1),('2026-12-31',2),('2027-01-01',4),('2027-01-03',8),('2027-01-04',16),('2027-01-10',32);
+    SELECT to_char(day, 'IYYY-"W"IW') AS iso_week, sum(amount) AS total
+    FROM sales
+    GROUP BY 1
+    ORDER BY 1;
+    SELECT day, to_char(day, 'YYYY-"W"IW') AS wrong_label, to_char(day, 'IYYY-"W"IW') AS iso_label
+    FROM sales
+    WHERE to_char(day, 'YYYY-"W"IW') <> to_char(day, 'IYYY-"W"IW')
+    ORDER BY day;
+  lang: sql
+  runnable: true
+  expect: |
+    2026-W53|15
+    2027-W01|48
+    2027-01-01|2027-W53|2026-W53
+    2027-01-03|2027-W53|2026-W53
+- warning: Сочетание YYYY и IW — классическая ошибка стыка лет. Группировка только по номеру недели смешивает разные годы.
+sources:
+- https://www.postgresql.org/docs/15/functions-formatting.html
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-TRUNC

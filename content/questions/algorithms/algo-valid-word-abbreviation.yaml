@@ -1,0 +1,25 @@
+slug: algo-valid-word-abbreviation
+title: Проверка сокращения слова с числами
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Сокращение слова получается заменой непересекающихся непрерывных подстрок их длиной числом (без ведущих нулей, число — не менее 1). Например, у "internationalization" сокращения "i12iz4n" (i + 12 символов + iz + 4 символа + n) и "20". Даны слово word и строка abbr из строчных букв и цифр. Верните true, если abbr — корректное сокращение word. Пример: ("internationalization", "i12iz4n") → true; ("apple", "a2e") → false (3 ≠ 2); ("substitution", "s010n") → false (ведущий ноль); ("a", "01") → false; ("a", "1") → true. Время O(|word| + |abbr|), память O(1).'
+answer:
+- p: 'Два указателя: i по слову, j по сокращению. Если на abbr[j] буква — она должна совпасть с word[i]. Если цифра — читаем всё число целиком (ведущий ноль запрещён) и сдвигаем i на это значение. В конце оба указателя должны стоять ровно на концах: i == len(word) и j == len(abbr). Время O(n + m), память O(1).'
+- h: Идея и инвариант
+- p: 'Ключевая деталь — число надо читать до конца подряд идущих цифр, иначе «12» превратится в 1 и 2. Если первая цифра числа — ''0'', строка некорректна сразу (число нуль или с ведущим нулём). После сдвига i на число i может выйти за длину слова — это ошибка, лучше проверить i + num ≤ len(word) до сдвига. Конец: слово и сокращение исчерпываются одновременно. Именно поэтому для ("a", "2") получится false: перепрыгнуть за конец слова нельзя.'
+- p: 'Типичные ловушки: сокращение, заканчивающееся числом ("a2" при слове "abc" — true); пустое слово при пустом сокращении (true); сокращение из одних цифр ("20"); соседние числа, которые на самом деле — одно большое число. Разрешённых вариантов у данного слова экспоненциально много, поэтому проверку нельзя делать генерацией. Для брутфорса при малой длине слова это допустимо: перебираем все маски замены и складываем сокращения в множество. Числа до 10^9 помещаются в обычный int; в языках с ограниченным int избегайте переполнения при чтении длинных чисел.'
+- h: Код
+- code: "def valid(word, abbr):\n    i = j = 0\n    n, m = len(word), len(abbr)\n    while j < m:\n        if abbr[j].isdigit():\n            if abbr[j] == \"0\":\n                return False\n            num = 0\n            while j < m and abbr[j].isdigit():\n                num = num * 10 + int(abbr[j])\n                j += 1\n            if i + num > n:\n                return False\n            i += num\n        else:\n            if i >= n or word[i] != abbr[j]:\n                return False\n            i += 1\n            j += 1\n    return i == n\n\n\ndef all_abbrs(word):\n    res = set()\n    n = len(word)\n    for mask in range(1 << n):\n        out = []\n        run = 0\n        for k in range(n):\n            if mask >> k & 1:\n                run += 1\n            else:\n                if run:\n                    out.append(str(run))\n                    run = 0\n                out.append(word[k])\n        if run:\n            out.append(str(run))\n        res.add(\"\"\
+    .join(out))\n    return res\n\n\nimport random\nassert valid(\"internationalization\", \"i12iz4n\")\nassert not valid(\"apple\", \"a2e\")\nassert not valid(\"substitution\", \"s010n\") and not valid(\"a\", \"01\") and valid(\"a\", \"1\")\nassert valid(\"internationalization\", \"20\") and valid(\"\", \"\")\nrandom.seed(13)\nfor _ in range(300):\n    w = \"\".join(random.choice(\"ab\") for _ in range(random.randint(1, 7)))\n    good = all_abbrs(w)\n    for _ in range(12):\n        t = \"\".join(random.choice(\"ab0123\") for _ in range(random.randint(1, 6)))\n        assert valid(w, t) == (t in good), (w, t)\n    for t in list(good)[:10]:\n        assert valid(w, t)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(|word| + |abbr|), память O(1).
+- warning: 'Проверяйте ''0'' именно как первую цифру числа: цифра 0 внутри числа ("10") допустима. Не забывайте финальное i == len(word): иначе "app" будет считаться сокращением "apple".'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#str.isdigit

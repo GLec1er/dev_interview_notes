@@ -1,0 +1,39 @@
+slug: pandas-clip-outliers-by-group-quantile
+title: Ограничить выбросы квантилями внутри группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками group (string) и value (Float64, возможны NA). Внутри каждой группы ограничьте значения снизу и сверху 10-м и 90-м перцентилями этой группы (winsorize); NA остаются NA. Верните исходные колонки в исходном порядке строк, value типа Float64. Пример: в группе из значений 1, 2, 3, 4, 100 значение 100 заменяется на 90-й перцентиль группы, равный 61.6, а 1 на 1.4.'
+answer:
+- p: 'Вычислите границы через groupby(...).transform(lambda s: s.quantile(...)) либо двумя transform и примените clip с аргументами lower и upper как Series, выровненными по индексу.'
+- h: Ход решения
+- p: transform возвращает результат того же размера и индекса, что исходные данные, поэтому границы можно использовать построчно. quantile по умолчанию использует линейную интерполяцию и игнорирует NA, поэтому для группы 1, 2, 3, 4, 100 10-й перцентиль равен 1.4, а 90-й — 61.6. Series.clip(lower=..., upper=..., axis=0) принимает границы в виде Series и сравнивает построчно. Группа, где все значения NA, получает NA в границах, и значения остаются NA. Приведение к Float64 нужно, чтобы nullable-тип сохранился после clip. Границы вычисляйте на обучающей части данных, если потом применяются к новым (иначе утечка).
+- code: |
+    import pandas as pd
+
+
+    def winsorize(df, lo=0.1, hi=0.9):
+        g = df.groupby("group")["value"]
+        lower = g.transform(lambda s: s.astype("float64").quantile(lo))
+        upper = g.transform(lambda s: s.astype("float64").quantile(hi))
+        out = df.copy()
+        out["value"] = df["value"].astype("float64").clip(lower=lower, upper=upper).astype("Float64")
+        return out
+
+
+    df = pd.DataFrame({
+        "group": pd.Series(["a"] * 5 + ["b"] * 2, dtype="string"),
+        "value": pd.Series([1, 2, 3, 4, 100, None, 5], dtype="Float64"),
+    })
+    res = winsorize(df)
+    assert abs(res["value"].iloc[4] - 61.6) < 1e-9 and abs(res["value"].iloc[0] - 1.4) < 1e-9
+    assert pd.isna(res["value"].iloc[5]) and res["value"].iloc[6] == 5.0
+    assert str(res["value"].dtype) == "Float64"
+    assert res["group"].tolist() == df["group"].tolist()
+    print("ok")
+  lang: python
+- warning: Границы по всему столбцу, а не по группе, дают другой результат. Вычисляйте перцентили только на обучающей выборке, иначе возникает утечка.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.clip.html
+- https://pandas.pydata.org/docs/user_guide/groupby.html#transformation

@@ -1,0 +1,38 @@
+slug: ml-feature-selection-families
+title: Три семейства отбора признаков и их слепые зоны
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'В таблице 8 признаков: линейно значимый `a`, нелинейно значимый `b` (влияет через квадрат), константа и пять шумовых. Нужно выбрать признаки тремя способами: фильтром по дисперсии, по взаимной информации и через L1-регуляризацию логистической регрессии.'
+- p: '- Что каждый способ оставит и что потеряет, почему.
+
+    - Как сочетать фильтры, обёрточные методы (wrapper) и встроенные (embedded).
+
+    - Как оформить отбор в пайплайне и оценить, что он помогает, а не вредит.
+
+    - Что сказать о стабильности списка признаков.'
+answer:
+- p: 'Три семейства: фильтры (оценивают признак отдельно: дисперсия, корреляция, взаимная информация), обёртки (перебор подмножеств по качеству модели: RFE, forward selection) и встроенные (отбор в процессе обучения: L1, важности деревьев). У каждого свои слепые зоны: дисперсия убирает только константы, корреляция и F-тест не видят нелинейность, L1 в линейной модели не поймает квадратичную зависимость, взаимная информация игнорирует взаимодействия и шумит на малых данных.'
+- h: Результат на примере
+- code: "import numpy as np\nfrom sklearn.feature_selection import SelectFromModel, VarianceThreshold, mutual_info_classif\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.preprocessing import StandardScaler\nfrom sklearn.pipeline import make_pipeline\n\nrng = np.random.default_rng(0)\nn = 1500\na = rng.normal(size=n)                       # линейный сигнал\nb = rng.normal(size=n)                       # нелинейный сигнал (квадрат)\nconst = np.zeros(n)                          # константа\nnoise = rng.normal(size=(n, 5))\ny = ((a + b**2 - 1 + rng.normal(scale=0.3, size=n)) > 0).astype(int)\nX = np.c_[a, b, const, noise]                # колонки: 0=a 1=b 2=const 3..7=шум\n\n# 1) фильтр по дисперсии убирает только константу\nvt = VarianceThreshold().fit(X)\nassert vt.get_support().tolist() == [True, True, False] + [True] * 5\n\n# 2) взаимная информация видит нелинейную зависимость от b\nmi = mutual_info_classif(X, y, random_state=0)\nassert mi[1] > 5 * mi[3:].max() and mi[0]\
+    \ > 5 * mi[3:].max()\n\n# 3) L1-регуляризация линейной модели: b (квадрат) не ловится линейно\nl1 = make_pipeline(StandardScaler(),\n                   SelectFromModel(LogisticRegression(penalty=\"l1\", solver=\"liblinear\", C=0.1)))\nl1.fit(X, y)\nsup = l1[-1].get_support()\nassert sup[0] and not sup[1]                 # a оставлен, b потерян\nprint(\"ok\")\n"
+  lang: python
+- p: 'Фильтр по дисперсии убирает только константу. Взаимная информация видит и `a`, и `b` (оба в разы выше шума). L1-логистическая регрессия оставляет `a` и теряет `b`: зависимость через квадрат линейная модель не выразит. Если `b` нужен, добавьте `b**2` как признак или используйте нелинейную модель с важностями.'
+- h: Когда что
+- p: '- Первый проход: удалить константы и почти-константы, дубли, идентификаторы, признаки с долей пропусков выше порога.
+
+    - Много признаков, мало времени: фильтр по взаимной информации или `SelectFromModel` на деревьях.
+
+    - Линейная модель и интерпретируемость: L1 или elastic net.
+
+    - Небольшое число признаков и бюджет вычислений: RFE с кросс-валидацией (`RFECV`).
+
+    - Часто отбор вообще не повышает качество бустинга; ценность в простоте, скорости и устойчивости.'
+- h: Подводные камни
+- p: 'Отбор по метке — часть обучения и должен быть внутри пайплайна и внутри фолда (см. карточку про утечку при отборе). Список выбранных признаков нестабилен при коррелированных группах и малых данных: проверяйте частоту выбора по повторным разбиениям (stability selection). L1 зависит от масштаба, поэтому перед ним нужен `StandardScaler`, и от `C`, который подбирают в CV.'
+- warning: 'Низкая важность признака не означает, что он бесполезен: коррелированные копии делят важность, а признак, полезный только во взаимодействии, виден как слабый. Удаляйте признаки по эффекту на отложенной метрике, а не только по рейтингу.'
+sources:
+- https://scikit-learn.org/stable/modules/feature_selection.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.feature_selection.SelectFromModel.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.feature_selection.mutual_info_classif.html

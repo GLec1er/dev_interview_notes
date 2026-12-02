@@ -1,0 +1,16 @@
+slug: pandas-customer-first-purchase-ties
+title: Сумма всех первых по времени покупок
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string, order_id типа Int64, ts типа datetime64[ns, UTC] и amount типа Float64. user, order_id и ts заполнены, order_id уникален, amount известен. Для каждого пользователя найдите сумму заказов, совершённых в момент самой первой покупки, включая все совпадающие времена. Пример A: (10:00,2),(10:00,3),(11:00,9) → 5; B: одна покупка на 7 → 7. Сортировка по user.'
+answer:
+- p: Найдите минимальный ts по пользователю через transform, оставьте все строки с этим временем и суммируйте amount по user.
+- h: Ход решения
+- p: Transform возвращает минимальный момент для каждой исходной строки, не сворачивая заказы. Сравнение оставляет все строки, совпадающие с ним, поэтому одинаковое время не приводит к произвольному выбору одного order_id. После этого групповой sum складывает все выбранные покупки. Уникальный order_id различает отдельные заказы, даже если время и сумма совпадают. Пустой вход даёт пустой результат. Если amount может отсутствовать, необходимо отдельно определить, игнорируется ли он и как представлять группу только с NA.
+- code: "import pandas as pd\n\ndef first_total(df):\n    first=df.groupby('user')['ts'].transform('min')\n    x=df.loc[df['ts'].eq(first)]\n    return x.groupby('user',as_index=False)['amount'].sum().sort_values('user').reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'order_id':pd.Series([1,2,3,4],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 08:00Z'],utc=True),'amount':pd.Series([2,3,9,7],dtype='Float64')})\nassert first_total(df).values.tolist()==[['A',5],['B',7]]\nassert first_total(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: drop_duplicates(user) оставил бы один заказ и потерял другие покупки в тот же первый момент.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html

@@ -1,0 +1,47 @@
+slug: algo-largest-number-from-concatenation
+title: Наибольшее число из склейки
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан список неотрицательных целых чисел. Расположите их в таком порядке, чтобы десятичная запись, полученная склейкой, была максимальным числом; верните её строкой. Если все числа нулевые, верните "0". Пример: [10, 2] → "210"; [3, 30, 34, 5, 9] → "9534330"; [0, 0] → "0"; [12, 121] → "12121".'
+answer:
+- p: 'Отсортируйте числа как строки с компаратором «a раньше b, если a+b > b+a». Склейка отсортированных строк даёт максимум. Особый случай — ведущий ноль: если первый элемент "0", ответ "0". Время O(n log n · L).'
+- h: Идея и инвариант
+- p: 'Сравнение a+b и b+a транзитивно (это сравнение двух чисел одной длины, то есть обычный порядок на числах), поэтому годится как отношение порядка для сортировки. Если в оптимальном ответе соседние строки x, y стоят в порядке с x+y < y+x, перестановка их увеличит число, не затронув остальные цифры, поэтому в оптимуме каждая соседняя пара удовлетворяет x+y ≥ y+x. Отсюда сортировка с таким компаратором даёт оптимум. Обычная лексикографическая сортировка по убыванию ломается на "3" и "30": она ставит "30" раньше "3" и даёт "303", хотя "330" больше. Ведущие нули возможны только если все числа нулевые.'
+- h: Код
+- code: |
+    import random
+    from functools import cmp_to_key
+    from itertools import permutations
+
+
+    def largest_number(nums):
+        strs = sorted(map(str, nums), key=cmp_to_key(lambda a, b: -1 if a + b > b + a else (1 if a + b < b + a else 0)))
+        res = "".join(strs)
+        return "0" if res and res[0] == "0" else res
+
+
+    def brute(nums):
+        best = max("".join(p) for p in permutations(map(str, nums)))
+        return "0" if best[0] == "0" else best
+
+
+    assert largest_number([10, 2]) == "210"
+    assert largest_number([3, 30, 34, 5, 9]) == "9534330"
+    assert largest_number([0, 0]) == "0"
+    assert largest_number([12, 121]) == "12121"
+    for _ in range(400):
+        a = [random.choice([0, 1, 2, 3, 9, 10, 11, 12, 30, 34, 121]) for _ in range(random.randint(1, 5))]
+        assert largest_number(a) == brute(a)
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n log n · L), где L — максимальная длина записи (сравнение строк); память O(n·L).
+- warning: 'Обычная сортировка строк по убыванию неверна: для "3" и "30" она ставит "30" раньше "3" и получается "303" вместо "330". Не забывайте случай [0, 0, 0]: ответ "0", а не "000".'
+sources:
+- https://docs.python.org/3/library/functools.html#functools.cmp_to_key
+- https://leetcode.com/problems/largest-number/

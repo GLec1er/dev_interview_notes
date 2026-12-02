@@ -1,0 +1,42 @@
+slug: pandas-parse-mixed-date-strings
+title: Разбор смешанных форматов дат
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В столбце raw лежат даты в строках разных форматов: «2026-03-04» (ISO), «05.03.2026» (день.месяц.год) и мусор вроде «tomorrow» или пустые значения. Преобразуйте их в datetime64 без угадывания: ISO и «ДД.ММ.ГГГГ» разбираются, всё остальное становится NaT, и нужно отдельно получить список строк, которые не разобрались (без пропусков исходного столбца). Пример: [«2026-03-04», «05.03.2026», «tomorrow», NA] → [2026-03-04, 2026-03-05, NaT, NaT], неразобранные: [«tomorrow»].'
+answer:
+- p: 'Надёжный способ — пробовать явные форматы по очереди: pd.to_datetime(s, format=…, errors=''coerce'') для каждого формата и объединить результаты через combine_first. Тогда нет догадок о том, день или месяц идёт первым, а неразобранные находим как строки, где результат NaT, а исходное значение не NA.'
+- h: Идея
+- p: 'Режим format=''mixed'' с dayfirst=True тоже работает, но каждую строку pandas разбирает отдельно, и 03.04.2026 может быть прочитана неожиданно, а вместе с угадыванием молча меняется поведение между версиями. Явные форматы дают предсказуемость: «05.03.2026» гарантированно 5 марта. errors=''coerce'' превращает ошибки в NaT, поэтому для отчёта о мусоре нужна маска unparsed = parsed.isna() & s.notna(). Пропуски исходной колонки остаются NaT и в список проблем не попадают. Порядок форматов важен только если они пересекаются; здесь ISO и точечный формат не пересекаются. Для таймзон добавляют utc=True при разборе и tz_convert при выводе.'
+- h: Код
+- code: 'import pandas as pd
+
+
+    s = pd.Series(["2026-03-04", "05.03.2026", "tomorrow", pd.NA, "31.02.2026"], dtype="string")
+
+    iso = pd.to_datetime(s, format="%Y-%m-%d", errors="coerce")
+
+    dot = pd.to_datetime(s, format="%d.%m.%Y", errors="coerce")
+
+    parsed = iso.combine_first(dot)
+
+    unparsed = s[parsed.isna() & s.notna()].tolist()
+
+
+    assert str(parsed.dtype) == "datetime64[ns]"
+
+    assert parsed.iloc[0] == pd.Timestamp("2026-03-04") and parsed.iloc[1] == pd.Timestamp("2026-03-05")
+
+    assert parsed.iloc[2:].isna().all()
+
+    assert unparsed == ["tomorrow", "31.02.2026"]
+
+    print("ok")
+
+    '
+  lang: python
+- warning: 'Не доверяйте автоматическому определению формата для строк вроде 03.04.2026: порядок дня и месяца придётся угадывать. Несуществующая дата (31.02.2026) тоже становится NaT и попадает в список неразобранных.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.to_datetime.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.combine_first.html

@@ -1,0 +1,57 @@
+slug: algo-find-all-anagrams-window
+title: Все позиции анаграмм шаблона в строке
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны строки s и p. Верните начальные индексы всех подстрок s, которые являются анаграммами p (содержат те же буквы с теми же кратностями), по возрастанию. Подстроки могут перекрываться. Пример: s="cbaebabacd", p="abc" → [0, 6]; s="abab", p="ab" → [0, 1, 2]; s="a", p="ab" → []. Пустой p считайте недопустимым и возвращайте [].'
+answer:
+- p: 'Скользящее окно длины len(p) с массивом разностей частот: прибавляйте символ справа и убирайте символ слева, поддерживая число букв, у которых частота окна совпала с частотой шаблона. Окно — анаграмма, когда несовпадающих букв ноль. Время O(n), память O(σ).'
+- h: Идея и инвариант
+- p: 'Сравнивать отсортированные окна на каждом шаге стоит O(m log m) за позицию. Вместо этого храним need — частоты p и счётчик mismatched — число букв, у которых частота в окне отличается от нужной. При добавлении или удалении символа меняем только одну частоту и обновляем счётчик по двум событиям: частота стала равной нужной (минус одно несовпадение) или перестала быть равной (плюс одно). Окно длины m — анаграмма, если mismatched == 0. Каждый шаг окна стоит O(1), поэтому общее время линейно. Тот же приём работает для любых «окон с заданным мультимножеством» — проверки перестановок одной строки в другой, поиска строки с заданными кратностями.'
+- h: Код
+- code: |
+    from collections import Counter
+
+
+    def find_anagrams(s, p):
+        m = len(p)
+        if m == 0 or len(s) < m:
+            return []
+        diff = Counter(p)
+        diff.subtract(Counter(s[:m]))
+        bad = sum(1 for v in diff.values() if v != 0)
+        result = [0] if bad == 0 else []
+
+        def change(ch, delta):
+            nonlocal bad
+            before = diff[ch]
+            diff[ch] += delta
+            after = diff[ch]
+            if before == 0 and after != 0:
+                bad += 1
+            elif before != 0 and after == 0:
+                bad -= 1
+
+        for i in range(m, len(s)):
+            change(s[i], -1)
+            change(s[i - m], +1)
+            if bad == 0:
+                result.append(i - m + 1)
+        return result
+
+
+    assert find_anagrams("cbaebabacd", "abc") == [0, 6]
+    assert find_anagrams("abab", "ab") == [0, 1, 2]
+    assert find_anagrams("a", "ab") == [] and find_anagrams("abc", "") == []
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n + m), память O(σ) под счётчики.
+- warning: Не пересчитывайте окно заново на каждом шаге. Следите, чтобы при добавлении и удалении совпадающих букв счётчик несовпадений обновлялся в обе стороны, иначе ответ будет зависеть от порядка операций.
+sources:
+- https://leetcode.com/problems/find-all-anagrams-in-a-string/
+- https://docs.python.org/3/library/collections.html#collections.Counter

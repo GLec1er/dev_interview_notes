@@ -1,0 +1,26 @@
+slug: algo-tarjan-strongly-connected-components
+title: Компоненты сильной связности (Тарьян)
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Ориентированный граф задан числом вершин n и списком рёбер (u, v). Верните компоненты сильной связности: каждая компонента — отсортированный список вершин, весь результат отсортирован лексикографически. Пример: n = 5, рёбра 0→1, 1→2, 2→0, 1→3, 3→4 → [[0, 1, 2], [3], [4]]. Пример 2: n = 3 без рёбер → [[0], [1], [2]]. Ограничения: n и число рёбер до 10^5, рекурсию использовать нельзя (глубина может достигать n).'
+answer:
+- p: 'Алгоритм Тарьяна делает один обход в глубину и за O(V + E) находит все компоненты: каждой вершине присваивается порядковый номер и low-link — наименьший номер, достижимый через её поддерево и не более одного ребра к вершине, ещё лежащей на стеке. Если low совпал с номером вершины, она — корень компоненты, и со стека снимаются все вершины до неё.'
+- h: Идея и инвариант
+- p: 'Инвариант: на стеке находятся только вершины, чья компонента ещё не определена. Ребро к вершине, уже снятой со стека, игнорируется — она принадлежит завершённой компоненте, а попасть из неё обратно мы не можем. Поэтому low обновляется по ребру только при on_stack[w]. При возврате из потомка родитель берёт min(low[parent], low[child]). Для графа в 10^5 вершин цепочка рёбер даст глубину рекурсии 10^5, поэтому обход переписан на явный стек кадров (вершина, индекс следующего ребра). Проверка здесь независимая: две вершины в одной компоненте тогда и только тогда, когда достижимы друг из друга (транзитивное замыкание алгоритмом Флойда—Уоршелла на малых случайных графах).'
+- h: Код
+- code: "import random\n\n\ndef scc(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n    index = [-1] * n\n    low = [0] * n\n    on = [False] * n\n    stack, res, t = [], [], 0\n    for s in range(n):\n        if index[s] != -1:\n            continue\n        work = [(s, 0)]\n        while work:\n            v, i = work.pop()\n            if i == 0:\n                index[v] = low[v] = t\n                t += 1\n                stack.append(v)\n                on[v] = True\n            if i < len(g[v]):\n                work.append((v, i + 1))\n                w = g[v][i]\n                if index[w] == -1:\n                    work.append((w, 0))\n                elif on[w]:\n                    low[v] = min(low[v], index[w])\n            else:\n                if low[v] == index[v]:\n                    comp = []\n                    while True:\n                        w = stack.pop()\n                        on[w] = False\n                \
+    \        comp.append(w)\n                        if w == v:\n                            break\n                    res.append(sorted(comp))\n                if work:\n                    p = work[-1][0]\n                    low[p] = min(low[p], low[v])\n    return sorted(res)\n\n\ndef brute(n, edges):\n    r = [[i == j for j in range(n)] for i in range(n)]\n    for u, v in edges:\n        r[u][v] = True\n    for k in range(n):\n        for i in range(n):\n            for j in range(n):\n                if r[i][k] and r[k][j]:\n                    r[i][j] = True\n    seen, out = set(), []\n    for i in range(n):\n        if i not in seen:\n            comp = [j for j in range(n) if r[i][j] and r[j][i]]\n            seen.update(comp)\n            out.append(comp)\n    return sorted(out)\n\n\nassert scc(5, [(0, 1), (1, 2), (2, 0), (1, 3), (3, 4)]) == [[0, 1, 2], [3], [4]]\nassert scc(3, []) == [[0], [1], [2]]\nassert len(scc(100000, [(i, i + 1) for i in range(99999)])) == 100000\nfor _\
+    \ in range(3000):\n    n = random.randint(1, 7)\n    e = [(random.randrange(n), random.randrange(n)) for _ in range(random.randint(0, 12))]\n    assert scc(n, e) == brute(n, e), (n, e)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(V + E), память O(V + E).
+- warning: Не обновляйте low по ребру к вершине, которая уже не на стеке (это ребро в другую завершённую компоненту), и не забудьте передать low потомка родителю при возврате. Рекурсивная версия падает по глубине на длинных цепочках.
+sources:
+- https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
+- https://cp-algorithms.com/graph/strongly-connected-components.html

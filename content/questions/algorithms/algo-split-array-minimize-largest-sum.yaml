@@ -1,0 +1,68 @@
+slug: algo-split-array-minimize-largest-sum
+title: Разрезать массив на части с минимальной наибольшей суммой
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив неотрицательных целых nums и число m, 1 ≤ m ≤ len(nums). Разрежьте массив на ровно m непустых непрерывных частей так, чтобы наибольшая из сумм частей была минимальной; верните это значение. Пример: [7, 2, 5, 10, 8], m=2 → 18 ([7,2,5] и [10,8]); [1, 1, 1], m=3 → 1; [4, 4, 4], m=1 → 12.'
+answer:
+- p: 'Бинарный поиск по ответу: для допустимого предела L жадно проверяем, хватит ли m частей. Диапазон поиска — от max(nums) до sum(nums). Проверка линейна, всего O(n log S). Альтернатива — динамика O(n²m), но она заметно дороже.'
+- h: Идея и инвариант
+- p: 'Функция feasible(L) = «можно разбить не более чем на m частей с суммой каждой ≤ L» монотонна по L. Проверка жадная: набираем в текущую часть элементы, пока сумма не превысит L, затем открываем новую; число открытых частей сравниваем с m. Нижняя граница поиска — max(nums), потому что любой элемент должен лежать в какой-то части целиком. Верхняя — sum(nums) (одна часть). Условие «ровно m» эквивалентно «не более m»: при m ≤ n любую часть можно разрезать дальше, не увеличив максимум, так как элементы неотрицательны. Именно на этом шаге проверка корректности опирается на неотрицательность; с отрицательными числами жадная проверка ломается.'
+- h: Код
+- code: |
+    from functools import lru_cache
+
+
+    def split_min_largest(nums, m):
+        lo, hi = max(nums), sum(nums)
+
+        def feasible(limit):
+            parts, cur = 1, 0
+            for x in nums:
+                if cur + x > limit:
+                    parts += 1
+                    cur = x
+                else:
+                    cur += x
+            return parts <= m
+
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if feasible(mid):
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+
+
+    def brute(nums, m):
+        n = len(nums)
+
+        @lru_cache(None)
+        def go(i, parts):
+            if parts == 1:
+                return sum(nums[i:])
+            best = float("inf")
+            for j in range(i + 1, n - parts + 2):
+                best = min(best, max(sum(nums[i:j]), go(j, parts - 1)))
+            return best
+
+        return go(0, m)
+
+
+    assert split_min_largest([7, 2, 5, 10, 8], 2) == 18
+    assert split_min_largest([1, 1, 1], 3) == 1
+    assert split_min_largest([4, 4, 4], 1) == 12
+    assert split_min_largest([0, 0], 2) == 0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n log S), где S = sum(nums); память O(1). Динамическое программирование для сравнения — O(n²m).
+- warning: 'Нижняя граница поиска max(nums), а не 0 и не среднее: иначе feasible вернёт истину для невозможного предела. Решение предполагает неотрицательные числа.'
+sources:
+- https://leetcode.com/problems/split-array-largest-sum/
+- https://docs.python.org/3/library/functools.html#functools.lru_cache

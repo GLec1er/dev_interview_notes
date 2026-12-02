@@ -1,0 +1,43 @@
+slug: pandas-iso-week-totals-year-boundary
+title: Недельные суммы и граница ISO-года
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками day (datetime64[ns], без времени) и amount (Float64, возможны NA). Посчитайте суммы по неделям ISO: неделя начинается в понедельник, а ISO-год и номер недели берутся из isocalendar, а не из календарного года. Верните iso_year (int64), iso_week (int64), total (Float64, NA считаются нулём, но неделя из одних NA остаётся с нулём), сортировка по году и неделе. Пример: 31 декабря 2026 и 1 января 2027 относятся к одной ISO-неделе 53 года 2026; 4 января 2027 — уже неделя 1 года 2027.'
+answer:
+- p: Получите год и неделю через df["day"].dt.isocalendar(), сгруппируйте по этим двум колонкам и просуммируйте amount. Сумма с min_count=0 по умолчанию превращает группу из одних NA в 0, как и требуется.
+- h: Ход решения
+- p: 'Календарный год и ISO-год расходятся около 1 января: 1 января 2027 года (пятница) принадлежит последней неделе 2026 года по ISO, поэтому группировка по dt.year и номеру недели из strftime("%W") склеит или разорвёт эти дни неверно. Метод isocalendar возвращает DataFrame со столбцами year, week и day типа UInt32; для единообразного результата приводим их к int64. Сумма nullable Float64 игнорирует NA и возвращает 0 для группы без значений, что соответствует условию. Сортировка по паре (iso_year, iso_week) сохраняет хронологию, а сортировка по строковому ключу вроде "2026-53" порядок бы не нарушила только случайно. Недели без данных в результате отсутствуют; чтобы получить их с нулём, нужен отдельный календарь недель.'
+- code: |
+    import pandas as pd
+
+
+    def week_totals(df):
+        iso = df["day"].dt.isocalendar()
+        work = pd.DataFrame({
+            "iso_year": iso["year"].astype("int64"),
+            "iso_week": iso["week"].astype("int64"),
+            "amount": df["amount"],
+        })
+        out = work.groupby(["iso_year", "iso_week"], as_index=False)["amount"].sum()
+        out = out.rename(columns={"amount": "total"})
+        out["total"] = out["total"].astype("Float64")
+        return out.sort_values(["iso_year", "iso_week"]).reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "day": pd.to_datetime(["2026-12-31", "2027-01-01", "2027-01-04", "2027-01-05", "2027-01-11"]),
+        "amount": pd.Series([10, 5, None, 7, None], dtype="Float64"),
+    })
+    res = week_totals(df)
+    assert res[["iso_year", "iso_week"]].values.tolist() == [[2026, 53], [2027, 1], [2027, 2]]
+    assert res["total"].tolist() == [15.0, 7.0, 0.0]
+    assert str(res["total"].dtype) == "Float64" and str(res["iso_week"].dtype) == "int64"
+    assert week_totals(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: 'Формат %Y с %W или %U даёт календарный год, который у 1 января не совпадает с ISO-годом (для ISO существуют %G и %V). Не группируйте только по номеру недели без года: недели разных лет сольются.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.isocalendar.html
+- https://docs.python.org/3/library/datetime.html#datetime.date.isocalendar

@@ -1,0 +1,47 @@
+slug: ai-edge-case-list-percentile-rank
+title: 'Список граничных случаев и свойства: процентиль по ближайшему рангу'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: 'Вы просите ассистента написать тесты для функции процентиля. Он выдаёт 12 примеров и все зелёные, кроме одного: на `p = 100` падает `IndexError`. После «быстрого исправления» нужно убедиться, что функция вообще правильная, и составить список граничных случаев и проверяемых свойств.'
+- code: "def percentile(xs, p):\n    s = sorted(xs)\n    return s[int(p / 100 * len(s))]\n"
+  lang: python
+- p: '- Метод ближайшего ранга: для целого `p` в `0..100` берётся элемент сортированного списка с рангом `ceil(p * n / 100)`, минимум 1. `percentile([1, 2, 3, 4], 50) -> 2`, `percentile([15, 20, 35, 40, 50], 40) -> 20`, `percentile([7], 100) -> 7`, `p = 0` -> минимум, `p = 100` -> максимум.
+
+    - Пустой список и `p` вне `0..100` -> `ValueError`. Вход не изменяется.
+
+    - Готово, когда есть: список граничных случаев (n = 1, 2; p = 0, 1, 100; повторы; порядок входа), тесты со свойствами против независимого определения, и объяснено, чем случайных тестов может быть недостаточно.'
+answer:
+- p: 'Исходная формула использует нижний индекс `int(p / 100 * n)`: для p=50 на четырёх элементах возвращает третий (нужен второй), для p=100 выходит за границу. Простой патч с `math.ceil(p / 100 * n)` и ограничением диапазона проходит почти все случаи, но в числах с плавающей точкой `28 / 100 * 25 == 7.000000000000001`, и `ceil` даёт 8 вместо 7. Целочисленная формула `-(-p * n // 100)` устраняет это. Случайный тест из 400 примеров этого не видит, а полная сетка n x p видит.'
+- h: Граничные случаи
+- p: 'Составляйте список по осям: размер входа (0, 1, 2, нечётный, чётный), значения параметра (0, 1, середина, 99, 100, выход за диапазон), структура данных (повторы, отсортированные, обратные, отрицательные числа), мутация входа. Для процентиля отдельно: ранг на целой границе (`p * n % 100 == 0`) и сразу рядом с ней. Ассистент обычно перечисляет «типовые» 5-6 пунктов и забывает границы ранга, поэтому просите его составить список, а затем отметить, какие оси остались без теста.'
+- h: Свойства и независимый оракул
+- p: 'Оракул не должен повторять формулу ранга. Определение: наименьшее значение `v` во входе, для которого доля элементов `<= v` не меньше `p`, то есть `100 * count(x <= v) >= p * n` (целые числа, без деления). Свойства: результат есть элемент входа; не зависит от порядка входа; `p = 0` даёт минимум, `p = 100` даёт максимум; монотонность по `p`. Для малой области можно перебрать все пары (n, p), а не полагаться на случайные: ошибка с плавающей точкой встречается в двух парах из 4000.'
+- h: Типичный неверный патч
+- p: 'Ассистент заменяет `int` на `math.ceil` и добавляет ограничение диапазона. Примеры из чата зелёные, `p=100` не падает. Дальше скрытый дефект: `ceil(p / 100 * n)` на парах `(n=25, p=28)` и `(n=25, p=56)` ошибается на один ранг, и случайные тесты его не видят. Второй риск при «быстрых» правках: отрицательный индекс. Если ранг получился 0 и его не ограничили снизу, `s[-1]` в Python молча вернёт последний элемент, и `p=0` даст максимум вместо минимума. Такие ошибки находит оракул и полный перебор малой области.'
+- h: Чеклист ревью патча от ИИ
+- p: '- Совпадает ли определение метода (ближайший ранг, линейная интерполяция) с контрактом?
+
+    - Есть ли независимая реализация или свойства, а не копия формулы?
+
+    - Покрыт ли индекс -1 и выход за диапазон?
+
+    - Нет ли float там, где можно обойтись целыми?
+
+    - Падает ли тест на старом коде при минимальном входе (`n=1`)?'
+- h: Исполняемая демонстрация
+- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
+- code: "import math, random\n\ndef pct_v0(xs, p):                       # original\n    s = sorted(xs)\n    return s[int(p / 100 * len(s))]\n\ndef pct_v2(xs, p):                       # assistant patch: ceil + clamp (floats!)\n    s = sorted(xs)\n    return s[min(max(math.ceil(p / 100 * len(s)), 1), len(s)) - 1]\n\ndef pct_v1(xs, p):                       # fix: nearest rank in integer arithmetic\n    if not xs or not 0 <= p <= 100: raise ValueError(\"empty input or p outside 0..100\")\n    s = sorted(xs)\n    rank = max(1, -(-p * len(s) // 100))          # ceil(p * n / 100) without floats\n    return s[rank - 1]\n\ndef oracle(xs, p):                       # definition: the smallest value v with at least p% of the data <= v\n    return min(v for v in xs if 100 * sum(1 for x in xs if x <= v) >= p * len(xs))\n\ndef check(f, trials=400, seed=7):\n    rnd = random.Random(seed)\n    for _ in range(trials):\n        xs = [rnd.randint(0, 9) for _ in range(rnd.randint(1, 12))]\n        p = rnd.choice([0,\
+    \ 1, 10, 25, 29, 50, 57, 70, 90, 99, 100])\n        got = f(list(xs), p)\n        assert got == oracle(xs, p), (xs, p, got)               # against the definition\n        assert got in xs and min(xs) <= got <= max(xs)           # always an element of the data\n        assert f(list(reversed(xs)), p) == got                   # input order does not matter\n        assert f(xs, 0) == min(xs) and f(xs, 100) == max(xs)     # extremes\n        assert f(xs, min(p + 1, 100)) >= got                     # monotone in p\n\ndef grid(f):                             # small-domain exhaustive part: random p rarely hits the float traps\n    for n in range(1, 41):\n        xs = list(range(1, n + 1))\n        for p in range(0, 101):\n            assert f(list(xs), p) == oracle(xs, p), (n, p)\n\ndef passes(f, test=check):\n    try: test(f); return True\n    except (AssertionError, IndexError): return False\n\nassert passes(pct_v0) is False and passes(pct_v1) is True\nassert passes(pct_v2) is True    \
+    \                                # 400 random cases do not see the float trap...\nassert passes(pct_v2, grid) is False and passes(pct_v1, grid) is True   # ...the full grid 40 x 101 does\nassert pct_v1([1, 2, 3, 4], 50) == 2 and pct_v1([15, 20, 35, 40, 50], 40) == 20 and pct_v1([7], 100) == 7\nassert pct_v1(list(range(1, 26)), 28) == 7                      # 28/100*25 is 7.000000000000001 in floats\nassert pct_v2(list(range(1, 26)), 28) == 8\nfor bad in ([], ):\n    try: pct_v1(bad, 50); assert False\n    except ValueError: pass\ntry: pct_v1([1], 101); assert False\nexcept ValueError: pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Индекс `-1` в Python не ошибка, а последний элемент, а `p / 100 * n` не точен. Для граничных случаев используйте целочисленные формулы и сетку всех малых значений, а свойства сверяйте с определением, не с формулой.
+sources:
+- https://docs.python.org/3/library/math.html#math.ceil
+- https://docs.python.org/3/library/random.html
+- https://en.wikipedia.org/wiki/Percentile#The_nearest-rank_method

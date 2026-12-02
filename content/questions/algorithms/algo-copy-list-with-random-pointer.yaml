@@ -1,0 +1,25 @@
+slug: algo-copy-list-with-random-pointer
+title: Копия списка со случайной ссылкой
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Каждый узел односвязного списка содержит значение, ссылку next и ссылку random на любой узел списка или None. Постройте глубокую копию: новые узлы с теми же значениями и той же структурой ссылок; ни одна ссылка копии не должна вести к узлу оригинала. Желательно обойтись O(1) дополнительной памяти кроме самой копии. Пример: значения [7, 3, 9], random: 7 → 9, 3 → None, 9 → 7; в копии те же связи между новыми узлами.'
+answer:
+- p: Три прохода без словаря. Сначала после каждого оригинального узла вставьте его копию. Затем у копии random равно оригинальный.random.next (копия того же узла). Наконец разделите два списка обратно. Время O(n), память O(1) сверх копии.
+- h: Идея и инвариант
+- p: 'Вставка копии рядом с оригиналом превращает «карту» оригинал → копия в сам список: копия узла X — это X.next. Тогда копия случайной ссылки вычисляется без словаря: если X.random = Y, то копия X должна ссылаться на копию Y, то есть на Y.next. Важен порядок: random нельзя заполнять во время вставки, потому что цель может ещё не иметь копии. Разделение возвращает оригинальный список к исходному виду: невозможность оставить его изменённым — часть контракта. Альтернатива со словарём проще (одно сопоставление и два прохода) и допустима, если память не ограничена; её и нужно предложить первой, а затем показать оптимизацию.'
+- h: Код
+- code: "class Node:\n    def __init__(self, val, next=None, random=None):\n        self.val, self.next, self.random = val, next, random\n\n\ndef copy_random_list(head):\n    if head is None:\n        return None\n    cur = head\n    while cur:\n        cur.next = Node(cur.val, cur.next)\n        cur = cur.next.next\n    cur = head\n    while cur:\n        if cur.random:\n            cur.next.random = cur.random.next\n        cur = cur.next.next\n    dummy = tail = Node(0)\n    cur = head\n    while cur:\n        copy = cur.next\n        tail.next = copy\n        tail = copy\n        cur.next = copy.next\n        cur = cur.next\n    return dummy.next\n\n\na, b, c = Node(7), Node(3), Node(9)\na.next, b.next = b, c\na.random, c.random = c, a\nnew = copy_random_list(a)\nassert [n.val for n in (new, new.next, new.next.next)] == [7, 3, 9]\nassert new.random is new.next.next and new.next.random is None\nassert new.next.next.random is new\nassert new is not a and a.next is b and b.next is c and\
+    \ a.random is c\nassert copy_random_list(None) is None\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(1) сверх копии.
+- warning: 'Нельзя заполнять random во время вставки копий: целевой копии может ещё не быть. После разделения проверьте, что оригинальный список восстановлен.'
+sources:
+- https://en.wikipedia.org/wiki/Linked_list
+- https://docs.python.org/3/library/copy.html

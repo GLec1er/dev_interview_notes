@@ -1,0 +1,68 @@
+slug: ai-promo-code-money-contract
+title: 'Промокоды в корзине: превращаем «дай скидку» в контракт'
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: 'Продакт написал: «добавь промокоды, SAVE10 даёт 10% скидки, FIVE даёт 5 долларов». Вы собираетесь отдать это ассистенту. В модуле деньги хранятся целыми центами. Сначала зафиксируйте контракт, затем добавьте функцию в модуль так, чтобы существующие вызовы `total(items)` не изменились.'
+- p: '- Сигнатура: `total(items, promo=None)`; `items` — список пар `(цена_в_центах, количество)`.
+
+    - Процент скидки округляется вниз до целого цента (скидка не может «округлиться в пользу» покупателя).
+
+    - Фиксированная скидка не уводит итог ниже 0.
+
+    - Код промокода нечувствителен к регистру и пробелам по краям; неизвестный код — `ValueError`.
+
+    - Деньги только целые, никаких `float`.'
+- p: 'Исходный модуль `cart.py`:'
+- code: "def subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items):\n    return subtotal(items)\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a):\n    try:\n        fn(*a)\n    except exc:\n        return True\n    return False\n\n\ndef test_no_promo():\n    assert total([(1000, 2), (250, 1)]) == 2250\n\n\ndef test_percent_floor():\n    assert total([(1005, 1)], \"SAVE10\") == 905\n\n\ndef test_fixed_not_negative():\n    assert total([(300, 1)], \"FIVE\") == 0\n\n\ndef test_code_normalized():\n    assert total([(1000, 1)], \" save10 \") == 900\n\n\ndef test_unknown_code():\n    assert raises(ValueError, total, [(100, 1)], \"NOPE\")\n"
+  lang: python
+- p: Допишите `total` под контракт. Затем объясните, чем типичный патч ассистента с `round(base * 0.9)` нарушает контракт и какой из тестов это покажет.
+answer:
+- p: 'Расплывчатое «10% скидки» содержит минимум четыре скрытых решения: чем округлять, можно ли уйти в минус, как нормализовать код и что делать с неизвестным кодом. Если их не записать, ассистент выберет сам, и выбор будет «правдоподобным», но не вашим. Рабочий порядок: контракт в виде тестов, красный прогон, минимальный патч, зелёный прогон.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Единицы: целые центы на входе и выходе; процент считается как `base * pct // 100`, то есть скидка округляется вниз.
+
+    - Нижняя граница: итог `max(0, ...)`; фиксированный купон на 500 центов в корзине на 300 даёт 0, а не −200.
+
+    - Нормализация: `strip().upper()`, поэтому `" save10 "` валиден; таблица кодов хранится в верхнем регистре.
+
+    - Ошибка: неизвестный код — `ValueError`, а не молчаливое «без скидки»: опечатка в коде должна быть видна пользователю.
+
+    - Совместимость: `promo=None` по умолчанию, поведение `total(items)` не меняется.'
+- h: Сначала падающий тест
+- p: 'До правки `total(items, promo)` падает с `TypeError`, поэтому красными становятся четыре новых теста, а `test_no_promo` остаётся зелёным — это и есть проверка, что тесты задают именно новое поведение. Самый информативный тест — `test_percent_floor`: скидка 10% с 1005 центов равна 100,5, и только округление вниз даёт 905.'
+- h: Минимальный патч
+- p: 'Таблица `PROMOS` отделяет данные от логики: новый код добавляется строкой, а не веткой `if`. Скидка считается целочисленной арифметикой, нижняя граница накладывается один раз в конце.'
+- code: "PROMOS = {\"SAVE10\": (\"pct\", 10), \"FIVE\": (\"fix\", 500)}\n\n\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    kind, value = PROMOS.get(promo.strip().upper(), (None, 0))\n    if kind is None:\n        raise ValueError(\"unknown promo: %r\" % promo)\n    discount = base * value // 100 if kind == \"pct\" else value\n    return max(0, base - discount)\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: Ассистент пишет `round(base * 0.9)` и `base - 500`. Для 1005 центов `round(904.5)` в Python округляет к чётному и даёт 904, то есть покупатель получает лишний цент скидки (банковское округление плюс float). Ветка `base - 500` отдаёт отрицательный итог, а сравнение `promo == "SAVE10"` не нормализует код. Патч выглядит законченным и проходит ручную проверку на круглых суммах — ровно поэтому нужны граничные тесты.
+- code: "def subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    if promo == \"SAVE10\":\n        return round(base * 0.9)\n    if promo == \"FIVE\":\n        return base - 500\n    raise ValueError(promo)\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items):\n    return subtotal(items)\n'''\n\n# --- верный патч\nGOOD = r'''\nPROMOS = {\"SAVE10\": (\"pct\", 10), \"FIVE\": (\"fix\", 500)}\n\n\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    kind, value = PROMOS.get(promo.strip().upper(), (None, 0))\n    if kind is None:\n        raise ValueError(\"unknown promo: %r\" % promo)\n    discount = base * value // 100\
+    \ if kind == \"pct\" else value\n    return max(0, base - discount)\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    if promo == \"SAVE10\":\n        return round(base * 0.9)\n    if promo == \"FIVE\":\n        return base - 500\n    raise ValueError(promo)\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a):\n    try:\n        fn(*a)\n    except exc:\n        return True\n    return False\n\n\ndef test_no_promo():\n    assert total([(1000, 2), (250, 1)]) == 2250\n\n\ndef test_percent_floor():\n    assert total([(1005, 1)], \"SAVE10\") == 905\n\n\ndef test_fixed_not_negative():\n    assert total([(300, 1)], \"FIVE\") == 0\n\n\ndef test_code_normalized():\n    assert total([(1000, 1)], \" save10 \") == 900\n\n\ndef test_unknown_code():\n    assert raises(ValueError, total,\
+    \ [(100, 1)], \"NOPE\")\n'''\n\nassert failed(ORIG, TESTS) == {'test_code_normalized', 'test_unknown_code', 'test_fixed_not_negative', 'test_percent_floor'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_code_normalized', 'test_fixed_not_negative', 'test_percent_floor'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Тип денег: нет ни одного `float`, `round` или деления `/` на путях с центами.
+
+    - Каждая строка контракта имеет тест; удалите строку кода и убедитесь, что хотя бы один тест краснеет.
+
+    - Старые вызовы `total(items)` работают без изменений.
+
+    - Ошибочный вход (неизвестный код, пустая корзина) ведёт себя так, как записано, а не как «получилось».'
+- info: 'Промпт после уточнения: «В cart.py добавь promo-коды по таблице. Деньги — целые центы, без float. Процент округляй вниз, итог не меньше 0, код нормализуй через strip().upper(), неизвестный код — ValueError. Не меняй вызовы total(items). Вот тесты — сделай их зелёными минимальным диффом».'
+- warning: 'Типичная ошибка: просить «добавь промокоды» без тестов и принимать патч, потому что он работает на круглой сумме. Ошибки округления и знака видны только на граничных значениях, которые вы обязаны назвать сами.'
+sources:
+- https://docs.python.org/3/library/functions.html#round
+- https://docs.python.org/3/reference/expressions.html#binary-arithmetic-operations

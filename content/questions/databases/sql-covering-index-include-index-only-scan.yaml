@@ -1,0 +1,30 @@
+slug: sql-covering-index-include-index-only-scan
+title: Покрывающий индекс INCLUDE и Index Only Scan
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Таблица items(id, category, price, note) содержит 100 000 строк, 1000 категорий. Запрос SELECT price FROM items WHERE category = 5 читает только два столбца. Создайте индекс по category, который содержит price как неключевой столбец (INCLUDE), выполните VACUUM и покажите, что планировщик выбирает Index Only Scan без обращения к таблице. Объясните, зачем нужен VACUUM и когда INCLUDE вредит.
+answer:
+- p: CREATE INDEX … (category) INCLUDE (price) кладёт price в листья индекса, не делая его частью ключа. Если запрос читает только category и price, а карта видимости страниц актуальна (после VACUUM), PostgreSQL использует Index Only Scan и не читает кучу.
+- h: Ход решения
+- p: 'Index Only Scan должен убедиться, что версия строки видима, и без обращения к куче это возможно лишь для страниц, помеченных в карте видимости как «все строки видимы»; VACUUM её обновляет, а сразу после массовых изменений план деградирует до обычного Index Scan. INCLUDE-столбцы не участвуют в упорядочении и уникальности: их можно использовать для типов без операторов сравнения и для сокращения ключа. Минусы: индекс становится шире, замедляются вставки и обновления, растёт размер. Добавлять в INCLUDE стоит только столбцы, реально читаемые частыми запросами. Проверяйте план через EXPLAIN (COSTS OFF) после ANALYZE и VACUUM: без них выбор может измениться.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE items(id serial PRIMARY KEY, category int NOT NULL, price int NOT NULL, note text);
+
+    INSERT INTO items(category, price, note) SELECT g % 1000, g % 97, repeat(''x'', 50) FROM generate_series(1, 100000) g;
+
+    CREATE INDEX items_cat_incl ON items(category) INCLUDE (price);
+
+    VACUUM ANALYZE items;
+
+    EXPLAIN (COSTS OFF) SELECT price FROM items WHERE category = 5;
+
+    '
+  lang: sql
+  runnable: true
+  expect: "Index Only Scan using items_cat_incl on items\n  Index Cond: (category = 5)\n"
+- warning: 'Без VACUUM карта видимости пуста, и Index Only Scan будет читать кучу. Не включайте в INCLUDE все столбцы подряд: индекс раздувается и тормозит запись.'
+sources:
+- https://www.postgresql.org/docs/15/indexes-index-only-scans.html
+- https://www.postgresql.org/docs/15/sql-createindex.html

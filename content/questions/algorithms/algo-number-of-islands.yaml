@@ -27,6 +27,10 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
 - company: paypal
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+- company: google
+  source: https://www.fastprep.io/problems/google-number-of-islands
+- company: uber
+  source: https://www.fastprep.io/problems/uber-number-of-islands
 question:
 - p: 'Дана матрица из символов `1` (суша) и `0` (вода). Посчитайте число островов: групп суши, связанных по горизонтали или вертикали.'
 answer:

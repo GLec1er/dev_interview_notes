@@ -1,0 +1,25 @@
+slug: algo-lfu-cache
+title: 'Кэш LFU: вытеснение наименее часто используемого'
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Реализуйте кэш фиксированной ёмкости с операциями get(key) и put(key, value) за O(1). При переполнении вытесняется ключ с наименьшим числом обращений (get и put существующего ключа считаются обращением); при равенстве вытесняется давнее всех использованный из них. get отсутствующего ключа возвращает −1. Пример при ёмкости 2: put(1,1), put(2,2), get(1) → 1, put(3,3) вытесняет 2, get(2) → −1, get(3) → 3, put(4,4) вытесняет 1 (счётчики 1 и 3 одинаковы, но у 1 давнее обращение), get(1) → −1.'
+answer:
+- p: 'Нужны три связи: значение по ключу, частота по ключу и для каждой частоты упорядоченный по давности набор ключей. Дополнительно хранится минимальная частота. Обращение переносит ключ из корзины f в корзину f + 1; вытеснение берёт самый давний ключ из корзины с минимальной частотой.'
+- h: Идея и инвариант
+- p: 'Минимальную частоту нельзя пересчитывать поиском по корзинам: это O(n). Её поддерживают двумя правилами. Новый ключ всегда начинает с частоты 1, значит минимум становится 1. Если после переноса корзина минимальной частоты опустела, минимум увеличивается на 1: ключ только что попал в корзину f + 1. OrderedDict в каждой корзине даёт и вставку, и удаление по ключу, и снятие самого старого за O(1). Нулевая ёмкость — отдельный случай: put ничего не делает. Отличие от LRU: давность работает только как тайбрейкер внутри частоты, поэтому один раз популярный ключ может пережить много более новых. Недостаток LFU — старые популярные ключи «залипают»; на практике частоты затухают или ограничивают окном.'
+- h: Код
+- code: "from collections import OrderedDict, defaultdict\n\n\nclass LFUCache:\n    def __init__(self, capacity):\n        self.cap = capacity\n        self.values, self.freq = {}, {}\n        self.buckets = defaultdict(OrderedDict)\n        self.min_freq = 0\n\n    def _touch(self, key):\n        f = self.freq[key]\n        del self.buckets[f][key]\n        if not self.buckets[f]:\n            del self.buckets[f]\n            if self.min_freq == f:\n                self.min_freq = f + 1\n        self.freq[key] = f + 1\n        self.buckets[f + 1][key] = None\n\n    def get(self, key):\n        if key not in self.values:\n            return -1\n        self._touch(key)\n        return self.values[key]\n\n    def put(self, key, value):\n        if self.cap <= 0:\n            return\n        if key in self.values:\n            self.values[key] = value\n            self._touch(key)\n            return\n        if len(self.values) >= self.cap:\n            old, _ = self.buckets[self.min_freq].popitem(last=False)\n\
+    \            if not self.buckets[self.min_freq]:\n                del self.buckets[self.min_freq]\n            del self.values[old], self.freq[old]\n        self.values[key], self.freq[key] = value, 1\n        self.buckets[1][key] = None\n        self.min_freq = 1\n\n\nc = LFUCache(2)\nc.put(1, 1); c.put(2, 2)\nassert c.get(1) == 1\nc.put(3, 3)\nassert c.get(2) == -1 and c.get(3) == 3\nc.put(4, 4)\nassert c.get(1) == -1 and c.get(3) == 3 and c.get(4) == 4\nz = LFUCache(0)\nz.put(1, 1)\nassert z.get(1) == -1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(1) на операцию, память O(capacity).
+- warning: 'Не пересчитывайте минимальную частоту обходом: так теряется O(1). Обновление значения существующего ключа тоже считается обращением. Очистка пустых корзин нужна, чтобы min_freq указывал на существующую корзину.'
+sources:
+- https://en.wikipedia.org/wiki/Least_frequently_used
+- https://docs.python.org/3/library/collections.html#collections.OrderedDict

@@ -1,0 +1,53 @@
+slug: pandas-normalize-names-then-dedupe
+title: Нормализовать имена и найти дубликаты
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками id (int64) и name (string): имена содержат лишние пробелы, разный регистр и акценты ("  José  Álvarez", "jose alvarez", "JOSE ALVAREZ"), возможны NA. Нормализуйте имя: обрезать края, свернуть повторные пробелы в один, привести к нижнему регистру через casefold, убрать диакритику. Для каждого нормализованного имени верните наименьший id и число строк; строки с NA и пустыми после нормализации именами исключите. Верните key (string), first_id (int64) и rows (int64), сортировка по key. Пример: три записи José Álvarez в разных написаниях → key "jose alvarez", first_id минимальный, rows 3.'
+answer:
+- p: 'Нормализацию выполняйте векторно через str-методы: strip, replace с регулярным выражением для пробелов, casefold и преобразование Unicode NFKD с удалением комбинирующих символов. Затем отбросьте пустые ключи и сгруппируйте по ключу, взяв min(id) и size.'
+- h: Ход решения
+- p: 'Строковые методы работают над массивом без Python-циклов, но для удаления диакритики нужен модуль unicodedata: разложение NFKD отделяет базовую букву от акцента, после чего акценты (категория Mn) отбрасываются. Это делает функцию применимой через Series.map, что допустимо для строкового шага, а остальное остаётся векторным. casefold агрессивнее lower и корректнее обрабатывает, например, немецкое ß. Пустые строки после нормализации и NA исключаем до группировки, иначе они образуют ложный «дубликат» с пустым ключом. Агрегирование по строковому ключу даёт min(id) как каноническую запись и size как число вариантов. Исходный столбец name не изменяем, чтобы сохранить оригинальное написание для ручного разбора, а нормализованный ключ вычисляем отдельно.'
+- code: |
+    import unicodedata
+
+    import pandas as pd
+
+
+    def strip_accents(text):
+        decomposed = unicodedata.normalize("NFKD", text)
+        return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+    def duplicate_keys(df):
+        key = (
+            df["name"].str.strip()
+            .str.replace(r"\s+", " ", regex=True)
+            .str.casefold()
+            .map(lambda s: strip_accents(s) if isinstance(s, str) else s)
+            .astype("string")
+        )
+        work = pd.DataFrame({"id": df["id"], "key": key})
+        work = work[work["key"].notna() & (work["key"] != "")]
+        out = work.groupby("key", as_index=False).agg(first_id=("id", "min"), rows=("id", "size"))
+        out["first_id"] = out["first_id"].astype("int64")
+        out["rows"] = out["rows"].astype("int64")
+        return out.sort_values("key").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "id": pd.Series([5, 2, 9, 4, 7, 8], dtype="int64"),
+        "name": pd.Series(["  José   Álvarez", "jose alvarez", "JOSE ALVAREZ", "Ann", None, "   "], dtype="string"),
+    })
+    res = duplicate_keys(df)
+    assert res["key"].tolist() == ["ann", "jose alvarez"]
+    assert res["first_id"].tolist() == [4, 2] and res["rows"].tolist() == [1, 3]
+    assert str(res["key"].dtype) == "string" and str(res["rows"].dtype) == "int64"
+    assert duplicate_keys(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: 'Простое lower без удаления акцентов не объединит "José" и "Jose". Пустые строки после очистки и NA нельзя группировать: они дадут ложную группу. Автоматически удалять «дубликаты» по имени опасно, так как однофамильцы — разные люди; используйте результат как кандидатов на проверку.'
+sources:
+- https://pandas.pydata.org/docs/user_guide/text.html
+- https://docs.python.org/3/library/unicodedata.html

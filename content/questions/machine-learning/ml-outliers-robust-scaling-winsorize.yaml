@@ -1,0 +1,35 @@
+slug: ml-outliers-robust-scaling-winsorize
+title: 'Выбросы: устойчивое масштабирование и обрезка по train'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: В числовом признаке один выброс (1 000 000 при типичных значениях около 100). После `StandardScaler` почти все значения сжимаются около нуля, а линейная модель и kNN работают плохо.
+- p: '- Объясните, как выброс влияет на среднее и стандартное отклонение и чем отличается `RobustScaler`.
+
+    - Реализуйте обрезку по перцентилям (winsorizing) как обучаемый трансформер и объясните, почему границы считают по train.
+
+    - Когда выбросы нужно удалять, когда обрезать, когда оставлять (мошенничество, аномалии).
+
+    - Что произойдёт с экстремальными значениями в тесте.'
+answer:
+- p: 'Среднее и стандартное отклонение чувствительны к выбросам: один экстремум раздувает `scale_` в десятки раз и сжимает основную массу данных. `RobustScaler` использует медиану и межквартильный размах, которые почти не меняются. Обрезка по перцентилям (winsorizing) заменяет значения вне границ самими границами; границы вычисляют на train и применяют ко всем данным, чтобы новые экстремумы в проде тоже обрезались.'
+- h: Эксперимент
+- code: "import numpy as np\nfrom sklearn.base import BaseEstimator, TransformerMixin\nfrom sklearn.pipeline import make_pipeline\nfrom sklearn.preprocessing import RobustScaler, StandardScaler\n\nclass Winsorizer(BaseEstimator, TransformerMixin):\n    \"\"\"Обрезка по перцентилям, посчитанным на train.\"\"\"\n    def __init__(self, lo=1, hi=99):\n        self.lo, self.hi = lo, hi\n    def fit(self, X, y=None):\n        X = np.asarray(X, dtype=float)\n        self.lo_, self.hi_ = np.percentile(X, [self.lo, self.hi], axis=0)\n        return self\n    def transform(self, X):\n        return np.clip(np.asarray(X, dtype=float), self.lo_, self.hi_)\n\nrng = np.random.default_rng(0)\nx = rng.normal(100, 10, size=(1000, 1))\nx_out = x.copy(); x_out[0, 0] = 1e6                 # один выброс в train\n\n# StandardScaler портится одним выбросом, RobustScaler почти нет\nstd_clean, std_out = StandardScaler().fit(x).scale_[0], StandardScaler().fit(x_out).scale_[0]\nrob_clean, rob_out = RobustScaler().fit(x).scale_[0],\
+    \ RobustScaler().fit(x_out).scale_[0]\nassert std_out > 50 * std_clean\nassert abs(rob_out - rob_clean) / rob_clean < 0.01\n\n# обрезка: границы из train, на новых данных они не пересчитываются\npipe = make_pipeline(Winsorizer(1, 99), StandardScaler()).fit(x_out)\nlo, hi = pipe[0].lo_[0], pipe[0].hi_[0]\nassert hi < 200                                      # выброс не повлиял на верхнюю границу\nnew = np.array([[1e7], [100.0], [-1e7]])\nclipped = pipe[0].transform(new)\nassert clipped.ravel().tolist() == [hi, 100.0, lo]   # тестовые экстремумы обрезаны по границам train\nprint(\"ok\")\n"
+  lang: python
+- p: Один выброс увеличивает стандартное отклонение более чем в 50 раз, а масштаб по IQR меняется меньше чем на 1%. Трансформер `Winsorizer` хранит границы `lo_` и `hi_` после `fit`, поэтому значения 1e7 и -1e7 в новых данных обрезаются по границам train.
+- h: Что делать с выбросами
+- p: '- Ошибка измерения (датчик выдал 1e6): исправить, пометить пропуском или удалить; лучше устранять в источнике и логировать.
+
+    - Реальное, но редкое значение (крупный клиент): оставить, применить логарифм или устойчивое масштабирование, дерево справится без обработки.
+
+    - Выброс и есть цель (мошенничество, аномалия): обрезка уничтожит сигнал; можно добавить признак «выброс» до обрезки.
+
+    - Деревья и бустинг к выбросам устойчивы по признакам, но не по цели: для регрессии с выбросами в цели используйте MAE/Huber.'
+- h: Подводные камни
+- p: 'Перцентили нужно считать на train и внутри пайплайна (см. карточку про заполнение пропусков). Пересчёт границ на тесте скрывает дрейф и даёт утечку. Обрезка делается до стандартизации, иначе среднее и дисперсия уже испорчены. В прод нужно сохранять границы вместе с моделью и мониторить долю значений, которые приходится обрезать: рост доли сигнализирует о дрейфе.'
+- warning: 'Не удаляйте строки с выбросами из теста: тест должен отражать реальный поток данных, включая странные значения. Чистить можно только обучающую часть, и это нужно документировать.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.RobustScaler.html
+- https://scikit-learn.org/stable/auto_examples/preprocessing/plot_all_scaling.html

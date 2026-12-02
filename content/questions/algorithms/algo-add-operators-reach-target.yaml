@@ -1,0 +1,25 @@
+slug: algo-add-operators-reach-target
+title: Расстановка операторов, дающая целевое значение
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана строка цифр и целое target. Между цифрами (или перед их склейкой) можно вставлять «+», «−», «*» или ничего (тогда цифры образуют многозначное число). Верните все выражения, значение которых равно target, в отсортированном виде. Числа не должны иметь ведущих нулей (одиночный «0» допустим). Приоритет операций обычный: умножение раньше сложения. Пример: «123», 6 → [«1*2*3», «1+2+3»]. Пример 2: «232», 8 → [«2*3+2», «2+3*2»]. Пример 3: «105», 5 → [«1*0+5», «10−5»]. Пример 4: «3456237490», 9191 → []. Длина строки до 10.'
+answer:
+- p: 'Возврат по позиции с вычислением значения на лету: храним текущее значение value и последний слагаемый-множитель last. Для «+» и «−» новое число добавляется отдельным слагаемым, а для «*» корректируем: value − last + last·num, last = last·num, потому что умножение должно относиться к последнему слагаемому, а не ко всей сумме.'
+- h: Идея и инвариант
+- p: 'Идея с last решает приоритет: при «a + b * c» после b значение a + b, а при «*» мы убираем b и добавляем b·c. Для «−» last становится −num, чтобы последующее умножение учло знак. Многозначное число — следующая порция цифр; число с ведущим нулём (кроме самого «0») отбрасываем сразу. Всего вариантов 4^(n−1), поэтому n до 10 допустимо. Для проверки используется eval на тех же строках (выражения создаёт сам код, без пользовательского ввода) и перебор всех расстановок.'
+- h: Код
+- code: "import random\nfrom itertools import product\n\n\ndef add_operators(num, target):\n    out = []\n\n    def go(i, expr, value, last):\n        if i == len(num):\n            if value == target:\n                out.append(expr)\n            return\n        for j in range(i + 1, len(num) + 1):\n            s = num[i:j]\n            if len(s) > 1 and s[0] == \"0\":\n                break\n            n = int(s)\n            if i == 0:\n                go(j, s, n, n)\n            else:\n                go(j, expr + \"+\" + s, value + n, n)\n                go(j, expr + \"-\" + s, value - n, -n)\n                go(j, expr + \"*\" + s, value - last + last * n, last * n)\n\n    if num:\n        go(0, \"\", 0, 0)\n    return sorted(out)\n\n\ndef brute(num, target):\n    n, res = len(num), []\n    for ops in product([\"\", \"+\", \"-\", \"*\"], repeat=n - 1):\n        expr = num[0] + \"\".join(o + d for o, d in zip(ops, num[1:]))\n        nums = expr.replace(\"+\", \" \").replace(\"-\"\
+    , \" \").replace(\"*\", \" \").split()\n        if any(len(x) > 1 and x[0] == \"0\" for x in nums):\n            continue\n        if eval(expr) == target:\n            res.append(expr)\n    return sorted(res)\n\n\nassert add_operators(\"123\", 6) == [\"1*2*3\", \"1+2+3\"]\nassert add_operators(\"232\", 8) == [\"2*3+2\", \"2+3*2\"]\nassert add_operators(\"105\", 5) == [\"1*0+5\", \"10-5\"] and add_operators(\"3456237490\", 9191) == []\nfor _ in range(400):\n    s = \"\".join(random.choice(\"0123\") for _ in range(random.randint(1, 6)))\n    t = random.randint(-5, 30)\n    assert add_operators(s, t) == brute(s, t), (s, t)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·4^n), память O(n) на рекурсию.
+- warning: Умножение нужно применять к последнему слагаемому (value − last + last·n), а не ко всей накопленной сумме. Многозначные числа с ведущим нулём — недопустимы; цикл по длине числа прерывается на первом таком.
+sources:
+- https://leetcode.com/problems/expression-add-operators/
+- https://docs.python.org/3/library/itertools.html#itertools.product

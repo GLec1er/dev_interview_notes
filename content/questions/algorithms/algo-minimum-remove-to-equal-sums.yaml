@@ -1,0 +1,18 @@
+slug: algo-minimum-remove-to-equal-sums
+title: Минимум удалений с концов до заданной суммы
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив строго положительных целых и target≥0. За операцию можно удалить левый или правый элемент; сумма удалённых элементов должна равняться target. Найдите минимальное число операций или −1, если это невозможно. Пример [1,1,4,2,3], target=5 → 2; [1,2], target=0 → 0; [2,3], target=1 → −1.
+answer:
+- p: Удалённые элементы оставляют непрерывный центральный участок с суммой total−target. Найдите максимально длинный такой участок скользящим окном; ответ n−его длина.
+- h: Инвариант и сложность
+- p: Любая последовательность удалений только с концов оставляет один непрерывный участок, а любой такой участок можно получить удалениями его префикса и суффикса. Минимум удалений эквивалентен максимуму длины оставшегося участка с нужной суммой. Строго положительные элементы позволяют двигать левую границу, пока сумма превышает искомую. Если искомая сумма равна нулю, единственный подходящий оставшийся участок пуст и ответ равен n; отрицательная искомая сумма невозможна. Время O(n), память O(1).
+- code: "def min_operations(nums,target):\n    wanted=sum(nums)-target;n=len(nums)\n    if wanted<0:return -1\n    if wanted==0:return n\n    left=total=0;best=-1\n    for right,x in enumerate(nums):\n        total+=x\n        while total>wanted and left<=right:\n            total-=nums[left];left+=1\n        if total==wanted:best=max(best,right-left+1)\n    return -1 if best<0 else n-best\n\nassert min_operations([1,1,4,2,3],5)==2\nassert min_operations([1,2],0)==0\nassert min_operations([2,3],1)==-1\nassert min_operations([],0)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Положительность важна для скользящего окна. Для отрицательных значений понадобится другой способ поиска максимального участка.
+sources:
+- https://docs.python.org/3/library/functions.html#sum

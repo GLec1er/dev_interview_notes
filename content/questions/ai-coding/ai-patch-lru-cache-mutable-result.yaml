@@ -1,0 +1,60 @@
+slug: ai-patch-lru-cache-mutable-result
+title: Патч кэширует через lru_cache функцию, возвращающую изменяемый список
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`permissions_for(role)` часто вызывается, и вы просите ИИ её ускорить кэшированием. Каждый вызов возвращает новый список, который вызывающий код вправе менять (добавлять, сортировать) для своих нужд.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: 'import functools
+
+
+    PERMS = {"admin": ["write", "read", "delete"], "viewer": ["read"]}
+
+    '
+  lang: python
+- p: 'Код до правки:'
+- code: "def permissions_for(role):\n    return sorted(PERMS.get(role, []))\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "@functools.lru_cache(maxsize=None)\ndef permissions_for(role):\n    return sorted(PERMS.get(role, []))\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_known_roles():\n    assert permissions_for(\"admin\") == [\"delete\", \"read\", \"write\"]\n    assert permissions_for(\"viewer\") == [\"read\"]\n\n\ndef test_unknown_role():\n    assert permissions_for(\"guest\") == []\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: '`lru_cache` возвращает один и тот же объект при каждом попадании. Если это список, то первый вызывающий, который его изменил, отравляет результат для всех: `viewer` внезапно получает `delete`. Значения совпадают, тесты зелёные; но контракт «новый список на каждый вызов» нарушен, и это дыра в безопасности.'
+- h: Почему патч не годится
+- p: 'Кэширование меняет идентичность объектов: исходная функция каждый раз строила свежий список, а кэшированная отдаёт общий. Ошибка проявляется только через мутацию, которой в тестах обычно нет. Так же опасно кэширование функций с побочными эффектами, зависящих от времени или от изменяемого глобального состояния (здесь `PERMS` изменится — кэш устареет), и методов с `lru_cache` на `self` (удерживает экземпляры в памяти). Ревьюеру нужно задать три вопроса: чистая ли функция, неизменяем ли результат, ограничен ли размер кэша.'
+- h: Тест, который это показывает
+- p: Тест меняет полученный результат и вызывает функцию снова. На исходной реализации он зелёный (каждый раз новый список), на патче — красный.
+- code: "def test_callers_cannot_poison_the_cache():\n    first = permissions_for(\"viewer\")\n    first.append(\"delete\")\n    assert permissions_for(\"viewer\") == [\"read\"]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Кэшировать неизменяемое представление (кортеж) во внутренней функции, а наружная создаёт новый список из кортежа. Дорогая часть вычислений кэширована, объект, отданный вызывающему, всегда новый. Для данных, которые могут меняться, нужна инвалидация (`cache_clear`) либо время жизни.
+- code: "@functools.lru_cache(maxsize=None)\ndef _cached_permissions_for(role):\n    return tuple(sorted(PERMS.get(role, [])))\n\n\ndef permissions_for(role):\n    return list(_cached_permissions_for(role))\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport functools\n\nPERMS = {\"admin\": [\"write\", \"read\", \"delete\"], \"viewer\": [\"read\"]}\n\ndef permissions_for_before(role):\n    return sorted(PERMS.get(role, []))\n\n@functools.lru_cache(maxsize=None)\ndef permissions_for_ai(role):\n    return sorted(PERMS.get(role, []))\n\n@functools.lru_cache(maxsize=None)\ndef _cached_permissions_for_fixed(role):\n    return tuple(sorted(PERMS.get(role, [])))\n\n\ndef permissions_for_fixed(role):\n    return list(_cached_permissions_for_fixed(role))\n\ndef test_known_roles(impl):\n    assert impl(\"admin\") == [\"delete\", \"read\", \"write\"]\n    assert impl(\"viewer\") == [\"read\"]\n\n\ndef test_unknown_role(impl):\n    assert impl(\"guest\") == []\n\ndef test_callers_cannot_poison_the_cache(impl):\n\
+    \    first = impl(\"viewer\")\n    first.append(\"delete\")\n    assert impl(\"viewer\") == [\"read\"]\n\nVIS = [test_known_roles, test_unknown_role]\nHID = [test_callers_cannot_poison_the_cache]\n# исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, permissions_for_before) for t in VIS) is True\nassert all(passes(t, permissions_for_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, permissions_for_ai) for t in VIS)\nassert not all(passes(t, permissions_for_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, permissions_for_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Чистая ли функция и неизменяем ли результат (кортеж, frozenset, число, строка)?
+
+    - Нет ли мутируемого глобального состояния за кэшируемой функцией?
+
+    - Ограничен ли размер (`maxsize`) и нет ли `lru_cache` на методах?
+
+    - Тест мутации результата: изменить ответ и вызвать снова.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: считать кэширование «чисто оптимизационной» правкой. Оно меняет идентичность объектов и время жизни данных, а значит, поведение.'
+sources:
+- https://docs.python.org/3/library/functools.html#functools.lru_cache
+- https://docs.python.org/3/library/functools.html#functools.cache

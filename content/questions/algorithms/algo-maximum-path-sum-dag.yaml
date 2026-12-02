@@ -1,0 +1,18 @@
+slug: algo-maximum-path-sum-dag
+title: Максимальный вес пути в DAG
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан ориентированный ациклический граф из n вершин и рёбра (u,v,weight), а также start и finish. Найдите максимальную сумму весов пути start→finish или None, если путь отсутствует. Веса могут быть отрицательными; пустой путь start→start стоит 0. Пример [(0,1,2),(1,2,-1),(0,2,0)] от 0 до 2 → 1; граф без пути → None.
+answer:
+- p: Найдите топологический порядок и релаксируйте максимальные стоимости из достижимых вершин, начиная с нуля в start.
+- h: Инвариант и сложность
+- p: 'В топологическом порядке все входящие рёбра вершины обработаны до её рассмотрения, поэтому её текущая максимальная стоимость окончательна. Для каждого ребра u→v сравниваем существующую стоимость v с best[u]+weight, если u достижима. Начальное отрицательное бесконечное значение отделяет недостижимую вершину от пути с отрицательной стоимостью. Ацикличность делает отрицательные веса безопасными: нет циклов, по которым можно бесконечно менять стоимость. Время и память O(n+m); граф по условию является DAG.'
+- code: "from collections import deque\n\ndef max_path(n,edges,start,finish):\n    adj=[[] for _ in range(n)];degree=[0]*n\n    for u,v,w in edges:adj[u].append((v,w));degree[v]+=1\n    q=deque(i for i,d in enumerate(degree) if d==0)\n    neg=float('-inf');best=[neg]*n;best[start]=0\n    while q:\n        u=q.popleft()\n        for v,w in adj[u]:\n            if best[u]!=neg:best[v]=max(best[v],best[u]+w)\n            degree[v]-=1\n            if degree[v]==0:q.append(v)\n    return None if best[finish]==neg else best[finish]\n\nassert max_path(3,[(0,1,2),(1,2,-1),(0,2,0)],0,2)==1\nassert max_path(2,[],0,1) is None\nassert max_path(1,[],0,0)==0\nassert max_path(2,[(0,1,-3)],0,1)==-3\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Нельзя инициализировать недостижимые вершины нулём: это создаст фиктивные пути к вершинам с отрицательными весами.'
+sources:
+- https://docs.python.org/3/library/graphlib.html

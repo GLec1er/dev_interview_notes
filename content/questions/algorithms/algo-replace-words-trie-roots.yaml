@@ -1,0 +1,25 @@
+slug: algo-replace-words-trie-roots
+title: Замена слов их кратчайшими корнями
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан набор корней (непустых строчных слов) и предложение из слов через пробел. Каждое слово предложения, у которого есть корень-префикс, заменяется самым коротким таким корнем; остальные слова остаются. Пример: корни [«cat», «bat», «rat»], предложение «the cattle was rattled by the battery» → «the cat was rat by the bat». Пример 2: корни [«a», «aa»], слово «aaa» → «a». Размеры: до 1000 корней, предложение до 10^6 символов.'
+answer:
+- p: Строим префиксное дерево из корней с пометкой конца. Для каждого слова идём по дереву и останавливаемся на первой помеченной вершине — это самый короткий корень; если дерево закончилось раньше, слово остаётся.
+- h: Идея и инвариант
+- p: 'Первая встреченная пометка гарантирует минимальную длину, потому что длины растут по пути вниз. Наивная проверка каждого корня как префикса стоит O(слов·корней·длина), а trie — O(суммарная длина слов + корней). Вложенные корни («a» и «aa») нормальны: достаточно остановки на первом. В реализации вершины — словари; конец слова — ключ-маркер, которого не может быть среди букв. Проверка — сравнение с прямым перебором корней для случайных наборов.'
+- h: Код
+- code: "import random\n\n\ndef replace_words(roots, sentence):\n    trie = {}\n    for r in roots:\n        node = trie\n        for ch in r:\n            node = node.setdefault(ch, {})\n        node[\"$\"] = True\n    out = []\n    for w in sentence.split():\n        node, k, found = trie, 0, None\n        for ch in w:\n            if ch not in node:\n                break\n            node = node[ch]\n            k += 1\n            if \"$\" in node:\n                found = k\n                break\n        out.append(w[:found] if found else w)\n    return \" \".join(out)\n\n\ndef brute(roots, sentence):\n    res = []\n    for w in sentence.split():\n        c = [r for r in roots if w.startswith(r)]\n        res.append(min(c, key=len) if c else w)\n    return \" \".join(res)\n\n\nassert replace_words([\"cat\", \"bat\", \"rat\"], \"the cattle was rattled by the battery\") == \"the cat was rat by the bat\"\nassert replace_words([\"a\", \"aa\"], \"aaa\") == \"a\"\nfor _ in range(2000):\n\
+    \    roots = [\"\".join(random.choice(\"ab\") for _ in range(random.randint(1, 3))) for _ in range(random.randint(0, 4))]\n    sent = \" \".join(\"\".join(random.choice(\"abc\") for _ in range(random.randint(1, 6))) for _ in range(random.randint(1, 5)))\n    assert replace_words(roots, sent) == brute(roots, sent), (roots, sent)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(L), память O(суммарная длина корней).
+- warning: 'Нужно остановиться на первой пометке конца корня, а не на последней: иначе будет самый длинный корень. Корень длины 0 недопустим.'
+sources:
+- https://leetcode.com/problems/replace-words/
+- https://en.wikipedia.org/wiki/Trie

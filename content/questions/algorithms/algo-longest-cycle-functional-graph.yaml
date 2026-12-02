@@ -1,0 +1,25 @@
+slug: algo-longest-cycle-functional-graph
+title: Самый длинный цикл в графе с одним исходящим ребром
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив nxt длины n: из вершины i ведёт не более одного ребра, в nxt[i] (значение −1 — рёбер нет). Найдите длину самого длинного цикла или −1, если циклов нет. Пример: nxt = [3, 3, 4, 2, 3] → 3 (цикл 3→2→4→3). Пример 2: nxt = [2, −1, 3, 1] → −1. Самопетля nxt[i] = i считается циклом длины 1. Ограничение: n до 10^5.'
+answer:
+- p: 'Каждую вершину достаточно посетить один раз: идём по рёбрам от неинтересной стартовой вершины, запоминая номер шага, на котором вошли в каждую вершину. Если упёрлись в вершину из текущего прохода, цикл найден, его длина равна разности номеров шагов; если в вершину из прошлых проходов или в −1 — нового цикла нет.'
+- h: Идея и инвариант
+- p: 'Из каждой вершины выходит не более одного ребра, поэтому каждая компонента слабой связности — путь, ведущий либо в тупик, либо в единственный цикл с «хвостами». Поэтому проход от s либо заканчивается тупиком, либо встречает вершину, уже виденную в этом же проходе (тогда это и есть цикл), либо вливается в уже обработанную область (там цикл либо учтён, либо его нет). Метки «посещена» глобальны, а словарь номеров шагов — отдельный на каждый проход, так общее время линейно. Альтернатива — три цвета (не посещена, в обработке, готова). Проверка: для каждой вершины i честно идём не больше n шагов и смотрим, вернёмся ли в i.'
+- h: Код
+- code: "import random\n\n\ndef longest_cycle(nxt):\n    n = len(nxt)\n    seen = [False] * n\n    best = -1\n    for s in range(n):\n        if seen[s]:\n            continue\n        pos, v, step = {}, s, 0\n        while v != -1 and not seen[v]:\n            seen[v] = True\n            pos[v] = step\n            step += 1\n            v = nxt[v]\n        if v != -1 and v in pos:\n            best = max(best, step - pos[v])\n    return best\n\n\ndef brute(nxt):\n    n, best = len(nxt), -1\n    for i in range(n):\n        v = i\n        for k in range(1, n + 1):\n            v = nxt[v]\n            if v == -1:\n                break\n            if v == i:\n                best = max(best, k)\n                break\n    return best\n\n\nassert longest_cycle([3, 3, 4, 2, 3]) == 3\nassert longest_cycle([2, -1, 3, 1]) == -1\nassert longest_cycle([0]) == 1\nfor _ in range(3000):\n    n = random.randint(1, 9)\n    a = [random.randint(-1, n - 1) for _ in range(n)]\n    assert longest_cycle(a)\
+    \ == brute(a), a\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: Один общий словарь шагов на все проходы даст неверную длину цикла для вершин, пришедших в уже обработанную область. Не забывайте про самопетлю и про −1 как конец пути.
+sources:
+- https://en.wikipedia.org/wiki/Functional_graph
+- https://leetcode.com/problems/longest-cycle-in-a-graph/

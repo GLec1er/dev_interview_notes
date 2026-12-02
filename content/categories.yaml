@@ -11,3 +11,15 @@
 - slug: pandas
   name: pandas
   description: Практическая обработка табличных данных в pandas
+- slug: behavioral
+  name: Behavioral
+  description: "Поведенческое интервью: STAR-рассказы, конфликты, обратная связь, приоритизация"
+- slug: low-level-design
+  name: Low-level design
+  description: "Проектирование модулей и классов: интерфейсы, инварианты, ошибки, конкуренция, тесты"
+- slug: machine-learning
+  name: Машинное обучение
+  description: Подготовка данных, выбор модели, метрики, валидация, утечки и диагностика
+- slug: ai-coding
+  name: AI coding
+  description: "Работа с ИИ-помощником в небольшом репозитории: требования, патчи, тесты, проверка"

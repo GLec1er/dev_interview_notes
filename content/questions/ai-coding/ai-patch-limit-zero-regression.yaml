@@ -1,0 +1,52 @@
+slug: ai-patch-limit-zero-regression
+title: Патч исправляет limit=0 и ломает пустой и None-лимит
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`get_limit(params)` возвращает размер страницы из параметров запроса. Значение по умолчанию — 50. Баг: JSON-клиент передаёт `limit: 0` (нужно 0 строк), а функция возвращает 50, потому что `0 or 50` — 50. При этом существующие клиенты шлют `limit: ""` и `limit: null`, и для них по-прежнему нужно значение по умолчанию.'
+- p: 'Код до правки:'
+- code: "def get_limit(params):\n    return int(params.get(\"limit\") or 50)\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def get_limit(params):\n    return int(params.get(\"limit\", 50))\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_zero_means_zero():\n    assert get_limit({\"limit\": 0}) == 0\n\n\ndef test_string_number():\n    assert get_limit({\"limit\": \"20\"}) == 20\n\n\ndef test_missing_uses_default():\n    assert get_limit({}) == 50\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч решает ровно тот случай, который описан в тикете (`0`), заменив `or` на второй аргумент `get`. Но `get(key, default)` подставляет значение по умолчанию только для отсутствующего ключа: `""` и `None` теперь приходят в `int()` и дают `ValueError` или `TypeError`. Исправление регрессирует соседний контракт, который в тикете упомянут одной строкой.'
+- h: Почему патч не годится
+- p: 'Проблема лежит в семантике: «ложное значение», «пустое значение» и «отсутствующее значение» — три разных состояния. Исходный код сваливал их в одно, и старый контракт включал поведение для `""` и `None`. Исправляя `0`, нужно явно решить, какое из состояний какому результату соответствует. Хороший способ — таблица: ключ отсутствует, `None`, `""`, `0`, `"0"`, `"20"`, мусор. Каждая строка должна быть тестом. ИИ обычно решает задачу из заголовка тикета и не перечисляет смежные состояния, пока его об этом не попросить.'
+- h: Тест, который это показывает
+- p: 'Скрытые тесты — те строки таблицы, которые не упомянуты в заголовке: пустая строка, `None` и строка `"0"`. Первые два падают на патче с исключением, а не с неверным значением, что тоже важно видеть.'
+- code: "def test_empty_and_null_use_default():\n    assert get_limit({\"limit\": \"\"}) == 50\n    assert get_limit({\"limit\": None}) == 50\n\n\ndef test_zero_string_means_zero():\n    assert get_limit({\"limit\": \"0\"}) == 0\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'Явная проверка `is None or == ""` перед `int()`: ноль теперь допустим, пустые значения идут в значение по умолчанию. Для мусора (`"abc"`) поведение остаётся прежним — `ValueError`; если нужно другое, это отдельное решение с отдельным тестом.'
+- code: "def get_limit(params):\n    raw = params.get(\"limit\")\n    if raw is None or raw == \"\":\n        return 50\n    return int(raw)\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef get_limit_before(params):\n    return int(params.get(\"limit\") or 50)\n\ndef get_limit_ai(params):\n    return int(params.get(\"limit\", 50))\n\ndef get_limit_fixed(params):\n    raw = params.get(\"limit\")\n    if raw is None or raw == \"\":\n        return 50\n    return int(raw)\n\ndef test_zero_means_zero(impl):\n    assert impl({\"limit\": 0}) == 0\n\n\ndef test_string_number(impl):\n    assert impl({\"limit\": \"20\"}) == 20\n\n\ndef test_missing_uses_default(impl):\n    assert impl({}) == 50\n\ndef test_empty_and_null_use_default(impl):\n    assert impl({\"limit\": \"\"}) == 50\n    assert impl({\"limit\": None}) == 50\n\n\ndef test_zero_string_means_zero(impl):\n    assert impl({\"limit\": \"0\"}) == 0\n\nVIS = [test_zero_means_zero,\
+    \ test_string_number, test_missing_uses_default]\nHID = [test_empty_and_null_use_default, test_zero_string_means_zero]\n# исходный код: видимые тесты падают, скрытые проходят\nassert all(passes(t, get_limit_before) for t in VIS) is False\nassert all(passes(t, get_limit_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, get_limit_ai) for t in VIS)\nassert not all(passes(t, get_limit_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, get_limit_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Выпишите таблицу состояний входа и покройте тестом каждую строку.
+
+    - Различайте `if x`, `x or default`, `x is None`, `dict.get(k, default)`.
+
+    - Читайте тикет целиком: «существующие клиенты...» — это тоже требования.
+
+    - Исправление должно менять поведение только для случая из тикета.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: исправлять симптом из заголовка. Любая правка условия на «ложность» меняет поведение для всех трёх «пустых» состояний, и их нужно проверять вместе.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#truth-value-testing
+- https://docs.python.org/3/library/stdtypes.html#dict.get

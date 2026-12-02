@@ -1,0 +1,18 @@
+slug: algo-maximum-sum-two-nonoverlap-windows
+title: Максимальная сумма двух непересекающихся окон
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив целых чисел и положительные длины a и b, сумма которых не больше длины массива. Найдите максимальную сумму двух непересекающихся непрерывных окон соответствующих длин; порядок окон не задан. Пример [1,2,3,4], a=1,b=2 → 9; [-5,-1,-2], a=1,b=1 → −3.
+answer:
+- p: Используйте префиксные суммы. Для порядка a перед b проходом поддерживайте максимальную сумму окна a, заканчивающегося не позже начала текущего окна b; повторите для обратного порядка.
+- h: Инвариант и сложность
+- p: Фиксировав правое окно b, все совместимые левые окна a заканчиваются не позже его начала. Поддерживаем максимум среди них и объединяем его с суммой текущего b. При движении правого окна на один индекс добавляется ровно одно новое допустимое окно a. Аналогичный проход с переставленными длинами покрывает случаи, где b находится слева. Инициализация минус бесконечностью необходима для массивов только из отрицательных чисел. Префиксные суммы дают сумму любого окна за O(1), оба прохода O(n), память O(n).
+- code: "def max_two(nums,a,b):\n    prefix=[0]\n    for x in nums:prefix.append(prefix[-1]+x)\n    def ordered(left,right):\n        best_left=float('-inf');best=float('-inf')\n        for start in range(left,len(nums)-right+1):\n            best_left=max(best_left,prefix[start]-prefix[start-left])\n            best=max(best,best_left+prefix[start+right]-prefix[start])\n        return best\n    return max(ordered(a,b),ordered(b,a))\n\nassert max_two([1,2,3,4],1,2)==9\nassert max_two([-5,-1,-2],1,1)==-3\nassert max_two([1,2],1,1)==3\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Требуются два непересекающихся окна; максимумы каждого размера по отдельности могут относиться к перекрывающимся участкам.
+sources:
+- https://docs.python.org/3/library/functions.html#max

@@ -2,7 +2,9 @@ slug: sql-earn-more-than-manager
 title: Сотрудники, которые зарабатывают больше руководителя
 category: databases
 difficulty: medium
-companies: []
+companies:
+- company: mygate
+  source: https://www.fastprep.io/problems/mygate-employees-over-manager
 question:
 - p: Найдите сотрудников, чья зарплата строго больше зарплаты прямого руководителя.
 - code: |

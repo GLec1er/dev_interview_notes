@@ -1,0 +1,58 @@
+slug: algo-kmp-pattern-occurrences
+title: 'Все вхождения подстроки: префикс-функция'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны строки text и pattern. Верните индексы всех вхождений pattern в text в порядке возрастания; вхождения могут перекрываться. Пустой pattern считаем недопустимым и возвращаем []. Пример: text="aaaa", pattern="aa" → [0, 1, 2]; text="abababc", pattern="abab" → [0, 2]; text="abc", pattern="d" → []. Нужна линейная оценка O(n + m), а не O(n·m).'
+answer:
+- p: Постройте префикс-функцию шаблона (длину самого длинного собственного префикса, который одновременно является суффиксом) и пройдите по тексту один раз, не возвращая указатель текста назад. При несовпадении текущую длину совпадения укорачивают через таблицу. Время O(n + m), память O(m).
+- h: Идея и инвариант
+- p: 'Пусть k — длина текущего совпавшего префикса шаблона. Инвариант: pattern[:k] — самый длинный префикс шаблона, являющийся суффиксом уже прочитанной части текста. При несовпадении символа ищем следующий по длине префикс, который тоже является суффиксом pattern[:k]: это ровно pi[k-1], поэтому цикл while последовательно укорачивает k. Каждый шаг по тексту увеличивает k не больше чем на единицу, а укорачивание уменьшает его, поэтому суммарное число укорачиваний не превышает n. Когда k достигает длины шаблона, найдено вхождение, начинающееся в i-k+1; затем k заменяем на pi[k-1], чтобы вхождения могли перекрываться. Та же таблица строится за O(m) по тому же принципу, только шаблон сравнивается сам с собой.'
+- h: Код
+- code: |
+    def prefix_function(p):
+        pi = [0] * len(p)
+        k = 0
+        for i in range(1, len(p)):
+            while k and p[i] != p[k]:
+                k = pi[k - 1]
+            if p[i] == p[k]:
+                k += 1
+            pi[i] = k
+        return pi
+
+
+    def occurrences(text, pattern):
+        if not pattern:
+            return []
+        pi = prefix_function(pattern)
+        result = []
+        k = 0
+        for i, ch in enumerate(text):
+            while k and ch != pattern[k]:
+                k = pi[k - 1]
+            if ch == pattern[k]:
+                k += 1
+            if k == len(pattern):
+                result.append(i - k + 1)
+                k = pi[k - 1]
+        return result
+
+
+    assert occurrences("aaaa", "aa") == [0, 1, 2]
+    assert occurrences("abababc", "abab") == [0, 2]
+    assert occurrences("abc", "d") == []
+    assert occurrences("", "a") == [] and occurrences("a", "") == []
+    assert prefix_function("abcabca") == [0, 0, 0, 1, 2, 3, 4]
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: 'Время O(n + m): указатель текста идёт вперёд, суммарное число укорачиваний k ограничено числом увеличений. Память O(m) под таблицу.'
+- warning: 'Типичная ошибка — после полного совпадения обнулить k вместо pi[k-1]: перекрывающиеся вхождения ("aa" в "aaaa") потеряются. Проверьте также шаблон длиннее текста и однобуквенные строки.'
+sources:
+- https://cp-algorithms.com/string/prefix-function.html
+- https://en.wikipedia.org/wiki/Knuth%E2%80%93Morris%E2%80%93Pratt_algorithm

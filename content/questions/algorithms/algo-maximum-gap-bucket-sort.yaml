@@ -1,0 +1,25 @@
+slug: algo-maximum-gap-bucket-sort
+title: Максимальный разрыв в отсортированном порядке за O(n)
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан неотсортированный массив неотрицательных целых. Найдите наибольшую разность между соседними элементами в отсортированном порядке; для массива из менее чем двух элементов ответ 0. Решение должно работать за O(n), без сортировки. Пример: [3, 6, 9, 1] → 3 (отсортировано 1, 3, 6, 9). Пример 2: [10] → 0. Пример 3: [5, 5, 5] → 0. Пример 4: [1, 100] → 99.'
+answer:
+- p: 'Принцип Дирихле: n чисел на отрезке [min, max] образуют n − 1 промежуток, поэтому наибольший разрыв не меньше (max − min) / (n − 1). Разбиваем отрезок на корзины такой ширины: внутри одной корзины разрыв меньше ширины, значит, ответ лежит между соседними непустыми корзинами — достаточно хранить в каждой минимум и максимум.'
+- h: Идея и инвариант
+- p: Ширина корзины size = max(1, (max − min) // (n − 1)), число корзин (max − min) // size + 1. Разрыв между соседними непустыми корзинами равен min текущей минус max предыдущей непустой. Внутри корзины разность любых двух значений строго меньше size, а искомый максимальный разрыв не меньше size (по среднему), поэтому внутрикорзинные разрывы можно не рассматривать. Все значения равны — отдельный случай (ответ 0, а деление размера было бы нулевым). Сверка — сортировка и максимум разностей соседей.
+- h: Код
+- code: "import random\n\n\ndef max_gap(a):\n    n = len(a)\n    if n < 2:\n        return 0\n    lo, hi = min(a), max(a)\n    if lo == hi:\n        return 0\n    size = max(1, (hi - lo) // (n - 1))\n    cnt = (hi - lo) // size + 1\n    bmin, bmax = [None] * cnt, [None] * cnt\n    for x in a:\n        b = (x - lo) // size\n        bmin[b] = x if bmin[b] is None else min(bmin[b], x)\n        bmax[b] = x if bmax[b] is None else max(bmax[b], x)\n    best, prev = 0, None\n    for b in range(cnt):\n        if bmin[b] is None:\n            continue\n        if prev is not None:\n            best = max(best, bmin[b] - prev)\n        prev = bmax[b]\n    return best\n\n\ndef brute(a):\n    s = sorted(a)\n    return max((y - x for x, y in zip(s, s[1:])), default=0)\n\n\nassert max_gap([3, 6, 9, 1]) == 3 and max_gap([10]) == 0\nassert max_gap([5, 5, 5]) == 0 and max_gap([1, 100]) == 99\nfor _ in range(3000):\n    a = [random.randint(0, random.choice([5, 50, 10**6])) for _ in range(random.randint(0,\
+    \ 12))]\n    assert max_gap(a) == brute(a), a\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: Ширина корзины должна быть не меньше 1, иначе при близких значениях возникает деление на ноль. Разрыв считается между максимумом предыдущей непустой корзины и минимумом следующей, а не по границам корзин.
+sources:
+- https://leetcode.com/problems/maximum-gap/
+- https://en.wikipedia.org/wiki/Pigeonhole_principle

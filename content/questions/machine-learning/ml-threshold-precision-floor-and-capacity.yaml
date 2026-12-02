@@ -1,0 +1,25 @@
+slug: ml-threshold-precision-floor-and-capacity
+title: Порог при ограничении precision и при ограниченной мощности проверки
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'Модель ранжирует заявки на ручную проверку. Есть два требования от разных команд. Команда качества: precision срабатываний не ниже 50%, при этом максимальный recall. Операционная команда: проверяющие обрабатывают не более 300 заявок в день.'
+- p: Объясните, как выбрать порог для каждого требования по PR-кривой, как проверить результат перебором, и как выбирать порог, если распределение оценок плавает по дням.
+- info: 'Проверка в коде: порог из precision_recall_curve совпадает с перебором по всем уникальным оценкам; для лимита мощности порог — K-я по величине оценка. Уровень: middle.'
+answer:
+- p: 'Условие «precision не ниже P» выбирает самый низкий порог, при котором precision ещё не меньше P: recall убывает с ростом порога, значит нужен наименьший допустимый. Условие мощности лучше задавать не порогом, а рангом: берём top-K за день, порог получается следствием. Порог на оценках фиксируют только если распределение оценок стабильно.'
+- h: Выбор порога по PR-кривой
+- p: precision_recall_curve возвращает массивы precision и recall на один элемент длиннее массива порогов (последняя точка — precision=1, recall=0 без порога), и это частый источник сдвига на единицу. Выбираем индексы, где precision[:-1] ≥ P, и среди них берём точку с максимальным recall. Так как precision по порогу не монотонна, нужно искать максимум по всем допустимым точкам, а не первую подходящую.
+- p: 'Порог выбирается на валидации, итоговые precision и recall подтверждаются на отложенной выборке с доверительным интервалом. При 100 положительных объектах precision на хвосте очень шумный: разумно сглаживать, брать запас (целевой precision на валидации 0.55 при требовании 0.5) или оценивать порог бутстрепом.'
+- h: Мощность и дрейф оценок
+- p: 'Если проверяющих K в день, фиксированный порог при росте потока даст очередь, а при падении потока — простой. Выбор top-K по дню стабильнее: решение зависит от ранга, а не от абсолютной оценки. Но при этом precision на выбранных K меняется с долей положительных в потоке, и это нужно мониторить отдельно.'
+- p: 'Когда нужны оба требования, ищите их пересечение: порог t_P из ограничения precision и порог t_K из мощности. Берите более жёсткий (максимум порогов) и честно сообщайте, что recall при этом ниже желаемого. Если требования несовместимы, это повод для переговоров о стоимости проверки или для улучшения модели, а не для скрытого компромисса.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.metrics import precision_recall_curve\n\nrng = np.random.default_rng(3)\ny = (rng.random(5000) < 0.1).astype(int)\ns = rng.normal(0, 1, 5000) + 1.2 * y\n\n# requirement: precision >= 0.5, maximise recall\nprec, rec, thr = precision_recall_curve(y, s)     # prec/rec have one more element than thr\nok = prec[:-1] >= 0.5\nt = thr[ok][np.argmax(rec[:-1][ok])]              # recall falls with t, so this is the lowest feasible one\n\ndef pr_at(t):\n    pred = s >= t\n    return (y[pred].sum() / pred.sum()), (y[pred].sum() / y.sum())\n\n# brute force over every distinct score\nbest_t, best_r = None, -1\nfor cand in np.unique(s):\n    pr, rc = pr_at(cand)\n    if pr >= 0.5 and rc > best_r:\n        best_t, best_r = cand, rc\nassert t == best_t and abs(pr_at(t)[1] - best_r) < 1e-12\n\n# capacity constraint: reviewers can handle K cases a day -> take top-K, the threshold follows\nK = 300\nt_k = np.sort(s)[::-1][K - 1]\nassert (s >= t_k).sum() == K\nprint(\"\
+    ok\")\n"
+  lang: python
+- warning: 'Брать первую точку, где precision ≥ P, при движении от низкого порога: из-за немонотонности precision и шума в хвосте порог получается нестабильным. Другая ошибка — подбирать порог и отчитываться о качестве на одной и той же выборке.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.precision_recall_curve.html
+- https://scikit-learn.org/stable/modules/classification_threshold.html

@@ -1,0 +1,30 @@
+slug: algo-shortest-common-supersequence-build
+title: Кратчайшая общая суперпоследовательность двух строк
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Даны строки a и b из строчных латинских букв, длина каждой до 1000. Верните любую кратчайшую строку, для которой и a, и b являются подпоследовательностями (символы можно пропускать, но порядок сохраняется). Достаточно вернуть одну из них, но длина должна быть минимальной. Примеры: a = "abac", b = "cab" → длина 5, например "cabac"; a = "abc", b = "abc" → "abc"; a = "ab", b = "cd" → длина 4, например "abcd"; a = "", b = "xyz" → "xyz".'
+answer:
+- p: 'Длина ответа равна len(a) + len(b) − LCS(a, b): общие символы склеиваем, остальные дописываем. Строим таблицу LCS для суффиксов и затем восстанавливаем строку проходом из (0, 0): при совпадении символов берём его один раз, иначе идём в ту сторону, где LCS больше, и выписываем пропускаемый символ. Время и память O(n·m).'
+- h: Идея и инвариант
+- p: 'Если кратчайшая суперпоследовательность S содержит a и b, то символы S, которые участвуют в обеих вложениях, образуют общую подпоследовательность a и b, а все остальные символы S учитываются ровно один раз. Отсюда |S| ≥ |a| + |b| − |LCS|, и граница достигается: возьмём наибольшую LCS и «вплетём» остатки между её символами.
+
+
+    Реконструкция по таблице суффиксов lcs[i][j] (длина LCS a[i:] и b[j:]). Стоим в (i, j). Если a[i] == b[j], этот символ общий: добавляем его и сдвигаемся по диагонали. Иначе сравниваем lcs[i+1][j] и lcs[i][j+1]: если первое не меньше, пропускаем a[i] (он нужен только a, дописываем его и идём в (i+1, j)), иначе дописываем b[j]. Когда одна строка кончилась, дописываем хвост другой. Так получается ровно len(a) + len(b) − LCS символов.
+
+
+    Таблицу суффиксов выбрали, чтобы собирать ответ слева направо без разворота. Результат не единственен: при равенстве двух ветвей подходит любая, поэтому проверять нужно не строку, а свойства: длину и то, что оба входа — подпоследовательности.'
+- h: Код
+- code: "def scs(a, b):\n    n, m = len(a), len(b)\n    lcs = [[0] * (m + 1) for _ in range(n + 1)]\n    for i in range(n - 1, -1, -1):\n        for j in range(m - 1, -1, -1):\n            if a[i] == b[j]:\n                lcs[i][j] = lcs[i + 1][j + 1] + 1\n            else:\n                lcs[i][j] = max(lcs[i + 1][j], lcs[i][j + 1])\n    out = []\n    i = j = 0\n    while i < n and j < m:\n        if a[i] == b[j]:\n            out.append(a[i]); i += 1; j += 1\n        elif lcs[i + 1][j] >= lcs[i][j + 1]:\n            out.append(a[i]); i += 1\n        else:\n            out.append(b[j]); j += 1\n    out.append(a[i:]); out.append(b[j:])\n    return \"\".join(out)\n\n\ndef is_subseq(s, t):\n    it = iter(t)\n    return all(ch in it for ch in s)\n\n\ndef brute_len(a, b):\n    # перебор всех строк алфавита по возрастанию длины\n    from itertools import product\n    alpha = sorted(set(a + b))\n    for L in range(0, len(a) + len(b) + 1):\n        for t in product(alpha,\
+    \ repeat=L):\n            t = \"\".join(t)\n            if is_subseq(a, t) and is_subseq(b, t):\n                return L\n\n\nr = scs(\"abac\", \"cab\")\nassert len(r) == 5 and is_subseq(\"abac\", r) and is_subseq(\"cab\", r)\nassert scs(\"abc\", \"abc\") == \"abc\"\nassert len(scs(\"ab\", \"cd\")) == 4\nassert scs(\"\", \"xyz\") == \"xyz\"\nimport random\nrandom.seed(2)\nfor _ in range(150):\n    a = \"\".join(random.choice(\"abc\") for _ in range(random.randint(0, 4)))\n    b = \"\".join(random.choice(\"abc\") for _ in range(random.randint(0, 4)))\n    r = scs(a, b)\n    assert is_subseq(a, r) and is_subseq(b, r)\n    assert len(r) == brute_len(a, b), (a, b, r)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·m), память O(n·m) под таблицу (для одной длины хватает двух строк, для восстановления нужна вся таблица).
+- warning: 'Нельзя жадно «склеивать» строки по первому совпадению: для a = "abac", b = "cab" ответ короче простого a + b ровно на длину LCS, и найти её можно только через таблицу. Вторая типичная ошибка — собирать результат с конца и забыть развернуть; ещё одна — не дописать хвосты после выхода из цикла.'
+sources:
+- https://docs.python.org/3/library/itertools.html

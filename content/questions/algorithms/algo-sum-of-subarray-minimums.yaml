@@ -1,0 +1,60 @@
+slug: algo-sum-of-subarray-minimums
+title: Сумма минимумов по всем подмассивам
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив положительных целых чисел arr. Для каждого непустого непрерывного подмассива возьмите его минимум и найдите сумму всех этих минимумов по модулю 10⁹ + 7. Пример: [3, 1, 2, 4] → 17; [11, 81, 94, 43, 3] → 444; [5] → 5; [2, 2] → 6 (2 + 2 + 2).'
+answer:
+- p: 'Для каждого элемента посчитайте, в скольких подмассивах он считается минимумом: слева — расстояние до ближайшего строго меньшего, справа — до ближайшего меньшего или равного (для разрыва ничьих). Вклад элемента равен arr[i]·left·right. Монотонный стек даёт O(n).'
+- h: Идея и инвариант
+- p: Каждый подмассив нужно приписать ровно одному «ответственному» минимуму. При равных значениях ответственным считаем самый левый из них. Тогда для позиции i левая граница — предыдущий элемент строго меньше arr[i], правая — следующий элемент меньше или равен arr[i]. Асимметрия строгости и нестрогости не даёт посчитать один подмассив дважды или потерять его. Число подмассивов с ответственным i равно left·right, где left — количество допустимых левых концов, right — правых. Стек с возрастающими значениями находит обе границы за один проход. Результат берётся по модулю в конце или при каждом сложении.
+- h: Код
+- code: |
+    import random
+
+
+    def sum_subarray_mins(arr, mod=10**9 + 7):
+        n = len(arr)
+        left = [0] * n
+        right = [0] * n
+        stack = []
+        for i in range(n):
+            while stack and arr[stack[-1]] >= arr[i]:
+                stack.pop()
+            left[i] = i - (stack[-1] if stack else -1)
+            stack.append(i)
+        stack = []
+        for i in range(n - 1, -1, -1):
+            while stack and arr[stack[-1]] > arr[i]:
+                stack.pop()
+            right[i] = (stack[-1] if stack else n) - i
+            stack.append(i)
+        return sum(a * l * r for a, l, r in zip(arr, left, right)) % mod
+
+
+    def brute(arr):
+        total = 0
+        for i in range(len(arr)):
+            for j in range(i, len(arr)):
+                total += min(arr[i:j + 1])
+        return total % (10**9 + 7)
+
+
+    assert sum_subarray_mins([3, 1, 2, 4]) == 17
+    assert sum_subarray_mins([11, 81, 94, 43, 3]) == 444
+    assert sum_subarray_mins([5]) == 5 and sum_subarray_mins([2, 2]) == 6
+    for _ in range(500):
+        a = [random.randint(1, 4) for _ in range(random.randint(1, 8))]
+        assert sum_subarray_mins(a) == brute(a)
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n), так как каждый индекс входит в стек и выходит из него один раз; память O(n).
+- warning: 'Если в обоих проходах использовать одинаковое сравнение (оба строгих или оба нестрогих), равные элементы посчитают один подмассив несколько раз или пропустят. Сумма растёт быстро: применяйте модуль.'
+sources:
+- https://leetcode.com/problems/sum-of-subarray-minimums/
+- https://en.wikipedia.org/wiki/All_nearest_smaller_values

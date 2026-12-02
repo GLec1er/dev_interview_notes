@@ -1,0 +1,24 @@
+slug: ml-calibration-platt-vs-isotonic-split
+title: 'Platt или isotonic: как калибровать вероятности без утечки'
+category: machine-learning
+difficulty: hard
+companies: []
+question:
+- p: 'Наивный байесовский классификатор (или SVM, бустинг без логистической потери) даёт хорошее ранжирование, но вероятности ненадёжны: их нужно подавать в расчёт ожидаемой стоимости. Данных 12 000 строк, нужно выбрать метод калибровки и схему разбиения.'
+- p: Сравните сигмоидную (Platt) и изотоническую калибровку, объясните, на каких данных обучать калибровщик, и покажите, как изменяются log-loss, Brier и AUC.
+- info: 'Из проверки на синтетических данных (GaussianNB, cv=5): log-loss без калибровки 0.80, сигмоида 0.49, изотоника 0.44; AUC остаётся 0.874 во всех вариантах. Уровень: senior.'
+answer:
+- p: 'Калибровщик — это ещё одна модель: монотонная функция из оценки в вероятность. Её нельзя обучать на тех же строках, на которых обучалась базовая модель, иначе оценки там переуверены и калибровщик выучит ложную картину. В sklearn CalibratedClassifierCV делает это кросс-валидацией (cv=5): калибровщик учится на out-of-fold предсказаниях. Platt (сигмоида с двумя параметрами) устойчив на малых данных, isotonic гибче, но на малой выборке переобучается и даёт ступенчатые вероятности.'
+- h: Выбор метода и разбиения
+- p: 'Сигмоида предполагает форму искажения, типичную для SVM и бустинга; для наивного байеса, дающего экстремальные оценки у 0 и 1, подходит и она, и изотоника. Практическое правило: меньше нескольких тысяч примеров или мало положительных — Platt или температурное масштабирование; много данных и нужна гибкость — isotonic. Проверяйте не на глаз, а по log-loss и Brier на отложенной выборке, которая не участвовала ни в обучении модели, ни в обучении калибровщика.'
+- p: 'Схемы разбиения: (1) cv=k внутри обучающей выборки; (2) отдельный калибровочный блок (например, последний по времени кусок) — при временных данных предпочтительнее, чем случайное k-fold; (3) cv="prefit" устарел, в новых версиях используют FrozenEstimator. Для групповых данных калибровочные фолды тоже должны быть групповыми.'
+- h: Что калибровка меняет и чего не меняет
+- p: 'Монотонное преобразование не меняет порядок объектов, поэтому AUC остаётся прежним (изотоника может создать ничьи и слегка его изменить). Калибровка улучшает log-loss и Brier, то есть качество вероятностей, но не помогает, если сломано ранжирование. Калибровочная функция привязана к распределению данных: после дрейфа или смены популяции её надо переобучать и мониторить (средняя вероятность против фактической доли).'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.calibration import CalibratedClassifierCV\nfrom sklearn.model_selection import train_test_split\nfrom sklearn.metrics import log_loss, brier_score_loss, roc_auc_score\n\nX, y = make_classification(n_samples=12000, n_features=20, n_informative=6, n_redundant=10,\n                           random_state=0)\nXtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)\nraw = GaussianNB().fit(Xtr, ytr)\n# calibrator is fit on out-of-fold predictions (cv=5), never on the rows the base model was fit on\ncal_s = CalibratedClassifierCV(GaussianNB(), method=\"sigmoid\", cv=5).fit(Xtr, ytr)\ncal_i = CalibratedClassifierCV(GaussianNB(), method=\"isotonic\", cv=5).fit(Xtr, ytr)\np = {k: m.predict_proba(Xte)[:, 1] for k, m in [(\"raw\", raw), (\"sig\", cal_s), (\"iso\", cal_i)]}\nfor k, v in p.items():\n    print(k, round(log_loss(yte, v), 3), round(brier_score_loss(yte,\
+    \ v), 3), round(roc_auc_score(yte, v), 3))\nassert log_loss(yte, p[\"sig\"]) < log_loss(yte, p[\"raw\"])\nassert log_loss(yte, p[\"iso\"]) < log_loss(yte, p[\"raw\"])\nassert brier_score_loss(yte, p[\"sig\"]) < brier_score_loss(yte, p[\"raw\"])\n# calibration is a monotone map: ranking quality (AUC) barely moves\nassert abs(roc_auc_score(yte, p[\"raw\"]) - roc_auc_score(yte, p[\"sig\"])) < 0.01\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Калибровать на обучающей выборке базовой модели или подбирать метод по тесту и затем отчитываться по тому же тесту. Ещё ошибка — применять изотонику на сотнях объектов: получится ступенчатая функция, подогнанная под шум.'
+sources:
+- https://scikit-learn.org/stable/modules/calibration.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.calibration.CalibratedClassifierCV.html

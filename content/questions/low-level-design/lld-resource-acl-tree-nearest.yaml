@@ -1,0 +1,41 @@
+slug: lld-resource-acl-tree-nearest
+title: 'ACL по дереву ресурсов: ближайшее правило, группы и обрыв наследования'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: В хранилище документов ресурсы образуют дерево путей (`/org/team/report`). Права назначаются на узлы пользователям и группам и наследуются вниз. Нужно решение, где более специальное правило побеждает общее.
+- p: '- `Acl.grant(path, who, perm, effect=''allow'')` (`effect` — `allow` или `deny`, `perm` — право или `*`); `stop_inherit(path)`; `check(user, groups, path, perm) -> bool`.
+
+    - Субъекты проверки: сам `user` и все его `groups`. Пути нормализуются (`//a/b/` = `/a/b`).
+
+    - Алгоритм: идём от самого ресурса вверх к корню; на первом узле, где есть подходящие записи (субъект из множества, право совпадает или `*`), решает он: есть `deny` — отказ, иначе `allow` — разрешение. Так ближайший узел побеждает, а на одном узле запрет сильнее разрешения.
+
+    - `stop_inherit(path)`: подъём останавливается на этом узле (записи самого узла ещё учитываются, выше — нет). Если ничего не найдено — отказ.
+
+    - Пример: `/a` — группа `eng` allow `read`; `/a/secret` — пользователь `bob` deny `read` -> `bob` (в `eng`) читает `/a/x`, но не `/a/secret/f`; другие члены `eng` читают и там.
+
+    - Пример: `/a` deny `read` для `eng`, `/a/pub` allow `read` для `eng` -> `/a/pub/f` читается, `/a/f` нет.'
+answer:
+- p: 'Проверка проходит цепочку предков от ресурса к корню и на каждом узле собирает эффекты записей, подходящих субъекту и праву. Первый узел с непустым набором решает: запрет сильнее разрешения. Узел с флагом обрыва наследования завершает подъём. Время O(глубина × записи на узле).'
+- h: Состояние и инварианты
+- p: 'Записи хранятся словарём «узел -> список записей», обрывы — множеством узлов. Решение зависит только от этих данных и аргументов. Инвариант семантики: результат определяется первым узлом на пути вверх, где есть релевантные записи; удаление записей на более глубоких узлах может изменить ответ, а на более высоких — только если ниже ничего не найдено. Это свойство «ближайший побеждает» нужно уметь формулировать и проверять тестами.'
+- h: Решения и компромиссы
+- p: 'Правило «ближайший побеждает» удобно администраторам: делегирование (`/a/pub` открыть по-другому) выражается одной записью. Альтернатива «запрет побеждает на любом уровне» проще для безопасности, но не позволяет исключений — в основе решений AWS IAM и ролевых систем. Нужно выбрать модель осознанно и объяснить. Обрыв наследования нужен для «корзин» вроде `/home/bob`, где родительские правила неуместны. Явное «объяснение» решения (какой узел и запись решили) облегчает отладку жалоб «почему у меня нет доступа».'
+- h: Типичные ошибки
+- p: 'Собирать записи со всех предков и объединять — тогда ближайшее правило не побеждает. Забыть группы пользователя. Не нормализовать путь: `//a/b/` и `/a/b` дают разные ключи. Учитывать запись узла, на котором стоит обрыв, неправильно (должна учитываться), а записи выше — нет. Корень `/` — тоже узел, и правила на нём работают. Вариации: права на уровне «чтение/запись/админ» с иерархией, срок действия записей, кэширование решения по пути, массовая проверка списка файлов в одном подъёме.'
+- h: Тесты
+- p: Каждый пример из условия; запрет сильнее разрешения на одном узле; обрыв наследования; права с `*`; нормализация путей; отказ по умолчанию; корневые записи.
+- h: Реализация и тесты
+- code: "def norm(path): return \"/\" + \"/\".join(p for p in path.split(\"/\") if p)\nclass Acl:\n    def __init__(self): self.e, self.block = {}, set()\n    def grant(self, path, who, perm, effect=\"allow\"):\n        if effect not in (\"allow\", \"deny\"): raise ValueError(effect)\n        self.e.setdefault(norm(path), []).append((who, perm, effect))\n    def stop_inherit(self, path): self.block.add(norm(path))\n    def check(self, user, groups, path, perm):\n        who, parts = {user, *groups}, [p for p in path.split(\"/\") if p]\n        for i in range(len(parts), -1, -1):\n            node = \"/\" + \"/\".join(parts[:i])\n            hits = {eff for w, pm, eff in self.e.get(node, ()) if w in who and pm in (perm, \"*\")}\n            if \"deny\" in hits: return False\n            if \"allow\" in hits: return True\n            if node in self.block: break\n        return False\na = Acl()\na.grant(\"/a\", \"eng\", \"read\"); a.grant(\"/a/secret\", \"bob\", \"read\", \"deny\")\nassert\
+    \ a.check(\"bob\", [\"eng\"], \"/a/x\", \"read\") and not a.check(\"bob\", [\"eng\"], \"/a/secret/f\", \"read\")\nassert a.check(\"amy\", [\"eng\"], \"/a/secret/f\", \"read\") and not a.check(\"amy\", [\"eng\"], \"/a/x\", \"write\")\nassert not a.check(\"amy\", [], \"/a/x\", \"read\") and not a.check(\"amy\", [\"eng\"], \"/b\", \"read\")\na = Acl(); a.grant(\"/a\", \"eng\", \"read\", \"deny\"); a.grant(\"/a/pub\", \"eng\", \"read\")\nassert a.check(\"u\", [\"eng\"], \"/a/pub/f\", \"read\") and not a.check(\"u\", [\"eng\"], \"/a/f\", \"read\")\na.grant(\"/a/pub\", \"u\", \"read\", \"deny\"); assert not a.check(\"u\", [\"eng\"], \"/a/pub/f\", \"read\")\nassert a.check(\"w\", [\"eng\"], \"//a//pub/\", \"read\")\na = Acl(); a.grant(\"/\", \"all\", \"*\"); a.grant(\"/home/bob\", \"bob\", \"*\"); a.stop_inherit(\"/home/bob\")\nassert a.check(\"x\", [\"all\"], \"/docs/f\", \"write\") and a.check(\"bob\", [\"all\"], \"/home/bob/f\", \"write\")\nassert not a.check(\"x\", [\"all\"], \"/home/bob/f\"\
+    , \"read\") and a.check(\"x\", [\"all\"], \"/home/amy\", \"read\")\nb = Acl(); b.grant(\"/\", \"all\", \"read\"); b.grant(\"/priv\", \"all\", \"read\", \"deny\"); b.grant(\"/priv\", \"ann\", \"read\")\nassert not b.check(\"ann\", [\"all\"], \"/priv/f\", \"read\")\ntry: b.grant(\"/\", \"x\", \"read\", \"maybe\"); assert False\nexcept ValueError: pass\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не объединяйте записи всех предков и не решайте по порядку добавления: ближайший узел должен побеждать, а запрет на одном узле — сильнее разрешения. Не забывайте группы пользователя и нормализацию путей. Запись узла с обрывом наследования ещё действует, записи выше — нет.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#str.split
+- https://docs.python.org/3/tutorial/datastructures.html#sets

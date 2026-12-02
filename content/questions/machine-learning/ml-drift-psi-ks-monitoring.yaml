@@ -1,0 +1,24 @@
+slug: ml-drift-psi-ks-monitoring
+title: 'Мониторинг дрейфа признаков: PSI и KS, пороги и ловушки'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Модель скоринга работает в проде полгода. Нужно настроить ежедневный мониторинг входных признаков и оценок модели. Данные приходят партиями по 50 000 строк, референс — обучающая выборка.
+- p: Реализуйте PSI по квантильным корзинам, объясните интерпретацию значений, сравните с критерием Колмогорова-Смирнова и покажите, почему на больших партиях один p-value мало полезен.
+- info: 'Проверка: PSI для двух выборок из одного распределения около 0.0004, для сдвига среднего на 0.5σ около 0.235; вручную для долей 50/50 → 30/70 PSI ≈ 0.1695. Правило большого пальца: < 0.1 стабильно, 0.1-0.25 умеренный сдвиг, > 0.25 серьёзный. Уровень: middle/senior.'
+answer:
+- p: 'PSI = Σ (a_i − e_i)·ln(a_i / e_i) по корзинам: e_i — доли референса, a_i — доли текущей партии. Границы корзин берут по квантилям референса, чтобы каждая содержала около 10% ожидаемых объектов; крайние корзины открыты, чтобы поймать значения вне старого диапазона. KS и другие тесты отвечают на вопрос «есть ли различие» (p-value), PSI — «насколько велико различие»; на больших выборках p-value краснеет от пренебрежимых сдвигов.'
+- h: Как считать и читать
+- p: 'Корзины определяются один раз по референсу и дальше не меняются. Нулевые доли заменяют малым eps, иначе логарифм уходит в бесконечность. Категориальные признаки считают по категориям, добавляя корзину «новые значения». Числовые признаки с большой долей нулей или пропусков нужно разделять: пропуск — отдельная корзина.'
+- p: 'PSI симметричен (это сумма двух KL-дивергенций), легко агрегируется по признакам и позволяет сортировать признаки по дрейфу. Но он ничего не говорит о влиянии на качество: сильный дрейф малозначимого признака безвреден, слабый дрейф главного признака опасен. Поэтому приоритет проверок задают важностью признаков, а мониторинг оценок модели (PSI по выходу) полезен как сводный сигнал.'
+- h: Что делать в алертах
+- p: 'Алерт по p-value KS при 500 000 наблюдений сработает на сдвиге 0.02σ, который PSI оценит как пренебрежимый. Используйте размер эффекта (PSI, расстояние Вассерштейна) с порогом и требование устойчивости: алерт, если превышение держится N дней подряд. Сезонность отделяйте: сравнивайте с тем же днём недели или с недавним окном, а не только с обучающей выборкой. Когда сработал алерт, следующий шаг — найти причину (изменение источника данных, ошибка пайплайна, реальный дрейф популяции), а не сразу переобучать.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom scipy.stats import ks_2samp\n\ndef psi(expected, actual, bins=10, eps=1e-4):\n    edges = np.quantile(expected, np.linspace(0, 1, bins + 1))\n    edges[0], edges[-1] = -np.inf, np.inf            # values outside the reference range fall in the tails\n    e = np.histogram(expected, edges)[0] / len(expected)\n    a = np.histogram(actual, edges)[0] / len(actual)\n    e, a = np.clip(e, eps, None), np.clip(a, eps, None)\n    return float(((a - e) * np.log(a / e)).sum())\n\n# hand check, two bins: shares 50/50 -> 30/70\ne = np.r_[np.zeros(50), np.ones(50)]\na = np.r_[np.zeros(30), np.ones(70)]\nby_hand = (0.3 - 0.5) * np.log(0.3 / 0.5) + (0.7 - 0.5) * np.log(0.7 / 0.5)   # ~0.1695\nassert abs(psi(e, a, bins=2) - by_hand) < 1e-9 and abs(by_hand - 0.1695) < 1e-4\n\nrng = np.random.default_rng(0)\nref = rng.normal(0, 1, 50_000)\nsame = rng.normal(0, 1, 50_000)\nshift = rng.normal(0.5, 1, 50_000)\nprint(round(psi(ref, same), 4), round(psi(ref, shift), 3))\nassert\
+    \ psi(ref, same) < 0.01            # usual rule of thumb: < 0.1 is \"stable\"\nassert psi(ref, shift) > 0.2            # > 0.25 is \"serious shift\"; a shift of half a sigma is already there\nassert ks_2samp(ref, same).pvalue > 0.01 and ks_2samp(ref, shift).pvalue < 1e-6\n# a monitoring pitfall: with huge samples tiny shifts are \"significant\" while PSI stays negligible\ntiny = rng.normal(0.02, 1, 500_000)\nassert ks_2samp(rng.normal(0, 1, 500_000), tiny).pvalue < 0.01 and psi(ref, tiny) < 0.01\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Оценивать «стабильность» только по p-value: на больших выборках всё значимо, на малых ничего. Ещё ошибка — пересчитывать корзины по текущей партии: тогда PSI всегда мал, потому что вы сравниваете партию с самой собой.'
+sources:
+- https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ks_2samp.html
+- https://scikit-learn.org/stable/modules/model_evaluation.html

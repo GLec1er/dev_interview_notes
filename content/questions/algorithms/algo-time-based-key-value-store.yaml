@@ -1,0 +1,51 @@
+slug: algo-time-based-key-value-store
+title: Хранилище ключ-значение с историей по времени
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте структуру с двумя операциями: set(key, value, timestamp) сохраняет значение ключа на момент времени, get(key, timestamp) возвращает значение, сохранённое с наибольшей отметкой времени не больше запрошенной; если такой нет, верните пустую строку. Отметки времени для одного ключа при вызовах set не убывают; равные отметки перезаписывают друг друга (побеждает последняя запись). Пример: set("a", "x", 1), set("a", "y", 4): get("a", 3) → "x", get("a", 4) → "y", get("a", 0) → "", get("b", 9) → "".'
+answer:
+- p: 'Для каждого ключа храните два параллельных списка: отметки времени и значения. Так как отметки не убывают, список отсортирован, и get выполняет бинарный поиск bisect_right по отметкам: нужная запись — последняя перед найденной позицией. set — O(1), get — O(log n).'
+- h: Идея и инвариант
+- p: 'Отсортированность по времени достигается самим порядком вызовов, поэтому вставка просто добавляет в конец. Для запроса ищем точку вставки timestamp справа от всех равных отметок (bisect_right): индекс на единицу меньше указывает на последнюю запись с отметкой не больше запрошенной. Если позиция равна нулю, подходящей записи нет. bisect_right, а не bisect_left, нужен для корректной работы с равными отметками: при совпадении мы выбираем последнюю запись среди равных, то есть перезапись. Два списка вместо списка пар удобны для bisect, ведь он сравнивает только отметки времени. Если время может приходить не по порядку, понадобится сортированная вставка (insort) со стоимостью O(n) на запись или дерево.'
+- h: Код
+- code: |
+    from bisect import bisect_right
+
+
+    class TimeMap:
+        def __init__(self):
+            self.times = {}
+            self.values = {}
+
+        def set(self, key, value, timestamp):
+            self.times.setdefault(key, []).append(timestamp)
+            self.values.setdefault(key, []).append(value)
+
+        def get(self, key, timestamp):
+            times = self.times.get(key)
+            if not times:
+                return ""
+            i = bisect_right(times, timestamp)
+            return self.values[key][i - 1] if i else ""
+
+
+    tm = TimeMap()
+    tm.set("a", "x", 1)
+    tm.set("a", "y", 4)
+    assert tm.get("a", 3) == "x" and tm.get("a", 4) == "y"
+    assert tm.get("a", 0) == "" and tm.get("b", 9) == ""
+    tm.set("a", "z", 4)
+    assert tm.get("a", 5) == "z"
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: set — O(1) амортизированно, get — O(log n); память O(числа записей).
+- warning: bisect_left при равных отметках вернёт первую запись из равных, а не последнюю. Не забывайте случай, когда запрошенное время раньше самой первой записи.
+sources:
+- https://docs.python.org/3/library/bisect.html#bisect.bisect_right
+- https://leetcode.com/problems/time-based-key-value-store/

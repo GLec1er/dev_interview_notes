@@ -1,0 +1,18 @@
+slug: pandas-max-drawdown-per-group
+title: Максимальная просадка по каждому активу
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В DataFrame prices столбцы asset (строка), day (дата) и price (float). Для каждого актива найдите максимальную просадку: наибольшее относительное падение цены от достигнутого к этому дню максимума, как отрицательную долю. Пример: у A цены по дням 10, 12, 9, 8 → максимум 12, минимум после него 8, просадка 8/12 − 1 = −0.3333; у B цены 5, 6, 7 → 0. Строки могут идти не по порядку дней, пустой DataFrame даёт пустой результат.'
+answer:
+- p: 'Сортируем по активу и дню, внутри группы считаем бегущий максимум groupby(...).cummax(), относительную просадку price / cummax − 1 и берём минимум по группе. Сортировка обязательна: cummax зависит от порядка строк.'
+- h: Идея
+- p: 'Просадка в день t равна price[t] / max(price[..t]) − 1 и всегда ≤ 0; максимальная просадка — её минимум за весь период. Бегущий максимум нельзя считать по всему столбцу сразу: без groupby значения разных активов перемешаются. Явная сортировка по (asset, day) гарантирует порядок, независимо от исходного расположения строк. Результат — Series с индексом asset; для пустого входа groupby вернёт пустую Series, и код не падает. Если среди цен есть NA, cummax по умолчанию пропускает их (skipna=True), а просадка в такой строке остаётся NA и игнорируется при min — это стоит оговорить. Округляем только при выводе.'
+- h: Код
+- code: "import pandas as pd\n\nprices = pd.DataFrame({\n    \"asset\": [\"A\", \"B\", \"A\", \"A\", \"B\", \"A\", \"B\"],\n    \"day\": pd.to_datetime([\"2026-01-03\", \"2026-01-01\", \"2026-01-01\", \"2026-01-02\", \"2026-01-02\", \"2026-01-05\", \"2026-01-03\"]),\n    \"price\": [9.0, 5.0, 10.0, 12.0, 6.0, 8.0, 7.0],\n})\n# цены A по дням: 10, 12, 9, 8 (строки идут вперемешку)\n\n\ndef max_drawdown(df):\n    df = df.sort_values([\"asset\", \"day\"])\n    peak = df.groupby(\"asset\")[\"price\"].cummax()\n    dd = df[\"price\"] / peak - 1\n    return dd.groupby(df[\"asset\"]).min()\n\n\nres = max_drawdown(prices)\nassert round(res[\"A\"], 4) == round(8 / 12 - 1, 4) and res[\"B\"] == 0\nempty = max_drawdown(prices.iloc[0:0])\nassert len(empty) == 0\nprint(\"ok\")\n"
+  lang: python
+- warning: Считать cummax без предварительной сортировки по дню или без groupby — частая ошибка. Относительная просадка берётся от текущего максимума, а не от глобального.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.cummax.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.sort_values.html

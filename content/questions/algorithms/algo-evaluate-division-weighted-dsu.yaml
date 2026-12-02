@@ -1,0 +1,57 @@
+slug: algo-evaluate-division-weighted-dsu
+title: Вычислить отношения переменных по уравнениям
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Даны уравнения вида a / b = v и запросы x / y. Значения v положительны и согласованы между собой. Для каждого запроса верните значение x / y, выведенное из уравнений, либо −1.0, если ответ неопределён, то есть переменная неизвестна или x и y не связаны цепочкой уравнений. Деление переменной на саму себя, если она известна, даёт 1.0. Пример: a/b=2, b/c=3: запрос a/c → 6.0, c/a → 0.1666…, a/e → −1.0, a/a → 1.0, e/e → −1.0.'
+answer:
+- p: 'Постройте взвешенную систему непересекающихся множеств: для каждой переменной храните родителя и отношение «переменная / родитель». Запрос x / y определён, когда у x и y общий корень, и равен ratio[x] / ratio[y]. Время почти линейное; альтернатива — обход графа для каждого запроса.'
+- h: Идея и инвариант
+- p: 'Переменные одной компоненты можно выразить через общий корень: x = ratio[x] · root. Тогда x / y = ratio[x] / ratio[y]. При объединении a / b = v у корней ra и rb подвешиваем ra под rb с коэффициентом ra / rb = v · ratio[b] / ratio[a]. Сжатие путей должно обновлять отношения: после find(p) отношение p к корню известно, и ratio[x] умножается на ratio[p]. Запрос с неизвестной переменной или разными корнями возвращает −1.0. Альтернативный подход — граф с рёбрами a→b (v) и b→a (1/v) и поиск пути в ширину для каждого запроса, что стоит O(V + E) на запрос. DSU выигрывает при большом числе запросов. Рекурсия find ограничена глубиной дерева, которую сжатие держит малой.'
+- h: Код
+- code: |
+    def calc_equations(equations, values, queries):
+        parent, ratio = {}, {}
+
+        def find(x):
+            if parent[x] != x:
+                p = parent[x]
+                root = find(p)
+                ratio[x] *= ratio[p]
+                parent[x] = root
+            return parent[x]
+
+        for (a, b), v in zip(equations, values):
+            for name in (a, b):
+                if name not in parent:
+                    parent[name] = name
+                    ratio[name] = 1.0
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+                ratio[ra] = v * ratio[b] / ratio[a]
+
+        answers = []
+        for x, y in queries:
+            if x not in parent or y not in parent or find(x) != find(y):
+                answers.append(-1.0)
+            else:
+                answers.append(ratio[x] / ratio[y])
+        return answers
+
+
+    res = calc_equations([["a", "b"], ["b", "c"]], [2.0, 3.0], [["a", "c"], ["c", "a"], ["a", "e"], ["a", "a"], ["e", "e"]])
+    assert res[0] == 6.0 and abs(res[1] - 1 / 6) < 1e-12
+    assert res[2] == -1.0 and res[3] == 1.0 and res[4] == -1.0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O((U + Q)·α) на U уравнений и Q запросов с учётом сжатия путей, память O(V).
+- warning: 'После сжатия путей не забудьте пересчитать ratio: простое «parent[x] = root» без умножения даст неверные отношения. Деление на ноль исключено условием положительных значений.'
+sources:
+- https://leetcode.com/problems/evaluate-division/
+- https://en.wikipedia.org/wiki/Disjoint-set_data_structure
