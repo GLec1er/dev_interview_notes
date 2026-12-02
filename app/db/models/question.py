@@ -170,12 +170,12 @@ class Question(Base):
         comment="ID категории вопроса",
     )
 
-    user_id: Mapped[UUID] = mapped_column(
+    created_by: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment="ID пользователя",
+        comment="Кто создал запись (только для аудита; права на неё не даёт)",
     )
 
     ############# Time metadata #############
@@ -193,6 +193,7 @@ class Question(Base):
     user: Mapped["User"] = relationship(
         "User",
         back_populates="questions",
+        foreign_keys="Question.created_by",
         lazy="joined",  # Для быстрой загрузки пользователя
     )
 
@@ -336,18 +337,19 @@ class Answer(Base):
         index=True,
     )
 
-    user_id: Mapped[UUID] = mapped_column(
+    created_by: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment="ID пользователя",
+        comment="Кто создал запись (только для аудита; права на неё не даёт)",
     )
 
     ############# Relationships #############
     user: Mapped["User"] = relationship(
         "User",
         back_populates="answers",
+        foreign_keys="Answer.created_by",
         lazy="joined",  # Для быстрой загрузки пользователя
     )
 

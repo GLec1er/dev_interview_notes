@@ -17,6 +17,7 @@ from app.services.question_completion import QuestionCompletionService
 from app.services.question_favorite import QuestionFavoriteService
 from app.services.roadmap import RoadmapService
 from app.services.user import AuthService
+from app.services.user_admin import UserService
 
 
 def get_home_service(session: SessionDep) -> HomeService:
@@ -51,6 +52,10 @@ def get_roadmap_service(session: SessionDep) -> RoadmapService:
     return RoadmapService.from_session(session)
 
 
+def get_user_service(session: SessionDep) -> UserService:
+    return UserService.from_session(session)
+
+
 def get_auth_service(session: SessionDep) -> AuthService:
     return AuthService.from_session(session)
 
@@ -64,3 +69,4 @@ FavoriteServiceDep = Annotated[QuestionFavoriteService, Depends(get_favorite_ser
 RoadmapServiceDep = Annotated[RoadmapService, Depends(get_roadmap_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 HomeServiceDep = Annotated[HomeService, Depends(get_home_service)]
+UserServiceDep = Annotated[UserService, Depends(get_user_service)]

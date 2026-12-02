@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -33,11 +33,13 @@ router = APIRouter(
     response_model=FavoriteResponse,
     status_code=status.HTTP_200_OK,
     description="Добавить вопрос в избранное",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def add_to_favorites(
     current_user: CurrentActiveUser,
@@ -84,11 +86,13 @@ async def add_to_favorites(
     response_model=FavoriteResponse,
     status_code=status.HTTP_200_OK,
     description="Удалить вопрос из избранного",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def remove_from_favorites(
     current_user: CurrentActiveUser,
@@ -135,11 +139,13 @@ async def remove_from_favorites(
     response_model=IsFavoritedResponse,
     status_code=status.HTTP_200_OK,
     description="Проверить, находится ли вопрос в избранном",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def is_question_favorited(
     current_user: CurrentActiveUser,
@@ -176,11 +182,13 @@ async def is_question_favorited(
     response_model=UserFavoritesListResponse,
     status_code=status.HTTP_200_OK,
     description="Получить список избранных вопросов пользователя",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def get_user_favorites(
     current_user: CurrentActiveUser,

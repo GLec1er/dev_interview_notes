@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.core.configs import settings
 from app.db.models.auth import UserRole
@@ -190,6 +190,18 @@ class UserAdminBase(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    model_config = ConfigDict(from_attributes=True)
+
+
+def _is_admin_to_role(data):
+    """Устаревший is_admin на входе превращается в role (role — единственный источник)."""
+    if isinstance(data, dict) and "is_admin" in data:
+        data = dict(data)
+        flag = data.pop("is_admin")
+        if "role" not in data and flag is not None:
+            data["role"] = UserRole.ADMIN if flag else UserRole.USER
+    return data
+
 
 class UserUpdateAdminBase(BaseModel):
     @field_validator("email", mode="before", check_fields=False)
@@ -205,22 +217,15 @@ class UserUpdateAdminBase(BaseModel):
         ...,
         description="Активен ли пользователь",
     )
-    is_admin: bool = Field(
-        False,
-        description="Является ли администратором",
-    )
-    last_login: datetime | None = Field(
-        None,
-        description="Последний вход",
-    )
     role: UserRole = Field(
         UserRole.USER,
         description="Роль пользователя",
     )
-    email_verified: bool = Field(
-        False,
-        description="Подтвержден ли email",
-    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_is_admin(cls, data):
+        return _is_admin_to_role(data)
 
 
 class UserPatchAdmin(BaseModel):
@@ -231,9 +236,12 @@ class UserPatchAdmin(BaseModel):
     email: EmailStr | None = None
     avatar_url: str | None = Field(None, max_length=500)
     is_active: bool | None = None
-    is_admin: bool | None = None
     role: UserRole | None = None
-    email_verified: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_is_admin(cls, data):
+        return _is_admin_to_role(data)
 
     @field_validator("email", mode="before")
     @classmethod

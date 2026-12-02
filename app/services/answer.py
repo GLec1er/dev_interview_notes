@@ -70,16 +70,12 @@ class AnswerService:
             log.warning(f"⚠️ Вопрос не найден: {question_id}")
             raise NotFoundError(f"Вопрос с ID {question_id} не существует")
 
-        user_id = None
-        if not current_user.is_admin:
-            user_id = current_user.id
-
         # Создание объекта Answer
         answer = Answer(
             question_id=question_id,
             content=data.content,
             is_published=data.is_published,
-            user_id=user_id,
+            created_by=current_user.id,
         )
 
         created_answer = await self.repository.create(answer)

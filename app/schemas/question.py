@@ -59,10 +59,6 @@ class QuestionCreate(BaseModel):
         description="Опубликован ли вопрос",
     )
     category_id: UUID
-    user_id: UUID | None = Field(
-        None,
-        description="ID пользователя, создавшего вопрос",
-    )
     company_id: UUID | None = Field(
         None,
         description="Устарело: используйте company_ids",
@@ -87,7 +83,11 @@ class QuestionResponse(BaseModel):
     category_id: UUID
     created_at: datetime | None = None
     updated_at: datetime
-    user_id: UUID | None = None
+    user_id: UUID | None = Field(
+        None,
+        validation_alias="created_by",
+        description="Кто создал вопрос (только для аудита)",
+    )
     company_id: UUID | None = None
     companies: list[QuestionCompanyResponse] = Field(
         default_factory=list,
@@ -120,10 +120,6 @@ class QuestionUpdate(BaseModel):
     difficulty: DifficultyQuestionLevel | None = None
     is_published: bool | None = None
     category_id: UUID
-    user_id: UUID | None = Field(
-        None,
-        description="ID пользователя, создавшего вопрос",
-    )
     company_id: UUID | None = Field(
         None,
         description="Устарело: используйте company_ids",

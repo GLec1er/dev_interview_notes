@@ -55,14 +55,9 @@ class QuestionService:
         Raises:
             ValueError: Если вопрос с таким слагом уже существует
         """
-        # Для обычных пользователей вопрос будет привязан к их ID, для админов - без привязки
-        question_user = None
-        if not current_user.is_admin:
-            question_user = current_user.id
-
         question = await self.repository.create(
             obj_in=data,
-            user_id=question_user,
+            created_by=current_user.id,
         )
         # После flush server_default-поля истекли, а связи не загружены:
         # без явной подгрузки model_validate запустит ленивую загрузку вне greenlet.

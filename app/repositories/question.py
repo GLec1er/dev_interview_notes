@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -26,16 +26,12 @@ from app.schemas.question import (
 def visible_questions_clause(user: User):
     """Единственное место, где решается, какие вопросы видит пользователь.
 
-    Админ: глобальные и свои вопросы (любой статус публикации).
-    Остальные: то же, но только опубликованные (свои черновики владельцу видны).
+    Админ видит всё (в том числе черновики), остальные — только опубликованные.
+    Авторство (created_by) видимость не определяет.
     """
-    own_or_global = or_(Question.user_id == user.id, Question.user_id.is_(None))
     if user.is_admin:
-        return own_or_global
-    return and_(
-        own_or_global,
-        or_(Question.is_published.is_(True), Question.user_id == user.id),
-    )
+        return true()
+    return Question.is_published.is_(True)
 
 
 def answers_loader(user: User):

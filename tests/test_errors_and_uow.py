@@ -16,9 +16,7 @@ async def test_commit_failure_reaches_client_as_5xx(app, admin_client):
         transport=transport, base_url="http://test", cookies=admin_client.cookies
     ) as c:
         with patch.object(AsyncSession, "commit", side_effect=RuntimeError("db down")):
-            r = await c.post(
-                f"{API}/questions/categories/", json={"name": "Boom", "slug": "boom"}
-            )
+            r = await c.post(f"{API}/questions/categories/", json={"name": "Boom", "slug": "boom"})
     assert r.status_code >= 500
     assert r.json()["detail"] == "Internal server error"
     assert r.json()["request_id"]
@@ -70,7 +68,12 @@ async def test_unique_violation_without_precheck_is_409(app, admin_client):
 async def test_validation_error_has_unified_format_and_does_not_echo_input(client):
     r = await client.post(
         f"{API}/auth/register",
-        json={"first_name": "Iv", "last_name": "Pe", "email": "a@example.com", "password": "weakpassword"},
+        json={
+            "first_name": "Iv",
+            "last_name": "Pe",
+            "email": "a@example.com",
+            "password": "weakpassword",
+        },
     )
     body = r.json()
     assert r.status_code == 422

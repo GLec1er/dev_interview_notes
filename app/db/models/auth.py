@@ -17,9 +17,9 @@ from sqlalchemy import (
 from sqlalchemy import (
     Enum as SQLEnum,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.associationproxy import association_proxy
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.models.base import Base
 from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
@@ -91,7 +91,10 @@ class User(Base):
         default=True,
         index=True,
     )
-    is_admin: Mapped[bool] = mapped_column(
+    # Устаревшая колонка: источник истины — role. Колонка остаётся одну версию
+    # (expand/contract) и синхронизируется из role; удаляется следующей миграцией.
+    is_admin_legacy: Mapped[bool] = mapped_column(
+        "is_admin",
         Boolean,
         default=False,
     )
@@ -107,13 +110,37 @@ class User(Base):
         nullable=False,
     )
 
+    @property
+    def is_admin(self) -> bool:
+        """Вычисляется из role (ADMIN ⊇ USER)."""
+        return self.role == UserRole.ADMIN
+
+    @is_admin.setter
+    def is_admin(self, value: bool) -> None:
+        self.role = UserRole.ADMIN if value else UserRole.USER
+
+    @validates("role")
+    def _sync_legacy_flag(self, _key, role):
+        self.is_admin_legacy = role == UserRole.ADMIN
+        return role
+
     ############# Relationships #############
+    # Авторство вопросов и ответов — только аудит: при удалении пользователя
+    # created_by обнуляется на уровне БД, контент не удаляется.
     questions: Mapped[list["Question"]] = relationship(
-        "Question", back_populates="user", cascade="all, delete-orphan", lazy="dynamic"
+        "Question",
+        back_populates="user",
+        foreign_keys="Question.created_by",
+        passive_deletes=True,
+        lazy="dynamic",
     )
 
     answers: Mapped[list["Answer"]] = relationship(
-        "Answer", back_populates="user", cascade="all, delete-orphan", lazy="dynamic"
+        "Answer",
+        back_populates="user",
+        foreign_keys="Answer.created_by",
+        passive_deletes=True,
+        lazy="dynamic",
     )
 
     completed_questions: Mapped[list["QuestionCompletion"]] = relationship(
@@ -177,3 +204,22 @@ class PasswordResetToken(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class AdminAuditLog(Base):
+    """Журнал административных изменений (кто, что, когда)."""
+
+    __tablename__ = "admin_audit_log"
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    actor_id: Mapped[UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    entity: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    diff: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

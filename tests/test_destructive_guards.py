@@ -103,7 +103,7 @@ class DeleteLegacyTests(ApiTestCase):
                 difficulty="easy",
                 is_published=True,
                 category_id=cat.id,
-                user_id=user.id,
+                created_by=user.id,
             )
             s.add_all([self.legacy, self.personal])
             await s.flush()

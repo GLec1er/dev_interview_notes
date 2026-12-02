@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -33,8 +33,8 @@ router = APIRouter(
     response_model=CompanyResponse,
     status_code=status.HTTP_201_CREATED,
     description="Создание новой компании",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def create_company(
     current_user: CurrentActiveUser,
     data: CompanyCreate,
@@ -66,11 +66,13 @@ async def create_company(
     "/",
     response_model=CompanyListResponse,
     description="Получение списка компаний с пагинацией",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.CATEGORY,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.COMPANY,
+        )
+    ],
 )
 async def get_companies(
     current_user: CurrentActiveUser,
@@ -98,11 +100,13 @@ async def get_companies(
     "/with-questions",
     response_model=CompanyListResponse,
     description="Получение списка компаний с информацией о количестве вопросов",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.CATEGORY,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.COMPANY,
+        )
+    ],
 )
 async def get_companies_with_questions(
     current_user: CurrentActiveUser,
@@ -143,11 +147,13 @@ async def get_companies_with_questions(
     "/{company_id}",
     response_model=CompanyResponse,
     description="Получение компании по ID",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.CATEGORY,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.COMPANY,
+        )
+    ],
 )
 async def get_company(
     current_user: CurrentActiveUser,
@@ -179,8 +185,8 @@ async def get_company(
     "/{company_id}",
     response_model=CompanyResponse,
     description="Обновление компании",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_company(
     current_user: CurrentActiveUser,
     session: SessionDep,
@@ -214,8 +220,8 @@ async def update_company(
     "/{company_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление компании",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_company(
     current_user: CurrentActiveUser,
     session: SessionDep,

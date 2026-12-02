@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -219,12 +219,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         total_counts_stmt = (
             select(Question.difficulty, func.count(Question.id).label("count"))
             .group_by(Question.difficulty)
-            .where(
-                or_(
-                    Question.user_id == user_id,
-                    Question.user_id.is_(None),
-                )
-            )
+            .where(Question.is_published.is_(True))
         )
 
         total_counts_result = await self.session.execute(total_counts_stmt)
@@ -268,12 +263,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 func.count(QuestionCompletion.id).label("completed_count"),
                 func.count(Question.id).label("total_count"),
             )
-            .where(
-                or_(
-                    Question.user_id == user_id,
-                    Question.user_id.is_(None),
-                )
-            )
+            .where(Question.is_published.is_(True))
             .outerjoin(Question, Category.id == Question.category_id)
             .outerjoin(
                 QuestionCompletion,
@@ -322,9 +312,6 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         """
         # Общее количество опубликованных вопросов
         total_stmt = select(func.count()).select_from(Question).where(Question.is_published == True)
-
-        user_filter = or_(Question.user_id == user_id, Question.user_id.is_(None))
-        total_stmt = total_stmt.where(user_filter)
 
         total_result = await self.session.execute(total_stmt)
         total_questions = total_result.scalar_one()

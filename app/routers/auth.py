@@ -6,7 +6,7 @@ from app.core.auth import security
 from app.core.authorizer import (
     Permission,
     ResourceType,
-    check_permission,
+    require_access,
 )
 from app.core.configs import settings
 from app.core.loggers import log
@@ -182,11 +182,13 @@ async def refresh_token(
     response_model=dict,
     summary="Выход из системы",
     description="Очищает все токены аутентификации",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.UPDATE,
-    resource_type=ResourceType.USER,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.UPDATE,
+            resource_type=ResourceType.USER,
+        )
+    ],
 )
 async def logout(
     current_user: CurrentActiveUser,
@@ -222,11 +224,13 @@ async def logout(
     response_model=UserMe,
     summary="Получить текущего пользователя",
     description="Возвращает информацию о текущем аутентифицированном пользователе",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.USER,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.USER,
+        )
+    ],
 )
 async def get_current_user(
     current_user: CurrentActiveUser,
@@ -243,11 +247,13 @@ async def get_current_user(
     response_model=UserMe,
     summary="Обновить профиль пользователя",
     description="Обновление доступных полей профиля текущего пользователя",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.UPDATE,
-    resource_type=ResourceType.USER,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.UPDATE,
+            resource_type=ResourceType.USER,
+        )
+    ],
 )
 async def update_profile(
     update_data: UserUpdate,

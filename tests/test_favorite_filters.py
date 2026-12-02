@@ -67,7 +67,7 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                     slug=str(uuid4()),
                     category_id=categories[cat].id,
                     difficulty=level,
-                    user_id=users[0].id,
+                    created_by=users[0].id,
                 )
                 for title, cat, level in [
                     ("Alpha", 0, DifficultyQuestionLevel.HARD),
@@ -138,7 +138,7 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                     slug=str(uuid4()),
                     category_id=category.id,
                     difficulty=DifficultyQuestionLevel.EASY,
-                    user_id=user.id,
+                    created_by=user.id,
                 )
                 for title in titles
             ]
@@ -191,7 +191,7 @@ class FavoritePostgresTests(unittest.IsolatedAsyncioTestCase):
                         slug=str(uuid4()),
                         category_id=category.id,
                         difficulty=DifficultyQuestionLevel.EASY,
-                        user_id=user.id,
+                        created_by=user.id,
                     )
                     for i in range(50)
                 ]
@@ -250,7 +250,7 @@ class FavoriteHttpTests(unittest.IsolatedAsyncioTestCase):
                     slug=str(uuid4()),
                     category_id=categories[0 if i < 12 else 1].id,
                     difficulty=DifficultyQuestionLevel.EASY,
-                    user_id=users[0].id,
+                    created_by=users[0].id,
                 )
                 for i in range(13)
             ]

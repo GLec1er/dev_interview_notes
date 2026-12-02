@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.loggers import log
@@ -132,7 +132,7 @@ class CategoryRepository(BaseRepository[Category, CategoryCreate, CategoryUpdate
 
         # Добавляем фильтр по пользователю, если указан
         if current_user_id:
-            conditions.append(or_(Question.user_id == current_user_id, Question.user_id.is_(None)))
+            pass  # авторство вопросов не влияет на видимость
 
         stmt = select(func.count()).select_from(Question).where(*conditions)
         result = await self.session.execute(stmt)

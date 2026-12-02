@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -33,8 +33,8 @@ router = APIRouter(
     "/",
     response_model=QuestionResponse,
     description="Создание нового вопроса - таблица Question",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def create_question(
     current_user: CurrentActiveUser,
     data: QuestionCreate,
@@ -68,11 +68,13 @@ async def create_question(
     "/",
     response_model=QuestionListResponse,
     description="Получение списка вопросов с фильтрацией, сортировкой и пагинацией",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def get_questions(
     current_user: CurrentActiveUser,
@@ -99,11 +101,13 @@ async def get_questions(
     "/{question_id}",
     response_model=QuestionResponse,
     description="Получение вопроса по ID",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def get_question(
     current_user: CurrentActiveUser,
@@ -139,8 +143,8 @@ async def get_question(
     "/{question_id}",
     response_model=QuestionUpdateResponse,
     description="Обновление вопроса по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_question(
     current_user: CurrentActiveUser,
     question_id: UUID,
@@ -188,8 +192,8 @@ async def update_question(
     "/{question_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление вопроса по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_question(
     current_user: CurrentActiveUser,
     question_id: UUID,

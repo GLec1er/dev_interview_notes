@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.core.authorizer import check_permission
+from app.core.authorizer import require_access
 from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
@@ -93,8 +93,8 @@ async def get_roadmap_detail_by_slug(
     "/",
     response_model=RoadmapResponse,
     description="Создать новую дорожную карту (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def create_roadmap(
     current_user: CurrentActiveUser,
     data: RoadmapCreate,
@@ -112,8 +112,8 @@ async def create_roadmap(
     "/{roadmap_id}",
     response_model=RoadmapResponse,
     description="Обновить дорожную карту (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_roadmap(
     roadmap_id: UUID,
     current_user: CurrentActiveUser,
@@ -132,8 +132,8 @@ async def update_roadmap(
     "/{roadmap_id}",
     response_model=dict[str, str],
     description="Удалить дорожную карту (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_roadmap(
     roadmap_id: UUID,
     current_user: CurrentActiveUser,
@@ -156,8 +156,8 @@ async def delete_roadmap(
     "/{roadmap_id}/items",
     response_model=RoadmapItemResponse,
     description="Добавить элемент в дорожную карту (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def add_roadmap_item(
     roadmap_id: UUID,
     current_user: CurrentActiveUser,
@@ -176,8 +176,8 @@ async def add_roadmap_item(
     "/items/{item_id}",
     response_model=RoadmapItemResponse,
     description="Обновить элемент дорожной карты (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_roadmap_item(
     item_id: UUID,
     current_user: CurrentActiveUser,
@@ -196,8 +196,8 @@ async def update_roadmap_item(
     "/items/{item_id}",
     response_model=dict[str, str],
     description="Удалить элемент дорожной карты (только для админа)",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_roadmap_item(
     item_id: UUID, current_user: CurrentActiveUser, session: SessionDep, service: RoadmapServiceDep
 ):

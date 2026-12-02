@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -29,11 +29,13 @@ router = APIRouter(
     response_model=CompletionResponse,
     status_code=status.HTTP_200_OK,
     description="Отметить вопрос как выполненный",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def mark_question_complete(
     current_user: CurrentActiveUser,
@@ -80,11 +82,13 @@ async def mark_question_complete(
     response_model=CompletionResponse,
     status_code=status.HTTP_200_OK,
     description="Снять отметку выполнения с вопроса",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def unmark_question_complete(
     current_user: CurrentActiveUser,
@@ -131,11 +135,13 @@ async def unmark_question_complete(
     response_model=dict,
     status_code=status.HTTP_200_OK,
     description="Проверить, выполнен ли вопрос пользователем",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def is_question_completed(
     current_user: CurrentActiveUser,
@@ -172,11 +178,13 @@ async def is_question_completed(
     response_model=CompletionStatsResponse,
     status_code=status.HTTP_200_OK,
     description="Получить статистику выполнения вопросов",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def get_completion_stats(
     current_user: CurrentActiveUser, session: SessionDep, service: CompletionServiceDep
@@ -214,11 +222,13 @@ async def get_completion_stats(
     response_model=CategoryCompletionStatsListResponse,
     status_code=status.HTTP_200_OK,
     description="Получить статистику выполнения вопросов по категориям",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.QUESTION,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
 )
 async def get_completion_stats_by_category(
     current_user: CurrentActiveUser, session: SessionDep, service: CompletionServiceDep

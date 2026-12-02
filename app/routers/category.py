@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -29,8 +29,8 @@ router = APIRouter(
     response_model=CategoryResponse,
     status_code=status.HTTP_201_CREATED,
     description="Создание новой категории",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def create_category(
     current_user: CurrentActiveUser,
     data: CategoryCreate,
@@ -62,11 +62,13 @@ async def create_category(
     "/categories/",
     response_model=CategoryListResponse,
     description="Получение списка категорий с пагинацией",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.CATEGORY,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.CATEGORY,
+        )
+    ],
 )
 async def get_categories(
     current_user: CurrentActiveUser,
@@ -95,11 +97,13 @@ async def get_categories(
     "/categories/{category_id}",
     response_model=CategoryResponse,
     description="Получение категории по ID",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.CATEGORY,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.CATEGORY,
+        )
+    ],
 )
 async def get_category(
     current_user: CurrentActiveUser,
@@ -134,8 +138,8 @@ async def get_category(
     "/categories/{category_id}",
     response_model=CategoryResponse,
     description="Обновление категории по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_category(
     current_user: CurrentActiveUser,
     category_id: UUID,
@@ -178,8 +182,8 @@ async def update_category(
     "/categories/{category_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление категории по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_category(
     current_user: CurrentActiveUser,
     category_id: UUID,

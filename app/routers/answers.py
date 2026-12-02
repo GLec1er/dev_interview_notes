@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
@@ -30,8 +30,8 @@ router = APIRouter(
     response_model=AnswerResponse,
     status_code=status.HTTP_201_CREATED,
     description="Создание нового ответа на вопрос",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def create_answer(
     current_user: CurrentActiveUser,
     question_id: UUID,
@@ -71,11 +71,13 @@ async def create_answer(
     "/{question_id}/answers/",
     response_model=list[AnswerResponse],
     description="Получение всех ответов на вопрос",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.ANSWER,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.ANSWER,
+        )
+    ],
 )
 async def get_answers(
     current_user: CurrentActiveUser,
@@ -122,11 +124,13 @@ async def get_answers(
     "/{question_id}/answers/{answer_id}",
     response_model=AnswerResponse,
     description="Получение ответа по ID",
-)
-@check_permission(
-    required_role=UserRole.USER,
-    required_permission=Permission.READ,
-    resource_type=ResourceType.ANSWER,
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.ANSWER,
+        )
+    ],
 )
 async def get_answer(
     current_user: CurrentActiveUser,
@@ -176,8 +180,8 @@ async def get_answer(
     "/{question_id}/answers/{answer_id}",
     response_model=AnswerUpdateResponse,
     description="Обновление ответа по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_answer(
     current_user: CurrentActiveUser,
     question_id: UUID,
@@ -229,8 +233,8 @@ async def update_answer(
     "/{question_id}/answers/{answer_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление ответа по ID",
+    dependencies=[require_access(required_role=UserRole.ADMIN)],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_answer(
     current_user: CurrentActiveUser,
     question_id: UUID,

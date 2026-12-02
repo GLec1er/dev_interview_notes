@@ -4,12 +4,11 @@ from fastapi import APIRouter, Form, HTTPException, Request, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-from app.core.authorizer import check_permission
+from app.core.authorizer import require_access
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
-from app.repositories.user import UserRepository
 from app.schemas.feedback import FeedbackResponse, FeedbackType
 from app.schemas.user import (
     UserAdminBase,
@@ -17,6 +16,7 @@ from app.schemas.user import (
     UserUpdateAdminBase,
 )
 from app.services.auth import CurrentActiveUser
+from app.services.deps import UserServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/users",
@@ -33,190 +33,83 @@ class UserListResponse:
     total: int
 
 
+ADMIN_ONLY = require_access(required_role=UserRole.ADMIN)
+
+
 @router.get(
     "/",
     response_model=dict,
     description="Получение списка всех пользователей (только для админа)",
+    dependencies=[ADMIN_ONLY],
 )
-@check_permission(required_role=UserRole.ADMIN)
-async def get_users(
-    current_user: CurrentActiveUser,
-    session: SessionDep,
-):
-    """Получить список всех пользователей.
-
-    Args:
-        page_number: Номер страницы
-        limit: Количество элементов на странице
-        sort_by: Поле для сортировки
-        sort_dir: Направление сортировки (asc/desc)
-
-    Returns:
-        Список пользователей с общим количеством
-
-    Raises:
-        HTTPException: Если пользователь не админ
-    """
-    user_repo = UserRepository(session)
-
-    total = len(await user_repo.get_multi())
-    users = await user_repo.get_multi()
-
-    users_data = [UserAdminBase.model_validate(user.__dict__) for user in users]
-
-    return {
-        "items": users_data,
-        "total": total,
-    }
+async def get_users(service: UserServiceDep):
+    users, total = await service.list_users()
+    return {"items": [UserAdminBase.model_validate(u) for u in users], "total": total}
 
 
 @router.get(
     "/{user_id}",
     response_model=UserAdminBase,
     description="Получение пользователя по ID (только для админа)",
+    dependencies=[ADMIN_ONLY],
 )
-@check_permission(required_role=UserRole.ADMIN)
-async def get_user(
-    current_user: CurrentActiveUser,
-    user_id: UUID,
-    session: SessionDep,
-):
-    """Получить пользователя по ID.
-
-    Args:
-        user_id: UUID пользователя
-        session: Сессия БД
-
-    Returns:
-        UserAdminBase
-
-    Raises:
-        HTTPException: Если пользователь не найден
-    """
-    user_repo = UserRepository(session)
-    user = await user_repo.get(user_id)
-
-    if not user:
-        log.warning(f"⚠️ Пользователь не найден: {user_id}")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Пользователь с ID {user_id} не найден",
-        )
-
-    return UserAdminBase.model_validate(user.__dict__)
+async def get_user(user_id: UUID, service: UserServiceDep):
+    return UserAdminBase.model_validate(await service.get_user(user_id))
 
 
 @router.put(
     "/{user_id}",
     response_model=UserAdminBase,
     description="Обновление пользователя по ID (только для админа)",
+    dependencies=[ADMIN_ONLY],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def update_user(
+    request: Request,
     current_user: CurrentActiveUser,
     user_id: UUID,
     data: UserUpdateAdminBase,
-    session: SessionDep,
+    service: UserServiceDep,
 ):
-    """Обновить пользователя.
-
-    Args:
-        user_id: UUID пользователя
-        data: Данные для обновления
-        session: Сессия БД
-
-    Returns:
-        UserAdminBase с обновленным пользователем
-
-    Raises:
-        HTTPException: Если пользователь не найден или ошибка валидации
-    """
-    try:
-        user_repo = UserRepository(session)
-        user = await user_repo.get(user_id)
-
-        if not user:
-            log.warning(f"⚠️ Пользователь не найден для обновления: {user_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Пользователь с ID {user_id} не найден",
-            )
-
-        # Обновляем пользователя
-        updated_user = await user_repo.update(user, data)
-
-        log.info(f"✅ Пользователь обновлен: {user_id}")
-        return UserAdminBase.model_validate(updated_user.__dict__)
-    except ValueError as e:
-        log.warning(f"⚠️ Ошибка валидации при обновлении пользователя: {str(e)}")
-        await session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
-        )
+    user, diff = await service.update_user(
+        current_user, user_id, data.model_dump(exclude={"email_verified", "last_login"})
+    )
+    request.state.audit_diff = diff
+    return UserAdminBase.model_validate(user)
 
 
 @router.patch(
     "/{user_id}",
     response_model=UserAdminBase,
-    description="Частичное обновление пользователя: меняются только переданные поля (только для админа)",
+    description="Частичное обновление: меняются только переданные поля (только для админа)",
+    dependencies=[ADMIN_ONLY],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def patch_user(
+    request: Request,
     current_user: CurrentActiveUser,
     user_id: UUID,
     data: UserPatchAdmin,
-    session: SessionDep,
+    service: UserServiceDep,
 ):
     update_data = data.model_dump(exclude_unset=True)
     if not update_data:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No fields provided for update",
+            status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update"
         )
-    user_repo = UserRepository(session)
-    user = await user_repo.get(user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Пользователь с ID {user_id} не найден",
-        )
-    updated_user = await user_repo.update(user, update_data)
-    log.info(f"✅ Пользователь частично обновлен: {user_id}")
-    return UserAdminBase.model_validate(updated_user.__dict__)
+    user, diff = await service.update_user(current_user, user_id, update_data)
+    request.state.audit_diff = diff
+    return UserAdminBase.model_validate(user)
 
 
 @router.delete(
     "/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление пользователя по ID (только для админа)",
+    dependencies=[ADMIN_ONLY],
 )
-@check_permission(required_role=UserRole.ADMIN)
 async def delete_user(
-    current_user: CurrentActiveUser,
-    user_id: UUID,
-    session: SessionDep,
+    request: Request, current_user: CurrentActiveUser, user_id: UUID, service: UserServiceDep
 ) -> None:
-    """Удалить пользователя.
-
-    Args:
-        user_id: UUID пользователя
-        session: Сессия БД
-
-    Raises:
-        HTTPException: Если пользователь не найден
-    """
-    user_repo = UserRepository(session)
-    deleted = await user_repo.delete(user_id)
-
-    if not deleted:
-        log.warning(f"⚠️ Пользователь не найден для удаления: {user_id}")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Пользователь с ID {user_id} не найден",
-        )
-
-    log.info(f"✅ Пользователь удален: {user_id}")
+    request.state.audit_diff = await service.delete_user(current_user, user_id)
 
 
 @router.post(

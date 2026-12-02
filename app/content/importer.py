@@ -200,7 +200,7 @@ async def _apply(
         legacy = (
             await session.execute(
                 select(Question.id, Question.slug)
-                .where(Question.slug.not_in(keep), Question.user_id.is_(None))
+                .where(Question.slug.not_in(keep), Question.created_by.is_(None))
                 .order_by(Question.slug)
             )
         ).all()
