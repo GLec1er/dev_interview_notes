@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import ClassVar
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.configs import settings
 from app.db.models.auth import UserRole
@@ -114,8 +114,7 @@ class UserInternal(BaseModel):
             return v.replace(tzinfo=timezone.utc)
         return v
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ================ User Schemas ====================
@@ -139,8 +138,7 @@ class UserMe(UserBase):
     )
     last_login: datetime | None = Field(None, description="Последний вход")
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserUpdate(BaseModel):

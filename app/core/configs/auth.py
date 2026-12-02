@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class AuthSettings(BaseSettings):
@@ -39,11 +39,9 @@ class AuthSettings(BaseSettings):
     )
     lock_duration_minutes: int = Field(default=15, description="Длительность блокировки в минутах")
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        case_sensitive = False
-        extra = "ignore"  # Игнорировать лишние переменные
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
+    )
 
 
 @lru_cache

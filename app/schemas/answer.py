@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.models.question import Answer
 from app.schemas.base import SortMixin
@@ -20,8 +20,7 @@ class AnswerCreate(BaseModel):
         description="Опубликован ли ответ",
     )
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AnswerUpdate(BaseModel):
@@ -33,8 +32,7 @@ class AnswerUpdate(BaseModel):
         description="Опубликован ли ответ",
     )
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AnswerUpdateResponse(BaseModel):
@@ -44,8 +42,7 @@ class AnswerUpdateResponse(BaseModel):
     question_id: UUID
     content: list[dict[str, Any]]
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AnswerResponse(BaseModel):
@@ -60,8 +57,7 @@ class AnswerResponse(BaseModel):
         description="Опубликован ли ответ",
     )
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ============== Additional Schemas for Pagination and Sorting and Filtering ==============

@@ -364,7 +364,7 @@ class RoadmapService:
             self.session.add(roadmap_item)
             await self.session.commit()
 
-            return RoadmapItemResponse.from_orm(roadmap_item)
+            return RoadmapItemResponse.model_validate(roadmap_item)
 
         except Exception as e:
             await self.session.rollback()
@@ -409,7 +409,7 @@ class RoadmapService:
             await self.session.commit()
             await self.session.refresh(item)
 
-            return RoadmapItemResponse.from_orm(item)
+            return RoadmapItemResponse.model_validate(item)
 
         except Exception as e:
             await self.session.rollback()

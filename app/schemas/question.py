@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.models.question import DifficultyQuestionLevel, Question
 from app.schemas.answer import AnswerResponse
@@ -17,8 +17,7 @@ class QuestionCompanyResponse(BaseModel):
     slug: str
     source_url: str | None = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionCategoryBrief(BaseModel):
@@ -26,8 +25,7 @@ class QuestionCategoryBrief(BaseModel):
     name: str
     slug: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ==================== Main Schemas ====================
@@ -74,8 +72,7 @@ class QuestionCreate(BaseModel):
         description="ID компаний, на собеседованиях которых встречался вопрос",
     )
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionResponse(BaseModel):
@@ -106,9 +103,7 @@ class QuestionResponse(BaseModel):
             self.company_id = self.companies[0].id
         return self
 
-    class Config:
-        from_attributes = True
-        populate_by_name = True
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
 class QuestionListResponse(BaseModel):
@@ -138,8 +133,7 @@ class QuestionUpdate(BaseModel):
         description="ID компаний; пустой список отвязывает все компании",
     )
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionUpdateResponse(BaseModel):
@@ -153,8 +147,7 @@ class QuestionUpdateResponse(BaseModel):
     is_published: bool
     category_id: UUID
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionDetailResponse(QuestionResponse):

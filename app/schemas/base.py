@@ -3,7 +3,7 @@
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.loggers import log
 
@@ -35,8 +35,7 @@ class PaginationParams(BaseModel):
             return 1000
         return v
 
-    class Config:
-        extra = "forbid"  # Запретить дополнительные поля
+    model_config = ConfigDict(extra="forbid")
 
 
 class SortMixin(BaseModel):

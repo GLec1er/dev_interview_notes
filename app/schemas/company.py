@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.question import QuestionResponse
 
@@ -76,8 +76,7 @@ class CompanyUpdate(BaseModel):
             raise ValueError("Слаг может содержать только буквы, цифры, дефисы и подчеркивания")
         return v.lower() if v else v
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CompanyResponse(CompanyBase):
@@ -87,8 +86,7 @@ class CompanyResponse(CompanyBase):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CompanyWithQuestionsResponse(CompanyResponse):
@@ -97,8 +95,7 @@ class CompanyWithQuestionsResponse(CompanyResponse):
     questions_count: int = 0
     completed_questions_count: int = 0
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class CompanyQuestionsResponse(BaseModel):
