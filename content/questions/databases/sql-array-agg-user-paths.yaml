@@ -1,0 +1,32 @@
+slug: sql-array-agg-user-paths
+title: 'Пути пользователей: упорядоченный array_agg'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица events(user_id, step, name) хранит шаги пользователей. Соберите для каждого пользователя путь — имена событий в порядке step — и сгруппируйте пользователей по одинаковым путям: выведите путь через ">", число пользователей и их идентификаторы. Сортировка по числу пользователей по убыванию, затем по пути. Пример: два пользователя прошли view>cart>pay.'
+answer:
+- p: 'Соберите путь агрегатом array_agg(name ORDER BY step) по пользователю, затем сгруппируйте по массиву: массивы сравниваются поэлементно, поэтому одинаковые пути попадают в одну группу. Для красивого вывода используйте array_to_string.'
+- h: Ход решения
+- p: 'Внутренний ORDER BY агрегата задаёт порядок элементов независимо от порядка строк в таблице: без него массив получился бы в произвольной последовательности. Массивы сравнимы и годятся как ключ GROUP BY, поэтому второй уровень группировки не нуждается в строковой склейке. Идентификаторы пользователей собираем тем же агрегатом с сортировкой, чтобы вывод был детерминированным. Повторяющиеся события (view>view>cart) сохраняются как есть. NULL внутри массива допустимы, но array_to_string их пропускает, поэтому для отладки лучше проверять сам массив. Для очень длинных путей используют ограничение длины или хэш пути.'
+- code: |
+    CREATE TEMP TABLE events(user_id int NOT NULL, step int NOT NULL, name text NOT NULL);
+    INSERT INTO events VALUES (1,3,'pay'),(1,1,'view'),(1,2,'cart'),(2,1,'view'),(2,2,'view'),(2,3,'cart'),(3,1,'view'),(3,2,'cart'),(3,3,'pay');
+    WITH paths AS (
+      SELECT user_id, array_agg(name ORDER BY step) AS path
+      FROM events
+      GROUP BY user_id
+    )
+    SELECT array_to_string(path, '>') AS path, count(*) AS users, array_agg(user_id ORDER BY user_id) AS ids
+    FROM paths
+    GROUP BY path
+    ORDER BY users DESC, path;
+  lang: sql
+  runnable: true
+  expect: |
+    view>cart>pay|2|{1,3}
+    view>view>cart|1|{2}
+- warning: Без ORDER BY внутри агрегата порядок элементов не гарантирован. array_to_string молча пропускает NULL-элементы.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/functions-array.html

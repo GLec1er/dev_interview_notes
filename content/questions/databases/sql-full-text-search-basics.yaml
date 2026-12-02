@@ -1,0 +1,38 @@
+slug: sql-full-text-search-basics
+title: Полнотекстовый поиск со стеммингом
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В docs(id, body) лежат короткие тексты. Найдите документы, где встречается database и index или query (с учётом словоформ), документы с обеими словами «quick» и «run» в любой форме, и покажите, как изменится результат поиска по слову database при конфигурации simple без стемминга. Пример: слово databases должно находиться по запросу database при английской конфигурации.'
+answer:
+- p: Приводите текст к to_tsvector('english', body) и сопоставляйте оператором @@ с to_tsquery или plainto_tsquery той же конфигурации. Английская конфигурация сводит слова к основам (databases → databas), а simple сравнивает слова как есть.
+- h: Ход решения
+- p: tsvector хранит нормализованные лексемы с позициями, а tsquery — логическое выражение над лексемами. Стемминг и стоп-слова определяются конфигурацией, поэтому конфигурации документа и запроса должны совпадать, иначе слова не найдутся. to_tsquery понимает операторы & | ! и скобки, а plainto_tsquery объединяет слова через &. В примере запрос «quick run» находит «Running quickly», потому что обе пары слов приводятся к одним основам, а конфигурация simple находит только точное слово database. Для скорости на больших таблицах нужен GIN-индекс по выражению to_tsvector с той же конфигурацией, иначе каждый запрос пересчитывает вектор. Результаты в примере зависят от английского словаря PostgreSQL.
+- code: |
+    CREATE TEMP TABLE docs(id int PRIMARY KEY, body text NOT NULL);
+    INSERT INTO docs VALUES
+    (1,'Running quickly through the databases'),
+    (2,'A database index speeds up queries'),
+    (3,'Quick brown fox'),
+    (4,'Indexes and queries: tuning databases');
+    SELECT 'q1' AS q, id FROM docs
+    WHERE to_tsvector('english', body) @@ to_tsquery('english', 'database & (index | query)')
+    UNION ALL
+    SELECT 'q2', id FROM docs
+    WHERE to_tsvector('english', body) @@ plainto_tsquery('english', 'quick run')
+    UNION ALL
+    SELECT 'q3', id FROM docs
+    WHERE to_tsvector('simple', body) @@ plainto_tsquery('simple', 'database')
+    ORDER BY 1, 2;
+  lang: sql
+  runnable: true
+  expect: |
+    q1|2
+    q1|4
+    q2|1
+    q3|2
+- warning: Разные конфигурации у документа и запроса дают пустой результат. Индекс GIN работает только для того же выражения to_tsvector с теми же аргументами.
+sources:
+- https://www.postgresql.org/docs/15/textsearch-intro.html
+- https://www.postgresql.org/docs/15/textsearch-controls.html

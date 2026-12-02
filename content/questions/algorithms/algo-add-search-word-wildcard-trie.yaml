@@ -1,0 +1,51 @@
+slug: algo-add-search-word-wildcard-trie
+title: Словарь слов с поиском по шаблону с точкой
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте словарь с операциями add_word(word) и search(pattern). Шаблон состоит из строчных букв и символов ".", где точка обозначает любую одну букву; шаблон должен совпасть со словом целиком, то есть длины равны. Пример: после add_word для "bad", "dad", "mad": search("pad") → False, search("bad") → True, search(".ad") → True, search("b..") → True, search("b.") → False (длина другая), search("") → False.'
+answer:
+- p: Храните слова в префиксном дереве (trie). Для обычной буквы идите по соответствующему ребру; для точки пробуйте все дочерние узлы рекурсивно. Совпадение — когда шаблон исчерпан и текущий узел помечен как конец слова. add — O(L), search — O(L) без точек и O(σ^t) в худшем случае при t точках.
+- h: Идея и инвариант
+- p: 'Дерево хранит слова по символам, поэтому поиск без точек такой же, как в обычном trie. Для точки нужен перебор: эта позиция может совпасть с любым ребром, и поиск продолжается по каждому из них, пока не найдётся полный путь. Рекурсия естественна: search(node, i) возвращает истину, если шаблон[i:] совпадает с поддеревом. Признак конца слова обязателен, иначе шаблон "ba" совпадёт с префиксом слова "bad". Худший случай растёт с числом точек, но на практике ветвление ограничено реальными словами. Альтернатива — хранить слова по длине в наборах и сравнивать шаблон со словами этой длины, что проще, но O(n·L) на запрос.'
+- h: Код
+- code: |
+    class WordDictionary:
+        def __init__(self):
+            self.root = {}
+
+        def add_word(self, word):
+            node = self.root
+            for ch in word:
+                node = node.setdefault(ch, {})
+            node["$"] = True
+
+        def search(self, pattern):
+            def go(node, i):
+                if i == len(pattern):
+                    return "$" in node
+                ch = pattern[i]
+                if ch == ".":
+                    return any(go(child, i + 1) for key, child in node.items() if key != "$")
+                return ch in node and go(node[ch], i + 1)
+
+            return go(self.root, 0)
+
+
+    wd = WordDictionary()
+    for w in ("bad", "dad", "mad"):
+        wd.add_word(w)
+    assert not wd.search("pad") and wd.search("bad") and wd.search(".ad") and wd.search("b..")
+    assert not wd.search("b.") and not wd.search("")
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: add — O(L); search — O(L) без точек, в худшем случае O(σ^t) для t точек; память O(суммарной длины слов).
+- warning: Без признака конца слова префикс будет принят за слово. При обходе точки не забывайте пропускать служебный ключ конца слова.
+sources:
+- https://leetcode.com/problems/design-add-and-search-words-data-structure/
+- https://en.wikipedia.org/wiki/Trie

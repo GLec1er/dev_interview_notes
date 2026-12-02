@@ -1,0 +1,47 @@
+slug: sql-case-insensitive-unique-email-index
+title: Уникальный email без учёта регистра
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В users(id, email) есть адреса, различающиеся только регистром. Сделайте адрес уникальным без учёта регистра на уровне базы. Покажите порядок: найти существующие дубли, убедиться, что индекс при дублях не создаётся, удалить более поздние дубли, создать уникальный индекс по lower(email), проверить, что вставка адреса в другом регистре отвергается, и что поиск по lower(email) находит запись. Пример: Ann@Example.com и ann@example.com — один адрес.'
+answer:
+- p: Создайте уникальный индекс по выражению CREATE UNIQUE INDEX … ON users (lower(email)) и всегда сравнивайте по lower(email), чтобы индекс использовался. Старые дубли нужно устранить до создания индекса.
+- h: Ход решения
+- p: 'Индекс по выражению хранит значения lower(email), поэтому уникальность проверяется без учёта регистра, а запрос с тем же выражением может воспользоваться индексом. Если дубли уже есть, создание индекса завершится ошибкой, потому что уникальность нарушена. Поэтому порядок такой: найти группы через оконный count по lower(email), удалить более поздние записи (самосоединение по lower(email) и сравнение id), затем создать индекс. Альтернативы: тип citext из расширения и коллации без учёта регистра. Нормализацию лучше делать и в приложении, но защита на уровне базы остаётся последней линией против гонок параллельных регистраций.'
+- code: |
+    CREATE TEMP TABLE users(id serial PRIMARY KEY, email text NOT NULL);
+    CREATE TEMP TABLE log(id serial, step text, result text);
+    INSERT INTO users(email) VALUES ('Ann@Example.com'), ('bob@example.com'), ('ann@example.com');
+    INSERT INTO log(step, result)
+    SELECT 'duplicates before index', string_agg(lower(email) || ' x' || n, ',' ORDER BY lower(email))
+    FROM (SELECT email, count(*) OVER (PARTITION BY lower(email)) AS n FROM users) t WHERE n > 1;
+    DO $$
+    BEGIN
+      BEGIN
+        CREATE UNIQUE INDEX users_email_lower ON users (lower(email));
+        INSERT INTO log(step, result) VALUES ('create index with duplicates', 'created');
+      EXCEPTION WHEN unique_violation THEN INSERT INTO log(step, result) VALUES ('create index with duplicates', 'failed'); END;
+    END $$;
+    DELETE FROM users u USING users v WHERE lower(u.email) = lower(v.email) AND u.id > v.id;
+    CREATE UNIQUE INDEX users_email_lower ON users (lower(email));
+    DO $$
+    BEGIN
+      BEGIN
+        INSERT INTO users(email) VALUES ('BOB@example.com');
+        INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'inserted');
+      EXCEPTION WHEN unique_violation THEN INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'rejected'); END;
+    END $$;
+    INSERT INTO log(step, result) SELECT 'lookup by lower', count(*)::text FROM users WHERE lower(email) = lower('ANN@example.COM');
+    SELECT step, result FROM log ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    duplicates before index|ann@example.com x2,ann@example.com x2
+    create index with duplicates|failed
+    insert BOB@example.com|rejected
+    lookup by lower|1
+- warning: Обычный UNIQUE по email различает регистр. Запрос по email без lower() не использует индекс по выражению.
+sources:
+- https://www.postgresql.org/docs/15/indexes-expressional.html
+- https://www.postgresql.org/docs/15/citext.html
