@@ -1,0 +1,42 @@
+yarn run v1.22.22
+warning Skipping preferred cache folder "/Users/grigorijlavrov/Library/Caches/Yarn" because it is not writable.
+warning Selected the next writable cache folder in the list, will be "/var/folders/dw/33ksnrrx30sfxx7s5cpy99tr0000gn/T/.yarn-cache-501".
+$ eslint .
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/context/AuthContext.tsx
+   31:23  error  Unexpected any. Specify a different type                                                                                        @typescript-eslint/no-explicit-any
+   50:19  error  Unexpected any. Specify a different type                                                                                        @typescript-eslint/no-explicit-any
+   71:19  error  Unexpected any. Specify a different type                                                                                        @typescript-eslint/no-explicit-any
+   83:19  error  Unexpected any. Specify a different type                                                                                        @typescript-eslint/no-explicit-any
+   99:19  error  Unexpected any. Specify a different type                                                                                        @typescript-eslint/no-explicit-any
+  123:14  error  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/context/ThemeContext.tsx
+  40:14  error  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/services/answerService.ts
+   7:39  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  16:45  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  76:39  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/services/api.ts
+  10:24  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  39:49  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  97:34  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/services/questionCompletionService.ts
+  4:59  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  9:61  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/services/roadmapService.ts
+  214:49  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/Users/grigorijlavrov/Desktop/mine/dev_interview_notes/frontend/src/types/index.ts
+  37:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  62:12  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  73:13  error  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 19 problems (19 errors, 0 warnings)
+
+error Command failed with exit code 1.
+info Visit https://yarnpkg.com/en/docs/cli/run for documentation about this command.
