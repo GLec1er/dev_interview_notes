@@ -1,0 +1,65 @@
+slug: ai-api-new-option-keyword-only
+title: 'Новый параметр в find(): куда его ставить, чтобы не сломать вызовы'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: 'В библиотечной функции `find(items, query, limit=10)` нужен флаг чувствительности к регистру. У функции десятки вызовов в других модулях, часть из них передаёт `limit` позиционно: `find(names, "a", 5)`. Ассистенту ставят задачу «добавь параметр case_sensitive». Зафиксируйте совместимость тестами и допишите параметр.'
+- p: '- Новый параметр `case_sensitive=False`: по умолчанию поиск нечувствителен к регистру, как раньше.
+
+    - Все существующие вызовы, включая позиционный `limit`, работают без изменений.
+
+    - Новый параметр допускается только по имени (keyword-only): позиционная передача четвёртым аргументом — `TypeError`.
+
+    - Порядок найденных элементов сохраняется.'
+- p: 'Исходный модуль `search.py`:'
+- code: "def find(items, query, limit=10):\n    hits = [x for x in items if query.lower() in x.lower()]\n    return hits[:limit]\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_old_positional_limit():\n    assert find([\"a1\", \"a2\", \"a3\"], \"a\", 2) == [\"a1\", \"a2\"]\n\n\ndef test_default_is_case_insensitive():\n    assert find([\"Ab\", \"ab\", \"xx\"], \"AB\") == [\"Ab\", \"ab\"]\n\n\ndef test_case_sensitive_by_keyword():\n    assert find([\"Ab\", \"ab\"], \"A\", case_sensitive=True) == [\"Ab\"]\n\n\ndef test_keyword_only():\n    assert raises(TypeError, find, [\"a\"], \"a\", 1, True)\n"
+  lang: python
+- p: Добавьте параметр так, чтобы совместимость обеспечивалась самой сигнатурой, и объясните, чем плох параметр «рядом с limit».
+answer:
+- p: 'Расширять публичную функцию безопаснее всего новыми параметрами с дефолтом и только по имени. Позиционный порядок аргументов — часть контракта: если вставить новый параметр «логически рядом» (перед `limit`), то существующий вызов `find(items, "a", 5)` молча начнёт передавать пятёрку как `case_sensitive`, а `limit` останется 10. Ошибки не будет, будет неверный результат.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Совместимость по источникам: `find(items, query)` и `find(items, query, n)` дают прежний результат.
+
+    - Новый параметр стоит после `*`: он доступен только как `case_sensitive=True`; это защищает и от будущих перестановок.
+
+    - Дефолт сохраняет прежнюю семантику, то есть нечувствительный поиск.
+
+    - Порядок результатов и срез `limit` не меняются.
+
+    - Проверка идёт тестами на вызовы «в старом стиле», а не чтением диффа: старые вызовы есть в других модулях, и их не видно из одного файла.'
+- h: Сначала падающий тест
+- p: 'На исходнике красный только тест нового параметра. `test_old_positional_limit` и `test_default_is_case_insensitive` зелёные и образуют контракт совместимости. `test_keyword_only` тоже зелёный на исходнике (там просто лишний аргумент), и он должен остаться зелёным: он защищает от превращения параметра в позиционный.'
+- h: Минимальный патч
+- p: Параметр добавлен после `*`, а ветвление по регистру вынесено так, что нижний регистр запроса считается один раз. Позиции `items`, `query`, `limit` остались на местах.
+- code: "def find(items, query, limit=10, *, case_sensitive=False):\n    if case_sensitive:\n        hits = [x for x in items if query in x]\n    else:\n        q = query.lower()\n        hits = [x for x in items if q in x.lower()]\n    return hits[:limit]\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Ассистент ставит `case_sensitive` перед `limit`, потому что «флаги идут перед числами» или потому что так читается лучше. Вызов `find(["a1", "a2", "a3"], "a", 2)` теперь трактует 2 как `case_sensitive=True` (истинное) и возвращает три элемента вместо двух: ни исключения, ни предупреждения. Статически такое не поймать: типы не помогут, `int` truthy.'
+- code: "def find(items, query, case_sensitive=False, limit=10):\n    if case_sensitive:\n        hits = [x for x in items if query in x]\n    else:\n        q = query.lower()\n        hits = [x for x in items if q in x.lower()]\n    return hits[:limit]\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef find(items, query, limit=10):\n    hits = [x for x in items if query.lower() in x.lower()]\n    return hits[:limit]\n'''\n\n# --- верный патч\nGOOD = r'''\ndef find(items, query, limit=10, *, case_sensitive=False):\n    if case_sensitive:\n        hits = [x for x in items if query in x]\n    else:\n        q = query.lower()\n        hits = [x for x in items if q in x.lower()]\n    return hits[:limit]\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef find(items, query, case_sensitive=False, limit=10):\n    if case_sensitive:\n        hits = [x for x in items if query in x]\n\
+    \    else:\n        q = query.lower()\n        hits = [x for x in items if q in x.lower()]\n    return hits[:limit]\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_old_positional_limit():\n    assert find([\"a1\", \"a2\", \"a3\"], \"a\", 2) == [\"a1\", \"a2\"]\n\n\ndef test_default_is_case_insensitive():\n    assert find([\"Ab\", \"ab\", \"xx\"], \"AB\") == [\"Ab\", \"ab\"]\n\n\ndef test_case_sensitive_by_keyword():\n    assert find([\"Ab\", \"ab\"], \"A\", case_sensitive=True) == [\"Ab\"]\n\n\ndef test_keyword_only():\n    assert raises(TypeError, find, [\"a\"], \"a\", 1, True)\n'''\n\nassert failed(ORIG, TESTS) == {'test_case_sensitive_by_keyword'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_old_positional_limit', 'test_keyword_only'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Новые параметры стоят в конце сигнатуры или после `*`; порядок существующих параметров не изменён.
+
+    - Есть тест на каждый «старый стиль» вызова, который встречается в кодовой базе (grep по вызовам перед правкой).
+
+    - Дефолт нового параметра воспроизводит прежнее поведение.
+
+    - Публичные имена не переименованы «заодно».'
+- info: 'Промпт после уточнения: «Добавь в find() параметр case_sensitive=False как keyword-only (после *), не меняя порядок существующих параметров. Все вызовы find(items, query) и find(items, query, limit) должны работать как раньше. Тесты приложены; перед правкой сделай grep по вызовам и перечисли стили вызова».'
+- warning: Типичная ошибка — оценивать расширение API только по новому тесту. Поломка находится у существующих вызывающих, и обнаруживается тестом старого стиля вызова, а не новой возможности.
+sources:
+- https://docs.python.org/3/tutorial/controlflow.html#keyword-only-arguments
+- https://docs.python.org/3/glossary.html#term-parameter

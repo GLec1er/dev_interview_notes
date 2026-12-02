@@ -1,0 +1,65 @@
+slug: ai-refactor-dedupe-events-order
+title: 'Ускорение дедупликации событий: позиция «последнего» события'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Функция `dedupe_events` оставляет по одному событию на `id` — последнее. На больших пачках она медленная (`list.remove` даёт O(n²)). Ассистенту поручили «ускорить, поведение не менять». Нужно сначала зафиксировать, в каком порядке она возвращает результат, и только потом оптимизировать.
+- p: '- Для каждого `id` остаётся последнее событие (значение).
+
+    - Порядок результата — порядок последних вхождений: событие стоит там, где встретилось в последний раз.
+
+    - Входной список не меняется; элементы результата — те же словари (не копии).
+
+    - После правки время O(n).'
+- p: 'Исходный модуль `events.py`:'
+- code: "def dedupe_events(events):\n    seen = {}\n    out = []\n    for e in events:\n        if e[\"id\"] in seen:\n            out.remove(seen[e[\"id\"]])\n        seen[e[\"id\"]] = e\n        out.append(e)\n    return out\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def test_last_occurrence_value():\n    a1 = {\"id\": 1, \"v\": \"old\"}\n    a2 = {\"id\": 1, \"v\": \"new\"}\n    assert dedupe_events([a1, a2]) == [a2]\n\n\ndef test_last_occurrence_position():\n    a1 = {\"id\": \"a\", \"v\": 1}\n    b1 = {\"id\": \"b\", \"v\": 1}\n    a2 = {\"id\": \"a\", \"v\": 2}\n    assert dedupe_events([a1, b1, a2]) == [b1, a2]\n\n\ndef test_no_duplicates_preserved():\n    ev = [{\"id\": i} for i in range(5)]\n    assert dedupe_events(ev) == ev\n\n\ndef test_input_not_mutated_and_same_objects():\n    a1 = {\"id\": 1, \"v\": 1}\n    a2 = {\"id\": 1, \"v\": 2}\n    src = [a1, a2]\n    out = dedupe_events(src)\n    assert src == [a1, a2]\n    assert out[0] is a2\n\n\ndef test_empty():\n    assert dedupe_events([]) == []\n"
+  lang: python
+- p: Ускорьте функцию до O(n) и покажите, чем неверна «очевидная» версия через словарное включение.
+answer:
+- p: 'Оптимизация без изменения поведения — самый частый запрос к ассистенту и самый частый источник тихих багов. «Очевидная» замена на словарное включение выглядит идеально: ключи уникальны, значения последние. Но у словаря позиция ключа определяется первой вставкой, а исходная функция ставит событие на место последнего появления. Различие видно только на входе вида `a1, b1, a2`.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Значение для `id` — последнее; позиция — позиция последнего вхождения. Это не очевидно из имени функции, поэтому это пункт контракта, а не «деталь реализации».
+
+    - Идентичность объектов сохраняется: результат содержит исходные словари, и `out[0] is a2` проверяется тестом.
+
+    - Входной список не мутируется; возвращается новый список.
+
+    - Время O(n) и память O(k) по числу уникальных `id`; `list.remove` ищет по равенству словарей, что и даёт O(n²) и ещё может удалить не тот равный элемент.
+
+    - Тест на порядок обязателен: без него «ускорение» проходит все остальные проверки.'
+- h: Сначала падающий тест
+- p: 'Характеризационные тесты зелёные на исходнике. Ключевой — `test_last_occurrence_position`: он различает два порядка. Проверьте полезность тестов мутацией: замените тело на словарное включение — должен покраснеть именно этот тест. Если красных нет, добавьте случай `a, b, a`.'
+- h: Минимальный патч
+- p: 'Для сдвига ключа в конец порядка словарь нужно «переставить»: `pop` перед присваиванием удаляет старую позицию, новая вставка идёт в конец. Всё за O(1) амортизированно на событие; `dict` сохраняет порядок вставки.'
+- code: "def dedupe_events(events):\n    latest = {}\n    for e in events:\n        latest.pop(e[\"id\"], None)\n        latest[e[\"id\"]] = e\n    return list(latest.values())\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Включение `{e["id"]: e for e in events}` перезаписывает значение, но не сдвигает ключ: для `a1, b1, a2` вернётся `[a2, b1]`. Выглядит как «то же самое, только быстрее», проходит тесты на значение и на отсутствие дублей; красным становится единственный тест на позицию.'
+- code: "def dedupe_events(events):\n    return list({e[\"id\"]: e for e in events}.values())\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef dedupe_events(events):\n    seen = {}\n    out = []\n    for e in events:\n        if e[\"id\"] in seen:\n            out.remove(seen[e[\"id\"]])\n        seen[e[\"id\"]] = e\n        out.append(e)\n    return out\n'''\n\n# --- верный патч\nGOOD = r'''\ndef dedupe_events(events):\n    latest = {}\n    for e in events:\n        latest.pop(e[\"id\"], None)\n        latest[e[\"id\"]] = e\n    return list(latest.values())\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef dedupe_events(events):\n    return list({e[\"id\"]: e for e in events}.values())\n'''\n\n# --- тесты, определяющие\
+    \ готовность\nTESTS = r'''\ndef test_last_occurrence_value():\n    a1 = {\"id\": 1, \"v\": \"old\"}\n    a2 = {\"id\": 1, \"v\": \"new\"}\n    assert dedupe_events([a1, a2]) == [a2]\n\n\ndef test_last_occurrence_position():\n    a1 = {\"id\": \"a\", \"v\": 1}\n    b1 = {\"id\": \"b\", \"v\": 1}\n    a2 = {\"id\": \"a\", \"v\": 2}\n    assert dedupe_events([a1, b1, a2]) == [b1, a2]\n\n\ndef test_no_duplicates_preserved():\n    ev = [{\"id\": i} for i in range(5)]\n    assert dedupe_events(ev) == ev\n\n\ndef test_input_not_mutated_and_same_objects():\n    a1 = {\"id\": 1, \"v\": 1}\n    a2 = {\"id\": 1, \"v\": 2}\n    src = [a1, a2]\n    out = dedupe_events(src)\n    assert src == [a1, a2]\n    assert out[0] is a2\n\n\ndef test_empty():\n    assert dedupe_events([]) == []\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_last_occurrence_position'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Спросите, что именно считается «поведением»: значения, порядок, идентичность объектов, исключения на плохом входе.
+
+    - У каждого такого свойства есть тест, который краснеет на нужной мутации.
+
+    - Замените реализацию вручную на «очевидный» вариант: тесты должны отличить его от исходного.
+
+    - Нет бенчмарка без корректности: скорость сравнивают только после зелёных тестов.'
+- info: 'Промпт после уточнения: «Ускорь dedupe_events до O(n). Поведение сохрани: последнее значение для id и позиция последнего вхождения, те же объекты, вход не мутировать. Запусти приложенные тесты до и после и прокомментируй, что отличает твой вариант от dict-comprehension».'
+- warning: Типичная ошибка — считать, что «ускорение» должно только отдавать то же множество результатов. Порядок в Python-контейнерах — часть наблюдаемого поведения, и клиенты на него опираются.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict.pop
+- https://docs.python.org/3/library/stdtypes.html#dict

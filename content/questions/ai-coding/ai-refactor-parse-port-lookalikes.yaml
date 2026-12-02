@@ -1,0 +1,67 @@
+slug: ai-refactor-parse-port-lookalikes
+title: 'Рефакторинг parse_port: что скрывает проверка isdigit и почему не int()'
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: 'Валидатор порта выглядит тяжёлым: три проверки и ручной диапазон. Ассистенту поручили «упростить до try/int()». Нужно выяснить, какие входы текущий код отвергает и принимает, зафиксировать это тестами и только потом упрощать.'
+- p: '- `parse_port(text) -> int`; исключение — `PortError` (подкласс `ValueError`) для любых некорректных значений.
+
+    - Допустимы только строки из ASCII-цифр `0-9` без пробелов, знаков и подчёркиваний; ведущие нули разрешены; значение 1..65535.
+
+    - Не-строки (число, `None`, `bytes`) отвергаются `PortError`.
+
+    - Тип исключения для вызывающего кода не меняется.'
+- p: 'Исходный модуль `ports.py`:'
+- code: "class PortError(ValueError):\n    pass\n\n\ndef parse_port(text):\n    if not isinstance(text, str):\n        raise PortError(\"not a string\")\n    if not (text.isascii() and text.isdigit()):\n        raise PortError(\"bad port: %r\" % text)\n    n = int(text)\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_plain_ports():\n    assert parse_port(\"80\") == 80\n    assert parse_port(\"65535\") == 65535\n    assert parse_port(\"00080\") == 80\n    assert parse_port(\"000080\") == 80\n\n\ndef test_range():\n    for s in (\"0\", \"65536\", \"99999\"):\n        assert raises(PortError, parse_port, s), s\n\n\ndef test_lookalikes_rejected():\n    for s in (\" 80\", \"80 \", \"+80\", \"8_0\", \"80\\n\", \"\\u0668\\u0660\", \"\", \"-1\", \"8.0\"):\n        assert raises(PortError, parse_port, s), repr(s)\n\n\ndef test_non_strings_rejected():\n    for v in (80, None, b\"80\", 80.0):\n        assert raises(PortError, parse_port, v), repr(v)\n\n\ndef test_error_is_value_error():\n    assert issubclass(PortError, ValueError)\n"
+  lang: python
+- p: Упростите функцию, сохранив поведение, и покажите, чем `int()` с `try` её меняет.
+answer:
+- p: '`int()` — «щедрый» парсер: он принимает пробелы по краям, знак `+`, подчёркивания между цифрами, цифры других алфавитов, а для чисел и `bytes` вообще не вызывает ошибки. Пять строк исходной проверки выглядят лишними только потому, что их назначение — запретить всё это. Характеризационные тесты должны перечислить отвергаемые «двойники» корректного порта.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Принимаются только строки, целиком состоящие из символов `0-9`: правило из `isascii() and isdigit()` повторено регулярным `fullmatch`, а не `match` или `search`.
+
+    - Ведущие нули допустимы (`00080`) и не ограничены по длине (`000080`): регулярное выражение с `{1,5}` изменило бы поведение.
+
+    - Отвергаются: пробелы, знак, `_`, перевод строки, арабо-индийские цифры, дробная запись, пустая строка и любые не-строки.
+
+    - Исключение всегда `PortError`; для вызывающего кода тип `ValueError` сохраняется.
+
+    - Диапазон проверяется после разбора; границы 0, 1, 65535, 65536 в тестах.'
+- h: Сначала падающий тест
+- p: 'Тесты зелёные на исходнике. Подмена на `try: int(text)` краснит `test_lookalikes_rejected` (пробел, `+`, `_` и арабские цифры проходят) и `test_non_strings_rejected` (`80` и `b"80"` дают 80). `test_plain_ports` и `test_range` остаются зелёными, поэтому именно они маскируют проблему, если других тестов нет.'
+- h: Минимальный патч
+- p: Регулярное выражение `[0-9]+` с `fullmatch` заменяет два метода строки на одну проверку и явно показывает намерение. Рефакторинг сохраняет всё поведение, включая лишние нули; диапазон остаётся отдельным шагом.
+- code: "import re\n\n\nclass PortError(ValueError):\n    pass\n\n\n_DIGITS = re.compile(r\"[0-9]+\")\n\n\ndef parse_port(text):\n    if not isinstance(text, str) or not _DIGITS.fullmatch(text):\n        raise PortError(\"bad port: %r\" % (text,))\n    n = int(text)\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Типичный патч ассистента — `try: n = int(text) except (TypeError, ValueError)`. Он короче и «питоничнее», проходит тесты на `"80"` и `"70000"`. Но `int(" 80 ")`, `int("+80")`, `int("8_0")`, `int("٨٠")` дают 80, `int(80.0)` и `int(b"80")` тоже работают. Для конфигов и URL это уже уязвимость нормализации: один порт записывается разными строками.'
+- code: "class PortError(ValueError):\n    pass\n\n\ndef parse_port(text):\n    try:\n        n = int(text)\n    except (TypeError, ValueError):\n        raise PortError(\"bad port: %r\" % (text,))\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nclass PortError(ValueError):\n    pass\n\n\ndef parse_port(text):\n    if not isinstance(text, str):\n        raise PortError(\"not a string\")\n    if not (text.isascii() and text.isdigit()):\n        raise PortError(\"bad port: %r\" % text)\n    n = int(text)\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n'''\n\n# --- верный патч\nGOOD = r'''\nimport re\n\n\nclass PortError(ValueError):\n    pass\n\n\n_DIGITS = re.compile(r\"[0-9]+\")\n\n\ndef parse_port(text):\n    if not isinstance(text, str) or not _DIGITS.fullmatch(text):\n       \
+    \ raise PortError(\"bad port: %r\" % (text,))\n    n = int(text)\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nclass PortError(ValueError):\n    pass\n\n\ndef parse_port(text):\n    try:\n        n = int(text)\n    except (TypeError, ValueError):\n        raise PortError(\"bad port: %r\" % (text,))\n    if not 1 <= n <= 65535:\n        raise PortError(\"out of range: %d\" % n)\n    return n\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_plain_ports():\n    assert parse_port(\"80\") == 80\n    assert parse_port(\"65535\") == 65535\n    assert parse_port(\"00080\") == 80\n    assert parse_port(\"000080\") == 80\n\n\ndef test_range():\n    for s in (\"0\", \"65536\", \"99999\"):\n        assert raises(PortError, parse_port, s), s\n\n\ndef test_lookalikes_rejected():\n\
+    \    for s in (\" 80\", \"80 \", \"+80\", \"8_0\", \"80\\n\", \"\\u0668\\u0660\", \"\", \"-1\", \"8.0\"):\n        assert raises(PortError, parse_port, s), repr(s)\n\n\ndef test_non_strings_rejected():\n    for v in (80, None, b\"80\", 80.0):\n        assert raises(PortError, parse_port, v), repr(v)\n\n\ndef test_error_is_value_error():\n    assert issubclass(PortError, ValueError)\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_lookalikes_rejected', 'test_non_strings_rejected'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Спросите ассистента, какие входы принимает каждая встроенная функция, которую он вводит, и проверьте утверждение запуском в REPL.
+
+    - В тестах есть «двойники»: пробелы, знаки, подчёркивания, Unicode-цифры, перевод строки, не-строки.
+
+    - Регулярные выражения в диффе используют `fullmatch`, а не `match`/`search`; `$` пропускает завершающий `\n`.
+
+    - Исключение остаётся прежнего типа и класса.'
+- info: 'Промпт после уточнения: «Упрости parse_port без смены поведения. Принимаются только строки из ASCII-цифр целиком (без пробелов, знаков, подчёркиваний), ведущие нули разрешены без ограничения длины, диапазон 1..65535, любая ошибка — PortError. Не используй int() как валидатор. Тесты приложены».'
+- warning: Типичная ошибка — заменять явную валидацию вызовом «умного» парсера. Парсеры стандартной библиотеки принимают намного больше, чем кажется, и именно эти «лишние» входы потом попадают в журналы, кеши и сравнения строк.
+sources:
+- https://docs.python.org/3/library/functions.html#int
+- https://docs.python.org/3/library/re.html#re.fullmatch
+- https://docs.python.org/3/library/stdtypes.html#str.isdigit

@@ -1,0 +1,66 @@
+slug: ai-api-extend-response-keep-old-keys
+title: 'Расширение ответа get_user: добавить поля, не убирая name'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Фронтенд просит отдельные `first_name` и `last_name`. Сейчас `get_user` возвращает словарь с `id` и `name`, и на `user["name"]` опирается куча кода, в том числе `greeting`. Ассистенту поручили «разбить имя на имя и фамилию в ответе». Нужно сформулировать, что значит «разбить», не ломая существующих читателей.
+- p: '- `get_user(user_id)` по-прежнему возвращает словарь с `id` и `name`; значения не меняются.
+
+    - Добавляются `first_name` (первое слово `name`) и `last_name` (всё после первого пробела, пустая строка для имени из одного слова) и `email` (`None`, если не задан).
+
+    - Возвращается копия: изменение результата не меняет хранилище.
+
+    - `greeting(user)` продолжает работать без правок.'
+- p: 'Исходный модуль `users.py`:'
+- code: "USERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    return dict(USERS[user_id])\n\n\ndef greeting(user):\n    return \"Hello, \" + user[\"name\"]\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def test_old_keys_still_there():\n    user = get_user(1)\n    assert user[\"id\"] == 1\n    assert user[\"name\"] == \"Ada Lovelace\"\n    assert greeting(user) == \"Hello, Ada Lovelace\"\n\n\ndef test_new_fields():\n    user = get_user(1)\n    assert (user[\"first_name\"], user[\"last_name\"]) == (\"Ada\", \"Lovelace\")\n    assert user[\"email\"] is None\n\n\ndef test_single_word_name():\n    user = get_user(2)\n    assert (user[\"first_name\"], user[\"last_name\"]) == (\"Alan\", \"\")\n\n\ndef test_returns_copy():\n    user = get_user(1)\n    user[\"name\"] = \"X\"\n    assert USERS[1][\"name\"] == \"Ada Lovelace\"\n"
+  lang: python
+- p: Добавьте поля, сохранив старые, и объясните, почему «заменить name на first_name и last_name» ломает контракт даже если все новые тесты зелёные.
+answer:
+- p: 'Добавление полей в ответ — безопасное расширение, замена или удаление — ломающее. «Разбей имя» ассистент часто читает как «замени `name` на два поля», и этот патч проходит все тесты на новые поля. Единственный тест, который его останавливает, — тест на старого читателя `greeting`. Правило: ответ расширяют, а удаление делают отдельным шагом после миграции читателей и с периодом депрекации.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Ответ только растёт: `id` и `name` остаются со старыми значениями и типами.
+
+    - Новые поля описаны правилом разбора: первое слово и остаток после первого пробела; для одного слова фамилия `""`, а не `None`, чтобы потребитель не ветвился по типам.
+
+    - `email` нужен в ответе всегда (с `None`): стабильный набор ключей проще для потребителей, чем «иногда есть».
+
+    - Копия, а не ссылка на хранилище: расширение не должно открыть возможность мутации данных.
+
+    - Тест старых потребителей (`greeting`) входит в набор готовности наравне с тестами новых полей.'
+- h: Сначала падающий тест
+- p: 'На исходнике красные два теста новых полей. `test_old_keys_still_there` и `test_returns_copy` зелёные и обязаны остаться такими. Практический приём: перед правкой найдите по кодовой базе всех читателей ответа (поиск по `name`) и превратите каждый тип чтения в тест.'
+- h: Минимальный патч
+- p: Распаковка в новый словарь `{**user, ...}` сохраняет все существующие ключи и добавляет вычисляемые; оригинал в `USERS` не затрагивается. `partition` корректно обрабатывает имя без пробела.
+- code: "USERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    user = USERS[user_id]\n    first, _, last = user[\"name\"].partition(\" \")\n    return {**user, \"first_name\": first, \"last_name\": last, \"email\": user.get(\"email\")}\n\n\ndef greeting(user):\n    return \"Hello, \" + user[\"name\"]\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Патч собирает словарь только из нужных фронтенду полей. На новом контракте всё зелёно, но `greeting(get_user(1))` падает с `KeyError: ''name''`, а так же упадёт каждый читатель `name`. Из тестов, написанных «под фичу», это не видно: нужен тест существующего потребителя. В реальном репозитории такой патч проходит ревью, пока кто-то не запустит чужие модули.'
+- code: "USERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    user = USERS[user_id]\n    first, _, last = user[\"name\"].partition(\" \")\n    return {\"id\": user[\"id\"], \"first_name\": first, \"last_name\": last, \"email\": user.get(\"email\")}\n\n\ndef greeting(user):\n    return \"Hello, \" + user[\"name\"]\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nUSERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    return dict(USERS[user_id])\n\n\ndef greeting(user):\n    return \"Hello, \" + user[\"name\"]\n'''\n\n# --- верный патч\nGOOD = r'''\nUSERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    user = USERS[user_id]\n    first, _, last = user[\"name\"].partition(\" \")\n    return {**user, \"first_name\": first, \"last_name\": last, \"email\": user.get(\"email\")}\n\n\ndef greeting(user):\n\
+    \    return \"Hello, \" + user[\"name\"]\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nUSERS = {\n    1: {\"id\": 1, \"name\": \"Ada Lovelace\"},\n    2: {\"id\": 2, \"name\": \"Alan\"},\n}\n\n\ndef get_user(user_id):\n    user = USERS[user_id]\n    first, _, last = user[\"name\"].partition(\" \")\n    return {\"id\": user[\"id\"], \"first_name\": first, \"last_name\": last, \"email\": user.get(\"email\")}\n\n\ndef greeting(user):\n    return \"Hello, \" + user[\"name\"]\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef test_old_keys_still_there():\n    user = get_user(1)\n    assert user[\"id\"] == 1\n    assert user[\"name\"] == \"Ada Lovelace\"\n    assert greeting(user) == \"Hello, Ada Lovelace\"\n\n\ndef test_new_fields():\n    user = get_user(1)\n    assert (user[\"first_name\"], user[\"last_name\"]) == (\"Ada\", \"Lovelace\")\n    assert user[\"email\"] is None\n\n\ndef test_single_word_name():\n    user = get_user(2)\n    assert (user[\"first_name\"], user[\"\
+    last_name\"]) == (\"Alan\", \"\")\n\n\ndef test_returns_copy():\n    user = get_user(1)\n    user[\"name\"] = \"X\"\n    assert USERS[1][\"name\"] == \"Ada Lovelace\"\n'''\n\nassert failed(ORIG, TESTS) == {'test_new_fields', 'test_single_word_name'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_old_keys_still_there'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Ключи ответа: ничего не удалено и не переименовано (сравните множество ключей до и после).
+
+    - Добавлено только то, что описано; значения старых ключей совпадают с прежними.
+
+    - Есть тест хотя бы одного реального потребителя старого формата.
+
+    - Если удаление всё же нужно, это отдельная задача с предупреждением и сроком.'
+- info: 'Промпт после уточнения: «Расширь get_user: добавь first_name, last_name (остаток после первого пробела, пустая строка для одного слова) и email (None по умолчанию). Ключи id и name оставь с прежними значениями, ничего не удаляй. Результат — копия. greeting() и существующие тесты не менять».'
+- warning: Типичная ошибка — считать задачу выполненной, когда зелёные тесты новых полей. Совместимость проверяется только тестами старых читателей, и если их нет, ломающее изменение выглядит как успешное.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#str.partition
+- https://docs.python.org/3/reference/expressions.html#dictionary-displays

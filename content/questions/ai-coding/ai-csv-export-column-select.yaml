@@ -1,0 +1,68 @@
+slug: ai-csv-export-column-select
+title: 'Экспорт CSV: выбор колонок без поломки quoting и пустых значений'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Нужно «дать выбрать колонки при экспорте». Сейчас `rows_to_csv(rows)` пишет все ключи первой строки через стандартный `csv`. Ассистент любит «упростить» такой код до `','.join(...)`. Опишите контракт и допишите параметр `columns`.
+- p: '- Сигнатура: `rows_to_csv(rows, columns=None)`; `rows` — список словарей.
+
+    - `columns=None` — прежнее поведение: колонки по ключам первой строки, пустой список строк даёт `""`.
+
+    - Иначе порядок колонок как в `columns`; колонка, которой нет ни в одной строке, — `KeyError`; отсутствующее в строке значение — пустая ячейка.
+
+    - Пустой `rows` при заданных `columns` — только строка заголовка.
+
+    - Значения с запятыми, кавычками и `None` оформляются как раньше: через `csv.writer`.'
+- p: 'Исходный модуль `export.py`:'
+- code: "import csv\nimport io\n\n\ndef rows_to_csv(rows):\n    if not rows:\n        return \"\"\n    cols = list(rows[0])\n    buf = io.StringIO()\n    writer = csv.writer(buf, lineterminator=\"\\n\")\n    writer.writerow(cols)\n    for row in rows:\n        writer.writerow([row.get(c, \"\") for c in cols])\n    return buf.getvalue()\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_default_unchanged():\n    rows = [{\"a\": 1, \"b\": 2}, {\"a\": 3, \"b\": 4}]\n    assert rows_to_csv(rows) == \"a,b\\n1,2\\n3,4\\n\"\n\n\ndef test_quoting_default():\n    out = rows_to_csv([{\"t\": 'x, \"y\"'}])\n    assert out == 't\\n\"x, \"\"y\"\"\"\\n'\n\n\ndef test_none_is_empty():\n    assert rows_to_csv([{\"a\": None, \"b\": 1}]) == \"a,b\\n,1\\n\"\n\n\ndef test_select_order():\n    rows = [{\"a\": 1, \"b\": 2, \"c\": 3}]\n    assert rows_to_csv(rows, [\"c\", \"a\"]) == \"c,a\\n3,1\\n\"\n\n\ndef test_unknown_column():\n    assert raises(KeyError, rows_to_csv, [{\"a\": 1}], [\"zzz\"])\n\n\ndef test_empty_with_columns():\n    assert rows_to_csv([], [\"a\", \"b\"]) == \"a,b\\n\"\n"
+  lang: python
+- p: Допишите `columns` и покажите, какие тесты ловят «упрощение» до ручной склейки строк.
+answer:
+- p: 'Добавление параметра к рабочей функции — самое частое задание для ассистента и самое частое место тихих регрессий. Здесь регрессия соблазнительна: «параметр же простой, перепишу через join». Контракт перечисляет не только новое поведение (порядок, ошибки), но и то, что нельзя потерять: quoting, `None`, прежний вывод.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Новый параметр необязательный: все старые вызовы дают байт-в-байт тот же результат (`test_default_unchanged`).
+
+    - Сериализацией по-прежнему занимается `csv.writer`: запятые, кавычки и переводы строк в значениях экранируются им.
+
+    - Неизвестная колонка — явная ошибка `KeyError`, а не молчаливая пустая колонка: опечатка в имени должна быть видна.
+
+    - Ячейки: отсутствующий ключ и `None` дают пустую ячейку, а не строку `None`.
+
+    - Пустой набор строк с заданными колонками — заголовок; без колонок — пустая строка (как раньше).'
+- h: Сначала падающий тест
+- p: На исходнике три теста красные из-за лишнего аргумента (`TypeError`). Три теста на прежнее поведение (default, quoting, None) зелёные — это страховочная сетка, которая должна остаться зелёной после правки; при ревью смотрите именно на неё.
+- h: Минимальный патч
+- p: Ветка `columns is None` сохраняет прежний путь, а проверка неизвестных колонок идёт до записи, чтобы не вернуть половину файла. Сериализация не тронута.
+- code: "import csv\nimport io\n\n\ndef rows_to_csv(rows, columns=None):\n    if columns is None:\n        if not rows:\n            return \"\"\n        columns = list(rows[0])\n    else:\n        known = {key for row in rows for key in row}\n        for col in columns:\n            if rows and col not in known:\n                raise KeyError(col)\n    buf = io.StringIO()\n    writer = csv.writer(buf, lineterminator=\"\\n\")\n    writer.writerow(columns)\n    for row in rows:\n        writer.writerow([row.get(c, \"\") for c in columns])\n    return buf.getvalue()\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: Ассистент заменяет `csv.writer` на `','.join(str(...))`, потому что «так проще и без импортов». Патч проходит выбор колонок, но ломает значение `x, "y"` (получится разрез на две колонки), превращает `None` в текст `None` и не поднимает `KeyError`. Баг не виден на тестовых данных из букв и цифр, поэтому в тестах есть значение с запятой и кавычкой.
+- code: "def rows_to_csv(rows, columns=None):\n    if columns is None:\n        if not rows:\n            return \"\"\n        columns = list(rows[0])\n    lines = [\",\".join(columns)]\n    for row in rows:\n        lines.append(\",\".join(str(row.get(c, \"\")) for c in columns))\n    return \"\\n\".join(lines) + \"\\n\"\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nimport csv\nimport io\n\n\ndef rows_to_csv(rows):\n    if not rows:\n        return \"\"\n    cols = list(rows[0])\n    buf = io.StringIO()\n    writer = csv.writer(buf, lineterminator=\"\\n\")\n    writer.writerow(cols)\n    for row in rows:\n        writer.writerow([row.get(c, \"\") for c in cols])\n    return buf.getvalue()\n'''\n\n# --- верный патч\nGOOD = r'''\nimport csv\nimport io\n\n\ndef rows_to_csv(rows, columns=None):\n    if columns is None:\n        if not rows:\n            return \"\"\n        columns = list(rows[0])\n    else:\n        known = {key for row in rows for\
+    \ key in row}\n        for col in columns:\n            if rows and col not in known:\n                raise KeyError(col)\n    buf = io.StringIO()\n    writer = csv.writer(buf, lineterminator=\"\\n\")\n    writer.writerow(columns)\n    for row in rows:\n        writer.writerow([row.get(c, \"\") for c in columns])\n    return buf.getvalue()\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef rows_to_csv(rows, columns=None):\n    if columns is None:\n        if not rows:\n            return \"\"\n        columns = list(rows[0])\n    lines = [\",\".join(columns)]\n    for row in rows:\n        lines.append(\",\".join(str(row.get(c, \"\")) for c in columns))\n    return \"\\n\".join(lines) + \"\\n\"\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_default_unchanged():\n    rows = [{\"a\": 1, \"b\": 2}, {\"a\": 3, \"b\": 4}]\n    assert rows_to_csv(rows)\
+    \ == \"a,b\\n1,2\\n3,4\\n\"\n\n\ndef test_quoting_default():\n    out = rows_to_csv([{\"t\": 'x, \"y\"'}])\n    assert out == 't\\n\"x, \"\"y\"\"\"\\n'\n\n\ndef test_none_is_empty():\n    assert rows_to_csv([{\"a\": None, \"b\": 1}]) == \"a,b\\n,1\\n\"\n\n\ndef test_select_order():\n    rows = [{\"a\": 1, \"b\": 2, \"c\": 3}]\n    assert rows_to_csv(rows, [\"c\", \"a\"]) == \"c,a\\n3,1\\n\"\n\n\ndef test_unknown_column():\n    assert raises(KeyError, rows_to_csv, [{\"a\": 1}], [\"zzz\"])\n\n\ndef test_empty_with_columns():\n    assert rows_to_csv([], [\"a\", \"b\"]) == \"a,b\\n\"\n'''\n\nassert failed(ORIG, TESTS) == {'test_empty_with_columns', 'test_unknown_column', 'test_select_order'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_none_is_empty', 'test_unknown_column', 'test_quoting_default'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Дифф не удаляет импорт `csv` и вызовы `writer`: «упрощение» сериализации — красный флаг.
+
+    - Сначала запустите тесты на старое поведение — они должны быть зелёными до и после.
+
+    - В тестах есть данные со спецсимволами и `None`, а не только «a, b, 1, 2».
+
+    - Ошибочный вход даёт исключение нужного типа, а не пустой результат.'
+- info: 'Промпт после уточнения: «Добавь columns=None в rows_to_csv. Не заменяй csv.writer ручной склейкой; для None и отсутствующих ключей — пустая ячейка; неизвестная колонка — KeyError; пустой rows с columns — только заголовок. Тесты приложены, дефолтное поведение не менять».'
+- warning: Типичная ошибка — оценивать патч по одному новому тесту «выбрал две колонки». Регрессия сидит в соседнем поведении, которое ассистент переписал по пути; тестируйте его отдельно, прежде чем править.
+sources:
+- https://docs.python.org/3/library/csv.html#csv.writer
+- https://docs.python.org/3/library/io.html#io.StringIO

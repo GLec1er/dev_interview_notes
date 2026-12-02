@@ -1,0 +1,65 @@
+slug: ai-api-rename-with-deprecation
+title: 'Переименование calc_fee в fee_for: старое имя живёт и предупреждает'
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: Функцию `calc_fee` решили переименовать в `fee_for` и заодно добавить минимальную комиссию. Старое имя импортируют внешние пакеты. Ассистенту ставят задачу «переименуй и добавь minimum». Нужно описать период совместимости и проверить его тестами.
+- p: '- Новая функция `fee_for(amount_cents, rate_bp=250, *, minimum=0)` возвращает `max(minimum, amount * rate_bp // 10000)`.
+
+    - `calc_fee(amount_cents, rate_bp=250)` остаётся с прежними результатами (без минимума).
+
+    - Вызов `calc_fee` выдаёт `DeprecationWarning` с указанием на `fee_for`.
+
+    - Логика комиссии существует в одном месте: `calc_fee` делегирует в `fee_for`.'
+- p: 'Исходный модуль `fees.py`:'
+- code: "def calc_fee(amount_cents, rate_bp=250):\n    return amount_cents * rate_bp // 10000\n"
+  lang: python
+- p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
+- code: "import warnings\n\n\ndef test_old_name_still_works():\n    with warnings.catch_warnings():\n        warnings.simplefilter(\"ignore\")\n        assert calc_fee(10000) == 250\n        assert calc_fee(10000, 100) == 100\n\n\ndef test_old_name_warns():\n    with warnings.catch_warnings(record=True) as caught:\n        warnings.simplefilter(\"always\")\n        calc_fee(100)\n    assert caught\n    assert issubclass(caught[0].category, DeprecationWarning)\n    assert \"fee_for\" in str(caught[0].message)\n\n\ndef test_new_name_minimum():\n    assert fee_for(10000) == 250\n    assert fee_for(100, minimum=50) == 50\n    assert fee_for(100000, minimum=50) == 2500\n"
+  lang: python
+- p: Выполните переименование с периодом совместимости; объясните, что ломает «чистое» переименование.
+answer:
+- p: 'Переименование публичной функции — это два действия: добавить новое имя и вести старое к удалению. Одномоментное «чистое» переименование ломает любого, кто импортирует старое имя и не входит в ваш репозиторий. Профессиональная схема: старое имя остаётся тонкой обёрткой, выдаёт `DeprecationWarning` с `stacklevel=2` (чтобы предупреждение указывало на вызывающего), логика одна, а удаление планируется в отдельной версии.'
+- h: Контракт вместо расплывчатой фразы
+- p: '- Оба имени работают: `calc_fee` возвращает то же, что раньше (без минимума).
+
+    - `calc_fee` предупреждает через `warnings.warn(..., DeprecationWarning, stacklevel=2)`; сообщение называет замену.
+
+    - Реализация одна (`fee_for`), старое имя — только делегат: две копии логики разойдутся.
+
+    - Новый параметр `minimum` keyword-only и не добавляется в старую функцию: иначе её контракт расширяется без необходимости.
+
+    - Удаление `calc_fee` — отдельная задача с версией и записью в changelog.'
+- h: Сначала падающий тест
+- p: 'На исходнике красные тест предупреждения и тест новой функции, а `test_old_name_still_works` зелёный. Тест предупреждения использует `catch_warnings(record=True)` и `simplefilter("always")`: по умолчанию `DeprecationWarning` скрыт вне `__main__`, и без `always` он бы выглядел как «предупреждения нет».'
+- h: Минимальный патч
+- p: Новая функция содержит логику, старая — обёртка с предупреждением. `stacklevel=2` заставляет Python указать в сообщении строку вызова `calc_fee`, а не строку внутри `fees.py`.
+- code: "import warnings\n\n\ndef fee_for(amount_cents, rate_bp=250, *, minimum=0):\n    return max(minimum, amount_cents * rate_bp // 10000)\n\n\ndef calc_fee(amount_cents, rate_bp=250):\n    warnings.warn(\"calc_fee is deprecated, use fee_for\", DeprecationWarning, stacklevel=2)\n    return fee_for(amount_cents, rate_bp)\n"
+  lang: python
+- h: Типичный неверный патч ассистента
+- p: 'Ассистент просто переименовывает функцию и обновляет вызовы в репозитории — результат выглядит чисто, поиск по проекту не находит `calc_fee`. Но внешние импортёры получают `ImportError` или `AttributeError`, и два теста старого API красные. Вариант «оставил старое имя, но без предупреждения» тоже плох: пользователи никогда не узнают о миграции.'
+- code: "def fee_for(amount_cents, rate_bp=250, *, minimum=0):\n    return max(minimum, amount_cents * rate_bp // 10000)\n"
+  lang: python
+- h: Проверка запуском
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
+- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef calc_fee(amount_cents, rate_bp=250):\n    return amount_cents * rate_bp // 10000\n'''\n\n# --- верный патч\nGOOD = r'''\nimport warnings\n\n\ndef fee_for(amount_cents, rate_bp=250, *, minimum=0):\n    return max(minimum, amount_cents * rate_bp // 10000)\n\n\ndef calc_fee(amount_cents, rate_bp=250):\n    warnings.warn(\"calc_fee is deprecated, use fee_for\", DeprecationWarning, stacklevel=2)\n    return fee_for(amount_cents, rate_bp)\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef fee_for(amount_cents, rate_bp=250, *, minimum=0):\n    return max(minimum, amount_cents * rate_bp\
+    \ // 10000)\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\nimport warnings\n\n\ndef test_old_name_still_works():\n    with warnings.catch_warnings():\n        warnings.simplefilter(\"ignore\")\n        assert calc_fee(10000) == 250\n        assert calc_fee(10000, 100) == 100\n\n\ndef test_old_name_warns():\n    with warnings.catch_warnings(record=True) as caught:\n        warnings.simplefilter(\"always\")\n        calc_fee(100)\n    assert caught\n    assert issubclass(caught[0].category, DeprecationWarning)\n    assert \"fee_for\" in str(caught[0].message)\n\n\ndef test_new_name_minimum():\n    assert fee_for(10000) == 250\n    assert fee_for(100, minimum=50) == 50\n    assert fee_for(100000, minimum=50) == 2500\n'''\n\nassert failed(ORIG, TESTS) == {'test_new_name_minimum', 'test_old_name_warns'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_old_name_still_works', 'test_old_name_warns'}\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью патча от ассистента
+- p: '- Старые публичные имена присутствуют; поиск по репозиторию не доказывает отсутствие внешних пользователей.
+
+    - Предупреждение проверено тестом с `simplefilter("always")`; категория `DeprecationWarning`, указано новое имя.
+
+    - Нет дублированной логики между старым и новым именем.
+
+    - Новые возможности добавлены только к новому имени.'
+- info: 'Промпт после уточнения: «Переименуй calc_fee в fee_for и добавь keyword-only minimum=0. Старое имя calc_fee сохрани как обёртку над fee_for: поведение прежнее, плюс warnings.warn(DeprecationWarning, stacklevel=2) с упоминанием fee_for. Не дублируй логику. Тесты приложены».'
+- warning: Типичная ошибка — искать старое имя по репозиторию и, не найдя других вызовов, удалять его. Публичный API читают и те, кого вы не видите; удаление без периода депрекации — ломающее изменение.
+sources:
+- https://docs.python.org/3/library/warnings.html#warnings.warn
+- https://docs.python.org/3/library/warnings.html#warnings.catch_warnings
