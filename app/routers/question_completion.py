@@ -52,40 +52,30 @@ async def mark_question_complete(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    try:
-        service = QuestionCompletionService.from_session(session)
+    service = QuestionCompletionService.from_session(session)
 
-        # Отмечаем вопрос как выполненный
-        completion = await service.mark_question_complete(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    # Отмечаем вопрос как выполненный
+    completion = await service.mark_question_complete(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        if not completion:
-            log.warning(f"⚠️ Не удалось отметить вопрос {question_id} как выполненный")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Не удалось отметить вопрос как выполненный",
-            )
-
-        # Сохраняем изменения
-        await session.commit()
-
-        return CompletionResponse(
-            success=True,
-            message="Вопрос успешно отмечен как выполненный",
-            question_id=question_id,
-            user_id=current_user.id,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при отметке вопроса как выполненного: {str(e)}")
-        await session.rollback()
+    if not completion:
+        log.warning(f"⚠️ Не удалось отметить вопрос {question_id} как выполненный")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при отметке вопроса как выполненного",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Не удалось отметить вопрос как выполненный",
         )
+
+    # Сохраняем изменения
+    await session.commit()
+
+    return CompletionResponse(
+        success=True,
+        message="Вопрос успешно отмечен как выполненный",
+        question_id=question_id,
+        user_id=current_user.id,
+    )
 
 
 @router.delete(
@@ -116,40 +106,30 @@ async def unmark_question_complete(
     Raises:
         HTTPException: Если отметка не найдена
     """
-    try:
-        service = QuestionCompletionService.from_session(session)
+    service = QuestionCompletionService.from_session(session)
 
-        # Снимаем отметку выполнения
-        deleted = await service.unmark_question_complete(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    # Снимаем отметку выполнения
+    deleted = await service.unmark_question_complete(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        if not deleted:
-            log.warning(f"⚠️ Отметка выполнения не найдена для вопроса {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Отметка выполнения не найдена",
-            )
-
-        # Сохраняем изменения
-        await session.commit()
-
-        return CompletionResponse(
-            success=True,
-            message="Отметка выполнения успешно удалена",
-            question_id=question_id,
-            user_id=current_user.id,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении отметки выполнения: {str(e)}")
-        await session.rollback()
+    if not deleted:
+        log.warning(f"⚠️ Отметка выполнения не найдена для вопроса {question_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении отметки выполнения",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Отметка выполнения не найдена",
         )
+
+    # Сохраняем изменения
+    await session.commit()
+
+    return CompletionResponse(
+        success=True,
+        message="Отметка выполнения успешно удалена",
+        question_id=question_id,
+        user_id=current_user.id,
+    )
 
 
 @router.get(
@@ -177,24 +157,17 @@ async def is_question_completed(
     Returns:
         Словарь с информацией о выполнении
     """
-    try:
-        service = QuestionCompletionService.from_session(session)
+    service = QuestionCompletionService.from_session(session)
 
-        is_completed = await service.is_question_completed(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    is_completed = await service.is_question_completed(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        return {
-            "question_id": str(question_id),
-            "is_completed": is_completed,
-        }
-    except Exception as e:
-        log.error(f"❌ Ошибка при проверке выполнения вопроса: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при проверке выполнения вопроса",
-        )
+    return {
+        "question_id": str(question_id),
+        "is_completed": is_completed,
+    }
 
 
 # ==================== Statistics Endpoints ====================
@@ -223,32 +196,25 @@ async def get_completion_stats(
     Returns:
         CompletionStatsResponse
     """
-    try:
-        service = QuestionCompletionService.from_session(session)
+    service = QuestionCompletionService.from_session(session)
 
-        # Получаем статистику
-        stats = await service.get_user_completion_stats(current_user.id)
+    # Получаем статистику
+    stats = await service.get_user_completion_stats(current_user.id)
 
-        # Получаем общий процент
-        overall_percentage = await service.get_overall_completion_percentage(current_user.id)
+    # Получаем общий процент
+    overall_percentage = await service.get_overall_completion_percentage(current_user.id)
 
-        return CompletionStatsResponse(
-            total=stats["total"],
-            total_completed=stats["total_completed"],
-            total_easy=stats["total_easy"],
-            easy_completed=stats["easy_completed"],
-            total_medium=stats["total_medium"],
-            medium_completed=stats["medium_completed"],
-            total_hard=stats["total_hard"],
-            hard_completed=stats["hard_completed"],
-            overall_percentage=overall_percentage,
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении статистики выполнения: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении статистики выполнения",
-        )
+    return CompletionStatsResponse(
+        total=stats["total"],
+        total_completed=stats["total_completed"],
+        total_easy=stats["total_easy"],
+        easy_completed=stats["easy_completed"],
+        total_medium=stats["total_medium"],
+        medium_completed=stats["medium_completed"],
+        total_hard=stats["total_hard"],
+        hard_completed=stats["hard_completed"],
+        overall_percentage=overall_percentage,
+    )
 
 
 @router.get(
@@ -274,28 +240,21 @@ async def get_completion_stats_by_category(
     Returns:
         CategoryCompletionStatsListResponse
     """
-    try:
-        service = QuestionCompletionService.from_session(session)
+    service = QuestionCompletionService.from_session(session)
 
-        # Получаем статистику по категориям
-        stats = await service.get_user_completion_stats_by_category(current_user.id)
+    # Получаем статистику по категориям
+    stats = await service.get_user_completion_stats_by_category(current_user.id)
 
-        # Преобразуем в объекты CategoryCompletionStats
-        items = [
-            CategoryCompletionStats(
-                category_id=stat["category_id"],
-                category_name=stat["category_name"],
-                completed_count=stat["completed_count"],
-                total_count=stat["total_count"],
-                percentage=stat["percentage"],
-            )
-            for stat in stats
-        ]
-
-        return CategoryCompletionStatsListResponse(items=items)
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении статистики по категориям: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении статистики по категориям",
+    # Преобразуем в объекты CategoryCompletionStats
+    items = [
+        CategoryCompletionStats(
+            category_id=stat["category_id"],
+            category_name=stat["category_name"],
+            completed_count=stat["completed_count"],
+            total_count=stat["total_count"],
+            percentage=stat["percentage"],
         )
+        for stat in stats
+    ]
+
+    return CategoryCompletionStatsListResponse(items=items)

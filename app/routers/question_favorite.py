@@ -56,40 +56,30 @@ async def add_to_favorites(
     Raises:
         HTTPException: Если вопрос не найден или уже в избранном
     """
-    try:
-        service = QuestionFavoriteService.from_session(session)
+    service = QuestionFavoriteService.from_session(session)
 
-        # Добавляем вопрос в избранное
-        favorite = await service.add_to_favorites(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    # Добавляем вопрос в избранное
+    favorite = await service.add_to_favorites(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        if not favorite:
-            log.warning(f"⚠️ Не удалось добавить вопрос {question_id} в избранное")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Не удалось добавить вопрос в избранное",
-            )
-
-        # Сохраняем изменения
-        await session.commit()
-
-        return FavoriteResponse(
-            success=True,
-            message="Вопрос успешно добавлен в избранное",
-            question_id=question_id,
-            user_id=current_user.id,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при добавлении вопроса в избранное: {str(e)}")
-        await session.rollback()
+    if not favorite:
+        log.warning(f"⚠️ Не удалось добавить вопрос {question_id} в избранное")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при добавлении вопроса в избранное",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Не удалось добавить вопрос в избранное",
         )
+
+    # Сохраняем изменения
+    await session.commit()
+
+    return FavoriteResponse(
+        success=True,
+        message="Вопрос успешно добавлен в избранное",
+        question_id=question_id,
+        user_id=current_user.id,
+    )
 
 
 @router.delete(
@@ -120,40 +110,30 @@ async def remove_from_favorites(
     Raises:
         HTTPException: Если вопрос не был в избранном
     """
-    try:
-        service = QuestionFavoriteService.from_session(session)
+    service = QuestionFavoriteService.from_session(session)
 
-        # Удаляем вопрос из избранного
-        deleted = await service.remove_from_favorites(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    # Удаляем вопрос из избранного
+    deleted = await service.remove_from_favorites(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        if not deleted:
-            log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {current_user.id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Вопрос не найден в избранном",
-            )
-
-        # Сохраняем изменения
-        await session.commit()
-
-        return FavoriteResponse(
-            success=True,
-            message="Вопрос успешно удален из избранного",
-            question_id=question_id,
-            user_id=current_user.id,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении вопроса из избранного: {str(e)}")
-        await session.rollback()
+    if not deleted:
+        log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {current_user.id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении вопроса из избранного",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Вопрос не найден в избранном",
         )
+
+    # Сохраняем изменения
+    await session.commit()
+
+    return FavoriteResponse(
+        success=True,
+        message="Вопрос успешно удален из избранного",
+        question_id=question_id,
+        user_id=current_user.id,
+    )
 
 
 @router.get(
@@ -181,24 +161,17 @@ async def is_question_favorited(
     Returns:
         IsFavoritedResponse с информацией о статусе
     """
-    try:
-        service = QuestionFavoriteService.from_session(session)
+    service = QuestionFavoriteService.from_session(session)
 
-        is_favorited = await service.is_question_favorited(
-            user_id=current_user.id,
-            question_id=question_id,
-        )
+    is_favorited = await service.is_question_favorited(
+        user_id=current_user.id,
+        question_id=question_id,
+    )
 
-        return IsFavoritedResponse(
-            question_id=question_id,
-            is_favorited=is_favorited,
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при проверке статуса избранного: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при проверке статуса избранного",
-        )
+    return IsFavoritedResponse(
+        question_id=question_id,
+        is_favorited=is_favorited,
+    )
 
 
 # ==================== Favorites List ====================
@@ -233,40 +206,33 @@ async def get_user_favorites(
     Returns:
         UserFavoritesListResponse со списком избранных вопросов
     """
-    try:
-        service = QuestionFavoriteService.from_session(session)
-        favorites, total = await service.get_user_favorite_questions(
-            user_id=current_user.id,
-            pagination=pagination,
-            q=q,
-            category_id=category_id,
-            sort_by=sort_by,
-            sort_dir=sort_dir,
-        )
+    service = QuestionFavoriteService.from_session(session)
+    favorites, total = await service.get_user_favorite_questions(
+        user_id=current_user.id,
+        pagination=pagination,
+        q=q,
+        category_id=category_id,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+    )
 
-        items = [
-            FavoriteQuestionInfo(
-                favorite_id=favorite.id,
-                question_id=favorite.question_id,
-                question_title=favorite.question.title,
-                question_difficulty=favorite.question.difficulty,
-                question_category_id=favorite.question.category_id,
-                question_category_name=favorite.question.category.name
-                if favorite.question.category
-                else None,
-                user_id=favorite.user_id,
-                added_at=favorite.added_at,
-            )
-            for favorite in favorites
-        ]
+    items = [
+        FavoriteQuestionInfo(
+            favorite_id=favorite.id,
+            question_id=favorite.question_id,
+            question_title=favorite.question.title,
+            question_difficulty=favorite.question.difficulty,
+            question_category_id=favorite.question.category_id,
+            question_category_name=favorite.question.category.name
+            if favorite.question.category
+            else None,
+            user_id=favorite.user_id,
+            added_at=favorite.added_at,
+        )
+        for favorite in favorites
+    ]
 
-        return UserFavoritesListResponse(
-            items=items,
-            total=total,
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении списка избранных вопросов: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка избранных вопросов",
-        )
+    return UserFavoritesListResponse(
+        items=items,
+        total=total,
+    )

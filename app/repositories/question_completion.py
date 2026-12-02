@@ -4,7 +4,6 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import case, delete, func, or_, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +20,13 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
     def __init__(self, session: AsyncSession):
         super().__init__(QuestionCompletion, session)
 
+    async def question_exists(self, question_id: UUID) -> bool:
+        from app.db.models.question import Question
+
+        return (
+            await self.session.scalar(select(Question.id).where(Question.id == question_id))
+        ) is not None
+
     async def mark_question_complete(
         self,
         user_id: UUID,
@@ -35,28 +41,24 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Объект QuestionCompletion или None если уже существует
         """
-        try:
-            # Проверяем, не отмечен ли уже вопрос как выполненный
-            existing = await self.get_completion(user_id, question_id)
-            if existing:
-                log.warning(
-                    f"⚠️ Вопрос {question_id} уже отмечен как выполненный для пользователя {user_id}"
-                )
-                return existing
-
-            # Создаем новую запись
-            completion = QuestionCompletion(
-                user_id=user_id,
-                question_id=question_id,
+        # Проверяем, не отмечен ли уже вопрос как выполненный
+        existing = await self.get_completion(user_id, question_id)
+        if existing:
+            log.warning(
+                f"⚠️ Вопрос {question_id} уже отмечен как выполненный для пользователя {user_id}"
             )
-            self.session.add(completion)
-            await self.session.flush()
+            return existing
 
-            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
-            return completion
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при отметке вопроса как выполненного: {e}")
-            raise
+        # Создаем новую запись
+        completion = QuestionCompletion(
+            user_id=user_id,
+            question_id=question_id,
+        )
+        self.session.add(completion)
+        await self.session.flush()
+
+        log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
+        return completion
 
     async def unmark_question_complete(
         self,
@@ -72,26 +74,22 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             True если отметка была удалена, False если не найдена
         """
-        try:
-            stmt = delete(QuestionCompletion).where(
-                (QuestionCompletion.user_id == user_id)
-                & (QuestionCompletion.question_id == question_id)
-            )
-            result = await self.session.execute(stmt)
+        stmt = delete(QuestionCompletion).where(
+            (QuestionCompletion.user_id == user_id)
+            & (QuestionCompletion.question_id == question_id)
+        )
+        result = await self.session.execute(stmt)
 
-            if result.rowcount > 0:
-                log.info(
-                    f"✅ Отметка выполнения удалена для вопроса {question_id} пользователя {user_id}"
-                )
-                return True
-            else:
-                log.warning(
-                    f"⚠️ Отметка выполнения не найдена для вопроса {question_id} пользователя {user_id}"
-                )
-                return False
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при удалении отметки выполнения: {e}")
-            raise
+        if result.rowcount > 0:
+            log.info(
+                f"✅ Отметка выполнения удалена для вопроса {question_id} пользователя {user_id}"
+            )
+            return True
+        else:
+            log.warning(
+                f"⚠️ Отметка выполнения не найдена для вопроса {question_id} пользователя {user_id}"
+            )
+            return False
 
     async def get_completion(
         self,
@@ -107,16 +105,12 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Объект QuestionCompletion или None
         """
-        try:
-            stmt = select(QuestionCompletion).where(
-                (QuestionCompletion.user_id == user_id)
-                & (QuestionCompletion.question_id == question_id)
-            )
-            result = await self.session.execute(stmt)
-            return result.scalar_one_or_none()
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении отметки выполнения: {e}")
-            raise
+        stmt = select(QuestionCompletion).where(
+            (QuestionCompletion.user_id == user_id)
+            & (QuestionCompletion.question_id == question_id)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def is_question_completed(
         self,
@@ -132,12 +126,8 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             True если вопрос выполнен, False иначе
         """
-        try:
-            completion = await self.get_completion(user_id, question_id)
-            return completion is not None
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при проверке выполнения вопроса: {e}")
-            raise
+        completion = await self.get_completion(user_id, question_id)
+        return completion is not None
 
     async def get_user_completed_questions(
         self,
@@ -153,39 +143,33 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Кортеж (список выполненных вопросов, общее количество)
         """
-        try:
-            # Подсчет общего количества
-            count_stmt = (
-                select(func.count())
-                .select_from(QuestionCompletion)
-                .where(QuestionCompletion.user_id == user_id)
+        # Подсчет общего количества
+        count_stmt = (
+            select(func.count())
+            .select_from(QuestionCompletion)
+            .where(QuestionCompletion.user_id == user_id)
+        )
+        count_result = await self.session.execute(count_stmt)
+        total = count_result.scalar_one()
+
+        # Получение списка с пагинацией
+        stmt = (
+            select(QuestionCompletion)
+            .where(QuestionCompletion.user_id == user_id)
+            .options(selectinload(QuestionCompletion.question))
+            .order_by(QuestionCompletion.completed_at.desc())
+        )
+
+        if pagination:
+            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(
+                pagination.limit
             )
-            count_result = await self.session.execute(count_stmt)
-            total = count_result.scalar_one()
 
-            # Получение списка с пагинацией
-            stmt = (
-                select(QuestionCompletion)
-                .where(QuestionCompletion.user_id == user_id)
-                .options(selectinload(QuestionCompletion.question))
-                .order_by(QuestionCompletion.completed_at.desc())
-            )
+        result = await self.session.execute(stmt)
+        completions = result.scalars().unique().all()
 
-            if pagination:
-                stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(
-                    pagination.limit
-                )
-
-            result = await self.session.execute(stmt)
-            completions = result.scalars().unique().all()
-
-            log.debug(
-                f"📖 Получено {len(completions)} выполненных вопросов для пользователя {user_id}"
-            )
-            return completions, total
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении выполненных вопросов: {e}")
-            raise
+        log.debug(f"📖 Получено {len(completions)} выполненных вопросов для пользователя {user_id}")
+        return completions, total
 
     async def get_user_completion_stats(
         self,
@@ -199,75 +183,70 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Словарь со статистикой
         """
-        try:
-            # Единый запрос для получения всей статистики
-            stmt = (
-                select(
-                    func.count().label("total"),
-                    func.sum(case((Question.difficulty == "easy", 1), else_=0)).label("easy"),
-                    func.sum(case((Question.difficulty == "medium", 1), else_=0)).label("medium"),
-                    func.sum(case((Question.difficulty == "hard", 1), else_=0)).label("hard"),
-                )
-                .select_from(QuestionCompletion)
-                .join(Question, Question.id == QuestionCompletion.question_id)
-                .where(QuestionCompletion.user_id == user_id)
+        # Единый запрос для получения всей статистики
+        stmt = (
+            select(
+                func.count().label("total"),
+                func.sum(case((Question.difficulty == "easy", 1), else_=0)).label("easy"),
+                func.sum(case((Question.difficulty == "medium", 1), else_=0)).label("medium"),
+                func.sum(case((Question.difficulty == "hard", 1), else_=0)).label("hard"),
             )
+            .select_from(QuestionCompletion)
+            .join(Question, Question.id == QuestionCompletion.question_id)
+            .where(QuestionCompletion.user_id == user_id)
+        )
 
-            result = await self.session.execute(stmt)
-            row = result.first()
+        result = await self.session.execute(stmt)
+        row = result.first()
 
-            # Если результатов нет, возвращаем нули
-            if not row or row.total is None:
-                stats = {
-                    "total_completed": 0,
-                    "easy_completed": 0,
-                    "medium_completed": 0,
-                    "hard_completed": 0,
-                }
-            else:
-                stats = {
-                    "total_completed": row.total,
-                    "easy_completed": row.easy or 0,
-                    "medium_completed": row.medium or 0,
-                    "hard_completed": row.hard or 0,
-                }
+        # Если результатов нет, возвращаем нули
+        if not row or row.total is None:
+            stats = {
+                "total_completed": 0,
+                "easy_completed": 0,
+                "medium_completed": 0,
+                "hard_completed": 0,
+            }
+        else:
+            stats = {
+                "total_completed": row.total,
+                "easy_completed": row.easy or 0,
+                "medium_completed": row.medium or 0,
+                "hard_completed": row.hard or 0,
+            }
 
-            # Дополнительно: количество вопросов по каждой сложности в системе
-            total_counts_stmt = (
-                select(Question.difficulty, func.count(Question.id).label("count"))
-                .group_by(Question.difficulty)
-                .where(
-                    or_(
-                        Question.user_id == user_id,
-                        Question.user_id.is_(None),
-                    )
+        # Дополнительно: количество вопросов по каждой сложности в системе
+        total_counts_stmt = (
+            select(Question.difficulty, func.count(Question.id).label("count"))
+            .group_by(Question.difficulty)
+            .where(
+                or_(
+                    Question.user_id == user_id,
+                    Question.user_id.is_(None),
                 )
             )
+        )
 
-            total_counts_result = await self.session.execute(total_counts_stmt)
-            total_counts = total_counts_result.all()
+        total_counts_result = await self.session.execute(total_counts_stmt)
+        total_counts = total_counts_result.all()
 
-            # Преобразуем в удобный формат
-            difficulty_totals = {"easy": 0, "medium": 0, "hard": 0, "all": 0}
-            for difficulty, count in total_counts:
-                difficulty_totals[difficulty] = count
-                difficulty_totals["all"] += count
+        # Преобразуем в удобный формат
+        difficulty_totals = {"easy": 0, "medium": 0, "hard": 0, "all": 0}
+        for difficulty, count in total_counts:
+            difficulty_totals[difficulty] = count
+            difficulty_totals["all"] += count
 
-            # Добавляем прогресс по каждой сложности (в процентах)
-            stats.update(
-                {
-                    "total": difficulty_totals["all"],
-                    "total_easy": difficulty_totals["easy"],
-                    "total_medium": difficulty_totals["medium"],
-                    "total_hard": difficulty_totals["hard"],
-                }
-            )
+        # Добавляем прогресс по каждой сложности (в процентах)
+        stats.update(
+            {
+                "total": difficulty_totals["all"],
+                "total_easy": difficulty_totals["easy"],
+                "total_medium": difficulty_totals["medium"],
+                "total_hard": difficulty_totals["hard"],
+            }
+        )
 
-            return stats
-
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении статистики выполнения: {e}")
-            raise
+        return stats
 
     async def get_user_completion_stats_by_category(
         self,
@@ -281,57 +260,53 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Список словарей со статистикой по категориям
         """
-        try:
-            # Получаем все категории с количеством выполненных вопросов
-            stmt = (
-                select(
-                    Category.id,
-                    Category.name,
-                    func.count(QuestionCompletion.id).label("completed_count"),
-                    func.count(Question.id).label("total_count"),
+        # Получаем все категории с количеством выполненных вопросов
+        stmt = (
+            select(
+                Category.id,
+                Category.name,
+                func.count(QuestionCompletion.id).label("completed_count"),
+                func.count(Question.id).label("total_count"),
+            )
+            .where(
+                or_(
+                    Question.user_id == user_id,
+                    Question.user_id.is_(None),
                 )
-                .where(
-                    or_(
-                        Question.user_id == user_id,
-                        Question.user_id.is_(None),
-                    )
-                )
-                .outerjoin(Question, Category.id == Question.category_id)
-                .outerjoin(
-                    QuestionCompletion,
-                    (Question.id == QuestionCompletion.question_id)
-                    & (QuestionCompletion.user_id == user_id),
-                )
-                .group_by(
-                    Category.id,
-                    Category.name,
-                )
-                .order_by(Category.name)
+            )
+            .outerjoin(Question, Category.id == Question.category_id)
+            .outerjoin(
+                QuestionCompletion,
+                (Question.id == QuestionCompletion.question_id)
+                & (QuestionCompletion.user_id == user_id),
+            )
+            .group_by(
+                Category.id,
+                Category.name,
+            )
+            .order_by(Category.name)
+        )
+
+        result = await self.session.execute(stmt)
+        rows = result.all()
+
+        stats = []
+        for row in rows:
+            category_id, category_name, completed_count, total_count = row
+            percentage = (completed_count / total_count * 100) if total_count > 0 else 0
+
+            stats.append(
+                {
+                    "category_id": str(category_id),
+                    "category_name": category_name,
+                    "completed_count": completed_count or 0,
+                    "total_count": total_count or 0,
+                    "percentage": round(percentage, 2),
+                }
             )
 
-            result = await self.session.execute(stmt)
-            rows = result.all()
-
-            stats = []
-            for row in rows:
-                category_id, category_name, completed_count, total_count = row
-                percentage = (completed_count / total_count * 100) if total_count > 0 else 0
-
-                stats.append(
-                    {
-                        "category_id": str(category_id),
-                        "category_name": category_name,
-                        "completed_count": completed_count or 0,
-                        "total_count": total_count or 0,
-                        "percentage": round(percentage, 2),
-                    }
-                )
-
-            log.debug(f"📊 Получена статистика по категориям для пользователя {user_id}")
-            return stats
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении статистики по категориям: {e}")
-            raise
+        log.debug(f"📊 Получена статистика по категориям для пользователя {user_id}")
+        return stats
 
     async def get_overall_completion_percentage(
         self,
@@ -345,34 +320,28 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         Returns:
             Процент выполнения (0-100)
         """
-        try:
-            # Общее количество опубликованных вопросов
-            total_stmt = (
-                select(func.count()).select_from(Question).where(Question.is_published == True)
-            )
+        # Общее количество опубликованных вопросов
+        total_stmt = select(func.count()).select_from(Question).where(Question.is_published == True)
 
-            user_filter = or_(Question.user_id == user_id, Question.user_id.is_(None))
-            total_stmt = total_stmt.where(user_filter)
+        user_filter = or_(Question.user_id == user_id, Question.user_id.is_(None))
+        total_stmt = total_stmt.where(user_filter)
 
-            total_result = await self.session.execute(total_stmt)
-            total_questions = total_result.scalar_one()
+        total_result = await self.session.execute(total_stmt)
+        total_questions = total_result.scalar_one()
 
-            if total_questions == 0:
-                return 0.0
+        if total_questions == 0:
+            return 0.0
 
-            # Количество выполненных вопросов
-            completed_stmt = (
-                select(func.count())
-                .select_from(QuestionCompletion)
-                .where(QuestionCompletion.user_id == user_id)
-            )
-            completed_result = await self.session.execute(completed_stmt)
-            completed_questions = completed_result.scalar_one()
+        # Количество выполненных вопросов
+        completed_stmt = (
+            select(func.count())
+            .select_from(QuestionCompletion)
+            .where(QuestionCompletion.user_id == user_id)
+        )
+        completed_result = await self.session.execute(completed_stmt)
+        completed_questions = completed_result.scalar_one()
 
-            percentage = (completed_questions / total_questions) * 100
+        percentage = (completed_questions / total_questions) * 100
 
-            log.debug(f"📊 Общий процент выполнения для пользователя {user_id}: {percentage:.2f}%")
-            return round(percentage, 2)
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении общего процента выполнения: {e}")
-            raise
+        log.debug(f"📊 Общий процент выполнения для пользователя {user_id}: {percentage:.2f}%")
+        return round(percentage, 2)

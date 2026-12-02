@@ -65,12 +65,6 @@ async def create_answer(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Ошибка при создании ответа: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при создании ответа",
-        )
 
 
 @router.get(
@@ -122,12 +116,6 @@ async def get_answers(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении ответов: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении ответов",
-        )
 
 
 @router.get(
@@ -159,38 +147,29 @@ async def get_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    try:
-        service = AnswerService.from_session(session)
-        answer = await service.get_answer(
-            answer_id,
-            question_id=question_id,
-            current_user=current_user,
-        )
+    service = AnswerService.from_session(session)
+    answer = await service.get_answer(
+        answer_id,
+        question_id=question_id,
+        current_user=current_user,
+    )
 
-        if not answer:
-            log.warning(f"⚠️ Ответ не найден: {answer_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден",
-            )
-
-        # Проверка, что ответ принадлежит вопросу
-        if answer.question_id != question_id:
-            log.warning(f"⚠️ Ответ {answer_id} не принадлежит вопросу {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
-            )
-
-        return answer
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении ответа: {str(e)}")
+    if not answer:
+        log.warning(f"⚠️ Ответ не найден: {answer_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении ответа",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден",
         )
+
+    # Проверка, что ответ принадлежит вопросу
+    if answer.question_id != question_id:
+        log.warning(f"⚠️ Ответ {answer_id} не принадлежит вопросу {question_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
+        )
+
+    return answer
 
 
 @router.put(
@@ -220,39 +199,30 @@ async def update_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    try:
-        service = AnswerService.from_session(session)
+    service = AnswerService.from_session(session)
 
-        # Проверка, что ответ принадлежит вопросу
-        answer = await service.get_answer(answer_id)
-        if not answer or answer.question_id != question_id:
-            log.warning(f"⚠️ Ответ {answer_id} не найден для вопроса {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
-            )
-
-        updated_answer = await service.update_answer(
-            answer_id,
-            data,
-        )
-
-        if not updated_answer:
-            log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден",
-            )
-
-        return updated_answer
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при обновлении ответа: {str(e)}")
+    # Проверка, что ответ принадлежит вопросу
+    answer = await service.get_answer(answer_id)
+    if not answer or answer.question_id != question_id:
+        log.warning(f"⚠️ Ответ {answer_id} не найден для вопроса {question_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении ответа",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
         )
+
+    updated_answer = await service.update_answer(
+        answer_id,
+        data,
+    )
+
+    if not updated_answer:
+        log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден",
+        )
+
+    return updated_answer
 
 
 @router.delete(
@@ -277,31 +247,22 @@ async def delete_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    try:
-        service = AnswerService.from_session(session)
+    service = AnswerService.from_session(session)
 
-        # Проверка, что ответ принадлежит вопросу
-        answer = await service.get_answer(answer_id)
-        if not answer or answer.question_id != question_id:
-            log.warning(f"⚠️ Ответ {answer_id} не найден для вопроса {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
-            )
-
-        deleted = await service.delete_answer(answer_id)
-
-        if not deleted:
-            log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Ответ с ID {answer_id} не найден",
-            )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении ответа: {str(e)}")
+    # Проверка, что ответ принадлежит вопросу
+    answer = await service.get_answer(answer_id)
+    if not answer or answer.question_id != question_id:
+        log.warning(f"⚠️ Ответ {answer_id} не найден для вопроса {question_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении ответа",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
+        )
+
+    deleted = await service.delete_answer(answer_id)
+
+    if not deleted:
+        log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ответ с ID {answer_id} не найден",
         )

@@ -38,12 +38,12 @@ MATRIX = {
     ("PATCH", "/api/v1/companies/{company_id}"): (401, 403, 400),
     ("DELETE", "/api/v1/companies/{company_id}"): (401, 403, 400),
     ("GET", "/api/v1/companies/{company_id}/questions"): (401, 404, 404),
-    ("POST", "/api/v1/questions/{question_id}/complete"): (401, 500, 500),
+    ("POST", "/api/v1/questions/{question_id}/complete"): (401, 404, 404),
     ("DELETE", "/api/v1/questions/{question_id}/complete"): (401, 404, 404),
     ("GET", "/api/v1/questions/{question_id}/is-completed"): (401, 200, 200),
     ("GET", "/api/v1/questions/completion/stats"): (401, 200, 200),
     ("GET", "/api/v1/questions/completion/stats-by-category"): (401, 200, 200),
-    ("POST", "/api/v1/questions/{question_id}/favorite"): (401, 500, 500),
+    ("POST", "/api/v1/questions/{question_id}/favorite"): (401, 404, 404),
     ("DELETE", "/api/v1/questions/{question_id}/favorite"): (401, 404, 404),
     ("GET", "/api/v1/questions/{question_id}/is-favorited"): (401, 200, 200),
     ("GET", "/api/v1/questions/favorites/list"): (401, 200, 200),
@@ -54,10 +54,10 @@ MATRIX = {
     ("GET", "/api/v1/roadmaps/{roadmap_slug}/detail"): (404, 404, 404),
     ("POST", "/api/v1/roadmaps/"): (401, 422, 422),
     ("PUT", "/api/v1/roadmaps/{roadmap_id}"): (401, 403, 404),
-    ("DELETE", "/api/v1/roadmaps/{roadmap_id}"): (401, 403, 500),
+    ("DELETE", "/api/v1/roadmaps/{roadmap_id}"): (401, 403, 404),
     ("POST", "/api/v1/roadmaps/{roadmap_id}/items"): (401, 422, 422),
     ("PUT", "/api/v1/roadmaps/items/{item_id}"): (401, 403, 404),
-    ("DELETE", "/api/v1/roadmaps/items/{item_id}"): (401, 403, 500),
+    ("DELETE", "/api/v1/roadmaps/items/{item_id}"): (401, 403, 404),
     ("POST", "/api/v1/auth/register"): (422, 422, 422),
     ("POST", "/api/v1/auth/login"): (422, 422, 422),
     ("POST", "/api/v1/auth/refresh"): (400, 200, 200),
@@ -72,14 +72,6 @@ MATRIX = {
     ("PATCH", "/api/v1/users/{user_id}"): (401, 403, 400),
     ("DELETE", "/api/v1/users/{user_id}"): (401, 403, 404),
     ("POST", "/api/v1/users/feedback"): (401, 422, 422),
-}
-
-# 500 вместо 404 на несуществующие ресурсы: чинится в T1.5
-KNOWN_500 = {
-    ("POST", "/api/v1/questions/{question_id}/complete"),
-    ("POST", "/api/v1/questions/{question_id}/favorite"),
-    ("DELETE", "/api/v1/roadmaps/{roadmap_id}"),
-    ("DELETE", "/api/v1/roadmaps/items/{item_id}"),
 }
 
 
@@ -115,7 +107,5 @@ async def test_access_matrix(key, client, user_client, admin_client):
         await hit(user_client, method, path),
         await hit(admin_client, method, path),
     )
-    if key in KNOWN_500:
-        assert 500 in got
-        pytest.xfail("known 500, fixed in T1.5")
+    assert 500 not in got
     assert got == expected

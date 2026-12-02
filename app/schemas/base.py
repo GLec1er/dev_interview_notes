@@ -25,6 +25,7 @@ class PaginationParams(BaseModel):
     page_number: int = Field(
         default=1,
         gt=0,
+        le=1_000_000,
         description="Номер страницы",
     )
 

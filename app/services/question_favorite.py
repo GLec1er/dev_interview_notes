@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.question_utils import QuestionFavorite
 from app.repositories.question_favorite import QuestionFavoriteRepository
@@ -47,16 +48,14 @@ class QuestionFavoriteService:
         Raises:
             ValueError: Если пользователь или вопрос не найдены
         """
-        try:
-            favorite = await self.repository.add_to_favorites(user_id, question_id)
+        if not await self.repository.question_exists(question_id):
+            raise NotFoundError("Вопрос не найден")
+        favorite = await self.repository.add_to_favorites(user_id, question_id)
 
-            if favorite:
-                log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
+        if favorite:
+            log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
 
-            return favorite
-        except Exception as e:
-            log.error(f"❌ Ошибка при добавлении вопроса в избранное: {str(e)}")
-            raise
+        return favorite
 
     async def remove_from_favorites(
         self,
@@ -72,18 +71,14 @@ class QuestionFavoriteService:
         Returns:
             True если удалено, False если не было в избранном
         """
-        try:
-            deleted = await self.repository.remove_from_favorites(user_id, question_id)
+        deleted = await self.repository.remove_from_favorites(user_id, question_id)
 
-            if deleted:
-                log.info(f"✅ Вопрос {question_id} удален из избранного пользователя {user_id}")
-            else:
-                log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {user_id}")
+        if deleted:
+            log.info(f"✅ Вопрос {question_id} удален из избранного пользователя {user_id}")
+        else:
+            log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {user_id}")
 
-            return deleted
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении вопроса из избранного: {str(e)}")
-            raise
+        return deleted
 
     async def is_question_favorited(
         self,
@@ -99,12 +94,8 @@ class QuestionFavoriteService:
         Returns:
             True если вопрос в избранном, False иначе
         """
-        try:
-            is_favorited = await self.repository.is_question_favorited(user_id, question_id)
-            return is_favorited
-        except Exception as e:
-            log.error(f"❌ Ошибка при проверке избранного вопроса: {str(e)}")
-            raise
+        is_favorited = await self.repository.is_question_favorited(user_id, question_id)
+        return is_favorited
 
     async def get_user_favorite_questions(
         self,
@@ -124,18 +115,14 @@ class QuestionFavoriteService:
         Returns:
             Кортеж (список избранных вопросов, общее количество)
         """
-        try:
-            favorites, total = await self.repository.get_user_favorite_questions(
-                user_id,
-                pagination,
-                q=q,
-                category_id=category_id,
-                sort_by=sort_by,
-                sort_dir=sort_dir,
-            )
+        favorites, total = await self.repository.get_user_favorite_questions(
+            user_id,
+            pagination,
+            q=q,
+            category_id=category_id,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+        )
 
-            log.debug(f"📖 Получено {len(favorites)} избранных вопросов для пользователя {user_id}")
-            return favorites, total
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении избранных вопросов: {str(e)}")
-            raise
+        log.debug(f"📖 Получено {len(favorites)} избранных вопросов для пользователя {user_id}")
+        return favorites, total

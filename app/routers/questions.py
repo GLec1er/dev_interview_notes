@@ -62,12 +62,6 @@ async def create_question(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Ошибка при создании вопроса: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при создании вопроса",
-        )
 
 
 @router.get(
@@ -88,25 +82,17 @@ async def get_questions(
     pagination: PaginationParams = Depends(),
 ):
     """Получить список вопросов с фильтрацией, сортировкой и пагинацией."""
-    try:
-        service = QuestionService.from_session(session)
-        question_list, total = await service.get_many(
-            current_user=current_user,
-            filters=filters,
-            sort=sort,
-            pagination=pagination,
-        )
-        return QuestionListResponse(
-            items=question_list,
-            total=total,
-        )
-
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении списка вопросов: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка вопросов",
-        )
+    service = QuestionService.from_session(session)
+    question_list, total = await service.get_many(
+        current_user=current_user,
+        filters=filters,
+        sort=sort,
+        pagination=pagination,
+    )
+    return QuestionListResponse(
+        items=question_list,
+        total=total,
+    )
 
 
 @router.get(
@@ -136,26 +122,17 @@ async def get_question(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    try:
-        service = QuestionService.from_session(session)
-        question = await service.get_one(question_id, current_user)
+    service = QuestionService.from_session(session)
+    question = await service.get_one(question_id, current_user)
 
-        if not question:
-            log.warning(f"⚠️ Вопрос не найден: {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Вопрос с ID {question_id} не найден",
-            )
-
-        return question
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении вопроса: {str(e)}")
+    if not question:
+        log.warning(f"⚠️ Вопрос не найден: {question_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении вопроса",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Вопрос с ID {question_id} не найден",
         )
+
+    return question
 
 
 @router.put(
@@ -205,14 +182,6 @@ async def update_question(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при обновлении вопроса: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении вопроса",
-        )
 
 
 @router.delete(
@@ -235,21 +204,12 @@ async def delete_question(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    try:
-        service = QuestionService.from_session(session)
-        deleted = await service.delete_question(question_id)
+    service = QuestionService.from_session(session)
+    deleted = await service.delete_question(question_id)
 
-        if not deleted:
-            log.warning(f"⚠️ Вопрос не найден для удаления: {question_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Вопрос с ID {question_id} не найден",
-            )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении вопроса: {str(e)}")
+    if not deleted:
+        log.warning(f"⚠️ Вопрос не найден для удаления: {question_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении вопроса",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Вопрос с ID {question_id} не найден",
         )

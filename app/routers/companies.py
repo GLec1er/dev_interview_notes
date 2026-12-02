@@ -60,12 +60,6 @@ async def create_company(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Ошибка при создании компании: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при создании компании",
-        )
 
 
 @router.get(
@@ -93,19 +87,11 @@ async def get_companies(
     Returns:
         CompanyListResponse со списком компаний
     """
-    try:
-        service = CompanyService.from_session(session)
-        return await service.get_many(
-            pagination=pagination,
-            include_inactive=include_inactive and current_user.is_admin,
-        )
-    except Exception as e:
-        raise
-        log.error(f"❌ Ошибка при получении списка компаний: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка компаний",
-        )
+    service = CompanyService.from_session(session)
+    return await service.get_many(
+        pagination=pagination,
+        include_inactive=include_inactive and current_user.is_admin,
+    )
 
 
 @router.get(
@@ -136,30 +122,21 @@ async def get_companies_with_questions(
     Returns:
         CompanyListResponse со списком компаний с информацией о вопросах
     """
-    try:
-        service = CompanyService.from_session(session)
-        normalized_query = (q or "").strip()
-        if len(normalized_query) > 200:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="q must be at most 200 characters",
-            )
-        return await service.get_with_questions(
-            level=level,
-            current_user=current_user,
-            pagination=pagination,
-            include_inactive=include_inactive and current_user.is_admin,
-            q=normalized_query or None,
-            has_questions=has_questions,
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении списка компаний с вопросами: {str(e)}")
+    service = CompanyService.from_session(session)
+    normalized_query = (q or "").strip()
+    if len(normalized_query) > 200:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка компаний",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="q must be at most 200 characters",
         )
+    return await service.get_with_questions(
+        level=level,
+        current_user=current_user,
+        pagination=pagination,
+        include_inactive=include_inactive and current_user.is_admin,
+        q=normalized_query or None,
+        has_questions=has_questions,
+    )
 
 
 @router.get(
@@ -188,23 +165,14 @@ async def get_company(
     Raises:
         HTTPException: Если компания не найдена
     """
-    try:
-        service = CompanyService.from_session(session)
-        company = await service.get_one(company_id, is_admin=current_user.is_admin)
-        if not company:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Компания с ID {company_id} не найдена",
-            )
-        return company
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении компании: {str(e)}")
+    service = CompanyService.from_session(session)
+    company = await service.get_one(company_id, is_admin=current_user.is_admin)
+    if not company:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении компании",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Компания с ID {company_id} не найдена",
         )
+    return company
 
 
 @router.patch(
@@ -240,13 +208,6 @@ async def update_company(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        raise
-        log.error(f"❌ Ошибка при обновлении компании: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении компании",
-        )
 
 
 @router.delete(
@@ -276,12 +237,6 @@ async def delete_company(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении компании: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении компании",
         )
 
 
@@ -326,10 +281,4 @@ async def get_company_questions(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении вопросов компании: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении вопросов компании",
         )

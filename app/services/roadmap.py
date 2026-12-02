@@ -5,7 +5,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.loggers import log
 from app.db.models.question import Category, Question, Roadmap, RoadmapItem
 from app.repositories.category import CategoryRepository
 from app.repositories.question import QuestionRepository
@@ -68,47 +67,41 @@ class RoadmapService:
         Returns:
             RoadmapResponse с созданной дорожной картой
         """
-        try:
-            # Генерируем slug
-            slug = self._generate_slug(data.title)
+        # Генерируем slug
+        slug = self._generate_slug(data.title)
 
-            # Создаем roadmap
-            roadmap = Roadmap(
-                title=data.title,
-                slug=slug,
-                profession=data.profession,
-                description=data.description,
-            )
+        # Создаем roadmap
+        roadmap = Roadmap(
+            title=data.title,
+            slug=slug,
+            profession=data.profession,
+            description=data.description,
+        )
 
-            self.session.add(roadmap)
-            await self.session.flush()
+        self.session.add(roadmap)
+        await self.session.flush()
 
-            # Добавляем элементы roadmap
-            if data.roadmap_items:
-                for idx, item_data in enumerate(data.roadmap_items):
-                    # Проверяем, что категория существует
-                    category = await self.category_repo.get_by_id(item_data.category_id)
-                    if not category:
-                        raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
+        # Добавляем элементы roadmap
+        if data.roadmap_items:
+            for idx, item_data in enumerate(data.roadmap_items):
+                # Проверяем, что категория существует
+                category = await self.category_repo.get_by_id(item_data.category_id)
+                if not category:
+                    raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
 
-                    roadmap_item = RoadmapItem(
-                        roadmap_id=roadmap.id,
-                        category_id=item_data.category_id,
-                        question_ids=item_data.question_ids or [],
-                        order=item_data.order if item_data.order else idx,
-                        title=item_data.title,
-                    )
-                    self.session.add(roadmap_item)
+                roadmap_item = RoadmapItem(
+                    roadmap_id=roadmap.id,
+                    category_id=item_data.category_id,
+                    question_ids=item_data.question_ids or [],
+                    order=item_data.order if item_data.order else idx,
+                    title=item_data.title,
+                )
+                self.session.add(roadmap_item)
 
-            await self.session.commit()
+        await self.session.commit()
 
-            # Перезагружаем roadmap с элементами
-            return await self.get_roadmap_by_id(roadmap.id)
-
-        except Exception as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при создании roadmap: {e}")
-            raise
+        # Перезагружаем roadmap с элементами
+        return await self.get_roadmap_by_id(roadmap.id)
 
     async def get_roadmap_by_id(self, roadmap_id: UUID) -> RoadmapResponse:
         """Получить roadmap по ID.
@@ -289,30 +282,24 @@ class RoadmapService:
         Returns:
             Обновленная RoadmapResponse
         """
-        try:
-            roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
-            if not roadmap:
-                raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
+        roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
+        if not roadmap:
+            raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
 
-            # Обновляем поля
-            if data.title:
-                roadmap.title = data.title
-                roadmap.slug = self._generate_slug(data.title)
-            if data.profession:
-                roadmap.profession = data.profession
-            if data.description is not None:
-                roadmap.description = data.description
-            if data.is_active is not None:
-                roadmap.is_active = data.is_active
+        # Обновляем поля
+        if data.title:
+            roadmap.title = data.title
+            roadmap.slug = self._generate_slug(data.title)
+        if data.profession:
+            roadmap.profession = data.profession
+        if data.description is not None:
+            roadmap.description = data.description
+        if data.is_active is not None:
+            roadmap.is_active = data.is_active
 
-            await self.session.commit()
+        await self.session.commit()
 
-            return await self.get_roadmap_by_id(roadmap_id)
-
-        except Exception as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при обновлении roadmap: {e}")
-            raise
+        return await self.get_roadmap_by_id(roadmap_id)
 
     async def delete_roadmap(self, roadmap_id: UUID) -> bool:
         """Удалить roadmap.
@@ -337,39 +324,33 @@ class RoadmapService:
         Returns:
             RoadmapItemResponse
         """
-        try:
-            # Проверяем, что roadmap существует
-            roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
-            if not roadmap:
-                raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
+        # Проверяем, что roadmap существует
+        roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
+        if not roadmap:
+            raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
 
-            # Проверяем категорию только если она указана
-            if item_data.category_id:
-                category = await self.category_repo.get_by_id(item_data.category_id)
-                if not category:
-                    raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
+        # Проверяем категорию только если она указана
+        if item_data.category_id:
+            category = await self.category_repo.get_by_id(item_data.category_id)
+            if not category:
+                raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
 
-            # Получаем максимальный order
-            items = await self.roadmap_item_repo.get_by_roadmap_id(roadmap_id)
-            max_order = max([item.order for item in items], default=0)
+        # Получаем максимальный order
+        items = await self.roadmap_item_repo.get_by_roadmap_id(roadmap_id)
+        max_order = max([item.order for item in items], default=0)
 
-            roadmap_item = RoadmapItem(
-                roadmap_id=roadmap_id,
-                category_id=item_data.category_id,
-                question_ids=item_data.question_ids or [],
-                order=item_data.order if item_data.order > 0 else max_order + 1,
-                title=item_data.title,
-            )
+        roadmap_item = RoadmapItem(
+            roadmap_id=roadmap_id,
+            category_id=item_data.category_id,
+            question_ids=item_data.question_ids or [],
+            order=item_data.order if item_data.order > 0 else max_order + 1,
+            title=item_data.title,
+        )
 
-            self.session.add(roadmap_item)
-            await self.session.commit()
+        self.session.add(roadmap_item)
+        await self.session.commit()
 
-            return RoadmapItemResponse.model_validate(roadmap_item)
-
-        except Exception as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при добавлении элемента roadmap: {e}")
-            raise
+        return RoadmapItemResponse.model_validate(roadmap_item)
 
     async def update_roadmap_item(self, item_id: UUID, data: dict) -> RoadmapItemResponse:
         """Обновить элемент roadmap.
@@ -381,40 +362,34 @@ class RoadmapService:
         Returns:
             RoadmapItemResponse
         """
-        try:
-            # Используем правильный метод для получения одного элемента
-            item = await self.roadmap_item_repo.get_by_item_id(item_id)
-            if not item:
-                raise ValueError(f"Элемент с ID {item_id} не найден")
+        # Используем правильный метод для получения одного элемента
+        item = await self.roadmap_item_repo.get_by_item_id(item_id)
+        if not item:
+            raise ValueError(f"Элемент с ID {item_id} не найден")
 
-            # Обновляем поля
-            if "category_id" in data and data["category_id"]:
-                category = await self.category_repo.get_by_id(data["category_id"])
-                if not category:
-                    raise ValueError(f"Категория с ID {data['category_id']} не найдена")
-                item.category_id = data["category_id"]
-            elif "category_id" in data and data["category_id"] is None:
-                # Если передан None, сбрасываем категорию
-                item.category_id = None
+        # Обновляем поля
+        if "category_id" in data and data["category_id"]:
+            category = await self.category_repo.get_by_id(data["category_id"])
+            if not category:
+                raise ValueError(f"Категория с ID {data['category_id']} не найдена")
+            item.category_id = data["category_id"]
+        elif "category_id" in data and data["category_id"] is None:
+            # Если передан None, сбрасываем категорию
+            item.category_id = None
 
-            if "question_ids" in data:
-                item.question_ids = data["question_ids"] or []
+        if "question_ids" in data:
+            item.question_ids = data["question_ids"] or []
 
-            if "order" in data and data["order"] is not None:
-                item.order = data["order"]
+        if "order" in data and data["order"] is not None:
+            item.order = data["order"]
 
-            if "title" in data:
-                item.title = data["title"] or None
+        if "title" in data:
+            item.title = data["title"] or None
 
-            await self.session.commit()
-            await self.session.refresh(item)
+        await self.session.commit()
+        await self.session.refresh(item)
 
-            return RoadmapItemResponse.model_validate(item)
-
-        except Exception as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при обновлении элемента roadmap: {e}")
-            raise
+        return RoadmapItemResponse.model_validate(item)
 
     async def delete_roadmap_item(self, item_id: UUID) -> bool:
         """Удалить элемент roadmap.

@@ -42,17 +42,9 @@ class AuthService:
         user_data: UserCreate,
     ) -> dict[str, Any]:
         """Регистрация нового пользователя."""
-        try:
-            user = await self.user_repository.create(user_data=user_data)
-            log.info(f"✅ Пользователь зарегистрирован: {user.email}")
-            return user
-
-        except ValueError as e:
-            log.warning(f"⚠️ Ошибка валидации: {e}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Неожиданная ошибка: {e}")
-            raise ValueError("Внутренняя ошибка сервера")
+        user = await self.user_repository.create(user_data=user_data)
+        log.info(f"✅ Пользователь зарегистрирован: {user.email}")
+        return user
 
     async def login(
         self,
@@ -61,82 +53,73 @@ class AuthService:
         """Аутентификация пользователя"""
 
         current_time = datetime.now(timezone.utc)
+        await asyncio.sleep(0.1)
 
-        try:
-            await asyncio.sleep(0.1)
+        # 1. Получаем пользователя
+        user = await self.user_repository.get_by(
+            email=login_data.email.lower().strip(),
+            is_active=True,
+        )
+        if not user:
+            log.warning(f"⚠️ Попытка входа с несуществующим email: {login_data.email[:10]}...")
+            raise ValueError("Invalid credentials")
 
-            # 1. Получаем пользователя
-            user = await self.user_repository.get_by(
-                email=login_data.email.lower().strip(),
-                is_active=True,
+        # 2. Проверяем/разблокируем при необходимости
+        await self.user_repository.unlock_user_if_expired(user.id)
+
+        # 3. Перечитываем пользователя после возможной разблокировки
+        user = await self.user_repository.get(user.id)
+        if not user:
+            raise ValueError("User not found")
+
+        # 4. Проверяем, не заблокирован ли он сейчас
+        if user.locked_until and user.locked_until > current_time:
+            lock_time_min = (user.locked_until - current_time).total_seconds() // 60
+            log.warning(
+                f"🚫 Заблокированный аккаунт: {user.email}, осталось: {int(lock_time_min)} мин"
             )
-            if not user:
-                log.warning(f"⚠️ Попытка входа с несуществующим email: {login_data.email[:10]}...")
-                raise ValueError("Invalid credentials")
+            raise ValueError(
+                f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes"
+            )
 
-            # 2. Проверяем/разблокируем при необходимости
-            await self.user_repository.unlock_user_if_expired(user.id)
+        # 5. Проверяем пароль
+        # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
+        password_valid, new_hash = await self.security.averify_and_update(
+            login_data.password, user.password
+        )
 
-            # 3. Перечитываем пользователя после возможной разблокировки
-            user = await self.user_repository.get(user.id)
-            if not user:
-                raise ValueError("User not found")
+        if not password_valid:
+            # 6. 💥 Атомарно обрабатываем неудачную попытку
+            attempts, locked_until = await self.user_repository.increment_failed_login_attempts(
+                user.id
+            )
 
-            # 4. Проверяем, не заблокирован ли он сейчас
-            if user.locked_until and user.locked_until > current_time:
-                lock_time_min = (user.locked_until - current_time).total_seconds() // 60
-                log.warning(
-                    f"🚫 Заблокированный аккаунт: {user.email}, осталось: {int(lock_time_min)} мин"
-                )
+            # После увеличения счетчика проверяем, не заблокировался ли пользователь
+            if locked_until and locked_until > current_time:
+                lock_time_min = (locked_until - current_time).total_seconds() // 60
+                log.warning(f"🚫 Аккаунт заблокирован после {attempts} попыток: {user.email}")
                 raise ValueError(
-                    f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes"
+                    f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes"
                 )
 
-            # 5. Проверяем пароль
-            # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
-            password_valid, new_hash = await self.security.averify_and_update(
-                login_data.password, user.password
-            )
+            log.warning(f"⚠️ Неверный пароль: {user.email}, попытка #{attempts}")
+            raise ValueError("Invalid credentials")
 
-            if not password_valid:
-                # 6. 💥 Атомарно обрабатываем неудачную попытку
-                attempts, locked_until = await self.user_repository.increment_failed_login_attempts(
-                    user.id
-                )
+        # 7. ✅ Успешный вход — сбрасываем счётчик
+        await self.user_repository.reset_failed_login_attempts(user.id)
 
-                # После увеличения счетчика проверяем, не заблокировался ли пользователь
-                if locked_until and locked_until > current_time:
-                    lock_time_min = (locked_until - current_time).total_seconds() // 60
-                    log.warning(f"🚫 Аккаунт заблокирован после {attempts} попыток: {user.email}")
-                    raise ValueError(
-                        f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes"
-                    )
+        # 7b. Старый хеш (bcrypt) молча заменяем на актуальный (argon2id)
+        if new_hash:
+            await self.user_repository.rehash_password(user.id, new_hash)
 
-                log.warning(f"⚠️ Неверный пароль: {user.email}, попытка #{attempts}")
-                raise ValueError("Invalid credentials")
+        # 8. Обновляем last_login
+        await self.user_repository.update_last_login(user.id)
 
-            # 7. ✅ Успешный вход — сбрасываем счётчик
-            await self.user_repository.reset_failed_login_attempts(user.id)
-
-            # 7b. Старый хеш (bcrypt) молча заменяем на актуальный (argon2id)
-            if new_hash:
-                await self.user_repository.rehash_password(user.id, new_hash)
-
-            # 8. Обновляем last_login
-            await self.user_repository.update_last_login(user.id)
-
-            log.info(f"✅ Успешный вход: {user.email}")
-            return {
-                "user": user,
-                "tokens": self.security.create_tokens(user.id, user.token_version),
-            }
-
-        except ValueError as e:
-            log.warning(f"⚠️ Ошибка входа: {str(e)[:50]}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Неожиданная ошибка при входе: {e}")
-            raise
+        log.info(f"✅ Успешный вход: {user.email}")
+        return {
+            "user": user,
+            "tokens": self.security.create_tokens(user.id, user.token_version),
+        }
 
     @staticmethod
     def hash_reset_token(token: str) -> str:

@@ -55,36 +55,29 @@ class QuestionService:
         Raises:
             ValueError: Если вопрос с таким слагом уже существует
         """
-        try:
-            # Для обычных пользователей вопрос будет привязан к их ID, для админов - без привязки
-            question_user = None
-            if not current_user.is_admin:
-                question_user = current_user.id
+        # Для обычных пользователей вопрос будет привязан к их ID, для админов - без привязки
+        question_user = None
+        if not current_user.is_admin:
+            question_user = current_user.id
 
-            question = await self.repository.create(
-                obj_in=data,
-                user_id=question_user,
-            )
-            # После flush server_default-поля истекли, а связи не загружены:
-            # без явной подгрузки model_validate запустит ленивую загрузку вне greenlet.
-            await self.repository.session.refresh(
-                question,
-                attribute_names=[
-                    "created_at",
-                    "updated_at",
-                    "answers",
-                    "category",
-                    "company_links",
-                ],
-            )
-            log.info(f"✅ Вопрос успешно создан: {question.id}")
-            return QuestionResponse.model_validate(question)
-        except ValueError as e:
-            log.warning(f"⚠️ Валидация не пройдена: {e}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при создании вопроса: {str(e)}")
-            raise
+        question = await self.repository.create(
+            obj_in=data,
+            user_id=question_user,
+        )
+        # После flush server_default-поля истекли, а связи не загружены:
+        # без явной подгрузки model_validate запустит ленивую загрузку вне greenlet.
+        await self.repository.session.refresh(
+            question,
+            attribute_names=[
+                "created_at",
+                "updated_at",
+                "answers",
+                "category",
+                "company_links",
+            ],
+        )
+        log.info(f"✅ Вопрос успешно создан: {question.id}")
+        return QuestionResponse.model_validate(question)
 
     async def get_many(
         self,
@@ -102,23 +95,18 @@ class QuestionService:
         Returns:
             Словарь с ключами "items" (список вопросов) и "total" (общее количество)
         """
-        try:
-            question_list, total = await self.repository.get_questions_list(
-                current_user=current_user,
-                filters=filters,
-                sort=sort,
-                pagination=pagination,
-            )
+        question_list, total = await self.repository.get_questions_list(
+            current_user=current_user,
+            filters=filters,
+            sort=sort,
+            pagination=pagination,
+        )
 
-            # Преобразуем модели в схемы ответа
-            question_list = [QuestionResponse.model_validate(q) for q in question_list]
+        # Преобразуем модели в схемы ответа
+        question_list = [QuestionResponse.model_validate(q) for q in question_list]
 
-            log.debug(f"📖 Получено {len(question_list)} из {total} вопросов")
-            return question_list, total
-
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении списка вопросов: {str(e)}")
-            raise
+        log.debug(f"📖 Получено {len(question_list)} из {total} вопросов")
+        return question_list, total
 
     async def get_one(
         self,
@@ -133,17 +121,13 @@ class QuestionService:
         Returns:
             QuestionResponse или None
         """
-        try:
-            question = await self.repository.get_by_id(question_id, current_user)
+        question = await self.repository.get_by_id(question_id, current_user)
 
-            if not question:
-                log.warning(f"⚠️ Вопрос не найден: {question_id}")
-                return None
+        if not question:
+            log.warning(f"⚠️ Вопрос не найден: {question_id}")
+            return None
 
-            return QuestionResponse.model_validate(question)
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении вопроса: {str(e)}")
-            raise
+        return QuestionResponse.model_validate(question)
 
     async def update_question(
         self,
@@ -163,36 +147,30 @@ class QuestionService:
         Raises:
             ValueError: Если новый слаг уже существует
         """
-        try:
-            # Проверка существования вопроса
-            existing_question = await self.repository.get_by_id(
-                question_id,
-                current_user,
-            )
-            if not existing_question:
-                log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")
-                return None
-
-            # Подготовка данных для обновления
-            update_data = data.model_dump(exclude_unset=True)
-
-            # Обновление в БД
-            updated_question = await self.repository.update(
-                question_id,
-                current_user,
-                **update_data,
-            )
-
-            if updated_question:
-                log.info(f"✅ Вопрос успешно обновлен: {question_id}")
-                return QuestionUpdateResponse.model_validate(updated_question)
-
+        # Проверка существования вопроса
+        existing_question = await self.repository.get_by_id(
+            question_id,
+            current_user,
+        )
+        if not existing_question:
+            log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")
             return None
-        except ValueError:
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при обновлении вопроса: {str(e)}")
-            raise
+
+        # Подготовка данных для обновления
+        update_data = data.model_dump(exclude_unset=True)
+
+        # Обновление в БД
+        updated_question = await self.repository.update(
+            question_id,
+            current_user,
+            **update_data,
+        )
+
+        if updated_question:
+            log.info(f"✅ Вопрос успешно обновлен: {question_id}")
+            return QuestionUpdateResponse.model_validate(updated_question)
+
+        return None
 
     async def delete_question(
         self,
@@ -206,15 +184,11 @@ class QuestionService:
         Returns:
             True если вопрос удален, False если не найден
         """
-        try:
-            deleted = await self.repository.delete(question_id)
+        deleted = await self.repository.delete(question_id)
 
-            if deleted:
-                log.info(f"✅ Вопрос успешно удален: {question_id}")
-            else:
-                log.warning(f"⚠️ Вопрос не найден для удаления: {question_id}")
+        if deleted:
+            log.info(f"✅ Вопрос успешно удален: {question_id}")
+        else:
+            log.warning(f"⚠️ Вопрос не найден для удаления: {question_id}")
 
-            return deleted
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении вопроса: {str(e)}")
-            raise
+        return deleted

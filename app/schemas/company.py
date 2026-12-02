@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.db.models.question import LevelCompanyInterview
 from app.schemas.question import QuestionResponse
 
 
@@ -17,11 +18,7 @@ class CompanyBase(BaseModel):
         max_length=200,
         description="Название компании",
     )
-    level: str = Field(
-        None,
-        min_length=1,
-        max_length=100,
-    )
+    level: LevelCompanyInterview | None = Field(None, description="Уровень интервью")
     slug: str = Field(
         ...,
         min_length=1,

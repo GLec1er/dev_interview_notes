@@ -147,16 +147,11 @@ class UserRepository(
 
     async def update_last_login(self, user_id: UUID) -> None:
         """Обновить время последнего входа."""
-        try:
-            stmt = update(User).where(User.id == user_id).values(last_login=func.now())
-            await self.session.execute(stmt)
-            await self.session.flush()
-            await self.session.commit()
-            log.debug(f"🔄 Время входа обновлено для пользователя: {user_id}")
-
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при обновлении времени входа: {e}")
-            raise
+        stmt = update(User).where(User.id == user_id).values(last_login=func.now())
+        await self.session.execute(stmt)
+        await self.session.flush()
+        await self.session.commit()
+        log.debug(f"🔄 Время входа обновлено для пользователя: {user_id}")
 
     async def rehash_password(self, user_id: UUID, hashed_password: str) -> None:
         """Заменить хеш на актуальный без отзыва токенов; коммит — в вызывающем коде."""

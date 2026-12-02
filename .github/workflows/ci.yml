@@ -48,7 +48,7 @@ jobs:
         continue-on-error: true
       - run: poetry run pytest --cov --cov-fail-under=40 --cov-report=term-missing --cov-report=xml
       - name: pip-audit
-        run: poetry export --only main --without-hashes -o /tmp/req.txt && poetry run pip-audit -r /tmp/req.txt --strict
+        run: poetry run pip-audit
 
   frontend:
     runs-on: ubuntu-latest

@@ -35,32 +35,20 @@ class BaseRepository(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
 
     async def get(self, id: UUID) -> ModelType | None:
         """Получить объект по ID."""
-        try:
-            result = await self.session.get(self.model, id)
-            return result
-        except SQLAlchemyError as e:
-            log.error(f"Ошибка при получении {self.model.__name__}: {e}")
-            raise
+        result = await self.session.get(self.model, id)
+        return result
 
     async def get_by(self, **filters) -> ModelType | None:
         """Получить объект по фильтрам."""
-        try:
-            query = select(self.model).filter_by(**filters)
-            result = await self.session.execute(query)
-            return result.scalar_one_or_none()
-        except SQLAlchemyError as e:
-            log.error(f"Ошибка при получении {self.model.__name__}: {e}")
-            raise
+        query = select(self.model).filter_by(**filters)
+        result = await self.session.execute(query)
+        return result.scalar_one_or_none()
 
     async def get_multi(self, skip: int = 0, limit: int = 100, **filters) -> list[ModelType]:
         """Получить список объектов с пагинацией."""
-        try:
-            query = select(self.model).filter_by(**filters).offset(skip).limit(limit)
-            result = await self.session.execute(query)
-            return result.scalars().all()
-        except SQLAlchemyError as e:
-            log.error(f"Ошибка при получении списка {self.model.__name__}: {e}")
-            raise
+        query = select(self.model).filter_by(**filters).offset(skip).limit(limit)
+        result = await self.session.execute(query)
+        return result.scalars().all()
 
     async def create(self, obj_in: CreateSchemaType, **extra_data) -> ModelType:
         """Создать новый объект."""
@@ -124,13 +112,9 @@ class BaseRepository(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
 
     async def exists(self, **filters) -> bool:
         """Проверить существование объекта."""
-        try:
-            query = select(self.model.id).filter_by(**filters).limit(1)
-            result = await self.session.execute(query)
-            return result.scalar_one_or_none() is not None
-        except SQLAlchemyError as e:
-            log.error(f"Ошибка при проверке существования {self.model.__name__}: {e}")
-            raise
+        query = select(self.model.id).filter_by(**filters).limit(1)
+        result = await self.session.execute(query)
+        return result.scalar_one_or_none() is not None
 
     async def _apply_filters(
         self,

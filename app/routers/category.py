@@ -55,12 +55,6 @@ async def create_category(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Ошибка при создании категории: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при создании категории",
-        )
 
 
 @router.get(
@@ -88,19 +82,12 @@ async def get_categories(
     Returns:
         CategoryListResponse
     """
-    try:
-        service = CategoryService.from_session(session)
-        return await service.get_many(
-            pagination,
-            include_inactive and current_user.is_admin,
-            current_user.id,
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении списка категорий: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка категорий",
-        )
+    service = CategoryService.from_session(session)
+    return await service.get_many(
+        pagination,
+        include_inactive and current_user.is_admin,
+        current_user.id,
+    )
 
 
 @router.get(
@@ -129,26 +116,17 @@ async def get_category(
     Raises:
         HTTPException: Если категория не найдена
     """
-    try:
-        service = CategoryService.from_session(session)
-        category = await service.get_one(category_id)
+    service = CategoryService.from_session(session)
+    category = await service.get_one(category_id)
 
-        if not category:
-            log.warning(f"⚠️ Категория не найдена: {category_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Категория с ID {category_id} не найдена",
-            )
-
-        return category
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении категории: {str(e)}")
+    if not category:
+        log.warning(f"⚠️ Категория не найдена: {category_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении категории",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Категория с ID {category_id} не найдена",
         )
+
+    return category
 
 
 @router.put(
@@ -193,14 +171,6 @@ async def update_category(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при обновлении категории: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении категории",
-        )
 
 
 @router.delete(
@@ -244,12 +214,4 @@ async def delete_category(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении категории: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении категории",
         )

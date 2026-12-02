@@ -48,19 +48,12 @@ class CategoryService:
         Raises:
             ValueError: Если категория с таким именем или слагом уже существует
         """
-        try:
-            # Проверяем уникальность имени и слага
-            await self._validate_unique_category(data.name, data.slug)
+        # Проверяем уникальность имени и слага
+        await self._validate_unique_category(data.name, data.slug)
 
-            category = await self.repository.create(data)
-            log.info(f"✅ Категория успешно создана: {category.id}")
-            return CategoryResponse.model_validate(category)
-        except ValueError as e:
-            log.warning(f"⚠️ Валидация не пройдена: {e}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при создании категории: {str(e)}")
-            raise
+        category = await self.repository.create(data)
+        log.info(f"✅ Категория успешно создана: {category.id}")
+        return CategoryResponse.model_validate(category)
 
     async def get_many(
         self,
@@ -78,24 +71,20 @@ class CategoryService:
         Returns:
             CategoryListResponse
         """
-        try:
-            categories, total = await self.repository.get_many(
-                pagination=pagination,
-                include_inactive=include_inactive,
-                current_user_id=current_user_id,
+        categories, total = await self.repository.get_many(
+            pagination=pagination,
+            include_inactive=include_inactive,
+            current_user_id=current_user_id,
+        )
+
+        # Получаем количество вопросов для каждой категории
+        for category in categories:
+            category.question_count = await self.repository.get_question_count(
+                category.id, current_user_id
             )
 
-            # Получаем количество вопросов для каждой категории
-            for category in categories:
-                category.question_count = await self.repository.get_question_count(
-                    category.id, current_user_id
-                )
-
-            log.debug(f"📖 Получено {len(categories)} из {total} категорий")
-            return CategoryListResponse(items=categories, total=total)
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении списка категорий: {str(e)}")
-            raise
+        log.debug(f"📖 Получено {len(categories)} из {total} категорий")
+        return CategoryListResponse(items=categories, total=total)
 
     async def get_one(self, category_id: UUID) -> CategoryResponse | None:
         """Получение категории по ID.
@@ -106,20 +95,16 @@ class CategoryService:
         Returns:
             CategoryResponse или None
         """
-        try:
-            category = await self.repository.get_by_id(category_id)
+        category = await self.repository.get_by_id(category_id)
 
-            if not category:
-                log.warning(f"⚠️ Категория не найдена: {category_id}")
-                return None
+        if not category:
+            log.warning(f"⚠️ Категория не найдена: {category_id}")
+            return None
 
-            # Получаем количество вопросов
-            category.question_count = await self.repository.get_question_count(category_id)
+        # Получаем количество вопросов
+        category.question_count = await self.repository.get_question_count(category_id)
 
-            return CategoryResponse.model_validate(category)
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении категории: {str(e)}")
-            raise
+        return CategoryResponse.model_validate(category)
 
     async def get_by_slug(self, slug: str) -> CategoryResponse | None:
         """Получение категории по слагу.
@@ -130,20 +115,16 @@ class CategoryService:
         Returns:
             CategoryResponse или None
         """
-        try:
-            category = await self.repository.get_by_slug(slug)
+        category = await self.repository.get_by_slug(slug)
 
-            if not category:
-                log.warning(f"⚠️ Категория не найдена по слагу: {slug}")
-                return None
+        if not category:
+            log.warning(f"⚠️ Категория не найдена по слагу: {slug}")
+            return None
 
-            # Получаем количество вопросов
-            category.question_count = await self.repository.get_question_count(category.id)
+        # Получаем количество вопросов
+        category.question_count = await self.repository.get_question_count(category.id)
 
-            return CategoryResponse.model_validate(category)
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении категории по слагу: {str(e)}")
-            raise
+        return CategoryResponse.model_validate(category)
 
     async def update_category(
         self,
@@ -159,38 +140,32 @@ class CategoryService:
         Returns:
             CategoryResponse с обновленной категорией или None
         """
-        try:
-            # Проверяем существование категории
-            existing_category = await self.repository.get_by_id(category_id)
-            if not existing_category:
-                log.warning(f"⚠️ Категория не найдена для обновления: {category_id}")
-                return None
-
-            # Проверяем уникальность, если обновляются имя или слаг
-            if data.name or data.slug:
-                new_name = data.name or existing_category.name
-                new_slug = data.slug or existing_category.slug
-                await self._validate_unique_category(new_name, new_slug, exclude_id=category_id)
-
-            # Подготовка данных для обновления
-            update_data = data.model_dump(exclude_unset=True)
-
-            # Обновление в БД
-            updated_category = await self.repository.update(
-                category_id,
-                **update_data,
-            )
-
-            if updated_category:
-                log.info(f"✅ Категория успешно обновлена: {category_id}")
-                return CategoryResponse.model_validate(updated_category)
-
+        # Проверяем существование категории
+        existing_category = await self.repository.get_by_id(category_id)
+        if not existing_category:
+            log.warning(f"⚠️ Категория не найдена для обновления: {category_id}")
             return None
-        except ValueError:
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при обновлении категории: {str(e)}")
-            raise
+
+        # Проверяем уникальность, если обновляются имя или слаг
+        if data.name or data.slug:
+            new_name = data.name or existing_category.name
+            new_slug = data.slug or existing_category.slug
+            await self._validate_unique_category(new_name, new_slug, exclude_id=category_id)
+
+        # Подготовка данных для обновления
+        update_data = data.model_dump(exclude_unset=True)
+
+        # Обновление в БД
+        updated_category = await self.repository.update(
+            category_id,
+            **update_data,
+        )
+
+        if updated_category:
+            log.info(f"✅ Категория успешно обновлена: {category_id}")
+            return CategoryResponse.model_validate(updated_category)
+
+        return None
 
     async def delete_category(self, category_id: UUID) -> bool:
         """Удаление категории.
@@ -201,29 +176,22 @@ class CategoryService:
         Returns:
             True если категория удалена, False если не найдена
         """
-        try:
-            # Проверяем, есть ли вопросы в категории
-            question_count, step_count = await self.repository.count_dependents(category_id)
-            if question_count > 0 or step_count > 0:
-                raise CategoryInUseError(
-                    f"Невозможно удалить категорию: вопросов (включая черновики) — {question_count}, "
-                    f"шагов роадмапов — {step_count}. Сначала удалите или переместите их."
-                )
+        # Проверяем, есть ли вопросы в категории
+        question_count, step_count = await self.repository.count_dependents(category_id)
+        if question_count > 0 or step_count > 0:
+            raise CategoryInUseError(
+                f"Невозможно удалить категорию: вопросов (включая черновики) — {question_count}, "
+                f"шагов роадмапов — {step_count}. Сначала удалите или переместите их."
+            )
 
-            deleted = await self.repository.delete(category_id)
+        deleted = await self.repository.delete(category_id)
 
-            if deleted:
-                log.info(f"✅ Категория успешно удалена: {category_id}")
-            else:
-                log.warning(f"⚠️ Категория не найдена для удаления: {category_id}")
+        if deleted:
+            log.info(f"✅ Категория успешно удалена: {category_id}")
+        else:
+            log.warning(f"⚠️ Категория не найдена для удаления: {category_id}")
 
-            return deleted
-        except (ValueError, CategoryInUseError) as e:
-            log.warning(f"⚠️ Ошибка при удалении категории: {str(e)}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении категории: {str(e)}")
-            raise
+        return deleted
 
     async def _validate_unique_category(
         self,

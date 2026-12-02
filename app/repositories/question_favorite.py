@@ -3,7 +3,6 @@
 from uuid import UUID
 
 from sqlalchemy import case, delete, func, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -20,6 +19,13 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
     def __init__(self, session: AsyncSession):
         super().__init__(QuestionFavorite, session)
 
+    async def question_exists(self, question_id: UUID) -> bool:
+        from app.db.models.question import Question
+
+        return (
+            await self.session.scalar(select(Question.id).where(Question.id == question_id))
+        ) is not None
+
     async def add_to_favorites(
         self,
         user_id: UUID,
@@ -34,26 +40,22 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         Returns:
             Объект QuestionFavorite или None если уже в избранном
         """
-        try:
-            # Проверяем, не в избранном ли уже вопрос
-            existing = await self.get_favorite(user_id, question_id)
-            if existing:
-                log.warning(f"⚠️ Вопрос {question_id} уже в избранном у пользователя {user_id}")
-                return existing
+        # Проверяем, не в избранном ли уже вопрос
+        existing = await self.get_favorite(user_id, question_id)
+        if existing:
+            log.warning(f"⚠️ Вопрос {question_id} уже в избранном у пользователя {user_id}")
+            return existing
 
-            # Создаем новую запись
-            favorite = QuestionFavorite(
-                user_id=user_id,
-                question_id=question_id,
-            )
-            self.session.add(favorite)
-            await self.session.flush()
+        # Создаем новую запись
+        favorite = QuestionFavorite(
+            user_id=user_id,
+            question_id=question_id,
+        )
+        self.session.add(favorite)
+        await self.session.flush()
 
-            log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
-            return favorite
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при добавлении вопроса в избранное: {e}")
-            raise
+        log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
+        return favorite
 
     async def remove_from_favorites(
         self,
@@ -69,22 +71,17 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         Returns:
             True если удалено, False если не было в избранном
         """
-        try:
-            stmt = delete(QuestionFavorite).where(
-                (QuestionFavorite.user_id == user_id)
-                & (QuestionFavorite.question_id == question_id)
-            )
-            result = await self.session.execute(stmt)
+        stmt = delete(QuestionFavorite).where(
+            (QuestionFavorite.user_id == user_id) & (QuestionFavorite.question_id == question_id)
+        )
+        result = await self.session.execute(stmt)
 
-            if result.rowcount > 0:
-                log.info(f"✅ Вопрос {question_id} удален из избранного пользователя {user_id}")
-                return True
-            else:
-                log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {user_id}")
-                return False
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при удалении вопроса из избранного: {e}")
-            raise
+        if result.rowcount > 0:
+            log.info(f"✅ Вопрос {question_id} удален из избранного пользователя {user_id}")
+            return True
+        else:
+            log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {user_id}")
+            return False
 
     async def get_favorite(
         self,
@@ -100,16 +97,11 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         Returns:
             Объект QuestionFavorite или None
         """
-        try:
-            stmt = select(QuestionFavorite).where(
-                (QuestionFavorite.user_id == user_id)
-                & (QuestionFavorite.question_id == question_id)
-            )
-            result = await self.session.execute(stmt)
-            return result.scalar_one_or_none()
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении записи избранного: {e}")
-            raise
+        stmt = select(QuestionFavorite).where(
+            (QuestionFavorite.user_id == user_id) & (QuestionFavorite.question_id == question_id)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def is_question_favorited(
         self,
@@ -125,12 +117,8 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         Returns:
             True если вопрос в избранном, False иначе
         """
-        try:
-            favorite = await self.get_favorite(user_id, question_id)
-            return favorite is not None
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при проверке избранного вопроса: {e}")
-            raise
+        favorite = await self.get_favorite(user_id, question_id)
+        return favorite is not None
 
     async def get_user_favorite_questions(
         self,

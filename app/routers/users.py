@@ -57,25 +57,17 @@ async def get_users(
     Raises:
         HTTPException: Если пользователь не админ
     """
-    try:
-        user_repo = UserRepository(session)
+    user_repo = UserRepository(session)
 
-        total = len(await user_repo.get_multi())
-        users = await user_repo.get_multi()
+    total = len(await user_repo.get_multi())
+    users = await user_repo.get_multi()
 
-        users_data = [UserAdminBase.model_validate(user.__dict__) for user in users]
+    users_data = [UserAdminBase.model_validate(user.__dict__) for user in users]
 
-        return {
-            "items": users_data,
-            "total": total,
-        }
-
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении списка пользователей: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении списка пользователей",
-        )
+    return {
+        "items": users_data,
+        "total": total,
+    }
 
 
 @router.get(
@@ -101,26 +93,17 @@ async def get_user(
     Raises:
         HTTPException: Если пользователь не найден
     """
-    try:
-        user_repo = UserRepository(session)
-        user = await user_repo.get(user_id)
+    user_repo = UserRepository(session)
+    user = await user_repo.get(user_id)
 
-        if not user:
-            log.warning(f"⚠️ Пользователь не найден: {user_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Пользователь с ID {user_id} не найден",
-            )
-
-        return UserAdminBase.model_validate(user.__dict__)
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при получении пользователя: {str(e)}")
+    if not user:
+        log.warning(f"⚠️ Пользователь не найден: {user_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении пользователя",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Пользователь с ID {user_id} не найден",
         )
+
+    return UserAdminBase.model_validate(user.__dict__)
 
 
 @router.put(
@@ -165,22 +148,12 @@ async def update_user(
 
         log.info(f"✅ Пользователь обновлен: {user_id}")
         return UserAdminBase.model_validate(updated_user.__dict__)
-
-    except HTTPException:
-        raise
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при обновлении пользователя: {str(e)}")
         await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")
-        await session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении пользователя",
         )
 
 
@@ -196,33 +169,23 @@ async def patch_user(
     data: UserPatchAdmin,
     session: SessionDep,
 ):
-    try:
-        update_data = data.model_dump(exclude_unset=True)
-        if not update_data:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No fields provided for update",
-            )
-        user_repo = UserRepository(session)
-        user = await user_repo.get(user_id)
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Пользователь с ID {user_id} не найден",
-            )
-        updated_user = await user_repo.update(user, update_data)
-        await session.commit()
-        log.info(f"✅ Пользователь частично обновлен: {user_id}")
-        return UserAdminBase.model_validate(updated_user.__dict__)
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")
-        await session.rollback()
+    update_data = data.model_dump(exclude_unset=True)
+    if not update_data:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении пользователя",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No fields provided for update",
         )
+    user_repo = UserRepository(session)
+    user = await user_repo.get(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Пользователь с ID {user_id} не найден",
+        )
+    updated_user = await user_repo.update(user, update_data)
+    await session.commit()
+    log.info(f"✅ Пользователь частично обновлен: {user_id}")
+    return UserAdminBase.model_validate(updated_user.__dict__)
 
 
 @router.delete(
@@ -245,29 +208,18 @@ async def delete_user(
     Raises:
         HTTPException: Если пользователь не найден
     """
-    try:
-        user_repo = UserRepository(session)
-        deleted = await user_repo.delete(user_id)
+    user_repo = UserRepository(session)
+    deleted = await user_repo.delete(user_id)
 
-        if not deleted:
-            log.warning(f"⚠️ Пользователь не найден для удаления: {user_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Пользователь с ID {user_id} не найден",
-            )
-
-        await session.commit()
-        log.info(f"✅ Пользователь удален: {user_id}")
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при удалении пользователя: {str(e)}")
-        await session.rollback()
+    if not deleted:
+        log.warning(f"⚠️ Пользователь не найден для удаления: {user_id}")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении пользователя",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Пользователь с ID {user_id} не найден",
         )
+
+    await session.commit()
+    log.info(f"✅ Пользователь удален: {user_id}")
 
 
 @router.post(
@@ -297,31 +249,21 @@ async def send_feedback(
     Raises:
         HTTPException: Если произошла ошибка при отправке
     """
-    try:
-        from app.services.feedback import feedback_service
+    from app.services.feedback import feedback_service
 
-        sent = await feedback_service.send_feedback(
-            name=current_user.first_name,
-            email=current_user.email,
-            subject=subject,
-            message=message,
-            feedback_type=feedback_type,
-        )
+    sent = await feedback_service.send_feedback(
+        name=current_user.first_name,
+        email=current_user.email,
+        subject=subject,
+        message=message,
+        feedback_type=feedback_type,
+    )
 
-        if not sent:
-            log.error("❌ Ошибка при отправке отзыва")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Ошибка при отправке отзыва",
-            )
-
-        return {"message": "Feedback sent successfully"}
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка при отправке отзыва: {str(e)}")
+    if not sent:
+        log.error("❌ Ошибка при отправке отзыва")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при отправке отзыва",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Не удалось отправить отзыв, попробуйте позже",
         )
+
+    return {"message": "Feedback sent successfully"}

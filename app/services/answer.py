@@ -63,34 +63,28 @@ class AnswerService:
         Raises:
             ValueError: Если вопрос не существует
         """
-        try:
-            # Проверка существования вопроса
-            question = await self.question_repository.get_by_id(question_id, current_user)
-            if not question:
-                log.warning(f"⚠️ Вопрос не найден: {question_id}")
-                raise ValueError(f"Вопрос с ID {question_id} не существует")
+        # Проверка существования вопроса
+        question = await self.question_repository.get_by_id(question_id, current_user)
+        if not question:
+            log.warning(f"⚠️ Вопрос не найден: {question_id}")
+            raise ValueError(f"Вопрос с ID {question_id} не существует")
 
-            user_id = None
-            if not current_user.is_admin:
-                user_id = current_user.id
+        user_id = None
+        if not current_user.is_admin:
+            user_id = current_user.id
 
-            # Создание объекта Answer
-            answer = Answer(
-                question_id=question_id,
-                content=data.content,
-                is_published=data.is_published,
-                user_id=user_id,
-            )
+        # Создание объекта Answer
+        answer = Answer(
+            question_id=question_id,
+            content=data.content,
+            is_published=data.is_published,
+            user_id=user_id,
+        )
 
-            created_answer = await self.repository.create(answer)
-            log.info(f"✅ Ответ успешно создан: {created_answer.id}")
+        created_answer = await self.repository.create(answer)
+        log.info(f"✅ Ответ успешно создан: {created_answer.id}")
 
-            return AnswerResponse.model_validate(created_answer)
-        except ValueError:
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при создании ответа: {str(e)}")
-            raise
+        return AnswerResponse.model_validate(created_answer)
 
     async def get_answer(
         self,
@@ -106,28 +100,24 @@ class AnswerService:
         Returns:
             AnswerResponse или None
         """
-        try:
-            answer = await self.repository.get_by_id(answer_id)
+        answer = await self.repository.get_by_id(answer_id)
 
-            if not answer:
-                log.warning(f"⚠️ Ответ не найден: {answer_id}")
+        if not answer:
+            log.warning(f"⚠️ Ответ не найден: {answer_id}")
+            return None
+
+        if current_user is not None:
+            # Видимость ответа = видимость вопроса + публикация ответа (для не-админа)
+            question = await self.question_repository.get_by_id(
+                answer.question_id,
+                current_user,
+            )
+            if question is None or (question_id and answer.question_id != question_id):
+                return None
+            if not current_user.is_admin and not answer.is_published:
                 return None
 
-            if current_user is not None:
-                # Видимость ответа = видимость вопроса + публикация ответа (для не-админа)
-                question = await self.question_repository.get_by_id(
-                    answer.question_id,
-                    current_user,
-                )
-                if question is None or (question_id and answer.question_id != question_id):
-                    return None
-                if not current_user.is_admin and not answer.is_published:
-                    return None
-
-            return AnswerResponse.model_validate(answer)
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении ответа: {str(e)}")
-            raise
+        return AnswerResponse.model_validate(answer)
 
     async def get_answers_by_question(
         self,
@@ -151,30 +141,24 @@ class AnswerService:
         Raises:
             ValueError: Если вопрос не существует
         """
-        try:
-            # Проверка существования вопроса
-            question = await self.question_repository.get_by_id(question_id, current_user)
-            if not question:
-                log.warning(f"⚠️ Вопрос не найден: {question_id}")
-                raise ValueError(f"Вопрос с ID {question_id} не существует")
+        # Проверка существования вопроса
+        question = await self.question_repository.get_by_id(question_id, current_user)
+        if not question:
+            log.warning(f"⚠️ Вопрос не найден: {question_id}")
+            raise ValueError(f"Вопрос с ID {question_id} не существует")
 
-            if not current_user.is_admin:
-                # is_published из query учитывается только для админа
-                filters = filters.model_copy(update={"is_published": True})
+        if not current_user.is_admin:
+            # is_published из query учитывается только для админа
+            filters = filters.model_copy(update={"is_published": True})
 
-            answers = await self.repository.get_by_question_id(
-                question_id=question_id,
-                filters=filters,
-                sort=sort,
-                pagination=pagination,
-            )
+        answers = await self.repository.get_by_question_id(
+            question_id=question_id,
+            filters=filters,
+            sort=sort,
+            pagination=pagination,
+        )
 
-            return [AnswerResponse.model_validate(a) for a in answers]
-        except ValueError:
-            raise
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении ответов: {str(e)}")
-            raise
+        return [AnswerResponse.model_validate(a) for a in answers]
 
     async def get_all_answers(
         self,
@@ -190,13 +174,9 @@ class AnswerService:
         Returns:
             Список AnswerResponse
         """
-        try:
-            answers = await self.repository.get_all(skip=skip, limit=limit)
+        answers = await self.repository.get_all(skip=skip, limit=limit)
 
-            return [AnswerResponse.model_validate(a) for a in answers]
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении списка ответов: {str(e)}")
-            raise
+        return [AnswerResponse.model_validate(a) for a in answers]
 
     async def update_answer(
         self,
@@ -212,26 +192,22 @@ class AnswerService:
         Returns:
             AnswerUpdateResponse с обновленным ответом или None
         """
-        try:
-            # Проверка существования ответа
-            existing_answer = await self.repository.get_by_id(answer_id)
-            if not existing_answer:
-                log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
-                return None
-
-            # Подготовка данных для обновления
-            update_data = data.model_dump(exclude_unset=True)
-
-            updated_answer = await self.repository.update(answer_id, **update_data)
-
-            if updated_answer:
-                log.info(f"✅ Ответ успешно обновлен: {answer_id}")
-                return AnswerUpdateResponse.model_validate(updated_answer)
-
+        # Проверка существования ответа
+        existing_answer = await self.repository.get_by_id(answer_id)
+        if not existing_answer:
+            log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
             return None
-        except Exception as e:
-            log.error(f"❌ Ошибка при обновлении ответа: {str(e)}")
-            raise
+
+        # Подготовка данных для обновления
+        update_data = data.model_dump(exclude_unset=True)
+
+        updated_answer = await self.repository.update(answer_id, **update_data)
+
+        if updated_answer:
+            log.info(f"✅ Ответ успешно обновлен: {answer_id}")
+            return AnswerUpdateResponse.model_validate(updated_answer)
+
+        return None
 
     async def delete_answer(
         self,
@@ -245,15 +221,11 @@ class AnswerService:
         Returns:
             True если ответ удален, False если не найден
         """
-        try:
-            deleted = await self.repository.delete(answer_id)
+        deleted = await self.repository.delete(answer_id)
 
-            if deleted:
-                log.info(f"✅ Ответ успешно удален: {answer_id}")
-            else:
-                log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
+        if deleted:
+            log.info(f"✅ Ответ успешно удален: {answer_id}")
+        else:
+            log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
 
-            return deleted
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении ответа: {str(e)}")
-            raise
+        return deleted

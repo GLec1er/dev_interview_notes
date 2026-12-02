@@ -33,14 +33,10 @@ class AnswerRepository(
         Returns:
             Созданный объект Answer
         """
-        try:
-            self.session.add(answer)
-            await self.session.flush()
-            log.info(f"✅ Ответ создан: {answer.id}")
-            return answer
-        except Exception as e:
-            log.error(f"❌ Ошибка при создании ответа: {str(e)}")
-            raise
+        self.session.add(answer)
+        await self.session.flush()
+        log.info(f"✅ Ответ создан: {answer.id}")
+        return answer
 
     async def get_by_id(
         self,
@@ -54,20 +50,16 @@ class AnswerRepository(
         Returns:
             Объект Answer или None
         """
-        try:
-            query = select(self.model).where(self.model.id == answer_id)
-            result = await self.session.execute(query)
-            answer = result.scalar_one_or_none()
+        query = select(self.model).where(self.model.id == answer_id)
+        result = await self.session.execute(query)
+        answer = result.scalar_one_or_none()
 
-            if answer:
-                log.debug(f"📝 Ответ найден: {answer_id}")
-            else:
-                log.warning(f"⚠️ Ответ не найден: {answer_id}")
+        if answer:
+            log.debug(f"📝 Ответ найден: {answer_id}")
+        else:
+            log.warning(f"⚠️ Ответ не найден: {answer_id}")
 
-            return answer
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении ответа: {str(e)}")
-            raise
+        return answer
 
     async def get_by_question_id(
         self,
@@ -87,37 +79,32 @@ class AnswerRepository(
         Returns:
             Список объектов Answer
         """
-        try:
-            query = select(self.model).where(self.model.question_id == question_id)
+        query = select(self.model).where(self.model.question_id == question_id)
 
-            # Применяем фильтры
-            if filters:
-                query = await self._apply_filters(
-                    query,
-                    filters.get_filters(),
-                )
-
-            # Применяем сортировку
-            query = await self._apply_sorting(
+        # Применяем фильтры
+        if filters:
+            query = await self._apply_filters(
                 query,
-                sort.sort_by,
-                sort.sort_dir.value,
+                filters.get_filters(),
             )
 
-            # Применяем пагинацию
-            if pagination:
-                query = query.offset((pagination.page_number - 1) * pagination.limit).limit(
-                    pagination.limit
-                )
+        # Применяем сортировку
+        query = await self._apply_sorting(
+            query,
+            sort.sort_by,
+            sort.sort_dir.value,
+        )
 
-            result = await self.session.execute(query)
-            answers = result.scalars().all()
-            log.debug(f"📝 Получено {len(answers)} ответов для вопроса {question_id}")
-            return answers
+        # Применяем пагинацию
+        if pagination:
+            query = query.offset((pagination.page_number - 1) * pagination.limit).limit(
+                pagination.limit
+            )
 
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении ответов: {str(e)}")
-            raise
+        result = await self.session.execute(query)
+        answers = result.scalars().all()
+        log.debug(f"📝 Получено {len(answers)} ответов для вопроса {question_id}")
+        return answers
 
     async def get_all(
         self,
@@ -133,16 +120,12 @@ class AnswerRepository(
         Returns:
             Список объектов Answer
         """
-        try:
-            stmt = select(self.model).offset(skip).limit(limit)
-            result = await self.session.execute(stmt)
-            answers = result.scalars().all()
+        stmt = select(self.model).offset(skip).limit(limit)
+        result = await self.session.execute(stmt)
+        answers = result.scalars().all()
 
-            log.debug(f"📝 Получено {len(answers)} ответов")
-            return answers
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении списка ответов: {str(e)}")
-            raise
+        log.debug(f"📝 Получено {len(answers)} ответов")
+        return answers
 
     async def update(
         self,
@@ -158,23 +141,19 @@ class AnswerRepository(
         Returns:
             Обновленный объект Answer или None
         """
-        try:
-            answer = await self.get_by_id(answer_id)
+        answer = await self.get_by_id(answer_id)
 
-            if not answer:
-                log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
-                return None
+        if not answer:
+            log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
+            return None
 
-            for key, value in kwargs.items():
-                if value is not None and hasattr(answer, key):
-                    setattr(answer, key, value)
+        for key, value in kwargs.items():
+            if value is not None and hasattr(answer, key):
+                setattr(answer, key, value)
 
-            await self.session.flush()
-            log.info(f"✅ Ответ обновлен: {answer_id}")
-            return answer
-        except Exception as e:
-            log.error(f"❌ Ошибка при обновлении ответа: {str(e)}")
-            raise
+        await self.session.flush()
+        log.info(f"✅ Ответ обновлен: {answer_id}")
+        return answer
 
     async def delete(
         self,
@@ -188,16 +167,12 @@ class AnswerRepository(
         Returns:
             True если ответ удален, False если не найден
         """
-        try:
-            stmt = delete(self.model).where(self.model.id == answer_id)
-            result = await self.session.execute(stmt)
+        stmt = delete(self.model).where(self.model.id == answer_id)
+        result = await self.session.execute(stmt)
 
-            if result.rowcount > 0:
-                log.info(f"✅ Ответ удален: {answer_id}")
-                return True
-            else:
-                log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
-                return False
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении ответа: {str(e)}")
-            raise
+        if result.rowcount > 0:
+            log.info(f"✅ Ответ удален: {answer_id}")
+            return True
+        else:
+            log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
+            return False

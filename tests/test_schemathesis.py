@@ -23,6 +23,16 @@ schema = schema.exclude(path_regex=r".*/auth/(logout|forgot-password)$")
 
 
 @pytest.fixture
+def no_smtp(monkeypatch):
+    """Письма не отправляем: недоступный SMTP — не ошибка API, а внешний сбой."""
+    from unittest.mock import AsyncMock
+
+    from app.services.feedback import feedback_service
+
+    monkeypatch.setattr(feedback_service, "send_feedback", AsyncMock(return_value=True))
+
+
+@pytest.fixture
 def admin_headers(engine):
     async def _make():
         from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -48,43 +58,9 @@ def admin_headers(engine):
     return {"Authorization": f"Bearer {token}"}
 
 
-# Операции, на которых fuzz находит 5xx; чинятся в T1.5 (и тогда список удаляется)
-KNOWN_5XX = {
-    "POST /api/v1/questions/",
-    "GET /api/v1/questions/",
-    "GET /api/v1/questions/categories/",
-    "POST /api/v1/companies/",
-    "GET /api/v1/companies/",
-    "GET /api/v1/companies/with-questions",
-    "POST /api/v1/questions/{question_id}/complete",
-    "POST /api/v1/questions/{question_id}/favorite",
-    "GET /api/v1/questions/favorites/list",
-    "POST /api/v1/roadmaps/",
-    "DELETE /api/v1/roadmaps/{roadmap_id}",
-    "DELETE /api/v1/roadmaps/items/{item_id}",
-    "PUT /api/v1/auth/me",
-    "POST /api/v1/users/feedback",
-}
-
-
-def _is_known(ctx) -> bool:
-    return ctx.operation.label in KNOWN_5XX
-
-
-clean = schema.exclude(func=_is_known)
-known = schema.include(func=_is_known)
-
-
-@clean.parametrize()
+@schema.parametrize()
 @settings(max_examples=15, deadline=None, suppress_health_check=list(HealthCheck))
-def test_no_server_errors(case, admin_headers):
-    _check(case, admin_headers)
-
-
-@known.parametrize()
-@settings(max_examples=15, deadline=None, suppress_health_check=list(HealthCheck))
-@pytest.mark.xfail(reason="known 5xx, fixed in T1.5", strict=False)
-def test_known_server_errors(case, admin_headers):
+def test_no_server_errors(case, admin_headers, no_smtp):
     _check(case, admin_headers)
 
 

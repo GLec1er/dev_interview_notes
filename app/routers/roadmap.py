@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.core.authorizer import check_permission
 from app.core.configs import settings
-from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.roadmap import (
@@ -39,15 +38,8 @@ async def get_all_roadmaps(
     session: SessionDep,
 ):
     """Получить список всех активных дорожных карт."""
-    try:
-        service = RoadmapService.from_session(session)
-        return await service.get_all_roadmaps(is_active=True)
-    except Exception as e:
-        log.error(f"Ошибка при получении roadmaps: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении дорожных карт",
-        )
+    service = RoadmapService.from_session(session)
+    return await service.get_all_roadmaps(is_active=True)
 
 
 @router.get("/professions", response_model=list[str], description="Получить список всех профессий")
@@ -55,15 +47,8 @@ async def get_professions(
     session: SessionDep,
 ):
     """Получить список всех профессий."""
-    try:
-        service = RoadmapService.from_session(session)
-        return await service.get_professions()
-    except Exception as e:
-        log.error(f"Ошибка при получении профессий: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении профессий",
-        )
+    service = RoadmapService.from_session(session)
+    return await service.get_professions()
 
 
 @router.get(
@@ -81,12 +66,6 @@ async def get_roadmaps_by_profession(
         return await service.get_roadmaps_by_profession(profession)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при получении roadmaps по профессии: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении дорожных карт",
-        )
 
 
 @router.get(
@@ -102,12 +81,6 @@ async def get_roadmap_by_slug(
         return await service.get_roadmap_by_slug(roadmap_slug)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при получении roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении дорожной карты",
-        )
 
 
 @router.get(
@@ -125,12 +98,6 @@ async def get_roadmap_detail_by_slug(
         return await service.get_roadmap_detail_by_slug(roadmap_slug)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при получении деталей roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при получении дорожной карты",
-        )
 
 
 # ==================== Admin Roadmap Endpoints ====================
@@ -153,12 +120,6 @@ async def create_roadmap(
         return await service.create_roadmap(data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при создании roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при создании дорожной карты",
-        )
 
 
 @router.put(
@@ -179,12 +140,6 @@ async def update_roadmap(
         return await service.update_roadmap(roadmap_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при обновлении roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении дорожной карты",
-        )
 
 
 @router.delete(
@@ -199,19 +154,12 @@ async def delete_roadmap(
     session: SessionDep,
 ):
     """Удалить дорожную карту."""
-    try:
-        service = RoadmapService.from_session(session)
-        if await service.delete_roadmap(roadmap_id):
-            return {"message": "Дорожная карта успешно удалена"}
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Дорожная карта не найдена"
-            )
-    except Exception as e:
-        log.error(f"Ошибка при удалении roadmap: {e}")
+    service = RoadmapService.from_session(session)
+    if await service.delete_roadmap(roadmap_id):
+        return {"message": "Дорожная карта успешно удалена"}
+    else:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при удалении дорожной карты",
+            status_code=status.HTTP_404_NOT_FOUND, detail="Дорожная карта не найдена"
         )
 
 
@@ -236,12 +184,6 @@ async def add_roadmap_item(
         return await service.add_roadmap_item(roadmap_id, item_data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при добавлении элемента roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при добавлении элемента",
-        )
 
 
 @router.put(
@@ -262,12 +204,6 @@ async def update_roadmap_item(
         return await service.update_roadmap_item(item_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        log.error(f"Ошибка при обновлении элемента roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ошибка при обновлении элемента",
-        )
 
 
 @router.delete(
@@ -282,14 +218,8 @@ async def delete_roadmap_item(
     session: SessionDep,
 ):
     """Удалить элемент дорожной карты."""
-    try:
-        service = RoadmapService.from_session(session)
-        if await service.delete_roadmap_item(item_id):
-            return {"message": "Элемент успешно удален"}
-        else:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Элемент не найден")
-    except Exception as e:
-        log.error(f"Ошибка при удалении элемента roadmap: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Ошибка при удалении элемента"
-        )
+    service = RoadmapService.from_session(session)
+    if await service.delete_roadmap_item(item_id):
+        return {"message": "Элемент успешно удален"}
+    else:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Элемент не найден")

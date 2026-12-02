@@ -61,12 +61,6 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
-    except Exception as e:
-        log.error(f"❌ Неожиданная ошибка регистрации: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Registration failed",
-        )
 
 
 @router.post(
@@ -106,12 +100,6 @@ async def login(
             detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
         )
-    except Exception as e:
-        log.error(f"❌ Неожиданная ошибка при входе: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal server error",
-        )
 
 
 @router.post(
@@ -130,75 +118,65 @@ async def refresh_token(
     """
     Обновление access токена с помощью refresh токена.
     """
-    try:
-        # Получаем refresh token из куки
-        refresh_token_value = request.cookies.get("refresh_token")
+    # Получаем refresh token из куки
+    refresh_token_value = request.cookies.get("refresh_token")
 
-        if not refresh_token_value:
-            log.warning("⚠️ Попытка обновления токена без refresh токена")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Ошибка авторизации",
-            )
-
-        # Верифицируем refresh token
-        payload = security.verify_token(
-            refresh_token_value,
-            is_refresh=True,
-        )
-        user_id = payload.get("sub")
-
-        if not user_id:
-            log.warning("⚠️ Невалидный refresh токен (отсутствует user_id)")
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid refresh token",
-            )
-
-        # Проверяем существование пользователя
-        user_repo = UserRepository(session)
-        user = await user_repo.get_by(id=user_id)
-
-        if not user:
-            log.warning(f"⚠️ Пользователь не найден при обновлении токена: {user_id}")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User not found",
-            )
-
-        if not user.is_active:
-            log.warning(f"⚠️ Попытка обновления токена неактивным пользователем: {user.email}")
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="User is inactive",
-            )
-
-        if payload.get("tv", 0) != user.token_version:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid refresh token",
-            )
-
-        # Создаем новый access token
-        access_token = security.create_access_token(
-            data={"sub": str(user.id), "tv": user.token_version}
-        )
-
-        # Обновляем куку с access token
-        await set_cookies(response=response, access_token=access_token, refresh_token=None)
-
-        log.info(f"✅ Токен обновлен для пользователя: {user.email}")
-
-        return access_token
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        log.error(f"❌ Ошибка обновления токена: {e}")
+    if not refresh_token_value:
+        log.warning("⚠️ Попытка обновления токена без refresh токена")
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Token refresh failed",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ошибка авторизации",
         )
+
+    # Верифицируем refresh token
+    payload = security.verify_token(
+        refresh_token_value,
+        is_refresh=True,
+    )
+    user_id = payload.get("sub")
+
+    if not user_id:
+        log.warning("⚠️ Невалидный refresh токен (отсутствует user_id)")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+
+    # Проверяем существование пользователя
+    user_repo = UserRepository(session)
+    user = await user_repo.get_by(id=user_id)
+
+    if not user:
+        log.warning(f"⚠️ Пользователь не найден при обновлении токена: {user_id}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    if not user.is_active:
+        log.warning(f"⚠️ Попытка обновления токена неактивным пользователем: {user.email}")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User is inactive",
+        )
+
+    if payload.get("tv", 0) != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+
+    # Создаем новый access token
+    access_token = security.create_access_token(
+        data={"sub": str(user.id), "tv": user.token_version}
+    )
+
+    # Обновляем куку с access token
+    await set_cookies(response=response, access_token=access_token, refresh_token=None)
+
+    log.info(f"✅ Токен обновлен для пользователя: {user.email}")
+
+    return access_token
 
 
 @router.post(
@@ -302,21 +280,11 @@ async def update_profile(
         log.info(f"✅ Профиль пользователя обновлен: {current_user.email}")
 
         return updated_user
-
-    except HTTPException:
-        raise
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при обновлении профиля: {str(e)[:100]}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка обновления профиля: {e}")
-        await session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Profile update failed",
         )
 
 
@@ -339,15 +307,8 @@ async def forgot_password(
     request: Request,
     background_tasks: BackgroundTasks,
 ):
-    try:
-        service = AuthService.from_session(session)
-        await service.request_password_reset(forgot_data.email, background_tasks)
-    except Exception as e:
-        log.error(f"❌ Ошибка запроса сброса пароля: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Password recovery failed",
-        )
+    service = AuthService.from_session(session)
+    await service.request_password_reset(forgot_data.email, background_tasks)
     return ForgotPasswordResponse(message=FORGOT_PASSWORD_MESSAGE)
 
 
@@ -370,11 +331,5 @@ async def reset_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
-    except Exception as e:
-        log.error(f"❌ Ошибка сброса пароля: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Password reset failed",
         )
     return ForgotPasswordResponse(message="Пароль изменён. Войдите с новым паролем")

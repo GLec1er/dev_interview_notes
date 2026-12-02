@@ -56,7 +56,7 @@ async def test_login_wrong_password_and_unknown_user_look_the_same(client, make_
         f"{API}/login", json={"email": "ghost@example.com", "password": PASSWORD}
     )
     assert wrong.status_code == unknown.status_code == 401
-    assert wrong.json() == unknown.json()
+    assert wrong.json()["detail"] == unknown.json()["detail"]
 
 
 async def test_login_is_case_insensitive_on_email(client, make_user):

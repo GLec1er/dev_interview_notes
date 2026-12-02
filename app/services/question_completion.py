@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.question_completion import QuestionCompletionRepository
@@ -48,18 +49,14 @@ class QuestionCompletionService:
         Raises:
             ValueError: Если пользователь или вопрос не найдены
         """
-        try:
-            completion = await self.repository.mark_question_complete(user_id, question_id)
+        if not await self.repository.question_exists(question_id):
+            raise NotFoundError("Вопрос не найден")
+        completion = await self.repository.mark_question_complete(user_id, question_id)
 
-            if completion:
-                log.info(
-                    f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}"
-                )
+        if completion:
+            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
 
-            return completion
-        except Exception as e:
-            log.error(f"❌ Ошибка при отметке вопроса как выполненного: {str(e)}")
-            raise
+        return completion
 
     async def unmark_question_complete(
         self,
@@ -75,22 +72,18 @@ class QuestionCompletionService:
         Returns:
             True если отметка была удалена, False если не найдена
         """
-        try:
-            deleted = await self.repository.unmark_question_complete(user_id, question_id)
+        deleted = await self.repository.unmark_question_complete(user_id, question_id)
 
-            if deleted:
-                log.info(
-                    f"✅ Отметка выполнения удалена для вопроса {question_id} пользователя {user_id}"
-                )
-            else:
-                log.warning(
-                    f"⚠️ Отметка выполнения не найдена для вопроса {question_id} пользователя {user_id}"
-                )
+        if deleted:
+            log.info(
+                f"✅ Отметка выполнения удалена для вопроса {question_id} пользователя {user_id}"
+            )
+        else:
+            log.warning(
+                f"⚠️ Отметка выполнения не найдена для вопроса {question_id} пользователя {user_id}"
+            )
 
-            return deleted
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении отметки выполнения: {str(e)}")
-            raise
+        return deleted
 
     async def is_question_completed(
         self,
@@ -106,12 +99,8 @@ class QuestionCompletionService:
         Returns:
             True если вопрос выполнен, False иначе
         """
-        try:
-            is_completed = await self.repository.is_question_completed(user_id, question_id)
-            return is_completed
-        except Exception as e:
-            log.error(f"❌ Ошибка при проверке выполнения вопроса: {str(e)}")
-            raise
+        is_completed = await self.repository.is_question_completed(user_id, question_id)
+        return is_completed
 
     async def get_user_completed_questions(
         self,
@@ -127,19 +116,13 @@ class QuestionCompletionService:
         Returns:
             Кортеж (список выполненных вопросов, общее количество)
         """
-        try:
-            completions, total = await self.repository.get_user_completed_questions(
-                user_id,
-                pagination,
-            )
+        completions, total = await self.repository.get_user_completed_questions(
+            user_id,
+            pagination,
+        )
 
-            log.debug(
-                f"📖 Получено {len(completions)} выполненных вопросов для пользователя {user_id}"
-            )
-            return completions, total
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении выполненных вопросов: {str(e)}")
-            raise
+        log.debug(f"📖 Получено {len(completions)} выполненных вопросов для пользователя {user_id}")
+        return completions, total
 
     async def get_user_completion_stats(
         self,
@@ -153,14 +136,10 @@ class QuestionCompletionService:
         Returns:
             Словарь со статистикой
         """
-        try:
-            stats = await self.repository.get_user_completion_stats(user_id)
+        stats = await self.repository.get_user_completion_stats(user_id)
 
-            log.debug(f"📊 Получена статистика выполнения для пользователя {user_id}")
-            return stats
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении статистики выполнения: {str(e)}")
-            raise
+        log.debug(f"📊 Получена статистика выполнения для пользователя {user_id}")
+        return stats
 
     async def get_user_completion_stats_by_category(
         self,
@@ -174,14 +153,10 @@ class QuestionCompletionService:
         Returns:
             Список словарей со статистикой по категориям
         """
-        try:
-            stats = await self.repository.get_user_completion_stats_by_category(user_id)
+        stats = await self.repository.get_user_completion_stats_by_category(user_id)
 
-            log.debug(f"📊 Получена статистика по категориям для пользователя {user_id}")
-            return stats
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении статистики по категориям: {str(e)}")
-            raise
+        log.debug(f"📊 Получена статистика по категориям для пользователя {user_id}")
+        return stats
 
     async def get_overall_completion_percentage(
         self,
@@ -195,11 +170,7 @@ class QuestionCompletionService:
         Returns:
             Процент выполнения (0-100)
         """
-        try:
-            percentage = await self.repository.get_overall_completion_percentage(user_id)
+        percentage = await self.repository.get_overall_completion_percentage(user_id)
 
-            log.debug(f"📊 Общий процент выполнения для пользователя {user_id}: {percentage:.2f}%")
-            return percentage
-        except Exception as e:
-            log.error(f"❌ Ошибка при получении общего процента выполнения: {str(e)}")
-            raise
+        log.debug(f"📊 Общий процент выполнения для пользователя {user_id}: {percentage:.2f}%")
+        return percentage
