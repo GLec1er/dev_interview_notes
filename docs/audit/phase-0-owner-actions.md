@@ -23,7 +23,7 @@ git clone --mirror <url-репозитория> ~/backups/interviewbox-mirror.gi
 ```bash
 git show c421fb9:.env | sed -n 's/^\(SECRET_KEY\|REFRESH_SECRET_KEY\|DB_PASSWORD\)=//p' | shasum -a 256
 ```
-Имена переменных проверь по `app/core/configs/*.py` (JWT access/refresh ключи могут называться иначе).
+Имена переменных: `SECRET_KEY`, `REFRESH_SECRET_KEY`, `DB_PASSWORD`, `SMTP_PASSWORD` (см. `app/core/configs/`).
 То же на проде для текущего `.env`, по каждой переменной отдельно:
 ```bash
 sed -n 's/^SECRET_KEY=//p' .env | tr -d '\n' | shasum -a 256
