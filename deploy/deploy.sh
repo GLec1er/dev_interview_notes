@@ -84,7 +84,7 @@ log "backup -> $DUMP"
 "${COMPOSE[@]}" exec -T db rm -f "$REMOTE_TMP"
 [ "$(stat -c %s "$DUMP")" -gt 1024 ] || die "backup looks empty: $DUMP"
 ls -1t "$BACKUP_DIR"/predeploy-*.dump 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
-ls -1t "$BACKUP_DIR"/build-*.log 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
+ls -1t "$BACKUP_DIR"/build-*.log 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f || true  # no logs on the first run
 
 # --- new code, build, migrations; on failure return to the previous commit ---
 # Services are built one by one (a small VPS chokes on parallel yarn + poetry installs),
