@@ -12,14 +12,15 @@ answer:
       import time
 
       def blocking(n):
-          time.sleep(0.05)
+          time.sleep(0.2)
           return n
 
       async def main():
           start = time.perf_counter()
           results = await asyncio.gather(*(asyncio.to_thread(blocking, n) for n in range(4)))
           elapsed = time.perf_counter() - start
-          print(results, elapsed < 0.15)
+          # последовательно вышло бы 0.8 с; в потоках около 0.2 с
+          print(results, elapsed < 0.6)
 
       asyncio.run(main())
     lang: python
