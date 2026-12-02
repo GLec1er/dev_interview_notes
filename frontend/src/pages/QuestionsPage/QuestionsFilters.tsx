@@ -11,9 +11,6 @@ const SORT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'difficulty', label: 'Сложность' },
 ];
 
-export const DEFAULT_SORT_BY = 'updated_at';
-export const DEFAULT_SORT_DIR = 'desc';
-
 const controlSx = { minWidth: { xs: '100%', md: 160 } };
 
 interface QuestionsFiltersProps {
@@ -33,6 +30,7 @@ interface QuestionsFiltersProps {
   showDifficulty?: boolean;
   showStatus?: boolean;
   showSort?: boolean;
+  showSortDirection?: boolean;
 }
 
 export const QuestionsFilters = ({
@@ -52,6 +50,7 @@ export const QuestionsFilters = ({
   showDifficulty = true,
   showStatus = true,
   showSort = true,
+  showSortDirection = true,
 }: QuestionsFiltersProps) => {
   const filterId = useId();
   const { mode } = useTokens();
@@ -137,7 +136,7 @@ export const QuestionsFilters = ({
         </Select>
       </FormControl>}
 
-      {showSort && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
+      {showSort && showSortDirection && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
         <InputLabel id={`${filterId}-sortdir`}>Порядок</InputLabel>
         <Select
           labelId={`${filterId}-sortdir`}

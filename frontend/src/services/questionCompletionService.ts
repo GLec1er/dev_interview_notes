@@ -1,12 +1,19 @@
 import api from './api';
 
+export interface CompletionResponse {
+  success: boolean;
+  message: string;
+  question_id: string;
+  user_id?: string;
+}
+
 export const questionCompletionService = {
-  async markQuestionComplete(questionId: string): Promise<any> {
+  async markQuestionComplete(questionId: string): Promise<CompletionResponse> {
     const response = await api.post(`/questions/${questionId}/complete`);
     return response.data;
   },
 
-  async unmarkQuestionComplete(questionId: string): Promise<any> {
+  async unmarkQuestionComplete(questionId: string): Promise<CompletionResponse> {
     const response = await api.delete(`/questions/${questionId}/complete`);
     return response.data;
   },

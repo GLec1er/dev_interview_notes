@@ -28,7 +28,7 @@ export const CompanyCard = ({ company }: CompanyCardProps) => {
         p: 2.5,
         border: `1px solid ${c.border}`,
         borderRadius: `${radius.lg}px`,
-        backgroundColor: c.surface,
+        backgroundColor: c.panel,
         color: 'inherit',
         textDecoration: 'none',
         transition: 'border-color 0.15s ease',

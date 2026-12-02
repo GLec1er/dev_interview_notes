@@ -1,0 +1,216 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # тесты используют этот Postgres вместо testcontainers
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/test
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+      - run: poetry check --lock
+      - run: poetry install --no-interaction
+      - run: poetry run ruff check .
+      - run: poetry run ruff format --check .
+      # mypy вводится поэтапно: пока информационно, не блокирует
+      - run: poetry run mypy
+        continue-on-error: true
+      - run: poetry run pytest --cov --cov-fail-under=40 --cov-report=term-missing --cov-report=xml
+      - name: pip-audit
+        run: poetry run pip-audit
+
+  content:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: content
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: content
+      SMTP_SERVER: x
+      SMTP_PORT: "465"
+      SMTP_USER: x
+      SMTP_PASSWORD: x
+      SENDER_EMAIL: a@example.com
+      SENDER_NAME: x
+      PASSWORD_RESET_EXPIRE_MINUTES: "30"
+      FRONTEND_BASE_URL: http://localhost
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: content
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+      - run: poetry install --no-interaction
+      - name: check, python snippets, SQL dump
+        run: poetry run python -m app.scripts.import_content --check --run-python --dump-sql /tmp/sql
+      - name: SQL snippets vs .expect
+        run: scripts/check_sql_snippets.sh /tmp/sql
+      - name: migrations and import (dry-run, then real, then no-op)
+        run: |
+          poetry run alembic upgrade head
+          poetry run alembic check
+          poetry run python -m app.scripts.import_content --apply --dry-run
+          poetry run python -m app.scripts.import_content --apply
+          poetry run python -m app.scripts.import_content --apply | grep -q "'changed': 0"
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - run: yarn install --frozen-lockfile
+      - run: yarn eslint . --max-warnings 0
+      - run: yarn tsc -b
+      - run: yarn test:cov
+      - run: yarn knip
+      - run: yarn build
+      - name: yarn audit (fail on high/critical only)
+        # yarn v1 игнорирует --level в коде выхода: он битовая маска (1 info, 2 low, 4 moderate,
+        # 8 high, 16 critical), поэтому падаем только при high или critical
+        run: |
+          set +e
+          yarn audit --groups dependencies
+          code=$?
+          echo "yarn audit exit code: $code"
+          if [ $((code & 24)) -ne 0 ]; then exit 1; fi
+      # бюджеты размера и Lighthouse пока в режиме предупреждений (T1.12)
+      - run: yarn size-limit
+        continue-on-error: true
+      - run: npx --yes @lhci/cli@0.14 autorun --config=../lighthouserc.json
+        continue-on-error: true
+
+  api-types:
+    # сгенерированные типы фронтенда должны совпадать с OpenAPI бэкенда
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: poetry
+      - run: poetry install --only main --no-interaction
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - run: yarn install --frozen-lockfile
+        working-directory: frontend
+      - run: yarn gen:api
+        working-directory: frontend
+      - name: no diff in generated types
+        run: git diff --exit-code -- frontend/openapi.json frontend/src/types/api.generated.ts
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: interviewbox-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: interviewbox-api:ci
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+      # образ web (Node-сборка + Caddy): ловит несовместимость Node с зависимостями и CVE
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.frontend.prod
+          load: true
+          tags: interviewbox-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: interviewbox-web:ci
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

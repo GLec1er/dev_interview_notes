@@ -12,14 +12,16 @@ export const userService = {
     limit: number = 10,
     sortBy: string = 'created_at',
     sortDir: string = 'desc',
+    options: { q?: string; signal?: AbortSignal } = {},
   ): Promise<UserListResponse> {
     const params = new URLSearchParams();
     params.append('page_number', pageNumber.toString());
     params.append('limit', limit.toString());
     params.append('sort_by', sortBy);
     params.append('sort_dir', sortDir);
+    if (options.q?.trim()) params.append('q', options.q.trim());
 
-    const response = await api.get(`/users/?${params.toString()}`);
+    const response = await api.get(`/users/?${params.toString()}`, { signal: options.signal });
     return response.data;
   },
 

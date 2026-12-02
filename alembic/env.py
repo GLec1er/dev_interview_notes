@@ -1,19 +1,21 @@
 # alembic/env.py
 import asyncio
+import os
+import sys
 from logging.config import fileConfig
+from pathlib import Path
+
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
+
 from alembic import context
-import sys
-import os
-from pathlib import Path
 
 # Добавляем корень проекта в Python path
 sys.path.append(str(Path(__file__).parent.parent))
 
-from app.db.models.base import Base
 from app.core.configs import settings
+from app.db.models.base import Base
 
 # Загружаем конфигурацию Alembic
 config = context.config
@@ -22,11 +24,14 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Устанавливаем URL базы данных из настроек
-config.set_main_option("sqlalchemy.url", settings.database.database_url)
+# URL базы данных: ALEMBIC_DATABASE_URL (тесты, одноразовые БД) или настройки приложения
+config.set_main_option(
+    "sqlalchemy.url", os.environ.get("ALEMBIC_DATABASE_URL") or settings.database.database_url
+)
 
 # Указываем метаданные
 target_metadata = Base.metadata
+
 
 def run_migrations_offline() -> None:
     """Запуск миграций в офлайн-режиме."""
@@ -43,6 +48,7 @@ def run_migrations_offline() -> None:
     with context.begin_transaction():
         context.run_migrations()
 
+
 def do_run_migrations(connection: Connection) -> None:
     """Запуск миграций."""
     context.configure(
@@ -55,11 +61,11 @@ def do_run_migrations(connection: Connection) -> None:
         ),
         compare_type=True,
         compare_server_default=True,
-        render_as_batch=True,  # Для совместимости с SQLite и изменения столбцов
     )
 
     with context.begin_transaction():
         context.run_migrations()
+
 
 async def run_async_migrations() -> None:
     """Асинхронный запуск миграций."""
@@ -74,9 +80,21 @@ async def run_async_migrations() -> None:
 
     await connectable.dispose()
 
+
 def run_migrations_online() -> None:
     """Запуск миграций в онлайн-режиме."""
+    # Тесты (pytest-alembic) передают готовое синхронное соединение
+    connection = config.attributes.get("connection")
+    if connection is not None:
+        if hasattr(connection, "connect"):  # Engine
+            with connection.connect() as conn:
+                do_run_migrations(conn)
+                conn.commit()
+        else:
+            do_run_migrations(connection)
+        return
     asyncio.run(run_async_migrations())
+
 
 if context.is_offline_mode():
     run_migrations_offline()

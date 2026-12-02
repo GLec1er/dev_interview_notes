@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography } from '@mui/material';
 import { ArrowForward, Close, Loop } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { useTokens } from '../../theme/tokens';
 import bit from '../../assets/mascot/bit.webp';
 
@@ -78,7 +78,7 @@ const BitAvatar = () => (
       },
     }}
   >
-    <Box component="img" src={bit} alt="" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+    <Box component="img" decoding="async" src={bit} alt="" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
     <Box
       component="span"
       sx={{
@@ -162,7 +162,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
         }}
       >
         <DialogTitle id={titleId} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
-          <Box component="img" src={bit} alt="" width={52} height={52} sx={{ objectFit: 'contain' }} />
+          <Box component="img" decoding="async" src={bit} alt="" width={52} height={52} sx={{ objectFit: 'contain' }} />
           Бит
           <IconButton aria-label="Закрыть подсказку" onClick={() => setOpen(false)} sx={{ ml: 'auto' }}>
             <Close />

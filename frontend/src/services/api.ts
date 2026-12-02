@@ -1,5 +1,5 @@
-import axios, { AxiosError } from 'axios';
-import type { AxiosInstance } from 'axios';
+import axios, { AxiosError, isAxiosError } from 'axios';
+import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import Cookies from 'js-cookie';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8888/api/v1';
@@ -21,15 +21,24 @@ const requestPath = (url?: string): string => {
   return withoutQuery.startsWith(API_BASE_URL) ? withoutQuery.slice(API_BASE_URL.length) : withoutQuery;
 };
 
+type SessionExpiredHandler = () => void;
+let sessionExpiredHandler: SessionExpiredHandler | null = null;
+
+/** AuthProvider регистрирует колбэк: вызывается, когда refresh отклонён сервером (сессия действительно истекла). */
+export const onSessionExpired = (handler: SessionExpiredHandler | null): void => {
+  sessionExpiredHandler = handler;
+};
+
 class ApiClient {
   private client: AxiosInstance;
   private isRefreshing = false;
-  private failedQueue: any[] = [];
+  private failedQueue: Array<{ resolve: (token: string) => void; reject: (e: unknown) => void }> = [];
 
   constructor() {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       withCredentials: true,
+      timeout: 15_000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -53,7 +62,7 @@ class ApiClient {
         return response;
       },
       async (error: AxiosError) => {
-        const originalRequest = error.config as any;
+        const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
         // Если ошибка 401 и это не запрос на refresh
         if (error.response?.status === 401 &&
@@ -83,6 +92,7 @@ class ApiClient {
               {},
               { 
                 withCredentials: true,
+                timeout: 15_000,
                 headers: {
                   'Content-Type': 'application/json',
                 }
@@ -111,8 +121,11 @@ class ApiClient {
 
             // Повторяем оригинальный запрос
             return this.client(originalRequest);
-          } catch (refreshError: any) {
-            console.error('[API] Token refresh failed:', refreshError.message);
+          } catch (refreshError: unknown) {
+            console.error(
+              '[API] Token refresh failed:',
+              refreshError instanceof Error ? refreshError.message : refreshError
+            );
             
             // Очищаем очередь с ошибкой
             this.failedQueue.forEach(({ reject }) => reject(error));
@@ -121,6 +134,11 @@ class ApiClient {
             // Очищаем токены
             Cookies.remove('access_token');
             
+            // Сессия истекла, только если сервер отверг refresh; сетевой сбой не должен разлогинивать
+            if (isAxiosError(refreshError) && refreshError.response?.status === 401) {
+              sessionExpiredHandler?.();
+            }
+
             // Отклоняем исходной ошибкой (с detail бэкенда), а не ошибкой refresh
             return Promise.reject(error);
           } finally {

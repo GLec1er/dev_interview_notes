@@ -4,12 +4,18 @@
 
 services:
   db:
-    image: postgres:15-alpine
+    image: postgres:15-alpine3.21
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
+    # статистика запросов (pg_stat_statements) и лог медленных запросов (>200 мс)
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c pg_stat_statements.track=all
+      -c log_min_duration_statement=200
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -33,7 +39,8 @@ services:
     networks:
       - internal
     restart: "no"
-    command: python -m app.db.init_db
+    # схема (init_db), затем идемпотентный импорт контента; --delete-legacy сюда не добавляем
+    command: sh -c "python -m app.db.init_db && python -m app.scripts.import_content --apply"
 
   api:
     image: interviewbox-api
@@ -49,7 +56,7 @@ services:
     networks:
       - internal
     command: >
-      uvicorn app.core.main:app --host 0.0.0.0 --port 8888
+      uvicorn app.core.main:app --host 0.0.0.0 --port 8888 --ws none --no-access-log
       --workers 2 --proxy-headers --forwarded-allow-ips='*'
 
   web:

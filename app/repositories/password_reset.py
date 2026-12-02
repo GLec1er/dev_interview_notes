@@ -1,6 +1,6 @@
 """Репозиторий одноразовых токенов сброса пароля."""
+
 from datetime import datetime, timedelta
-from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import exists, func, select, update
@@ -25,23 +25,32 @@ class PasswordResetRepository:
 
     async def has_recent(self, user_id: UUID, within_seconds: int) -> bool:
         """Был ли выдан неиспользованный токен за последние N секунд (по часам БД)."""
-        return bool(await self.session.scalar(
-            select(exists().where(
-                PasswordResetToken.user_id == user_id,
-                PasswordResetToken.used_at.is_(None),
-                PasswordResetToken.created_at > func.now() - timedelta(seconds=within_seconds),
-            ))
-        ))
+        return bool(
+            await self.session.scalar(
+                select(
+                    exists().where(
+                        PasswordResetToken.user_id == user_id,
+                        PasswordResetToken.used_at.is_(None),
+                        PasswordResetToken.created_at
+                        > func.now() - timedelta(seconds=within_seconds),
+                    )
+                )
+            )
+        )
 
     async def is_valid(self, token_sha256: str, now: datetime) -> bool:
-        """Дешёвая проверка токена до дорогого bcrypt (атомарный consume остаётся)."""
-        return bool(await self.session.scalar(
-            select(exists().where(
-                PasswordResetToken.token_sha256 == token_sha256,
-                PasswordResetToken.used_at.is_(None),
-                PasswordResetToken.expires_at > now,
-            ))
-        ))
+        """Дешёвая проверка токена до дорогого хеширования (атомарный consume остаётся)."""
+        return bool(
+            await self.session.scalar(
+                select(
+                    exists().where(
+                        PasswordResetToken.token_sha256 == token_sha256,
+                        PasswordResetToken.used_at.is_(None),
+                        PasswordResetToken.expires_at > now,
+                    )
+                )
+            )
+        )
 
     async def invalidate_active(self, user_id: UUID, now: datetime) -> None:
         """Гасим ранее выданные неиспользованные токены пользователя."""
@@ -54,7 +63,7 @@ class PasswordResetRepository:
             .values(used_at=now)
         )
 
-    async def consume(self, token_sha256: str, now: datetime) -> Optional[UUID]:
+    async def consume(self, token_sha256: str, now: datetime) -> UUID | None:
         """Атомарно помечает токен использованным.
 
         Возвращает user_id, если токен существует, не использован и не истёк;

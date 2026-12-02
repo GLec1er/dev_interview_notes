@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
-import { questionService } from '../../../services/questionService';
+import { useAdminAnswers, useDeleteAnswer, useSaveAnswer } from '../../../queries/admin';
 import { answerService } from '../../../services/answerService';
 import type { Answer, AnswerCreate, ContentBlock, Question } from '../../../types';
 import { CategoryChip, ConfirmDialog, DifficultyChip } from '../../ui';
@@ -13,11 +13,13 @@ import { AnswersTable } from './AnswersTable';
 import { AnswerFormDialog } from './AnswerFormDialog';
 
 export const AdminAnswers: React.FC = () => {
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [selectedQuestionId, setSelectedQuestionId] = useState<string>('');
-  const [answers, setAnswers] = useState<Answer[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingAnswers, setIsLoadingAnswers] = useState(false);
+  const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null);
+  const selectedQuestionId = selectedQuestion?.id ?? '';
+  const answersQuery = useAdminAnswers(selectedQuestionId || undefined);
+  const saveAnswer = useSaveAnswer(selectedQuestionId || undefined);
+  const deleteAnswer = useDeleteAnswer(selectedQuestionId || undefined);
+  const answers = answersQuery.data ?? [];
+  const isLoadingAnswers = answersQuery.isPending && Boolean(selectedQuestionId);
   const [isLoadingAnswerDetail, setIsLoadingAnswerDetail] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingAnswer, setEditingAnswer] = useState<Answer | null>(null);
@@ -27,48 +29,11 @@ export const AdminAnswers: React.FC = () => {
   const [isPublished, setIsPublished] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Answer | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const saving = saveAnswer.isPending;
+  const deleting = deleteAnswer.isPending;
 
-  const loadQuestions = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const data = await questionService.getQuestions(1, 1000000);
-      setQuestions(data.items);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load questions:', err);
-      setError('Не удалось загрузить вопросы');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const loadAnswers = useCallback(async () => {
-    if (!selectedQuestionId) return;
-    try {
-      setIsLoadingAnswers(true);
-      const data = await answerService.getAnswers(selectedQuestionId);
-      setAnswers(data);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load answers:', err);
-      setError('Не удалось загрузить ответы');
-    } finally {
-      setIsLoadingAnswers(false);
-    }
-  }, [selectedQuestionId]);
-
-  useEffect(() => {
-    loadQuestions();
-  }, [loadQuestions]);
-
-  useEffect(() => {
-    if (selectedQuestionId) {
-      loadAnswers();
-    }
-  }, [selectedQuestionId, loadAnswers]);
+  const loadError = answersQuery.isError ? 'Не удалось загрузить ответы' : null;
 
   // Визуальный редактор — источник истины, JSON-вкладка показывает его снимок.
   useEffect(() => {
@@ -154,18 +119,10 @@ export const AdminAnswers: React.FC = () => {
 
       // AnswerUpdate не описывает is_published, но API его принимает.
       const payload: AnswerCreate = { content: contentToSave, is_published: isPublished };
-      setSaving(true);
-      if (editingAnswer) {
-        await answerService.updateAnswer(selectedQuestionId, editingAnswer.id, payload);
-      } else {
-        await answerService.createAnswer(selectedQuestionId, payload);
-      }
+      await saveAnswer.mutateAsync({ id: editingAnswer?.id, data: payload });
       handleCloseDialog();
-      loadAnswers();
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось сохранить ответ'));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -173,13 +130,10 @@ export const AdminAnswers: React.FC = () => {
     if (!selectedQuestionId) return;
     try {
       setError(null);
-      setDeleting(true);
-      await answerService.deleteAnswer(selectedQuestionId, answerId);
-      loadAnswers();
+      await deleteAnswer.mutateAsync(answerId);
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось удалить ответ'));
     } finally {
-      setDeleting(false);
       setDeleteTarget(null);
     }
   };
@@ -190,11 +144,7 @@ export const AdminAnswers: React.FC = () => {
       setError(null);
 
       const payload: AnswerCreate = { content: answer.content, is_published: !answer.is_published };
-      await answerService.updateAnswer(selectedQuestionId, answer.id, payload);
-
-      setAnswers((prev) =>
-        prev.map((ans) => (ans.id === answer.id ? { ...ans, is_published: !ans.is_published } : ans)),
-      );
+      await saveAnswer.mutateAsync({ id: answer.id, data: payload });
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось изменить статус ответа'));
     } finally {
@@ -205,8 +155,6 @@ export const AdminAnswers: React.FC = () => {
       });
     }
   };
-
-  const selectedQuestion = questions.find((q) => q.id === selectedQuestionId);
 
   return (
     <Box>
@@ -226,10 +174,8 @@ export const AdminAnswers: React.FC = () => {
         sx={{ mb: 2 }}
       >
         <QuestionPicker
-          questions={questions}
-          value={selectedQuestion ?? null}
-          loading={isLoading}
-          onChange={setSelectedQuestionId}
+          value={selectedQuestion}
+          onChange={setSelectedQuestion}
         />
         <Button
           variant="contained"
@@ -252,16 +198,16 @@ export const AdminAnswers: React.FC = () => {
         </Stack>
       )}
 
-      {error && !openDialog && (
+      {(error || loadError) && !openDialog && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-          {error}
+          {error ?? loadError}
         </Alert>
       )}
 
       <AnswersTable
         hasQuestion={Boolean(selectedQuestion)}
         answers={answers}
-        isLoading={isLoadingAnswers || (isLoading && !selectedQuestionId)}
+        isLoading={isLoadingAnswers}
         updatingIds={updatingIds}
         onTogglePublished={handleTogglePublished}
         onEdit={(answer) => handleOpenDialog(answer)}

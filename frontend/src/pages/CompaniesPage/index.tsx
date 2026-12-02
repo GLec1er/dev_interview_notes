@@ -2,13 +2,11 @@ import { useEffect, useState } from 'react';
 import { Box, Button, Chip, Container, LinearProgress, Pagination, Stack, Typography } from '@mui/material';
 import { BusinessOutlined as BusinessIcon, SearchOff as SearchOffIcon } from '@mui/icons-material';
 import { EmptyState, PageHeader, SearchInput } from '../../components/ui';
-import { companyService } from '../../services/companyService';
+import { useCompanyList } from '../../queries/companies';
 import { useTokens } from '../../theme/tokens';
-import type { Company } from '../../types';
 import { CompanyCard } from './CompanyCard';
 
 const PAGE_LIMIT = 12;
-interface LoadedPage { page: number; key: string; items: Company[]; total: number; error: boolean }
 
 export const CompaniesPage = () => {
   const { c } = useTokens();
@@ -16,10 +14,6 @@ export const CompaniesPage = () => {
   const [hasQuestions, setHasQuestions] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [loaded, setLoaded] = useState<LoadedPage | null>(null);
-  const [retry, setRetry] = useState(0);
-  const requestKey = `${page}|${hasQuestions}|${debouncedSearch}|${retry}`;
-  const isLoading = loaded?.key !== requestKey;
 
   useEffect(() => {
     const query = search.trim();
@@ -31,43 +25,23 @@ export const CompaniesPage = () => {
     return () => clearTimeout(timer);
   }, [search, debouncedSearch]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const response = await companyService.getCompaniesWithQuestions(page, PAGE_LIMIT, false, '', {
-          q: debouncedSearch || undefined,
-          hasQuestions: hasQuestions || undefined,
-          signal: controller.signal,
-        });
-        // A superseded response must not clamp the page for a newer filter/search.
-        if (controller.signal.aborted) return;
-        const lastPage = Math.max(1, Math.ceil(response.total / PAGE_LIMIT));
-        if (page > lastPage) {
-          setPage(lastPage);
-          return;
-        }
-        setLoaded({ page, key: requestKey, items: response.items, total: response.total, error: false });
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          console.error('Failed to load companies:', error);
-          setLoaded({ page, key: requestKey, items: [], total: 0, error: true });
-        }
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [page, hasQuestions, debouncedSearch, requestKey]);
+  const query = useCompanyList({ page, limit: PAGE_LIMIT, q: debouncedSearch || undefined, hasQuestions: hasQuestions || undefined });
+  const loaded = query.data;
+  // Ответ на устаревший запрос (placeholder) не должен менять страницу для нового фильтра.
+  const lastPage = loaded && !query.isPlaceholderData ? Math.max(1, Math.ceil(loaded.total / PAGE_LIMIT)) : null;
+  if (lastPage !== null && page > lastPage) setPage(lastPage);
 
+  const isError = query.isError;
+  const isLoading = !isError && (query.isPending || query.isPlaceholderData || (lastPage !== null && page > lastPage));
   const totalPages = Math.ceil((loaded?.total ?? 0) / PAGE_LIMIT);
-  // Keep the last successful grid visible until its replacement arrives.
-  const companies = loaded && !loaded.error ? loaded.items : [];
-  const from = loaded?.total ? ((loaded?.page ?? page) - 1) * PAGE_LIMIT + 1 : 0;
+  // Прошлая сетка остаётся на экране, пока не придёт новая.
+  const companies = loaded?.items ?? [];
+  const from = loaded?.total ? (loaded.page - 1) * PAGE_LIMIT + 1 : 0;
   const to = from ? from + companies.length - 1 : 0;
 
   const renderContent = () => {
-    if (loaded?.key === requestKey && loaded.error) {
-      return <EmptyState icon={<BusinessIcon />} title="Не удалось загрузить компании" description="Проверьте соединение и попробуйте ещё раз." action={<Button variant="outlined" onClick={() => setRetry((v) => v + 1)}>Повторить</Button>} />;
+    if (isError) {
+      return <EmptyState icon={<BusinessIcon />} title="Не удалось загрузить компании" description="Проверьте соединение и попробуйте ещё раз." action={<Button variant="outlined" onClick={() => void query.refetch()}>Повторить</Button>} />;
     }
     if (!isLoading && companies.length === 0) {
       return <EmptyState icon={debouncedSearch ? <SearchOffIcon /> : <BusinessIcon />} title={debouncedSearch ? 'Компании не найдены' : 'Нет доступных компаний'} description={debouncedSearch ? 'Измените запрос или сбросьте фильтр.' : 'Компании появятся здесь, когда их добавят.'} />;
@@ -96,7 +70,7 @@ export const CompaniesPage = () => {
         </Stack>
       </PageHeader>
       {renderContent()}
-      {!loaded?.error && loaded && loaded.total > 0 && (
+      {!isError && loaded && loaded.total > 0 && (
         <Stack aria-busy={isLoading} direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center" justifyContent="space-between" sx={{ mt: 3 }}>
           <Typography variant="body2" color="text.secondary">{isLoading ? 'Загрузка компаний…' : `${from}–${to} из ${loaded.total}`}</Typography>
           {totalPages > 1 && <Pagination count={totalPages} page={page} onChange={(_, value) => setPage(value)} shape="rounded" siblingCount={0} />}

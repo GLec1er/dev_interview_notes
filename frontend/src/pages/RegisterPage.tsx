@@ -15,7 +15,7 @@ import {
 } from '@mui/material';
 import type { TextFieldProps } from '@mui/material';
 import { ArrowBack, Check, Close, Visibility, VisibilityOff } from '@mui/icons-material';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/auth-context';
 import { getApiErrorMessage } from '../lib/apiError';
 import { useTokens } from '../theme/tokens';
 

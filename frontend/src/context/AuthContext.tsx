@@ -1,61 +1,63 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keys } from '../queries/keys';
+import { resetUserData } from '../lib/queryClient';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
+import { AuthContext } from './auth-context';
+import type { AuthContextType } from './auth-context';
+import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../lib/apiError';
-
-interface AuthContextType {
-  user: User | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, firstName: string, lastName: string) => Promise<void>;
-  logout: () => Promise<void>;
-  updateProfile: (firstName?: string, lastName?: string, avatarUrl?: string) => Promise<void>;
-  error: string | null;
-  clearError: () => void;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+import { onSessionExpired } from '../services/api';
+import Cookies from 'js-cookie';
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
 
-  // Check if user is already logged in on mount
-  useEffect(() => {
-    const checkAuth = async () => {
+  // /auth/me идёт параллельно с данными страниц. 401 — штатно «аноним»;
+  // при сетевой ошибке остаётся предыдущее значение пользователя (кэш не затирается).
+  const meQuery = useQuery({
+    queryKey: keys.me,
+    staleTime: Infinity,
+    retry: (count, err) => !(isAxiosError(err) && err.response) && count < 1,
+    queryFn: async ({ signal }): Promise<User | null> => {
       try {
-        const currentUser = await authService.getCurrentUser();
-        setUser(currentUser);
-      } catch (error: any) {
-        // Only set user to null if it's a 401 error
-        // For other errors (like network issues), keep the user state as is
-        if (error.response?.status === 401) {
-          setUser(null);
-        }
-      } finally {
-        setIsLoading(false);
+        return await authService.getCurrentUser(signal);
+      } catch (err: unknown) {
+        if (isAxiosError(err) && err.response?.status === 401) return null;
+        throw err;
       }
-    };
+    },
+  });
+  const user = meQuery.data ?? null;
+  const isLoading = meQuery.isPending;
 
-    checkAuth();
-  }, []);
+  const setUser = useCallback((next: User | null) => qc.setQueryData(keys.me, next), [qc]);
 
-  const login = async (email: string, password: string) => {
+  // Сессия истекла (refresh отклонён): чистим весь кэш (данные прошлого пользователя) и выставляем анонима.
+  // ProtectedRoute сам перенаправит на /login с returnTo, а публичные страницы продолжат работать анонимно.
+  useEffect(() => {
+    onSessionExpired(() => {
+      resetUserData(qc, keys.me, null);
+    });
+    return () => onSessionExpired(null);
+  }, [qc]);
+
+  const login = useCallback(async (email: string, password: string) => {
     try {
       setError(null);
       const userData = await authService.login({ email, password });
-      setUser(userData);
-    } catch (err: any) {
+      resetUserData(qc, keys.me, userData);
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Login failed');
       setError(errorMessage);
       throw err;
     }
-  };
+  }, [qc]);
 
-  const register = async (email: string, password: string, firstName: string, lastName: string) => {
+  const register = useCallback(async (email: string, password: string, firstName: string, lastName: string) => {
     try {
       setError(null);
       // Register the user
@@ -68,27 +70,28 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       
       // Automatically log in after registration
       const userData = await authService.login({ email, password });
-      setUser(userData);
-    } catch (err: any) {
+      resetUserData(qc, keys.me, userData);
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Registration failed');
       setError(errorMessage);
       throw err;
     }
-  };
+  }, [qc]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
+    setError(null);
     try {
-      setError(null);
       await authService.logout();
-      setUser(null);
-    } catch (err: any) {
-      const errorMessage = getApiErrorMessage(err, 'Logout failed');
-      setError(errorMessage);
-      throw err;
+    } catch (err: unknown) {
+      // Локальное состояние сбрасываем всегда: пользователь не должен «застрять» залогиненным
+      console.warn('[auth] logout request failed:', getApiErrorMessage(err, 'Logout failed'));
+    } finally {
+      Cookies.remove('access_token');
+      resetUserData(qc, keys.me, null);
     }
-  };
+  }, [qc]);
 
-  const updateProfile = async (firstName?: string, lastName?: string, avatarUrl?: string) => {
+  const updateProfile = useCallback(async (firstName?: string, lastName?: string, avatarUrl?: string | null) => {
     try {
       setError(null);
       const updatedUser = await authService.updateProfile({
@@ -97,34 +100,29 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         avatar_url: avatarUrl,
       });
       setUser(updatedUser);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Profile update failed');
       setError(errorMessage);
       throw err;
     }
-  };
+  }, [setUser]);
 
-  const clearError = () => setError(null);
+  const clearError = useCallback(() => setError(null), []);
 
-  const value: AuthContextType = {
-    user,
-    isLoading,
-    isAuthenticated: !!user,
-    login,
-    register,
-    logout,
-    updateProfile,
-    error,
-    clearError,
-  };
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      isLoading,
+      isAuthenticated: !!user,
+      login,
+      register,
+      logout,
+      updateProfile,
+      error,
+      clearError,
+    }),
+    [user, isLoading, error, login, register, logout, updateProfile, clearError],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 };

@@ -212,5 +212,16 @@ __marimo__/
 design-previews/
 logs/
 
+# локальные артефакты инструментов
+.playwright-mcp/
+design-previews/
+.venv/
+.mypy_cache/
+.ruff_cache/
+
+# frontend
+frontend/coverage/
+frontend/openapi.json.tmp
+
 # local visual-check screenshots and lint logs
 docs/superpowers/verification/

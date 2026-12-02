@@ -1,4 +1,5 @@
 """Category deletion and --delete-legacy must not destroy data silently (T0.8)."""
+
 import contextlib
 import io
 
@@ -20,19 +21,33 @@ class CategoryDeleteTests(ApiTestCase):
 
         hashed = await SecurityUtils.aget_password_hash(PASSWORD)
         async with self.session_factory() as s:
-            admin = User(first_name="Ad", last_name="Min", email="admin@x.com",
-                         password=hashed, is_admin=True, role=UserRole.ADMIN)
+            admin = User(
+                first_name="Ad",
+                last_name="Min",
+                email="admin@x.com",
+                password=hashed,
+                is_admin=True,
+                role=UserRole.ADMIN,
+            )
             cat = Category(name="Python", slug="python", is_active=True)
             s.add_all([admin, cat])
             await s.flush()
-            q = Question(title="Draft", slug="draft", content=[], difficulty="easy",
-                         is_published=False, category_id=cat.id)
+            q = Question(
+                title="Draft",
+                slug="draft",
+                content=[],
+                difficulty="easy",
+                is_published=False,
+                category_id=cat.id,
+            )
             s.add(q)
             await s.flush()
             s.add(QuestionCompletion(user_id=admin.id, question_id=q.id))
             await s.commit()
             self.cat_id, self.q_id = cat.id, q.id
-        r = await self.client.post("/api/v1/auth/login", json={"email": "admin@x.com", "password": PASSWORD})
+        r = await self.client.post(
+            "/api/v1/auth/login", json={"email": "admin@x.com", "password": PASSWORD}
+        )
         self.assertEqual(r.status_code, 200, r.text)
 
     async def test_delete_category_with_draft_question_is_409_and_keeps_data(self):
@@ -44,7 +59,9 @@ class CategoryDeleteTests(ApiTestCase):
         async with self.session_factory() as s:
             self.assertEqual(await s.scalar(select(func.count()).select_from(Category)), 1)
             self.assertEqual(await s.scalar(select(func.count()).select_from(Question)), 1)
-            self.assertEqual(await s.scalar(select(func.count()).select_from(QuestionCompletion)), 1)
+            self.assertEqual(
+                await s.scalar(select(func.count()).select_from(QuestionCompletion)), 1
+            )
 
     async def test_delete_empty_category_works(self):
         from app.db.models.question import Category
@@ -71,10 +88,24 @@ class DeleteLegacyTests(ApiTestCase):
             cat = Category(name="Python", slug="python", is_active=True)
             s.add_all([user, cat])
             await s.flush()
-            self.legacy = Question(title="Old", slug="old-global", content=[], difficulty="easy",
-                                   is_published=True, category_id=cat.id)
-            self.personal = Question(title="Mine", slug="mine", content=[], difficulty="easy",
-                                     is_published=True, category_id=cat.id, user_id=user.id)
+            self.legacy = Question(
+                title="Old",
+                slug="old-global",
+                content=[],
+                difficulty="easy",
+                is_published=True,
+                category_id=cat.id,
+                source="content",
+            )
+            self.personal = Question(
+                title="Mine",
+                slug="mine",
+                content=[],
+                difficulty="easy",
+                is_published=True,
+                category_id=cat.id,
+                created_by=user.id,
+            )
             s.add_all([self.legacy, self.personal])
             await s.flush()
             s.add(QuestionCompletion(user_id=user.id, question_id=self.legacy.id))
@@ -86,10 +117,16 @@ class DeleteLegacyTests(ApiTestCase):
 
         return Content(
             categories=[CategoryEntry(slug="python", name="Python", description="d")],
-            questions=[QuestionEntry(
-                slug="keep-me", title="Keep this question", category="python", difficulty="easy",
-                question=[Block(p="q")], answer=[Block(p="a"), Block(p="b")],
-            )],
+            questions=[
+                QuestionEntry(
+                    slug="keep-me",
+                    title="Keep this question",
+                    category="python",
+                    difficulty="easy",
+                    question=[Block(p="q")],
+                    answer=[Block(p="a"), Block(p="b")],
+                )
+            ],
         )
 
     async def run_import(self, content=None, **kwargs):
@@ -136,8 +173,9 @@ class DeleteLegacyTests(ApiTestCase):
 
         from app.content import importer
 
-        content = SimpleNamespace(questions=[SimpleNamespace(slug="keep")],
-                                  categories=[], companies=[], roadmaps=[])
+        content = SimpleNamespace(
+            questions=[SimpleNamespace(slug="keep")], categories=[], companies=[], roadmaps=[]
+        )
         calls = []
         original = importer._apply
 
@@ -147,9 +185,12 @@ class DeleteLegacyTests(ApiTestCase):
 
         importer._apply = spy
         try:
-            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(importer.LegacyDeleteAborted):
+            with (
+                contextlib.redirect_stdout(io.StringIO()),
+                self.assertRaises(importer.LegacyDeleteAborted),
+            ):
                 await importer.apply_content(content, delete_legacy=True, confirm=lambda _p: False)
         finally:
             importer._apply = original
-        self.assertEqual(calls, [])   # declined before the write transaction was opened
+        self.assertEqual(calls, [])  # declined before the write transaction was opened
         self.assertEqual(await self.slugs(), ["mine", "old-global"])

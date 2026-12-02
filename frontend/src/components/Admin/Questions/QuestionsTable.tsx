@@ -1,6 +1,7 @@
 import {
   Box,
   Button,
+  Chip,
   CircularProgress,
   IconButton,
   Stack,
@@ -20,7 +21,7 @@ import { CategoryChip, DifficultyChip, EmptyState } from '../../ui';
 import { radius, useTokens } from '../../../theme/tokens';
 import type { Category, Question } from '../../../types';
 import { PublishToggle } from './PublishToggle';
-import { ITEMS_PER_PAGE } from './utils';
+import { ADMIN_PAGE_SIZES } from '../../../queries/admin';
 
 interface QuestionsTableProps {
   questions: Question[];
@@ -36,6 +37,8 @@ interface QuestionsTableProps {
   total: number;
   page: number;
   onPageChange: (page: number) => void;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
   hasSearch: boolean;
   onClearSearch: () => void;
   onAdd: () => void;
@@ -57,6 +60,8 @@ export const QuestionsTable = ({
   total,
   page,
   onPageChange,
+  pageSize,
+  onPageSizeChange,
   hasSearch,
   onClearSearch,
   onAdd,
@@ -117,6 +122,11 @@ export const QuestionsTable = ({
                     <Typography variant="caption" sx={{ color: c.textSubtle, wordBreak: 'break-all' }}>
                       {question.slug}
                     </Typography>
+                    {question.source === 'content' && (
+                      <Tooltip title="Запись управляется каталогом content/: правьте YAML в репозитории">
+                        <Chip label="из content/" size="small" variant="outlined" sx={{ ml: 1 }} />
+                      </Tooltip>
+                    )}
                   </TableCell>
                   <TableCell>
                     <CategoryChip name={getCategoryDisplayName(question)} />
@@ -128,13 +138,19 @@ export const QuestionsTable = ({
                     <PublishToggle
                       published={question.is_published}
                       updating={updatingIds.has(question.id)}
+                      disabled={question.source === 'content'}
                       onToggle={() => onTogglePublished(question)}
                     />
                   </TableCell>
                   <TableCell align="right">
                     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
                       <Tooltip title="Редактировать">
-                        <IconButton aria-label="Редактировать" onClick={() => onEdit(question)} sx={actionButtonSx}>
+                        <IconButton
+                          aria-label="Редактировать"
+                          onClick={() => onEdit(question)}
+                          disabled={question.source === 'content'}
+                          sx={actionButtonSx}
+                        >
                           <EditIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
@@ -142,6 +158,7 @@ export const QuestionsTable = ({
                         <IconButton
                           aria-label="Удалить"
                           onClick={() => onDelete(question)}
+                          disabled={question.source === 'content'}
                           sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
                         >
                           <DeleteIcon fontSize="small" />
@@ -193,8 +210,9 @@ export const QuestionsTable = ({
           count={total}
           page={page - 1}
           onPageChange={(_, newPage) => onPageChange(newPage + 1)}
-          rowsPerPage={ITEMS_PER_PAGE}
-          rowsPerPageOptions={[ITEMS_PER_PAGE]}
+          rowsPerPage={pageSize}
+          onRowsPerPageChange={(e) => onPageSizeChange(Number(e.target.value))}
+          rowsPerPageOptions={ADMIN_PAGE_SIZES}
           labelRowsPerPage="Строк на странице"
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} из ${count}`}
           getItemAriaLabel={(type) => (type === 'next' ? 'Следующая страница' : 'Предыдущая страница')}

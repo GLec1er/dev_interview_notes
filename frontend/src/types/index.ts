@@ -26,7 +26,7 @@ export interface UserLogin {
 export interface UserUpdate {
   first_name?: string;
   last_name?: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
 }
 
 // Question types
@@ -34,7 +34,7 @@ export interface Question {
   id: string;
   title: string;
   slug: string;
-  content: any[];
+  content: ContentBlock[];
   difficulty: 'easy' | 'medium' | 'hard';
   is_published: boolean;
   created_at: string;
@@ -43,7 +43,8 @@ export interface Question {
   category?: Category;
   company_id?: string | null; // ID первой компании (для старых клиентов)
   companies?: QuestionCompany[];
-  user_id?: string | null; // ID пользователя
+  user_id?: string | null; // кто создал (только аудит)
+  source?: 'content' | 'admin'; // content — запись из content/ (read-only)
   answers?: Answer[]; // Ответы на вопрос
   exclude_inactive_categories?: boolean,
   is_completed?: boolean;
@@ -59,7 +60,7 @@ export interface QuestionCompany {
 export interface QuestionCreate {
   title: string;
   slug: string;
-  content: any[];
+  content: ContentBlock[];
   difficulty: 'easy' | 'medium' | 'hard';
   is_published: boolean;
   category_id: string;
@@ -70,7 +71,7 @@ export interface QuestionCreate {
 export interface QuestionUpdate {
   title?: string;
   slug?: string;
-  content?: any[];
+  content?: ContentBlock[];
   difficulty?: 'easy' | 'medium' | 'hard';
   is_published?: boolean;
   category_id?: string;
@@ -81,6 +82,20 @@ export interface QuestionUpdate {
 export interface QuestionListResponse {
   items: Question[];
   total: number;
+  facets?: { difficulty: Record<'easy' | 'medium' | 'hard', number> };
+}
+
+/** Ответ GET /questions/by-slug/{slug}: вопрос с ответами и соседями внутри категории. */
+export interface QuestionDetail extends Question {
+  next_id?: string | null;
+  next_slug?: string | null;
+  prev_id?: string | null;
+  prev_slug?: string | null;
+}
+
+export interface MyProgress {
+  completed_ids: string[];
+  favorite_ids: string[];
 }
 
 // Answer types
@@ -171,6 +186,26 @@ export interface CompanyListResponse {
 export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image';
 export type ProgrammingLanguage = 'python' | 'sql' | 'bash' | 'html' | 'css' | 'json' | 'yaml' | 'markdown' | 'text' | 'other';
 
+interface BlockBase {
+  order?: number;
+}
+
+export interface TextBlock extends BlockBase {
+  type: 'heading' | 'paragraph' | 'info' | 'warning';
+  data?: { text?: string };
+}
+
+export interface CodeContentBlock extends BlockBase {
+  type: 'code';
+  data?: { code?: string; text?: string; language?: ProgrammingLanguage };
+}
+
+export interface ImageBlock extends BlockBase {
+  type: 'image';
+  data?: { url?: string; alt?: string };
+}
+
+/** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
 export interface ContentBlock {
   type: ContentType;
   data?: {
@@ -182,6 +217,12 @@ export interface ContentBlock {
   };
   order?: number;
 }
+
+/** Строгая форма блока для новых компонентов и сгенерированных типов (union по type). */
+export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock;
+
+export const isCodeBlock = (b: ContentBlock): b is ContentBlock & { type: 'code' } =>
+  b.type === 'code';
 
 // Raw content block from API (flat structure)
 export interface RawContentBlock {

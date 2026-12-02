@@ -16,7 +16,7 @@ export interface QuestionActionsProps {
   isBookmarked: boolean;
   onToggleBookmark: () => void;
   onShare: () => void;
-  nextId: string | null;
+  hasNext: boolean;
   onNext: () => void;
   onAll: () => void;
 }
@@ -44,7 +44,7 @@ export const DesktopActions = ({
   isBookmarked,
   onToggleBookmark,
   onShare,
-  nextId,
+  hasNext,
   onNext,
 }: QuestionActionsProps) => {
   const { c, completedSx, squareSx } = useActionStyles(isCompleted);
@@ -73,7 +73,7 @@ export const DesktopActions = ({
         </IconButton>
       </Tooltip>
       <Box sx={{ flex: 1 }} />
-      {nextId && (
+      {hasNext && (
         <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={onNext}>
           Следующий вопрос
         </Button>
@@ -90,7 +90,7 @@ export const MobileActionBar = ({
   isBookmarked,
   onToggleBookmark,
   onShare,
-  nextId,
+  hasNext,
   onNext,
   onAll,
 }: QuestionActionsProps) => {
@@ -137,11 +137,11 @@ export const MobileActionBar = ({
       </IconButton>
       <Button
         variant="contained"
-        onClick={nextId ? onNext : onAll}
-        endIcon={nextId ? <ArrowForwardIcon /> : undefined}
+        onClick={hasNext ? onNext : onAll}
+        endIcon={hasNext ? <ArrowForwardIcon /> : undefined}
         sx={{ flex: 1, minWidth: 0, minHeight: 40 }}
       >
-        {nextId ? 'Далее' : 'К списку'}
+        {hasNext ? 'Далее' : 'К списку'}
       </Button>
     </Box>
   );

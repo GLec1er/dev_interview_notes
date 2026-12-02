@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Box, Stack, Tab, Tabs } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import type { User } from '../../types';
 import { ProfileCard } from './common';
 import { ProfileForm } from './ProfileForm';
@@ -39,7 +39,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
 
     try {
       setIsSaving(true);
-      await updateProfile(firstName.trim(), lastName.trim(), avatarUrl.trim() || undefined);
+      await updateProfile(firstName.trim(), lastName.trim(), avatarUrl.trim() || null);
       setSuccessMessage('Профиль успешно обновлён');
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err: unknown) {

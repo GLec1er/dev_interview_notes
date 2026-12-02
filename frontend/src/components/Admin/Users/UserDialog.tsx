@@ -44,6 +44,8 @@ const USER_ROLES = [
 interface UserDialogProps {
   open: boolean;
   meta: UserMeta | null;
+  /** Редактируется текущий пользователь: роль, админство и блокировка недоступны. */
+  isSelf?: boolean;
   formData: UserFormData;
   setFormData: Dispatch<SetStateAction<UserFormData>>;
   error: string | null;
@@ -62,6 +64,7 @@ const SectionTitle = ({ children }: { children: string }) => (
 export const UserDialog = ({
   open,
   meta,
+  isSelf = false,
   formData,
   setFormData,
   error,
@@ -135,6 +138,8 @@ export const UserDialog = ({
                   select
                   fullWidth
                   label="Роль"
+                  disabled={isSelf}
+                  helperText={isSelf ? 'Нельзя изменить свою роль' : undefined}
                   value={formData.role}
                   onChange={(e) =>
                     setFormData({
@@ -156,6 +161,7 @@ export const UserDialog = ({
                   <FormControlLabel
                     control={
                       <Switch
+                        disabled={isSelf}
                         checked={formData.is_active}
                         onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
                       />
@@ -174,6 +180,7 @@ export const UserDialog = ({
                   <FormControlLabel
                     control={
                       <Switch
+                        disabled={isSelf}
                         checked={formData.is_admin}
                         onChange={(e) =>
                           setFormData({

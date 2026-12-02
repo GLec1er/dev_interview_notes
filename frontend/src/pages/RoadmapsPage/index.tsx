@@ -6,8 +6,9 @@ import {
   MapOutlined as MapIcon,
   SearchOff as SearchOffIcon,
 } from '@mui/icons-material';
-import { roadmapService, type RoadmapDetail as RoadmapDetailData, type RoadmapListResponse } from '../../services/roadmapService';
-import { questionCompletionService } from '../../services/questionCompletionService';
+import type { RoadmapDetail as RoadmapDetailData, RoadmapListResponse } from '../../services/roadmapService';
+import { useProfessions, useRoadmapDetails, useRoadmaps } from '../../queries/roadmaps';
+import { useProgress, useToggleCompleted } from '../../queries/progress';
 import { EmptyState, PageHeader } from '../../components/ui';
 import { layout, radius, wideFrame } from '../../theme/tokens';
 import { RoadmapCard } from './RoadmapCard';
@@ -22,69 +23,55 @@ const toggleInSet = (set: Set<string>, value: string, include: boolean): Set<str
   return next;
 };
 
+const NONE: RoadmapListResponse[] = [];
+
 export const RoadmapsPage = () => {
   const navigate = useNavigate();
   const detailRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
-  const [roadmaps, setRoadmaps] = useState<RoadmapListResponse[]>([]);
-  const [professions, setProfessions] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const roadmapsQuery = useRoadmaps();
+  const professionsQuery = useProfessions();
+  const progress = useProgress();
+  const toggleCompleted = useToggleCompleted();
+  const roadmaps = roadmapsQuery.data ?? NONE;
+  const professions = professionsQuery.data ?? [];
+  const loading = roadmapsQuery.isPending;
+  const listError = roadmapsQuery.isError ? 'Ошибка при загрузке роадмапов. Пожалуйста, попробуйте позже.' : null;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProfession, setSelectedProfession] = useState('');
 
-  // Детали кешируются по slug, чтобы карточки уже открытых роадмапов показывали прогресс.
-  const [details, setDetails] = useState<Record<string, RoadmapDetailData>>({});
+  // Детали открытых роадмапов лежат в кэше запросов; карточки уже открытых показывают прогресс.
+  const [openedSlugs, setOpenedSlugs] = useState<string[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-  const [loadingSlug, setLoadingSlug] = useState<string | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Set<string>>(new Set());
+  const [expandedFor, setExpandedFor] = useState<string | null>(null);
   const [pendingItems, setPendingItems] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const [roadmapsData, professionsData] = await Promise.all([
-          roadmapService.getAllRoadmaps(),
-          roadmapService.getProfessions(),
-        ]);
-        if (cancelled) return;
-        const enriched = await Promise.all(roadmapsData.map(async (roadmap) => {
-          if (roadmap.steps_count != null && roadmap.questions_count != null) return roadmap;
-          try {
-            const detail = await roadmapService.getRoadmapDetailBySlug(roadmap.slug);
-            return { ...roadmap, steps_count: roadmap.steps_count ?? detail.steps?.length, questions_count: roadmap.questions_count ?? detail.items.length };
-          } catch { return roadmap; }
-        }));
-        if (cancelled) return;
-        setRoadmaps(enriched);
-        setProfessions(professionsData || []);
-        setListError(null);
-      } catch (err) {
-        if (cancelled) return;
-        console.error('Ошибка при загрузке данных:', err);
-        setListError('Ошибка при загрузке роадмапов. Пожалуйста, попробуйте позже.');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+  const detailQueries = useRoadmapDetails(openedSlugs);
+  const details = useMemo(() => {
+    const done = progress.completed;
+    const map: Record<string, RoadmapDetailData> = {};
+    openedSlugs.forEach((slug, i) => {
+      const data = detailQueries[i]?.data;
+      if (data) map[slug] = { ...data, items: data.items.map((item) => ({ ...item, is_completed: done.has(item.id) })) };
+    });
+    return map;
+  }, [openedSlugs, detailQueries, progress.completed]);
+  const selectedIndex = selectedSlug ? openedSlugs.indexOf(selectedSlug) : -1;
+  const selectedQuery = selectedIndex >= 0 ? detailQueries[selectedIndex] : undefined;
+  const loadingSlug = selectedSlug && selectedQuery?.isPending ? selectedSlug : null;
+  const detailError = actionError ?? (selectedQuery?.isError ? 'Не удалось загрузить роадмап. Пожалуйста, попробуйте позже.' : null);
 
   useEffect(() => {
-    if (!selectedSlug) return;
+    if (!selectedSlug || !details[selectedSlug]) return;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     detailRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
     detailRef.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-  }, [selectedSlug]);
+  }, [selectedSlug, Boolean(selectedSlug && details[selectedSlug])]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredRoadmaps = useMemo(() => {
     let filtered = roadmaps;
@@ -104,12 +91,12 @@ export const RoadmapsPage = () => {
   }, [roadmaps, searchQuery, selectedProfession]);
 
   const selectedRoadmap = selectedSlug ? details[selectedSlug] ?? null : null;
+  const progressReady = !progress.isLoading;
   const steps = useMemo(() => (selectedRoadmap ? buildSteps(selectedRoadmap.items, selectedRoadmap.steps) : []), [selectedRoadmap]);
 
   const handleRetry = () => {
-    setLoading(true);
-    setListError(null);
-    setReloadKey((key) => key + 1);
+    void roadmapsQuery.refetch();
+    void professionsQuery.refetch();
   };
 
   const handleClearFilters = () => {
@@ -117,39 +104,27 @@ export const RoadmapsPage = () => {
     setSelectedProfession('');
   };
 
-  const handleOpenRoadmap = async (slug: string, opener: HTMLElement) => {
+  const handleOpenRoadmap = (slug: string, opener: HTMLElement) => {
     if (loadingSlug) return;
     returnFocusRef.current = opener;
-    try {
-      setLoadingSlug(slug);
-      setDetailError(null);
-      const roadmap = await roadmapService.getRoadmapDetailBySlug(slug);
-
-      const itemsWithCompletion = await Promise.all(
-        roadmap.items.map(async (item) => {
-          const completion = await questionCompletionService.isQuestionCompleted(item.id);
-          return { ...item, is_completed: completion.is_completed };
-        }),
-      );
-
-      const detail = { ...roadmap, items: itemsWithCompletion };
-      setDetails((prev) => ({ ...prev, [slug]: detail }));
-      if (slug !== selectedSlug) {
-        const availableSteps = buildSteps(detail.items, detail.steps);
-        const current = availableSteps.find((step) => step.status === 'current') ?? availableSteps[0];
-        setExpandedSteps(new Set(current ? [current.id] : []));
-      }
-      setSelectedSlug(slug);
-    } catch (err) {
-      console.error('Ошибка при загрузке роадмапа:', err);
-      setDetailError('Не удалось загрузить роадмап. Пожалуйста, попробуйте позже.');
-    } finally {
-      setLoadingSlug(null);
-    }
+    setActionError(null);
+    const existing = detailQueries[openedSlugs.indexOf(slug)];
+    if (existing?.isError) void existing.refetch();
+    setOpenedSlugs((prev) => (prev.includes(slug) ? prev : [...prev, slug]));
+    setSelectedSlug(slug);
   };
+
+  // Раскрытый шаг по умолчанию — текущий; считается один раз, когда детали и прогресс загружены.
+  if (selectedRoadmap && progressReady && expandedFor !== selectedSlug) {
+    const available = buildSteps(selectedRoadmap.items, selectedRoadmap.steps);
+    const current = available.find((step) => step.status === 'current') ?? available[0];
+    setExpandedFor(selectedSlug);
+    setExpandedSteps(new Set(current ? [current.id] : []));
+  }
 
   const handleCloseRoadmap = () => {
     setSelectedSlug(null);
+    setExpandedFor(null);
     requestAnimationFrame(() => returnFocusRef.current?.focus());
   };
 
@@ -166,28 +141,11 @@ export const RoadmapsPage = () => {
 
     setPendingItems((prev) => toggleInSet(prev, itemId, true));
     try {
-      if (completed) {
-        await questionCompletionService.markQuestionComplete(itemId);
-      } else {
-        await questionCompletionService.unmarkQuestionComplete(itemId);
-      }
-
-      // Один вопрос может входить в несколько роадмапов — обновляем все закешированные.
-      setDetails((prev) => {
-        const next: Record<string, RoadmapDetailData> = {};
-        for (const [slug, detail] of Object.entries(prev)) {
-          next[slug] = detail.items.some((item) => item.id === itemId)
-            ? {
-                ...detail,
-                items: detail.items.map((item) => (item.id === itemId ? { ...item, is_completed: completed } : item)),
-              }
-            : detail;
-        }
-        return next;
-      });
+      // Один вопрос может входить в несколько роадмапов: состояние берётся из общего кэша progress.
+      await toggleCompleted.mutateAsync({ id: itemId, on: completed });
     } catch (err) {
       console.error('Ошибка при изменении статуса выполнения:', err);
-      setDetailError('Не удалось сохранить отметку. Попробуйте ещё раз.');
+      setActionError('Не удалось сохранить отметку. Попробуйте ещё раз.');
     } finally {
       setPendingItems((prev) => toggleInSet(prev, itemId, false));
     }
@@ -237,7 +195,7 @@ export const RoadmapsPage = () => {
 
     return (
       <>
-        {detailError && <Alert severity="error" onClose={() => setDetailError(null)} sx={{ mb: 3 }}>{detailError}</Alert>}
+        {detailError && detailError !== dismissedError && <Alert severity="error" onClose={() => { setActionError(null); setDismissedError(detailError); }} sx={{ mb: 3 }}>{detailError}</Alert>}
         <Box sx={{ display: selectedRoadmap ? 'none' : 'block' }}>
         <RoadmapFilters
           searchQuery={searchQuery}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "project": [
+    "src/**/*.{ts,tsx}"
+  ],
+  "ignore": [
+    "src/types/api.generated.ts"
+  ],
+  "ignoreBinaries": [
+    "poetry"
+  ],
+  "ignoreDependencies": [
+    "@fontsource-variable/inter",
+    "@fontsource-variable/jetbrains-mono",
+    "@hookform/resolvers",
+    "date-fns",
+    "react-hook-form"
+  ],
+  "rules": {
+    "exports": "off",
+    "types": "off"
+  }
+}

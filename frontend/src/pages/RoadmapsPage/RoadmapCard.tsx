@@ -76,9 +76,9 @@ export const RoadmapCard = ({ roadmap, selected, loading, progress, stepsCount, 
           '&::after': { content: '""', position: 'absolute', width: '32%', aspectRatio: '1', border: '1px solid rgba(255,255,255,.25)', borderRadius: '50%', left: '12%', bottom: '-55%' },
         }}
       >
-        {roadmapCovers[roadmap.slug] && <Box component="img" src={roadmapCovers[roadmap.slug]} alt="" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: roadmap.slug === 'sql' ? 'grayscale(1) sepia(0.6) hue-rotate(58deg)' : 'grayscale(1) sepia(0.8)', zIndex: 0 }} />}
+        {roadmapCovers[roadmap.slug] && <Box component="img" loading="lazy" decoding="async" src={roadmapCovers[roadmap.slug]} alt="" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: roadmap.slug === 'sql' ? 'grayscale(1) sepia(0.6) hue-rotate(58deg)' : 'grayscale(1) sepia(0.8)', zIndex: 0 }} />}
         {!roadmapCovers[roadmap.slug] && <Box sx={{ position: 'relative', zIndex: 1, fontSize: { xs: 28, sm: 34 }, opacity: 0.94 }}>{initial}</Box>}
-        {roadmap.slug === 'python' && <Box component="img" src={pythonLogo} alt="" sx={{ position: 'relative', zIndex: 1, width: 76, height: 88, objectFit: 'contain', filter: 'drop-shadow(0 3px 8px rgba(0,0,0,.4))' }} />}
+        {roadmap.slug === 'python' && <Box component="img" loading="lazy" decoding="async" src={pythonLogo} alt="" width={76} height={88} sx={{ position: 'relative', zIndex: 1, width: 76, height: 88, objectFit: 'contain', filter: 'drop-shadow(0 3px 8px rgba(0,0,0,.4))' }} />}
       </Box>
       <Stack direction="row" spacing={1.5} alignItems="flex-start">
         <Box sx={{ flex: 1, minWidth: 0 }}>

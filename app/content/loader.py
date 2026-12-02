@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
@@ -14,7 +14,18 @@ from app.validators import validate_content_structure
 
 CONTENT_DIR = Path(__file__).resolve().parents[2] / "content"
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-CODE_LANGUAGES = {"python", "sql", "bash", "html", "css", "json", "yaml", "markdown", "text", "other"}
+CODE_LANGUAGES = {
+    "python",
+    "sql",
+    "bash",
+    "html",
+    "css",
+    "json",
+    "yaml",
+    "markdown",
+    "text",
+    "other",
+}
 # Короче этого ответ считается заготовкой, а не разбором.
 MIN_ANSWER_CHARS = 600
 
@@ -24,35 +35,39 @@ class Strict(BaseModel):
 
 
 class CategoryEntry(Strict):
-    slug: str
-    name: str
+    slug: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=100)
     description: str
+    renamed_from: str | None = None  # прежний slug: переименование только явной картой
 
 
 class CompanyEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
     source_slug: str
-    name: str
+    name: str = Field(min_length=1, max_length=200)
     description: str
+    renamed_from: str | None = None
 
 
 class Block(Strict):
     """Блок контента в авторском формате: ровно одно из p / h / code / info / warning."""
 
-    p: Optional[str] = None
-    h: Optional[str] = None
-    code: Optional[str] = None
-    info: Optional[str] = None
-    warning: Optional[str] = None
-    lang: Optional[str] = None
+    p: str | None = None
+    h: str | None = None
+    code: str | None = None
+    info: str | None = None
+    warning: str | None = None
+    lang: str | None = None
     runnable: bool = False
-    expect: Optional[str] = None
+    expect: str | None = None
 
     @model_validator(mode="after")
-    def check_kind(self) -> "Block":
+    def check_kind(self) -> Block:
         kinds = [k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None]
         if len(kinds) != 1:
-            raise ValueError(f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}")
+            raise ValueError(
+                f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}"
+            )
         text = getattr(self, kinds[0])
         if not text.strip():
             raise ValueError(f"пустой блок {kinds[0]}")
@@ -69,9 +84,11 @@ class Block(Strict):
 
     @property
     def kind(self) -> str:
-        return next(k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None)
+        return next(
+            k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None
+        )
 
-    def to_api(self) -> Dict[str, Any]:
+    def to_api(self) -> dict[str, Any]:
         if self.p is not None:
             return {"type": "paragraph", "data": {"text": self.p.strip()}}
         if self.h is not None:
@@ -89,39 +106,42 @@ class CompanyLink(Strict):
 
 
 class QuestionEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
+    renamed_from: str | None = None
+    published: bool = True
     title: str = Field(min_length=5, max_length=500)
     category: str
     difficulty: Literal["easy", "medium", "hard"]
-    companies: List[CompanyLink] = Field(default_factory=list)
-    question: List[Block] = Field(min_length=1)
-    answer: List[Block] = Field(min_length=2)
-    sources: List[HttpUrl] = Field(default_factory=list)
+    companies: list[CompanyLink] = Field(default_factory=list)
+    question: list[Block] = Field(min_length=1)
+    answer: list[Block] = Field(min_length=2)
+    sources: list[HttpUrl] = Field(default_factory=list)
 
 
 class RoadmapStep(Strict):
     title: str = Field(min_length=1, max_length=200)
     category: str
-    questions: List[str] = Field(min_length=1)
+    questions: list[str] = Field(min_length=1)
 
 
 class RoadmapEntry(Strict):
-    slug: str
+    slug: str = Field(min_length=1, max_length=255)
+    renamed_from: str | None = None
     title: str = Field(min_length=1, max_length=255)
     profession: str = Field(min_length=1, max_length=100)
     description: str
-    steps: List[RoadmapStep] = Field(min_length=1)
+    steps: list[RoadmapStep] = Field(min_length=1)
 
 
 @dataclass
 class Content:
-    categories: List[CategoryEntry] = field(default_factory=list)
-    companies: List[CompanyEntry] = field(default_factory=list)
-    questions: List[QuestionEntry] = field(default_factory=list)
-    roadmaps: List[RoadmapEntry] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
+    categories: list[CategoryEntry] = field(default_factory=list)
+    companies: list[CompanyEntry] = field(default_factory=list)
+    questions: list[QuestionEntry] = field(default_factory=list)
+    roadmaps: list[RoadmapEntry] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
-    def company_names(self) -> Dict[str, str]:
+    def company_names(self) -> dict[str, str]:
         return {c.slug: c.name for c in self.companies}
 
 
@@ -130,7 +150,18 @@ def _load_yaml(path: Path) -> Any:
         return yaml.safe_load(f)
 
 
-def _parse(model, data, where: str, errors: List[str]):
+def _load_yaml_safe(path: Path, root: Path, errors: list[str]) -> Any:
+    """Читает YAML; синтаксическая ошибка или отсутствие файла попадают в errors."""
+    try:
+        return _load_yaml(path)
+    except yaml.YAMLError as e:
+        errors.append(f"{path.relative_to(root)}: YAML: {e}")
+    except OSError as e:
+        errors.append(f"{path.relative_to(root)}: {e.strerror or e}")
+    return None
+
+
+def _parse(model, data, where: str, errors: list[str]):
     try:
         return model.model_validate(data)
     except ValidationError as e:
@@ -144,21 +175,19 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
     content = Content()
     errors = content.errors
 
-    for i, raw in enumerate(_load_yaml(root / "categories.yaml") or []):
+    for i, raw in enumerate(_load_yaml_safe(root / "categories.yaml", root, errors) or []):
         item = _parse(CategoryEntry, raw, f"categories.yaml[{i}]", errors)
         if item:
             content.categories.append(item)
-    for i, raw in enumerate(_load_yaml(root / "companies.yaml") or []):
+    for i, raw in enumerate(_load_yaml_safe(root / "companies.yaml", root, errors) or []):
         item = _parse(CompanyEntry, raw, f"companies.yaml[{i}]", errors)
         if item:
             content.companies.append(item)
 
     for path in sorted((root / "questions").glob("*/*.yaml")):
         rel = path.relative_to(root)
-        try:
-            raw = _load_yaml(path)
-        except yaml.YAMLError as e:
-            errors.append(f"{rel}: YAML: {e}")
+        raw = _load_yaml_safe(path, root, errors)
+        if raw is None:
             continue
         item = _parse(QuestionEntry, raw, str(rel), errors)
         if not item:
@@ -171,7 +200,10 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
 
     for path in sorted((root / "roadmaps").glob("*.yaml")):
         rel = path.relative_to(root)
-        item = _parse(RoadmapEntry, _load_yaml(path), str(rel), errors)
+        raw = _load_yaml_safe(path, root, errors)
+        if raw is None:
+            continue
+        item = _parse(RoadmapEntry, raw, str(rel), errors)
         if item:
             if path.stem != item.slug:
                 errors.append(f"{rel}: имя файла должно совпадать со slug ({item.slug})")
@@ -181,7 +213,7 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
     return content
 
 
-def _dupes(values: List[str]) -> List[str]:
+def _dupes(values: list[str]) -> list[str]:
     seen, out = set(), set()
     for v in values:
         (out if v in seen else seen).add(v)
@@ -207,6 +239,11 @@ def _cross_check(content: Content) -> None:
                 errors.append(f"slug {s!r} ({kind}) должен состоять из a-z, 0-9 и дефисов")
     for d in _dupes([q.title.strip().lower() for q in content.questions]):
         errors.append(f"повтор заголовка вопроса: {d}")
+    # name уникален в БД (категории) и служит ключом связей; дубли названий ломают импорт
+    for d in _dupes([c.name.strip().lower() for c in content.categories]):
+        errors.append(f"повтор названия категории: {d}")
+    for d in _dupes([c.name.strip().lower() for c in content.companies]):
+        errors.append(f"повтор названия компании: {d}")
 
     for q in content.questions:
         where = f"questions/{q.category}/{q.slug}.yaml"
@@ -222,7 +259,9 @@ def _cross_check(content: Content) -> None:
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
         answer_chars = sum(len(getattr(b, b.kind)) for b in q.answer)
         if answer_chars < MIN_ANSWER_CHARS:
-            errors.append(f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)")
+            errors.append(
+                f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)"
+            )
         for part, blocks in (("question", q.question), ("answer", q.answer)):
             try:
                 validate_content_structure([b.to_api() for b in blocks])
@@ -244,10 +283,34 @@ def _cross_check(content: Content) -> None:
                 if not q:
                     errors.append(f"{where}: шаг «{step.title}»: нет вопроса {s}")
                 elif q.category != step.category:
-                    errors.append(f"{where}: шаг «{step.title}»: вопрос {s} из категории {q.category}, а шаг из {step.category}")
+                    errors.append(
+                        f"{where}: шаг «{step.title}»: вопрос {s} из категории {q.category}, а шаг из {step.category}"
+                    )
 
 
-def build_answer_blocks(q: QuestionEntry, company_names: Dict[str, str]) -> List[Dict[str, Any]]:
+def question_positions(content: Content) -> dict[str, int]:
+    """Позиция вопроса внутри категории (с 1): порядок роадмапов, затем slug.
+
+    Ранг вопроса — минимум по роадмапам от ``(номер шага, место в шаге)``; роадмапы берутся
+    в порядке файлов. Вопросы вне роадмапов идут после них по slug. Порядок не зависит от того,
+    что ещё есть в каталоге, поэтому «следующий вопрос» стабилен между импортами.
+    """
+    rank: dict[str, tuple[int, int]] = {}
+    for roadmap in content.roadmaps:
+        for step_no, step in enumerate(roadmap.steps):
+            for place, slug in enumerate(step.questions):
+                rank[slug] = min(rank.get(slug, (step_no, place)), (step_no, place))
+    by_category: dict[str, list[QuestionEntry]] = {}
+    for q in content.questions:
+        by_category.setdefault(q.category, []).append(q)
+    positions: dict[str, int] = {}
+    for questions in by_category.values():
+        ordered = sorted(questions, key=lambda q: (q.slug not in rank, rank.get(q.slug), q.slug))
+        positions.update({q.slug: i for i, q in enumerate(ordered, start=1)})
+    return positions
+
+
+def build_answer_blocks(q: QuestionEntry, company_names: dict[str, str]) -> list[dict[str, Any]]:
     """Блоки ответа для API: текст ответа, затем источники по компаниям и общие."""
     blocks = [b.to_api() for b in q.answer]
     lines = [f"- {company_names[c.company]}: {c.source}" for c in q.companies]

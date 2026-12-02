@@ -13,7 +13,7 @@ interviewbox.ru {
 		# Report-Only first: watch the browser console for violations, then switch to
 		# Content-Security-Policy. The sha256 is the inline theme script in frontend/index.html;
 		# recompute it if that script changes.
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'sha256-GlSy4NFRIHjp6HTqsAUD1qgLwlJuo0btimPmCQeAjn8='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'sha256-GlSy4NFRIHjp6HTqsAUD1qgLwlJuo0btimPmCQeAjn8='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
 
@@ -26,9 +26,26 @@ interviewbox.ru {
 		reverse_proxy api:8888
 	}
 
+	# Hashed build output: cache for a year. No try_files here, so a missing asset is a real 404
+	# (not index.html, which the browser would try to run as a script/stylesheet). The header is set only
+	# for files that exist, so a 404 is never cached as immutable.
+	handle /assets/* {
+		root * /srv
+		@exists file
+		header @exists Cache-Control "public, max-age=31536000, immutable"
+		file_server {
+			precompressed br gzip
+		}
+	}
+
+	# SPA: everything else falls back to index.html. no-cache = always revalidate (ETag), so a new
+	# deploy is picked up immediately and hashed assets are fetched only when index.html changes.
 	handle {
 		root * /srv
+		header Cache-Control "no-cache"
 		try_files {path} /index.html
-		file_server
+		file_server {
+			precompressed br gzip
+		}
 	}
 }

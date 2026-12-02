@@ -1,8 +1,6 @@
 import unittest
 
-from fastapi.routing import APIRoute
-
-from app.core.main import app
+from tests.helpers import iter_api_routes
 
 # Routes that legitimately return no body.
 NO_BODY_STATUSES = {204}
@@ -13,12 +11,13 @@ class ResponseModelGuard(unittest.TestCase):
         """Raw ORM objects must never be serialized by FastAPI directly (UX-3/ARC-3)."""
         missing = [
             f"{sorted(r.methods)} {r.path}"
-            for r in app.routes
-            if isinstance(r, APIRoute)
-            and r.response_model is None
-            and r.status_code not in NO_BODY_STATUSES
+            for r in iter_api_routes()
+            if r.response_model is None and r.status_code not in NO_BODY_STATUSES
         ]
         self.assertEqual(missing, [], "routes without response_model")
+
+    def test_guard_actually_sees_routes(self):
+        self.assertGreater(len(list(iter_api_routes())), 50)
 
 
 if __name__ == "__main__":

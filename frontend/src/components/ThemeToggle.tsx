@@ -1,6 +1,6 @@
 import { IconButton, Tooltip } from '@mui/material';
 import { DarkModeOutlined, LightModeOutlined } from '@mui/icons-material';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/theme-context';
 
 export const ThemeToggle = () => {
   const { mode, toggleTheme } = useTheme();

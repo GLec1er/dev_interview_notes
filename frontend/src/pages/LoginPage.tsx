@@ -2,18 +2,15 @@ import React, { useState, useCallback } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, Visibility, VisibilityOff } from '@mui/icons-material';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/auth-context';
 import { getApiErrorMessage } from '../lib/apiError';
+import { safeReturnTo } from '../lib/returnTo';
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const candidate = useLocation().state?.returnTo;
-  const returnTo = typeof candidate === 'string' && candidate.startsWith('/') &&
-    !candidate.startsWith('//') && !candidate.includes('\\')
-    ? candidate
-    : '/';
+  const returnTo = safeReturnTo(useLocation().state?.returnTo);
   const { login, error, clearError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

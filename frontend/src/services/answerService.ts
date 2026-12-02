@@ -4,16 +4,21 @@ import type { Answer, AnswerCreate, AnswerUpdate, ContentBlock, RawContentBlock 
 /**
  * Determines if content is already in normalized format
  */
-function isAlreadyNormalized(content: any[]): boolean {
+function isAlreadyNormalized(content: unknown[]): boolean {
   if (!Array.isArray(content) || content.length === 0) return false;
   const firstBlock = content[0];
-  return firstBlock && 'data' in firstBlock && firstBlock.data !== undefined;
+  return (
+    typeof firstBlock === 'object' &&
+    firstBlock !== null &&
+    'data' in firstBlock &&
+    (firstBlock as { data?: unknown }).data !== undefined
+  );
 }
 
 /**
  * Converts raw API response format to ContentBlock format if needed
  */
-function normalizeAnswerContent(rawContent: any[]): ContentBlock[] {
+function normalizeAnswerContent(rawContent: unknown[]): ContentBlock[] {
   if (!rawContent || !Array.isArray(rawContent)) {
     return [];
   }
@@ -24,7 +29,7 @@ function normalizeAnswerContent(rawContent: any[]): ContentBlock[] {
   }
   
   // Иначе конвертируем старый формат в новый
-  return rawContent.map((block: RawContentBlock) => {
+  return (rawContent as RawContentBlock[]).map((block) => {
     const normalizedBlock: ContentBlock = {
       type: block.type,
       data: {}
@@ -73,7 +78,7 @@ export const answerService = {
     }
     
     // Normalize the content structure only if needed
-    return response.data.map((answer: any) => ({
+    return (response.data as Array<Answer & { content: unknown }>).map((answer) => ({
       ...answer,
       content: Array.isArray(answer.content) 
         ? normalizeAnswerContent(answer.content)

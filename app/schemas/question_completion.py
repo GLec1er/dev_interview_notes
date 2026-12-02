@@ -1,9 +1,11 @@
 from uuid import UUID
+
 from pydantic import BaseModel
 
 
 class CompletionResponse(BaseModel):
     """Ответ при отметке вопроса как выполненного."""
+
     success: bool
     message: str
     question_id: UUID
@@ -12,6 +14,7 @@ class CompletionResponse(BaseModel):
 
 class CompletionStatsResponse(BaseModel):
     """Статистика выполнения вопросов."""
+
     total: int
     total_completed: int
     total_easy: int
@@ -25,6 +28,7 @@ class CompletionStatsResponse(BaseModel):
 
 class CategoryCompletionStats(BaseModel):
     """Статистика выполнения по категории."""
+
     category_id: str
     category_name: str
     completed_count: int
@@ -34,4 +38,5 @@ class CategoryCompletionStats(BaseModel):
 
 class CategoryCompletionStatsListResponse(BaseModel):
     """Список статистики выполнения по категориям."""
+
     items: list[CategoryCompletionStats]

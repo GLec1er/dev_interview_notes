@@ -1,0 +1,8 @@
+# gitleaks: стандартные правила + исключение заведомо небезопасного значения по умолчанию,
+# которое тесты и документация используют как пример запрещённого в production секрета.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "known insecure default secret used in tests/docs as a negative example"
+regexes = ['''secretkey1234567890''']
