@@ -1,9 +1,9 @@
 """Репозиторий одноразовых токенов сброса пароля."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.auth import PasswordResetToken
@@ -22,6 +22,26 @@ class PasswordResetRepository:
             )
         )
         await self.session.flush()
+
+    async def has_recent(self, user_id: UUID, within_seconds: int) -> bool:
+        """Был ли выдан неиспользованный токен за последние N секунд (по часам БД)."""
+        return bool(await self.session.scalar(
+            select(exists().where(
+                PasswordResetToken.user_id == user_id,
+                PasswordResetToken.used_at.is_(None),
+                PasswordResetToken.created_at > func.now() - timedelta(seconds=within_seconds),
+            ))
+        ))
+
+    async def is_valid(self, token_sha256: str, now: datetime) -> bool:
+        """Дешёвая проверка токена до дорогого bcrypt (атомарный consume остаётся)."""
+        return bool(await self.session.scalar(
+            select(exists().where(
+                PasswordResetToken.token_sha256 == token_sha256,
+                PasswordResetToken.used_at.is_(None),
+                PasswordResetToken.expires_at > now,
+            ))
+        ))
 
     async def invalidate_active(self, user_id: UUID, now: datetime) -> None:
         """Гасим ранее выданные неиспользованные токены пользователя."""

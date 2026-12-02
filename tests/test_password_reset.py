@@ -129,3 +129,32 @@ class EmailCaseTests(ApiTestCase):
             s.add(User(first_name="A", last_name="B", email="X@Y.com", password="h"))
             with self.assertRaises(IntegrityError):
                 await s.commit()
+
+
+@requires_db
+class ResetHardeningTests(PasswordResetFlowTests):
+    async def test_second_request_within_cooldown_sends_no_email_and_keeps_token(self):
+        await self.register()
+        _, first = await self.forgot("ivan@mail.ru")
+        token = self.token_from(first)
+        r, second = await self.forgot("ivan@mail.ru")
+        self.assertEqual(r.status_code, 200)
+        second.assert_not_called()
+        ok = await self.client.post("/api/v1/auth/reset-password", json={
+            "token": token, "new_password": NEW_PASSWORD})
+        self.assertEqual(ok.status_code, 200, ok.text)
+
+    async def test_garbage_token_does_not_run_bcrypt(self):
+        with patch("app.core.auth.SecurityUtils.aget_password_hash", new_callable=AsyncMock) as h:
+            r = await self.client.post("/api/v1/auth/reset-password", json={
+                "token": "z" * 43, "new_password": NEW_PASSWORD})
+        self.assertEqual(r.status_code, 400)
+        h.assert_not_called()
+
+    async def test_forgot_response_time_is_floored_for_unknown_email(self):
+        import time
+
+        await self.register()
+        started = time.monotonic()
+        await self.forgot("nobody@mail.ru")
+        self.assertGreaterEqual(time.monotonic() - started, 0.35)

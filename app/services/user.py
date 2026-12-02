@@ -16,6 +16,9 @@ from app.services.email import EmailService
 from app.core.loggers import log
 
 
+RESET_COOLDOWN_SECONDS = 60
+
+
 class AuthService:
     """Сервис аутентификации."""
     
@@ -161,6 +164,10 @@ class AuthService:
         )
 
         reset_repo = PasswordResetRepository(self.user_repository.session)
+        # Лимит по email: свежий токен уже есть — новый не выпускаем и письмо не шлём
+        if await reset_repo.has_recent(user.id, RESET_COOLDOWN_SECONDS):
+            log.info("Повторный запрос сброса пароля в пределах cooldown, письмо не отправлено")
+            return
         await reset_repo.invalidate_active(user.id, now)
         await reset_repo.create(user.id, self.hash_reset_token(token), expires_at)
         await self.user_repository.session.commit()
@@ -181,11 +188,17 @@ class AuthService:
         session = self.user_repository.session
         now = datetime.now(timezone.utc)
 
-        # Хеш считаем до транзакции: bcrypt медленный, не держим блокировку строки
+        reset_repo = PasswordResetRepository(session)
+        token_hash = self.hash_reset_token(token)
+        # Сначала дешёвая проверка: с мусорным токеном bcrypt не запускаем (защита от CPU-DoS)
+        if not await reset_repo.is_valid(token_hash, now):
+            await session.rollback()
+            raise ValueError("Invalid or expired token")
+
+        # Хеш считаем до consume: bcrypt медленный, не держим блокировку строки
         hashed_password = await self.security.aget_password_hash(new_password)
 
-        reset_repo = PasswordResetRepository(session)
-        user_id = await reset_repo.consume(self.hash_reset_token(token), now)
+        user_id = await reset_repo.consume(token_hash, now)
         if user_id is None:
             await session.rollback()
             raise ValueError("Invalid or expired token")

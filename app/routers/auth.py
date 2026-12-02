@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -323,6 +326,8 @@ async def update_profile(
         )
 
 
+FORGOT_PASSWORD_MIN_SECONDS = 0.4
+
 FORGOT_PASSWORD_MESSAGE = (
     "Если аккаунт с таким email существует, мы отправили на него ссылку для сброса пароля"
 )
@@ -342,6 +347,7 @@ async def forgot_password(
     request: Request,
     background_tasks: BackgroundTasks,
 ):
+    started = time.monotonic()
     try:
         service = AuthService.from_session(session)
         await service.request_password_reset(forgot_data.email, background_tasks)
@@ -351,6 +357,10 @@ async def forgot_password(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Password recovery failed",
         )
+    # Выравниваем время ответа для известного и неизвестного email (нет перебора по таймингу)
+    remaining = FORGOT_PASSWORD_MIN_SECONDS - (time.monotonic() - started)
+    if remaining > 0:
+        await asyncio.sleep(remaining)
     return ForgotPasswordResponse(message=FORGOT_PASSWORD_MESSAGE)
 
 
