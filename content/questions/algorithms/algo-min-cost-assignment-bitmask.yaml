@@ -1,0 +1,30 @@
+slug: algo-min-cost-assignment-bitmask
+title: 'Назначение задач работникам: минимум по маскам'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Есть n работников и n задач (n ≤ 15), cost[i][j] — цена выполнения задачи j работником i. Каждому работнику нужно назначить ровно одну задачу, каждая задача выполняется ровно одним работником. Найдите минимальную суммарную цену. Примеры: cost = [[9,2,7,8],[6,4,3,7],[5,8,1,8],[7,6,9,4]] → 13; cost = [[5]] → 5; cost = [[1,2],[2,1]] → 2; cost = [[4,1],[3,2]] → 4.'
+answer:
+- p: 'dp[mask] — минимальная цена назначить первых popcount(mask) работников на задачи из mask. Для маски следующий работник — i = popcount(mask), он берёт любую свободную задачу j: dp[mask | 1<<j] = min(dp[mask] + cost[i][j]). Ответ dp[(1<<n) − 1]. Время O(2^n · n), память O(2^n), вместо O(n!) у перебора.'
+- h: Идея и инвариант
+- p: 'Состояние определяет, кто уже получил задачу, одним числом: работники идут строго по порядку, поэтому достаточно знать, какие задачи заняты. Номер текущего работника равен числу единиц в маске, и отдельного измерения для него не нужно. Это экономит фактор n по памяти по сравнению с dp[i][mask].
+
+
+    Каждое состояние перебирает до n свободных задач, поэтому 2^15 · 15 ≈ 500 тысяч операций. При n ≈ 20 это ещё приемлемо (20 млн), а факториал недостижим. Для больших n используют венгерский алгоритм за O(n³): DP по маскам хорош, когда n мал или есть дополнительные ограничения, которые венгерский алгоритм не выражает (например, запреты на совместные назначения).
+
+
+    Проверка: сравниваем с перебором всех перестановок на случайных матрицах. Ответ не зависит от порядка работников, а транспонирование матрицы даёт ту же цену, и это тоже полезно ловить тестами.'
+- h: Код
+- code: "def min_assignment(cost):\n    n = len(cost)\n    INF = float(\"inf\")\n    dp = [INF] * (1 << n)\n    dp[0] = 0\n    for mask in range(1 << n):\n        if dp[mask] == INF:\n            continue\n        i = bin(mask).count(\"1\")\n        if i == n:\n            continue\n        for j in range(n):\n            if not mask >> j & 1:\n                nm = mask | 1 << j\n                v = dp[mask] + cost[i][j]\n                if v < dp[nm]:\n                    dp[nm] = v\n    return dp[-1]\n\n\ndef brute(cost):\n    from itertools import permutations\n    n = len(cost)\n    return min(sum(cost[i][p[i]] for i in range(n)) for p in permutations(range(n)))\n\n\nassert min_assignment([[9, 2, 7, 8], [6, 4, 3, 7], [5, 8, 1, 8], [7, 6, 9, 4]]) == 13\nassert min_assignment([[5]]) == 5\nassert min_assignment([[1, 2], [2, 1]]) == 2\nassert min_assignment([[4, 1], [3, 2]]) == 4\nimport random\nrandom.seed(9)\nfor _ in range(200):\n    n = random.randint(1, 7)\n    c = [[random.randint(0,\
+    \ 20) for _ in range(n)] for _ in range(n)]\n    r = min_assignment(c)\n    assert r == brute(c)\n    assert r == min_assignment([list(x) for x in zip(*c)])\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(2^n · n), память O(2^n).
+- warning: 'Жадность «каждому работнику самую дешёвую свободную задачу» неверна: на [[1,2],[1,100]] первый работник возьмёт задачу 0 за 1, и второму останется 100, хотя оптимум 2 + 1 = 3. Частая ошибка — искать номер работника отдельным циклом вместо popcount, либо хранить dp[i][mask] и тратить память вдвое.'
+sources:
+- https://docs.python.org/3/library/itertools.html

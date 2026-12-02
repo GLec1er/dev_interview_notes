@@ -1,0 +1,33 @@
+slug: sql-update-only-changed-rows-is-distinct-from
+title: 'UPDATE только изменившихся строк: IS DISTINCT FROM'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблицы price_target(id, price, note) и price_staging(id, price, note) с одинаковым ключом. Нужно обновить цель значениями из staging только для действительно изменившихся строк (чтобы не плодить мёртвые версии строк и не будить триггеры) и вернуть список обновлённых id. Значения могут быть NULL: переход NULL в значение и обратно тоже изменение. Покажите, сколько строк обновил бы наивный фильтр `t.price <> s.price OR t.note <> s.note`. Данные: id 1 не изменился; в id 2 note стал ''new'' (был NULL); в id 3 price стал 30 (был NULL); в id 4 price стал NULL (был 40); id 5 — NULL и NULL в обоих, без изменений.'
+answer:
+- p: 'Условие `<>` с NULL даёт NULL, и строка не проходит фильтр: наивный вариант обновит 0 строк и пропустит все три реальных изменения. Оператор IS DISTINCT FROM сравнивает так, словно NULL — обычное значение: NULL и NULL равны, NULL и 30 различны. С ним обновляются строки 2, 3 и 4, а 1 и 5 остаются нетронутыми.'
+- h: Разбор
+- p: 'В PostgreSQL каждая UPDATE создаёт новую версию строки, даже если значения те же. Лишние версии раздувают таблицу, нагружают autovacuum и срабатывают как изменения для триггеров и репликации. Поэтому в синхронизациях добавляют условие «изменилось»: оно ограничивает обновление реально отличающимися строками.
+
+
+    Ошибка, из-за которой такой фильтр не работает: `old <> new`. Любое сравнение с NULL возвращает NULL, а WHERE пропускает только истину. Для пары (40, NULL), (NULL, 30) и (NULL, ''new'') результат всегда NULL, и изменение теряется. Отрицание равенства `NOT (old = new)` тоже даёт NULL при любом NULL, так что обойти проблему инверсией не получится.
+
+
+    IS DISTINCT FROM трёхзначную логику превращает в двузначную: результат всегда true или false. Поэтому условие нужно писать для каждой сравниваемой колонки и соединять OR. Для таблиц с триггером есть и встроенная функция suppress_redundant_updates_trigger, но она сравнивает строку целиком и бинарно, а явное условие в запросе проще читать и позволяет не обрабатывать лишнее ещё до записи.
+
+
+    RETURNING внутри WITH возвращает только обновлённые строки, и это удобно для логирования или проверки. Порядок гарантирует ORDER BY в агрегате: string_agg(id::text, '','' ORDER BY id).'
+- h: Запрос
+- code: "CREATE TEMP TABLE price_target (id int PRIMARY KEY, price numeric, note text);\nCREATE TEMP TABLE price_staging (id int PRIMARY KEY, price numeric, note text);\nINSERT INTO price_target VALUES (1, 10, 'a'), (2, 20, NULL), (3, NULL, 'c'), (4, 40, 'd'), (5, NULL, NULL);\nINSERT INTO price_staging VALUES (1, 10, 'a'), (2, 20, 'new'), (3, 30, 'c'), (4, NULL, 'd'), (5, NULL, NULL);\n\nSELECT 'naive_would_update' AS what, count(*)::text AS ids\nFROM price_target t JOIN price_staging s USING (id)\nWHERE t.price <> s.price OR t.note <> s.note;\n\nWITH upd AS (\n  UPDATE price_target t\n  SET price = s.price, note = s.note\n  FROM price_staging s\n  WHERE s.id = t.id\n    AND (t.price IS DISTINCT FROM s.price OR t.note IS DISTINCT FROM s.note)\n  RETURNING t.id\n)\nSELECT 'updated_ids', string_agg(id::text, ',' ORDER BY id) FROM upd;\n"
+  lang: sql
+  runnable: true
+  expect: 'naive_would_update|0
+
+    updated_ids|2,3,4
+
+    '
+- warning: 'Если сравнивается много колонок, ошибка в одной из них (пропущена или написан `<>`) приводит к пропуску изменений без единого сообщения. Для строковых сравнений через ROW: `(t.price, t.note) IS DISTINCT FROM (s.price, s.note)` — компактная запись, она тоже null-безопасна, и её удобно использовать.'
+sources:
+- https://www.postgresql.org/docs/15/functions-comparison.html
+- https://www.postgresql.org/docs/15/sql-update.html

@@ -1,0 +1,30 @@
+slug: algo-binary-tree-cameras-min-count
+title: Минимум камер для наблюдения за бинарным деревом
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дано бинарное дерево в виде списка уровней (как в сериализации: значение 0 — узел, None — отсутствующий потомок; корень существует). Камера в узле следит за самим узлом, его родителем и непосредственными детьми. Найдите минимальное число камер, при котором под наблюдением находится каждый узел. Число узлов до 10^5, глубина может быть 10^5. Примеры: [0, 0, None, 0, 0] → 1; [0, 0, None, 0, None, 0, None, None, 0] → 2; [0] → 1; [0, 0, 0] → 1.'
+answer:
+- p: 'У узла три состояния: камера стоит здесь, узел покрыт камерой соседа, узел не покрыт. Обрабатываем снизу вверх. Если у какого-то ребёнка нет покрытия, ставим камеру в узел; если у ребёнка камера, узел покрыт; иначе узел пока не покрыт и ждёт родителя. Корень без покрытия требует ещё одной камеры. Время и память O(n); эта жадность оптимальна, ее можно подтвердить перебором.'
+- h: Идея и инвариант
+- p: 'Ключевое наблюдение: камеру выгодно ставить на родителя листа, а не на сам лист. Лист покрывает максимум двух соседей (себя и родителя), а родитель листа — родителя, детей и себя. Обмен «камера с узла на его родителя» никогда не ухудшает покрытие, если сам узел — лист непокрытой цепочки. Поэтому снизу вверх можно действовать жадно: узел обязан ставить камеру, только если у него есть непокрытый ребёнок.
+
+
+    Состояния узла после обработки поддерева: 0 — узел не покрыт (его покроет родитель), 1 — в узле камера, 2 — узел покрыт камерой ребёнка. Отсутствующий потомок считается состоянием 2: он ничего не требует и ничего не даёт. Правило: если хоть у одного ребёнка 0, ставим камеру, состояние 1; иначе если хоть у одного ребёнка 1, состояние 2; иначе состояние 0. После корня, если он в состоянии 0, добавляем ещё одну камеру.
+
+
+    Дерево задано списком уровней, поэтому для порядка «дети раньше родителя» достаточно пройти индексы узлов в обратном порядке их создания: ребёнок всегда создаётся позже родителя. Рекурсия не нужна, и глубина 10^5 не страшна.'
+- h: Код
+- code: "def build(level):\n    left, right = [], []\n    if not level:\n        return left, right\n    left.append(-1); right.append(-1)\n    queue = [0]\n    pos = 1\n    head = 0\n    while head < len(queue) and pos < len(level):\n        v = queue[head]; head += 1\n        for side in (left, right):\n            if pos < len(level):\n                if level[pos] is not None:\n                    side[v] = len(left)\n                    left.append(-1); right.append(-1)\n                    queue.append(len(left) - 1)\n                pos += 1\n    return left, right\n\n\ndef min_cameras(level):\n    left, right = build(level)\n    n = len(left)\n    state = [2] * n\n    cams = 0\n    for v in range(n - 1, -1, -1):\n        kids = [state[c] for c in (left[v], right[v]) if c != -1]\n        if 0 in kids:\n            state[v] = 1\n            cams += 1\n        elif 1 in kids:\n            state[v] = 2\n        else:\n            state[v] = 0\n    return cams + (state[0] == 0)\n\n\n\
+    def brute(level):\n    left, right = build(level)\n    n = len(left)\n    nbr = [set([v]) for v in range(n)]\n    for v in range(n):\n        for c in (left[v], right[v]):\n            if c != -1:\n                nbr[v].add(c); nbr[c].add(v)\n    best = n\n    for mask in range(1 << n):\n        cov = set()\n        for v in range(n):\n            if mask >> v & 1:\n                cov |= nbr[v]\n        if len(cov) == n:\n            best = min(best, bin(mask).count(\"1\"))\n    return best\n\n\nassert min_cameras([0, 0, None, 0, 0]) == 1\nassert min_cameras([0, 0, None, 0, None, 0, None, None, 0]) == 2\nassert min_cameras([0]) == 1\nassert min_cameras([0, 0, 0]) == 1\nimport random\nrandom.seed(6)\nfor _ in range(300):\n    ln = random.randint(1, 13)\n    level = [0] + [random.choice([0, 0, None]) for _ in range(ln - 1)]\n    while level[-1] is None:\n        level.pop()\n    assert min_cameras(level) == brute(level), level\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: 'Ставить камеры в листья — частая и неверная жадность: [0, 0, 0] решается одной камерой в корне, а не двумя в листьях. Корень, оставшийся в состоянии «не покрыт», легко забыть. Отсутствующий потомок нельзя считать непокрытым — иначе камера появится в каждом узле с одним ребёнком.'
+sources:
+- https://docs.python.org/3/library/itertools.html

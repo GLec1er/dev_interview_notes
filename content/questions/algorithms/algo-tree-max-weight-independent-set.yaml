@@ -1,0 +1,30 @@
+slug: algo-tree-max-weight-independent-set
+title: 'Грабитель на дереве: независимое множество максимального веса'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дано дерево из n вершин (0..n−1, n до 10^5) в виде списка рёбер, у каждой вершины есть неотрицательный вес w[i]. Выберите множество вершин без соседних пар (никакие две выбранные вершины не соединены ребром), максимизируя суммарный вес. Верните этот максимум. Рекурсия на глубину 10^5 недопустима. Примеры: n = 4, w = [3, 2, 1, 5], рёбра [(0,1), (1,2), (1,3)] → 9 (вершины 0, 2, 3 попарно не смежны: 3 + 1 + 5); n = 1, w = [7] → 7; n = 3, w = [1, 10, 1], рёбра [(0,1), (1,2)] → 10.'
+answer:
+- p: 'Для каждой вершины v считаем два числа: take[v] — лучшая сумма в поддереве при выборе v, skip[v] — при невыборе. take[v] = w[v] + сумма skip[c], skip[v] = сумма max(take[c], skip[c]) по детям c. Ответ — max(take[root], skip[root]). Обход делаем итеративно: порядок вершин от корня, затем обработка в обратном порядке. Время и память O(n).'
+- h: Идея и инвариант
+- p: 'Это DP по поддеревьям: выбор вершины ограничивает только её детей, поддеревья разных детей независимы, поэтому состояние — «выбрана ли вершина» — сводит задачу к двум числам на вершину. В отличие от линейного грабителя, нет единой цепочки «предыдущий/позапрошлый», зато есть слияние по детям суммированием.
+
+
+    Рёбра неориентированные, поэтому сначала строим список смежности и определяем родителя обходом из корня 0 (стек или очередь). Получив порядок посещения, идём по нему с конца: к моменту обработки вершины все её дети уже посчитаны, и мы просто добавляем её значения к родителю. Так мы обходимся без рекурсии и без ограничения по глубине интерпретатора.
+
+
+    Проверка корректности: если выбрать вершину v, ни один ребёнок не выбран (берём skip), если не выбрать — каждый ребёнок свободен в выборе. Это ровно та декомпозиция, что и ограничения независимого множества, а веса неотрицательные, так что пустой выбор не оказывается лучше непустого.'
+- h: Код
+- code: "def max_independent_weight(n, w, edges):\n    adj = [[] for _ in range(n)]\n    for a, b in edges:\n        adj[a].append(b)\n        adj[b].append(a)\n    parent = [-1] * n\n    order = []\n    seen = [False] * n\n    stack = [0]\n    seen[0] = True\n    while stack:\n        v = stack.pop()\n        order.append(v)\n        for u in adj[v]:\n            if not seen[u]:\n                seen[u] = True\n                parent[u] = v\n                stack.append(u)\n    take = list(w)\n    skip = [0] * n\n    for v in reversed(order):\n        p = parent[v]\n        if p >= 0:\n            take[p] += skip[v]\n            skip[p] += max(take[v], skip[v])\n    return max(take[0], skip[0])\n\n\ndef brute(n, w, edges):\n    best = 0\n    for mask in range(1 << n):\n        if all(not (mask >> a & 1 and mask >> b & 1) for a, b in edges):\n            best = max(best, sum(w[i] for i in range(n) if mask >> i & 1))\n    return best\n\n\nassert max_independent_weight(4, [3, 2, 1, 5], [(0,\
+    \ 1), (1, 2), (1, 3)]) == 9\nassert max_independent_weight(1, [7], []) == 7\nassert max_independent_weight(3, [1, 10, 1], [(0, 1), (1, 2)]) == 10\nimport random\nrandom.seed(5)\nfor _ in range(300):\n    n = random.randint(1, 10)\n    edges = [(random.randrange(i), i) for i in range(1, n)]\n    perm = list(range(n)); random.shuffle(perm)\n    edges = [(perm[a], perm[b]) for a, b in edges]\n    w = [random.randint(0, 9) for _ in range(n)]\n    assert max_independent_weight(n, w, edges) == brute(n, w, edges)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: 'Путаница в сложении: take[v] использует skip детей, а skip[v] — максимум из обоих состояний детей. Другая типичная ошибка — рекурсивный DFS на цепочке из 10^5 вершин, который упирается в лимит рекурсии. Если допустить отрицательные веса, пустой выбор должен оставаться допустимым: в этой схеме он получается сам, потому что skip листа равен 0.'
+sources:
+- https://docs.python.org/3/library/itertools.html

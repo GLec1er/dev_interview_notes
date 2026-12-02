@@ -1,0 +1,34 @@
+slug: sql-duplicate-keys-conflicting-attributes
+title: 'Дубли ключа: точные копии или конфликт значений'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В таблице price_feed(sku, price, currency, source) цены пришли из двух источников, ключ sku не уникален. Для каждого sku, встречающегося более одного раза, определите вид: exact_duplicate, если все строки с этим sku совпадают по (price, currency), и conflict, если есть различия. NULL считается значением: цена NULL в одной строке и 30 в другой — конфликт, две пары (NULL, NULL) — точная копия. Выведите sku, число строк, число различных price (наивный count DISTINCT), число различных пар (price, currency) и вид. Данные: A1 — две одинаковые строки; B2 — цены 20 и 25; C3 — цены 30 и NULL; D4 — одна строка; E5 — две строки с NULL и NULL.'
+answer:
+- p: 'Наивный count(DISTINCT price) игнорирует NULL: для C3 он покажет 1 и скроет конфликт. Если считать различные составные значения count(DISTINCT (price, currency)), строка целиком является ненулевым значением, и NULL-поля внутри участвуют в сравнении как равные друг другу. C3 получает 2 и попадает в conflict, E5 получает 1 и остаётся exact_duplicate.'
+- h: Разбор
+- p: 'В агрегатах NULL ведёт себя необычно: count(expr) и count(DISTINCT expr) пропускают строки, где expr равно NULL. Для price у C3 есть значения 30 и NULL, различных значений «видно» одно, и запрос решит, что конфликта нет. Это типичная причина ложных «чистых» отчётов по дублям.
+
+
+    Составное значение (price, currency) само по себе не NULL, даже если все его поля NULL, поэтому count(DISTINCT (price, currency)) учитывает такие строки. При сравнении для DISTINCT поля NULL считаются равными друг другу (как в GROUP BY), так что две пары (NULL, NULL) сливаются в одну, а пары (30, RUB) и (NULL, RUB) остаются разными. Именно такое поведение нужно для проверки «все строки одинаковы». В выводе рядом стоят оба счётчика, чтобы различие было видно.
+
+
+    Вариант без составных значений: count(DISTINCT price) + (bool_or(price IS NULL) AND bool_or(price IS NOT NULL))::int, но он громоздок и растёт с числом колонок. Ещё один путь — сравнение min и max, но он неприменим к NULL и неупорядочиваемым типам. Поэтому для широких таблиц используют DISTINCT по строке или по хешу строки. Для действия над конфликтами (выбор источника, приоритет) нужна бизнес-логика: запрос лишь классифицирует ключи.'
+- h: Запрос
+- code: "CREATE TEMP TABLE price_feed (sku text, price numeric, currency text, source text);\nINSERT INTO price_feed VALUES\n  ('A1', 10, 'RUB', 'feed1'), ('A1', 10, 'RUB', 'feed2'),\n  ('B2', 20, 'RUB', 'feed1'), ('B2', 25, 'RUB', 'feed2'),\n  ('C3', 30, 'RUB', 'feed1'), ('C3', NULL, 'RUB', 'feed2'),\n  ('D4', 40, 'RUB', 'feed1'),\n  ('E5', NULL, NULL, 'feed1'), ('E5', NULL, NULL, 'feed2');\n\nSELECT sku,\n       count(*) AS rows,\n       count(DISTINCT price) AS naive_distinct_prices,\n       count(DISTINCT (price, currency)) AS distinct_rows,\n       CASE\n         WHEN count(DISTINCT (price, currency)) = 1 THEN 'exact_duplicate'\n         ELSE 'conflict'\n       END AS kind\nFROM price_feed\nGROUP BY sku\nHAVING count(*) > 1\nORDER BY sku;\n"
+  lang: sql
+  runnable: true
+  expect: 'A1|2|1|1|exact_duplicate
+
+    B2|2|2|2|conflict
+
+    C3|2|1|2|conflict
+
+    E5|2|0|1|exact_duplicate
+
+    '
+- warning: 'Не рассчитывайте на count(DISTINCT col) там, где в колонке возможен NULL: NULL-значение и ненулевое сочтутся одним. Если колонка не входит в составное значение, различие в ней останется незамеченным, поэтому состав кортежа должен совпадать со всем набором сравниваемых полей.'
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/queries-select-lists.html#QUERIES-DISTINCT
