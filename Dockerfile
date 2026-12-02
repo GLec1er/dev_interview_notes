@@ -16,7 +16,7 @@ COPY pyproject.toml poetry.lock ./
 
 # Устанавливаем зависимости в виртуальное окружение Poetry и отключаем активацию виртуалки
 RUN poetry config virtualenvs.create false \
-    && poetry install --only main --no-root --sync --no-interaction --no-ansi
+    && poetry install --only main --no-root --no-interaction --no-ansi
 
 # Копируем исходники
 COPY app/ ./app/
