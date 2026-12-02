@@ -1,0 +1,29 @@
+slug: algo-path-max-probability
+title: Путь с наибольшей вероятностью успеха
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан неориентированный граф из n вершин, рёбра edges[i] = [a, b] и вероятность успешного прохода по ребру probs[i] в диапазоне от 0 до 1. Вероятность пути - произведение вероятностей его рёбер. Найдите наибольшую вероятность пути из start в end; если пути нет, верните 0. Ограничения: n <= 10^4, рёбер <= 2 * 10^4. Примеры: n=3, рёбра (0,1),(1,2),(0,2) с вероятностями 0.5, 0.5, 0.2, start=0, end=2 -> 0.25; n=3, (0,1) с 0.5, end=2 -> 0.0; n=4, (0,1)=0.9, (1,3)=0.9, (0,2)=0.8, (2,3)=0.95, 0 -> 3 -> 0.81.'
+answer:
+- p: 'Это алгоритм Дейкстры, где вместо минимума суммы максимизируется произведение. Пользуемся тем, что умножение на число из [0, 1] не увеличивает вероятность: монотонность стоимости сохраняет корректность жадного выбора.'
+- h: 'Идея: Дейкстра для произведения'
+- p: 'Корректность Дейкстры опирается на то, что продолжение пути никогда не улучшает его оценку. Для сумм неотрицательных весов это так; для произведений чисел из [0, 1] тоже, так как p * w <= p. Поэтому вершина, извлечённая из кучи с наибольшей вероятностью, уже имеет окончательное значение. В Python heapq - минимальная куча, поэтому кладём отрицательную вероятность. Храним best[v] и при извлечении устаревших записей (p < best[u]) пропускаем их.
+
+
+    Можно ли взять логарифмы и свести к кратчайшему пути? Да: -log p превращает произведение в сумму неотрицательных весов, но на практике сравнение вероятностей напрямую проще и точнее по смыслу. Алгоритм Беллмана-Форда тоже подходит и допускает произвольные веса, но медленнее. Код сверен с перебором всех простых путей на случайных графах до шести вершин (сравнение через math.isclose).'
+- p: 'Вариации: вернуть сам путь (хранить предка), искать путь с наименьшей вероятностью провала при ограничении на число рёбер (добавить слои), или задачу о максимальном «узком месте» пути, где вместо произведения берётся минимум по ребру.'
+- h: Код
+- code: "import heapq\nimport math\nimport random\n\n\ndef max_probability(n, edges, probs, start, end):\n    adj = [[] for _ in range(n)]\n    for (a, b), p in zip(edges, probs):\n        adj[a].append((b, p))\n        adj[b].append((a, p))\n    best = [0.0] * n\n    best[start] = 1.0\n    heap = [(-1.0, start)]\n    while heap:\n        neg, u = heapq.heappop(heap)\n        p = -neg\n        if u == end:\n            return p\n        if p < best[u]:\n            continue\n        for v, w in adj[u]:\n            q = p * w\n            if q > best[v]:\n                best[v] = q\n                heapq.heappush(heap, (-q, v))\n    return 0.0\n\n\ndef brute(n, edges, probs, start, end):\n    adj = [[] for _ in range(n)]\n    for (a, b), p in zip(edges, probs):\n        adj[a].append((b, p))\n        adj[b].append((a, p))\n    best = 0.0\n\n    def dfs(u, p, seen):\n        nonlocal best\n        if u == end:\n            best = max(best, p)\n            return\n        for v, w in adj[u]:\n\
+    \            if v not in seen:\n                dfs(v, p * w, seen | {v})\n\n    dfs(start, 1.0, {start})\n    return best\n\n\nassert math.isclose(max_probability(3, [(0, 1), (1, 2), (0, 2)], [0.5, 0.5, 0.2], 0, 2), 0.25)\nassert max_probability(3, [(0, 1)], [0.5], 0, 2) == 0.0\nassert math.isclose(max_probability(4, [(0, 1), (1, 3), (0, 2), (2, 3)], [0.9, 0.9, 0.8, 0.95], 0, 3), 0.81)\nrandom.seed(6)\nfor _ in range(400):\n    n = random.randint(2, 6)\n    pairs = [(a, b) for a in range(n) for b in range(a + 1, n) if random.random() < 0.5]\n    pr = [random.choice([0.1, 0.3, 0.5, 0.9, 1.0]) for _ in pairs]\n    s, t = random.sample(range(n), 2)\n    assert math.isclose(max_probability(n, pairs, pr, s, t), brute(n, pairs, pr, s, t))\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O((n + m) log n), память O(n + m).
+- warning: 'Нельзя использовать обычный BFS: путь с меньшим числом рёбер может иметь меньшую вероятность. Нулевая вероятность ребра эквивалентна отсутствию ребра. Если вероятности могут быть больше 1, монотонность ломается и Дейкстра неприменима (аналог отрицательных рёбер). Сравнение дробных значений делайте с допуском или переходите к Fraction.'
+sources:
+- https://docs.python.org/3/library/heapq.html
+- https://docs.python.org/3/library/math.html#math.isclose

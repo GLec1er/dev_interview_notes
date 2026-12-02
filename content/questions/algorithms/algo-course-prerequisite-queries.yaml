@@ -1,0 +1,28 @@
+slug: algo-course-prerequisite-queries
+title: Запросы о транзитивных предшествованиях курсов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Есть n курсов 0..n-1 и список пар prereq[i] = [a, b]: курс a нужно пройти до курса b (граф ацикличен). Предшествование транзитивно: если a перед b, а b перед c, то a перед c. Дан список запросов [u, v]; для каждого ответьте, является ли u прямым или косвенным предшественником v. Ограничения: n <= 100, пар <= n * (n - 1) / 2, запросов <= 10^4. Примеры: n=3, пары [(1,0),(2,1)], запросы [(0,1),(2,0),(1,2)] -> [False, True, False]; n=2, пар нет, запросы [(0,1),(1,0)] -> [False, False]; n=4, пары [(0,1),(1,2),(0,3),(3,2)], запросы [(0,2),(3,1)] -> [True, False].'
+answer:
+- p: Для каждой вершины храним множество всех предков в виде битовой маски и заполняем их, идя по топологическому порядку. Запрос - проверка одного бита за O(1).
+- h: 'Идея: битовые маски предков по порядку Кана'
+- p: 'Когда вершина u извлекается из очереди Кана, её маска предков before[u] уже полна, ведь все её предшественники обработаны раньше. Передаём потомку v: before[v] |= before[u] | (1 << u). После обхода before[v] содержит ровно множество вершин, из которых достижим v. Запрос (u, v) сводится к проверке бита u в before[v]. Python-целые произвольной длины делают маски удобными: операция ИЛИ работает со скоростью машинных слов, то есть O(n / 64) на ребро.
+
+
+    Альтернативы: замыкание Флойда-Уоршелла за O(n^3) (используется в коде как проверка), DFS от каждой вершины за O(n * (n + m)), либо ответы на запросы DFS-ом по месту (подходит при малом числе запросов). Итоговая сложность подхода с масками: O(m * n / w + q).'
+- p: 'Если запросов мало и граф огромен, дешевле отвечать DFS-ом на каждый запрос с запоминанием посещённых. Если рёбра добавляются динамически, транзитивное замыкание поддерживают инкрементально, и тогда битовые множества тоже выручают: обновление обходит только затронутых предков.'
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\ndef answer_queries(n, prereq, queries):\n    \"\"\"prereq: пары (a, b) — a нужно пройти до b. Запрос (u, v): u (транзитивно) предшествует v?\"\"\"\n    adj = [[] for _ in range(n)]\n    indeg = [0] * n\n    for a, b in prereq:\n        adj[a].append(b)\n        indeg[b] += 1\n    before = [0] * n  # битовая маска всех предков узла\n    queue = deque(u for u in range(n) if indeg[u] == 0)\n    while queue:\n        u = queue.popleft()\n        for v in adj[u]:\n            before[v] |= before[u] | (1 << u)\n            indeg[v] -= 1\n            if indeg[v] == 0:\n                queue.append(v)\n    return [bool(before[v] >> u & 1) for u, v in queries]\n\n\ndef brute(n, prereq, queries):\n    reach = [[i == j for j in range(n)] for i in range(n)]\n    for a, b in prereq:\n        reach[a][b] = True\n    for k in range(n):\n        for i in range(n):\n            for j in range(n):\n                if reach[i][k] and reach[k][j]:\n\
+    \                    reach[i][j] = True\n    return [u != v and reach[u][v] for u, v in queries]\n\n\nassert answer_queries(3, [(1, 0), (2, 1)], [(0, 1), (2, 0), (1, 2)]) == [False, True, False]\nassert answer_queries(2, [], [(0, 1), (1, 0)]) == [False, False]\nassert answer_queries(4, [(0, 1), (1, 2), (0, 3), (3, 2)], [(0, 2), (3, 1)]) == [True, False]\nrandom.seed(9)\nfor _ in range(500):\n    n = random.randint(1, 7)\n    order = list(range(n))\n    random.shuffle(order)\n    pre = [(order[i], order[j]) for i in range(n) for j in range(i + 1, n) if random.random() < 0.3]\n    qs = [(random.randrange(n), random.randrange(n)) for _ in range(10)]\n    assert answer_queries(n, pre, qs) == brute(n, pre, qs)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(m * n / w + q) (w - размер машинного слова), память O(n^2 / w).
+- warning: 'Не забывайте транзитивность: проверка наличия прямой пары прохождения не отвечает на запрос. Запрос (v, v) должен давать False, потому что курс не предшествует сам себе: маска вершины не содержит собственный бит. При циклах в графе Кан не обработает вершины цикла, и ответы для них окажутся неполными: условие гарантирует отсутствие циклов, а в боевом коде это стоит проверить.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

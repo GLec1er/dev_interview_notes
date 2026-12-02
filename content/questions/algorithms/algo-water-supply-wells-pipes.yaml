@@ -1,0 +1,29 @@
+slug: algo-water-supply-wells-pipes
+title: 'Снабжение домов водой: колодцы и трубы'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'В деревне n домов с номерами 1..n. Воду можно получить, вырыв колодец прямо в доме i за wells[i-1], либо проложив трубу между домами a и b за cost (список pipes = [a, b, cost], трубы двусторонние). Дом снабжается, если в нём есть колодец или он соединён трубами с домом, где есть колодец. Найдите минимальную суммарную стоимость снабжения всех домов. Ограничения: n <= 10^4, число труб <= 10^4, стоимость <= 10^5. Примеры: n=3, wells=[1,2,2], pipes=[(1,2,1),(2,3,1)] -> 3; n=2, wells=[4,4], pipes=[(1,2,3)] -> 7; n=2, wells=[1,1], pipes=[(1,2,5)] -> 2.'
+answer:
+- p: Добавьте виртуальную вершину 0 («источник воды») и рёбра 0-i со стоимостью wells[i-1]. Тогда ответ - вес минимального остовного дерева, и его ищет Краскал с union-find.
+- h: 'Идея: виртуальный источник и остовное дерево'
+- p: 'Корректное решение должно соединить все дома с хотя бы одним колодцем. Если провести ребро от каждого дома к виртуальной вершине со стоимостью колодца, то допустимое снабжение - это связный подграф, содержащий все дома и вершину 0, а минимальный по стоимости такой подграф - остовное дерево (цикл всегда можно разорвать без потери связности и без роста цены, так как цены положительны). Колодец в доме превращается в ребро к источнику, а дом, связанный трубами с колодцем, достижим от 0 через этот дом.
+
+
+    Краскал: сортируем рёбра по стоимости, объединяем компоненты, пока не соединим n + 1 вершину (n рёбер). Код сверен с перебором всех подмножеств колодцев и труб на случайных деревнях до четырёх домов, где допустимость проверяется отдельным обходом.'
+- p: 'Вариации: фиксированные уже вырытые колодцы (стоимость 0), ограничение на число колодцев (тогда после построения остова удаляют самые дорогие рёбра к источнику, а точное решение сложнее), задача соединения городов с выбором электростанции. Приём «добавить виртуальную вершину» полезен всякий раз, когда в условии есть альтернатива «самостоятельный вариант или связь с соседом».'
+- h: Код
+- code: "import random\nfrom itertools import combinations\n\n\ndef min_supply_cost(n, wells, pipes):\n    parent = list(range(n + 1))\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    edges = [(w, 0, i + 1) for i, w in enumerate(wells)]\n    edges += [(c, a, b) for a, b, c in pipes]\n    edges.sort()\n    total = used = 0\n    for c, a, b in edges:\n        ra, rb = find(a), find(b)\n        if ra != rb:\n            parent[ra] = rb\n            total += c\n            used += 1\n            if used == n:\n                break\n    return total\n\n\ndef brute(n, wells, pipes):\n    best = float('inf')\n    m = len(pipes)\n    for wmask in range(1 << n):\n        for pmask in range(1 << m):\n            cost = sum(wells[i] for i in range(n) if wmask >> i & 1)\n            cost += sum(pipes[j][2] for j in range(m) if pmask >> j & 1)\n            if cost >= best:\n                continue\n   \
+    \         adj = {i: [] for i in range(1, n + 1)}\n            for j in range(m):\n                if pmask >> j & 1:\n                    a, b, _ = pipes[j]\n                    adj[a].append(b)\n                    adj[b].append(a)\n            seen = set(i + 1 for i in range(n) if wmask >> i & 1)\n            stack = list(seen)\n            while stack:\n                u = stack.pop()\n                for v in adj[u]:\n                    if v not in seen:\n                        seen.add(v)\n                        stack.append(v)\n            if len(seen) == n:\n                best = cost\n    return best\n\n\nassert min_supply_cost(3, [1, 2, 2], [(1, 2, 1), (2, 3, 1)]) == 3\nassert min_supply_cost(2, [4, 4], [(1, 2, 3)]) == 7\nassert min_supply_cost(2, [1, 1], [(1, 2, 5)]) == 2\nrandom.seed(8)\nfor _ in range(150):\n    n = random.randint(1, 4)\n    wells = [random.randint(1, 6) for _ in range(n)]\n    pairs = [(a, b) for a in range(1, n + 1) for b in range(a + 1, n + 1)]\n \
+    \   pipes = [(a, b, random.randint(1, 6)) for a, b in pairs if random.random() < 0.7]\n    assert min_supply_cost(n, wells, pipes) == brute(n, wells, pipes)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O((n + m) log(n + m)), память O(n + m).
+- warning: 'Ловушка - думать, что колодец нужен только в одном месте: оптимально иногда несколько колодцев, потому что длинная труба дороже колодца. Виртуальная вершина как раз выбирает, где колодец дешевле трубы. Нулевую вершину нельзя пропускать при подсчёте числа соединённых рёбер: нужно ровно n объединений. Алгоритм Прима с кучей даёт ту же стоимость; выбор между ними зависит от плотности графа.'
+sources:
+- https://docs.python.org/3/library/functions.html#sorted
