@@ -1,0 +1,24 @@
+slug: algo-randomized-set-constant-time
+title: Множество с вставкой, удалением и случайным элементом за O(1)
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте структуру с операциями insert(x), remove(x) и get_random(). insert и remove возвращают True, если множество изменилось, и False иначе. get_random возвращает случайный элемент, причём все элементы равновероятны. Все операции — за O(1) в среднем. Примеры: insert(1) → True, insert(1) → False, remove(2) → False, insert(2) → True, get_random ∈ {1, 2}, remove(1) → True, get_random → 2.'
+answer:
+- p: Храните элементы в списке и словарь «значение → индекс в списке». Вставка — добавление в конец. Удаление — подмена удаляемого последним элементом списка и pop с конца. Случайный элемент — выбор по случайному индексу.
+- h: Идея и инвариант
+- p: 'Хеш-таблица даёт O(1) поиск, но не умеет равновероятный выбор, а массив даёт выбор по индексу, но удаление из середины стоит O(n). Совмещение решает обе проблемы: удаление из середины заменяется удалением из конца, порядок элементов нам не важен. Инвариант: для каждого x индекс pos[x] указывает на x в списке items. При удалении записываем в позицию удаляемого последний элемент, обновляем его индекс и только потом убираем хвост; обратный порядок ломает случай, когда удаляемый элемент сам последний. Для мультимножества значение хранит множество индексов, но тогда удаление усложняется. Потокобезопасность не гарантируется и требует блокировки.'
+- h: Код
+- code: "import random\n\n\nclass RandomizedSet:\n    def __init__(self):\n        self.items, self.pos = [], {}\n\n    def insert(self, x):\n        if x in self.pos:\n            return False\n        self.pos[x] = len(self.items)\n        self.items.append(x)\n        return True\n\n    def remove(self, x):\n        if x not in self.pos:\n            return False\n        i, last = self.pos[x], self.items[-1]\n        self.items[i] = last\n        self.pos[last] = i\n        self.items.pop()\n        del self.pos[x]\n        return True\n\n    def get_random(self):\n        return random.choice(self.items)\n\n\ns = RandomizedSet()\nassert s.insert(1) and not s.insert(1)\nassert not s.remove(2)\nassert s.insert(2)\nassert s.get_random() in (1, 2)\nassert s.remove(1)\nassert s.get_random() == 2\nassert s.remove(2) and not s.items\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(1) в среднем на операцию, память O(n).
+- warning: 'Порядок действий при удалении важен: сначала запишите последний элемент на место удаляемого, потом pop, потом del; иначе удаление последнего элемента ломается. get_random на пустой структуре должен быть определён контрактом (исключение).'
+sources:
+- https://docs.python.org/3/library/random.html#random.choice
+- https://docs.python.org/3/library/stdtypes.html#dict

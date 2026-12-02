@@ -1,0 +1,18 @@
+slug: pandas-resample-hourly-ohlc
+title: Часовые свечи OHLC из потока сделок
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'DataFrame trades: ts (datetime64[ns], UTC без часового пояса) и price (float64). Постройте часовые свечи open, high, low, close по цене сделок, упорядоченных по времени. Часы без сделок должны присутствовать в результате со значениями NA. Пример: сделки в 09:05 (100.0), 09:40 (103.0), 09:55 (99.0), 11:10 (101.0), 11:20 (104.0) → в 09:00 open 100, high 103, low 99, close 99; в 10:00 пусто; в 11:00 open 101, high 104, low 101, close 104.'
+answer:
+- p: Установите ts индексом (или передайте on='ts') и вызовите resample('1h')['price'].ohlc(). pandas сам создаёт все интервалы между первой и последней сделкой, включая пустые, и заполняет их NaN.
+- h: Идея и инвариант
+- p: 'resample группирует строки по календарным корзинам частоты, а ohlc считает первое, максимум, минимум и последнее значение внутри корзины. Первое и последнее берутся в порядке строк, а не по ts, поэтому перед вызовом сортируйте данные по времени. Корзины по умолчанию левые и закрытые слева: сделка ровно в 10:00 попадает в 10:00. Пустые корзины остаются в выводе (в отличие от groupby с pd.Grouper при некоторых параметрах), и это чаще всего желательно: в ряду нет дырок. Если нужно протянуть закрытие на пустые часы, делается отдельным шагом: close.ffill(), затем open, high и low пустых строк устанавливают равными close. Объём в корзине добавляют через вторую агрегацию sum и соединяют по индексу.'
+- h: Код
+- code: "import pandas as pd\n\n\ndef hourly_ohlc(trades):\n    ordered = trades.sort_values(\"ts\")\n    return ordered.resample(\"1h\", on=\"ts\")[\"price\"].ohlc()\n\n\ntrades = pd.DataFrame({\n    \"ts\": pd.to_datetime([\"2026-03-02 09:05\", \"2026-03-02 09:40\", \"2026-03-02 09:55\",\n                          \"2026-03-02 11:10\", \"2026-03-02 11:20\"]),\n    \"price\": [100.0, 103.0, 99.0, 101.0, 104.0],\n})\nres = hourly_ohlc(trades)\nassert res.index.tolist() == list(pd.date_range(\"2026-03-02 09:00\", periods=3, freq=\"h\"))\nassert res.loc[\"2026-03-02 09:00\"].tolist() == [100.0, 103.0, 99.0, 99.0]\nassert res.loc[\"2026-03-02 10:00\"].isna().all()\nassert res.loc[\"2026-03-02 11:00\"].tolist() == [101.0, 104.0, 101.0, 104.0]\nassert list(res.columns) == [\"open\", \"high\", \"low\", \"close\"]\nprint(\"ok\")\n"
+  lang: python
+- warning: Без предварительной сортировки open и close берутся из порядка строк. Алиас «H» для часов устарел, используйте «h».
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.resample.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.resample.Resampler.ohlc.html

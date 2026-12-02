@@ -1,0 +1,48 @@
+slug: sql-keyset-pagination-seek
+title: 'Постраничный вывод без OFFSET: keyset-пагинация'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В posts(id, created, title) нужна лента «новые сверху» постранично по 2 записи. Покажите, что OFFSET при вставке новой записи между запросами страниц повторяет строку, а выборка «после курсора» по паре (created, id) — нет. Порядок: created по убыванию, затем id по убыванию. Пример: страница 1 = 6, 2; после вставки записи 7 страница 2 через OFFSET = 2, 1 (повтор 2), а через курсор после (2026-01-05, 2) = 1, 4.'
+answer:
+- p: 'Keyset-пагинация запоминает последнюю увиденную строку и запрашивает строки строго после неё в том же порядке: WHERE (created, id) < (курсор) ORDER BY created DESC, id DESC LIMIT n. Результат устойчив к вставкам, а при подходящем индексе стоимость не растёт с номером страницы.'
+- h: Ход решения
+- p: 'OFFSET заставляет базу прочитать и выбросить все пропущенные строки, поэтому глубокие страницы медленные; кроме того, номер страницы привязан к позиции, и вставка или удаление ранее оставляют повтор или пропуск. Курсор привязан к значению ключа сортировки. Ключ обязан быть уникальным, поэтому к столбцу created добавлен id: при равных датах порядок определён однозначно. Сравнение строк (a, b) < (x, y) в PostgreSQL выполняется лексикографически и работает с одним направлением сортировки; для смешанных ASC/DESC нужно раскрывать условие вручную. Индекс по (created DESC, id DESC) позволяет читать нужный диапазон без сортировки. Недостаток подхода: нельзя перейти на произвольную страницу, только вперёд и назад.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE posts(id int PRIMARY KEY, created date NOT NULL, title text);
+
+    INSERT INTO posts VALUES (1,''2026-01-05'',''a''),(2,''2026-01-05'',''b''),(3,''2026-01-04'',''c''),(4,''2026-01-04'',''d''),(5,''2026-01-03'',''e''),(6,''2026-01-05'',''f'');
+
+    CREATE TEMP TABLE log(n serial, step text, ids text);
+
+    INSERT INTO log(step, ids) SELECT ''page1'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
+
+    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2) t;
+
+    INSERT INTO posts VALUES (7,''2026-01-05'',''g'');
+
+    INSERT INTO log(step, ids) SELECT ''offset page2'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
+
+    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2 OFFSET 2) t;
+
+    INSERT INTO log(step, ids) SELECT ''keyset page2'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
+
+    FROM (SELECT * FROM posts WHERE (created, id) < (''2026-01-05''::date, 2) ORDER BY created DESC, id DESC LIMIT 2) t;
+
+    SELECT step || ''|'' || ids FROM log ORDER BY n;
+
+    '
+  lang: sql
+  runnable: true
+  expect: 'page1|6,2
+
+    offset page2|2,1
+
+    keyset page2|1,4
+
+    '
+- warning: Курсор по неуникальному столбцу пропускает строки с равным значением. Если порядок смешанный (created DESC, id ASC), сравнение строкой неприменимо, условие нужно раскрыть через OR.
+sources:
+- https://www.postgresql.org/docs/15/queries-limit.html
+- https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON

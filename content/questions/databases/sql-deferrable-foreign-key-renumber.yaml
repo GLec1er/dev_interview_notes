@@ -1,0 +1,31 @@
+slug: sql-deferrable-foreign-key-renumber
+title: Отложенная проверка внешнего ключа при перенумерации
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Есть parent(id) и две таблицы-потомка: child_strict с обычным внешним ключом и child_deferred с ключом DEFERRABLE INITIALLY DEFERRED. Нужно сменить id родителя вместе с ссылками потомка в одной операции. Покажите, что для child_strict перенумерация отвергается, а для child_deferred проходит. Пример: родитель 2 с потомком становится 20, родитель 1 с обычным ключом остаётся 1.'
+answer:
+- p: 'Обычный внешний ключ проверяется в конце каждого оператора, поэтому после первого UPDATE (родитель уже переименован, потомок ещё ссылается на старое значение) возникает нарушение. DEFERRABLE INITIALLY DEFERRED переносит проверку на конец транзакции: между операторами данные могут быть временно несогласованы.'
+- h: Ход решения
+- p: Ограничения PostgreSQL бывают NOT DEFERRABLE (по умолчанию), DEFERRABLE INITIALLY IMMEDIATE и DEFERRABLE INITIALLY DEFERRED. Только отложенные проверяются при COMMIT или после SET CONSTRAINTS … IMMEDIATE. Это позволяет менять ключи в цикле, переставлять значения местами и загружать взаимно ссылающиеся строки в одной транзакции. Данные всё равно должны стать согласованными к COMMIT, иначе транзакция откатывается целиком, и ошибка приходит поздно, уже при фиксации. Отложить можно внешние ключи, UNIQUE и EXCLUDE, но не CHECK и NOT NULL. Отложенный unique-индекс не используется для ON CONFLICT. Решение через ON UPDATE CASCADE тоже работает, но каскад скрыт в схеме и не годится, если потомков много.
+- h: Запрос
+- code: "CREATE TEMP TABLE parent(id int PRIMARY KEY);\nCREATE TEMP TABLE child_strict(id int PRIMARY KEY, parent_id int REFERENCES parent(id));\nCREATE TEMP TABLE child_deferred(id int PRIMARY KEY, parent_id int REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);\nINSERT INTO parent VALUES (1),(2);\nINSERT INTO child_strict VALUES (1,1);\nINSERT INTO child_deferred VALUES (1,2);\nCREATE TEMP TABLE log(n serial, step text, result text);\nDO $$\nBEGIN\n  BEGIN\n    UPDATE parent SET id = 10 WHERE id = 1;\n    UPDATE child_strict SET parent_id = 10 WHERE parent_id = 1;\n    INSERT INTO log(step, result) VALUES ('strict update', 'ok');\n  EXCEPTION WHEN foreign_key_violation THEN\n    INSERT INTO log(step, result) VALUES ('strict update', 'rejected');\n  END;\n  UPDATE parent SET id = 20 WHERE id = 2;\n  UPDATE child_deferred SET parent_id = 20 WHERE parent_id = 2;\n  INSERT INTO log(step, result) VALUES ('deferred update', 'ok');\nEND $$;\nINSERT INTO log(step, result) SELECT 'parents',\
+    \ string_agg(id::text, ',' ORDER BY id) FROM parent;\nINSERT INTO log(step, result) SELECT 'strict child parent', parent_id::text FROM child_strict;\nINSERT INTO log(step, result) SELECT 'deferred child parent', parent_id::text FROM child_deferred;\nSELECT step || '|' || result FROM log ORDER BY n;\n"
+  lang: sql
+  runnable: true
+  expect: 'strict update|rejected
+
+    deferred update|ok
+
+    parents|1,20
+
+    strict child parent|1
+
+    deferred child parent|20
+
+    '
+- warning: 'Отложенная проверка откладывает и ошибку: нарушение обнаруживается только при COMMIT, поэтому код приложения должен обрабатывать отказ фиксации. Не делайте все ограничения отложенными по умолчанию: это усложняет диагностику.'
+sources:
+- https://www.postgresql.org/docs/15/sql-createtable.html#SQL-CREATETABLE-DEFERRABLE
+- https://www.postgresql.org/docs/15/sql-set-constraints.html
