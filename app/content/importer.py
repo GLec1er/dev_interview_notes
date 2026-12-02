@@ -71,6 +71,7 @@ class Counter(dict):
 
     def __init__(self) -> None:
         super().__init__(created=0, updated=0, unchanged=0, adopted=0)
+        self.adopted_slugs: list[str] = []
 
     @property
     def changed(self) -> int:
@@ -126,6 +127,7 @@ def _sync(obj, fields: dict[str, Any], h: str, counter: Counter, now: datetime) 
         return False
     if obj.source != "content":
         counter["adopted"] += 1
+        counter.adopted_slugs.append(obj.slug)
     else:
         counter["updated"] += 1
     for k, v in fields.items():
@@ -293,6 +295,10 @@ async def _apply(
     stats["links"] = links
     stats["changed"] = sum(c.changed for c in kinds.values())
     stats["deleted"] = 0
+    adopted = {k: sorted(c.adopted_slugs) for k, c in kinds.items() if c.adopted_slugs}
+    if adopted:
+        # вручную созданные записи, у которых в content/ нашёлся такой же slug, переходят под импорт
+        stats["adopted_slugs"] = adopted
 
     if delete_legacy:
         legacy, _, _ = await _find_legacy(session, [q.slug for q in content.questions])

@@ -85,3 +85,70 @@ def test_data_migration_b7c3e51a92f4_moves_company_links(alembic_runner, alembic
         ).all()
     assert rows == [(qid, cid)]
     assert os.environ.get("DB_NAME") is not None
+
+
+def test_content_migration_keeps_manual_questions_admin_and_importer_adopts_by_slug(
+    alembic_runner, alembic_engine, tmp_path, monkeypatch
+):
+    """Ручной вопрос (created_by NULL) без пары в content/ остаётся admin, парный slug усыновляется."""
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.content import importer
+    from app.content.loader import load_content
+    from tests.test_content_import import make_catalog
+
+    alembic_runner.migrate_up_before("d3e8f1a64c27")
+    catid = str(uuid.uuid4())
+    manual, paired = str(uuid.uuid4()), str(uuid.uuid4())
+    with alembic_engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO categories (id, name, slug, is_active) VALUES (:i,'Py','python',true)"
+            ),
+            {"i": catid},
+        )
+        for qid, slug in ((manual, "manual-only"), (paired, "gil")):
+            c.execute(
+                text(
+                    "INSERT INTO questions (id, title, slug, content, difficulty, is_published, "
+                    "category_id) VALUES (:i,:s,:s,'[]','EASY',true,:cat)"
+                ),
+                {"i": qid, "s": slug, "cat": catid},
+            )
+            c.execute(
+                text(
+                    "INSERT INTO answers (id, question_id, content, is_published) "
+                    "VALUES (gen_random_uuid(), :q, '[]', true)"
+                ),
+                {"q": qid},
+            )
+    alembic_runner.migrate_up_to("heads")
+    with alembic_engine.connect() as c:
+        sources = dict(c.execute(text("SELECT slug, source FROM questions")).all())
+        answer_sources = {r[0] for r in c.execute(text("SELECT source FROM answers")).all()}
+    assert sources == {"manual-only": "admin", "gil": "admin"}
+    assert answer_sources == {"admin"}
+
+    async_url = str(alembic_engine.url.render_as_string(hide_password=False)).replace(
+        "+psycopg", "+asyncpg"
+    )
+
+    async def run_import():
+        eng = create_async_engine(async_url)
+        monkeypatch.setattr(
+            importer, "AsyncSessionFactory", async_sessionmaker(eng, expire_on_commit=False)
+        )
+        try:
+            return await importer.apply_content(load_content(make_catalog(tmp_path)))
+        finally:
+            await eng.dispose()
+
+    stats = asyncio.run(run_import())
+    assert stats["questions"]["adopted"] == 1
+    assert stats["adopted_slugs"]["questions"] == ["gil"]
+    with alembic_engine.connect() as c:
+        sources = dict(c.execute(text("SELECT slug, source FROM questions")).all())
+    assert sources["manual-only"] == "admin"
+    assert sources["gil"] == "content"

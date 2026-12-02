@@ -5,10 +5,12 @@ Revises: c7a91e3b5d02
 Create Date: 2026-12-03 11:00:00
 
 Записи с source='content' управляются каталогом content/: импортёр обновляет только их
-(и «усыновляет» записи с совпавшим slug), а API отвечает 409 на их правку. Исторически
-«глобальными» (created_by IS NULL) вопросами владел импортёр, поэтому они помечаются
-source='content'; категории, компании и роадмапы остаются 'admin' и усыновляются
-импортёром по slug при первом запуске.
+(и «усыновляет» записи с совпавшим slug), а API отвечает 409 на их правку.
+
+Миграция НЕ помечает существующие записи как контентные: created_by IS NULL не отличает
+вопрос импортёра от вопроса, созданного админом через API (они выглядят одинаково), и такая
+разметка превратила бы ручные вопросы в read-only и мишень для --delete-legacy. Все существующие
+строки получают 'admin'; импортёр усыновляет по slug только то, что есть в content/.
 """
 from typing import Sequence, Union
 
@@ -38,13 +40,6 @@ def upgrade() -> None:
             "imported_at", sa.TIMESTAMP(timezone=True), nullable=True,
             comment="Когда запись последний раз менял импорт",
         ))
-
-    op.execute("UPDATE questions SET source = 'content' WHERE created_by IS NULL")
-    op.execute(
-        "UPDATE answers SET source = 'content' "
-        "WHERE question_id IN (SELECT id FROM questions WHERE source = 'content') "
-        "AND created_by IS NULL"
-    )
 
     op.create_table(
         "content_imports",
