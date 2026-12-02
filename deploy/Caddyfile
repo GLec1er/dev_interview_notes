@@ -5,8 +5,24 @@ www.interviewbox.ru {
 interviewbox.ru {
 	encode zstd gzip
 
-	@backend path /api/* /docs /docs/* /redoc /openapi.json /health
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# Report-Only first: watch the browser console for violations, then switch to
+		# Content-Security-Policy. The sha256 is the inline theme script in frontend/index.html;
+		# recompute it if that script changes.
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'sha256-GlSy4NFRIHjp6HTqsAUD1qgLwlJuo0btimPmCQeAjn8='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# /docs, /redoc and /openapi.json are intentionally not proxied (disabled in production too).
+	@backend path /api/* /health/live /health/ready
 	handle @backend {
+		request_body {
+			max_size 1MB
+		}
 		reverse_proxy api:8888
 	}
 

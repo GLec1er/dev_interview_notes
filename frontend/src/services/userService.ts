@@ -38,7 +38,7 @@ export const userService = {
   },
 
   async toggleUserActive(userId: string, isActive: boolean): Promise<User> {
-    const response = await api.put(`/users/${userId}`, { is_active: isActive });
+    const response = await api.patch(`/users/${userId}`, { is_active: isActive });
     return response.data;
   },
 };

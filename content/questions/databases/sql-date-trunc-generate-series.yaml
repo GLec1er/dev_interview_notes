@@ -1,0 +1,38 @@
+slug: sql-date-trunc-generate-series
+title: Выручка по месяцам с нулями для пустых периодов
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Постройте отчёт по месяцам с января по апрель 2024 и покажите ноль, если заказов в месяце не было.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: Сначала генерируем сетку месяцев через generate_series, затем LEFT JOIN к агрегированным данным и coalesce для пропусков.
+- h: Разбор
+- p: Если просто сгруппировать заказы по месяцу, пустые месяцы исчезнут из отчёта. Для графиков и сравнения периодов это недопустимо. Приводим даты к началу месяца через date_trunc и соединяем с сеткой по равенству этих значений.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    ),
+    months AS (
+      SELECT generate_series(DATE '2024-01-01', DATE '2024-04-01', INTERVAL '1 month')::date AS month
+    ),
+    agg AS (
+      SELECT date_trunc('month', created_at)::date AS month, sum(amount) AS revenue FROM orders GROUP BY 1
+    )
+    SELECT m.month, coalesce(a.revenue, 0) AS revenue
+    FROM months m LEFT JOIN agg a ON a.month = m.month
+    ORDER BY m.month;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|800
+    2024-02-01|800
+    2024-03-01|650
+    2024-04-01|0
+- warning: generate_series с интервалом возвращает timestamptz, приводите к date, иначе соединение по дате может не совпасть из-за часового пояса.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

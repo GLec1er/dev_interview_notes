@@ -1,0 +1,18 @@
+slug: db-covering-index
+title: "Что такое покрывающий индекс и index-only scan?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое покрывающий индекс? Чем INCLUDE отличается от добавления столбца в ключ?"
+answer:
+  - p: "Покрывающий индекс содержит все столбцы, нужные запросу, поэтому СУБД отвечает только по индексу, не обращаясь к таблице (index-only scan в PostgreSQL). Это экономит случайные чтения страниц таблицы. Дополнительные столбцы, не участвующие в поиске, добавляют через `INCLUDE`."
+  - h: "Пример"
+  - code: "CREATE INDEX orders_customer_incl ON orders (customer_id) INCLUDE (total, status);\n\nSELECT total, status FROM orders WHERE customer_id = 42;\n"
+    lang: sql
+  - p: "Столбцы в `INCLUDE` не входят в ключ: по ним нельзя искать и сортировать, зато они не раздувают внутренние страницы дерева и не влияют на уникальность (`UNIQUE (id) INCLUDE (name)` проверяет только `id`). Столбец в самом ключе нужен, когда по нему фильтруют или упорядочивают."
+  - warning: "Index-only scan в PostgreSQL требует, чтобы страницы были помечены в visibility map. Из-за MVCC индекс не знает, видима ли строка текущей транзакции, и без актуальной карты видимости (после VACUUM) придётся ходить в heap. В плане это видно по `Heap Fetches: N`."
+  - info: "Слишком широкий покрывающий индекс дублирует таблицу, замедляет запись и не помещается в кеш. Покрывайте только горячие запросы."
+sources:
+  - https://www.postgresql.org/docs/15/indexes-index-only-scans.html
+  - https://www.postgresql.org/docs/15/sql-createindex.html

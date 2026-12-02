@@ -1,0 +1,18 @@
+slug: algo-tree-distance-between-nodes
+title: Расстояние между вершинами дерева по рёбрам
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дано неориентированное дерево с n вершинами 0…n−1 и список запросов (a,b). Для каждого запроса верните число рёбер на единственном пути между вершинами. Рассчитайте ответ для каждого запроса независимо. Пример n=4, рёбра [(0,1),(1,2),(1,3)], запросы [(2,3),(0,2)] → [2,2]; запрос (1,1) → 0. n ≥ 1, вход — корректное дерево.
+answer:
+- p: Постройте список соседей и выполняйте BFS от a для каждого запроса до нахождения b. В дереве найденный BFS путь единственный и потому кратчайший.
+- h: Инвариант и сложность
+- p: Очередь BFS содержит вершины в порядке расстояния от начала. Соседа добавляем один раз и записываем расстояние родителя плюс один. Первая встреча цели даёт минимальное число рёбер; в дереве любой простой путь между двумя вершинами единственный. Особый случай a=b даёт расстояние ноль без переходов. Построение графа O(n), каждый запрос в худшем случае O(n), память O(n) плюс результат. При большом числе запросов можно предварительно вычислить глубины и двоичные подъёмы для LCA, тогда каждый запрос будет O(log n) после O(n log n) подготовки; простой BFS оправдан, когда запросов немного.
+- code: "from collections import deque\n\ndef distances(n,edges,queries):\n    graph = [[] for _ in range(n)]\n    for a,b in edges:\n        graph[a].append(b)\n        graph[b].append(a)\n    result = []\n    for start,target in queries:\n        dist = [-1]*n\n        dist[start] = 0\n        q = deque([start])\n        while q and dist[target] == -1:\n            u = q.popleft()\n            for v in graph[u]:\n                if dist[v] == -1:\n                    dist[v] = dist[u]+1\n                    q.append(v)\n        result.append(dist[target])\n    return result\n\nassert distances(4,[(0,1),(1,2),(1,3)],[(2,3),(0,2)]) == [2,2]\nassert distances(1,[],[(0,0)]) == [0]\nassert distances(1,[],[]) == []\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Не путайте число вершин на пути и число рёбер: для одинаковых вершин ответ 0. Вход по условию — дерево, поэтому недостижимых целей нет.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

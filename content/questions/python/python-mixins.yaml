@@ -1,0 +1,23 @@
+slug: python-mixins
+title: "Что такое миксины и когда их использовать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое mixin-класс? Как правильно проектировать миксины, учитывая MRO?"
+answer:
+  - p: "Миксин это небольшой класс, который не предназначен для самостоятельного использования и добавляет одну возможность через множественное наследование (сериализация, логирование, сравнение). Он не хранит собственного состояния инициализации, не вызывает `__init__` родителей напрямую и использует `super()`, чтобы корректно работать в цепочке MRO."
+  - code: "import json\n\nclass JsonMixin:\n    def to_json(self):\n        return json.dumps(self.__dict__, sort_keys=True)\n\nclass ReprMixin:\n    def __repr__(self):\n        args = \", \".join(f\"{k}={v!r}\" for k, v in sorted(self.__dict__.items()))\n        return f\"{type(self).__name__}({args})\"\n\nclass User(JsonMixin, ReprMixin):\n    def __init__(self, name, age):\n        self.name = name\n        self.age = age\n\nu = User(\"ann\", 30)\nprint(u.to_json())\nprint(u)\n"
+    lang: python
+    runnable: true
+    expect: "{\"age\": 30, \"name\": \"ann\"}\nUser(age=30, name='ann')"
+  - h: "Миксины и порядок базовых классов"
+  - p: "Миксины перечисляют слева от основного базового класса, чтобы их методы шли раньше в MRO и могли переопределять и расширять поведение через `super()`."
+  - code: "class Base:\n    def process(self):\n        return \"base\"\n\nclass Upper:\n    def process(self):\n        return super().process().upper()\n\nclass Exclaim:\n    def process(self):\n        return super().process() + \"!\"\n\nclass Service(Upper, Exclaim, Base):\n    pass\n\nprint(Service().process())\nprint([c.__name__ for c in Service.__mro__])\n"
+    lang: python
+    runnable: true
+    expect: "BASE!\n['Service', 'Upper', 'Exclaim', 'Base', 'object']"
+  - warning: "Миксины скрыто зависят от того, что есть в классе-хозяине (например, `__dict__` или метод `get_id`). Документируйте требования или проверяйте в `__init_subclass__`. Если миксинов много и они связаны, лучше композиция."
+sources:
+  - https://docs.python.org/3/tutorial/classes.html#multiple-inheritance
+  - https://docs.python.org/3/library/functions.html#super

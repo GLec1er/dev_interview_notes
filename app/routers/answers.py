@@ -110,7 +110,7 @@ async def get_answers(
         service = AnswerService.from_session(session)
         answers = await service.get_answers_by_question(
             question_id=question_id,
-            current_user_id=current_user.id,
+            current_user=current_user,
             filters=filters,
             sort=sort,
             pagination=pagination,
@@ -161,7 +161,9 @@ async def get_answer(
     """
     try:
         service = AnswerService.from_session(session)
-        answer = await service.get_answer(answer_id)
+        answer = await service.get_answer(
+            answer_id, question_id=question_id, current_user=current_user,
+        )
         
         if not answer:
             log.warning(f"⚠️ Ответ не найден: {answer_id}")

@@ -1,0 +1,59 @@
+slug: algo-word-ladder
+title: 'Лестница слов: кратчайшая цепочка преобразований'
+category: algorithms
+difficulty: hard
+companies:
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: reddit
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Reddit/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+question:
+- p: Даны начальное слово, конечное слово и словарь. За один шаг можно заменить ровно одну букву, при этом результат должен быть в словаре. Найдите длину кратчайшей цепочки от начала до конца или 0, если цепочки нет.
+answer:
+- p: Слова - вершины графа, ребро соединяет слова, отличающиеся одной буквой. Кратчайший путь в невзвешенном графе ищется поиском в ширину. Чтобы не сравнивать все пары слов, строим шаблоны вида `h*t` и группируем слова по ним.
+- h: Идея решения
+- p: Для каждого слова словаря добавляем в словарь шаблонов все варианты с одной буквой, заменённой на `*`. Соседи слова - все слова из его шаблонов. BFS стартует с начального слова с расстоянием 1, посещённые слова убираем, чтобы не возвращаться.
+- code: |
+    from collections import defaultdict, deque
+
+
+    def ladder_length(begin, end, words):
+        words = set(words)
+        if end not in words:
+            return 0
+        buckets = defaultdict(list)
+        for w in words | {begin}:
+            for i in range(len(w)):
+                buckets[w[:i] + '*' + w[i + 1:]].append(w)
+        q = deque([(begin, 1)])
+        seen = {begin}
+        while q:
+            w, d = q.popleft()
+            if w == end:
+                return d
+            for i in range(len(w)):
+                for nb in buckets[w[:i] + '*' + w[i + 1:]]:
+                    if nb not in seen:
+                        seen.add(nb)
+                        q.append((nb, d + 1))
+        return 0
+
+
+    words = ['hot', 'dot', 'dog', 'lot', 'log', 'cog']
+    assert ladder_length('hit', 'cog', words) == 5
+    assert ladder_length('hit', 'cog', words[:-1]) == 0
+    print(ladder_length('hit', 'cog', words))
+  lang: python
+  runnable: true
+  expect: |
+    5
+- h: Сложность
+- p: 'Время O(N * L^2): N слов длины L, на каждое слово L шаблонов, а построение каждого шаблона стоит O(L). Память O(N * L^2) на шаблоны.'
+- warning: 'Конечное слово обязано быть в словаре, иначе ответ 0. Начальное слово в словаре быть не обязано, и его не нужно считать шагом. Длина цепочки считается в словах, а не в шагах: на единицу больше числа замен. Для ускорения применяют двунаправленный BFS.'
+- info: Двунаправленный BFS стартует с обоих концов и сокращает число посещённых вершин с b^d до примерно 2 * b^(d/2) для графа с ветвлением b.
+sources:
+- https://leetcode.com/problems/word-ladder/

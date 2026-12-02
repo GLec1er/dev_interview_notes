@@ -11,6 +11,7 @@ from sqlalchemy import (
     String, 
     Text, 
     func,
+    text,
     Enum as SQLEnum,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -31,6 +32,10 @@ class UserRole(str, Enum):
 class User(Base):
     """Модель пользователя"""
     __tablename__ = "users"
+    __table_args__ = (
+        # Email уникален без учёта регистра (Ivan@Mail.ru == ivan@mail.ru)
+        Index("uq_users_email_lower", text("lower(email)"), unique=True),
+    )
 
     ############# Main fields #############
     id: Mapped[UUID] = mapped_column(
@@ -82,6 +87,12 @@ class User(Base):
         DateTime(timezone=True), 
         nullable=True, 
         default=None,
+    )
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        default=0,
+        server_default="0",
+        nullable=False,
     )
 
     ############# Rules for permission #############
@@ -151,4 +162,41 @@ class User(Base):
     favorite_question_objects = association_proxy(
         'favorite_questions', 
         'question',
+    )
+
+
+
+class PasswordResetToken(Base):
+    """Одноразовый токен сброса пароля. Хранится только sha256 токена."""
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    token_sha256: Mapped[str] = mapped_column(
+        String(64),
+        unique=True,
+        nullable=False,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        nullable=False,
     )

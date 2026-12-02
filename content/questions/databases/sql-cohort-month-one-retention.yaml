@@ -1,0 +1,26 @@
+slug: sql-cohort-month-one-retention
+title: Возврат пользователей в следующем календарном месяце
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица activity(user_id int not null, day date not null) содержит события; дубль пользователя в день допустим. Когорта пользователя определяется месяцем его первого события. Для каждой когорты найдите число пользователей и число вернувшихся хотя бы раз в следующий календарный месяц. Пример: пользователь 1 активен в январе и феврале, пользователь 2 только в январе → январская когорта 2 и вернувшихся 1; пользователь 3 только в феврале → февральская когорта 1 и 0. Сортируйте по месяцу когорты.'
+answer:
+- p: Найдите первый месяц каждого пользователя и для него проверьте EXISTS события в интервале от начала следующего месяца включительно до начала месяца после него, не включая правую границу.
+- h: Ход решения
+- p: Сначала MIN(day) задаёт каждому пользователю единственную когорту, а date_trunc переводит дату первого события к началу месяца. EXISTS возвращает один признак пользователя независимо от числа событий и их дублей, поэтому count не завышается. Полуоткрытая граница [cohort+1 month, cohort+2 months) корректна при различной длине месяцев, в том числе при переходе года. Использование фиксированных 30 дней меняло бы смысл календарного месяца. Пользователь, впервые появившийся в последней наблюдаемой когорте, учитывается в знаменателе; проверка полноты окна наблюдения является отдельным требованием и здесь не задана.
+- code: 'CREATE TEMP TABLE activity(user_id int not null,day date not null);
+
+    INSERT INTO activity VALUES (1,''2026-01-03''),(1,''2026-02-05''),(1,''2026-02-05''),(2,''2026-01-20''),(3,''2026-02-01'');
+
+    WITH cohorts AS (SELECT user_id,date_trunc(''month'',min(day)::timestamp) cohort FROM activity GROUP BY user_id), flags AS (SELECT c.*,EXISTS(SELECT 1 FROM activity a WHERE a.user_id=c.user_id AND a.day>=c.cohort+interval ''1 month'' AND a.day<c.cohort+interval ''2 months'') returned FROM cohorts c)
+
+    SELECT cohort::date,count(*),count(*) FILTER (WHERE returned) FROM flags GROUP BY cohort ORDER BY cohort;'
+  lang: sql
+  runnable: true
+  expect: '2026-01-01|2|1
+
+    2026-02-01|1|0'
+- warning: Если данные обрываются до конца следующего месяца, показатель для последних когорт может быть неполным; границу наблюдения нужно задать отдельно.
+sources:
+- https://www.postgresql.org/docs/15/functions-datetime.html

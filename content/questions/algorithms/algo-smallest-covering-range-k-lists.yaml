@@ -1,0 +1,18 @@
+slug: algo-smallest-covering-range-k-lists
+title: Самый короткий диапазон, включающий элемент каждого списка
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Даны k ≥ 1 непустых отсортированных списков целых. Найдите закрытый диапазон [L,R], содержащий хотя бы одно число из каждого списка, с минимальной длиной R−L. При равной длине выберите меньший L. Пример [[1,5],[2,6],[4,7]] → (4,6); [[2,2],[2]] → (2,2).
+answer:
+- p: Поместите в min-кучу первый элемент каждого списка и храните максимум выбранных элементов. Обновляйте лучший диапазон от минимума к максимуму, затем продвигайте список с текущим минимумом.
+- h: Инвариант и сложность
+- p: 'В каждый момент выбрано по одному элементу из каждого списка, поэтому [минимум, максимум] покрывает все списки. Чтобы попытаться уменьшить длину, необходимо увеличить минимум: продвижение другого списка не уменьшит максимум и не устранит текущий минимум. Поэтому извлекаем минимальный элемент и заменяем следующим из того же списка; глобальный максимум только растёт. Как только один список исчерпан, больше невозможно увеличить его представитель и получить лучший диапазон после текущего. Сравнение пар (длина,L) задаёт правило равенства. При N суммарных элементах время O(N log k), память O(k).'
+- code: "from heapq import heapify,heappop,heappush\n\ndef smallest_range(lists):\n    heap=[(row[0],i,0) for i,row in enumerate(lists)]\n    heapify(heap)\n    high=max(x[0] for x in heap)\n    best=(high-heap[0][0],heap[0][0],high)\n    while True:\n        low,i,j=heappop(heap)\n        candidate=(high-low,low,high)\n        if candidate[:2]<best[:2]:\n            best=candidate\n        if j+1==len(lists[i]):\n            return (best[1],best[2])\n        value=lists[i][j+1]\n        high=max(high,value)\n        heappush(heap,(value,i,j+1))\n\nassert smallest_range([[1,5],[2,6],[4,7]])==(4,6)\nassert smallest_range([[2,2],[2]])==(2,2)\nassert smallest_range([[1,2]])==(1,1)\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Все списки непусты по условию. Значения из разных списков могут совпадать; их необходимо хранить как отдельные элементы кучи.
+sources:
+- https://docs.python.org/3/library/heapq.html

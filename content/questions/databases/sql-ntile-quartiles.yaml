@@ -1,0 +1,31 @@
+slug: sql-ntile-quartiles
+title: 'NTILE: разбить клиентов на квартили по выручке'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Разделите клиентов на 2 равные по числу группы по сумме заказов и покажите, в какую группу попал каждый.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: ntile(n) делит упорядоченные строки на n групп почти равного размера. Если строки не делятся нацело, первые группы получают на одну строку больше.
+- h: Разбор
+- p: Сначала считаем итог по клиентам в CTE, затем применяем ntile к результату. ntile не смотрит на значения, только на позицию, поэтому клиенты с одинаковой суммой могут оказаться в разных группах. Для разбиения по значениям используют width_bucket или percent_rank.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    ),
+    totals AS (SELECT customer_id, sum(amount) AS total FROM orders GROUP BY customer_id)
+    SELECT customer_id, total, ntile(2) OVER (ORDER BY total DESC) AS tile
+    FROM totals ORDER BY total DESC;
+  lang: sql
+  runnable: true
+  expect: |
+    2|1100|1
+    1|1050|1
+    3|100|2
+- warning: Если групп больше, чем строк, часть групп останется пустой, и номера идут от 1 без пропусков.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,37 @@
+slug: python-logging-basics
+title: "Как правильно настроить logging в приложении?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Как устроен модуль logging: логгеры, уровни, handlers, formatters? Чем он лучше print и как не сломать логирование библиотеки?"
+answer:
+  - p: "Модуль `logging` строится из логгеров (иерархия по точечным именам), уровней (DEBUG, INFO, WARNING, ERROR, CRITICAL), handlers (куда писать: консоль, файл, сеть) и formatters (как выглядит строка). В каждом модуле получают `logger = logging.getLogger(__name__)`, а настраивают всё один раз в точке входа приложения."
+  - code: |
+      import logging
+      import sys
+
+      logging.basicConfig(
+          stream=sys.stdout,
+          level=logging.INFO,
+          format="%(levelname)s %(name)s: %(message)s",
+      )
+      log = logging.getLogger("app.service")
+
+      log.debug("hidden")
+      log.info("user %s logged in", "bob")
+      log.warning("disk at %d%%", 91)
+      print(logging.getLogger("app").getEffectiveLevel() == logging.INFO)
+    lang: python
+    runnable: true
+    expect: |
+      INFO app.service: user bob logged in
+      WARNING app.service: disk at 91%
+      True
+  - h: "Ключевые правила"
+  - p: "- Сообщения передают с аргументами (`log.info(\"x %s\", x)`), а не f-строкой: форматирование происходит только если уровень включён.\n- Событие поднимается вверх по иерархии (`propagate`): логгер `app.service` передаёт запись обработчикам `app` и корневого логгера.\n- `log.exception(...)` внутри `except` добавляет traceback; то же даёт `exc_info=True`.\n- Для продакшена используют ротацию (`RotatingFileHandler`, `TimedRotatingFileHandler`) или пишут в stdout, а сбор отдают инфраструктуре; для структурных логов JSON-formatter."
+  - warning: "Библиотека не должна вызывать `basicConfig` и добавлять handlers: это решает приложение. Если сообщения не появляются, проверьте уровень логгера и handler: оба фильтруют независимо. `basicConfig` ничего не делает, если у корневого логгера уже есть handlers (кроме `force=True`)."
+  - info: "Для долгих запросов полезен контекст (request id) через `logging.LoggerAdapter` или `contextvars` и фильтр, чтобы каждая строка несла идентификатор без передачи его вручную."
+sources:
+  - https://docs.python.org/3/howto/logging.html
+  - https://docs.python.org/3/howto/logging-cookbook.html

@@ -1,0 +1,52 @@
+slug: python-hash-eq-contract
+title: "Контракт `__hash__` и `__eq__`: как сделать класс хешируемым"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как правильно реализовать `__hash__` и `__eq__`? Почему определение одного `__eq__` делает класс нехешируемым? Что будет, если изменить объект после добавления в set?"
+answer:
+  - p: "Контракт: если `a == b`, то `hash(a) == hash(b)`. Обратное не обязательно, коллизии допустимы. Если класс определяет `__eq__` и не определяет `__hash__`, Python устанавливает `__hash__ = None`, и экземпляры становятся нехешируемыми. Хеш должен считаться из тех же неизменяемых полей, по которым определяется равенство."
+  - h: "Реализация"
+  - code: |
+      class Point:
+          def __init__(self, x, y):
+              self.x, self.y = x, y
+
+          def __eq__(self, other):
+              if not isinstance(other, Point):
+                  return NotImplemented
+              return (self.x, self.y) == (other.x, other.y)
+
+          def __hash__(self):
+              return hash((self.x, self.y))
+
+      class OnlyEq:
+          def __eq__(self, other):
+              return True
+
+      print(len({Point(1, 2), Point(1, 2)}))
+      try:
+          hash(OnlyEq())
+      except TypeError as e:
+          print(e)
+
+      print(hash(1) == hash(1.0) == hash(True))
+
+      p = Point(1, 2)
+      s = {p}
+      p.x = 5
+      print(p in s, Point(1, 2) in s)
+    lang: python
+    runnable: true
+    expect: |
+      1
+      unhashable type: 'OnlyEq'
+      True
+      False False
+  - p: "Метод `__eq__` возвращает `NotImplemented` для чужих типов, чтобы Python мог попробовать отражённую операцию. Хеш строится через `hash` кортежа полей: это просто и даёт хорошее распределение. Альтернатива `@dataclass(frozen=True)`: он генерирует `__eq__` и `__hash__` сам."
+  - warning: "Изменение полей, участвующих в хеше, после добавления объекта в `set` или как ключа в `dict` ломает структуру: объект лежит в корзине по старому хешу, и ни `p in s`, ни `Point(1, 2) in s` его не найдут. Делайте такие классы неизменяемыми."
+  - info: "Хеши строк и байтов рандомизированы на каждый запуск процесса (`PYTHONHASHSEED`), поэтому нельзя хранить `hash()` в файлах или использовать его как стабильный идентификатор. Для этого берите `hashlib`."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html#object.__hash__
+  - https://docs.python.org/3/glossary.html#term-hashable

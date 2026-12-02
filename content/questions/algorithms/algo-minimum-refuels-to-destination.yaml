@@ -1,0 +1,18 @@
+slug: algo-minimum-refuels-to-destination
+title: Минимум дозаправок до конечной точки
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Старт с топливом start_fuel, расход один литр на единицу расстояния. Даны заправки (position,fuel) между 0 и target, отсортированные по положению; на каждой можно забрать всё топливо один раз. Найдите минимальное число дозаправок для достижения target или −1. Пример target=10, start_fuel=4, станции [(3,4),(6,3)] → 2; target=10, start_fuel=3, [(4,10)] → −1. Ровно достигнуть станции или цели разрешено.
+answer:
+- p: Идите к цели, добавляя топливо всех достигнутых станций в max-кучу. Когда текущего запаса не хватает для продолжения, мысленно заправьтесь на доступной станции с максимальным запасом.
+- h: Инвариант и сложность
+- p: 'Пусть reach — максимальная позиция, достижимая с выбранными заправками. Все станции с position≤reach доступны; их топливо помещается в кучу. Если цель ещё не достигнута, любая допустимая стратегия должна использовать одну из уже доступных станций, чтобы продвинуться дальше. Замена выбранной заправки на станцию с наибольшим доступным топливом не уменьшает reach и не увеличивает число остановок, поэтому жадный выбор безопасен. Если куча пуста, продолжить невозможно. Каждая станция добавляется и извлекается не более одного раза: O(n log n) времени и O(n) памяти.'
+- code: "from heapq import heappush,heappop\n\ndef min_refuels(target,start_fuel,stations):\n    reach=start_fuel;i=stops=0;heap=[]\n    while reach<target:\n        while i<len(stations) and stations[i][0]<=reach:\n            heappush(heap,-stations[i][1]);i+=1\n        if not heap:\n            return -1\n        reach += -heappop(heap)\n        stops += 1\n    return stops\n\nassert min_refuels(10,4,[(3,4),(6,3)])==2\nassert min_refuels(10,3,[(4,10)])==-1\nassert min_refuels(5,5,[])==0\nassert min_refuels(5,0,[(0,5)])==1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Равенство position=reach допустимо. Нулевая ёмкость бака и частичные заправки здесь не ограничены; при иных условиях жадное решение требует пересмотра.
+sources:
+- https://docs.python.org/3/library/heapq.html

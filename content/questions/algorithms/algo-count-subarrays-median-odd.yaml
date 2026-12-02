@@ -1,0 +1,18 @@
+slug: algo-count-subarrays-median-odd
+title: Количество нечётных участков с заданной медианой
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан массив различных целых чисел и значение k, присутствующее ровно один раз. Посчитайте нечётные непрерывные участки, медиана которых равна k. Пример [3,2,1,4,5], k=4 → 2; [2,1,3], k=1 → 1; [1], k=1 → 1. Медиана нечётного участка — центральный элемент после сортировки.
+answer:
+- p: Каждый подходящий участок содержит k и имеет одинаковое число элементов больше и меньше k. Подсчитайте балансы всех левых расширений, затем для каждого правого найдите противоположный баланс.
+- h: Инвариант и сложность
+- p: Преобразуем элементы больше k в +1, меньше k в −1. Для нечётного участка с единственным k условие медианы эквивалентно равенству количества больших и меньших, то есть суммарный баланс равен нулю. Сначала считаем частоты балансов от позиции k влево, включая пустое расширение. Затем перебираем правые расширения, также включая пустое, и добавляем частоту противоположного баланса. Каждая пара расширений задаёт единственный участок, и все они содержат k. Время O(n), память O(n). Условие различных элементов исключает дополнительные копии k и неоднозначность.
+- code: "from collections import Counter\n\ndef median_subarrays(nums,k):\n    pos=nums.index(k);counts=Counter({0:1});balance=0\n    for x in reversed(nums[:pos]):\n        balance += 1 if x>k else -1\n        counts[balance]+=1\n    result=counts[0];balance=0\n    for x in nums[pos+1:]:\n        balance += 1 if x>k else -1\n        result+=counts[-balance]\n    return result\n\nassert median_subarrays([3,2,1,4,5],4)==2\nassert median_subarrays([2,1,3],1)==1\nassert median_subarrays([1],1)==1\nassert median_subarrays([1,2,3],2)==2\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Формула относится только к нечётным участкам и различным значениям. Для чётной длины потребуется явно определить медиану.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.Counter

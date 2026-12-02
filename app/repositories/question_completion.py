@@ -8,7 +8,9 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.db.models.auth import User
 from app.db.models.question import Question, Category
+from app.repositories.question import ensure_question_visible
 from app.db.models.question_utils import QuestionCompletion
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
@@ -31,8 +33,9 @@ class QuestionCompletionRepository(
         self,
         user_id: UUID,
         question_id: UUID,
+        current_user: Optional[User] = None,
     ) -> Optional[QuestionCompletion]:
-        """Отметить вопрос как выполненный.
+        """Отметить вопрос как выполненный (вопрос должен быть виден current_user).
         
         Args:
             user_id: UUID пользователя
@@ -42,6 +45,8 @@ class QuestionCompletionRepository(
             Объект QuestionCompletion или None если уже существует
         """
         try:
+            if current_user is not None:
+                await ensure_question_visible(self.session, question_id, current_user)
             # Проверяем, не отмечен ли уже вопрос как выполненный
             existing = await self.get_completion(user_id, question_id)
             if existing:
@@ -202,7 +207,8 @@ class QuestionCompletionRepository(
             ).select_from(QuestionCompletion).join(
                 Question, Question.id == QuestionCompletion.question_id
             ).where(
-                QuestionCompletion.user_id == user_id
+                QuestionCompletion.user_id == user_id,
+                Question.is_published.is_(True),
             )
             
             result = await self.session.execute(stmt)
@@ -230,6 +236,7 @@ class QuestionCompletionRepository(
                 func.count(Question.id).label('count')
             ).group_by(Question.difficulty
             ).where(
+                Question.is_published.is_(True),
                 or_(
                     Question.user_id == user_id,
                     Question.user_id.is_(None),
@@ -279,6 +286,7 @@ class QuestionCompletionRepository(
                 func.count(QuestionCompletion.id).label('completed_count'),
                 func.count(Question.id).label('total_count'),
             ).where(
+                Question.is_published.is_(True),
                 or_(
                     Question.user_id == user_id,
                     Question.user_id.is_(None),
@@ -349,8 +357,11 @@ class QuestionCompletionRepository(
                 return 0.0
             
             # Количество выполненных вопросов
-            completed_stmt = select(func.count()).select_from(QuestionCompletion).where(
-                QuestionCompletion.user_id == user_id
+            completed_stmt = select(func.count()).select_from(QuestionCompletion).join(
+                Question, Question.id == QuestionCompletion.question_id
+            ).where(
+                QuestionCompletion.user_id == user_id,
+                Question.is_published.is_(True),
             )
             completed_result = await self.session.execute(completed_stmt)
             completed_questions = completed_result.scalar_one()

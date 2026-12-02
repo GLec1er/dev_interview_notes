@@ -1,0 +1,18 @@
+slug: algo-minimum-jumps-to-end
+title: Минимальное число прыжков до конца массива
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив неотрицательных чисел: nums[i] — максимальная длина прыжка вперёд из позиции i. Найдите минимальное число прыжков с позиции 0 до последней или −1, если это невозможно. Для массива длиной 1 ответ 0; пустой массив даёт −1. Пример [2,3,1,1,4] → 2; [1,0,1] → −1.'
+answer:
+- p: Рассматривайте диапазоны позиций, достижимых за одинаковое число прыжков. Во время прохода поддерживайте дальнюю достижимую позицию следующего диапазона.
+- h: Инвариант и сложность
+- p: 'Текущая граница end — конец диапазона, достижимого за уже выбранное число прыжков. Просматривая позиции до end, обновляем farthest=max(farthest,i+nums[i]). При достижении end завершён весь текущий слой BFS: следующий прыжок может достичь любой позиции до farthest. Если farthest не больше end и цель ещё не достигнута, дальнейшего продвижения нет. Иначе увеличиваем число прыжков и переносим границу. Каждый индекс обрабатывается один раз, время O(n), память O(1). Этот подход находит минимум, а не только проверяет достижимость.'
+- code: "def min_jumps(nums):\n    n=len(nums)\n    if n==0: return -1\n    if n==1: return 0\n    end=farthest=jumps=0\n    for i in range(n-1):\n        farthest=max(farthest,i+nums[i])\n        if i==end:\n            if farthest<=end: return -1\n            jumps+=1;end=farthest\n            if end>=n-1: return jumps\n    return -1\n\nassert min_jumps([2,3,1,1,4])==2\nassert min_jumps([1,0,1])==-1\nassert min_jumps([0])==0\nassert min_jumps([])==-1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Нельзя просто прыгать на позицию с максимальным локальным значением: важна дальность из всех позиций текущего слоя.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range

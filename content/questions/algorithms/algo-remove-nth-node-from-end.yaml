@@ -1,0 +1,55 @@
+slug: algo-remove-nth-node-from-end
+title: "Удаление n-го узла с конца списка"
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: "Дан односвязный список и число n. Удалите n-й узел с конца за один проход по списку и верните голову."
+answer:
+  - p: "Два указателя с разрывом в n узлов. Сначала сдвигаем быстрый на n шагов, затем двигаем оба до конца списка. Когда быстрый на последнем узле, медленный стоит перед удаляемым. Одна пробежка по списку, O(n) времени и O(1) памяти."
+  - h: Идея решения
+  - p: "Чтобы удалить узел, нужен его предшественник. Фиктивная голова перед списком позволяет единообразно удалять и первый узел. Разрыв n между указателями сохраняется при движении, поэтому в момент, когда быстрый достигает конца, медленный отстоит от конца на n позиций. Подсчёт длины отдельным проходом работает, но это два прохода."
+  - code: |
+      class Node:
+          def __init__(self, val, next=None):
+              self.val = val
+              self.next = next
+      
+      def build(vals):
+          head = None
+          for v in reversed(vals):
+              head = Node(v, head)
+          return head
+      
+      def to_list(head):
+          out = []
+          while head:
+              out.append(head.val)
+              head = head.next
+          return out
+      
+      def remove_nth_from_end(head, n):
+          dummy = Node(0, head)
+          fast = slow = dummy
+          for _ in range(n):
+              fast = fast.next
+          while fast.next:
+              fast = fast.next
+              slow = slow.next
+          slow.next = slow.next.next
+          return dummy.next
+      
+      assert to_list(remove_nth_from_end(build([1, 2, 3, 4, 5]), 2)) == [1, 2, 3, 5]
+      assert to_list(remove_nth_from_end(build([1]), 1)) == []
+      assert to_list(remove_nth_from_end(build([1, 2]), 2)) == [2]
+      print(to_list(remove_nth_from_end(build([1, 2, 3, 4, 5]), 2)))
+    lang: python
+    runnable: true
+    expect: |
+      [1, 2, 3, 5]
+  - h: Сложность
+  - p: "Время O(n), память O(1), один проход."
+  - warning: "Без фиктивной головы удаление первого узла требует отдельной ветки. Уточните гарантию про n: если n больше длины, нужна проверка при первом сдвиге, иначе fast станет None и упадёт на fast.next."
+  - info: "Тот же подход с разрывом применяют для поиска середины списка и k-го узла с конца."
+sources:
+  - https://leetcode.com/problems/remove-nth-node-from-end-of-list/

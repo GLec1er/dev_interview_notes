@@ -1,0 +1,25 @@
+slug: sql-upsert-on-conflict
+title: 'UPSERT: INSERT ... ON CONFLICT DO UPDATE'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Нужно загружать остатки товаров: если артикул уже есть, увеличить количество, иначе вставить новую строку. Как сделать это атомарно?'
+- code: |
+    stock(sku PRIMARY KEY, qty)
+  lang: text
+answer:
+- p: В PostgreSQL используется INSERT ... ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty. Операция атомарна и безопасна при конкурентных записях.
+- h: Разбор
+- p: 'Схема SELECT затем INSERT или UPDATE подвержена гонке: два процесса одновременно не найдут строку и оба вставят. ON CONFLICT опирается на уникальный индекс и обрабатывает конфликт внутри одной команды. Псевдотаблица EXCLUDED содержит значения, которые пытались вставить. Через RETURNING можно сразу получить итоговые строки.'
+- code: |
+    CREATE TEMP TABLE stock (sku text PRIMARY KEY, qty int NOT NULL);
+    INSERT INTO stock VALUES ('a', 5), ('b', 1);
+
+    INSERT INTO stock (sku, qty) VALUES ('a', 10), ('c', 7)
+    ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty
+    RETURNING sku, qty;
+  lang: sql
+- warning: DO NOTHING пропускает конфликтные строки без ошибки, но RETURNING для них ничего не вернёт. Учитывайте это, если нужны идентификаторы существующих записей.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

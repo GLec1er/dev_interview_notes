@@ -1,0 +1,32 @@
+slug: sql-distribution-customers-order-count
+title: Распределение клиентов по числу заказов
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблицы customers(id int primary key) и orders(order_id int primary key, customer_id int) содержат клиентов и заказы. Верните пары (число заказов, число клиентов) для каждого встречающегося числа, включая клиентов без заказов. Заказы с customer_id, которого нет в customers, игнорируются. Пример клиенты 1,2,3; заказы клиента 1 — два, клиента 2 — один → (0,1),(1,1),(2,1). Пустой список заказов при двух клиентах даёт (0,2).
+answer:
+- p: LEFT JOIN клиентов с заказами, посчитайте COUNT(order_id) по клиенту, затем сгруппируйте полученные количества и посчитайте клиентов.
+- h: Ход решения
+- p: COUNT(order_id) не считает искусственную NULL-строку LEFT JOIN для клиента без заказов, поэтому его счётчик равен нулю. COUNT(*) на первом уровне дал бы ошибочную единицу. Первичный ключ orders гарантирует один непустой order_id на заказ; дублирующихся ID нет. Второй уровень группировки считает уже по одной строке на клиента, а не по заказам. Ведущая таблица customers исключает заказы с неизвестным клиентом. Если нет клиентов, результат пуст, поскольку нулевая группа не обязана существовать без наблюдений.
+- code: 'CREATE TEMP TABLE customers(id int primary key);
+
+    CREATE TEMP TABLE orders(order_id int primary key,customer_id int);
+
+    INSERT INTO customers VALUES (1),(2),(3);
+
+    INSERT INTO orders VALUES (1,1),(2,1),(3,2),(4,9);
+
+    WITH counts AS (SELECT c.id,count(o.order_id) AS n FROM customers c LEFT JOIN orders o ON o.customer_id=c.id GROUP BY c.id)
+
+    SELECT n,count(*) FROM counts GROUP BY n ORDER BY n;'
+  lang: sql
+  runnable: true
+  expect: '0|1
+
+    1|1
+
+    2|1'
+- warning: COUNT(*) после первого LEFT JOIN включает строку без заказа. При других JOIN с отношением один-ко-многим проверяйте повторное размножение заказов.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

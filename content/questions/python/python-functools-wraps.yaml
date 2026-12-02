@@ -1,0 +1,19 @@
+slug: python-functools-wraps
+title: "Зачем нужен functools.wraps в декораторах?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что произойдёт с __name__ и __doc__ декорированной функции без functools.wraps?"
+answer:
+  - p: "Обёртка, возвращаемая декоратором, это новая функция со своим `__name__`, `__doc__` и сигнатурой. Без `@functools.wraps(func)` инструменты (справка, сериализация, логгеры, фреймворки вроде Flask или pytest) видят имя `wrapper` вместо исходного. `wraps` копирует метаданные и добавляет `__wrapped__` для доступа к оригиналу."
+  - code: "import functools\n\ndef plain(f):\n    def wrapper(*a, **k):\n        return f(*a, **k)\n    return wrapper\n\ndef good(f):\n    @functools.wraps(f)\n    def wrapper(*a, **k):\n        return f(*a, **k)\n    return wrapper\n\n@plain\ndef one():\n    \"\"\"doc one\"\"\"\n\n@good\ndef two():\n    \"\"\"doc two\"\"\"\n\nprint(one.__name__, one.__doc__)\nprint(two.__name__, two.__doc__)\nprint(two.__wrapped__.__name__)\n"
+    lang: python
+    runnable: true
+    expect: "wrapper None\ntwo doc two\ntwo"
+  - h: "Что копируется"
+  - p: "По умолчанию переносятся `__module__`, `__name__`, `__qualname__`, `__doc__`, `__annotations__` и обновляется `__dict__`. Поэтому `inspect.signature` на обёртке показывает сигнатуру оригинала благодаря `__wrapped__`."
+  - warning: "Flask регистрирует маршруты по имени функции: два декорированных без `wraps` обработчика получат одно имя `wrapper` и вызовут ошибку о конфликте endpoint. Это частая причина странных багов."
+  - info: "`functools.wraps` сам является декоратором с аргументами: он вызывает `update_wrapper` и возвращает partial. Для классов-декораторов используйте `functools.update_wrapper(self, func)` в `__init__`."
+sources:
+  - https://docs.python.org/3/library/functools.html#functools.wraps

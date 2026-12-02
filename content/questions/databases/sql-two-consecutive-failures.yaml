@@ -1,0 +1,24 @@
+slug: sql-two-consecutive-failures
+title: Первый переход к двум ошибкам подряд
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица attempts(user_id int not null, id int primary key, ts int not null, success boolean not null) содержит попытки. Найдите для каждого пользователя ID второй попытки в первой паре последовательных ошибок; если пары нет, пользователя не выводите. Порядок (ts,id). Пример F,T,F,F,F → четвёртая попытка; F,T,F → результата нет.
+answer:
+- p: LAG(success) определяет предыдущую попытку. После фильтрации строк, где обе попытки ошибочны, ROW_NUMBER выбирает первую такую строку для пользователя.
+- h: Ход решения
+- p: 'Сначала вычисляем LAG по всем попыткам: успешная попытка должна разрывать последовательность ошибок. Затем отбираем строки с текущим и предыдущим False и нумеруем их в том же порядке; rn=1 соответствует первой завершённой паре. Три ошибки подряд содержат две перекрывающиеся пары, но выбирается вторая строка первой пары. Уникальный id задаёт порядок совпадающих времён. Первая попытка имеет NULL предшественника и не проходит условие. Пустая таблица и пользователь без пары не создают строк результата.'
+- code: 'CREATE TEMP TABLE attempts(user_id int not null,id int primary key,ts int not null,success boolean not null);
+
+    INSERT INTO attempts VALUES (1,1,1,false),(1,2,2,true),(1,3,3,false),(1,4,4,false),(1,5,5,false),(2,6,1,false),(2,7,2,true),(2,8,3,false);
+
+    WITH x AS (SELECT *,lag(success) OVER (PARTITION BY user_id ORDER BY ts,id) prev FROM attempts), candidates AS (SELECT *,row_number() OVER (PARTITION BY user_id ORDER BY ts,id) rn FROM x WHERE NOT success AND NOT prev)
+
+    SELECT user_id,id FROM candidates WHERE rn=1 ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: 1|4
+- warning: Фильтр success=false до LAG удалил бы успешные попытки и создал ложные соседние ошибки.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

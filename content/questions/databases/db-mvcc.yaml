@@ -1,0 +1,20 @@
+slug: db-mvcc
+title: "Как работает MVCC в PostgreSQL?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое MVCC и как он позволяет читателям не блокировать писателей?"
+answer:
+  - p: "MVCC (Multi-Version Concurrency Control) хранит несколько версий строки, а каждая транзакция видит ту версию, которая была актуальна на момент её снимка. Поэтому читатели не блокируют писателей, а писатели не блокируют читателей. Платой становятся мёртвые версии, которые нужно очищать (VACUUM)."
+  - h: "Устройство в PostgreSQL"
+  - p: "Каждая версия строки содержит служебные поля `xmin` (транзакция, создавшая версию) и `xmax` (транзакция, удалившая или обновившая её). `UPDATE` не меняет строку на месте, а создаёт новую версию и помечает старую `xmax`. Видимость определяется сравнением xmin/xmax со снимком транзакции. Адрес версии (`ctid`) при этом меняется."
+  - code: "CREATE TABLE m (id int, v int);\nINSERT INTO m VALUES (1, 10);\nSELECT ctid FROM m;\nUPDATE m SET v = 11;\nSELECT ctid FROM m;\n"
+    lang: sql
+    runnable: true
+    expect: "(0,1)\n(0,2)\n"
+  - p: "Вывод показывает, что после обновления строка переехала на новую позицию: старая версия осталась как мёртвая и будет убрана VACUUM. В MySQL InnoDB старые версии лежат в undo-журнале, а таблица обновляется на месте."
+  - warning: "Из-за MVCC `SELECT count(*)` в PostgreSQL не берёт число из метаданных, а считает видимые строки, поэтому бывает медленным на больших таблицах."
+sources:
+  - https://www.postgresql.org/docs/15/mvcc-intro.html
+  - https://www.postgresql.org/docs/15/routine-vacuuming.html

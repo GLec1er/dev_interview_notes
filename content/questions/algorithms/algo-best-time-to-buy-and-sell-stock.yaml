@@ -1,0 +1,30 @@
+slug: algo-best-time-to-buy-and-sell-stock
+title: Как найти максимальную прибыль от сделок с паузой после продажи?
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: Известны цены акции на каждый день. Можно совершить несколько сделок, держа максимум одну акцию. После продажи следующий день нужно пропустить перед новой покупкой. Как найти максимальную прибыль?
+answer:
+  - p: Храните три максимальных баланса на конец дня. `holding` означает, что акция на руках, `sold` — что сегодня её продали, `resting` — что акции нет и сегодня продажи не было. Покупка возможна только из вчерашнего `resting`.
+  - h: Переходы между состояниями
+  - p: Чтобы закончить день с акцией, можно сохранить прежнюю позицию или купить по сегодняшней цене. Продать можно только из вчерашнего `holding`. В `resting` попадаем из вчерашнего `resting` либо `sold`, пропуская день после продажи. Итоговый баланс берём из состояний без акции. Время O(n), дополнительная память O(1).
+  - code: |
+      def max_profit(prices):
+          holding = sold = float("-inf")
+          resting = 0
+          for price in prices:
+              holding, sold, resting = (
+                  max(holding, resting - price),
+                  holding + price,
+                  max(resting, sold),
+              )
+          return max(sold, resting)
+
+      print(max_profit([2, 5, 1, 2, 8]))
+    lang: python
+    runnable: true
+    expect: "9"
+  - warning: Для всех переходов используйте значения прошлого дня. Если сначала перенести вчерашнюю продажу в `resting` и сразу купить из него, решение разрешит покупку в день обязательной паузы.
+sources:
+  - https://leetcode.com/problems/best-time-to-buy-and-sell-stock-with-cooldown/

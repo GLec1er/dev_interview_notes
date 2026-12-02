@@ -1,0 +1,29 @@
+slug: sql-coalesce-nullif-safe-division
+title: 'COALESCE и NULLIF: безопасное деление и значения по умолчанию'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Посчитайте конверсию заказов к визитам по дням, если в некоторые дни визитов не было, и выведите 0 вместо ошибки.
+- code: |
+    traffic(day, visits, orders)
+  lang: text
+answer:
+- p: NULLIF(visits, 0) превращает ноль в NULL, деление на NULL даёт NULL, а COALESCE подставляет итоговое значение по умолчанию.
+- h: Разбор
+- p: 'Прямое деление на ноль в PostgreSQL бросает ошибку division by zero и обрывает весь запрос. Комбинация COALESCE(x / NULLIF(y, 0), 0) классический приём. Следите за целочисленным делением: 1/3 даёт 0, поэтому умножайте на 1.0 или приводите к numeric.'
+- code: |
+    WITH traffic(day, visits, orders) AS (
+      VALUES (1, 200, 10), (2, 0, 0), (3, 50, 5)
+    )
+    SELECT day, coalesce(round(100.0 * orders / nullif(visits, 0), 1), 0) AS conversion_pct
+    FROM traffic ORDER BY day;
+  lang: sql
+  runnable: true
+  expect: |
+    1|5.0
+    2|0
+    3|10.0
+- warning: 'Подставлять ноль вместо NULL не всегда корректно: отсутствие данных и нулевая конверсия это разные ситуации. Решайте по смыслу метрики.'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

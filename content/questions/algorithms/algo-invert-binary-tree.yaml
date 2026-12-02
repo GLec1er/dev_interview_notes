@@ -1,0 +1,65 @@
+slug: algo-invert-binary-tree
+title: Отразить бинарное дерево зеркально
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: Дано бинарное дерево. Поменяйте местами левое и правое поддерево у каждого узла и верните корень.
+answer:
+- p: 'Нужно рекурсивно поменять местами детей у каждого узла. Порядок не важен: можно поменять до спуска (preorder) или после возврата (postorder), результат один. Итеративный вариант использует стек или очередь.'
+- h: Идея решения
+- p: 'Для узла сначала меняем местами `left` и `right`, затем рекурсивно обрабатываем обоих детей. Пустое поддерево возвращаем как есть. Операция разрушающая: исходное дерево меняется на месте, новых узлов не создаётся.'
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    from collections import deque
+
+
+    def invert(root):
+        if root is None:
+            return None
+        root.left, root.right = invert(root.right), invert(root.left)
+        return root
+
+
+    def invert_iter(root):
+        q = deque([root] if root else [])
+        while q:
+            node = q.popleft()
+            node.left, node.right = node.right, node.left
+            q.extend(c for c in (node.left, node.right) if c)
+        return root
+
+
+    def inorder(n):
+        return inorder(n.left) + [n.val] + inorder(n.right) if n else []
+
+
+    a = build([4, 2, 7, 1, 3, 6, 9])
+    b = build([4, 2, 7, 1, 3, 6, 9])
+    assert inorder(invert(a)) == inorder(invert_iter(b)) == [9, 7, 6, 4, 3, 2, 1]
+    print(inorder(a))
+  lang: python
+  runnable: true
+  expect: |
+    [9, 7, 6, 4, 3, 2, 1]
+- h: Сложность
+- p: Время O(n), память O(h) для рекурсии (O(w) для очереди в итеративной версии).
+- warning: 'Частая ошибка: присвоить `root.left = invert(root.right)` и затем `root.right = invert(root.left)`: второй вызов уже видит подменённого ребёнка и дерево портится. Используйте одновременное присваивание кортежем или временную переменную.'
+- info: 'Задача известна историей про автора Homebrew, но на практике проверяет две вещи: понимание рекурсии на деревьях и аккуратность с порядком присваиваний.'
+sources:
+- https://leetcode.com/problems/invert-binary-tree/

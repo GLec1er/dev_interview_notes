@@ -1,0 +1,39 @@
+slug: python-generators
+title: "Что такое генераторы и чем они отличаются от списков?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое генератор и yield? В чём выгода по сравнению со списком?"
+answer:
+  - p: "Генератор это итератор, который производит значения лениво, по одному, и помнит своё состояние между вызовами. Функция с `yield` возвращает объект-генератор, а не выполняется сразу. Память расходуется на одно значение вместо всей коллекции, поэтому генераторы подходят для больших и бесконечных потоков данных."
+  - code: |
+      import sys
+
+      def squares(n):
+          for i in range(n):
+              yield i * i
+
+      gen = squares(5)
+      print(next(gen), next(gen))
+      print(list(gen))
+      print(list(gen))
+
+      big_list = [i for i in range(100000)]
+      big_gen = (i for i in range(100000))
+      print(sys.getsizeof(big_gen) < sys.getsizeof(big_list))
+    lang: python
+    runnable: true
+    expect: |
+      0 1
+      [4, 9, 16]
+      []
+      True
+  - h: "Особенности"
+  - p: "Генератор одноразовый: после исчерпания он пуст, как показывает второй `list(gen)`. Через `send()` в него можно передавать значения, `yield from` делегирует другому итератору, а исключение `StopIteration` сигнализирует конец. Генераторные выражения `(x for x in ...)` записываются так же компактно, как списковые включения."
+  - p: "Конвейеры из генераторов (читаем строки, фильтруем, преобразуем) обрабатывают файлы больше памяти за один проход, не держа всё в списке."
+  - warning: "Генератор нельзя итерировать повторно, нельзя узнать его длину или взять индекс. Если данные нужны несколько раз, материализуйте их в список или используйте `itertools.tee`."
+  - info: "Корутины на `async def` исторически выросли из генераторов, а `contextlib.contextmanager` строит менеджер контекста из функции с одним `yield`."
+sources:
+  - https://docs.python.org/3/howto/functional.html#generators
+  - https://docs.python.org/3/reference/expressions.html#yield-expressions

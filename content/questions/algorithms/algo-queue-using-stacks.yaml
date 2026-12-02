@@ -1,0 +1,57 @@
+slug: algo-queue-using-stacks
+title: "Очередь на двух стеках"
+category: algorithms
+difficulty: easy
+companies: []
+question:
+  - p: "Реализуйте очередь (FIFO) с операциями push, pop и peek, имея в распоряжении только стеки (LIFO)."
+answer:
+  - p: "Берём два стека: входной принимает новые элементы, выходной отдаёт старые. Когда выходной пуст, переливаем в него всё из входного, и порядок разворачивается. Каждый элемент переносится не более одного раза, поэтому амортизированно операция O(1)."
+  - h: Идея решения
+  - p: "Переливание стоит O(n), но выполняется только когда выходной стек пуст, и после него следующие n операций извлечения дешёвые. Это типичный пример амортизированного анализа: каждый элемент платит за свой перенос ровно один раз. Нельзя переливать обратно после каждой операции, иначе всё станет O(n)."
+  - code: |
+      class MyQueue:
+          def __init__(self):
+              self._in = []
+              self._out = []
+      
+          def push(self, x):
+              self._in.append(x)
+      
+          def _shift(self):
+              if not self._out:
+                  while self._in:
+                      self._out.append(self._in.pop())
+      
+          def pop(self):
+              self._shift()
+              return self._out.pop()
+      
+          def peek(self):
+              self._shift()
+              return self._out[-1]
+      
+          def empty(self):
+              return not self._in and not self._out
+      
+      q = MyQueue()
+      q.push(1)
+      q.push(2)
+      assert q.peek() == 1
+      assert q.pop() == 1
+      q.push(3)
+      assert q.pop() == 2
+      assert q.pop() == 3
+      assert q.empty()
+      print("ok")
+    lang: python
+    runnable: true
+    expect: |
+      ok
+  - h: Сложность
+  - p: "Амортизированно O(1) на операцию, в худшем случае одна операция O(n). Память O(n)."
+  - warning: "Частая ошибка: перелить в выходной стек, когда он ещё не пуст, это нарушает порядок. В реальном коде используйте collections.deque: pop(0) у списка стоит O(n)."
+  - info: "Обратная задача, стек на двух очередях, делает дорогой либо push, либо pop и не даёт амортизированной выгоды."
+sources:
+  - https://leetcode.com/problems/implement-queue-using-stacks/
+  - https://docs.python.org/3/library/collections.html#collections.deque

@@ -1,0 +1,52 @@
+slug: algo-union-find-dsu
+title: Система непересекающихся множеств (union-find)
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Объясните устройство структуры union-find (DSU), две оптимизации, которые делают её почти константной, и реализуйте её.
+answer:
+- p: 'Union-find хранит разбиение элементов на группы как лес деревьев: у каждого элемента есть родитель, а корень представляет всю группу. Операция `find` поднимается к корню, `union` соединяет корни двух деревьев. Сжатие путей и объединение по размеру или рангу делают амортизированную стоимость операции O(alpha(n)), то есть практически константой.'
+- h: Идея решения
+- p: 'Сжатие путей: во время `find` переподвешиваем пройденные узлы напрямую к корню, чтобы следующий поиск был короче. Объединение по размеру: при `union` присоединяем меньшее дерево к большему, чтобы глубина росла медленно. Вместе они дают оценку с обратной функцией Аккермана, любая из них по отдельности даёт O(log n).'
+- code: |
+    class DSU:
+        def __init__(self, n):
+            self.parent = list(range(n))
+            self.size = [1] * n
+            self.groups = n
+
+        def find(self, x):
+            root = x
+            while self.parent[root] != root:
+                root = self.parent[root]
+            while self.parent[x] != root:
+                self.parent[x], x = root, self.parent[x]
+            return root
+
+        def union(self, a, b):
+            ra, rb = self.find(a), self.find(b)
+            if ra == rb:
+                return False
+            if self.size[ra] < self.size[rb]:
+                ra, rb = rb, ra
+            self.parent[rb] = ra
+            self.size[ra] += self.size[rb]
+            self.groups -= 1
+            return True
+
+
+    d = DSU(6)
+    assert d.union(0, 1) and d.union(1, 2) and not d.union(0, 2)
+    assert d.find(0) == d.find(2) != d.find(3)
+    print(d.groups, d.size[d.find(0)])
+  lang: python
+  runnable: true
+  expect: |
+    4 3
+- h: Сложность
+- p: Амортизированно O(alpha(n)) на операцию, память O(n). Без оптимизаций `find` может деградировать до O(n) на цепочке.
+- warning: 'Структура поддерживает только слияние, отменять `union` она не умеет (для этого нужны откаты без сжатия путей). Не путайте индекс элемента и корень: проверять принадлежность нужно сравнением корней. Рекурсивный `find` может упереться в лимит глубины, поэтому лучше итеративный.'
+- info: 'Применения: компоненты связности, алгоритм Краскала, обнаружение циклов в неориентированном графе, объединение аккаунтов, динамическая связность при добавлении рёбер.'
+sources:
+- https://en.wikipedia.org/wiki/Disjoint-set_data_structure

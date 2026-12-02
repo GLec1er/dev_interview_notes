@@ -1,0 +1,16 @@
+slug: pandas-pivot-count-status
+title: Сводная таблица количества статусов
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны team и status типа string. team заполнен, status может быть NA. Верните по одной строке на team, столбцы ok и error с количеством событий этих статусов типа Int64; отсутствующий статус считается отдельным неизвестным значением и не входит ни в один счётчик. Иные значения status тоже игнорируются. Команды, у которых нет ни ok, ни error, должны остаться с нулями. Пример A: ok,ok,error → 2,1; B: NA → 0,0. Сортируйте по team.'
+answer:
+- p: Постройте два булевых индикатора с заполнением NA значением False и сгруппируйте их суммы по team.
+- h: Ход решения
+- p: 'Фильтрация неизвестных статусов до группировки удалит команду, у которой вообще нет известных статусов. Вместо этого формируем для каждой исходной строки два признака: равно ли значение ok или error. Nullable-сравнение с NA даёт NA, которое явно заменяем на False. Суммы признаков подсчитывают только нужные статусы и сохраняют все команды с исходными строками. Преобразование к Int64 фиксирует тип результата; равенство с другими статусами ложно для обоих счётчиков. Пустой вход создаёт пустую таблицу с теми же колонками результата.'
+- code: "import pandas as pd\n\ndef status_counts(df):\n    x=df.assign(ok=df['status'].eq('ok').fillna(False).astype('Int64'),error=df['status'].eq('error').fillna(False).astype('Int64'))\n    return x.groupby('team',as_index=False)[['ok','error']].sum().sort_values('team').reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B'],dtype='string'),'status':pd.Series(['ok','ok','error',None],dtype='string')})\nout=status_counts(df)\nassert out[['team','ok','error']].values.tolist()==[['A',2,1],['B',0,0]]\nassert status_counts(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Если team тоже может быть NA, определите отдельно, должна ли эта группа присутствовать, и настройте dropna.
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

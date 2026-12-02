@@ -1,0 +1,32 @@
+slug: python-django-n-plus-one
+title: "Что такое проблема N+1 в Django ORM и как её исправить?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое N+1 запросов в Django ORM? Чем select_related отличается от prefetch_related?"
+answer:
+  - p: "N+1 это ситуация, когда один запрос получает N объектов, а затем для каждого из них выполняется ещё запрос на связанные данные: итого N+1 обращений к БД вместо одного-двух. В Django ORM это лечится `select_related` (JOIN, для ForeignKey и OneToOne) и `prefetch_related` (отдельный запрос и склейка в Python, для ManyToMany и обратных связей)."
+  - code: |
+      # models: Author(name), Book(title, author=ForeignKey(Author, related_name="books"))
+
+      # N+1: на каждый book отдельный запрос за author
+      for book in Book.objects.all():
+          print(book.author.name)
+
+      # один запрос с JOIN
+      for book in Book.objects.select_related("author"):
+          print(book.author.name)
+
+      # два запроса: авторы и их книги одной выборкой
+      for author in Author.objects.prefetch_related("books"):
+          print([b.title for b in author.books.all()])
+    lang: python
+  - h: "Как заметить проблему"
+  - p: "Смотрите число запросов: `django-debug-toolbar`, `assertNumQueries` в тестах, `connection.queries` при `DEBUG=True`. Лень ORM делает проблему незаметной в коде: обращение к `book.author` выглядит как доступ к атрибуту, но порождает SQL."
+  - p: "Дополнительные инструменты: `only()` и `defer()` ограничивают колонки, `values()` и `values_list()` возвращают словари и кортежи без создания моделей, `annotate(Count(...))` считает в БД вместо цикла, `bulk_create` и `bulk_update` заменяют серию отдельных INSERT и UPDATE."
+  - warning: "`prefetch_related` с фильтрацией внутри цикла (`author.books.filter(...)`) игнорирует префетч и снова бьёт в базу; для фильтра используйте `Prefetch(\"books\", queryset=...)`. А `select_related` по многим связям даёт гигантские JOIN, которые бывают медленнее двух простых запросов."
+  - info: "Похожие ловушки: `len(qs)` загружает всё, а `qs.count()` считает в БД; `if qs:` вычисляет весь запрос, `qs.exists()` проверяет наличие дёшево."
+sources:
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#select-related
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related

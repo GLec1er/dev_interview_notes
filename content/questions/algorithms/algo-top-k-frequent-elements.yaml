@@ -1,0 +1,62 @@
+slug: algo-top-k-frequent-elements
+title: k самых частых элементов
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: workday
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Workday/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: twilio
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Twilio/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+- company: robinhood
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Robinhood/5.%20All.csv
+question:
+- p: Дан массив чисел. Верните k значений, которые встречаются чаще всего. Порядок в ответе не важен.
+answer:
+- p: 'Считаем частоты в словаре, затем выбираем k самых частых: кучей размера k за O(n log k) или корзинной сортировкой за O(n). В Python самое короткое решение - `Counter.most_common(k)`, внутри которого куча.'
+- h: Идея решения
+- p: Для корзинной сортировки заводим список корзин, где индекс означает частоту (от 1 до n), и кладём каждое значение в корзину по его частоте. Затем идём с конца и набираем первые k значений. Так мы обходимся без сортировки и получаем линейное время.
+- code: |
+    from collections import Counter
+
+
+    def top_k(nums, k):
+        counts = Counter(nums)
+        buckets = [[] for _ in range(len(nums) + 1)]
+        for value, freq in counts.items():
+            buckets[freq].append(value)
+        res = []
+        for freq in range(len(buckets) - 1, 0, -1):
+            for value in buckets[freq]:
+                res.append(value)
+                if len(res) == k:
+                    return res
+        return res
+
+
+    assert sorted(top_k([1, 1, 1, 2, 2, 3], 2)) == [1, 2]
+    assert top_k([1], 1) == [1]
+    print(sorted(top_k([4, 4, 5, 5, 5, 6], 1)), [v for v, _ in Counter([1, 1, 1, 2, 2, 3]).most_common(2)])
+  lang: python
+  runnable: true
+  expect: |
+    [5] [1, 2]
+- h: Сложность
+- p: 'Корзины: O(n) по времени и памяти. Куча размера k: O(n log k). Полная сортировка по частоте: O(n log n).'
+- warning: 'Если частоты у нескольких значений совпадают на границе k, ответ может быть неоднозначным: уточните условие. Не сортируйте уникальные значения без нужды. При потоковом вводе нужны приближённые структуры, например Count-Min Sketch.'
+- info: 'Эта же схема лежит в основе задач про частые слова и популярные запросы: выбор между кучей и корзинами зависит от размера k относительно n.'
+sources:
+- https://leetcode.com/problems/top-k-frequent-elements/

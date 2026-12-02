@@ -1,0 +1,18 @@
+slug: algo-longest-repeating-replacement
+title: Самый длинный участок после k замен
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дана строка и k ≥ 0. Можно заменить не более k символов произвольными символами. Найдите максимальную длину непрерывного участка, который можно сделать состоящим из одинаковых символов. Пример 'AABABBA', k=1 → 4; 'AB', k=2 → 2; пустая строка → 0.
+answer:
+- p: Поддерживайте окно, частоты символов и наибольшую частоту в текущем окне. Пока длина окна минус эта частота больше k, сдвигайте левую границу.
+- h: Инвариант и сложность
+- p: Для фиксированного окна оптимально оставить самый частый символ и заменить все остальные; число замен равно длина−максимальная частота. При расширении окна увеличиваем счётчик добавленного символа, а при нарушении ограничения уменьшаем счётчик удаляемого и сдвигаем левую границу. Здесь максимум частоты вычисляется заново по словарю после каждого изменения, что делает объяснение прямым даже после удаления. Максимум длины допустимых окон является ответом. При алфавите размера σ время O(nσ), память O(σ); для фиксированного алфавита это линейное время. Более быстрый вариант может поддерживать исторический максимум с отдельным доказательством.
+- code: "from collections import defaultdict\n\ndef longest_uniform(s,k):\n    freq=defaultdict(int);left=best=0\n    for right,char in enumerate(s):\n        freq[char]+=1\n        while right-left+1-max(freq.values())>k:\n            freq[s[left]]-=1\n            if freq[s[left]]==0: del freq[s[left]]\n            left+=1\n        best=max(best,right-left+1)\n    return best\n\nassert longest_uniform('AABABBA',1)==4\nassert longest_uniform('AB',2)==2\nassert longest_uniform('',0)==0\nassert longest_uniform('ABBA',0)==2\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Заменяются любые символы, а не только нули. Оценка O(nσ) учитывает повторный поиск максимума по фактическому алфавиту.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.defaultdict

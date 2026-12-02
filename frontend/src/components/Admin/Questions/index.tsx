@@ -166,7 +166,7 @@ export const AdminQuestions: React.FC = () => {
           is_published: fullQuestion.is_published,
           category_id: fullQuestion.category_id || question.category_id || '',
           user_id: fullQuestion.user_id || '',
-          company_id: fullQuestion.company_id || '',
+          company_ids: (fullQuestion.companies ?? []).map((c) => c.id),
         });
         setContent(normalizeCodeBlocks(fullQuestion.content || []));
       } catch (err) {
@@ -179,7 +179,7 @@ export const AdminQuestions: React.FC = () => {
           is_published: question.is_published,
           category_id: question.category_id || '',
           user_id: question.user_id || '',
-          company_id: question.company_id || '',
+          company_ids: (question.companies ?? []).map((c) => c.id),
         });
         setContent(normalizeCodeBlocks(question.content || []));
       }
@@ -226,7 +226,7 @@ export const AdminQuestions: React.FC = () => {
         content: content,
         category_id: formData.category_id,
         user_id: formData.user_id || undefined,
-        company_id: formData.company_id || undefined,
+        company_ids: formData.company_ids,
       };
 
       setSaving(true);
@@ -272,7 +272,7 @@ export const AdminQuestions: React.FC = () => {
         content: question.content,
         category_id: question.category_id,
         user_id: question.user_id || undefined,
-        company_id: question.company_id || undefined,
+        company_ids: (question.companies ?? []).map((c) => c.id),
       });
 
       setQuestions((prev) =>

@@ -1,0 +1,46 @@
+slug: algo-permutations
+title: "Все перестановки массива"
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: "Дан массив различных чисел. Верните все возможные перестановки."
+answer:
+  - p: "Рекурсивный перебор (backtracking): строим перестановку по одному элементу, помечая использованные. Достигли полной длины, сохраняем копию. После возврата из рекурсии откатываем выбор. Всего n! перестановок, время O(n * n!), память O(n) на стек и пометки."
+  - h: Идея решения
+  - p: "Шаблон «выбрал, рекурсия, откатил» общий для всех задач на перебор. Важно сохранять копию path[:] а не сам список: иначе все результаты окажутся ссылкой на один и тот же изменяемый список и станут пустыми после откатов. Если в массиве есть повторы, отсортируйте его и пропускайте элемент, равный предыдущему, если предыдущий не использован в текущем ветвлении."
+  - h: Код
+  - code: |
+      def permutations(nums):
+          res, path = [], []
+          used = [False] * len(nums)
+
+          def bt():
+              if len(path) == len(nums):
+                  res.append(path[:])
+                  return
+              for i, x in enumerate(nums):
+                  if used[i]:
+                      continue
+                  used[i] = True
+                  path.append(x)
+                  bt()
+                  path.pop()
+                  used[i] = False
+
+          bt()
+          return res
+
+
+      print(permutations([1, 2, 3]))
+    lang: python
+    runnable: true
+    expect: |
+      [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]]
+  - h: Сложность
+  - p: "Время O(n * n!), память O(n) без учёта результата. Результат сам занимает O(n * n!)."
+  - warning: "Копировать нужно при добавлении в результат. Не забывайте про откат обоих изменений: и path, и used. В Python можно использовать itertools.permutations, но на собеседовании ждут свой перебор."
+  - info: "Порядок перестановок зависит от порядка перебора: уточните, нужен ли лексикографический."
+sources:
+  - https://leetcode.com/problems/permutations/
+  - https://docs.python.org/3/library/itertools.html#itertools.permutations

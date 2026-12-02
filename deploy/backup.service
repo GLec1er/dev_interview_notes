@@ -1,0 +1,12 @@
+[Unit]
+Description=InterviewBox PostgreSQL backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust User and WorkingDirectory to the deploy checkout.
+User=deploy
+WorkingDirectory=/opt/interviewbox
+EnvironmentFile=/etc/interviewbox/backup.env
+ExecStart=/opt/interviewbox/deploy/backup.sh

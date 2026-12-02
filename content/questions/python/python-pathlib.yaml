@@ -1,0 +1,37 @@
+slug: python-pathlib
+title: "Почему pathlib лучше os.path и как с ним работать?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Чем pathlib.Path удобнее строк и os.path? Покажите типичные операции."
+answer:
+  - p: "`pathlib.Path` представляет путь как объект: склейка через оператор `/`, свойства `name`, `suffix`, `parent`, методы `exists`, `read_text`, `glob`. Код получается короче и читается лучше, чем цепочки `os.path.join`/`os.path.dirname`, а разделители выбираются для платформы автоматически."
+  - code: |
+      from pathlib import Path
+      import tempfile
+
+      with tempfile.TemporaryDirectory() as tmp:
+          base = Path(tmp)
+          f = base / "sub" / "data.txt"
+          f.parent.mkdir()
+          f.write_text("hi")
+          print(f.name, f.suffix, f.stem)
+          print(f.read_text(), f.exists(), f.is_file())
+          print([p.name for p in base.rglob("*.txt")])
+          print(f.relative_to(base).as_posix())
+          print(f.with_suffix(".md").name)
+    lang: python
+    runnable: true
+    expect: |
+      data.txt .txt data
+      hi True True
+      ['data.txt']
+      sub/data.txt
+      data.md
+  - h: "Полезные приёмы"
+  - p: "- `Path.home()`, `Path.cwd()`, `Path(__file__).resolve().parent` для путей относительно файла.\n- `mkdir(parents=True, exist_ok=True)` создаёт цепочку каталогов без ошибки при повторе.\n- `iterdir()` листает каталог, `rglob(\"*.py\")` ищет рекурсивно, `unlink(missing_ok=True)` удаляет файл.\n- `open()`, `shutil` и большинство библиотек принимают `Path` напрямую (протокол `os.PathLike`)."
+  - warning: "`read_text()` и `write_text()` без `encoding` используют локальную кодировку системы, что на Windows даёт другую кодировку, чем в Linux. Указывайте `encoding=\"utf-8\"` явно. Кроме того, `Path` не защищает от выхода за каталог: при пути от пользователя проверьте `resolve()` и `is_relative_to(base)` против path traversal."
+  - info: "`PurePath` работает только с именами без обращения к файловой системе, например для разбора путей Windows на Linux."
+sources:
+  - https://docs.python.org/3/library/pathlib.html

@@ -1,0 +1,28 @@
+slug: sql-unpaid-orders-after-deadline
+title: Просроченные неоплаченные заказы
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица orders(id int primary key, due_at timestamptz not null) содержит сроки оплаты, payments(id int primary key, order_id int, paid_at timestamptz not null, status text not null) — попытки оплаты. На момент T найдите заказы, срок которых строго раньше T и у которых нет успешной оплаты с paid_at ≤ T. Будущие оплаты и другие статусы игнорируйте. Пример срок 10:00, T=11:00, успешная оплата в 11:01 → заказ просрочен; успешная оплата в 11:00 → нет. Верните id по возрастанию.
+answer:
+- p: Отфильтруйте срок и используйте NOT EXISTS для поиска успешной оплаты не позже момента отчёта.
+- h: Ход решения
+- p: 'Полуоткрытая логика здесь задана явно: due_at=T ещё не просрочен, а платёж в точности в T уже учитывается. NOT EXISTS проверяет наличие хотя бы одной подходящей строки и не размножает заказ при нескольких попытках. Отменённые и будущие платежи не исключают просроченный заказ. Платёж с NULL order_id не совпадает с id и не влияет на результат. Индекс payments(order_id,paid_at) с частичным условием status=''paid'' может ускорить поиск; необходимость определяется реальным планом. Времена timestamptz представляют моменты времени, независимо от отображаемой зоны.'
+- code: 'CREATE TEMP TABLE orders(id int primary key,due_at timestamptz not null);
+
+    CREATE TEMP TABLE payments(id int primary key,order_id int,paid_at timestamptz not null,status text not null);
+
+    INSERT INTO orders VALUES (1,''2026-01-01 10:00+00''),(2,''2026-01-01 10:00+00''),(3,''2026-01-01 11:00+00''),(4,''2026-01-01 10:00+00'');
+
+    INSERT INTO payments VALUES (1,1,''2026-01-01 11:01+00'',''paid''),(2,2,''2026-01-01 11:00+00'',''paid''),(3,4,''2026-01-01 10:30+00'',''cancelled'');
+
+    SELECT o.id FROM orders o WHERE o.due_at<''2026-01-01 11:00+00''::timestamptz AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status=''paid'' AND p.paid_at<=''2026-01-01 11:00+00''::timestamptz) ORDER BY o.id;'
+  lang: sql
+  runnable: true
+  expect: '1
+
+    4'
+- warning: Фильтр по статусу и времени должен находиться внутри NOT EXISTS. Простое отсутствие любой попытки оплаты не соответствует условию.
+sources:
+- https://www.postgresql.org/docs/15/functions-subquery.html

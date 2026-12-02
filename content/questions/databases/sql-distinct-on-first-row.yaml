@@ -1,0 +1,31 @@
+slug: sql-distinct-on-first-row
+title: 'DISTINCT ON: первый заказ каждого клиента'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Выведите по одному первому заказу каждого клиента (самая ранняя дата).
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: DISTINCT ON (customer_id) оставляет первую строку каждой группы согласно ORDER BY. Это расширение PostgreSQL.
+- h: Разбор
+- p: В ORDER BY ключ DISTINCT ON должен стоять первым, а следующие выражения определяют, какая строка считается первой. Запрос короче оконного варианта с row_number, но не переносится в другие СУБД. Для переносимости используют row_number() = 1.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT DISTINCT ON (customer_id) customer_id, id AS first_order_id, created_at, amount
+    FROM orders
+    ORDER BY customer_id, created_at, id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|1|2024-01-05|500
+    2|3|2024-02-03|700
+    3|4|2024-02-15|100
+- warning: Если порядок в ORDER BY не начинается с выражения из DISTINCT ON, PostgreSQL вернёт ошибку.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

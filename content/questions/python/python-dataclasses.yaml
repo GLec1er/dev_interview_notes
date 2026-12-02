@@ -1,0 +1,23 @@
+slug: python-dataclasses
+title: "Что такое dataclass и какие у него возможности?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что генерирует @dataclass? Как работают field, frozen, order, default_factory, __post_init__?"
+answer:
+  - p: "`@dataclass` по аннотациям полей генерирует `__init__`, `__repr__`, `__eq__` и (по запросу) `__lt__`, `__hash__`, `__slots__`. Он убирает шаблонный код для классов-контейнеров данных. Изменяемые значения по умолчанию задаются через `field(default_factory=...)`, иначе будет ошибка."
+  - code: "from dataclasses import dataclass, field\n\n@dataclass(order=True)\nclass Task:\n    priority: int\n    title: str = field(compare=False)\n    tags: list = field(default_factory=list)\n\na = Task(2, \"write\")\nb = Task(1, \"read\", [\"x\"])\nprint(a)\nprint(b < a, a == Task(2, \"other\"))\nprint(a.tags is b.tags)\n"
+    lang: python
+    runnable: true
+    expect: "Task(priority=2, title='write', tags=[])\nTrue True\nFalse"
+  - h: "frozen и __post_init__"
+  - code: "from dataclasses import dataclass, replace, FrozenInstanceError\n\n@dataclass(frozen=True)\nclass Point:\n    x: float\n    y: float\n    norm: float = 0.0\n\n    def __post_init__(self):\n        object.__setattr__(self, \"norm\", (self.x**2 + self.y**2) ** 0.5)\n\np = Point(3, 4)\nprint(p.norm)\ntry:\n    p.x = 1\nexcept FrozenInstanceError:\n    print(\"frozen\")\nprint(replace(p, x=0).x, hash(p) == hash(Point(3, 4)))\n"
+    lang: python
+    runnable: true
+    expect: "5.0\nfrozen\n0 True"
+  - warning: "Поле с изменяемым значением по умолчанию (`tags: list = []`) вызывает `ValueError`, чтобы не получить общий список на всех. Порядок полей: без значения по умолчанию нельзя после поля со значением (решение: `kw_only=True` в 3.10+). `eq=True` без `frozen` ставит `__hash__ = None`."
+  - info: "Сравнение с `NamedTuple`: dataclass изменяем (если не frozen), не является кортежем и поддерживает наследование; `NamedTuple` легче и распаковывается. Для валидации данных на входе рассматривайте pydantic."
+sources:
+  - https://docs.python.org/3/library/dataclasses.html
+  - https://peps.python.org/pep-0557/

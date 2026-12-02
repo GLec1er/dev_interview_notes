@@ -1,0 +1,63 @@
+slug: algo-word-search-ii
+title: Поиск слов на сетке с помощью trie
+category: algorithms
+difficulty: hard
+companies:
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+question:
+- p: Дана сетка букв и список слов. Найдите все слова, которые можно собрать из соседних по горизонтали или вертикали клеток, не используя одну клетку в слове дважды.
+answer:
+- p: Если для каждого слова запускать отдельный поиск, получится слишком медленно. Строим trie из всех слов и запускаем один DFS из каждой клетки, двигаясь по trie одновременно с обходом сетки. Ветки без совпадающего префикса отсекаются сразу.
+- h: Идея решения
+- p: Во время DFS храним текущий узел trie. Если у него нет ребёнка с нужной буквой, прекращаем ветку. Когда узел содержит завершённое слово, добавляем его в ответ и сбрасываем, чтобы не вернуть дубликат. Клетку временно помечаем как занятую и возвращаем обратно при откате.
+- code: |
+    def find_words(board, words):
+        trie = {}
+        for w in words:
+            node = trie
+            for ch in w:
+                node = node.setdefault(ch, {})
+            node['$'] = w
+
+        rows, cols = len(board), len(board[0])
+        found = []
+
+        def dfs(r, c, node):
+            ch = board[r][c]
+            nxt = node.get(ch)
+            if nxt is None:
+                return
+            if '$' in nxt:
+                found.append(nxt.pop('$'))
+            board[r][c] = '#'
+            for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if 0 <= nr < rows and 0 <= nc < cols and board[nr][nc] != '#':
+                    dfs(nr, nc, nxt)
+            board[r][c] = ch
+
+        for r in range(rows):
+            for c in range(cols):
+                dfs(r, c, trie)
+        return sorted(found)
+
+
+    board = [list('oaan'), list('etae'), list('ihkr'), list('iflv')]
+    assert find_words(board, ['oath', 'pea', 'eat', 'rain']) == ['eat', 'oath']
+    print(find_words([list('ab'), list('cd')], ['abdc', 'abcd']))
+  lang: python
+  runnable: true
+  expect: |
+    ['abdc']
+- h: Сложность
+- p: Время в худшем случае O(R * C * 3^L), где L максимальная длина слова, на практике отсечение по trie сильно сокращает перебор. Память O(суммарная длина слов) на trie плюс O(L) на стек.
+- warning: Метка `#` может совпасть с настоящим символом, если алфавит не ограничен. Если не удалять найденное слово из trie, ответ может содержать дубликаты. Для ускорения можно удалять пустые ветки trie после нахождения слов.
+- info: Идея «одновременно идти по структуре поиска и по данным» повторяется в задачах про автодополнение и регулярные выражения.
+sources:
+- https://leetcode.com/problems/word-search-ii/

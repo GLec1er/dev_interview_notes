@@ -11,11 +11,13 @@ from app.db.models.question import LevelCompanyInterview
 from app.schemas.company import (
     CompanyCreate,
     CompanyListResponse,
+    CompanyQuestionsResponse,
     CompanyResponse,
     CompanyUpdate,
     CompanyWithQuestionsResponse,
 )
 from app.schemas.base import PaginationParams
+from app.schemas.question import QuestionResponse
 from app.services.auth import CurrentActiveUser
 from app.services.company import CompanyService
 from app.core.loggers import log
@@ -97,7 +99,7 @@ async def get_companies(
         service = CompanyService.from_session(session)
         return await service.get_many(
             pagination=pagination,
-            include_inactive=include_inactive,
+            include_inactive=include_inactive and current_user.is_admin,
         )
     except Exception as e:
         raise
@@ -124,6 +126,8 @@ async def get_companies_with_questions(
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
     level: LevelCompanyInterview = None,
+    q: str | None = None,
+    has_questions: bool | None = None,
 ):
     """Получить список компаний с информацией о количестве вопросов.
     
@@ -136,12 +140,19 @@ async def get_companies_with_questions(
     """
     try:
         service = CompanyService.from_session(session)
+        normalized_query = (q or "").strip()
+        if len(normalized_query) > 200:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="q must be at most 200 characters")
         return await service.get_with_questions(
             level=level,
             current_user=current_user,
             pagination=pagination,
-            include_inactive=include_inactive,
+            include_inactive=include_inactive and current_user.is_admin,
+            q=normalized_query or None,
+            has_questions=has_questions,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         log.error(f"❌ Ошибка при получении списка компаний с вопросами: {str(e)}")
         raise HTTPException(
@@ -178,7 +189,7 @@ async def get_company(
     """
     try:
         service = CompanyService.from_session(session)
-        company = await service.get_one(company_id)
+        company = await service.get_one(company_id, is_admin=current_user.is_admin)
         if not company:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -275,6 +286,7 @@ async def delete_company(
 
 @router.get(
     "/{company_id}/questions",
+    response_model=CompanyQuestionsResponse,
     description="Получение вопросов компании с пагинацией",
 )
 async def get_company_questions(
@@ -300,13 +312,14 @@ async def get_company_questions(
         questions, total = await service.get_company_questions(
             company_id=company_id,
             pagination=pagination,
+            is_admin=current_user.is_admin,
         )
-        return {
-            "items": questions,
-            "total": total,
-            "page": pagination.page_number,
-            "page_size": pagination.limit,
-        }
+        return CompanyQuestionsResponse(
+            items=[QuestionResponse.model_validate(q) for q in questions],
+            total=total,
+            page=pagination.page_number,
+            page_size=pagination.limit,
+        )
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации: {str(e)}")
         raise HTTPException(

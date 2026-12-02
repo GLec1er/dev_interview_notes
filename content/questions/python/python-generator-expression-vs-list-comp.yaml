@@ -1,0 +1,25 @@
+slug: python-generator-expression-vs-list-comp
+title: "Генераторное выражение и list comprehension: в чём разница?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Когда использовать (x for x in ...) вместо [x for x in ...]?"
+answer:
+  - p: "List comprehension сразу строит весь список в памяти, генераторное выражение возвращает ленивый итератор и вычисляет элементы по требованию. Если результат нужен один раз для свёртки (`sum`, `any`, `max`, `join`), выбирайте генератор. Если нужен индексный доступ, повторный обход или длина, выбирайте список."
+  - h: "Память и повторный обход"
+  - code: "import sys\n\nsquares_list = [i * i for i in range(10000)]\nsquares_gen = (i * i for i in range(10000))\nprint(sys.getsizeof(squares_list) > sys.getsizeof(squares_gen))\nprint(sum(squares_gen))\nprint(sum(squares_gen))\nprint(sum(squares_list), sum(squares_list))\n"
+    lang: python
+    runnable: true
+    expect: "True\n333283335000\n0\n333283335000 333283335000"
+  - p: "Второй `sum(squares_gen)` даёт 0, потому что генератор уже исчерпан. Скобки у единственного аргумента функции можно опустить: `sum(i for i in data)`."
+  - h: "Раннее завершение"
+  - code: "def check(x):\n    print(\"check\", x)\n    return x > 1\n\nprint(any(check(x) for x in [1, 2, 3]))\nprint(any([check(x) for x in [1, 2, 3]]))\n"
+    lang: python
+    runnable: true
+    expect: "check 1\ncheck 2\nTrue\ncheck 1\ncheck 2\ncheck 3\nTrue"
+  - warning: "В генераторном выражении только самый внешний итерируемый объект вычисляется сразу, остальное лениво. Поэтому переменные из окружающей области читаются в момент потребления, а не создания, и могут успеть измениться."
+  - info: "Скорость: для маленьких последовательностей list comprehension обычно чуть быстрее из-за отсутствия накладных расходов на приостановку генератора."
+sources:
+  - https://docs.python.org/3/reference/expressions.html#generator-expressions
+  - https://docs.python.org/3/tutorial/datastructures.html#list-comprehensions

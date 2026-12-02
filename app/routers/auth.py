@@ -1,4 +1,7 @@
-from fastapi import APIRouter, HTTPException, Request, Response, status
+import asyncio
+import time
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -19,6 +22,7 @@ from app.schemas.user import (
     UserUpdate,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
+    ResetPasswordRequest,
 )
 from app.core.loggers import log
 from app.core.configs import settings
@@ -173,9 +177,15 @@ async def refresh_token(
                 detail="User is inactive",
             )
         
+        if payload.get("tv", 0) != user.token_version:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid refresh token",
+            )
+
         # Создаем новый access token
         access_token = security.create_access_token(
-            data={"sub": str(user.id)}
+            data={"sub": str(user.id), "tv": user.token_version}
         )
         
         # Обновляем куку с access token
@@ -316,39 +326,68 @@ async def update_profile(
         )
 
 
+FORGOT_PASSWORD_MIN_SECONDS = 0.4
+
+FORGOT_PASSWORD_MESSAGE = (
+    "Если аккаунт с таким email существует, мы отправили на него ссылку для сброса пароля"
+)
+
+
 @router.post(
     "/forgot-password",
     status_code=status.HTTP_200_OK,
     response_model=ForgotPasswordResponse,
-    summary="Восстановление пароля",
-    description="Отправляет новый пароль на указанный email адрес",
+    summary="Запрос на сброс пароля",
+    description="Всегда отвечает одинаково; если аккаунт есть, отправляет ссылку для сброса",
 )
 @limiter.limit("3/minute")  # 3 попытки в минуту
 async def forgot_password(
     forgot_data: ForgotPasswordRequest,
     session: SessionDep,
     request: Request,
+    background_tasks: BackgroundTasks,
 ):
-    """
-    Восстановление пароля по email.
-    """
+    started = time.monotonic()
     try:
         service = AuthService.from_session(session)
-        result = await service.forgot_password(forgot_data.email)
-        
-        log.info(f"✅ Запрос восстановления пароля для: {forgot_data.email[:10]}...")
-        
-        return result
-        
+        await service.request_password_reset(forgot_data.email, background_tasks)
+    except Exception as e:
+        log.error(f"❌ Ошибка запроса сброса пароля: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Password recovery failed",
+        )
+    # Выравниваем время ответа для известного и неизвестного email (нет перебора по таймингу)
+    remaining = FORGOT_PASSWORD_MIN_SECONDS - (time.monotonic() - started)
+    if remaining > 0:
+        await asyncio.sleep(remaining)
+    return ForgotPasswordResponse(message=FORGOT_PASSWORD_MESSAGE)
+
+
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_200_OK,
+    response_model=ForgotPasswordResponse,
+    summary="Сброс пароля по токену из письма",
+)
+@limiter.limit("10/minute")
+async def reset_password(
+    reset_data: ResetPasswordRequest,
+    session: SessionDep,
+    request: Request,
+):
+    try:
+        service = AuthService.from_session(session)
+        await service.reset_password(reset_data.token, reset_data.new_password)
     except ValueError as e:
-        log.warning(f"⚠️ Ошибка при восстановлении пароля: {str(e)[:50]}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
     except Exception as e:
-        log.error(f"❌ Неожиданная ошибка восстановления пароля: {e}")
+        log.error(f"❌ Ошибка сброса пароля: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Password recovery failed",
+            detail="Password reset failed",
         )
+    return ForgotPasswordResponse(message="Пароль изменён. Войдите с новым паролем")

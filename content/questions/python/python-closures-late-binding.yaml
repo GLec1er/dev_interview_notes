@@ -1,0 +1,23 @@
+slug: python-closures-late-binding
+title: "Что такое замыкания и проблема позднего связывания в лямбдах?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Почему список lambda в цикле возвращает одно и то же? Что такое nonlocal и замыкание?"
+answer:
+  - p: "Замыкание это функция, которая запоминает переменные внешней области. Запоминается сама переменная (ячейка), а не её значение на момент создания: поиск происходит при вызове (позднее связывание). Поэтому функции, созданные в цикле, видят последнее значение переменной цикла."
+  - code: "funcs = [lambda: i for i in range(3)]\nprint([f() for f in funcs])\n\nfixed = [lambda i=i: i for i in range(3)]\nprint([f() for f in fixed])\n\nfrom functools import partial\ndef show(i):\n    return i\nprint([partial(show, i)() for i in range(3)])\n"
+    lang: python
+    runnable: true
+    expect: "[2, 2, 2]\n[0, 1, 2]\n[0, 1, 2]"
+  - h: "nonlocal"
+  - p: "Чтение внешней переменной из вложенной функции работает само, но присваивание создаёт локальное имя. Чтобы изменить переменную внешней функции, объявляют `nonlocal`."
+  - code: "def counter():\n    n = 0\n    def inc():\n        nonlocal n\n        n += 1\n        return n\n    return inc\n\nc = counter()\nprint(c(), c(), c())\nprint([cell.cell_contents for cell in c.__closure__])\n"
+    lang: python
+    runnable: true
+    expect: "1 2 3\n[3]"
+  - warning: "Типичный вопрос на собеседовании про `[lambda: i for i in range(3)]`. Решения: аргумент по умолчанию, `functools.partial` или фабрика-функция. Без `nonlocal` присваивание внутри вложенной функции даёт `UnboundLocalError`."
+sources:
+  - https://docs.python.org/3/reference/executionmodel.html#resolution-of-names
+  - https://docs.python.org/3/faq/programming.html#why-do-lambdas-defined-in-a-loop-with-different-values-all-return-the-same-result

@@ -34,14 +34,16 @@ class RoadmapRepository(BaseRepository[Roadmap, RoadmapCreate, RoadmapUpdate]):
             log.error(f"Ошибка при получении roadmap по ID {id}: {e}")
             raise
 
-    async def get_by_slug(self, slug: str) -> Optional[Roadmap]:
-        """Получить roadmap по slug с элементами."""
+    async def get_by_slug(self, slug: str, only_active: bool = False) -> Optional[Roadmap]:
+        """Получить roadmap по slug с элементами (only_active — для публичных эндпоинтов)."""
         try:
             query = (
                 select(self.model)
                 .where(self.model.slug == slug)
                 .options(selectinload(self.model.roadmap_items).selectinload(RoadmapItem.category))
             )
+            if only_active:
+                query = query.where(self.model.is_active.is_(True))
             result = await self.session.execute(query)
             return result.scalars().first()
         except SQLAlchemyError as e:
@@ -197,19 +199,4 @@ class RoadmapItemRepository(BaseRepository[RoadmapItem, dict, dict]):
             return max_order or 0
         except SQLAlchemyError as e:
             log.error(f"Ошибка при получении максимального порядка для roadmap {roadmap_id}: {e}")
-            raise
-
-    async def reorder_items(self, roadmap_id: UUID, item_orders: dict) -> None:
-        """Переупорядочить элементы roadmap."""
-        try:
-            for item_id, new_order in item_orders.items():
-                await self.session.execute(
-                    select(self.model)
-                    .where(self.model.id == item_id)
-                    .update({"order": new_order})
-                )
-            await self.session.commit()
-        except SQLAlchemyError as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при переупорядочивании элементов roadmap {roadmap_id}: {e}")
             raise

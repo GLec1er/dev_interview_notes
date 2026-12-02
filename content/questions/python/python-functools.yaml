@@ -1,0 +1,36 @@
+slug: python-functools
+title: "Что полезного в functools: lru_cache, partial, reduce?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Для чего нужны functools.lru_cache, partial, reduce, cached_property? В чём ограничения кэширования?"
+answer:
+  - p: "`lru_cache` запоминает результаты чистой функции по аргументам и вытесняет самые давно не использованные записи. `partial` фиксирует часть аргументов функции и возвращает новую, `reduce` сворачивает последовательность в одно значение, `cached_property` вычисляет свойство один раз и хранит в экземпляре."
+  - code: |
+      from functools import lru_cache, partial, reduce
+      import operator
+
+      @lru_cache(maxsize=None)
+      def fib(n):
+          return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+      print(fib(80))
+      print(fib.cache_info().misses)
+
+      from_binary = partial(int, base=2)
+      print(from_binary("101"))
+      print(reduce(operator.mul, range(1, 6)))
+    lang: python
+    runnable: true
+    expect: |
+      23416728348467685
+      81
+      5
+      120
+  - h: "Ограничения кэша"
+  - p: "Аргументы должны быть хешируемыми (список передать нельзя), а функция детерминированной и без побочных эффектов, иначе кэш вернёт устаревшее. Без ограничения (`maxsize=None`) кэш растёт неограниченно. `cache_clear()` сбрасывает запись, `cache_info()` показывает попадания и промахи. `functools.cache` это краткая форма `lru_cache(maxsize=None)`."
+  - warning: "`lru_cache` на методе удерживает ссылку на `self` внутри ключей кэша, и экземпляры не освобождаются, пока живёт кэш: утечка. Для методов используйте `cached_property` либо кэш на уровне модуля с хешируемыми аргументами."
+  - info: "Класс реализует `__eq__` и `__hash__`, значит, его экземпляры можно использовать как ключи кэша; по умолчанию сравнение идёт по идентичности, и разные объекты с равными данными закэшируются отдельно. Для рекурсии в динамическом программировании `lru_cache` самый короткий путь, но при глубокой рекурсии не забывайте о лимите стека."
+sources:
+  - https://docs.python.org/3/library/functools.html

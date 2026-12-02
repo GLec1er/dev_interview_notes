@@ -1,0 +1,24 @@
+slug: python-context-manager-protocol
+title: "Как работает оператор with и протокол контекстного менеджера?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое контекстный менеджер? Какие методы нужно реализовать, и что происходит при исключении?"
+answer:
+  - p: "Контекстный менеджер это объект с методами `__enter__` и `__exit__`. `with` вызывает `__enter__` при входе (его результат попадает в `as`) и гарантированно вызывает `__exit__` при выходе, даже если внутри было исключение или `return`. Так делают безопасное освобождение ресурсов: файлы, блокировки, транзакции, соединения."
+  - code: "class Resource:\n    def __enter__(self):\n        print(\"open\")\n        return self\n\n    def __exit__(self, exc_type, exc, tb):\n        print(\"close\", exc_type.__name__ if exc_type else None)\n        return False\n\nwith Resource():\n    print(\"work\")\n\ntry:\n    with Resource():\n        raise ValueError(\"x\")\nexcept ValueError:\n    print(\"caught outside\")\n"
+    lang: python
+    runnable: true
+    expect: "open\nwork\nclose None\nopen\nclose ValueError\ncaught outside"
+  - h: "Подавление исключений"
+  - p: "Если `__exit__` возвращает истинное значение, исключение считается обработанным и подавляется. Обычно возвращают `False`/`None`, чтобы не скрывать ошибки. Подавляют осознанно, например в `contextlib.suppress`."
+  - code: "class Quiet:\n    def __enter__(self):\n        return self\n    def __exit__(self, t, v, tb):\n        return t is KeyError\n\nwith Quiet():\n    {}[\"missing\"]\nprint(\"after\")\n"
+    lang: python
+    runnable: true
+    expect: "after"
+  - warning: "Если `__enter__` бросил исключение, `__exit__` не вызывается. Поэтому всё, что нужно очищать при частичной инициализации, ловите внутри самого `__enter__`."
+  - info: "Несколько менеджеров в одном `with a as x, b as y:` входят слева направо и выходят в обратном порядке. С 3.10 их можно группировать в скобки."
+sources:
+  - https://docs.python.org/3/reference/datamodel.html#with-statement-context-managers
+  - https://docs.python.org/3/reference/compound_stmts.html#the-with-statement

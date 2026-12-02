@@ -1,0 +1,41 @@
+slug: python-mutable-default-args
+title: "Почему изменяемое значение по умолчанию в аргументе функции опасно?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что выведет функция с аргументом `bucket=[]` при двух вызовах подряд и почему? Как это исправить?"
+answer:
+  - p: "Значение по умолчанию вычисляется один раз, в момент выполнения `def`, и хранится в самой функции (`__defaults__`). Если оно изменяемое, все вызовы без этого аргумента делят один и тот же объект, и накопленные изменения «протекают» между вызовами. Стандартное решение: `None` как значение по умолчанию и создание объекта внутри функции."
+  - h: "Демонстрация"
+  - code: |
+      def add(item, bucket=[]):
+          bucket.append(item)
+          return bucket
+
+      print(add(1))
+      print(add(2))
+      print(add.__defaults__)
+
+      def add_ok(item, bucket=None):
+          if bucket is None:
+              bucket = []
+          bucket.append(item)
+          return bucket
+
+      print(add_ok(1))
+      print(add_ok(2))
+    lang: python
+    runnable: true
+    expect: |
+      [1]
+      [1, 2]
+      ([1, 2],)
+      [1]
+      [2]
+  - p: "Инструкция `def` исполняется один раз при загрузке модуля. Дефолт создаётся именно тогда, а не при каждом вызове, поэтому в `__defaults__` лежит один и тот же список."
+  - warning: "Проверка `if not bucket:` вместо `is None` ломается, если вызывающий передал свой пустой список: вы тихо заменили его новым. Всегда сравнивайте с `None` через `is`. Если `None` сам допустимое значение, заведите сентинел `_MISSING = object()`."
+  - info: "Иногда такое поведение используют намеренно как кэш или счётчик, но это считается трюком и плохо читается. Явный `functools.lru_cache` или атрибут класса понятнее. Линтеры (`B006` в flake8-bugbear) ловят этот паттерн."
+sources:
+  - https://docs.python.org/3/tutorial/controlflow.html#default-argument-values
+  - https://docs.python-guide.org/writing/gotchas/#mutable-default-arguments

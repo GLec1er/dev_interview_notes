@@ -1,0 +1,34 @@
+slug: sql-row-number-dedup
+title: Оставить одну запись из группы дублей
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: В таблице контактов одна почта встречается несколько раз. Оставьте для каждой почты самую раннюю запись и покажите, какие строки будут удалены.
+- code: |
+    contacts(id, email, created_at)
+  lang: text
+answer:
+- p: row_number() OVER (PARTITION BY email ORDER BY created_at, id) нумерует дубли внутри группы. Номер 1 остаётся, остальные подлежат удалению.
+- h: Разбор
+- p: Сначала выполните такой запрос как SELECT и проверьте, какие строки он захватывает, и только потом превращайте его в DELETE ... WHERE id IN (...). Дополнительный ключ id в ORDER BY делает выбор детерминированным, если даты совпадают. Тот же шаблон применяется для выбора «последней записи» или n-ой записи в группе.
+- code: |
+    WITH contacts(id, email, created_at) AS (
+      VALUES (1, 'a@x.io', DATE '2024-01-03'), (2, 'a@x.io', '2024-01-01'), (3, 'b@x.io', '2024-02-01'),
+             (4, 'a@x.io', '2024-03-01'), (5, 'b@x.io', '2024-02-01')
+    ),
+    numbered AS (
+      SELECT id, email, row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS rn FROM contacts
+    )
+    SELECT id, email, rn > 1 AS to_delete FROM numbered ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|a@x.io|t
+    2|a@x.io|f
+    3|b@x.io|f
+    4|a@x.io|t
+    5|b@x.io|t
+- warning: 'В DELETE нельзя ссылаться на оконную функцию напрямую, нужен подзапрос или CTE: DELETE FROM contacts WHERE id IN (SELECT id FROM numbered WHERE rn > 1).'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

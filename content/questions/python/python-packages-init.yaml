@@ -1,0 +1,22 @@
+slug: python-packages-init
+title: "Что такое пакет в Python и зачем нужен __init__.py?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Чем модуль отличается от пакета? Что делает __init__.py? Что такое namespace-пакеты?"
+answer:
+  - p: "Модуль это один файл `.py`, пакет это каталог модулей, импортируемый как единое целое. Файл `__init__.py` выполняется при импорте пакета и задаёт его публичный интерфейс: что реэкспортировать, что инициализировать. С Python 3.3 каталог без `__init__.py` тоже импортируется как namespace-пакет, но обычные пакеты предсказуемее."
+  - h: "Пример структуры"
+  - code: "shop/\n    __init__.py\n    models.py\n    utils/\n        __init__.py\n        money.py"
+    lang: text
+  - p: "В `shop/__init__.py` можно написать `from .models import Order` и `__all__ = [\"Order\"]`, чтобы пользователи писали `from shop import Order`, не зная внутренней структуры. Относительные импорты (`from .utils import money`) работают только внутри пакета."
+  - code: "import sys, types\n\npkg = types.ModuleType(\"shop\")\npkg.__path__ = []\nsys.modules[\"shop\"] = pkg\nprint(pkg.__name__, hasattr(pkg, \"__path__\"))\n\nimport json\nprint(hasattr(json, \"__path__\"), hasattr(json.decoder, \"__path__\"))\n"
+    lang: python
+    runnable: true
+    expect: "shop True\nTrue False"
+  - warning: "Тяжёлые импорты в `__init__.py` замедляют импорт любого подмодуля пакета, так как он выполняется первым. Также `from package import *` использует `__all__`; без него импортируются все публичные имена из `__init__`."
+  - info: "Запуск `python -m package.module` даёт корректные относительные импорты, а `python package/module.py` нет: файл запускается как `__main__` без контекста пакета."
+sources:
+  - https://docs.python.org/3/tutorial/modules.html#packages
+  - https://docs.python.org/3/reference/import.html#packages

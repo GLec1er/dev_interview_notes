@@ -8,6 +8,7 @@ from app.core.authorizer import Permission, ResourceType, check_permission
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.question_completion import CategoryCompletionStats, CategoryCompletionStatsListResponse, CompletionResponse, CompletionStatsResponse
+from app.repositories.question import QuestionNotFound
 from app.services.auth import CurrentActiveUser
 from app.services.question_completion import QuestionCompletionService
 from app.core.loggers import log
@@ -54,6 +55,7 @@ async def mark_question_complete(
         completion = await service.mark_question_complete(
             user_id=current_user.id,
             question_id=question_id,
+            current_user=current_user,
         )
         
         if not completion:
@@ -74,6 +76,9 @@ async def mark_question_complete(
         )
     except HTTPException:
         raise
+    except QuestionNotFound:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Вопрос не найден")
     except Exception as e:
         log.error(f"❌ Ошибка при отметке вопроса как выполненного: {str(e)}")
         await session.rollback()

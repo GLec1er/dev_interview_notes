@@ -1,0 +1,18 @@
+slug: db-foreign-keys-on-delete
+title: "Внешние ключи и ON DELETE: как они работают?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Зачем нужен внешний ключ и что делают ON DELETE CASCADE, SET NULL, RESTRICT?"
+answer:
+  - p: "Внешний ключ (FOREIGN KEY) гарантирует, что значение в дочерней таблице ссылается на существующую строку родителя. Он поддерживает ссылочную целостность. Опция `ON DELETE` описывает, что делать с дочерними строками при удалении родителя: `RESTRICT`/`NO ACTION` запретить, `CASCADE` удалить, `SET NULL` обнулить, `SET DEFAULT` подставить значение по умолчанию."
+  - h: "Пример"
+  - code: "CREATE TABLE authors (id int PRIMARY KEY);\nCREATE TABLE books (id int PRIMARY KEY, author_id int REFERENCES authors(id) ON DELETE CASCADE);\nINSERT INTO authors VALUES (1), (2);\nINSERT INTO books VALUES (10, 1), (11, 1), (12, 2);\nDELETE FROM authors WHERE id = 1;\nSELECT id FROM books ORDER BY id;\n"
+    lang: sql
+    runnable: true
+    expect: "12\n"
+  - p: "`CASCADE` удобен для составных сущностей («заказ и его позиции»), но опасен для самостоятельных: удаление одного пользователя может молча стереть много данных. `RESTRICT` заставляет явно решить судьбу связанных данных."
+  - warning: "PostgreSQL не создаёт индекс на столбце внешнего ключа в дочерней таблице. Без него каждое удаление родителя и `ON DELETE CASCADE` сканирует всю дочернюю таблицу. Создавайте индекс сами."
+sources:
+  - https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-FK

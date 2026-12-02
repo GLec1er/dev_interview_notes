@@ -1,0 +1,18 @@
+slug: algo-count-subarrays-fixed-bounds
+title: Количество участков с заданными минимумом и максимумом
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан массив целых и числа low ≤ high. Посчитайте непрерывные непустые участки, у которых минимум ровно low, а максимум ровно high. Пример [1,3,2,1], low=1, high=3 → 4; [2,2], low=high=2 → 3. Пустой массив даёт 0.
+answer:
+- p: В одном проходе запоминайте последнюю позицию значения вне [low,high], последнюю позицию low и последнюю позицию high. Для каждого правого конца допустимых начал max(0,min(last_low,last_high)−last_bad).
+- h: Инвариант и сложность
+- p: 'Чтобы минимум и максимум были заданными, все элементы окна должны находиться в диапазоне, и оба граничных значения должны присутствовать. Для текущего правого конца начало обязано быть строго правее последнего элемента вне диапазона и не правее последнего появления каждой границы. Следовательно, допустимые начала — целые позиции от last_bad+1 до min(last_low,last_high), включительно. Если одна граница ещё не встречалась после последнего нарушения, формула даёт ноль. При low=high обе последние позиции обновляются одновременно, и условие продолжает работать. Каждый элемент обрабатывается один раз: O(n) времени, O(1) памяти.'
+- code: "def count_fixed(nums,low,high):\n    bad = lo = hi = -1\n    total = 0\n    for i,x in enumerate(nums):\n        if x < low or x > high:\n            bad = i\n        if x == low:\n            lo = i\n        if x == high:\n            hi = i\n        total += max(0,min(lo,hi)-bad)\n    return total\n\nassert count_fixed([1,3,2,1],1,3) == 4\nassert count_fixed([2,2],2,2) == 3\nassert count_fixed([1,4,3],1,3) == 0\nassert count_fixed([],1,2) == 0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Одна проверка наличия low и high недостаточна: внутри окна может находиться значение за заданными пределами.'
+sources:
+- https://docs.python.org/3/library/functions.html#min

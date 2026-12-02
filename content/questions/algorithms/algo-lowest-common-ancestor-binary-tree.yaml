@@ -1,0 +1,56 @@
+slug: algo-lowest-common-ancestor-binary-tree
+title: Наименьший общий предок в бинарном дереве
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+question:
+- p: 'Для двух узлов бинарного дерева найдите их наименьшего общего предка: самый глубокий узел, у которого оба заданных узла лежат в поддереве (узел считается предком самого себя).'
+answer:
+- p: Рекурсивно ищем оба узла в поддеревьях. Если текущий узел равен одному из искомых, возвращаем его. Если из левого и правого поддерева вернулось непустое значение, то текущий узел - предок; иначе возвращаем то поддерево, где что-то нашлось.
+- h: Идея решения
+- p: 'Функция возвращает либо найденный искомый узел, либо LCA, либо None. Когда левая и правая части обе непустые, значит один узел слева, другой справа, и текущий узел и есть ответ. Если непуста только одна сторона, пробрасываем её наверх: либо там оба узла (ответ уже найден ниже), либо один, и второй вообще вне поддерева.'
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def lca(root, p, q):
+        if root is None or root.val in (p, q):
+            return root
+        left = lca(root.left, p, q)
+        right = lca(root.right, p, q)
+        if left and right:
+            return root
+        return left or right
+
+
+    tree = build([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4])
+    assert lca(tree, 5, 1).val == 3
+    assert lca(tree, 5, 4).val == 5
+    print(lca(tree, 6, 4).val, lca(tree, 7, 8).val)
+  lang: python
+  runnable: true
+  expect: |
+    5 3
+- h: Сложность
+- p: 'Время O(n), память O(h). Для дерева поиска ответ ищется за O(h): спускаемся, пока оба значения лежат по одну сторону от текущего узла.'
+- warning: Код выше предполагает, что оба узла в дереве есть. Если одного может не быть, нужно дополнительно отслеживать, сколько узлов найдено. Для BST используйте упорядоченность, а не общий алгоритм. Если запросов много, строят таблицу двоичных подъёмов или используют эйлеров обход и RMQ.
+- info: Тот же приём «агрегация ответов из двух поддеревьев» применяется в задачах про диаметр дерева и максимальную сумму пути.
+sources:
+- https://leetcode.com/problems/lowest-common-ancestor-of-a-binary-tree/

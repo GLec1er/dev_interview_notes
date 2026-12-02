@@ -1,0 +1,25 @@
+slug: python-yield-from
+title: "Что делает yield from и зачем он нужен?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Чем yield from отличается от цикла for с yield внутри?"
+answer:
+  - p: "`yield from sub` делегирует работу подгенератору: все значения проходят наружу, а также прозрачно пробрасываются `send()`, `throw()` и `close()`. Выражение `yield from` возвращает значение, с которым подгенератор завершился (`return`). Простой цикл `for x in sub: yield x` этого не умеет."
+  - h: "Базовое использование"
+  - code: "def inner():\n    yield 1\n    yield 2\n    return \"done\"\n\ndef outer():\n    result = yield from inner()\n    print(\"inner returned\", result)\n    yield 3\n\nprint(list(outer()))\n"
+    lang: python
+    runnable: true
+    expect: "inner returned done\n[1, 2, 3]"
+  - h: "Рекурсивный обход"
+  - p: "`yield from` удобен для вложенных структур: каждый уровень рекурсии просто делегирует следующему, и код остаётся коротким."
+  - code: "def flatten(items):\n    for x in items:\n        if isinstance(x, list):\n            yield from flatten(x)\n        else:\n            yield x\n\nprint(list(flatten([1, [2, [3, 4]], 5])))\n"
+    lang: python
+    runnable: true
+    expect: "[1, 2, 3, 4, 5]"
+  - p: "Историческая роль: в Python 3.4 на `yield from` строились сопрограммы asyncio, пока не появился `async/await`. Сегодня он нужен в основном для композиции генераторов."
+  - warning: "Каждый уровень рекурсивного `yield from` добавляет накладные расходы на передачу значения, поэтому для очень глубоких деревьев итеративный обход со стеком быстрее и не упирается в лимит рекурсии."
+sources:
+  - https://docs.python.org/3/reference/expressions.html#yield-expressions
+  - https://peps.python.org/pep-0380/

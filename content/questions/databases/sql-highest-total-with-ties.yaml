@@ -1,0 +1,26 @@
+slug: sql-highest-total-with-ties
+title: Все команды с максимальной суммой продаж
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица sales(team int not null, amount numeric) содержит продажи; NULL amount игнорируется. Верните все команды с наибольшей суммой известных amount и их сумму; ничьи включите. Команда только с NULL исключается. Если известных продаж нет, результат пуст. Пример суммы команды 1: 2+3, команды 2: 5, команды 3: NULL → (1,5),(2,5).'
+answer:
+- p: Сначала агрегируйте суммы по командам с HAVING COUNT(amount)>0, затем сравните их с глобальным максимумом через оконный MAX.
+- h: Ход решения
+- p: 'SUM игнорирует NULL, а HAVING исключает группы без единого известного значения, не превращая их в ноль. После агрегации оконный MAX по всем оставшимся строкам вычисляет глобальный максимум и сохраняет каждую команду. Фильтр равенства во внешнем запросе возвращает все ничьи. Отрицательные суммы допустимы: глобальный максимум не должен принудительно сравниваться с нулём. Пустая таблица или набор только из NULL даёт пустой результат. Наличие одинаковых строк продаж означает несколько продаж, поэтому DISTINCT для amount применять нельзя.'
+- code: 'CREATE TEMP TABLE sales(team int not null,amount numeric);
+
+    INSERT INTO sales VALUES (1,2),(1,3),(2,5),(3,NULL),(4,-1);
+
+    WITH totals AS (SELECT team,sum(amount) total FROM sales GROUP BY team HAVING count(amount)>0), ranked AS (SELECT *,max(total) OVER () best FROM totals)
+
+    SELECT team,total FROM ranked WHERE total=best ORDER BY team;'
+  lang: sql
+  runnable: true
+  expect: '1|5
+
+    2|5'
+- warning: 'Не подставляйте ноль в полностью отсутствующую группу: при отрицательных известных суммах это создаст ложного победителя.'
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

@@ -1,0 +1,26 @@
+slug: sql-customer-first-purchase-ties
+title: Первая покупка с учётом совпадающего времени
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица purchases(user_id int not null, order_id int primary key, paid_at timestamptz not null, amount int not null). Для каждого пользователя найдите сумму всех его покупок, совершённых в момент самой первой покупки. Если несколько заказов в этот момент, учитывайте все. Пример: пользователь 1 купил на 2 и 3 в 10:00, затем на 9 в 11:00 → 5; пользователь 2 имеет одну покупку на 7 → 7. Сортируйте по user_id.'
+answer:
+- p: Найдите минимальный paid_at каждого пользователя оконной функцией, отберите все строки с этим временем и суммируйте amount по пользователю.
+- h: Ход решения
+- p: MIN(paid_at) OVER (PARTITION BY user_id) добавляет минимальное время к каждой строке без потери отдельных заказов. Внешний запрос оставляет все строки, равные этому времени, и группирует их суммы. ROW_NUMBER=1 дал бы только один заказ и потерял остальные при совпадающем времени. Первичный ключ order_id различает заказы, однако не влияет на отбор, потому что требуется сумма всех совпавших по времени покупок. paid_at и amount объявлены NOT NULL; если они допускают пропуски, требуется отдельная семантика. Пустой вход даёт пустой результат.
+- code: 'CREATE TEMP TABLE purchases(user_id int not null,order_id int primary key,paid_at timestamptz not null,amount int not null);
+
+    INSERT INTO purchases VALUES (1,1,''2026-01-01 10:00+00'',2),(1,2,''2026-01-01 10:00+00'',3),(1,3,''2026-01-01 11:00+00'',9),(2,4,''2026-01-01 08:00+00'',7);
+
+    WITH x AS (SELECT *,min(paid_at) OVER (PARTITION BY user_id) first_at FROM purchases)
+
+    SELECT user_id,sum(amount) FROM x WHERE paid_at=first_at GROUP BY user_id ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: '1|5
+
+    2|7'
+- warning: DISTINCT по времени удалит разные заказы с одинаковым временем и суммой. Здесь одинаковый timestamp означает включение всех соответствующих строк.
+sources:
+- https://www.postgresql.org/docs/15/tutorial-window.html

@@ -9,7 +9,8 @@ Unless a route is marked public, it requires the authentication cookies issued b
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |
 | `GET` | `/` | Public | API welcome payload and documentation links |
-| `GET` | `/health` | Public | Application and database health information |
+| `GET` | `/health/live` | Public | Liveness: process is up |
+| `GET` | `/health/ready` | Public | Readiness: database reachable (503 otherwise) |
 
 ## Authentication
 
@@ -102,21 +103,10 @@ Question list filters include publication state, difficulty, category, company, 
 | `DELETE` | `/users/{user_id}` | Admin | Delete a user |
 | `POST` | `/users/feedback` | Authenticated | Send feedback or a product suggestion |
 
-## Example health response
+## Example health responses
 
 ```json
-{
-  "status": "healthy",
-  "service": "Interview Notes API",
-  "version": "0.1.0",
-  "environment": "development",
-  "dependencies": {
-    "database": {
-      "status": "healthy",
-      "database_version": "15.0"
-    }
-  }
-}
+{ "status": "ok" }
 ```
 
-The response also includes a timestamp. Database errors change the overall status to `degraded` and include an error description for local diagnostics.
+`/health/ready` returns `503` with `{ "status": "unavailable" }` when the database is unreachable; error details are only logged.

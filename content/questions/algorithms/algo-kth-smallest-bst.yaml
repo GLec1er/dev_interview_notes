@@ -1,0 +1,55 @@
+slug: algo-kth-smallest-bst
+title: k-й наименьший элемент в дереве поиска
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дано бинарное дерево поиска и число k. Найдите k-е по величине значение, считая с единицы.
+answer:
+- p: Inorder-обход BST выдаёт значения по возрастанию, поэтому достаточно остановиться на k-м посещённом узле. С итеративным обходом можно прекратить работу сразу, не обходя дерево целиком.
+- h: Идея решения
+- p: Используем стек, как в итеративном inorder. Каждый раз, когда достаём узел, уменьшаем счётчик k. Когда он дошёл до нуля, возвращаем значение. В худшем случае обход занимает O(h + k). Если запросы повторяются и дерево часто меняется, в каждом узле хранят размер поддерева, и поиск идёт за O(h).
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def kth_smallest(root, k):
+        stack, cur = [], root
+        while cur or stack:
+            while cur:
+                stack.append(cur)
+                cur = cur.left
+            cur = stack.pop()
+            k -= 1
+            if k == 0:
+                return cur.val
+            cur = cur.right
+        raise ValueError('k больше размера дерева')
+
+
+    tree = build([5, 3, 6, 2, 4, None, None, 1])
+    assert [kth_smallest(tree, i) for i in range(1, 7)] == [1, 2, 3, 4, 5, 6]
+    print(kth_smallest(tree, 3))
+  lang: python
+  runnable: true
+  expect: |
+    3
+- h: Сложность
+- p: Время O(h + k), память O(h). Для сбалансированного дерева это O(log n + k), для вырожденного O(n).
+- warning: 'Наивное решение собирает весь inorder в список и берёт `[k-1]`: это O(n) и по времени, и по памяти, интервьюер обычно просит улучшить. Подготовьте ответ на follow-up: «что, если дерево часто меняется, а k-е запрашивают многократно?» - храните размер поддерева в узле.'
+- info: Задача показывает, что свойство структуры данных (порядок inorder) полезнее универсального перебора.
+sources:
+- https://leetcode.com/problems/kth-smallest-element-in-a-bst/

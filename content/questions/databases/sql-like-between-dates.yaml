@@ -1,0 +1,37 @@
+slug: sql-like-between-dates
+title: Фильтрация по шаблону и диапазону дат
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Выберите заказы за февраль 2024 и клиентов, имя которых начинается на «О».
+- code: |
+    orders(id, customer_id, amount, created_at)
+    customers(id, name, city)
+  lang: text
+answer:
+- p: Для диапазона дат используйте полуоткрытый интервал [начало, следующее начало), а для поиска по шаблону LIKE и так далее.
+- h: Разбор
+- p: Условие BETWEEN включает обе границы, поэтому для полей типа timestamp BETWEEN '2024-02-01' AND '2024-02-29' потеряет почти весь последний день. Запись created_at >= '2024-02-01' AND created_at < '2024-03-01' корректна для любого типа и не зависит от високосного года. LIKE чувствитен к регистру; ILIKE с кириллицей зависит от локали базы.
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    ),
+    customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    )
+    SELECT 'order' AS kind, id::text AS val FROM orders
+    WHERE created_at >= DATE '2024-02-01' AND created_at < DATE '2024-03-01'
+    UNION ALL
+    SELECT 'customer', name FROM customers WHERE name LIKE 'О%'
+    ORDER BY kind, val;
+  lang: sql
+  runnable: true
+  expect: |
+    customer|Ольга
+    order|3
+    order|4
+- warning: Шаблон LIKE '%abc' с ведущим процентом не использует обычный B-tree индекс. Для таких поисков нужен триграммный индекс pg_trgm.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

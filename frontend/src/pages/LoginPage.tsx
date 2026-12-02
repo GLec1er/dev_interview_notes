@@ -1,15 +1,19 @@
 import React, { useState, useCallback } from 'react';
-import { useNavigate, Link as RouterLink } from 'react-router-dom';
+import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, Visibility, VisibilityOff } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
-
-type ApiError = { response?: { data?: { detail?: string } } };
+import { getApiErrorMessage } from '../lib/apiError';
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
+  const candidate = useLocation().state?.returnTo;
+  const returnTo = typeof candidate === 'string' && candidate.startsWith('/') &&
+    !candidate.startsWith('//') && !candidate.includes('\\')
+    ? candidate
+    : '/';
   const { login, error, clearError } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -30,16 +34,15 @@ export const LoginPage: React.FC = () => {
     try {
       setIsLoading(true);
       await login(email, password);
-      navigate('/', { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err: unknown) {
       setLocalError(
-        (err as ApiError).response?.data?.detail ||
-          'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.',
+        getApiErrorMessage(err, 'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.'),
       );
     } finally {
       setIsLoading(false);
     }
-  }, [email, password, login, navigate, clearError]);
+  }, [email, password, login, navigate, clearError, returnTo]);
 
   const handleShowPassword = useCallback(() => {
     setShowPassword((prev) => !prev);

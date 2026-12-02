@@ -1,0 +1,16 @@
+slug: pandas-customer-order-distribution
+title: Распределение числа заказов на клиента в pandas
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны customers с id типа Int64 и orders с order_id и customer_id типа Int64. ID клиентов и заказов заполнены и уникальны в своих таблицах, customer_id может быть NA или отсутствовать в customers. Верните таблицу order_count и customers_count: сколько существующих клиентов имеют каждое число заказов, включая ноль. Лишние заказы игнорируйте. Пример три клиента, у первого два заказа, у второго один → (0,1),(1,1),(2,1).'
+answer:
+- p: Посчитайте заказы по customer_id, присоедините счётчики к customers слева, заполните отсутствующий счётчик нулём и сгруппируйте клиентов по полученному числу.
+- h: Ход решения
+- p: Агрегирование заказов до соединения создаёт не более одной строки на ключ и предотвращает размножение клиентов. Левое соединение сохраняет клиентов без заказов, для которых отсутствующий счётчик означает именно ноль. Заказы с неизвестным клиентом не находят строку слева и не влияют на распределение. После соединения на каждого клиента приходится одна строка, поэтому размер группы order_count равен числу клиентов. Пустая таблица клиентов даёт пустой результат; при пустых заказах все клиенты попадают в группу 0. Типы счётчиков приводятся к Int64.
+- code: "import pandas as pd\n\ndef distribution(customers,orders):\n    counts=orders.groupby('customer_id').size().rename('order_count').reset_index()\n    x=customers.merge(counts,left_on='id',right_on='customer_id',how='left',validate='one_to_one')\n    x['order_count']=x['order_count'].fillna(0).astype('Int64')\n    out=x.groupby('order_count',as_index=False).size().rename(columns={'size':'customers_count'})\n    out['customers_count']=out['customers_count'].astype('Int64')\n    return out.sort_values('order_count').reset_index(drop=True)\n\ncustomers=pd.DataFrame({'id':pd.Series([1,2,3],dtype='Int64')})\norders=pd.DataFrame({'order_id':pd.Series([1,2,3,4],dtype='Int64'),'customer_id':pd.Series([1,1,2,9],dtype='Int64')})\nassert distribution(customers,orders).values.tolist()==[[0,1],[1,1],[2,1]]\nassert distribution(customers,orders.iloc[:0]).values.tolist()==[[0,3]]\nassert distribution(customers.iloc[:0],orders).empty\nprint('ok')"
+  lang: python
+- warning: Подсчёт строк после прямого left merge требует аккуратно отличать искусственную строку без заказа. Здесь заказы агрегируются заранее.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html

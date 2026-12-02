@@ -1,0 +1,40 @@
+slug: algo-count-inversions
+title: Как посчитать инверсии в массиве за O(n log n)?
+category: algorithms
+difficulty: medium
+companies: []
+question:
+  - p: Посчитайте пары индексов i < j, для которых значение слева строго больше значения справа. В массиве могут быть повторы.
+answer:
+  - p: Используйте сортировку слиянием. Считайте инверсии внутри каждой половины рекурсивно, а пары между половинами добавляйте при слиянии. Если правый элемент меньше текущего левого, он меньше и всех оставшихся элементов левой половины.
+  - h: Подсчёт при слиянии
+  - p: Все исходные индексы левой половины предшествуют индексам правой. Поэтому при выборе правого элемента добавляем сразу длину необработанного хвоста слева. Каждая пара учитывается на уровне, где её элементы впервые оказываются в разных половинах. На каждом уровне работа линейна, всего O(n log n) времени и O(n) пиковой дополнительной памяти.
+  - code: |
+      def sort_and_count(values):
+          if len(values) < 2:
+              return values, 0
+          middle = len(values) // 2
+          left, left_count = sort_and_count(values[:middle])
+          right, right_count = sort_and_count(values[middle:])
+          count = left_count + right_count
+          merged = []
+          i = j = 0
+          while i < len(left) and j < len(right):
+              if left[i] <= right[j]:
+                  merged.append(left[i])
+                  i += 1
+              else:
+                  merged.append(right[j])
+                  count += len(left) - i
+                  j += 1
+          merged.extend(left[i:])
+          merged.extend(right[j:])
+          return merged, count
+
+      print(sort_and_count([4, 2, 2, 1])[1])
+    lang: python
+    runnable: true
+    expect: "5"
+  - warning: При равенстве берите элемент слева. Иначе в счётчик попадут пары с одинаковыми значениями.
+sources:
+  - https://algs4.cs.princeton.edu/code/edu/princeton/cs/algs4/Inversions.java.html

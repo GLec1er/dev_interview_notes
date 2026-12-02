@@ -1,0 +1,16 @@
+slug: pandas-count-invalid-ids
+title: Диагностика дублей и пропущенных идентификаторов
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame id типа Int64 и payload типа string. Верните словарь с ключами missing и duplicate: количество строк с отсутствующим id и количество строк с непустым id, у которого есть хотя бы одна другая строка. Пример id [1, 1, 2, NA, NA] → missing=2, duplicate=2. Для [1, 2] оба счётчика равны нулю; пустая таблица тоже даёт нули. Повтор id учитывайте по строкам, а не по числу разных ключей.'
+answer:
+- p: Подсчитайте isna для пропусков. Для дублей используйте duplicated(keep=False) и пересеките маску с notna, чтобы пропущенные id не считались дублированными ключами.
+- h: Ход решения
+- p: 'keep=False помечает все строки повторяющегося идентификатора, включая первое вхождение. Это соответствует требованию считать затронутые строки: три строки с id=7 дадут три, а не два и не один. Pandas может считать несколько NA дубликатами, поэтому отдельная маска notna исключает их из duplicate; они уже учтены в missing. Приведение сумм масок к int даёт обычные целые, в том числе нули для пустой таблицы. Этот отчёт не удаляет строки и не выбирает победителя среди дублей: для исправления данных нужен отдельный критерий качества и порядок приоритета.'
+- code: "import pandas as pd\n\ndef quality(df):\n    ids = df['id']\n    return {'missing': int(ids.isna().sum()),\n            'duplicate': int((ids.notna() & ids.duplicated(keep=False)).sum())}\n\ndf = pd.DataFrame({'id': pd.Series([1,1,2,None,None], dtype='Int64'), 'payload': pd.Series(['a','b','c','d','e'], dtype='string')})\nassert quality(df) == {'missing':2, 'duplicate':2}\nassert quality(df.iloc[2:3]) == {'missing':0, 'duplicate':0}\nassert quality(df.iloc[:0]) == {'missing':0, 'duplicate':0}\nprint('ok')"
+  lang: python
+- warning: Значение duplicated() по умолчанию не помечает первое вхождение; оно считает лишние строки, а не все затронутые. Не включайте пропущенные ключи в оба показателя.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.duplicated.html

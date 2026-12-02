@@ -1,0 +1,16 @@
+slug: pandas-lagged-cumulative-count
+title: Номер предшествующего события пользователя
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string, event_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Добавьте previous_count — число событий этого пользователя, строго предшествующих текущему в порядке (ts,event_id). Верните исходный порядок и индекс. Пример вход A: (id 2,10:00),(id 1,10:00),(id 3,11:00) → [1,0,2]; отдельный B → 0. Тип результата Int64.'
+answer:
+- p: Отсортируйте по user, ts и event_id и примените groupby.cumcount(), затем восстановите исходный порядок по временной позиции.
+- h: Ход решения
+- p: 'Cumcount нумерует строки каждой группы с нуля, поэтому его значение равно числу уже расположенных перед текущей строкой событий. Сортировка задаёт хронологию, а event_id разрешает совпадение времён детерминированно. Группировка по user сбрасывает счётчик для нового пользователя. Временная позиция надёжнее исходного индекса: индекс может повторяться, но положение каждой строки однозначно. После сортировки обратно восстанавливаем исходный индекс. Пустой вход обрабатывается без специальной ветки; временная сложность определяется сортировкой O(n log n), память O(n).'
+- code: "import pandas as pd\n\ndef previous_count(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','ts','event_id'])\n    x['previous_count']=x.groupby('user').cumcount().astype('Int64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'event_id':pd.Series([2,1,3,1],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 10:00Z'],utc=True)})\nassert previous_count(df)['previous_count'].tolist()==[1,0,2,0]\nassert previous_count(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Если события с одинаковым временем должны считаться одновременными без порядка, этот контракт и решение нужно изменить. Имя _pos зарезервировано.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumcount.html

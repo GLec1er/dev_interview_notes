@@ -1,0 +1,43 @@
+slug: python-generics-typevar
+title: "Как писать обобщённые функции и классы: TypeVar и Generic"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Что такое TypeVar и Generic? Как выразить, что функция возвращает тот же тип, что получила? Что такое ковариантность?"
+answer:
+  - p: "`TypeVar` вводит переменную типа: функция `first(items: list[T]) -> T` связывает тип результата с типом элементов. `Generic[T]` (или синтаксис `class Box[T]` в 3.12+) делает так же для классов. Анализатор подставляет конкретный тип на каждом вызове, поэтому информация не теряется, как при `Any`."
+  - code: |
+      from typing import TypeVar, Generic
+
+      T = TypeVar("T")
+
+      def first(items: list[T]) -> T:
+          return items[0]
+
+      class Stack(Generic[T]):
+          def __init__(self) -> None:
+              self._items: list[T] = []
+
+          def push(self, item: T) -> None:
+              self._items.append(item)
+
+          def pop(self) -> T:
+              return self._items.pop()
+
+      s = Stack[int]()
+      s.push(1)
+      s.push(2)
+      print(s.pop(), first(["a", "b"]))
+    lang: python
+    runnable: true
+    expect: |
+      2 a
+  - h: "Ограничения и вариантность"
+  - p: "`TypeVar(\"N\", bound=Comparable)` задаёт верхнюю границу, а `TypeVar(\"S\", int, str)` разрешает только перечисленные варианты. Вариантность описывает, как подтипизация элементов переносится на контейнер: `Sequence[Dog]` можно считать `Sequence[Animal]` (ковариантность, только чтение), а `list[Dog]` нельзя передать как `list[Animal]` (инвариантность), иначе туда добавили бы кошку."
+  - p: "`Callable[[T], U]` контравариантен по аргументам. Для методов, возвращающих «себя», в 3.11+ есть `Self`; для сохранения сигнатуры декоратора есть `ParamSpec`."
+  - warning: "Параметры дженериков стираются в рантайме: `Stack[int]()` создаёт обычный `Stack`, а `isinstance(x, Stack[int])` не работает. Типы существуют только для анализатора."
+  - info: "Если просят объяснить инвариантность списка: изменяемый контейнер должен быть инвариантным, потому что запись значения базового типа в список подтипов ломает типобезопасность."
+sources:
+  - https://docs.python.org/3/library/typing.html#generics
+  - https://peps.python.org/pep-0695/

@@ -29,10 +29,11 @@ import {
 } from '@mui/icons-material';
 import { NavLink, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { layout, useTokens } from '../../theme/tokens';
+import { layout, useTokens, wideFrame } from '../../theme/tokens';
 import { ThemeToggle } from '../ThemeToggle';
 import { FeedbackDialog } from '../FeedbackDialog';
 import { Logo } from './Logo';
+import { PracticeMascot } from './PracticeMascot';
 import { NAV_ITEMS, getInitials } from './nav';
 
 export const AppHeader = () => {
@@ -77,17 +78,17 @@ export const AppHeader = () => {
         sx={{
           top: 0,
           zIndex: (t) => t.zIndex.appBar,
-          backgroundColor: alpha(c.bg, 0.8),
+          backgroundColor: alpha(c.bg, 0.94),
           backdropFilter: 'saturate(180%) blur(12px)',
           borderBottom: `1px solid ${c.border}`,
           color: 'text.primary',
         }}
       >
-        <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ minHeight: { xs: layout.headerHeight }, gap: 3 }}>
+        <Container maxWidth={false} sx={wideFrame}>
+          <Toolbar disableGutters sx={{ minHeight: { xs: layout.headerHeight }, gap: { xs: 1, md: 2, lg: 3 } }}>
             <Logo />
 
-            <Stack component="nav" direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' }, flex: 1 }}>
+            <Stack component="nav" aria-label="Основная навигация" direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' }, flex: 1 }}>
               {NAV_ITEMS.map((item) => (
                 <Button
                   key={item.to}
@@ -106,9 +107,8 @@ export const AppHeader = () => {
               ))}
             </Stack>
 
-            <Box sx={{ flex: { xs: 1, md: 0 } }} />
-
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={{ xs: 0.5, sm: 1 }} alignItems="center" sx={{ ml: 'auto', flexShrink: 0 }}>
+              <PracticeMascot />
               <ThemeToggle />
 
               {isAuthenticated ? (

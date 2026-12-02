@@ -21,7 +21,7 @@ async def set_cookies(
             key="access_token",
             value=access_token,
             httponly=True,
-            secure=settings.app.environment == "production",
+            secure=settings.is_production,
             samesite="lax",  # Changed from "strict" to "lax" for better compatibility
             max_age=settings.auth.access_token_expire_minutes * 60,
             path="/",
@@ -32,7 +32,7 @@ async def set_cookies(
             key="refresh_token",
             value=refresh_token,
             httponly=True,
-            secure=settings.app.environment == "production",
+            secure=settings.is_production,
             samesite="lax",  # Changed from "strict" to "lax" for better compatibility
             max_age=settings.auth.refresh_token_expire_days * 24 * 60 * 60,
             path="/",
@@ -61,6 +61,10 @@ async def get_current_user(
         user = await repository.get(user_id)
         
         if user is None or not user.is_active:
+            return None
+
+        # Смена пароля увеличивает token_version и отзывает старые токены
+        if payload.get("tv", 0) != user.token_version:
             return None
         
         return user

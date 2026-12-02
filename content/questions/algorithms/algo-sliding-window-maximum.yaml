@@ -1,0 +1,42 @@
+slug: algo-sliding-window-maximum
+title: "Максимум в каждом окне фиксированной длины"
+category: algorithms
+difficulty: hard
+companies: []
+question:
+  - p: "Дан массив и размер окна k. Окно сдвигается по массиву слева направо на один шаг. Нужно выдать максимум для каждого положения окна."
+answer:
+  - p: "Поддерживаем двустороннюю очередь индексов, значения которых убывают. Перед добавлением нового элемента убираем с хвоста всех меньших, с головы убираем индексы, вышедшие из окна. Голова очереди это индекс максимума. Время O(n), память O(k)."
+  - h: Идея решения
+  - p: "Перебор max на каждое окно это O(n*k), куча с ленивым удалением O(n log n). Монотонная очередь работает за O(n), потому что каждый индекс добавляется и удаляется один раз. Меньшие элементы, стоящие левее нового большого, уже никогда не станут максимумом: новый и выходит из окна позже, и больше."
+  - code: |
+      from collections import deque
+      
+      def max_sliding_window(nums, k):
+          dq = deque()
+          res = []
+          for i, x in enumerate(nums):
+              while dq and nums[dq[-1]] <= x:
+                  dq.pop()
+              dq.append(i)
+              if dq[0] <= i - k:
+                  dq.popleft()
+              if i >= k - 1:
+                  res.append(nums[dq[0]])
+          return res
+      
+      assert max_sliding_window([1, 3, -1, -3, 5, 3, 6, 7], 3) == [3, 3, 5, 5, 6, 7]
+      assert max_sliding_window([1], 1) == [1]
+      assert max_sliding_window([9, 11], 2) == [11]
+      print(max_sliding_window([1, 3, -1, -3, 5, 3, 6, 7], 3))
+    lang: python
+    runnable: true
+    expect: |
+      [3, 3, 5, 5, 6, 7]
+  - h: Сложность
+  - p: "Время O(n), память O(k). Все операции с deque по краям O(1)."
+  - warning: "Храните индексы, а не значения: нужно знать, когда элемент покинул окно. Используйте именно deque, а не список с pop(0), иначе потеряете линейность. Результат начинаем собирать только с i = k - 1."
+  - info: "Тот же приём монотонной очереди применяют для минимума в окне и для оптимизации динамического программирования с ограничением на длину прыжка."
+sources:
+  - https://leetcode.com/problems/sliding-window-maximum/
+  - https://docs.python.org/3/library/collections.html#collections.deque

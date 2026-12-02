@@ -1,0 +1,53 @@
+slug: python-profiling
+title: "Как профилировать Python-код: cProfile, timeit, tracemalloc?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как найти узкое место в Python-программе? Какие инструменты использовать для времени и памяти?"
+answer:
+  - p: "Сначала измеряют, потом оптимизируют. `timeit` сравнивает небольшие фрагменты, `cProfile` показывает, в каких функциях тратится время и сколько раз они вызываются, `tracemalloc` находит строки, которые выделяют память. Для продакшена полезны сэмплирующие профайлеры (py-spy), не требующие остановки процесса."
+  - code: |
+      import cProfile
+      import pstats
+
+      def fast():
+          return 1
+
+      def slow():
+          total = 0
+          for i in range(200000):
+              total += fast()
+          return total
+
+      pr = cProfile.Profile()
+      pr.enable()
+      slow()
+      pr.disable()
+
+      stats = pstats.Stats(pr)
+      calls = {name: ncalls for (_, _, name), (_, ncalls, *_rest) in stats.stats.items()}
+      print(calls["fast"], calls["slow"])
+    lang: python
+    runnable: true
+    expect: |
+      200000 1
+  - h: "Как читать результат"
+  - p: "В отчёте `pstats` смотрят `ncalls` (число вызовов), `tottime` (время внутри функции без вложенных) и `cumtime` (с вложенными). Большой `tottime` указывает на горячую функцию, большой `cumtime` при малом `tottime` на то, что время уходит ниже по стеку. Запуск: `python -m cProfile -s cumtime script.py`, визуализация через snakeviz."
+  - code: |
+      import timeit
+
+      print(timeit.timeit("sum(range(1000))", number=1000))
+
+      import tracemalloc
+      tracemalloc.start()
+      data = [i for i in range(100000)]
+      current, peak = tracemalloc.get_traced_memory()
+      print(current, peak)
+    lang: python
+  - warning: "cProfile добавляет накладные расходы на каждый вызов, и мелкие частые функции выглядят хуже, чем есть на самом деле. Профилируйте на реалистичных данных, а не на игрушечных, и не оптимизируйте код, который не попал в топ отчёта."
+  - info: "Для построчного времени есть сторонний line_profiler, для памяти процесса memray и memory_profiler; для асинхронного кода учитывайте, что профайлер видит и время ожидания."
+sources:
+  - https://docs.python.org/3/library/profile.html
+  - https://docs.python.org/3/library/tracemalloc.html
+  - https://docs.python.org/3/library/timeit.html

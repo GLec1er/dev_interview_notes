@@ -1,0 +1,19 @@
+slug: python-if-name-main
+title: "Зачем нужна проверка if __name__ == \"__main__\"?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что означает if __name__ == \"__main__\"? Что будет, если её не писать?"
+answer:
+  - p: "При запуске файла как скрипта (`python file.py` или `python -m pkg.mod`) Python присваивает его `__name__` значение `\"__main__\"`. При импорте тем же файлом из другого модуля `__name__` равен имени модуля. Проверка позволяет совмещать в одном файле библиотечный код, безопасный для импорта, и точку входа для запуска."
+  - code: "import runpy, tempfile, os\n\ncode = \"\"\"\ndef main():\n    return \"running \" + __name__\n\nif __name__ == \"__main__\":\n    print(main())\nelse:\n    print(\"imported as\", __name__)\n\"\"\"\n\nwith tempfile.TemporaryDirectory() as d:\n    path = os.path.join(d, \"tool.py\")\n    with open(path, \"w\") as f:\n        f.write(code)\n    runpy.run_path(path, run_name=\"__main__\")\n    runpy.run_path(path, run_name=\"tool\")\n"
+    lang: python
+    runnable: true
+    expect: "running __main__\nimported as tool"
+  - h: "Зачем это нужно"
+  - p: "Без проверки при импорте модуля сразу выполнялся бы его «сценарий»: запуск сервера, обработка файлов, вывод. Это ломает тесты (pytest импортирует модули), многопроцессность (на Windows и macOS spawn заново импортирует главный модуль) и повторное использование."
+  - warning: "Тяжёлые действия на верхнем уровне модуля при использовании `multiprocessing` с методом spawn приводят к рекурсивному запуску процессов. Всё исполняемое выносите под `if __name__ == \"__main__\":` или в функцию `main()`."
+  - info: "Для пакетов точка входа это файл `__main__.py`: он запускается командой `python -m package`."
+sources:
+  - https://docs.python.org/3/library/__main__.html

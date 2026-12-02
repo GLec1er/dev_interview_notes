@@ -1,0 +1,18 @@
+slug: algo-count-grid-paths-exact-turns
+title: Число путей по сетке с заданным числом поворотов
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: В пустой сетке rows×cols нужно пройти из верхней левой клетки в нижнюю правую, двигаясь только вправо или вниз. Посчитайте пути с ровно k сменами направления; первый шаг поворотом не считается. Примеры 2×2, k=1 → 2; 2×2, k=0 → 0; 1×1, k=0 → 1. Размеры положительны, k≥0.
+answer:
+- p: Используйте DP по клетке, последнему направлению и числу поворотов. При продолжении в том же направлении счётчик не меняется, при смене увеличивается на один.
+- h: Инвариант и сложность
+- p: Состояние dp[r,c,d,t] считает пути в клетку с последним направлением d и t сменами. Следующий ход либо сохраняет d, либо меняет его и добавляет один поворот. Первые допустимые шаги вправо и вниз инициализируются отдельно с нулём поворотов, поскольку до них нет предыдущего направления. Для сетки 1×1 существует один пустой путь с нулём поворотов. Переходы идут только вправо и вниз, поэтому обход по строкам и столбцам корректен. Время и память O(rows×cols×(k+1)); числа путей могут быть большими.
+- code: "def count_paths(rows,cols,k):\n    if rows==1 and cols==1:\n        return int(k==0)\n    dp=[[[[0]*(k+1) for _ in range(2)] for _ in range(cols)] for _ in range(rows)]\n    if cols>1: dp[0][1][0][0]=1\n    if rows>1: dp[1][0][1][0]=1\n    for r in range(rows):\n        for c in range(cols):\n            for d in range(2):\n                for t in range(k+1):\n                    ways=dp[r][c][d][t]\n                    if not ways: continue\n                    for nd,(dr,dc) in enumerate(((0,1),(1,0))):\n                        nr,nc=r+dr,c+dc;nt=t+(nd!=d)\n                        if nr<rows and nc<cols and nt<=k:\n                            dp[nr][nc][nd][nt]+=ways\n    return sum(dp[rows-1][cols-1][d][k] for d in range(2))\n\nassert count_paths(2,2,1)==2\nassert count_paths(2,2,0)==0\nassert count_paths(1,1,0)==1\nassert count_paths(1,3,0)==1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Не считайте первый ход сменой направления. Для 1×1 нужно отдельно учесть пустой путь.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range

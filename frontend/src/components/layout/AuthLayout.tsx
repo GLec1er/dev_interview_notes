@@ -3,6 +3,7 @@ import { CheckCircleOutline } from '@mui/icons-material';
 import { Outlet } from 'react-router-dom';
 import { useTokens } from '../../theme/tokens';
 import { Logo } from '../ui/Logo';
+import { PracticeMascot } from '../ui/PracticeMascot';
 import { ThemeToggle } from '../ThemeToggle';
 
 const POINTS = [
@@ -19,7 +20,10 @@ export const AuthLayout = () => {
       <Box sx={{ display: 'flex', flexDirection: 'column', px: { xs: 2.5, sm: 4 }, py: 3, minWidth: 0 }}>
         <Stack direction="row" alignItems="center" justifyContent="space-between">
           <Logo />
-          <ThemeToggle />
+          <Stack direction="row" alignItems="center" spacing={0.75}>
+            <PracticeMascot />
+            <ThemeToggle />
+          </Stack>
         </Stack>
         <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', py: { xs: 4, md: 6 } }}>
           <Box sx={{ width: '100%', maxWidth: 400 }}>

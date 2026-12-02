@@ -1,0 +1,30 @@
+slug: sql-classify-order-completeness
+title: Качество строк заказа по отсутствующим полям
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица orders(id int primary key, customer_id int, amount numeric, paid_at timestamptz) может иметь пропуски. Классифицируйте каждый заказ: complete, если все три поля заданы; missing_one, если отсутствует ровно одно; missing_multiple, если отсутствует хотя бы два. Пример (1,10,5,дата) → complete; (2,NULL,5,дата) → missing_one; (3,NULL,NULL,NULL) → missing_multiple. Верните id и класс, по id.'
+answer:
+- p: Сложите три индикатора IS NULL, приведённых к int, и используйте CASE по полученному количеству.
+- h: Ход решения
+- p: Каждое выражение IS NULL возвращает определённый boolean даже для NULL; приведение к int даёт 1 для пропуска и 0 для известного значения. Сумма от 0 до 3 напрямую определяет требуемый класс. Вычисляем её в CTE, чтобы не повторять выражение в каждом условии CASE. Нулевой amount считается известным значением, поскольку ноль и NULL различны. Аналогично пустота таблицы даёт пустой результат. Если бизнес-правило дополнительно запрещает отрицательные суммы или будущие даты, это отдельные проверки качества, а не отсутствие значения.
+- code: 'CREATE TEMP TABLE orders(id int primary key,customer_id int,amount numeric,paid_at timestamptz);
+
+    INSERT INTO orders VALUES (1,10,5,''2026-01-01+00''),(2,NULL,5,''2026-01-01+00''),(3,NULL,NULL,NULL),(4,10,0,''2026-01-01+00'');
+
+    WITH x AS (SELECT id,(customer_id IS NULL)::int+(amount IS NULL)::int+(paid_at IS NULL)::int AS missing FROM orders)
+
+    SELECT id,CASE WHEN missing=0 THEN ''complete'' WHEN missing=1 THEN ''missing_one'' ELSE ''missing_multiple'' END FROM x ORDER BY id;'
+  lang: sql
+  runnable: true
+  expect: '1|complete
+
+    2|missing_one
+
+    3|missing_multiple
+
+    4|complete'
+- warning: Проверка amount=0 не означает отсутствие значения. COUNT(amount) без группировки по id не решает задачу построчной классификации.
+sources:
+- https://www.postgresql.org/docs/15/functions-conditional.html

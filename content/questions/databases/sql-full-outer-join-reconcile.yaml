@@ -1,0 +1,35 @@
+slug: sql-full-outer-join-reconcile
+title: 'FULL OUTER JOIN: сверка двух таблиц'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Есть выгрузка платежей из биллинга и из банка. Найдите платежи, которые есть только в одной из систем, и платежи с разными суммами.
+- code: |
+    billing(payment_id, amount)
+    bank(payment_id, amount)
+  lang: text
+answer:
+- p: FULL OUTER JOIN сохраняет строки обеих таблиц, а недостающая сторона заполняется NULL. По NULL-ам легко определить, где расхождение.
+- h: Разбор
+- p: 'Сравнение сумм нужно делать через IS DISTINCT FROM, а не <>, иначе пары, где одна сторона NULL, пропадут из результата. COALESCE над ключами даёт единый идентификатор для вывода. Это шаблон для любых задач сверки данных: миграций, витрин и выгрузок.'
+- code: |
+    WITH billing(payment_id, amount) AS (VALUES (1, 100), (2, 200), (3, 300)),
+    bank(payment_id, amount) AS (VALUES (2, 200), (3, 350), (4, 400))
+    SELECT coalesce(b.payment_id, k.payment_id) AS payment_id,
+           CASE WHEN b.payment_id IS NULL THEN 'only_bank'
+                WHEN k.payment_id IS NULL THEN 'only_billing'
+                ELSE 'amount_mismatch' END AS problem
+    FROM billing b
+    FULL JOIN bank k ON k.payment_id = b.payment_id
+    WHERE b.payment_id IS NULL OR k.payment_id IS NULL OR b.amount IS DISTINCT FROM k.amount
+    ORDER BY 1;
+  lang: sql
+  runnable: true
+  expect: |
+    1|only_billing
+    3|amount_mismatch
+    4|only_bank
+- warning: FULL JOIN в PostgreSQL работает только с условиями, поддерживающими merge или hash join. Условие с OR в ON приводит к ошибке.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

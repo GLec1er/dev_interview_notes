@@ -1,0 +1,18 @@
+slug: db-planner-statistics
+title: "Как планировщик оценивает стоимость запроса и зачем нужен ANALYZE?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Откуда планировщик знает, сколько строк вернёт условие? Что делать, если оценки неверны?"
+answer:
+  - p: "Планировщик не выполняет запрос, а оценивает его по статистике таблиц: общее число строк, доля NULL, число различных значений, наиболее частые значения (MCV), гистограмма значений и корреляция с физическим порядком. Статистику собирает `ANALYZE` (вручную или autovacuum). Неточная статистика ведёт к плохим планам."
+  - h: "Как считается селективность"
+  - p: "Для `col = const` берётся доля из MCV-списка либо 1/n_distinct; для диапазона используется гистограмма. Условия по нескольким столбцам по умолчанию считаются независимыми, и селективности перемножаются. Для коррелированных столбцов (город и индекс, страна и язык) это даёт сильное занижение оценки."
+  - code: "SELECT attname, n_distinct, most_common_vals\nFROM pg_stats\nWHERE tablename = 'orders' AND attname = 'status';\n\n-- статистика по связанным столбцам\nCREATE STATISTICS orders_city_zip (dependencies) ON city, zip FROM orders;\nANALYZE orders;\n"
+    lang: sql
+  - p: "Что делать при плохих оценках: выполнить `ANALYZE`; увеличить `default_statistics_target` или `ALTER TABLE ... ALTER COLUMN ... SET STATISTICS` для столбца с неравномерным распределением; создать расширенную статистику (`CREATE STATISTICS`); упростить условия."
+  - warning: "После массовой загрузки или изменения доли данных запустите `ANALYZE` вручную: autovacuum может не успеть, а новая временная таблица вообще не имеет статистики до первого ANALYZE."
+sources:
+  - https://www.postgresql.org/docs/15/planner-stats.html
+  - https://www.postgresql.org/docs/15/sql-createstatistics.html

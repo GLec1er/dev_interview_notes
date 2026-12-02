@@ -1,4 +1,5 @@
 import type { RoadmapQuestionItem } from '../../services/roadmapService';
+import type { RoadmapStepMeta } from '../../services/roadmapService';
 import { DIFFICULTIES, normalizeDifficulty } from '../../utils/difficulty';
 import type { Difficulty } from '../../utils/difficulty';
 
@@ -27,25 +28,27 @@ export interface DifficultyBreakdown {
 
 const UNCATEGORIZED = 'uncategorized';
 
-// Бэкенд отдаёт category_name в /roadmaps/{slug}/detail, но в типе RoadmapQuestionItem этого поля нет.
-const getCategoryName = (item: RoadmapQuestionItem): string =>
-  'category_name' in item && typeof item.category_name === 'string' && item.category_name
-    ? item.category_name
-    : 'Без категории';
+const getStepTitle = (item: RoadmapQuestionItem): string =>
+  item.item_title || item.category_name || 'Без категории';
 
 export const sortByOrder = (items: RoadmapQuestionItem[]): RoadmapQuestionItem[] =>
   [...items].sort((a, b) => a.order - b.order);
 
-/** Шаги таймлайна — категории роадмапа в порядке первого вопроса каждой категории. */
-export const buildSteps = (items: RoadmapQuestionItem[]): RoadmapStep[] => {
+/** Шаги таймлайна: один шаг на элемент роадмапа, название берётся из шага, иначе из категории. */
+export const buildSteps = (items: RoadmapQuestionItem[], configuredSteps?: RoadmapStepMeta[]): RoadmapStep[] => {
   const groups = new Map<string, { id: string; title: string; items: RoadmapQuestionItem[] }>();
+  if (configuredSteps?.length) {
+    for (const step of [...configuredSteps].sort((a, b) => a.order - b.order)) {
+      groups.set(step.id, { id: step.id, title: step.title || 'Без категории', items: [] });
+    }
+  }
   for (const item of sortByOrder(items)) {
-    const id = item.category_id || UNCATEGORIZED;
+    const id = item.item_id || item.category_id || UNCATEGORIZED;
     const group = groups.get(id);
     if (group) {
       group.items.push(item);
     } else {
-      groups.set(id, { id, title: getCategoryName(item), items: [item] });
+      groups.set(id, { id, title: getStepTitle(item), items: [item] });
     }
   }
 
@@ -56,7 +59,7 @@ export const buildSteps = (items: RoadmapQuestionItem[]): RoadmapStep[] => {
     let status: StepStatus = 'future';
     if (total > 0 && completed === total) {
       status = 'completed';
-    } else if (!currentAssigned) {
+    } else if (total > 0 && !currentAssigned) {
       status = 'current';
       currentAssigned = true;
     }

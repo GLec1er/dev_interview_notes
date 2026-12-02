@@ -1,14 +1,22 @@
 import asyncio
-from datetime import datetime, timezone
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Any
 
+from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import SecurityUtils
 from app.schemas.user import UserCreate, UserLogin
+from app.core.configs import settings
+from app.repositories.password_reset import PasswordResetRepository
 from app.repositories.user import UserRepository
 from app.services.email import EmailService
 from app.core.loggers import log
+
+
+RESET_COOLDOWN_SECONDS = 60
 
 
 class AuthService:
@@ -85,11 +93,14 @@ class AuthService:
                 raise ValueError(f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes")
 
             # 5. Проверяем пароль
-            password_valid = False
+            # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
             try:
-                password_valid = self.security.verify_password(login_data.password, user.password)
-            except Exception as e:
-                log.error(f"❌ Ошибка проверки пароля: {e}")
+                password_valid = await self.security.averify_password(login_data.password, user.password)
+            except ValueError as e:
+                # passlib UnknownHashError/MalformedHashError наследуются от ValueError:
+                # битый хеш в БД. Наружу — общий ответ, внутри — error в лог и учёт попытки.
+                log.error(f"❌ Нераспознаваемый хеш пароля у пользователя {user.id}: {type(e).__name__}")
+                password_valid = False
 
             if not password_valid:
                 # 6. 💥 Атомарно обрабатываем неудачную попытку
@@ -113,7 +124,7 @@ class AuthService:
             log.info(f"✅ Успешный вход: {user.email}")
             return {
                 "user": user,
-                "tokens": self.security.create_tokens(user.id),
+                "tokens": self.security.create_tokens(user.id, user.token_version),
             }
             
         except ValueError as e:
@@ -121,60 +132,77 @@ class AuthService:
             raise
         except Exception as e:
             log.error(f"❌ Неожиданная ошибка при входе: {e}")
-            raise ValueError("Login failed")
+            raise
     
     
-    async def forgot_password(
+    @staticmethod
+    def hash_reset_token(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    async def request_password_reset(
         self,
         email: str,
-    ) -> Dict[str, Any]:
+        background_tasks: BackgroundTasks,
+    ) -> None:
         """
-        Восстановление пароля по email.
-        
-        1. Проверяет, существует ли пользователь с таким email
-        2. Генерирует новый пароль
-        3. Обновляет пароль в БД
-        4. Отправляет новый пароль на email
+        Запрос восстановления пароля.
+
+        Ничего не сообщает вызывающему о существовании аккаунта: для неизвестного
+        email просто выходит. Для известного — сохраняет sha256 одноразового токена,
+        коммитит и ставит отправку письма в BackgroundTasks (уже после commit).
         """
-        try:
-            email = email.lower().strip()
-            
-            # 1. Проверяем существование пользователя
-            user = await self.user_repository.get_by(email=email)
-            if not user:
-                log.warning(f"⚠️ Попытка восстановления пароля для несуществующего email: {email[:10]}...")
-                # Не раскрываем, существует ли пользователь
-                raise ValueError("If email exists, you will receive a message")
-            
-            # 2. Генерируем новый пароль
-            new_password = EmailService.generate_password()
-            
-            # 3. Хешируем и обновляем в БД
-            hashed_password = self.security.get_password_hash(new_password)
-            await self.user_repository.update_password(user.id, hashed_password)
-            
-            # 4. Отправляем email
-            email_sent = await self.email_service.send_password_reset_email(
-                to_email=user.email,
-                first_name=user.first_name,
-                new_password=new_password,
-            )
-            
-            if not email_sent:
-                log.warning(f"⚠️ Не удалось отправить email восстановления на {email}")
-                raise ValueError("Failed to send recovery email")
-            
-            log.info(f"✅ Пароль восстановлен для: {email}")
-            
-            return {
-                "message": "Новый пароль отправлен вам на email",
-                "email": email,
-                "password": new_password,  # В реальном приложении не возвращаем пароль в ответе
-            }
-            
-        except ValueError as e:
-            log.warning(f"⚠️ Ошибка восстановления пароля: {str(e)[:50]}")
-            raise
-        except Exception as e:
-            log.error(f"❌ Неожиданная ошибка при восстановлении пароля: {e}")
-            raise ValueError("Password recovery failed")
+        email = email.lower().strip()
+        user = await self.user_repository.get_by(email=email, is_active=True)
+        if not user:
+            log.info("Запрос восстановления для неизвестного email")
+            return
+
+        now = datetime.now(timezone.utc)
+        token = secrets.token_urlsafe(32)
+        expires_at = now + timedelta(
+            minutes=settings.email.password_reset_expire_minutes,
+        )
+
+        reset_repo = PasswordResetRepository(self.user_repository.session)
+        # Лимит по email: свежий токен уже есть — новый не выпускаем и письмо не шлём
+        if await reset_repo.has_recent(user.id, RESET_COOLDOWN_SECONDS):
+            log.info("Повторный запрос сброса пароля в пределах cooldown, письмо не отправлено")
+            return
+        await reset_repo.invalidate_active(user.id, now)
+        await reset_repo.create(user.id, self.hash_reset_token(token), expires_at)
+        await self.user_repository.session.commit()
+
+        reset_url = (
+            f"{settings.email.frontend_base_url.rstrip('/')}"
+            f"/reset-password?token={token}"
+        )
+        background_tasks.add_task(
+            self.email_service.send_password_reset_email,
+            user.email,
+            user.first_name,
+            reset_url,
+        )
+
+    async def reset_password(self, token: str, new_password: str) -> None:
+        """Сменить пароль по одноразовому токену. ValueError — токен недействителен."""
+        session = self.user_repository.session
+        now = datetime.now(timezone.utc)
+
+        reset_repo = PasswordResetRepository(session)
+        token_hash = self.hash_reset_token(token)
+        # Сначала дешёвая проверка: с мусорным токеном bcrypt не запускаем (защита от CPU-DoS)
+        if not await reset_repo.is_valid(token_hash, now):
+            await session.rollback()
+            raise ValueError("Invalid or expired token")
+
+        # Хеш считаем до consume: bcrypt медленный, не держим блокировку строки
+        hashed_password = await self.security.aget_password_hash(new_password)
+
+        user_id = await reset_repo.consume(token_hash, now)
+        if user_id is None:
+            await session.rollback()
+            raise ValueError("Invalid or expired token")
+
+        await self.user_repository.set_password_no_commit(user_id, hashed_password)
+        await session.commit()
+        log.info(f"✅ Пароль сброшен по токену для пользователя: {user_id}")

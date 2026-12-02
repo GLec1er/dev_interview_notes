@@ -1,0 +1,24 @@
+slug: python-classmethod-staticmethod
+title: "Чем отличаются @classmethod и @staticmethod от обычного метода?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Объясните разницу между методом экземпляра, classmethod и staticmethod. Когда использовать каждый?"
+answer:
+  - p: "Обычный метод получает экземпляр (`self`), `@classmethod` получает класс (`cls`), `@staticmethod` не получает ничего неявно и является просто функцией внутри пространства имён класса. `classmethod` применяют для альтернативных конструкторов и операций над классом; `staticmethod` для вспомогательных функций, логически относящихся к классу."
+  - code: "from datetime import date\n\nclass Person:\n    species = \"human\"\n\n    def __init__(self, name, born):\n        self.name = name\n        self.born = born\n\n    @classmethod\n    def from_string(cls, s):\n        name, year = s.split(\",\")\n        return cls(name, int(year))\n\n    @staticmethod\n    def is_adult(age):\n        return age >= 18\n\n    def age(self, today_year):\n        return today_year - self.born\n\np = Person.from_string(\"ann,2000\")\nprint(p.name, p.age(2024), Person.is_adult(p.age(2024)))\n"
+    lang: python
+    runnable: true
+    expect: "ann 24 True"
+  - h: "Наследование и cls"
+  - p: "Главное преимущество `classmethod` перед `staticmethod` или функцией модуля: он знает фактический класс вызова, поэтому альтернативный конструктор в подклассе вернёт подкласс."
+  - code: "class A:\n    @classmethod\n    def make(cls):\n        return cls()\n\nclass B(A):\n    pass\n\nprint(type(A.make()).__name__, type(B.make()).__name__)\n"
+    lang: python
+    runnable: true
+    expect: "A B"
+  - warning: "Если внутри `staticmethod` вы жёстко пишете имя класса, он ломается при наследовании и переименовании. Если ему нужен класс, делайте `classmethod`. Если ему ничего не нужно из класса, часто лучше обычная функция модуля."
+  - info: "Все три формы реализованы через дескрипторы: функция привязывает `self`, `classmethod` привязывает класс, `staticmethod` возвращает функцию как есть."
+sources:
+  - https://docs.python.org/3/library/functions.html#classmethod
+  - https://docs.python.org/3/library/functions.html#staticmethod

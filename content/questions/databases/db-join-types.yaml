@@ -1,0 +1,18 @@
+slug: db-join-types
+title: "Какие бывают JOIN в SQL?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Объясните INNER, LEFT, RIGHT, FULL и CROSS JOIN на примере."
+answer:
+  - p: "JOIN объединяет строки двух таблиц по условию. `INNER JOIN` возвращает только совпавшие пары. `LEFT JOIN` сохраняет все строки левой таблицы, подставляя NULL, если справа пары нет. `RIGHT` симметричен ему. `FULL JOIN` сохраняет строки обеих сторон. `CROSS JOIN` даёт декартово произведение без условия."
+  - h: "Пример"
+  - code: "CREATE TABLE a (id int);\nCREATE TABLE b (id int);\nINSERT INTO a VALUES (1), (2), (3);\nINSERT INTO b VALUES (2), (3), (4);\nSELECT kind, n FROM (\n  SELECT 'inner' AS kind, count(*) AS n FROM a JOIN b USING (id)\n  UNION ALL SELECT 'left', count(*) FROM a LEFT JOIN b USING (id)\n  UNION ALL SELECT 'full', count(*) FROM a FULL JOIN b USING (id)\n  UNION ALL SELECT 'cross', count(*) FROM a CROSS JOIN b\n) s ORDER BY n, kind;\n"
+    lang: sql
+    runnable: true
+    expect: "inner|2\nleft|3\nfull|4\ncross|9\n"
+  - p: "Частые задачи: «найти строки без пары» решается `LEFT JOIN ... WHERE b.id IS NULL` (anti-join), либо `NOT EXISTS`. Условие на правую таблицу в `WHERE` превращает `LEFT JOIN` фактически в `INNER`, поэтому такие условия переносят в `ON`."
+  - warning: "JOIN по неуникальному ключу умножает строки: сумма по результату может быть завышена. Перед агрегацией проверяйте кардинальность связи или агрегируйте в подзапросе."
+sources:
+  - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-JOIN

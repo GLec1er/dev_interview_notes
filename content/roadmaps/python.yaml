@@ -1,0 +1,35 @@
+slug: python
+title: Python
+profession: Python-разработчик
+description: От модели данных Python до типизации, конкурентности и диагностики приложений.
+steps:
+  - title: Объекты, типы и изменяемость
+    category: python
+    questions: [python-everything-is-object, python-is-vs-equals, python-mutable-vs-immutable, python-list-vs-tuple, python-shallow-vs-deep-copy]
+  - title: Коллекции и сортировка
+    category: python
+    questions: [python-dict-operations-and-order, python-set-operations, python-hash-eq-contract, python-collections-counter-deque, python-stable-sorting]
+  - title: Функции, области видимости и декораторы
+    category: python
+    questions: [python-args-kwargs, python-mutable-default-args, python-legb-scope, python-closures, python-late-binding-closures, python-functools-wraps]
+  - title: Итераторы и генераторы
+    category: python
+    questions: [python-iterator-protocol, python-generators-basics, python-generator-expression-vs-list-comp, python-yield-from, python-itertools-essentials]
+  - title: Классы и поиск атрибутов
+    category: python
+    questions: [python-instance-vs-class-attributes, python-inheritance, python-super, python-mro-c3, python-descriptors, python-dataclasses]
+  - title: Ошибки и управление ресурсами
+    category: python
+    questions: [python-exceptions-try-else-finally, python-exception-chaining, python-context-manager-protocol, python-contextlib-contextmanager]
+  - title: Модули, окружение и типизация
+    category: python
+    questions: [python-venv, python-import-system, python-circular-imports, python-typing-basics, python-generics-typevar, python-protocol-vs-abc]
+  - title: Потоки и процессы
+    category: python
+    questions: [python-gil, python-threading-vs-multiprocessing, python-threading-lock-race, python-concurrent-futures, python-queue-producer-consumer]
+  - title: Асинхронный код
+    category: python
+    questions: [python-asyncio-basics, python-asyncio-blocking-call, python-asyncio-gather-taskgroup, python-exception-groups, python-wsgi-vs-asgi]
+  - title: Тестирование, память и производительность
+    category: python
+    questions: [python-pytest-fixtures, python-mock-patch, python-logging-basics, python-reference-counting-gc, python-weakref, python-profiling]

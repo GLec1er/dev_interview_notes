@@ -1,0 +1,18 @@
+slug: db-deadlock
+title: "Что такое deadlock и как с ним бороться?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое взаимоблокировка в БД? Как она обнаруживается и как её избежать?"
+answer:
+  - p: "Deadlock — ситуация, когда транзакции по кругу ждут блокировки друг друга и ни одна не может продолжить. PostgreSQL обнаруживает цикл ожиданий через `deadlock_timeout` (по умолчанию 1 с), прерывает одну из транзакций ошибкой `deadlock detected` (SQLSTATE `40P01`), остальные продолжают."
+  - h: "Классический пример"
+  - code: "-- сессия A                          -- сессия B\nBEGIN;                               BEGIN;\nUPDATE acc SET b=b-1 WHERE id=1;     UPDATE acc SET b=b-1 WHERE id=2;\nUPDATE acc SET b=b+1 WHERE id=2;     UPDATE acc SET b=b+1 WHERE id=1;\n-- A ждёт B, B ждёт A: deadlock\n"
+    lang: sql
+  - p: "Как избежать: брать блокировки в едином порядке (например, всегда по возрастанию id); держать транзакции короткими; обновлять строки пачкой одним запросом с `ORDER BY id`; на уровне приложения повторять транзакцию при `40P01`; не смешивать DDL и интенсивную запись в одной транзакции."
+  - p: "Диагностика: лог сервера содержит процессы и запросы, участвовавшие в цикле (`log_lock_waits = on` помогает находить длительные ожидания), а `pg_locks` вместе с `pg_stat_activity` показывает, кто кого держит."
+  - warning: "Deadlock возможен и без явных блокировок: например, из-за внешних ключей (FOR KEY SHARE на родителе) или конкурентных вставок с уникальным индексом. Поэтому повтор транзакции обязателен, а не «на случай»."
+sources:
+  - https://www.postgresql.org/docs/15/explicit-locking.html#LOCKING-DEADLOCKS
+  - https://www.postgresql.org/docs/15/runtime-config-locks.html

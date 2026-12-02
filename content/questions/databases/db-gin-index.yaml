@@ -1,0 +1,21 @@
+slug: db-gin-index
+title: "Что такое GIN-индекс и для каких данных он подходит?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Для чего используется GIN-индекс в PostgreSQL? Приведите примеры."
+answer:
+  - p: "GIN (Generalized Inverted Index) — инвертированный индекс: для каждого элемента составного значения (слово в документе, ключ в jsonb, элемент массива) он хранит список строк, где этот элемент встречается. Подходит для вопросов «содержит ли значение такой-то элемент», а именно для полнотекстового поиска, `jsonb`, массивов и `pg_trgm`."
+  - h: "Пример с jsonb"
+  - code: "CREATE TABLE events (id int, payload jsonb);\nINSERT INTO events VALUES (1, '{\"type\":\"click\",\"tags\":[\"a\",\"b\"]}'), (2, '{\"type\":\"view\",\"tags\":[\"c\"]}');\nCREATE INDEX events_payload_gin ON events USING gin (payload);\nSELECT id FROM events WHERE payload @> '{\"type\":\"click\"}';\n"
+    lang: sql
+    runnable: true
+    expect: "1\n"
+  - p: "Оператор `@>` (содержит), `?` (ключ существует), `&&` для массивов и `@@` для tsvector ускоряются GIN. Для сравнения значений по определённому пути (`payload->>'type' = ...`) лучше индекс B-tree по выражению: он компактнее."
+  - h: "Цена"
+  - p: "Вставка в GIN дорогая: одна строка порождает много записей в индексе. Чтобы смягчить, GIN копит изменения в pending list (параметр `fastupdate`) и сливает пачкой при vacuum или переполнении. Поиск при этом может чуть замедлиться, пока список не очищен."
+  - warning: "GIN не поддерживает сортировку и не может быть уникальным. Для near-neighbour и геоданных используют GiST или SP-GiST, для огромных упорядоченных данных (логи по времени) BRIN."
+sources:
+  - https://www.postgresql.org/docs/15/gin.html
+  - https://www.postgresql.org/docs/15/textsearch-indexes.html

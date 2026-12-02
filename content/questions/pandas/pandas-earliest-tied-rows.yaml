@@ -1,0 +1,16 @@
+slug: pandas-earliest-tied-rows
+title: Все строки с самой ранней датой группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame user типа string, order_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; order_id уникален. Для каждого пользователя верните все строки с минимальным ts, включая совпадающие времена, в порядке user и order_id. Пример A: (1,10:00),(2,10:00),(3,11:00) → ID 1 и 2; B: одна строка → она же. Пустой вход даёт пустой результат.'
+answer:
+- p: Вычислите минимальное время по группе через transform('min'), сравните каждую строку с ним и отсортируйте оставшиеся строки.
+- h: Ход решения
+- p: Transform возвращает минимальное значение в том же индексе, что и исходная таблица, поэтому маска отбирает все строки с минимальным временем, а не одного произвольного победителя. При одинаковых временах несколько заказов остаются разными благодаря order_id. Сортировка результата по user и order_id задаёт стабильный контракт выдачи независимо от исходного порядка. Пустая таблица остаётся пустой. Поскольку по условию ts заполнен, не возникает вопроса, должны ли строки с NaT участвовать в сравнении; при изменении схемы это нужно определить отдельно.
+- code: "import pandas as pd\n\ndef earliest(df):\n    first=df.groupby('user')['ts'].transform('min')\n    return df.loc[df['ts'].eq(first)].sort_values(['user','order_id']).reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'order_id':pd.Series([1,2,3,4],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 12:00Z'],utc=True)})\nassert earliest(df)['order_id'].tolist()==[1,2,4]\nassert earliest(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: drop_duplicates(keep='first') оставил бы только одну из строк с одинаковым минимальным временем и нарушил условие.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html

@@ -1,0 +1,31 @@
+slug: sql-find-duplicates-having
+title: Найти дубликаты по email
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: В таблице пользователей одна и та же почта может быть записана несколько раз с разным регистром. Выведите такие адреса и число записей.
+- code: |
+    users(id, email)
+  lang: text
+answer:
+- p: Группируем по нормализованному значению (lower) и оставляем группы, где count(*) больше 1.
+- h: Разбор
+- p: Дубликаты почти всегда ищут через GROUP BY и HAVING count(*) > 1. Здесь важно, что сравнение должно быть регистронезависимым, поэтому группировка идёт по lower(email). Чтобы потом понять, какие именно строки удалять, используют оконную функцию row_number или array_agg(id).
+- code: |
+    WITH users(id, email) AS (
+      VALUES (1, 'Ann@x.io'), (2, 'bob@x.io'), (3, 'ann@x.io'), (4, 'cat@x.io'), (5, 'BOB@x.io'), (6, 'bob@x.io')
+    )
+    SELECT lower(email) AS email, count(*) AS cnt, array_agg(id ORDER BY id) AS ids
+    FROM users
+    GROUP BY lower(email)
+    HAVING count(*) > 1
+    ORDER BY email;
+  lang: sql
+  runnable: true
+  expect: |
+    ann@x.io|2|{1,3}
+    bob@x.io|3|{2,5,6}
+- info: 'Чтобы запретить дубликаты на уровне базы, создайте уникальный индекс по выражению: CREATE UNIQUE INDEX ON users (lower(email)).'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

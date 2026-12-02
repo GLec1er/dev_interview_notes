@@ -1,0 +1,36 @@
+slug: sql-date-interval-arithmetic
+title: 'Даты и интервалы: возраст, разница и окно в 7 дней'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Для каждого пользователя определите, вернулся ли он в течение 7 дней после регистрации, и сколько дней прошло до первого заказа.
+- code: |
+    users(id, registered_at)
+    orders(user_id, created_at)
+  lang: text
+answer:
+- p: Разность двух значений date даёт целое число дней, а прибавление интервала сдвигает дату. Границу окна следует задать явно и без путаницы с включением.
+- h: Разбор
+- p: 'Если оба значения типа date, d2 - d1 возвращает integer. Для timestamp результат это interval, и дни достают через extract(day FROM ...). Условие вида created_at < registered_at + INTERVAL ''7 days'' означает полуоткрытое окно: первые семь суток, и день 7 не включается.'
+- code: |
+    WITH users(id, registered_at) AS (
+      VALUES (1, DATE '2024-01-01'), (2, '2024-01-01'), (3, '2024-01-10')
+    ),
+    orders(user_id, created_at) AS (
+      VALUES (1, DATE '2024-01-03'), (1, '2024-01-20'), (2, '2024-01-09'), (3, '2024-01-10')
+    )
+    SELECT u.id,
+           min(o.created_at) - u.registered_at AS days_to_first,
+           bool_or(o.created_at >= u.registered_at AND o.created_at < u.registered_at + 7) AS returned_7d
+    FROM users u LEFT JOIN orders o ON o.user_id = u.id
+    GROUP BY u.id, u.registered_at ORDER BY u.id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|2|t
+    2|8|f
+    3|0|t
+- warning: date + integer прибавляет дни, но timestamp + integer не работает. Используйте INTERVAL, чтобы запрос не зависел от типа.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

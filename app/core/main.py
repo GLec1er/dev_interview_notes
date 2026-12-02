@@ -1,17 +1,20 @@
 """Основная точка входа FastAPI приложения."""
 
 from contextlib import asynccontextmanager
-from datetime import datetime
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.core.configs import settings
 from app.core.middleware import CookieAuthMiddleware
 from app.db.models.base import Base
 from app.db.database import engine
+from app.core.auth import check_password_backend
 from app.core.loggers import log
+from app.routers.home import router as home_router
 from app.routers.questions import router as question_router
 from app.routers.answers import router as answer_router
 from app.routers.category import router as category_router
@@ -25,6 +28,7 @@ from app.routers.roadmap import router as roadmap_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_password_backend()  # падаем на старте, если нет bcrypt
     # log.info("Создание таблиц в БД...")
     # async with engine.begin() as conn:
     #     await conn.run_sync(Base.metadata.create_all)
@@ -33,11 +37,16 @@ async def lifespan(app: FastAPI):
     log.info("Завершение работы приложения...")
 
 
+_docs_enabled = not settings.is_production
 app = FastAPI(
     title=settings.app.app_name,
     description=settings.app.app_description,
     version=settings.app.app_version,
     lifespan=lifespan,
+    # В production документация и схема отключены
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
 )
 
 
@@ -53,6 +62,7 @@ app.add_middleware(CookieAuthMiddleware)
 
 
 # Root endpoint
+app.include_router(home_router)
 app.include_router(question_router)
 app.include_router(answer_router)
 app.include_router(category_router)
@@ -64,7 +74,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 
 
-@app.get("/")
+@app.get("/", response_model=dict[str, str])
 async def root():
     """Root endpoint."""
     return {
@@ -74,39 +84,19 @@ async def root():
     }
 
 
-@app.get("/health")
-async def health():
-    """Health check endpoint with detailed information."""
-    try:
-        # Проверка для asyncpg
-        async with engine.connect() as conn:
-            # Способ 1
-            await conn.scalar(text("SELECT 1"))
-            # Способ 2 - получение версии базы данных
-            version = await conn.scalar(text("SELECT version()"))
-            
-        db_status = {
-            "status": "healthy",
-            "database_version": version.split()[1] if version else "unknown"
-        }
-    except Exception as e:
-        db_status = {
-            "status": "unhealthy",
-            "error": str(e)
-        }
-    
-    health_info = {
-        "status": "healthy",
-        "timestamp": datetime.now().isoformat(),
-        "service": settings.app.app_name,
-        "version": settings.app.app_version,
-        "environment": settings.app.environment,
-        "dependencies": {
-            "database": db_status,
-        }
-    }
+@app.get("/health/live", response_model=dict[str, str])
+async def health_live():
+    """Liveness: процесс жив и отвечает. Не ходит в БД."""
+    return {"status": "ok"}
 
-    if db_status.get("status") != "healthy":
-        health_info["status"] = "degraded"
-        
-    return health_info
+
+@app.get("/health/ready", response_model=dict[str, str])
+async def health_ready():
+    """Readiness: БД доступна. При сбое 503 без деталей (текст ошибки только в лог)."""
+    try:
+        async with engine.connect() as conn:
+            await conn.scalar(text("SELECT 1"))
+    except Exception as e:
+        log.error(f"Readiness check failed: {e}")
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return {"status": "ok"}

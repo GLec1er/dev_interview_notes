@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.question import QuestionResponse
+
 
 class CompanyBase(BaseModel):
     """Базовая схема компании."""
@@ -91,6 +93,14 @@ class CompanyWithQuestionsResponse(CompanyResponse):
 
     class Config:
         from_attributes = True
+
+
+class CompanyQuestionsResponse(BaseModel):
+    """Страница вопросов компании (публикуемые вопросы и ответы)."""
+    items: List[QuestionResponse]
+    total: int
+    page: int
+    page_size: int
 
 
 class CompanyListResponse(BaseModel):

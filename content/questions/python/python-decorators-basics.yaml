@@ -1,0 +1,24 @@
+slug: python-decorators-basics
+title: "Что такое декоратор в Python и как он работает?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Объясните, что такое декоратор. Что значит запись @decorator над функцией?"
+answer:
+  - p: "Декоратор это вызываемый объект, принимающий функцию и возвращающий другую (обычно обёртку). Запись `@deco` над `def f` эквивалентна `f = deco(f)` и выполняется один раз при определении. Через декораторы добавляют логирование, кеширование, проверку прав, замер времени, не меняя код самой функции."
+  - h: "Пример: замер вызовов"
+  - code: "def count_calls(func):\n    def wrapper(*args, **kwargs):\n        wrapper.calls += 1\n        return func(*args, **kwargs)\n    wrapper.calls = 0\n    return wrapper\n\n@count_calls\ndef greet(name):\n    return f\"hi {name}\"\n\nprint(greet(\"a\"))\nprint(greet(\"b\"))\nprint(greet.calls)\n"
+    lang: python
+    runnable: true
+    expect: "hi a\nhi b\n2"
+  - p: "Функции в Python объекты первого класса и замыкания запоминают внешние переменные, поэтому `wrapper` видит `func`. Обёртка принимает `*args, **kwargs`, чтобы подходить под любую сигнатуру, и обязана вернуть результат оригинала."
+  - h: "Порядок применения"
+  - code: "def a(f):\n    print(\"decorate with a\")\n    return lambda: \"a(\" + f() + \")\"\n\ndef b(f):\n    print(\"decorate with b\")\n    return lambda: \"b(\" + f() + \")\"\n\n@a\n@b\ndef f():\n    return \"f\"\n\nprint(f())\n"
+    lang: python
+    runnable: true
+    expect: "decorate with b\ndecorate with a\na(b(f))"
+  - warning: "Без `functools.wraps` обёртка теряет имя и docstring оригинала, что ломает отладку и интроспекцию. Не забывайте возвращать значение из обёртки."
+sources:
+  - https://docs.python.org/3/glossary.html#term-decorator
+  - https://peps.python.org/pep-0318/

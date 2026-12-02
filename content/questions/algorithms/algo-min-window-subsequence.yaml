@@ -1,0 +1,18 @@
+slug: algo-min-window-subsequence
+title: Кратчайший участок, содержащий заданную подпоследовательность
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Даны строки source и target. Найдите кратчайший непрерывный участок source, в котором target встречается как подпоследовательность. При равной длине выберите самый левый участок; если подходящего нет, верните пустую строку. Пустой target тоже даёт пустую строку. Примеры: source=''abcdebdde'', target=''bde'' → ''bcde''; source=''abc'', target=''ac'' → ''abc''.'
+answer:
+- p: Для каждого начала, совпадающего с первым символом target, проходите вправо, сопоставляя следующий нужный символ. При полном совпадении сравните длину окна с лучшей.
+- h: Инвариант и сложность
+- p: 'Для фиксированного начала жадное сопоставление каждого символа target с самым ранним доступным символом source даёт самый ранний возможный конец: более поздний выбор не оставит больше пространства для последующих символов. Перебрав все возможные начала, получаем глобально кратчайшее окно; обновление только при строго меньшей длине сохраняет левейшее при равенстве. Если из очередного начала остатка строки недостаточно, подходящего окна для него нет. Прямое решение занимает O(n²) времени в худшем случае и O(1) памяти кроме возвращаемого среза. Для больших входов можно обсудить DP или индексы следующих вхождений.'
+- code: "def min_subsequence_window(source,target):\n    if not target:\n        return ''\n    best_start = -1\n    best_len = len(source)+1\n    for start,char in enumerate(source):\n        if char != target[0]:\n            continue\n        j = 0\n        for end in range(start,len(source)):\n            if source[end] == target[j]:\n                j += 1\n                if j == len(target):\n                    length = end-start+1\n                    if length < best_len:\n                        best_start,best_len = start,length\n                    break\n    return '' if best_start < 0 else source[best_start:best_start+best_len]\n\nassert min_subsequence_window('abcdebdde','bde') == 'bcde'\nassert min_subsequence_window('abc','ac') == 'abc'\nassert min_subsequence_window('ab','c') == ''\nassert min_subsequence_window('abc','') == ''\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Порядок символов target важен: обычная задача минимального окна по частотам символов имеет другой контракт. Индексы и длина считаются по элементам строк Python.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str

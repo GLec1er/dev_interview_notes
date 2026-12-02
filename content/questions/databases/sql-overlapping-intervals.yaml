@@ -1,0 +1,31 @@
+slug: sql-overlapping-intervals
+title: Пересекающиеся бронирования
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: Даны бронирования номеров с датами заезда и выезда. Найдите пары броней одного номера, которые пересекаются по времени.
+- code: |
+    bookings(id, room, check_in, check_out)
+  lang: text
+answer:
+- p: Два интервала [a1, a2) и [b1, b2) пересекаются, когда a1 < b2 и b1 < a2. Самосоединение с условием b.id > a.id убирает зеркальные пары.
+- h: Разбор
+- p: 'Условие пересечения легко запомнить через обратное: интервалы не пересекаются, если один заканчивается не позже начала другого. Полуоткрытая запись [заезд, выезд) значит, что гость, который уезжает в день, когда другой заезжает, не создаёт конфликт. В продакшене для такого контроля используют ограничение EXCLUDE с диапазонным типом daterange и gist-индексом.'
+- code: |
+    WITH bookings(id, room, check_in, check_out) AS (
+      VALUES (1, 101, DATE '2024-05-01', DATE '2024-05-05'), (2, 101, '2024-05-04', '2024-05-08'),
+             (3, 101, '2024-05-08', '2024-05-10'), (4, 102, '2024-05-02', '2024-05-06')
+    )
+    SELECT a.id AS booking_a, b.id AS booking_b, a.room
+    FROM bookings a
+    JOIN bookings b ON b.room = a.room AND b.id > a.id
+     AND a.check_in < b.check_out AND b.check_in < a.check_out
+    ORDER BY 1, 2;
+  lang: sql
+  runnable: true
+  expect: |
+    1|2|101
+- info: 'Ограничение на уровне базы надёжнее проверки в приложении: EXCLUDE USING gist (room WITH =, daterange(check_in, check_out) WITH &&).'
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,79 @@
+slug: algo-serialize-deserialize-binary-tree
+title: Сериализация и десериализация бинарного дерева
+category: algorithms
+difficulty: hard
+companies:
+- company: amazon
+  source: https://www.fastprep.io/problems/amazon-serialize-deserialize-binary-tree
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+question:
+- p: Придумайте способ превратить бинарное дерево в строку и восстановить из неё точно такое же дерево. Формат вы выбираете сами.
+answer:
+- p: 'Достаточно обхода в глубину в прямом порядке (preorder) с явными маркерами пустых мест. Строка вида `1,2,#,#,3,#,#` однозначно задаёт форму дерева: при чтении мы знаем, где закончилось поддерево.'
+- h: Идея решения
+- p: 'Сериализация: рекурсивно пишем значение узла, затем левое и правое поддерево, для пустого узла пишем `#`. Десериализация читает токены по очереди через итератор: токен `#` означает пустой узел, иначе создаём узел и рекурсивно читаем левого, затем правого ребёнка. Обход по уровням тоже подходит, это формат, который использует LeetCode.'
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def serialize(root):
+        out = []
+
+        def go(n):
+            if n is None:
+                out.append('#')
+                return
+            out.append(str(n.val))
+            go(n.left)
+            go(n.right)
+
+        go(root)
+        return ','.join(out)
+
+
+    def deserialize(s):
+        it = iter(s.split(','))
+
+        def go():
+            tok = next(it)
+            if tok == '#':
+                return None
+            n = Node(int(tok))
+            n.left = go()
+            n.right = go()
+            return n
+
+        return go()
+
+
+    tree = build([1, 2, 3, None, None, 4, 5])
+    s = serialize(tree)
+    assert serialize(deserialize(s)) == s
+    assert deserialize(serialize(None)) is None
+    print(s)
+  lang: python
+  runnable: true
+  expect: |
+    1,2,#,#,3,4,#,#,5,#,#
+- h: Сложность
+- p: Время O(n) на каждую операцию, память O(n) на строку плюс O(h) на рекурсию.
+- warning: Без маркеров пустых мест строку нельзя разобрать однозначно. Значения с запятой или отрицательные числа нужно учитывать при выборе разделителя. Для глубоких деревьев рекурсия опасна, тогда используйте итеративный BFS-формат. Если значения могут быть произвольными строками, нужно экранирование.
+- info: Эта задача проверяет умение проектировать формат данных, а не только обходить дерево. Обсудите, как сделать строку короче, и поговорите про версионирование формата.
+sources:
+- https://leetcode.com/problems/serialize-and-deserialize-binary-tree/

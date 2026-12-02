@@ -7,7 +7,7 @@ from sqlalchemy import func, select, delete, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.db.models.question import Category, Question
+from app.db.models.question import Category, Question, RoadmapItem
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
@@ -200,23 +200,23 @@ class CategoryRepository(BaseRepository[Category, CategoryCreate, CategoryUpdate
             log.error(f"❌ Ошибка при обновлении категории: {str(e)}")
             raise
 
+    async def count_dependents(self, category_id: UUID) -> tuple[int, int]:
+        """Все вопросы (включая черновики) и шаги роадмапов, ссылающиеся на категорию."""
+        questions = await self.session.scalar(
+            select(func.count()).select_from(Question).where(Question.category_id == category_id)
+        )
+        steps = await self.session.scalar(
+            select(func.count()).select_from(RoadmapItem).where(RoadmapItem.category_id == category_id)
+        )
+        return questions or 0, steps or 0
+
     async def delete(self, category_id: UUID) -> bool:
-        """Удаление категории.
-        
-        Args:
-            category_id: UUID категории
-            
+        """Удаление категории (вопросы не трогаем: проверка зависимостей в сервисе).
+
         Returns:
             True если категория удалена, False если не найдена
         """
         try:
-            # Удаляем связи с вопросами
-            delete_links_stmt = delete(Question).where(
-                Question.category_id == category_id
-            )
-            await self.session.execute(delete_links_stmt)
-            
-            # Удаляем саму категорию
             stmt = delete(Category).where(Category.id == category_id)
             result = await self.session.execute(stmt)
             
@@ -252,120 +252,4 @@ class CategoryRepository(BaseRepository[Category, CategoryCreate, CategoryUpdate
             return result.scalars().all()
         except Exception as e:
             log.error(f"❌ Ошибка при получении категорий для вопроса: {str(e)}")
-            raise
-
-    async def add_category_to_question(
-        self,
-        question_id: UUID,
-        category_id: UUID,
-    ) -> bool:
-        """Добавить категорию к вопросу.
-        
-        Args:
-            question_id: UUID вопроса
-            category_id: UUID категории
-            
-        Returns:
-            True если связь добавлена, False если уже существует
-        """
-        try:
-            # Проверяем, существует ли уже связь
-            check_stmt = select(Question).where(
-                and_(
-                    Question.id == question_id,
-                    Question.category_id == category_id,
-                )
-            )
-            result = await self.session.execute(check_stmt)
-            existing = result.scalar_one_or_none()
-            
-            if existing:
-                log.debug(f"⚠️ Связь уже существует: question={question_id}, category={category_id}")
-                return False
-            
-            # Создаем новую связь
-            link = Question(
-                id=question_id,
-                category_id=category_id,
-            )
-            self.session.add(link)
-            await self.session.flush()
-            
-            log.info(f"✅ Категория {category_id} добавлена к вопросу {question_id}")
-            return True
-        except Exception as e:
-            log.error(f"❌ Ошибка при добавлении категории к вопросу: {str(e)}")
-            raise
-
-    async def remove_category_from_question(
-        self,
-        question_id: UUID,
-        category_id: UUID,
-    ) -> bool:
-        """Удалить категорию из вопроса.
-        
-        Args:
-            question_id: UUID вопроса
-            category_id: UUID категории
-            
-        Returns:
-            True если связь удалена, False если не найдена
-        """
-        try:
-            stmt = delete(Question).where(
-                and_(
-                    Question.id == question_id,
-                    Question.category_id == category_id,
-                )
-            )
-            result = await self.session.execute(stmt)
-            
-            if result.rowcount > 0:
-                log.info(f"✅ Категория {category_id} удалена из вопроса {question_id}")
-                return True
-            else:
-                log.warning(f"⚠️ Связь не найдена: question={question_id}, category={category_id}")
-                return False
-        except Exception as e:
-            log.error(f"❌ Ошибка при удалении категории из вопроса: {str(e)}")
-            raise
-
-    async def set_question_categories(
-        self,
-        question_id: UUID,
-        category_ids: List[UUID],
-    ) -> List[Category]:
-        """Установить категории для вопроса (заменить существующие).
-        
-        Args:
-            question_id: UUID вопроса
-            category_ids: Список ID категорий
-            
-        Returns:
-            Список установленных категорий
-        """
-        try:
-            # Удаляем все существующие связи
-            delete_stmt = delete(Question).where(
-                Question.id == question_id
-            )
-            await self.session.execute(delete_stmt)
-            
-            # Добавляем новые связи
-            for category_id in category_ids:
-                link = Question(
-                    id=question_id,
-                    category_id=category_id,
-                )
-                self.session.add(link)
-            
-            await self.session.flush()
-            
-            # Получаем обновленный список категорий
-            categories = await self.get_categories_for_question(question_id)
-            log.info(f"✅ Установлены {len(categories)} категорий для вопроса {question_id}")
-            
-            return categories
-        except Exception as e:
-            log.error(f"❌ Ошибка при установке категорий для вопроса: {str(e)}")
             raise

@@ -1,0 +1,26 @@
+slug: sql-first-crossing-cumulative-limit
+title: Первый момент достижения накопленного лимита
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица deposits(account_id int not null, id int primary key, ts int not null, amount int not null) содержит неотрицательные пополнения. Для каждого счёта найдите id первого события, после которого накопленная сумма стала не меньше 10; если порог не достигнут, счёт не выводите. Порядок (ts,id). Пример суммы 4,3,5 → третий id; 2,2 → результата нет. Совпадающие ts упорядочиваются id.
+answer:
+- p: Вычислите нарастающую сумму по счёту и порядку событий, затем среди строк с суммой ≥10 выберите первую с ROW_NUMBER.
+- h: Ход решения
+- p: Оконный SUM с явной рамкой ROWS считает все пополнения до текущего события включительно. Уникальный id задаёт порядок совпадающих времён. После фильтрации достигших порога вторая нумерация выделяет самое раннее такое событие; счёт без подходящей строки не появляется. Поскольку суммы неотрицательны, после достижения порога накопление не уменьшится, но выбор первого события остаётся корректным и без этого свойства; ограничение соответствует смыслу пополнения. Приведение amount к bigint до суммирования расширяет диапазон накопления. Пустой вход даёт пустой результат.
+- code: 'CREATE TEMP TABLE deposits(account_id int not null,id int primary key,ts int not null,amount int not null CHECK(amount>=0));
+
+    INSERT INTO deposits VALUES (1,1,1,4),(1,2,2,3),(1,3,3,5),(2,4,1,2),(2,5,2,2),(3,6,1,10);
+
+    WITH sums AS (SELECT *,sum(amount::bigint) OVER (PARTITION BY account_id ORDER BY ts,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) total FROM deposits), ranked AS (SELECT *,row_number() OVER (PARTITION BY account_id ORDER BY ts,id) rn FROM sums WHERE total>=10)
+
+    SELECT account_id,id FROM ranked WHERE rn=1 ORDER BY account_id;'
+  lang: sql
+  runnable: true
+  expect: '1|3
+
+    3|6'
+- warning: 'Нельзя фильтровать amount до нарастающей суммы по условию достижения: это изменит последовательность накопления.'
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

@@ -1,0 +1,19 @@
+slug: db-delete-vs-truncate-vs-drop
+title: "Чем DELETE отличается от TRUNCATE и DROP?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Сравните DELETE, TRUNCATE и DROP TABLE."
+answer:
+  - p: "`DELETE` удаляет строки по условию, срабатывают триггеры, место освобождается лишь после VACUUM. `TRUNCATE` быстро очищает всю таблицу целиком (без условия), не сканируя строки. `DROP TABLE` удаляет таблицу вместе со структурой, индексами и данными."
+  - h: "Сравнение"
+  - p: "- **Условие**: DELETE поддерживает `WHERE`, остальные нет.\n- **Скорость**: TRUNCATE мгновенен, а DELETE на больших таблицах медленный и пишет много WAL.\n- **Место**: TRUNCATE сразу возвращает место, DELETE оставляет мёртвые строки.\n- **Триггеры**: `ON DELETE` не срабатывает при TRUNCATE.\n- **Блокировка**: TRUNCATE берёт `ACCESS EXCLUSIVE`.\n- **Откат**: в PostgreSQL все три транзакционны и откатываются (в Oracle и MySQL DDL нет)."
+  - code: "CREATE TABLE tmp (id serial PRIMARY KEY, v int);\nINSERT INTO tmp (v) SELECT g FROM generate_series(1, 5) g;\nBEGIN;\nTRUNCATE tmp RESTART IDENTITY;\nROLLBACK;\nSELECT count(*) FROM tmp;\n"
+    lang: sql
+    runnable: true
+    expect: "5\n"
+  - warning: "`TRUNCATE` откажется работать, если на таблицу ссылаются внешние ключи, пока не указать `CASCADE`, который очистит и зависимые таблицы. Проверьте, прежде чем использовать его на проде."
+sources:
+  - https://www.postgresql.org/docs/15/sql-truncate.html
+  - https://www.postgresql.org/docs/15/sql-delete.html

@@ -35,6 +35,7 @@ class QuestionCompletionService:
         self, 
         user_id: UUID,
         question_id: UUID,
+        current_user=None,
     ) -> Optional[QuestionCompletion]:
         """Отметить вопрос как выполненный.
         
@@ -49,7 +50,7 @@ class QuestionCompletionService:
             ValueError: Если пользователь или вопрос не найдены
         """
         try:
-            completion = await self.repository.mark_question_complete(user_id, question_id)
+            completion = await self.repository.mark_question_complete(user_id, question_id, current_user)
             
             if completion:
                 log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")

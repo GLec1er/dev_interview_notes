@@ -1,19 +1,28 @@
 import { useState } from 'react';
 import { Box } from '@mui/material';
-import { BusinessOutlined as BusinessIcon } from '@mui/icons-material';
 import { radius, useTokens } from '../../theme/tokens';
+import type { Company } from '../../types';
+
+const bundledLogos = import.meta.glob<string>('../../assets/company-logos/*.png', {
+  eager: true,
+  import: 'default',
+  query: '?url&no-inline',
+});
 
 interface CompanyLogoProps {
-  logoUrl?: string | null;
+  company: Pick<Company, 'slug' | 'name' | 'logo_url'>;
   size?: number;
 }
 
-/** Логотип в белом квадрате: картинка вписывается целиком, при ошибке загрузки показывается иконка. */
-export const CompanyLogo = ({ logoUrl, size = 44 }: CompanyLogoProps) => {
+export const CompanyLogo = ({ company, size = 44 }: CompanyLogoProps) => {
   const { c } = useTokens();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(logoUrl) && failedUrl !== logoUrl;
+  const bundledUrl = bundledLogos[`../../assets/company-logos/${company.slug}.png`];
+  const logoUrl = company.logo_url && company.logo_url !== failedUrl ? company.logo_url : bundledUrl;
+  const [failedBundledUrl, setFailedBundledUrl] = useState<string | null>(null);
+  const showImage = Boolean(logoUrl) && logoUrl !== failedBundledUrl;
   const inner = Math.round(size * 0.72);
+  const initials = company.name.trim().split(/[\s-]+/u).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
 
   return (
     <Box
@@ -32,16 +41,21 @@ export const CompanyLogo = ({ logoUrl, size = 44 }: CompanyLogoProps) => {
         color: c.textSubtle,
       }}
     >
-      {showImage ? (
+      {showImage && logoUrl ? (
         <Box
           component="img"
-          src={logoUrl ?? undefined}
+          src={logoUrl}
           alt=""
-          onError={() => setFailedUrl(logoUrl ?? null)}
+          onError={() => {
+            if (logoUrl === bundledUrl) setFailedBundledUrl(logoUrl);
+            else setFailedUrl(logoUrl);
+          }}
           sx={{ width: inner, height: inner, objectFit: 'contain', display: 'block' }}
         />
       ) : (
-        <BusinessIcon sx={{ fontSize: Math.round(size * 0.5) }} />
+        <Box component="span" aria-hidden sx={{ fontSize: Math.round(size * 0.34), fontWeight: 700 }}>
+          {initials}
+        </Box>
       )}
     </Box>
   );

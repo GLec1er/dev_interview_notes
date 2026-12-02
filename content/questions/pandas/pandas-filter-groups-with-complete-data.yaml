@@ -1,0 +1,16 @@
+slug: pandas-filter-groups-with-complete-data
+title: Оставить группы без пропусков в измерениях
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame team типа string и value типа Float64. team заполнен, value может быть NA. Верните все строки только тех команд, у которых ни одно value не пропущено; порядок строк и индекс сохраните. Пример A: 1,NA и B: 2,3 → остаются две строки B; команда C с одним NA исключается. Пустой вход даёт пустой результат.'
+answer:
+- p: Для каждой строки вычислите групповой признак отсутствия пропусков через transform('all') над value.notna(), затем примените маску.
+- h: Ход решения
+- p: Маска notna определена для каждой строки. Групповой all истинен только тогда, когда все строки команды имеют известное значение; transform возвращает этот признак на каждую строку исходного индекса. Фильтрация целиком сохраняет строки подходящей группы и исключает всю группу с хотя бы одним NA. Это отличается от dropna, который удалил бы только отдельные неполные строки и оставил остальную часть команды. Порядок и индекс исходных строк не меняются. Пустой вход не создаёт групп; возможные новые категории без строк здесь не рассматриваются, поскольку team имеет string, а не categorical.
+- code: "import pandas as pd\n\ndef complete_groups(df):\n    mask=df['value'].notna().groupby(df['team']).transform('all')\n    return df.loc[mask]\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','B','B','C'],dtype='string'),'value':pd.Series([1,None,2,3,None],dtype='Float64')})\nassert complete_groups(df).index.tolist()==[2,3]\nassert complete_groups(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: dropna удаляет отдельные строки, а не целые команды. Если team допускает NA, заранее определите его группировку.
+sources:
+- https://pandas.pydata.org/docs/user_guide/groupby.html

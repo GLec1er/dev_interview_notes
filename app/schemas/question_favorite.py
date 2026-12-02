@@ -26,6 +26,8 @@ class FavoriteQuestionInfo(BaseModel):
     question_id: UUID
     question_title: str
     question_difficulty: Optional[str]
+    question_category_id: Optional[UUID] = None
+    question_category_name: Optional[str] = None
     user_id: UUID
     added_at: datetime
 

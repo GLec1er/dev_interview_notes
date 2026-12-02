@@ -1,0 +1,17 @@
+slug: db-read-committed-vs-repeatable-read-pg
+title: "Как READ COMMITTED и REPEATABLE READ работают в PostgreSQL?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Чем отличаются снимки данных на уровнях READ COMMITTED и REPEATABLE READ в PostgreSQL?"
+answer:
+  - p: "На `READ COMMITTED` каждый оператор получает новый снимок данных, поэтому видит все зафиксированные до его начала изменения. На `REPEATABLE READ` снимок берётся один раз при первом запросе транзакции и действует до её конца, так что все чтения согласованы между собой."
+  - h: "Что происходит при конфликте записи"
+  - p: "Если на READ COMMITTED `UPDATE` натыкается на строку, изменённую другой незавершённой транзакцией, он ждёт её завершения. После коммита он перепроверяет условие на новой версии строки (EvalPlanQual) и применяет изменение к ней. На REPEATABLE READ в такой ситуации транзакция получает ошибку `could not serialize access due to concurrent update`, и приложение должно повторить её целиком."
+  - code: "-- сессия 1\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT balance FROM accounts WHERE id = 1; -- 100\n-- сессия 2 меняет и коммитит balance = 50\nSELECT balance FROM accounts WHERE id = 1; -- по-прежнему 100\nUPDATE accounts SET balance = balance - 10 WHERE id = 1; -- ERROR: could not serialize\n"
+    lang: sql
+  - p: "Следствие: фантомов на REPEATABLE READ в PostgreSQL нет (это строже требований стандарта), но write skew возможен."
+  - warning: "Код с REPEATABLE READ и SERIALIZABLE обязан уметь повторять транзакцию при SQLSTATE `40001` и `40P01`. Без цикла повтора ошибки просто дойдут до пользователя."
+sources:
+  - https://www.postgresql.org/docs/15/transaction-iso.html

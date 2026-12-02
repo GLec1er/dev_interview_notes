@@ -1,0 +1,37 @@
+slug: python-defaultdict
+title: "Чем defaultdict удобнее обычного dict?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое defaultdict и как он упрощает группировку? Какие есть ловушки?"
+answer:
+  - p: "`defaultdict(factory)` это словарь, который при обращении к отсутствующему ключу сам создаёт значение, вызвав `factory()`, и сохраняет его. Это убирает проверки `if key not in d` в типичных задачах: группировке в списки, подсчёте, построении графа смежности."
+  - code: |
+      from collections import defaultdict
+
+      groups = defaultdict(list)
+      for word in ["apple", "avocado", "banana", "blueberry", "cherry"]:
+          groups[word[0]].append(word)
+      print(dict(groups))
+
+      print(groups["z"])
+      print("z" in groups)
+
+      plain = {}
+      print(plain.setdefault("k", []))
+      print(plain.get("missing", "default"))
+    lang: python
+    runnable: true
+    expect: |
+      {'a': ['apple', 'avocado'], 'b': ['banana', 'blueberry'], 'c': ['cherry']}
+      []
+      True
+      []
+      default
+  - h: "Нюансы"
+  - p: "Фабрика вызывается без аргументов: `list`, `int`, `set`, `lambda: \"n/a\"`. Срабатывает она только в `__getitem__` (то есть `d[key]`), а `d.get(key)` и `key in d` ничего не создают. Это реализуется методом `__missing__`, который можно переопределить в собственном подклассе `dict`."
+  - warning: "Простое чтение `d[\"z\"]` меняет словарь: ключ добавится. Если проверяете наличие через обращение, словарь незаметно распухнет. Сериализуйте результат через `dict(d)`, а не отдавайте наружу defaultdict, иначе чужой код начнёт создавать ключи случайными обращениями."
+  - info: "Альтернативы: `dict.setdefault(key, [])` создаёт значение на каждом вызове (аргумент вычисляется всегда), `collections.Counter` подходит только для счётчиков, а для вложенного словаря произвольной глубины используют `defaultdict(lambda: defaultdict(int))`."
+sources:
+  - https://docs.python.org/3/library/collections.html#collections.defaultdict

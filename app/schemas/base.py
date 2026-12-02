@@ -1,6 +1,7 @@
 """Pydantic схемы для валидации данных."""
 
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -39,7 +40,7 @@ class PaginationParams(BaseModel):
 
 class SortMixin(BaseModel):
     """Миксин для сортировки."""
-    sort_by: str = "created_at"
+    sort_by: Literal["created_at", "updated_at"] = "created_at"
     sort_dir: SortDirection = SortDirection.DESC
     
     @property

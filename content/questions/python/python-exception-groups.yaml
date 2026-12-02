@@ -1,0 +1,24 @@
+slug: python-exception-groups
+title: "Что такое ExceptionGroup и except* (Python 3.11)?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Зачем добавили ExceptionGroup? Как работает except* и чем отличается от обычного except?"
+answer:
+  - p: "`ExceptionGroup` оборачивает несколько независимых исключений в одно. Нужна для конкурентного кода (`asyncio.TaskGroup`, параллельные задачи), где разные ветки падают одновременно. Синтаксис `except*` выбирает из группы подходящие по типу исключения и обрабатывает их, а остаток поднимается дальше."
+  - code: "def run():\n    raise ExceptionGroup(\"batch\", [\n        ValueError(\"a\"),\n        TypeError(\"b\"),\n        ValueError(\"c\"),\n    ])\n\ntry:\n    run()\nexcept* ValueError as eg:\n    print(\"values:\", [str(e) for e in eg.exceptions])\nexcept* TypeError as eg:\n    print(\"types:\", [str(e) for e in eg.exceptions])\n"
+    lang: python
+    runnable: true
+    expect: "values: ['a', 'c']\ntypes: ['b']"
+  - h: "Остаток и разбиение"
+  - p: "Каждый `except*` получает группу того же типа, содержащую только совпавшие исключения. Если что-то не обработано, оставшиеся поднимаются новой группой с сохранением структуры и трейсбеков. Методы `split` и `subgroup` делают то же вручную."
+  - code: "eg = ExceptionGroup(\"g\", [ValueError(1), KeyError(2)])\nmatch, rest = eg.split(ValueError)\nprint(repr(match.exceptions[0]), len(rest.exceptions))\n\ntry:\n    try:\n        raise eg\n    except* ValueError:\n        print(\"handled value\")\nexcept ExceptionGroup as outer:\n    print([type(e).__name__ for e in outer.exceptions])\n"
+    lang: python
+    runnable: true
+    expect: "ValueError(1) 1\nhandled value\n['KeyError']"
+  - warning: "В одном `try` нельзя смешивать `except` и `except*`. В `except*` запрещены `break`, `continue`, `return`. Обычный `except ValueError` не поймает `ExceptionGroup` с ValueError внутри, нужно `except*` или `except ExceptionGroup`."
+  - info: "Требует Python 3.11+. Для старых версий есть бэкпорт `exceptiongroup`."
+sources:
+  - https://docs.python.org/3/tutorial/errors.html#raising-and-handling-multiple-unrelated-exceptions
+  - https://peps.python.org/pep-0654/

@@ -1,0 +1,48 @@
+slug: algo-minimum-window-substring
+title: "Минимальное окно, содержащее все символы заданной строки"
+category: algorithms
+difficulty: hard
+companies: []
+question:
+  - p: "Даны строки s и t. Найдите самую короткую подстроку s, в которой есть все символы t с учётом кратности. Если такой нет, верните пустую строку."
+answer:
+  - p: "Окно переменной длины со счётчиками. Расширяем правую границу, пока окно не покрывает t, затем сжимаем слева, пока покрытие сохраняется, и фиксируем лучший вариант. Число недостающих символов отслеживаем одной переменной, чтобы проверка валидности была O(1). Время O(|s|+|t|)."
+  - h: Идея решения
+  - p: "Держим словарь need с требуемым количеством каждого символа и счётчик missing, равный числу ещё не покрытых позиций t. Добавляя символ справа, уменьшаем need[ch]; если он был положительным, уменьшаем missing. Когда missing равен 0, пробуем двигать левую границу: возвращая символ в need, и если его счёт стал положительным, окно перестало быть валидным и мы выходим из сжатия."
+  - code: |
+      from collections import Counter
+      
+      def min_window(s, t):
+          need = Counter(t)
+          missing = len(t)
+          best = (0, 0)
+          left = 0
+          for right, ch in enumerate(s, 1):
+              if need[ch] > 0:
+                  missing -= 1
+              need[ch] -= 1
+              if missing == 0:
+                  while need[s[left]] < 0:
+                      need[s[left]] += 1
+                      left += 1
+                  if best == (0, 0) or right - left < best[1] - best[0]:
+                      best = (left, right)
+                  need[s[left]] += 1
+                  missing += 1
+                  left += 1
+          return s[best[0]:best[1]]
+      
+      assert min_window("ADOBECODEBANC", "ABC") == "BANC"
+      assert min_window("a", "a") == "a"
+      assert min_window("a", "aa") == ""
+      print(min_window("ADOBECODEBANC", "ABC"))
+    lang: python
+    runnable: true
+    expect: |
+      BANC
+  - h: Сложность
+  - p: "Время O(|s|+|t|): каждая граница окна движется только вперёд. Память O(алфавит)."
+  - warning: "Классические ошибки: не учитывать кратность символов в t, пересчитывать валидность обходом словаря на каждом шаге (получится O(|s|*алфавит)) и путаться с отрицательными счётчиками для лишних символов. Проверяйте случаи, когда t длиннее s."
+  - info: "Счётчик missing заменяет сравнение двух словарей. Тот же трюк работает в задаче поиска всех анаграмм в строке."
+sources:
+  - https://leetcode.com/problems/minimum-window-substring/

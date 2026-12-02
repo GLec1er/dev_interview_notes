@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -79,7 +79,7 @@ class AnswerFilterParams(BaseModel):
 
 class AnswerSortParams(SortMixin):
     """Параметры сортировки ответов."""
-    sort_by: str = Field(
+    sort_by: Literal["created_at", "updated_at"] = Field(
         "created_at", 
         description="Поле для сортировки",
     )

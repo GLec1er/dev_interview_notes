@@ -12,6 +12,7 @@ class RoadmapItemCreate(BaseModel):
     question_ids: List[str] = Field(..., description="Список ID вопросов")
     order: int = Field(default=1, description="Порядок элемента")
     category_id: Optional[UUID] = Field(None, description="ID категории (опционально)")
+    title: Optional[str] = Field(None, max_length=200, description="Название шага")
 
 
 class RoadmapItemUpdate(BaseModel):
@@ -20,6 +21,7 @@ class RoadmapItemUpdate(BaseModel):
     category_id: Optional[UUID] = Field(None, description="ID категории")
     question_ids: Optional[List[str]] = Field(None, description="Список ID вопросов")
     order: Optional[int] = Field(None, description="Порядок элемента")
+    title: Optional[str] = Field(None, max_length=200, description="Название шага")
 
 
 class RoadmapItemResponse(BaseModel):
@@ -30,6 +32,7 @@ class RoadmapItemResponse(BaseModel):
     category_id: UUID
     question_ids: Optional[List[str]]
     order: int
+    title: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -82,6 +85,8 @@ class RoadmapListResponse(BaseModel):
     description: Optional[str]
     is_active: bool
     items_count: int = 0
+    steps_count: Optional[int] = None
+    questions_count: Optional[int] = None
     created_at: datetime
     updated_at: datetime
 

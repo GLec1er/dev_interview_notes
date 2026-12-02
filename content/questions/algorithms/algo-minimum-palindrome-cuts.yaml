@@ -1,0 +1,18 @@
+slug: algo-minimum-palindrome-cuts
+title: Минимум разрезов для палиндромных частей
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дана строка. Разрежьте её на непустые непрерывные палиндромы и найдите минимальное число разрезов. Для пустой строки ответ 0. Пример 'aab' → 1 ('aa'|'b'); 'abba' → 0; 'abc' → 2.
+answer:
+- p: 'Предварительно определите, какие подстроки являются палиндромами, затем найдите DP по концу префикса: пробуйте каждую палиндромную последнюю часть.'
+- h: Инвариант и сложность
+- p: Таблица pal[i][j] истинна, если концы равны и внутренняя подстрока является палиндромом или имеет длину меньше двух. Заполняем начала справа налево, чтобы внутренняя подстрока уже была известна. Пусть parts[j] — минимальное число палиндромных частей для первых j символов, parts[0]=0. Для каждого конца j перебираем начало i последней части и, если pal[i][j−1], обновляем parts[j] через parts[i]+1. Любое разбиение имеет такую последнюю часть, поэтому DP рассматривает все варианты. Ответ для непустой строки равен parts[n]−1. Время и память O(n²).
+- code: "def min_cuts(s):\n    n=len(s)\n    if n==0:\n        return 0\n    pal=[[False]*n for _ in range(n)]\n    for i in range(n-1,-1,-1):\n        for j in range(i,n):\n            pal[i][j]=s[i]==s[j] and (j-i<2 or pal[i+1][j-1])\n    parts=[0]+[n]*n\n    for end in range(1,n+1):\n        for start in range(end):\n            if pal[start][end-1]:\n                parts[end]=min(parts[end],parts[start]+1)\n    return parts[n]-1\n\nassert min_cuts('aab')==1\nassert min_cuts('abba')==0\nassert min_cuts('abc')==2\nassert min_cuts('')==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Число частей на единицу больше числа разрезов для непустой строки. Отдельно обработайте пустой вход.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str

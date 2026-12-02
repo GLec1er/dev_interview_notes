@@ -1,0 +1,36 @@
+slug: python-str-vs-bytes
+title: "Чем str отличается от bytes и как работают encode/decode?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Чем `str` отличается от `bytes` в Python 3? Что делают `encode` и `decode`? Почему длина строки и длина её байтов различаются?"
+answer:
+  - p: "`str` это последовательность кодовых точек Unicode, а `bytes` это последовательность байтов от 0 до 255. Между ними граница в виде кодировки: `str.encode(enc)` превращает текст в байты, `bytes.decode(enc)` обратно. Без указания кодировки байты не имеют текстового смысла, а одна и та же строка в разных кодировках даёт разные байты и разную длину."
+  - h: "Пример"
+  - code: |
+      s = "\u043F\u0440\u0438\u0432\u0435\u0442"
+      b = s.encode("utf-8")
+      print(len(s), len(b))
+      print(b[:2])
+      print(b.decode("utf-8") == s)
+      print(s.encode("cp1251"))
+
+      try:
+          b.decode("ascii")
+      except UnicodeDecodeError:
+          print("decode error")
+    lang: python
+    runnable: true
+    expect: |
+      6 12
+      b'\xd0\xbf'
+      True
+      b'\xef\xf0\xe8\xe2\xe5\xf2'
+      decode error
+  - p: "В UTF-8 кириллица занимает два байта на символ, латиница один. Поэтому `len()` строки считает символы, а `len()` байтов считает октеты. Для сети, файлов и баз данных всегда указывайте кодировку явно, например `open(path, encoding=\"utf-8\")`."
+  - warning: "Смешивать `str` и `bytes` нельзя: `\"a\" + b\"b\"` даёт `TypeError`, а `\"a\" == b\"a\"` равно `False` без ошибки. Декодирование не в той кодировке даёт `UnicodeDecodeError` или «кракозябры». Параметр `errors=\"replace\"` или `\"ignore\"` прячет проблему, но теряет данные."
+  - info: "Кодировка по умолчанию для исходников Python 3 это UTF-8, но кодировка файлов в `open` без `encoding` зависит от локали (на Windows это часто cp1251 или cp1252), поэтому явное указание надёжнее."
+sources:
+  - https://docs.python.org/3/howto/unicode.html
+  - https://docs.python.org/3/library/stdtypes.html#bytes-objects

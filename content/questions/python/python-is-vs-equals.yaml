@@ -1,0 +1,39 @@
+slug: python-is-vs-equals
+title: "В чём разница между `is` и `==` в Python?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Когда использовать `is`, а когда `==`? Почему `x is None`, а не `x == None`?"
+answer:
+  - p: "`==` сравнивает значения через `__eq__`, `is` сравнивает идентичность, то есть проверяет, что обе ссылки указывают на один и тот же объект. Два равных списка не идентичны. `is` используют для синглтонов (`None`, `True`, `False`, сентинелы), всё остальное сравнивают через `==`."
+  - h: "Как это работает"
+  - p: "Оператор `is` не вызывает пользовательский код: он сравнивает `id(a) == id(b)`. Оператор `==` вызывает `a.__eq__(b)`, а если тот вернул `NotImplemented`, пробует отражённый `b.__eq__(a)`. Класс может переопределить `__eq__` как угодно, и результат `==` перестанет что-то говорить об идентичности."
+  - code: |
+      a = [1, 2]
+      b = [1, 2]
+      print(a == b, a is b)
+      c = a
+      print(c is a)
+
+      class AlwaysEq:
+          def __eq__(self, other):
+              return True
+
+      obj = AlwaysEq()
+      five = 5
+      print(obj == five, obj is five)
+      x = None
+      print(x is None)
+    lang: python
+    runnable: true
+    expect: |
+      True False
+      True
+      True False
+      True
+  - p: "Поэтому `x is None` надёжнее `x == None`: объект с хитрым `__eq__` (например, массив numpy) может вернуть что угодно, а поведение `is` переопределить нельзя."
+  - warning: "Не используйте `is` для чисел и строк. Результат зависит от реализации: CPython кэширует маленькие int и интернирует некоторые строки, поэтому `a is b` иногда даёт `True` по случайной причине. Начиная с Python 3.8 сравнение с литералом через `is` даже вызывает `SyntaxWarning`."
+sources:
+  - https://docs.python.org/3/reference/expressions.html#is-not
+  - https://docs.python.org/3/reference/datamodel.html#object.__eq__

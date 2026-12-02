@@ -1,0 +1,23 @@
+slug: python-decorator-with-arguments
+title: "Как написать декоратор с параметрами?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Реализуйте декоратор @retry(times=3). Сколько уровней вложенности нужно и почему?"
+answer:
+  - p: "Декоратор с параметрами это фабрика: `@retry(3)` сначала вызывает `retry(3)`, и уже результат применяется к функции. Поэтому нужно три уровня: внешняя функция принимает параметры, средняя принимает функцию, внутренняя является обёрткой. Запись `@retry(3)` равна `f = retry(3)(f)`."
+  - code: "import functools\n\ndef retry(times, exceptions=(Exception,)):\n    def decorator(func):\n        @functools.wraps(func)\n        def wrapper(*args, **kwargs):\n            last = None\n            for attempt in range(1, times + 1):\n                try:\n                    return func(*args, **kwargs)\n                except exceptions as e:\n                    last = e\n                    print(\"attempt\", attempt, \"failed\")\n            raise last\n        return wrapper\n    return decorator\n\nstate = {\"n\": 0}\n\n@retry(3, exceptions=(ValueError,))\ndef flaky():\n    state[\"n\"] += 1\n    if state[\"n\"] < 3:\n        raise ValueError(\"boom\")\n    return \"ok\"\n\nprint(flaky())\n"
+    lang: python
+    runnable: true
+    expect: "attempt 1 failed\nattempt 2 failed\nok"
+  - h: "Опциональные скобки"
+  - p: "Чтобы поддержать и `@deco`, и `@deco(arg=1)`, принимают функцию первым необязательным позиционным аргументом и ветвятся по ней."
+  - code: "import functools\n\ndef tag(func=None, *, label=\"x\"):\n    def decorator(f):\n        @functools.wraps(f)\n        def wrapper(*a, **k):\n            return f\"[{label}] \" + f(*a, **k)\n        return wrapper\n    if func is not None:\n        return decorator(func)\n    return decorator\n\n@tag\ndef a():\n    return \"a\"\n\n@tag(label=\"y\")\ndef b():\n    return \"b\"\n\nprint(a(), b())\n"
+    lang: python
+    runnable: true
+    expect: "[x] a [y] b"
+  - warning: "Частая ошибка: забыть скобки, написав `@retry` вместо `@retry(3)`. Тогда функция уйдёт как `times`, и сломается при вызове, а не при определении. Параметр `func=None, *, ...` защищает от этого."
+sources:
+  - https://docs.python.org/3/glossary.html#term-decorator
+  - https://peps.python.org/pep-0318/

@@ -9,7 +9,7 @@ import {
 import { roadmapService, type RoadmapDetail as RoadmapDetailData, type RoadmapListResponse } from '../../services/roadmapService';
 import { questionCompletionService } from '../../services/questionCompletionService';
 import { EmptyState, PageHeader } from '../../components/ui';
-import { layout, radius } from '../../theme/tokens';
+import { layout, radius, wideFrame } from '../../theme/tokens';
 import { RoadmapCard } from './RoadmapCard';
 import { RoadmapDetail } from './RoadmapDetail';
 import { RoadmapFilters } from './RoadmapFilters';
@@ -25,6 +25,7 @@ const toggleInSet = (set: Set<string>, value: string, include: boolean): Set<str
 export const RoadmapsPage = () => {
   const navigate = useNavigate();
   const detailRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const [roadmaps, setRoadmaps] = useState<RoadmapListResponse[]>([]);
   const [professions, setProfessions] = useState<string[]>([]);
@@ -53,7 +54,15 @@ export const RoadmapsPage = () => {
           roadmapService.getProfessions(),
         ]);
         if (cancelled) return;
-        setRoadmaps(roadmapsData);
+        const enriched = await Promise.all(roadmapsData.map(async (roadmap) => {
+          if (roadmap.steps_count != null && roadmap.questions_count != null) return roadmap;
+          try {
+            const detail = await roadmapService.getRoadmapDetailBySlug(roadmap.slug);
+            return { ...roadmap, steps_count: roadmap.steps_count ?? detail.steps?.length, questions_count: roadmap.questions_count ?? detail.items.length };
+          } catch { return roadmap; }
+        }));
+        if (cancelled) return;
+        setRoadmaps(enriched);
         setProfessions(professionsData || []);
         setListError(null);
       } catch (err) {
@@ -71,7 +80,10 @@ export const RoadmapsPage = () => {
   }, [reloadKey]);
 
   useEffect(() => {
-    if (selectedSlug) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!selectedSlug) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    detailRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    detailRef.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   }, [selectedSlug]);
 
   const filteredRoadmaps = useMemo(() => {
@@ -92,7 +104,7 @@ export const RoadmapsPage = () => {
   }, [roadmaps, searchQuery, selectedProfession]);
 
   const selectedRoadmap = selectedSlug ? details[selectedSlug] ?? null : null;
-  const steps = useMemo(() => (selectedRoadmap ? buildSteps(selectedRoadmap.items) : []), [selectedRoadmap]);
+  const steps = useMemo(() => (selectedRoadmap ? buildSteps(selectedRoadmap.items, selectedRoadmap.steps) : []), [selectedRoadmap]);
 
   const handleRetry = () => {
     setLoading(true);
@@ -105,8 +117,9 @@ export const RoadmapsPage = () => {
     setSelectedProfession('');
   };
 
-  const handleOpenRoadmap = async (slug: string) => {
+  const handleOpenRoadmap = async (slug: string, opener: HTMLElement) => {
     if (loadingSlug) return;
+    returnFocusRef.current = opener;
     try {
       setLoadingSlug(slug);
       setDetailError(null);
@@ -114,20 +127,16 @@ export const RoadmapsPage = () => {
 
       const itemsWithCompletion = await Promise.all(
         roadmap.items.map(async (item) => {
-          try {
-            const completion = await questionCompletionService.isQuestionCompleted(item.id);
-            return { ...item, is_completed: completion.is_completed };
-          } catch (err) {
-            console.error(`Error checking completion for item ${item.id}:`, err);
-            return { ...item, is_completed: false };
-          }
+          const completion = await questionCompletionService.isQuestionCompleted(item.id);
+          return { ...item, is_completed: completion.is_completed };
         }),
       );
 
       const detail = { ...roadmap, items: itemsWithCompletion };
       setDetails((prev) => ({ ...prev, [slug]: detail }));
       if (slug !== selectedSlug) {
-        const current = buildSteps(detail.items).find((step) => step.status === 'current');
+        const availableSteps = buildSteps(detail.items, detail.steps);
+        const current = availableSteps.find((step) => step.status === 'current') ?? availableSteps[0];
         setExpandedSteps(new Set(current ? [current.id] : []));
       }
       setSelectedSlug(slug);
@@ -141,6 +150,7 @@ export const RoadmapsPage = () => {
 
   const handleCloseRoadmap = () => {
     setSelectedSlug(null);
+    requestAnimationFrame(() => returnFocusRef.current?.focus());
   };
 
   const handleItemClick = (questionId: string) => {
@@ -148,7 +158,7 @@ export const RoadmapsPage = () => {
   };
 
   const handleToggleStep = (stepId: string) => {
-    setExpandedSteps((prev) => toggleInSet(prev, stepId, !prev.has(stepId)));
+    setExpandedSteps(new Set([stepId]));
   };
 
   const handleToggleCompletion = async (itemId: string, completed: boolean) => {
@@ -177,6 +187,7 @@ export const RoadmapsPage = () => {
       });
     } catch (err) {
       console.error('Ошибка при изменении статуса выполнения:', err);
+      setDetailError('Не удалось сохранить отметку. Попробуйте ещё раз.');
     } finally {
       setPendingItems((prev) => toggleInSet(prev, itemId, false));
     }
@@ -226,6 +237,8 @@ export const RoadmapsPage = () => {
 
     return (
       <>
+        {detailError && <Alert severity="error" onClose={() => setDetailError(null)} sx={{ mb: 3 }}>{detailError}</Alert>}
+        <Box sx={{ display: selectedRoadmap ? 'none' : 'block' }}>
         <RoadmapFilters
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -235,12 +248,6 @@ export const RoadmapsPage = () => {
           resultCount={filteredRoadmaps.length}
           onReset={handleClearFilters}
         />
-
-        {detailError && (
-          <Alert severity="error" onClose={() => setDetailError(null)} sx={{ mb: 3 }}>
-            {detailError}
-          </Alert>
-        )}
 
         {filteredRoadmaps.length === 0 ? (
           <EmptyState
@@ -265,7 +272,7 @@ export const RoadmapsPage = () => {
                     selected={roadmap.slug === selectedSlug}
                     loading={roadmap.slug === loadingSlug}
                     progress={detail ? getProgress(detail.items) : null}
-                    stepsCount={detail ? buildSteps(detail.items).length : null}
+                    stepsCount={roadmap.steps_count ?? null}
                     onSelect={handleOpenRoadmap}
                   />
                 </Grid>
@@ -274,6 +281,7 @@ export const RoadmapsPage = () => {
           </Grid>
         )}
 
+        </Box>
         {selectedRoadmap && (
           <Box ref={detailRef} sx={{ mt: { xs: 4, md: 6 }, scrollMarginTop: `${layout.headerHeight + 16}px` }}>
             <RoadmapDetail
@@ -293,7 +301,7 @@ export const RoadmapsPage = () => {
   };
 
   return (
-    <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+    <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <PageHeader
         title="Роадмапы"
         description="Выберите роадмап для структурированной подготовки: в каждом подобраны вопросы по темам в порядке изучения."

@@ -1,0 +1,32 @@
+slug: sql-first-negative-balance
+title: Дата, когда баланс счёта впервые стал отрицательным
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: По журналу операций счёта (приход и расход) найдите для каждого счёта первую дату, когда баланс ушёл ниже нуля, и сам баланс в этот момент.
+- code: |
+    tx(account, day, amount)  -- amount положительный для прихода, отрицательный для расхода
+  lang: text
+answer:
+- p: Считаем нарастающий итог оконной функцией, затем выбираем первую строку с итогом меньше нуля через row_number или DISTINCT ON.
+- h: Разбор
+- p: Нарастающий итог нужно считать по полному порядку операций, поэтому в ORDER BY добавляется уникальный ключ. Если в один день несколько операций, итог в конце дня и после каждой операции отличаются, и интервьюер должен уточнить, что именно считается моментом. Здесь баланс проверяется после каждой операции.
+- code: |
+    WITH tx(id, account, day, amount) AS (
+      VALUES (1, 'x', DATE '2024-01-01', 100), (2, 'x', '2024-01-05', -70), (3, 'x', '2024-01-09', -50),
+             (4, 'x', '2024-01-10', 200), (5, 'y', '2024-01-02', 30), (6, 'y', '2024-01-03', -10)
+    ),
+    bal AS (
+      SELECT account, day, sum(amount) OVER (PARTITION BY account ORDER BY day, id) AS balance FROM tx
+    )
+    SELECT DISTINCT ON (account) account, day, balance
+    FROM bal WHERE balance < 0
+    ORDER BY account, day;
+  lang: sql
+  runnable: true
+  expect: |
+    x|2024-01-09|-20
+- warning: Аккаунт y не выходит в минус и в результате отсутствует. Если нужны все счета, присоедините результат LEFT JOIN-ом к списку счетов.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

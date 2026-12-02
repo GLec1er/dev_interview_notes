@@ -1,0 +1,34 @@
+slug: sql-cte-monthly-share
+title: 'CTE: доля месяца в общей выручке'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Посчитайте выручку по месяцам и долю каждого месяца в общей сумме в процентах с одним знаком после запятой.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: Сначала в CTE агрегируем по месяцам, затем делим сумму месяца на сумму по всей таблице, полученную оконной функцией sum() OVER ().
+- h: Разбор
+- p: 'CTE делает запрос читаемым: каждый шаг получает имя. С PostgreSQL 12 неизменяемые CTE по умолчанию встраиваются в основной запрос, а не материализуются, так что цена за читаемость невелика. Деление нужно делать на numeric, иначе целочисленное деление даст нули.'
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    ),
+    monthly AS (
+      SELECT date_trunc('month', created_at)::date AS month, sum(amount) AS revenue
+      FROM orders GROUP BY 1
+    )
+    SELECT month, revenue, round(100.0 * revenue / sum(revenue) OVER (), 1) AS pct
+    FROM monthly ORDER BY month;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|800|35.6
+    2024-02-01|800|35.6
+    2024-03-01|650|28.9
+- info: Чтобы принудительно материализовать CTE, добавьте MATERIALIZED. Это бывает нужно, если CTE дорогой и используется несколько раз.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,42 @@
+slug: python-protocol-vs-abc
+title: "Protocol и ABC: чем структурная типизация отличается от номинальной?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "В чём разница между typing.Protocol и abc.ABC? Когда использовать каждый?"
+answer:
+  - p: "ABC требует явного наследования: класс считается подтипом, только если унаследовался. `Protocol` описывает интерфейс структурно (утиная типизация для анализатора): любой класс с нужными методами подходит, без наследования. ABC работает и в рантайме, Protocol по умолчанию только для проверок типов."
+  - code: |
+      from typing import Protocol, runtime_checkable
+      from abc import ABC, abstractmethod
+
+      @runtime_checkable
+      class Closeable(Protocol):
+          def close(self) -> None: ...
+
+      class File:
+          def close(self) -> None:
+              print("closed")
+
+      class Base(ABC):
+          @abstractmethod
+          def run(self): ...
+
+      print(isinstance(File(), Closeable))
+      try:
+          Base()
+      except TypeError:
+          print("abstract")
+    lang: python
+    runnable: true
+    expect: |
+      True
+      abstract
+  - h: "Когда что"
+  - p: "- ABC: иерархия под вашим контролем, нужна общая реализация, запрет создания неполных классов.\n- Protocol: интерфейс описывает потребитель, а реализации живут в сторонних библиотеках, которые вы изменить не можете. Это удобно для тестов и инверсии зависимостей.\n- `@runtime_checkable` позволяет `isinstance`, но проверяет только наличие методов, не их сигнатуры."
+  - warning: "Проверка `isinstance` по протоколу медленнее обычной и поверхностна. Не используйте её на горячих путях, а для протоколов с атрибутами данных `issubclass` не работает."
+  - info: "Прагматично: в аннотациях параметров принимайте абстрактные типы (`Iterable`, `Mapping`, свой Protocol), а возвращайте конкретные. Так функция остаётся гибкой для вызывающих."
+sources:
+  - https://docs.python.org/3/library/typing.html#typing.Protocol
+  - https://peps.python.org/pep-0544/

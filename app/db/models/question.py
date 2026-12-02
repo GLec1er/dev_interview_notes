@@ -250,6 +250,16 @@ class Question(Base):
         lazy="joined"  # Опционально: загружать компанию вместе с вопросом
     )
 
+    # Компании, на собеседованиях которых встречался вопрос. Колонка company_id
+    # осталась от связи один-ко-многим и больше не заполняется из API.
+    company_links: Mapped[List["QuestionCompany"]] = relationship(
+        "QuestionCompany",
+        back_populates="question",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="QuestionCompany.created_at",
+    )
+
     completions: Mapped[List[QuestionCompletion]] = relationship(
         "QuestionCompletion",
         back_populates="question",
@@ -324,6 +334,49 @@ class Question(Base):
             'difficulty'
         ),
     )
+
+
+class QuestionCompany(Base):
+    """Связь вопроса с компанией, где он встречался, и публичный источник."""
+
+    __tablename__ = "question_companies"
+
+    question_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("questions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    source_url: Mapped[Optional[str]] = mapped_column(
+        String(1000),
+        nullable=True,
+        comment="Публичный источник, где вопрос связан с компанией",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    question: Mapped["Question"] = relationship("Question", back_populates="company_links")
+    company: Mapped["Company"] = relationship("Company", lazy="joined")
+
+    @property
+    def id(self) -> UUID:
+        return self.company_id
+
+    @property
+    def name(self) -> str:
+        return self.company.name
+
+    @property
+    def slug(self) -> str:
+        return self.company.slug
 
 
 class Answer(Base):
@@ -581,6 +634,11 @@ class RoadmapItem(Base):
         nullable=False,
         default=0,
         comment='Порядок элемента в дорожной карте'
+    )
+    title: Mapped[Optional[str]] = mapped_column(
+        String(200),
+        nullable=True,
+        comment='Название шага; если пусто, показывается название категории'
     )
     
     ############# Time metadata #############

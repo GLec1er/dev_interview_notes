@@ -1,0 +1,17 @@
+slug: pandas-retention-next-month
+title: Число вернувшихся пользователей следующего месяца
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны user типа string и day типа datetime64[ns] без времени; значения заполнены, повторы допустимы. Когорта пользователя — месяц его первого события. Для каждой когорты верните число пользователей и число тех, кто был активен в следующем календарном месяце. Пример A активен в январе и феврале, B только в январе → январь: 2 и 1; C только в феврале → февраль: 1 и 0. Сортируйте по месяцу YYYY-MM.'
+answer:
+- p: Получите уникальные пары пользователя и месяца, найдите первый месяц каждого пользователя и проверьте наличие пары пользователя со следующим месяцем через left merge.
+- h: Ход решения
+- p: Преобразование даты в период месяца позволяет прибавлять именно календарный месяц, не фиксированные 30 дней. Удаление дублей пары user,month предотвращает размножение при соединении и учитывает пользователя единожды. Первый месяц определяет единственную когорту пользователя. Левое соединение с парами активности даёт признак возврата в следующем месяце; группировка по когорте считает пользователей и сумму булевого признака. Пустая таблица возвращает пустые столбцы результата. Если период наблюдения обрезан до конца следующего месяца, итог для последней когорты может быть неполным и требует отдельной границы наблюдения.
+- code: "import pandas as pd\n\ndef retention(df):\n    if df.empty:\n        return pd.DataFrame({'cohort':pd.Series([],dtype='string'),'users':pd.Series([],dtype='Int64'),'returned':pd.Series([],dtype='Int64')})\n    pairs=df.assign(month=df['day'].dt.to_period('M'))[['user','month']].drop_duplicates()\n    first=pairs.groupby('user',as_index=False)['month'].min().rename(columns={'month':'cohort'})\n    first['month']=first['cohort']+1\n    flags=first.merge(pairs.assign(returned=True),on=['user','month'],how='left',validate='one_to_one')\n    flags['returned']=flags['returned'].fillna(False).astype('int64')\n    out=flags.groupby('cohort',as_index=False).agg(users=('user','size'),returned=('returned','sum'))\n    out['cohort']=out['cohort'].astype('string')\n    out[['users','returned']]=out[['users','returned']].astype('Int64')\n    return out.sort_values('cohort').reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B','C'],dtype='string'),'day':pd.to_datetime(['2026-01-01','2026-02-01','2026-02-01','2026-01-02','2026-02-02'])})\n\
+    assert retention(df).values.tolist()==[['2026-01',2,1],['2026-02',1,0]]\nassert retention(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Нельзя суммировать число событий: один пользователь может прийти несколько раз. Последние когорты могут иметь неполное окно наблюдения.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.to_period.html

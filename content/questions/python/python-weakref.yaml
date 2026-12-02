@@ -1,0 +1,40 @@
+slug: python-weakref
+title: "Что такое слабые ссылки (weakref) и зачем они нужны?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Что такое weakref? Как с его помощью построить кэш, не продлевающий жизнь объектов?"
+answer:
+  - p: "Слабая ссылка указывает на объект, не увеличивая его счётчик ссылок. Когда сильных ссылок не остаётся, объект уничтожается, а слабая ссылка начинает возвращать `None`. Это нужно для кэшей, реестров и обратных ссылок «ребёнок на родителя», которые не должны удерживать объекты в памяти."
+  - code: |
+      import weakref
+
+      class Resource:
+          pass
+
+      r = Resource()
+      ref = weakref.ref(r)
+      print(ref() is r)
+      del r
+      print(ref())
+
+      cache = weakref.WeakValueDictionary()
+      obj = Resource()
+      cache["a"] = obj
+      print(len(cache))
+      del obj
+      print(len(cache))
+    lang: python
+    runnable: true
+    expect: |
+      True
+      None
+      1
+      0
+  - h: "Инструменты"
+  - p: "- `weakref.ref(obj, callback)`: вызов `ref()` возвращает объект или `None`; callback срабатывает при уничтожении.\n- `WeakValueDictionary`, `WeakKeyDictionary`, `WeakSet`: записи исчезают вместе с объектами.\n- `weakref.WeakMethod` для связанных методов: обычная слабая ссылка на bound-метод умрёт сразу, так как он создаётся на лету.\n- `weakref.finalize(obj, func, *args)`: надёжная замена `__del__` для очистки."
+  - warning: "Не на всякий объект можно взять слабую ссылку: `int`, `str`, `tuple`, `list` и `dict` её не поддерживают (подкласс обычного класса поддерживает). Классы с `__slots__` без `__weakref__` в слотах тоже не поддерживают."
+  - info: "Типичный паттерн: наблюдатель хранит слабые ссылки на подписчиков, чтобы забытая отписка не вызвала утечку; родитель держит детей сильно, а ребёнок родителя слабо, что исключает цикл."
+sources:
+  - https://docs.python.org/3/library/weakref.html

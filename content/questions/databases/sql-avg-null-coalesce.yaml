@@ -1,0 +1,28 @@
+slug: sql-avg-null-coalesce
+title: 'AVG и NULL: как считается среднее'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: В таблице оценок у некоторых студентов нет оценки (NULL). Посчитайте среднюю оценку так, как её видит SQL, и среднюю с пропусками, считая их нулями.
+- code: |
+    scores(student, mark)  -- mark может быть NULL
+  lang: text
+answer:
+- p: 'AVG игнорирует NULL: он делит сумму на число непустых значений. Если пропуск должен считаться нулём, его нужно явно заменить через COALESCE.'
+- h: Разбор
+- p: Для оценок 5, 3, NULL, 4 функция AVG вернёт 4, потому что делит 12 на три значения. С COALESCE(mark, 0) знаменатель станет 4 и среднее будет 3. Какой вариант верный, зависит от бизнес-смысла, и на собеседовании стоит этот вопрос озвучить. Приведение к numeric нужно, чтобы деление не оказалось целочисленным.
+- code: |
+    WITH scores(student, mark) AS (
+      VALUES ('a', 5), ('b', 3), ('c', NULL), ('d', 4)
+    )
+    SELECT avg(mark)::numeric(4,2) AS skip_nulls,
+           avg(coalesce(mark, 0))::numeric(4,2) AS nulls_as_zero
+    FROM scores;
+  lang: sql
+  runnable: true
+  expect: |
+    4.00|3.00
+- warning: AVG от целых чисел в PostgreSQL возвращает numeric, но sum(a)/count(*) для целых делится нацело. Приводите хотя бы один операнд к numeric.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

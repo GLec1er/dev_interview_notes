@@ -1,0 +1,34 @@
+slug: sql-left-join-no-match
+title: 'LEFT JOIN: клиенты без заказов'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Найдите клиентов, у которых нет ни одного заказа.
+- code: |
+    customers(id, name, city)
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: Делаем LEFT JOIN от клиентов к заказам и оставляем строки, где ключ правой таблицы равен NULL. Это классический анти-джойн.
+- h: Разбор
+- p: LEFT JOIN сохраняет все строки левой таблицы, а для отсутствующих совпадений подставляет NULL в колонки правой. Проверка o.id IS NULL выбирает как раз такие строки. Проверять нужно колонку, которая в самой таблице заполнена всегда, например первичный ключ, иначе настоящий NULL в данных даст ложное срабатывание.
+- code: |
+    WITH customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    ),
+    orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT c.name
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    WHERE o.id IS NULL;
+  lang: sql
+  runnable: true
+  expect: |
+    Света
+- warning: Условие по правой таблице в WHERE (например o.amount > 100) превращает LEFT JOIN в INNER JOIN. Такие условия переносите в ON.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

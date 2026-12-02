@@ -18,6 +18,7 @@ interface QuestionHeaderProps {
 
 export const QuestionHeader = ({ question, category, isCompleted, answersCount, menu }: QuestionHeaderProps) => {
   const { c } = useTokens();
+  const companies = question.companies ?? [];
   const updated = formatDate(question.updated_at);
   const meta = [
     updated ? `Обновлено ${updated}` : null,
@@ -57,7 +58,6 @@ export const QuestionHeader = ({ question, category, isCompleted, answersCount, 
       <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ mt: 2, flexWrap: 'wrap' }}>
         <DifficultyChip difficulty={question.difficulty} />
         {category && <CategoryChip name={category.name} />}
-        {question.company && <CompanyChip name={question.company.name} logoUrl={question.company.logo_url} />}
         {isCompleted && (
           <Box
             component="span"
@@ -78,6 +78,23 @@ export const QuestionHeader = ({ question, category, isCompleted, answersCount, 
           {meta}
         </Typography>
       </Stack>
+      {companies.length > 0 && (
+        <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ mt: 1.5, flexWrap: 'wrap' }}>
+          <Typography variant="body2" component="span" sx={{ color: c.textSubtle }}>
+            Встречался в компаниях:
+          </Typography>
+          {companies.map((company) => (
+            <Box
+              key={company.id}
+              component={RouterLink}
+              to={`/companies/${company.id}/questions`}
+              sx={{ textDecoration: 'none' }}
+            >
+              <CompanyChip name={company.name} clickable />
+            </Box>
+          ))}
+        </Stack>
+      )}
     </Box>
   );
 };

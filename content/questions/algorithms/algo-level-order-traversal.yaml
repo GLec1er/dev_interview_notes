@@ -1,0 +1,61 @@
+slug: algo-level-order-traversal
+title: Обход бинарного дерева по уровням
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+question:
+- p: 'Верните значения узлов дерева, сгруппированные по уровням: слева направо, от корня вниз. Результат - список списков.'
+answer:
+- p: 'Это обход в ширину (BFS) с очередью. Чтобы разделить уровни, на каждой итерации фиксируем размер очереди: ровно столько узлов принадлежит текущему уровню, их детей кладём в конец.'
+- h: Идея решения
+- p: Очередь инициализируется корнем. Пока она не пуста, запоминаем `size = len(q)`, достаём `size` узлов, собираем их значения в список уровня и добавляем детей в очередь. Используйте `collections.deque`, потому что `list.pop(0)` линеен и ломает оценку O(n).
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    from collections import deque
+
+
+    def level_order(root):
+        res = []
+        q = deque([root] if root else [])
+        while q:
+            level = []
+            for _ in range(len(q)):
+                node = q.popleft()
+                level.append(node.val)
+                if node.left:
+                    q.append(node.left)
+                if node.right:
+                    q.append(node.right)
+            res.append(level)
+        return res
+
+
+    assert level_order(None) == []
+    print(level_order(build([3, 9, 20, None, None, 15, 7])))
+  lang: python
+  runnable: true
+  expect: |
+    [[3], [9, 20], [15, 7]]
+- h: Сложность
+- p: 'Время O(n), память O(w), где w максимальная ширина дерева: в худшем случае около n/2 узлов в последнем уровне.'
+- warning: 'Не используйте `list.pop(0)` вместо `deque.popleft()`: каждая операция сдвигает весь список, и обход становится O(n^2). Ещё типичный баг: брать `len(q)` внутри условия цикла, который меняет очередь.'
+- info: 'На этой заготовке строятся варианты: зигзагообразный обход, правый вид дерева, средние значения по уровням, поиск минимальной глубины.'
+sources:
+- https://leetcode.com/problems/binary-tree-level-order-traversal/

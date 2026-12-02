@@ -1,0 +1,72 @@
+slug: algo-rotting-oranges
+title: 'Гниющие апельсины: BFS с несколькими источниками'
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: openai
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/OpenAI/5.%20All.csv
+- company: databricks
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Databricks/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: lyft
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: snowflake
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+- company: anduril
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+question:
+- p: В сетке пустые клетки, свежие и гнилые апельсины. Каждую минуту гнилой апельсин заражает свежих соседей по сторонам. За сколько минут сгниют все апельсины или -1, если часть так и останется свежей?
+answer:
+- p: Это поиск в ширину, который стартует сразу из всех гнилых апельсинов. Каждый «слой» очереди соответствует одной минуте. Число прошедших слоёв и есть ответ, если в конце не осталось свежих.
+- h: Идея решения
+- p: 'Кладём в очередь все гнилые клетки и считаем свежие. Пока очередь не пуста и свежие остались, обрабатываем текущий слой целиком: заражаем соседей, уменьшая счётчик свежих, и увеличиваем время на минуту. Если свежие остались, возвращаем -1.'
+- code: |
+    from collections import deque
+
+
+    def oranges_rotting(grid):
+        g = [row[:] for row in grid]
+        rows, cols = len(g), len(g[0])
+        q = deque()
+        fresh = 0
+        for r in range(rows):
+            for c in range(cols):
+                if g[r][c] == 2:
+                    q.append((r, c))
+                elif g[r][c] == 1:
+                    fresh += 1
+        minutes = 0
+        while q and fresh:
+            for _ in range(len(q)):
+                x, y = q.popleft()
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if 0 <= nx < rows and 0 <= ny < cols and g[nx][ny] == 1:
+                        g[nx][ny] = 2
+                        fresh -= 1
+                        q.append((nx, ny))
+            minutes += 1
+        return minutes if fresh == 0 else -1
+
+
+    assert oranges_rotting([[2, 1, 1], [1, 1, 0], [0, 1, 1]]) == 4
+    assert oranges_rotting([[2, 1, 1], [0, 1, 1], [1, 0, 1]]) == -1
+    print(oranges_rotting([[0, 2]]), oranges_rotting([[1]]))
+  lang: python
+  runnable: true
+  expect: |
+    0 -1
+- h: Сложность
+- p: Время O(R * C), память O(R * C) на очередь.
+- warning: 'Нельзя запускать отдельный BFS из каждого гнилого апельсина и брать максимум: нужен минимум по расстояниям до ближайшего источника, а это и даёт один общий BFS. Крайний случай: если свежих нет изначально, ответ 0, даже когда гнилых тоже нет.'
+- info: Приём «все источники в начальной очереди» решает и задачи про расстояние до ближайшего нуля в матрице и про «стены и ворота».
+sources:
+- https://leetcode.com/problems/rotting-oranges/

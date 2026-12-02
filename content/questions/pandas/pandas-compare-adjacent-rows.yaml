@@ -1,0 +1,16 @@
+slug: pandas-compare-adjacent-rows
+title: Отметить смену значения в последовательности
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame user типа string, seq типа Int64 и state типа string. user и seq заполнены, пара уникальна; state может быть NA. Для каждой строки добавьте changed: True, если state отличается от предыдущей строки пользователя по seq. Два NA считаются равными, NA и известное значение различаются; первая строка False. Верните исходные порядок и индекс. Пример A: ''x'',NA,NA,''y'' → False,True,False,True; B с одним состоянием → False.'
+answer:
+- p: Отсортируйте по user и seq, получите предыдущее состояние groupby.shift и отдельный признак первой строки. Сравните с явной обработкой пары NA и исключите первую строку из изменений.
+- h: Ход решения
+- p: Shift возвращает NA как для первой строки, так и для предыдущего отсутствующего состояния, поэтому нужен отдельный признак первой строки, например cumcount()==0. Для остальных строк равенство означает либо оба значения NA, либо оба известны и равны; nullable-сравнение заполняем False перед объединением условий. Отрицание этого равенства даёт признак изменения, кроме первой строки. Порядок восстанавливается по временной позиции, а индекс исходной таблицы возвращается отдельно. При пустом входе результат пустой. Сортировка занимает O(n log n), память O(n).
+- code: "import pandas as pd\n\ndef changes(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','seq'])\n    g=x.groupby('user');prior=g['state'].shift();first=g.cumcount().eq(0)\n    same=(x['state'].isna() & prior.isna()) | x['state'].eq(prior).fillna(False)\n    x['changed']=~same & ~first\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1],dtype='Int64'),'state':pd.Series(['x',None,None,'y','z'],dtype='string')})\nassert changes(df)['changed'].tolist()==[False,True,False,True,False]\nassert changes(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Первая строка и предыдущий NA внешне одинаковы после shift; без отдельного признака первой строки результат неверен.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.shift.html

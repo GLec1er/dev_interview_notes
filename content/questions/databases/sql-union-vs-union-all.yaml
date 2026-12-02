@@ -1,0 +1,26 @@
+slug: sql-union-vs-union-all
+title: UNION и UNION ALL
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: 'Даны два списка email: подписчики рассылки и клиенты. Получите объединённый список без повторов и отдельно число строк при простом объединении.'
+- code: |
+    newsletter(email), buyers(email)
+  lang: text
+answer:
+- p: UNION удаляет дубликаты, для чего сортирует или хеширует результат, а UNION ALL просто склеивает строки и работает быстрее.
+- h: Разбор
+- p: 'Если вы точно знаете, что пересечений нет или дубли допустимы, выбирайте UNION ALL: он не тратит время на дедупликацию. Колонки в обоих запросах должны совпадать по числу и совместимости типов, а имена берутся из первого запроса. Для остальных операций над множествами есть INTERSECT и EXCEPT.'
+- code: |
+    WITH newsletter(email) AS (VALUES ('a@x.io'), ('b@x.io'), ('c@x.io')),
+    buyers(email) AS (VALUES ('b@x.io'), ('d@x.io'))
+    SELECT (SELECT count(*) FROM (SELECT email FROM newsletter UNION SELECT email FROM buyers) u) AS distinct_cnt,
+           (SELECT count(*) FROM (SELECT email FROM newsletter UNION ALL SELECT email FROM buyers) u) AS all_cnt;
+  lang: sql
+  runnable: true
+  expect: |
+    4|5
+- warning: UNION ALL с последующим DISTINCT и UNION дают один результат, но UNION у планировщика может использовать хеш-агрегацию. Для больших выборок сравнивайте планы.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

@@ -1,0 +1,44 @@
+slug: python-instance-vs-class-attributes
+title: Чем атрибут класса отличается от атрибута экземпляра?
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: Объясните разницу между атрибутом класса и атрибутом экземпляра. Что выведет код ниже и почему?
+  - code: |
+      class Wallet:
+          currency = "RUB"
+          history = []
+
+      a = Wallet()
+      b = Wallet()
+      a.history.append("coffee")
+      a.currency = "USD"
+      print(b.history)
+      print(Wallet.currency, a.currency, b.currency)
+    lang: python
+answer:
+  - p: "Атрибут класса хранится в объекте-классе и разделяется всеми экземплярами; атрибут экземпляра лежит в `__dict__` конкретного объекта. При чтении Python сначала ищет имя в экземпляре, потом в классе, а присваивание `obj.x = v` всегда создаёт атрибут экземпляра, не трогая атрибут класса."
+  - h: Что происходит в примере
+  - p: "`history` — список, объявленный в классе. Вызов `a.history.append(...)` не создаёт атрибут экземпляра: список читается из класса и изменяется на месте, поэтому изменения видны и через `b`. А вот `a.currency = \"USD\"` — это присваивание, и оно создаёт новый атрибут экземпляра, который «затеняет» атрибут класса только для `a`."
+  - code: |
+      class Wallet:
+          currency = "RUB"
+          history = []
+
+      a = Wallet()
+      b = Wallet()
+      a.history.append("coffee")
+      a.currency = "USD"
+      print(b.history)
+      print(Wallet.currency, a.currency, b.currency)
+    lang: python
+    runnable: true
+    expect: |
+      ['coffee']
+      RUB USD RUB
+  - warning: "Изменяемые объекты (list, dict, set) в атрибутах класса — классическая ловушка: их содержимое разделяется между всеми экземплярами. Если нужен список на каждый экземпляр, создавайте его в `__init__`: `self.history = []`."
+  - h: Порядок поиска атрибута
+  - p: "Цепочка поиска при чтении: экземпляр → класс → базовые классы по MRO. Удалить «затеняющий» атрибут можно через `del a.currency` — после этого чтение снова вернёт значение класса. Удалить атрибут класса через экземпляр нельзя: `del` работает только с атрибутами самого объекта."
+sources:
+  - https://docs.python.org/3/tutorial/classes.html#class-and-instance-variables

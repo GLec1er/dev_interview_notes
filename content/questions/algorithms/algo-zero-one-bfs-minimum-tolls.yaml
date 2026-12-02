@@ -1,0 +1,18 @@
+slug: algo-zero-one-bfs-minimum-tolls
+title: Маршрут с минимальным числом платных переходов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан ориентированный граф из n вершин и рёбра (u,v,cost), где cost равен 0 или 1. Найдите минимальную стоимость пути от start до finish или −1, если пути нет. Допускаются петли и повторные рёбра. Пример [(0,1,1),(0,2,0),(2,1,0)] при 0→1 → 0; в графе из двух вершин без рёбер 0→1 → −1. Путь из вершины в неё саму стоит 0.
+answer:
+- p: 'Используйте 0–1 BFS: храните расстояния и очередь deque; улучшение по ребру стоимости 0 добавляйте в начало, стоимости 1 — в конец.'
+- h: Инвариант и сложность
+- p: 'Из извлечённой вершины переход нулевой стоимости даёт расстояние, равное текущему, а переход единичной стоимости — на единицу больше. Добавление соответственно в начало и конец поддерживает порядок обработки этих двух уровней без общей кучи. Обновляйте расстояние только при строгом улучшении, а в очереди сохраняйте и значение расстояния: устаревшие записи можно пропустить. Первый извлечённый актуальный результат для цели минимален. Каждый узел и ребро обрабатываются за линейное время O(n+m) в стандартном 0–1 BFS; память O(n+m). Обычный BFS по числу рёбер не минимизирует стоимость, если пути содержат разные нулевые рёбра.'
+- code: "from collections import deque\n\ndef min_tolls(n,edges,start,finish):\n    adj=[[] for _ in range(n)]\n    for u,v,cost in edges:\n        adj[u].append((v,cost))\n    inf=float('inf')\n    dist=[inf]*n\n    dist[start]=0\n    q=deque([(start,0)])\n    while q:\n        u,d=q.popleft()\n        if d != dist[u]:\n            continue\n        if u == finish:\n            return d\n        for v,cost in adj[u]:\n            candidate=d+cost\n            if candidate < dist[v]:\n                dist[v]=candidate\n                if cost == 0:\n                    q.appendleft((v,candidate))\n                else:\n                    q.append((v,candidate))\n    return -1\n\nassert min_tolls(3,[(0,1,1),(0,2,0),(2,1,0)],0,1)==0\nassert min_tolls(2,[],0,1)==-1\nassert min_tolls(1,[(0,0,0)],0,0)==0\nassert min_tolls(2,[(0,1,1)],0,1)==1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: При других весах порядок deque уже не обеспечивает корректную обработку; для неотрицательных весов общего вида используйте Дейкстру.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

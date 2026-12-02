@@ -1,180 +1,106 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Box, Chip, CircularProgress, Container, Pagination, Stack } from '@mui/material';
+import { useEffect, useState } from 'react';
+import { Box, Button, Chip, Container, LinearProgress, Pagination, Stack, Typography } from '@mui/material';
 import { BusinessOutlined as BusinessIcon, SearchOff as SearchOffIcon } from '@mui/icons-material';
 import { EmptyState, PageHeader, SearchInput } from '../../components/ui';
 import { companyService } from '../../services/companyService';
 import { useTokens } from '../../theme/tokens';
-import { COMPANY_LEVEL_LABELS } from '../../utils/difficulty';
-import type { CompanyLevel } from '../../utils/difficulty';
 import type { Company } from '../../types';
 import { CompanyCard } from './CompanyCard';
 
-const PAGE_LIMIT = 6;
-const LEVELS: CompanyLevel[] = ['junior', 'middle', 'senior'];
-
-interface LoadedPage {
-  key: string;
-  items: Company[];
-  total: number;
-  error: boolean;
-}
+const PAGE_LIMIT = 12;
+interface LoadedPage { page: number; key: string; items: Company[]; total: number; error: boolean }
 
 export const CompaniesPage = () => {
   const { c } = useTokens();
   const [page, setPage] = useState(1);
-  const [selectedLevel, setSelectedLevel] = useState<CompanyLevel | null>(null);
+  const [hasQuestions, setHasQuestions] = useState(false);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [loaded, setLoaded] = useState<LoadedPage | null>(null);
-
-  const requestKey = `${page}|${selectedLevel ?? ''}`;
+  const [retry, setRetry] = useState(0);
+  const requestKey = `${page}|${hasQuestions}|${debouncedSearch}|${retry}`;
   const isLoading = loaded?.key !== requestKey;
 
   useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const response = await companyService.getCompaniesWithQuestions(page, PAGE_LIMIT, false, selectedLevel || '');
-        if (!cancelled) setLoaded({ key: requestKey, items: response.items, total: response.total, error: false });
-      } catch (error) {
-        console.error('Failed to load companies:', error);
-        if (!cancelled) setLoaded({ key: requestKey, items: [], total: 0, error: true });
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [page, selectedLevel, requestKey]);
-
-  useEffect(() => {
+    const query = search.trim();
+    if (query === debouncedSearch) return;
     const timer = setTimeout(() => {
-      setDebouncedSearch(search);
+      setDebouncedSearch(query);
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
-  const companies = useMemo(() => (isLoading ? [] : (loaded?.items ?? [])), [isLoading, loaded]);
-  const filteredCompanies = useMemo(() => {
-    const query = debouncedSearch.trim().toLowerCase();
-    if (!query) return companies;
-    return companies.filter((company) => company.name.toLowerCase().includes(query));
-  }, [companies, debouncedSearch]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const response = await companyService.getCompaniesWithQuestions(page, PAGE_LIMIT, false, '', {
+          q: debouncedSearch || undefined,
+          hasQuestions: hasQuestions || undefined,
+          signal: controller.signal,
+        });
+        // A superseded response must not clamp the page for a newer filter/search.
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(response.total / PAGE_LIMIT));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setLoaded({ page, key: requestKey, items: response.items, total: response.total, error: false });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error('Failed to load companies:', error);
+          setLoaded({ page, key: requestKey, items: [], total: 0, error: true });
+        }
+      }
+    };
+    void load();
+    return () => controller.abort();
+  }, [page, hasQuestions, debouncedSearch, requestKey]);
 
   const totalPages = Math.ceil((loaded?.total ?? 0) / PAGE_LIMIT);
-  const showPagination = !isLoading && totalPages > 1 && filteredCompanies.length > 0 && !debouncedSearch;
-
-  const handleLevelChange = (level: CompanyLevel | null) => {
-    setSelectedLevel(level);
-    setPage(1);
-  };
-
-  const levelChip = (level: CompanyLevel | null, label: string) => {
-    const active = selectedLevel === level;
-    return (
-      <Chip
-        key={level ?? 'all'}
-        label={label}
-        onClick={() => handleLevelChange(level)}
-        aria-pressed={active}
-        sx={{
-          height: { xs: 36, sm: 32 },
-          px: 0.5,
-          fontSize: '0.8125rem',
-          cursor: 'pointer',
-          color: active ? c.text : c.textMuted,
-          backgroundColor: active ? c.accentSoft : 'transparent',
-          borderColor: active ? c.accentBorder : c.border,
-          '&:hover': { backgroundColor: active ? c.accentSoft : c.surfaceHover, borderColor: active ? c.accentBorder : c.borderStrong },
-        }}
-      />
-    );
-  };
+  // Keep the last successful grid visible until its replacement arrives.
+  const companies = loaded && !loaded.error ? loaded.items : [];
+  const from = loaded?.total ? ((loaded?.page ?? page) - 1) * PAGE_LIMIT + 1 : 0;
+  const to = from ? from + companies.length - 1 : 0;
 
   const renderContent = () => {
-    if (isLoading) {
-      return (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 10 }}>
-          <CircularProgress size={28} />
-        </Box>
-      );
+    if (loaded?.key === requestKey && loaded.error) {
+      return <EmptyState icon={<BusinessIcon />} title="Не удалось загрузить компании" description="Проверьте соединение и попробуйте ещё раз." action={<Button variant="outlined" onClick={() => setRetry((v) => v + 1)}>Повторить</Button>} />;
     }
-    if (loaded?.error) {
-      return (
-        <EmptyState
-          icon={<BusinessIcon />}
-          title="Не удалось загрузить компании"
-          description="Проверьте соединение и обновите страницу."
-        />
-      );
-    }
-    if (filteredCompanies.length === 0) {
-      return debouncedSearch ? (
-        <EmptyState
-          icon={<SearchOffIcon />}
-          title="Компании не найдены"
-          description="Попробуйте изменить запрос или сбросить фильтр."
-        />
-      ) : (
-        <EmptyState icon={<BusinessIcon />} title="Нет доступных компаний" description="Компании появятся здесь, когда их добавят." />
-      );
+    if (!isLoading && companies.length === 0) {
+      return <EmptyState icon={debouncedSearch ? <SearchOffIcon /> : <BusinessIcon />} title={debouncedSearch ? 'Компании не найдены' : 'Нет доступных компаний'} description={debouncedSearch ? 'Измените запрос или сбросьте фильтр.' : 'Компании появятся здесь, когда их добавят.'} />;
     }
     return (
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' }, gap: 2 }}>
-        {filteredCompanies.map((company) => (
-          <CompanyCard key={company.id} company={company} />
-        ))}
+      <Box aria-busy={isLoading} sx={{ position: 'relative' }}>
+        {isLoading && companies.length > 0 && (
+          <LinearProgress aria-label="Обновляем список компаний" sx={{ position: 'absolute', top: -5, insetInline: 0, height: 2 }} />
+        )}
+        <Box sx={{ opacity: isLoading && companies.length > 0 ? 0.62 : 1, transition: 'opacity 120ms ease' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', '@media (min-width:600px)': { gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }, '@media (min-width:1024px)': { gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }, '@media (min-width:1536px)': { gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }, gap: 2 }}>
+          {companies.map((company) => <CompanyCard key={company.id} company={company} />)}
+          {isLoading && companies.length === 0 && Array.from({ length: PAGE_LIMIT }, (_, i) => <Box key={i} sx={{ minHeight: 150, borderRadius: 2, bgcolor: c.surface2, animation: 'pulse 1.4s ease-in-out infinite alternate', '@keyframes pulse': { to: { opacity: 0.45 } } }} />)}
+        </Box>
+        </Box>
       </Box>
     );
   };
 
   return (
-    <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+    <Container maxWidth={false} sx={{ maxWidth: 1680, px: 2, '@media (min-width:600px)': { px: 3 }, '@media (min-width:1024px)': { px: 4 }, '@media (min-width:1536px)': { px: 6 }, pb: { xs: 6, md: 10 } }}>
       <PageHeader title="Компании" description="Вопросы, которые задают на собеседованиях в конкретных компаниях">
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder="Поиск компании"
-            sx={{ flex: 1, maxWidth: { sm: 360 } }}
-          />
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }} role="group" aria-label="Уровень">
-            {levelChip(null, 'Все')}
-            {LEVELS.map((level) => levelChip(level, COMPANY_LEVEL_LABELS[level]))}
-          </Stack>
+          <SearchInput value={search} onChange={setSearch} placeholder="Поиск компании" maxLength={200} sx={{ flex: 1, maxWidth: { sm: 360 } }} />
+          <Chip label="Есть вопросы" onClick={() => { setHasQuestions((value) => !value); setPage(1); }} aria-pressed={hasQuestions} variant={hasQuestions ? 'filled' : 'outlined'} color={hasQuestions ? 'primary' : 'default'} sx={{ height: 40 }} />
         </Stack>
       </PageHeader>
-
       {renderContent()}
-
-      {showPagination && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
-          <Pagination
-            count={totalPages}
-            page={page}
-            onChange={(_, value) => setPage(value)}
-            shape="rounded"
-            siblingCount={0}
-            sx={{
-              '& .MuiPaginationItem-root': {
-                minWidth: 36,
-                height: 36,
-                color: c.textMuted,
-                border: `1px solid ${c.border}`,
-                backgroundColor: c.surface,
-                '&:hover': { borderColor: c.borderStrong, backgroundColor: c.surfaceHover },
-                '&.Mui-selected': {
-                  color: c.onInverse,
-                  backgroundColor: c.inverse,
-                  borderColor: c.inverse,
-                  '&:hover': { backgroundColor: c.inverse },
-                },
-              },
-              '& .MuiPaginationItem-ellipsis': { border: 0, backgroundColor: 'transparent' },
-            }}
-          />
-        </Box>
+      {!loaded?.error && loaded && loaded.total > 0 && (
+        <Stack aria-busy={isLoading} direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center" justifyContent="space-between" sx={{ mt: 3 }}>
+          <Typography variant="body2" color="text.secondary">{isLoading ? 'Загрузка компаний…' : `${from}–${to} из ${loaded.total}`}</Typography>
+          {totalPages > 1 && <Pagination count={totalPages} page={page} onChange={(_, value) => setPage(value)} shape="rounded" siblingCount={0} />}
+        </Stack>
       )}
     </Container>
   );

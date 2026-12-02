@@ -94,7 +94,7 @@ class CompanyService:
             log.error(f"❌ Ошибка при получении списка компаний: {str(e)}")
             raise
 
-    async def get_one(self, company_id: UUID) -> Optional[CompanyResponse]:
+    async def get_one(self, company_id: UUID, is_admin: bool = False) -> Optional[CompanyResponse]:
         """Получение компании по ID.
         
         Args:
@@ -105,7 +105,7 @@ class CompanyService:
         """
         try:
             company = await self.repository.get_by_id(company_id)
-            if company:
+            if company and (company.is_active or is_admin):
                 return CompanyResponse.model_validate(company)
             return None
         except Exception as e:
@@ -134,6 +134,8 @@ class CompanyService:
         current_user: Optional[UUID],
         pagination: PaginationParams,
         include_inactive: bool = False,
+        q: Optional[str] = None,
+        has_questions: Optional[bool] = None,
     ) -> CompanyListResponse:
         """Получить список компаний с информацией о количестве вопросов.
         
@@ -149,12 +151,16 @@ class CompanyService:
                 level=level,
                 pagination=pagination,
                 include_inactive=include_inactive,
+                q=q,
+                has_questions=has_questions,
             )
             
             items = []
+            counts = await self.repository.get_question_counts_for_companies(
+                [company.id for company in companies], current_user.id
+            )
             for company in companies:
-                questions_count = await self.repository.get_questions_count(company.id)
-                completed_questions_count = await self.repository.get_completed_questions_count(company.id, user_id=current_user.id)
+                questions_count, completed_questions_count = counts.get(company.id, (0, 0))
                 response = CompanyWithQuestionsResponse(
                     **CompanyResponse.model_validate(company).model_dump(),
                     questions_count=questions_count,
@@ -249,6 +255,7 @@ class CompanyService:
         self,
         company_id: UUID,
         pagination: Optional[PaginationParams] = None,
+        is_admin: bool = False,
     ) -> tuple[List[Question], int]:
         """Получить вопросы компании.
         
@@ -262,7 +269,7 @@ class CompanyService:
         try:
             # Проверяем существование компании
             company = await self.repository.get_by_id(company_id)
-            if not company:
+            if not company or not (company.is_active or is_admin):
                 raise ValueError(f"Компания с ID {company_id} не найдена")
             
             questions, total = await self.repository.get_company_questions(

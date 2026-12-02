@@ -1,0 +1,16 @@
+slug: db-redis-data-types
+title: "Какие структуры данных поддерживает Redis и для чего?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Перечислите основные типы данных Redis и типичные сценарии их применения."
+answer:
+  - p: "Redis — хранилище в памяти с богатыми структурами данных, а не только пары ключ-строка. Основные типы: String, List, Hash, Set, Sorted Set, а также Bitmap, HyperLogLog, Stream и Geo. Операции над ними атомарны, а однопоточное выполнение команд исключает гонки между ними."
+  - h: "Сценарии"
+  - p: "- **String**: кеш значений, счётчики (`INCR`), блокировки (`SET key val NX EX 30`).\n- **Hash**: объект с полями (профиль пользователя), экономнее набора ключей.\n- **List**: простая очередь (`LPUSH`/`BRPOP`).\n- **Set**: уникальные элементы, теги, пересечения (`SINTER`).\n- **Sorted Set**: рейтинги и таблицы лидеров, отложенные задачи (score = время).\n- **HyperLogLog**: приблизительный подсчёт уникальных значений в 12 КБ.\n- **Stream**: журнал событий с группами потребителей."
+  - code: "INCR page:views\nHSET user:1 name Ann age 30\nZADD leaderboard 150 alice 90 bob\nZREVRANGE leaderboard 0 2 WITHSCORES\n"
+    lang: text
+  - warning: "Не храните в одном ключе гигантские коллекции и не используйте `KEYS *` в продакшене: команды блокируют единственный поток. Для обхода применяйте `SCAN`, а крупные структуры разбивайте."
+sources:
+  - https://redis.io/docs/latest/develop/data-types/

@@ -10,7 +10,7 @@ export interface QuestionFormData {
   is_published: boolean;
   category_id: string;
   user_id: string;
-  company_id: string;
+  company_ids: string[];
 }
 
 export const EMPTY_QUESTION_FORM: QuestionFormData = {
@@ -20,7 +20,7 @@ export const EMPTY_QUESTION_FORM: QuestionFormData = {
   is_published: false,
   category_id: '',
   user_id: '',
-  company_id: '',
+  company_ids: [],
 };
 
 type LegacyBlockData = NonNullable<ContentBlock['data']> & { content?: string };

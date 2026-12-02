@@ -1,0 +1,24 @@
+slug: sql-exclusive-service-membership
+title: Пользователи ровно с одним из двух сервисов
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица membership(user_id int not null, service text) содержит подключения, дубликаты разрешены. Верните пользователей, у которых есть ровно один из сервисов ''A'' и ''B''; другие сервисы игнорируйте. NULL service не является ни одним из них. Пример: пользователь 1 имеет A,A; 2 имеет A,B; 3 имеет B,NULL → в результате 1 и 3. Сортировка по user_id.'
+answer:
+- p: 'Сгруппируйте строки по пользователю и сравните два булевых признака наличия A и B: они должны различаться.'
+- h: Ход решения
+- p: BOOL_OR(service='A') может вернуть NULL для группы без известных значений, поэтому каждый признак приводим к определённому False через COALESCE. Дубликаты не меняют результат логического ИЛИ. Пользователь с обоими сервисами имеет два True и исключается; с одним — разные признаки и включается; только с другими значениями или NULL — два False и исключается. Все пользователи берутся из membership, так что пользователь без каких-либо строк не представлен. Если нужна полная аудитория, следует соединить признаки с отдельной таблицей пользователей.
+- code: 'CREATE TEMP TABLE membership(user_id int not null,service text);
+
+    INSERT INTO membership VALUES (1,''A''),(1,''A''),(2,''A''),(2,''B''),(3,''B''),(3,NULL),(4,NULL),(5,''C'');
+
+    SELECT user_id FROM membership GROUP BY user_id HAVING coalesce(bool_or(service=''A''),false) <> coalesce(bool_or(service=''B''),false) ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: '1
+
+    3'
+- warning: Проверка количества строк service IN ('A','B')=1 неверна при повторных строках одного сервиса.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

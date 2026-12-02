@@ -1,0 +1,49 @@
+slug: algo-same-tree
+title: Одинаковые ли два бинарных дерева
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: Даны корни двух бинарных деревьев. Проверьте, что они одинаковы по структуре и значениям узлов.
+answer:
+- p: 'Рекурсивно сравниваем деревья одновременно: оба пусты, значит равны; пусто только одно или значения различаются, значит нет; иначе нужно, чтобы совпали и левые, и правые поддеревья.'
+- h: Идея решения
+- p: 'Порядок проверок важен: сначала случай обеих пустых вершин, затем случай, когда пуста только одна, и только потом сравнение значений, чтобы не обратиться к полю `val` у `None`. Короткое замыкание `and` прекращает сравнение при первом отличии.'
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def is_same(a, b):
+        if a is None and b is None:
+            return True
+        if a is None or b is None or a.val != b.val:
+            return False
+        return is_same(a.left, b.left) and is_same(a.right, b.right)
+
+
+    assert is_same(build([1, 2, 3]), build([1, 2, 3]))
+    assert not is_same(build([1, 2]), build([1, None, 2]))
+    print(is_same(build([1, 2, 1]), build([1, 1, 2])), is_same(None, None))
+  lang: python
+  runnable: true
+  expect: |
+    False True
+- h: Сложность
+- p: 'Время O(min(n, m)): обход прекращается на первом различии. Память O(h).'
+- warning: 'Нельзя сравнивать только обходы без учёта пустых мест: [1,2] и [1,None,2] дают одинаковые inorder-списки значений, но деревья разные. Если проверять, является ли одно дерево поддеревом другого, вызывайте эту функцию для каждого узла, это O(n * m).'
+- info: На той же основе сделаны задачи «поддерево другого дерева» и «симметричное дерево».
+sources:
+- https://leetcode.com/problems/same-tree/

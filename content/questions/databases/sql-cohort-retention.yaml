@@ -1,0 +1,50 @@
+slug: sql-cohort-retention
+title: Когортное удержание по месяцу регистрации
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'По регистрациям и активностям рассчитайте удержание: для каждой когорты (месяц регистрации) долю пользователей, активных в первый и в следующий месяц после регистрации.'
+- code: |
+    users(id, registered_at)
+    activity(user_id, day)
+  lang: text
+answer:
+- p: Определяем когорту по месяцу регистрации, для каждого события считаем номер месяца относительно когорты, затем считаем уникальных пользователей по (когорта, номер месяца).
+- h: Разбор
+- p: Ключевое действие это count(DISTINCT user_id), иначе активные несколько раз пользователи завысят удержание. Размер когорты берём отдельным подзапросом, чтобы доля считалась от всех зарегистрированных, а не только от активных. Номер месяца вычисляют как разность в месяцах между date_trunc значениями.
+- code: |
+    WITH users(id, registered_at) AS (
+      VALUES (1, DATE '2024-01-10'), (2, '2024-01-20'), (3, '2024-02-05'), (4, '2024-02-07')
+    ),
+    activity(user_id, day) AS (
+      VALUES (1, DATE '2024-01-11'), (1, '2024-02-03'), (2, '2024-01-25'), (3, '2024-02-06'),
+             (3, '2024-02-20'), (3, '2024-03-01'), (4, '2024-02-08')
+    ),
+    cohort AS (
+      SELECT id, date_trunc('month', registered_at)::date AS cohort_month FROM users
+    ),
+    size AS (SELECT cohort_month, count(*) AS n FROM cohort GROUP BY 1),
+    act AS (
+      SELECT c.cohort_month,
+             (extract(year FROM age(date_trunc('month', a.day), c.cohort_month)) * 12
+              + extract(month FROM age(date_trunc('month', a.day), c.cohort_month)))::int AS m,
+             a.user_id
+      FROM activity a JOIN cohort c ON c.id = a.user_id
+    )
+    SELECT act.cohort_month, act.m AS month_no,
+           count(DISTINCT user_id) AS active, round(100.0 * count(DISTINCT user_id) / s.n, 0) AS pct
+    FROM act JOIN size s ON s.cohort_month = act.cohort_month
+    WHERE act.m IN (0, 1)
+    GROUP BY act.cohort_month, act.m, s.n
+    ORDER BY 1, 2;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|0|2|100
+    2024-01-01|1|1|50
+    2024-02-01|0|2|100
+    2024-02-01|1|1|50
+- warning: Месячное удержание зависит от определения активности и границ месяца. Зафиксируйте их до расчёта, иначе цифры не сойдутся с отчётом аналитиков.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

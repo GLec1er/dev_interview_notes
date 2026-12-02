@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
+import { getApiErrorMessage } from '../lib/apiError';
 
 interface AuthContextType {
   user: User | null;
@@ -48,7 +49,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const userData = await authService.login({ email, password });
       setUser(userData);
     } catch (err: any) {
-      const errorMessage = err.response?.data?.detail || 'Login failed';
+      const errorMessage = getApiErrorMessage(err, 'Login failed');
       setError(errorMessage);
       throw err;
     }
@@ -69,7 +70,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const userData = await authService.login({ email, password });
       setUser(userData);
     } catch (err: any) {
-      const errorMessage = err.response?.data?.detail || 'Registration failed';
+      const errorMessage = getApiErrorMessage(err, 'Registration failed');
       setError(errorMessage);
       throw err;
     }
@@ -81,7 +82,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       await authService.logout();
       setUser(null);
     } catch (err: any) {
-      const errorMessage = err.response?.data?.detail || 'Logout failed';
+      const errorMessage = getApiErrorMessage(err, 'Logout failed');
       setError(errorMessage);
       throw err;
     }
@@ -97,7 +98,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
       setUser(updatedUser);
     } catch (err: any) {
-      const errorMessage = err.response?.data?.detail || 'Profile update failed';
+      const errorMessage = getApiErrorMessage(err, 'Profile update failed');
       setError(errorMessage);
       throw err;
     }

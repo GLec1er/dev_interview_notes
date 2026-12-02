@@ -1,0 +1,32 @@
+slug: sql-group-by-count
+title: 'GROUP BY: число заказов и сумма по клиенту'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Для каждого клиента, у которого есть заказы, выведите число заказов и общую сумму. Отсортируйте по сумме по убыванию.
+- code: |
+    orders(id, customer_id, amount, created_at)
+  lang: text
+answer:
+- p: GROUP BY схлопывает строки с одинаковым ключом, а агрегаты считаются внутри каждой группы. В SELECT допустимы только колонки группировки и агрегаты.
+- h: Разбор
+- p: 'Порядок выполнения такой: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY. Поэтому алиас из SELECT нельзя использовать в WHERE, но можно в ORDER BY. PostgreSQL позволяет также группировать по номеру колонки, но явные имена читаются лучше.'
+- code: |
+    WITH orders(id, customer_id, amount, created_at) AS (
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+    )
+    SELECT customer_id, count(*) AS orders_cnt, sum(amount) AS total
+    FROM orders
+    GROUP BY customer_id
+    ORDER BY total DESC;
+  lang: sql
+  runnable: true
+  expect: |
+    2|2|1100
+    1|3|1050
+    3|1|100
+- warning: Если выбрать колонку, которой нет в GROUP BY и нет в агрегате, PostgreSQL выдаст ошибку. MySQL без ONLY_FULL_GROUP_BY молча вернёт произвольное значение, на собеседовании про это часто спрашивают.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

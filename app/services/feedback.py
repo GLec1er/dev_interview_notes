@@ -3,10 +3,10 @@
 import aiosmtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-import ssl
 
 from app.core.configs import settings
 from app.core.loggers import log
+from app.services.smtp import smtp_client_kwargs
 
 
 class FeedbackService:
@@ -127,17 +127,8 @@ class FeedbackService:
             html_part = MIMEText(html_content, "html", "utf-8")
             msg.attach(html_part)
             
-            # Отправляем письмо через SMTP
-            ssl_context = ssl.create_default_context()
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
-            
-            async with aiosmtplib.SMTP(
-                hostname=self.email_settings.smtp_server,
-                port=self.email_settings.smtp_port,
-                tls_context=ssl_context,
-                timeout=30,
-            ) as smtp:
+            # TLS обязателен (см. app/services/smtp.py)
+            async with aiosmtplib.SMTP(**smtp_client_kwargs(self.email_settings)) as smtp:
                 await smtp.login(
                     self.email_settings.smtp_user,
                     self.email_settings.smtp_password,

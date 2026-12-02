@@ -1,0 +1,51 @@
+slug: algo-reverse-linked-list
+title: "Разворот односвязного списка"
+category: algorithms
+difficulty: easy
+companies: []
+question:
+  - p: "Дана голова односвязного списка. Нужно развернуть его и вернуть новую голову."
+answer:
+  - p: "Идём по списку тремя указателями: prev, cur и сохранённый next. На каждом узле перенаправляем cur.next на prev и сдвигаемся дальше. Время O(n), память O(1) для итеративного варианта."
+  - h: Идея решения
+  - p: "Главная ловушка: после смены cur.next теряется ссылка на остаток списка, поэтому следующий узел нужно сохранить заранее. После цикла prev указывает на последний обработанный узел, то есть на новую голову. Рекурсивный вариант короче, но использует O(n) стека вызовов и упирается в лимит рекурсии Python на длинных списках."
+  - code: |
+      class Node:
+          def __init__(self, val, next=None):
+              self.val = val
+              self.next = next
+      
+      def build(vals):
+          head = None
+          for v in reversed(vals):
+              head = Node(v, head)
+          return head
+      
+      def to_list(head):
+          out = []
+          while head:
+              out.append(head.val)
+              head = head.next
+          return out
+      
+      def reverse(head):
+          prev = None
+          while head:
+              nxt = head.next
+              head.next = prev
+              prev, head = head, nxt
+          return prev
+      
+      assert to_list(reverse(build([1, 2, 3, 4]))) == [4, 3, 2, 1]
+      assert reverse(None) is None
+      print(to_list(reverse(build([1, 2, 3, 4]))))
+    lang: python
+    runnable: true
+    expect: |
+      [4, 3, 2, 1]
+  - h: Сложность
+  - p: "Время O(n), память O(1). Рекурсия: время O(n), память O(n) на стек."
+  - warning: "Забытое сохранение next приводит к потере списка. Помните про пустой список и список из одного узла. Если спросят про разворот части списка, понадобится фиктивный узел перед началом отрезка."
+  - info: "Разворот списка это строительный блок для задач «палиндромный список» и «перестановка узлов по группам»."
+sources:
+  - https://leetcode.com/problems/reverse-linked-list/

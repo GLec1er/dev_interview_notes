@@ -1,0 +1,18 @@
+slug: db-n-plus-one
+title: "Что такое проблема N+1 и как её решать?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое N+1 запросов в ORM? Как её обнаружить и исправить?"
+answer:
+  - p: "N+1 возникает, когда код делает один запрос за списком из N объектов, а затем по одному дополнительному запросу на связанные данные каждого объекта. Итого N+1 обращений к БД вместо одного-двух. Из-за лишних сетевых задержек и нагрузки страница с сотней элементов выполняет сотню запросов."
+  - h: "Пример и лечение"
+  - code: "# SQLAlchemy: N+1\nfor order in session.scalars(select(Order)):\n    print(order.customer.name)   # по запросу на каждую строку\n\n# исправление: подгрузить связь заранее\nstmt = select(Order).options(selectinload(Order.customer))\nfor order in session.scalars(stmt):\n    print(order.customer.name)\n"
+    lang: python
+  - p: "Основные средства: жадная загрузка (`select_related`/`prefetch_related` в Django, `joinedload`/`selectinload` в SQLAlchemy, `JOIN FETCH` в JPA), пакетная подгрузка по `IN`, ручной JOIN с нужными столбцами, DataLoader в GraphQL."
+  - p: "Обнаружение: включить лог SQL и посмотреть число запросов за запрос HTTP; библиотеки вроде `django-debug-toolbar`, `nplusone`; метрики числа запросов в тестах (assertNumQueries)."
+  - warning: "`joinedload` по коллекции «один ко многим» дублирует родительские строки и раздувает результат. Для коллекций обычно лучше `selectinload` (второй запрос с IN). Слепая жадная загрузка всего тоже вредит: загружайте только нужное."
+sources:
+  - https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html
+  - https://docs.djangoproject.com/en/5.0/ref/models/querysets/#select-related

@@ -1,0 +1,38 @@
+slug: sql-find-missing-sequence
+title: Пропущенные номера в диапазоне
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица readings(seq int) содержит полученные номера; возможны дубли и NULL. Выведите отсутствующие номера от 1 до 5 включительно по возрастанию. Пример: [1,2,2,5,NULL] → 3, 4. При пустой таблице выводятся все пять номеров. Значения вне диапазона игнорируются.'
+answer:
+- p: Сгенерируйте целевой диапазон через generate_series и для каждого числа проверьте отсутствие равной строки через NOT EXISTS.
+- h: Ход решения
+- p: Генератор задаёт полное ожидаемое множество, а коррелированный NOT EXISTS оставляет лишь те числа, для которых совпадения в readings нет. Дубликаты существующего номера не создают дубли результата, поскольку EXISTS проверяет только наличие. NULL не равен целому числу и не устраняет никакой номер. В отличие от NOT IN, наличие NULL в readings не превращает проверку остальных чисел в неизвестное значение. Размер диапазона в задаче фиксирован; для большого диапазона генерация каждой строки может быть дорогой и стоит обсудить представление пропусков интервалами.
+- code: 'CREATE TEMP TABLE readings(seq int);
+
+    INSERT INTO readings VALUES (1),(2),(2),(5),(NULL),(10);
+
+    SELECT n FROM generate_series(1,5) AS g(n) WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq=g.n) ORDER BY n;
+
+    TRUNCATE readings;
+
+    SELECT n FROM generate_series(1,5) AS g(n) WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq=g.n) ORDER BY n;'
+  lang: sql
+  runnable: true
+  expect: '3
+
+    4
+
+    1
+
+    2
+
+    3
+
+    4
+
+    5'
+- warning: Не используйте NOT IN по nullable-столбцу без исключения NULL. ORDER BY необходим для определённого порядка выдачи.
+sources:
+- https://www.postgresql.org/docs/15/functions-subquery.html

@@ -1,0 +1,38 @@
+slug: sql-order-limit-offset
+title: Постраничный вывод и топ-N записей
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Найдите трёх самых высокооплачиваемых сотрудников, а затем получите вторую страницу по 2 записи. Объясните, чем плох большой OFFSET.
+- code: |
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+  lang: text
+answer:
+- p: Для топ-N используют ORDER BY ... LIMIT N, для страниц добавляют OFFSET. Но OFFSET читает и выбрасывает все пропущенные строки, поэтому на глубоких страницах быстрее работает keyset-пагинация.
+- h: Разбор
+- p: LIMIT без ORDER BY возвращает произвольные строки, так что сортировка обязательна. Для страницы номер k размером n используют OFFSET (k-1)*n. При OFFSET 100000 база всё равно сортирует и отбрасывает сто тысяч строк. Keyset-подход запоминает последнее увиденное значение сортировки и берёт WHERE (salary, id) < (последняя зарплата, последний id), тогда индекс по этим колонкам позволяет сразу перейти к нужному месту.
+- code: |
+    WITH employees(id, name, dept_id, salary, manager_id) AS (
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+             (7, 'Жанна', NULL, 100, 2)
+    )
+    SELECT 'top3' AS kind, name, salary FROM (
+      SELECT name, salary FROM employees ORDER BY salary DESC, id LIMIT 3
+    ) t
+    UNION ALL
+    SELECT 'page2', name, salary FROM (
+      SELECT name, salary FROM employees ORDER BY salary DESC, id LIMIT 2 OFFSET 2
+    ) p;
+  lang: sql
+  runnable: true
+  expect: |
+    top3|Анна|300
+    top3|Борис|200
+    top3|Вера|200
+    page2|Вера|200
+    page2|Дарья|180
+- warning: Если сортировать по неуникальной колонке, добавьте уникальный ключ (id), иначе строки могут повторяться или теряться между страницами.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

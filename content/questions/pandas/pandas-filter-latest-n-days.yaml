@@ -1,0 +1,16 @@
+slug: pandas-filter-latest-n-days
+title: События за последние N дней относительно отчёта
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame ts типа datetime64[ns, UTC] и event_id типа Int64, времена заполнены. Для момента отчёта T и N>0 выберите события в интервале [T−N суток,T), сохранив исходные порядок и индекс. Пример T=2026-01-03 00:00 UTC, N=1: событие ровно 2 января 00:00 включается, ровно 3 января 00:00 исключается. События после T исключаются.'
+answer:
+- p: Вычислите левую границу T−Timedelta(days=N) и примените маску ts≥left и ts<T.
+- h: Ход решения
+- p: 'Явные знаки сравнения реализуют полуоткрытый интервал: точная левая граница входит, правая не входит. UTC-моменты и Timedelta измеряют фиксированное число суток по 24 часа; это не то же самое, что N местных календарных дней при смене часового пояса. Логическая маска не меняет порядок строк и индекс, даже если индекс повторяется. Пустой вход даёт пустую таблицу. T также должен быть timezone-aware UTC, чтобы сравнение с ts было однозначным.'
+- code: "import pandas as pd\n\ndef recent(df,T,n):\n    left=T-pd.Timedelta(days=n)\n    return df.loc[df['ts'].ge(left) & df['ts'].lt(T)]\n\ndf=pd.DataFrame({'event_id':pd.Series([1,2,3],dtype='Int64'),'ts':pd.to_datetime(['2026-01-02 00:00Z','2026-01-03 00:00Z','2026-01-01 23:59Z'],utc=True)})\nT=pd.Timestamp('2026-01-03 00:00Z')\nassert recent(df,T,1)['event_id'].tolist()==[1]\nassert recent(df.iloc[:0],T,1).empty\nprint('ok')"
+  lang: python
+- warning: 'Не используйте включительное сравнение справа: событие ровно в T исключено по условию.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Timedelta.html

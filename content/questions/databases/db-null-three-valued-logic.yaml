@@ -1,0 +1,19 @@
+slug: db-null-three-valued-logic
+title: "Как работает NULL и трёхзначная логика в SQL?"
+category: databases
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое NULL? Почему `col = NULL` не работает и как NULL ведёт себя в сравнениях и агрегатах?"
+answer:
+  - p: "NULL означает «значение неизвестно или отсутствует», а не ноль и не пустую строку. Любое сравнение с NULL даёт не true и не false, а UNKNOWN, поэтому `col = NULL` никогда не истинно. Проверять нужно `IS NULL` и `IS NOT NULL`, а для равенства с учётом NULL использовать `IS NOT DISTINCT FROM`."
+  - h: "Примеры поведения"
+  - code: "SELECT (NULL = NULL) IS NULL AS eq_unknown,\n       (1 IS NOT DISTINCT FROM NULL) AS nd,\n       coalesce(NULL, 5) AS c,\n       count(*) AS all_rows,\n       count(x) AS non_null\nFROM (VALUES (1), (NULL), (3)) t(x);\n"
+    lang: sql
+    runnable: true
+    expect: "t|f|5|3|2\n"
+  - p: "Следствия: `WHERE` оставляет только строки, где условие true, поэтому `x <> 5` не вернёт строки с NULL. `NOT IN (subquery)` вернёт пусто, если подзапрос содержит NULL (используйте `NOT EXISTS`). Агрегаты (кроме `count(*)`) игнорируют NULL. `UNIQUE` в PostgreSQL допускает несколько NULL. NULL при сортировке идёт в конец для ASC."
+  - warning: "`NOT IN` с NULL в подзапросе — классическая ловушка: условие становится UNKNOWN для всех строк, и результат пуст. Заменяйте на `NOT EXISTS` или фильтруйте NULL."
+sources:
+  - https://www.postgresql.org/docs/15/functions-comparison.html
+  - https://www.postgresql.org/docs/15/queries-table-expressions.html

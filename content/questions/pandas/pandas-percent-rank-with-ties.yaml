@@ -1,0 +1,16 @@
+slug: pandas-percent-rank-with-ties
+title: Относительный ранг оценки внутри команды
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны team типа string и score типа Float64. team заполнен, score может быть NA. Для каждой известной оценки добавьте percent_rank=(rank_min−1)/(n−1), где rank_min — ранг по возрастанию с одинаковым минимальным рангом для ничьих, n — число известных оценок в команде. Если n=1, результат 0; для NA score результат NA. Сохраните порядок и индекс. Пример A: 10,20,20 → 0,0.5,0.5; B: 5,NA → 0,NA.'
+answer:
+- p: Получите групповые rank(method='min') и count через transform, затем вычислите формулу с отдельной обработкой n=1 и NA.
+- h: Ход решения
+- p: Ранг с method='min' присваивает всем равным оценкам позицию первой строки соответствующей группы значений; после ничьи следующий ранг может иметь пропуск. Count игнорирует NA, поэтому знаменатель отражает только известные оценки. Для единственной известной оценки формула делила бы на ноль, и контракт задаёт 0. Пропущенная оценка не получает ранг и остаётся NA. Transform выравнивает групповые показатели по исходному индексу без изменения числа строк. Пустой вход даёт пустой результат.
+- code: "import pandas as pd\n\ndef percent_rank(df):\n    g=df.groupby('team')['score']\n    rank=g.rank(method='min',ascending=True)\n    count=g.transform('count')\n    result=(rank-1)/(count-1).where(count.gt(1))\n    result=result.mask(count.eq(1) & df['score'].notna(),0).astype('Float64')\n    return df.assign(percent_rank=result)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B','B'],dtype='string'),'score':pd.Series([10,20,20,5,None],dtype='Float64')})\nout=percent_rank(df)['percent_rank']\nassert out.iloc[:4].tolist()==[0,0.5,0.5,0] and pd.isna(out.iloc[4])\nassert percent_rank(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Rank(pct=True) использует другую формулу и не равен заданному percent_rank. Не включайте NA в n.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html

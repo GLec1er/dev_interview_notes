@@ -1,0 +1,59 @@
+slug: algo-validate-bst
+title: Проверить, что дерево является бинарным деревом поиска
+category: algorithms
+difficulty: medium
+companies:
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: lyft
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
+- company: asana
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Asana/5.%20All.csv
+question:
+- p: 'Определите, является ли заданное бинарное дерево корректным деревом поиска: все значения в левом поддереве строго меньше узла, в правом строго больше, и это верно для каждого узла.'
+answer:
+- p: 'Недостаточно сравнить узел с его непосредственными детьми. Каждый узел должен лежать в допустимом интервале (low, high), который сужается при спуске: влево верхняя граница становится значением узла, вправо нижняя. Альтернатива - убедиться, что inorder-обход строго возрастает.'
+- h: Идея решения
+- p: Рекурсивная функция принимает узел и границы. Для пустого узла возвращает True. Если значение не в открытом интервале, возвращает False. Иначе проверяет левое поддерево с `high = node.val` и правое с `low = node.val`. Границы начинаются с минус и плюс бесконечности.
+- code: |
+    class Node:
+        def __init__(self, val, left=None, right=None):
+            self.val, self.left, self.right = val, left, right
+
+
+    def build(vals):
+        if not vals:
+            return None
+        nodes = [Node(v) if v is not None else None for v in vals]
+        kids = iter(nodes[1:])
+        for n in nodes:
+            if n:
+                n.left = next(kids, None)
+                n.right = next(kids, None)
+        return nodes[0]
+
+    def is_bst(node, low=float('-inf'), high=float('inf')):
+        if node is None:
+            return True
+        if not (low < node.val < high):
+            return False
+        return is_bst(node.left, low, node.val) and is_bst(node.right, node.val, high)
+
+
+    assert is_bst(build([2, 1, 3]))
+    assert not is_bst(build([5, 1, 4, None, None, 3, 6]))
+    # 3 лежит в правом поддереве корня 5, хотя левее своего родителя 4 выглядит корректно
+    assert not is_bst(build([2, 2, 2]))
+    print(is_bst(build([8, 4, 10, 2, 6])), is_bst(build([5, 4, 6, None, None, 3, 7])))
+  lang: python
+  runnable: true
+  expect: |
+    True False
+- h: Сложность
+- p: Время O(n), память O(h).
+- warning: 'Главная ловушка: проверка только `left.val < node.val < right.val`. Дерево [5,4,6,None,None,3,7] проходит локальную проверку, но 3 стоит в правом поддереве корня 5. Вторая ловушка: дубликаты. Уточните, допускает ли определение равные значения; в стандартной постановке они запрещены. Не используйте `INT_MIN` как границу, значения могут с ним совпасть.'
+- info: 'Вариант через inorder: идём в симметричном порядке и сравниваем каждое значение с предыдущим, достаточно хранить одно число.'
+sources:
+- https://leetcode.com/problems/validate-binary-search-tree/

@@ -3,15 +3,14 @@ import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, CheckCircleOutline, InfoOutlined } from '@mui/icons-material';
 import { authService } from '../services/authService';
+import { getApiErrorMessage } from '../lib/apiError';
 import { radius, useTokens } from '../theme/tokens';
-
-type ApiError = { response?: { data?: { detail?: string; message?: string } }; message?: string };
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;
 
 const HINTS = [
   'Проверьте папку «Спам», если письмо не пришло',
-  'Используйте отправленный пароль для входа в систему',
+  'Ссылка в письме одноразовая и действует ограниченное время',
 ];
 
 const BackHome = () => (
@@ -33,7 +32,8 @@ export const ForgotPasswordPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const [responseData, setResponseData] = useState<{ message: string; email: string } | null>(null);
+  const [responseData, setResponseData] = useState<{ message: string } | null>(null);
+  const [sentTo, setSentTo] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,20 +43,11 @@ export const ForgotPasswordPage: React.FC = () => {
     try {
       const response = await authService.forgotPassword(email);
       setResponseData(response);
+      setSentTo(email);
       setSuccess(true);
       setEmail('');
-
-      setTimeout(() => {
-        navigate('/login');
-      }, 5000);
     } catch (err: unknown) {
-      const apiError = err as ApiError;
-      const errorMessage =
-        apiError.response?.data?.detail ||
-        apiError.response?.data?.message ||
-        apiError.message ||
-        'Ошибка при восстановлении пароля';
-      setError(errorMessage);
+      setError(getApiErrorMessage(err, 'Ошибка при восстановлении пароля'));
     } finally {
       setLoading(false);
     }
@@ -95,10 +86,11 @@ export const ForgotPasswordPage: React.FC = () => {
         </Box>
 
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-          Новый пароль был отправлен на ваш email адрес:{' '}
+          Если аккаунт с адресом{' '}
           <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>
-            {email || responseData?.email}
-          </Box>
+            {sentTo}
+          </Box>{' '}
+          существует, мы отправили на него ссылку для сброса пароля.
         </Typography>
 
         <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0 }}>
@@ -113,9 +105,6 @@ export const ForgotPasswordPage: React.FC = () => {
         </Stack>
 
         <Box sx={{ pt: 3, borderTop: `1px solid ${c.border}` }}>
-          <Typography variant="caption" component="p" sx={{ mb: 1.5 }}>
-            Перенаправление на страницу входа через 5 секунд…
-          </Typography>
           <Button variant="contained" size="large" fullWidth onClick={handleBackToLogin}>
             Вернуться к входу
           </Button>
@@ -132,7 +121,7 @@ export const ForgotPasswordPage: React.FC = () => {
           Восстановление пароля
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Введите email из регистрации — мы отправим на него новый пароль
+          Введите email из регистрации — мы отправим на него ссылку для сброса пароля
         </Typography>
       </Box>
 
@@ -155,7 +144,7 @@ export const ForgotPasswordPage: React.FC = () => {
             disabled={loading}
           />
           <Button type="submit" variant="contained" size="large" fullWidth loading={loading} disabled={!email}>
-            Восстановить пароль
+            Отправить ссылку
           </Button>
         </Stack>
       </Box>

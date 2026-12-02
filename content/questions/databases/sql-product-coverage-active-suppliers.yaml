@@ -1,0 +1,34 @@
+slug: sql-product-coverage-active-suppliers
+title: Товары без активного поставщика
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблицы products(id int primary key), suppliers(id int primary key, active boolean not null), offers(product_id int, supplier_id int) содержат предложения. Найдите товары, у которых нет ни одного предложения от активного поставщика. Дубли offers разрешены; ссылка на несуществующего поставщика не подтверждает наличие активного. Пример товар 1 имеет предложение активного поставщика → исключить; товар 2 только неактивного → включить; товар 3 без предложений → включить.
+answer:
+- p: Для каждого товара используйте NOT EXISTS подзапроса, соединяющего offers с активными suppliers.
+- h: Ход решения
+- p: Подзапрос ищет хотя бы одну пару предложения и существующего активного поставщика. Если такой пары нет, товар возвращается; дубли предложений не меняют результат EXISTS. Внутреннее соединение с suppliers исключает отсутствующий идентификатор поставщика, а также NULL supplier_id. Фильтр active находится внутри подзапроса, поэтому не удаляет товары без предложений из внешнего результата. Продукты, отсутствующие в products, не возвращаются. Индекс offers(product_id,supplier_id) может помочь коррелированному поиску, но реальный план следует проверять на данных.
+- code: 'CREATE TEMP TABLE products(id int primary key);
+
+    CREATE TEMP TABLE suppliers(id int primary key,active boolean not null);
+
+    CREATE TEMP TABLE offers(product_id int,supplier_id int);
+
+    INSERT INTO products VALUES (1),(2),(3),(4);
+
+    INSERT INTO suppliers VALUES (1,true),(2,false);
+
+    INSERT INTO offers VALUES (1,1),(1,1),(2,2),(4,9);
+
+    SELECT p.id FROM products p WHERE NOT EXISTS (SELECT 1 FROM offers o JOIN suppliers s ON s.id=o.supplier_id AND s.active WHERE o.product_id=p.id) ORDER BY p.id;'
+  lang: sql
+  runnable: true
+  expect: '2
+
+    3
+
+    4'
+- warning: NOT IN по nullable supplier_id способен вернуть неизвестное значение. Внешний NOT EXISTS проще выражает отсутствие активного предложения.
+sources:
+- https://www.postgresql.org/docs/15/functions-subquery.html

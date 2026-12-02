@@ -3,11 +3,11 @@
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import func, select, delete, and_, or_
+from sqlalchemy import func, select, delete, and_, or_, exists, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.db.models.question import Company, Question
+from app.db.models.question import Answer, Company, Question, QuestionCompany
 from app.core.loggers import log
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
@@ -26,6 +26,8 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         pagination: PaginationParams,
         level: Optional[str | None] = None,
         include_inactive: bool = False,
+        q: Optional[str] = None,
+        has_questions: Optional[bool] = None,
     ) -> tuple[List[Company], int]:
         """Получить список компаний.
         
@@ -39,20 +41,30 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         try:
             # Подсчет общего количества
             count_query = select(func.count()).select_from(Company)
+            filters = []
             if not include_inactive:
-                count_query = count_query.where(Company.is_active == True)
-            
-            total_result = await self.session.execute(
-                count_query.where(Company.level == level) if level else count_query
-            )
+                filters.append(Company.is_active == True)
+            if level:
+                filters.append(Company.level == level)
+            if q:
+                escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                filters.append(Company.name.ilike(f"%{escaped}%", escape="\\"))
+            if has_questions:
+                filters.append(exists(
+                    select(QuestionCompany.question_id)
+                    .join(Question, Question.id == QuestionCompany.question_id)
+                    .where(QuestionCompany.company_id == Company.id, Question.is_published == True)
+                ))
+            if filters:
+                count_query = count_query.where(*filters)
+            total_result = await self.session.execute(count_query)
             total = total_result.scalar_one()
 
             # Получение данных с пагинацией
-            query = select(Company).where(Company.level == level) if level else select(Company)
-            if not include_inactive:
-                query = query.where(Company.is_active == True)
-            
-            query = query.order_by(Company.name)
+            query = select(Company)
+            if filters:
+                query = query.where(*filters)
+            query = query.order_by(Company.name, Company.id)
             
             if pagination:
                 query = query.offset((pagination.page_number - 1) * pagination.limit)
@@ -139,13 +151,48 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             Количество вопросов
         """
         try:
-            stmt = select(func.count()).select_from(Question).where(Question.company_id == company_id)
+            stmt = (
+                select(func.count())
+                .select_from(QuestionCompany)
+                .join(Question, Question.id == QuestionCompany.question_id)
+                .where(QuestionCompany.company_id == company_id, Question.is_published == True)
+            )
             result = await self.session.execute(stmt)
             return result.scalar_one()
         except Exception as e:
             log.error(f"❌ Ошибка при подсчете вопросов в компании: {str(e)}")
             raise
-    
+
+    async def get_question_counts_for_companies(
+        self, company_ids: List[UUID], user_id: UUID
+    ) -> dict[UUID, tuple[int, int]]:
+        """Пакетно получить опубликованные и выполненные вопросы по компаниям."""
+        if not company_ids:
+            return {}
+        completed_question_id = case(
+            (QuestionCompletion.question_id.is_not(None), QuestionCompany.question_id),
+            else_=None,
+        )
+        stmt = (
+            select(
+                QuestionCompany.company_id,
+                func.count(func.distinct(QuestionCompany.question_id)),
+                func.count(func.distinct(completed_question_id)),
+            )
+            .join(Question, Question.id == QuestionCompany.question_id)
+            .outerjoin(
+                QuestionCompletion,
+                and_(
+                    QuestionCompletion.question_id == QuestionCompany.question_id,
+                    QuestionCompletion.user_id == user_id,
+                ),
+            )
+            .where(QuestionCompany.company_id.in_(company_ids), Question.is_published == True)
+            .group_by(QuestionCompany.company_id)
+        )
+        result = await self.session.execute(stmt)
+        return {company_id: (total, completed) for company_id, total, completed in result.all()}
+
     async def get_completed_questions_count(self, company_id: UUID, user_id: UUID) -> int:
         """Получить количество закрытых вопросов для компании по пользователю."""
         try:
@@ -155,9 +202,15 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             ).subquery()
             
             # Запрос для подсчета закрытых вопросов в компании
-            query = select(func.count()).select_from(Question).where(
-                Question.company_id == company_id,
-                Question.id.in_(subquery)
+            query = (
+                select(func.count())
+                .select_from(QuestionCompany)
+                .join(Question, Question.id == QuestionCompany.question_id)
+                .where(
+                    QuestionCompany.company_id == company_id,
+                    QuestionCompany.question_id.in_(subquery),
+                    Question.is_published == True,
+                )
             )
             
             result = await self.session.execute(query)
@@ -181,19 +234,30 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             Кортеж (список вопросов, общее количество)
         """
         try:
-            from sqlalchemy.orm import joinedload
+            from sqlalchemy.orm import selectinload
             
             # Подсчет общего количества
-            count_query = select(func.count()).select_from(Question).where(
-                Question.company_id == company_id
+            count_query = (
+                select(func.count())
+                .select_from(QuestionCompany)
+                .join(Question, Question.id == QuestionCompany.question_id)
+                .where(QuestionCompany.company_id == company_id)
+                .where(Question.is_published == True)
             )
             total_result = await self.session.execute(count_query)
             total = total_result.scalar_one()
 
             # Получение данных с пагинацией
-            query = select(Question).where(Question.company_id == company_id)
-            query = query.options(joinedload(Question.answers))
-            query = query.order_by(Question.created_at.desc())
+            query = (
+                select(Question)
+                .join(QuestionCompany, QuestionCompany.question_id == Question.id)
+                .where(QuestionCompany.company_id == company_id, Question.is_published == True)
+            )
+            query = query.options(
+                selectinload(Question.answers.and_(Answer.is_published.is_(True))),
+                selectinload(Question.company_links),
+            )
+            query = query.order_by(Question.created_at.desc(), Question.id.asc())
             
             if pagination:
                 query = query.offset((pagination.page_number - 1) * pagination.limit)
@@ -280,8 +344,8 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             await self.session.refresh(company)  # Обновляем объект из БД
             log.info(f"✅ Компания обновлена: {company_id}")
             return company
-        
+
         except Exception as e:
             log.error(f"❌ Ошибка при обновлении компании: {str(e)}")
             raise
-    
+

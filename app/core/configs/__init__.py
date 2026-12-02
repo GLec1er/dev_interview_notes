@@ -17,6 +17,37 @@ from app.core.configs.auth import get_auth_settings
 from app.core.configs.email import get_email_settings
 
 
+MIN_SECRET_LENGTH = 32
+INSECURE_SECRETS = {
+    "secretkey1234567890",
+    "refreshsecretkey1234567890",
+    "changeme",
+    "secret",
+}
+
+
+def production_config_problems(app, auth, database, email=None) -> list[str]:
+    """Список проблем конфигурации, недопустимых в production."""
+    problems: list[str] = []
+    if app.debug:
+        problems.append("DEBUG must be false")
+    for name, secret in (
+        ("SECRET_KEY", auth.secret_key.get_secret_value()),
+        ("REFRESH_SECRET_KEY", auth.refresh_secret_key.get_secret_value()),
+    ):
+        if secret.lower() in INSECURE_SECRETS or secret.upper().startswith("CHANGE_ME"):
+            problems.append(f"{name} is a default/placeholder value")
+        elif len(secret) < MIN_SECRET_LENGTH:
+            problems.append(f"{name} must be at least {MIN_SECRET_LENGTH} characters")
+    if auth.secret_key.get_secret_value() == auth.refresh_secret_key.get_secret_value():
+        problems.append("SECRET_KEY and REFRESH_SECRET_KEY must differ")
+    if database.db_password in ("", "postgres") or database.db_password.upper().startswith("CHANGE_ME"):
+        problems.append("DB_PASSWORD is a default/placeholder value")
+    if email is not None and email.smtp_security == "none":
+        problems.append("SMTP_SECURITY=none is not allowed (use starttls or tls)")
+    return problems
+
+
 class Settings:
     """Основные настройки приложения."""
     
@@ -25,6 +56,10 @@ class Settings:
         self.database = get_database_settings()
         self.auth = get_auth_settings()
         self.email = get_email_settings()
+        if self.is_production:
+            problems = production_config_problems(self.app, self.auth, self.database, self.email)
+            if problems:
+                raise ValueError("Insecure production configuration: " + "; ".join(problems))
     
     @property
     def is_production(self) -> bool:

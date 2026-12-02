@@ -1,0 +1,47 @@
+slug: python-dict-operations-and-order
+title: "Порядок в dict и полезные операции со словарями"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Гарантирован ли порядок ключей в dict? Как работают `get`, `setdefault`, `defaultdict`, `|` и сравнение словарей?"
+answer:
+  - p: "С Python 3.7 порядок вставки ключей входит в спецификацию языка. Обновление значения существующего ключа порядок не меняет, а удаление с повторной вставкой переносит ключ в конец. Сравнение `==` двух обычных словарей порядок игнорирует, а `OrderedDict` его учитывает. Для типовых задач есть `get`, `setdefault`, `defaultdict` и объединение через `|`."
+  - h: "Примеры"
+  - code: |
+      from collections import OrderedDict, defaultdict
+
+      d = {"b": 1, "a": 2}
+      d["c"] = 3
+      del d["b"]
+      d["b"] = 9
+      print(list(d))
+
+      print({"a": 1, "b": 2} == {"b": 2, "a": 1})
+      print(OrderedDict(a=1, b=2) == OrderedDict(b=2, a=1))
+
+      print({"a": 1} | {"a": 2, "b": 3})
+
+      counts = defaultdict(int)
+      for ch in "abca":
+          counts[ch] += 1
+      print(dict(counts))
+
+      print(d.get("zzz"), d.get("zzz", 0))
+      print(d.setdefault("x", []), d)
+    lang: python
+    runnable: true
+    expect: |
+      ['a', 'c', 'b']
+      True
+      False
+      {'a': 2, 'b': 3}
+      {'a': 2, 'b': 1, 'c': 1}
+      None 0
+      [] {'a': 2, 'c': 3, 'b': 9, 'x': []}
+  - p: "`dict.get(key, default)` не создаёт ключ, а `setdefault` создаёт и возвращает значение. `defaultdict(factory)` вызывает фабрику при обращении к отсутствующему ключу через `[]` и сам добавляет ключ. `popitem()` удаляет последнюю вставленную пару (LIFO)."
+  - warning: "Обращение к `defaultdict` по отсутствующему ключу его изменяет: проверка `if key in d` и чтение `d[key]` не равнозначны. Оператор `|` создаёт новый словарь, а `|=` обновляет на месте, при конфликте побеждает правый."
+  - info: "До 3.7 порядок был лишь деталью реализации CPython 3.6. Если код должен работать на старых версиях, используйте `OrderedDict`."
+sources:
+  - https://docs.python.org/3/library/stdtypes.html#dict
+  - https://docs.python.org/3/library/collections.html#collections.defaultdict

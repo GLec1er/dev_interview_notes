@@ -1,0 +1,33 @@
+slug: sql-merge-pg15
+title: 'MERGE в PostgreSQL 15: синхронизация таблицы с источником'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Целевая таблица цен должна совпасть с входящей партией: существующие артикулы обновить, новые вставить, а помеченные на удаление убрать. Сделайте это одной командой.'
+- code: |
+    prices(sku PRIMARY KEY, price)
+    incoming(sku, price, deleted boolean)
+  lang: text
+answer:
+- p: MERGE INTO ... USING ... ON ... позволяет в одной команде описать ветки WHEN MATCHED и WHEN NOT MATCHED с разными действиями. Команда появилась в PostgreSQL 15.
+- h: Разбор
+- p: 'Для каждой строки источника MERGE ищет пару в целевой таблице по условию ON и выполняет первую подходящую ветку. Ветки можно уточнять условиями AND, чтобы разделить обновление и удаление. В отличие от INSERT ... ON CONFLICT, MERGE не требует уникального индекса, но и не защищает от гонок так же строго: при конкурентной вставке возможна ошибка уникальности, и её надо уметь повторять. В версии 15 нет RETURNING у MERGE, он добавлен только в 17.'
+- code: |
+    CREATE TEMP TABLE prices (sku text PRIMARY KEY, price numeric NOT NULL);
+    INSERT INTO prices VALUES ('a', 10), ('b', 20), ('c', 30);
+
+    CREATE TEMP TABLE incoming (sku text, price numeric, deleted boolean);
+    INSERT INTO incoming VALUES ('a', 12, false), ('b', 0, true), ('d', 40, false);
+
+    MERGE INTO prices p
+    USING incoming i ON p.sku = i.sku
+    WHEN MATCHED AND i.deleted THEN DELETE
+    WHEN MATCHED THEN UPDATE SET price = i.price
+    WHEN NOT MATCHED AND NOT i.deleted THEN INSERT (sku, price) VALUES (i.sku, i.price);
+
+    SELECT * FROM prices ORDER BY sku;
+  lang: sql
+- warning: Если одна строка целевой таблицы совпала с несколькими строками источника, MERGE завершится ошибкой. Дедуплицируйте источник заранее.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

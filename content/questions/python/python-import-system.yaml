@@ -1,0 +1,25 @@
+slug: python-import-system
+title: "Как работает система импорта в Python?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что происходит при import? Что такое sys.modules, sys.path и кэш импортов?"
+answer:
+  - p: "При `import x` Python сначала ищет `x` в кэше `sys.modules`. Если там нет, перебираются finders из `sys.meta_path`, обычно обходя каталоги из `sys.path`. Найденный модуль загружается, его код исполняется один раз сверху вниз, и объект модуля кладётся в `sys.modules`. Повторный импорт просто берёт его из кэша."
+  - code: "import sys\n\nprint(\"json\" in sys.modules)\nimport json\nprint(\"json\" in sys.modules)\nimport json as j2\nprint(j2 is sys.modules[\"json\"] is json)\nprint(json.__name__, json.__spec__.name)\n"
+    lang: python
+    runnable: true
+    expect: "False\nTrue\nTrue\njson json"
+  - h: "sys.path"
+  - p: "`sys.path` собирается из каталога запускаемого скрипта (или пустой строки), переменной `PYTHONPATH`, стандартной библиотеки и `site-packages`. Порядок важен: первое совпадение побеждает, поэтому свой файл `random.py` рядом со скриптом перекроет стандартный модуль."
+  - h: "Перезагрузка и побочные эффекты"
+  - code: "import types, sys\n\nmod = types.ModuleType(\"fake\")\nmod.value = 42\nsys.modules[\"fake\"] = mod\n\nimport fake\nprint(fake.value)\n"
+    lang: python
+    runnable: true
+    expect: "42"
+  - warning: "Код верхнего уровня модуля выполняется при первом импорте, так что тяжёлые действия на уровне модуля (сетевые вызовы, подключения) замедляют старт и дают побочные эффекты. `importlib.reload` перевыполняет код, но не обновляет ссылки, уже скопированные через `from x import y`."
+  - info: "`from x import y` и `import x` загружают модуль одинаково целиком; различие только в том, какие имена попадают в локальное пространство."
+sources:
+  - https://docs.python.org/3/reference/import.html
+  - https://docs.python.org/3/library/sys.html#sys.modules

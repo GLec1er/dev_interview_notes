@@ -1,0 +1,167 @@
+# Компании из каталога job_parser (results/latest.html, 146 компаний).
+# source_slug — идентификатор в job_parser, slug — идентификатор на сайте.
+# level у всех middle: фильтр по уровню на сайте есть, но к компании он относится условно.
+
+# ---- Россия, Казахстан и СНГ ----
+- {slug: yandex, source_slug: yandex, name: Яндекс, description: "Поиск, облако, такси, маркетплейс и десятки других сервисов"}
+- {slug: avito, source_slug: avito, name: Авито, description: "Крупнейшая в России платформа объявлений"}
+- {slug: sber, source_slug: sber, name: Сбер, description: "Крупнейший банк России и экосистема цифровых сервисов"}
+- {slug: alfabank, source_slug: alfabank, name: Альфа-Банк, description: "Крупнейший частный банк России"}
+- {slug: tochka, source_slug: tochka, name: Точка, description: "Банк и сервисы для предпринимателей"}
+- {slug: mts, source_slug: mts, name: МТС, description: "Телеком-оператор и экосистема цифровых продуктов"}
+- {slug: aviasales, source_slug: aviasales, name: Aviasales, description: "Сервис поиска авиабилетов"}
+- {slug: jetbrains, source_slug: jetbrains, name: JetBrains, description: "Среды разработки IntelliJ IDEA, PyCharm и язык Kotlin"}
+- {slug: kaspi, source_slug: kaspi, name: Kaspi.kz, description: "Финтех-экосистема Казахстана - банк, маркетплейс и платежи"}
+- {slug: kolesa, source_slug: kolesa, name: Kolesa Group, description: "Классифайды Казахстана - Kolesa.kz, Krisha.kz, Market.kz"}
+- {slug: halyk, source_slug: halyk, name: Halyk Bank, description: "Крупнейший банк Казахстана"}
+- {slug: indrive, source_slug: indrive, name: inDrive, description: "Сервис заказа поездок с торгом о цене"}
+- {slug: tbc, source_slug: tbc, name: TBC Bank, description: "Крупнейший банк Грузии с собственной IT-разработкой"}
+- {slug: quadcode, source_slug: quadcode, name: Quadcode, description: "Финтех - платформы для брокеров и трейдинга"}
+- {slug: wargaming, source_slug: wargamingen, name: Wargaming, description: "Разработчик онлайн-игр World of Tanks и World of Warships"}
+- {slug: plata, source_slug: plata, name: Plata, description: "Мексиканский цифровой банк и кредитные карты"}
+
+# ---- AI и LLM ----
+- {slug: openai, source_slug: openai, name: OpenAI, description: "Разработчик ChatGPT и моделей GPT"}
+- {slug: anthropic, source_slug: anthropic, name: Anthropic, description: "Разработчик моделей Claude и исследования безопасности ИИ"}
+- {slug: cohere, source_slug: cohere, name: Cohere, description: "Языковые модели и поиск для корпоративных клиентов"}
+- {slug: mistral-ai, source_slug: mistral.ai, name: Mistral AI, description: "Французский разработчик открытых и коммерческих LLM"}
+- {slug: elevenlabs, source_slug: elevenlabs, name: ElevenLabs, description: "Синтез речи и голосовые AI-модели"}
+- {slug: langchain, source_slug: langchain, name: LangChain, description: "Фреймворк и платформа для приложений на LLM"}
+- {slug: scaleai, source_slug: scaleai, name: Scale AI, description: "Данные и разметка для обучения AI-моделей"}
+- {slug: databricks, source_slug: databricks, name: Databricks, description: "Платформа данных и машинного обучения на базе Apache Spark"}
+- {slug: perplexity, source_slug: perplexity, name: Perplexity, description: "Поисковая система с ответами на базе LLM"}
+- {slug: huggingface, source_slug: huggingface, name: Hugging Face, description: "Хаб открытых моделей и библиотека Transformers"}
+- {slug: e2b, source_slug: e2b, name: E2B, description: "Облачные песочницы для выполнения кода AI-агентов"}
+- {slug: modal, source_slug: modal, name: Modal, description: "Serverless-платформа для запуска кода на GPU"}
+- {slug: baseten, source_slug: baseten, name: Baseten, description: "Инфраструктура для инференса ML-моделей"}
+- {slug: deepset, source_slug: deepsetai, name: deepset, description: "Разработчик фреймворка Haystack для поиска и RAG"}
+- {slug: qdrant, source_slug: qdrant.tech, name: Qdrant, description: "Открытая векторная база данных"}
+- {slug: lovable, source_slug: lovable, name: Lovable, description: "Создание веб-приложений по текстовому описанию"}
+- {slug: browser-use, source_slug: browser-use, name: Browser Use, description: "Открытая библиотека браузерных AI-агентов"}
+- {slug: n8n, source_slug: n8n, name: n8n, description: "Платформа автоматизации рабочих процессов"}
+- {slug: pydantic, source_slug: pydantic, name: Pydantic, description: "Библиотека валидации данных Pydantic и сервис Logfire"}
+- {slug: black-forest-labs, source_slug: black-forest-labs, name: Black Forest Labs, description: "Модели генерации изображений FLUX"}
+- {slug: chai-discovery, source_slug: chaidiscovery, name: Chai Discovery, description: "AI-модели для разработки лекарств"}
+- {slug: cognition, source_slug: cognition, name: Cognition, description: "Разработчик AI-инженера Devin и редактора Windsurf"}
+- {slug: dust, source_slug: dust, name: Dust, description: "Платформа AI-агентов для компаний"}
+- {slug: eliseai, source_slug: eliseai, name: EliseAI, description: "AI-ассистенты для управления недвижимостью и здравоохранения"}
+- {slug: encord, source_slug: encord, name: Encord, description: "Платформа данных для computer vision и мультимодальных моделей"}
+- {slug: fal, source_slug: fal-ai, name: fal, description: "Платформа быстрого инференса генеративных моделей"}
+- {slug: firecrawl, source_slug: firecrawl, name: Firecrawl, description: "API для сбора веб-данных под LLM"}
+- {slug: fireworks-ai, source_slug: fireworks, name: Fireworks AI, description: "Платформа инференса открытых моделей"}
+- {slug: gamma, source_slug: gamma, name: Gamma, description: "Создание презентаций и документов с помощью AI"}
+- {slug: genspark, source_slug: genspark, name: Genspark, description: "AI-агенты для поиска и работы с информацией"}
+- {slug: higgsfield, source_slug: higgsfieldai, name: Higgsfield AI, description: "Генерация видео с помощью AI"}
+- {slug: langdock, source_slug: langdock, name: Langdock, description: "Корпоративная платформа для работы с LLM"}
+- {slug: replit, source_slug: replit, name: Replit, description: "Облачная среда разработки с AI-агентом"}
+- {slug: retell-ai, source_slug: retell-ai, name: Retell AI, description: "Голосовые AI-агенты для телефонных звонков"}
+- {slug: sereact, source_slug: sereact, name: Sereact, description: "AI для складских роботов-манипуляторов"}
+- {slug: synthesia, source_slug: synthesia, name: Synthesia, description: "Генерация видео с AI-аватарами"}
+- {slug: tandem-health, source_slug: tandem-health, name: Tandem Health, description: "AI-ассистент для медицинской документации"}
+- {slug: vapi, source_slug: vapi, name: Vapi, description: "Платформа для создания голосовых AI-агентов"}
+- {slug: gladia, source_slug: gladia, name: Gladia, description: "API распознавания речи"}
+- {slug: fellow, source_slug: fellowai, name: Fellow, description: "AI-ассистент для встреч и заметок"}
+- {slug: harvey, source_slug: harvey, name: Harvey, description: "AI для юристов и профессиональных услуг"}
+- {slug: openevidence, source_slug: openevidence, name: OpenEvidence, description: "AI-поиск по медицинским исследованиям для врачей"}
+- {slug: physical-intelligence, source_slug: physicalintelligence, name: Physical Intelligence, description: "Базовые AI-модели для управления роботами"}
+- {slug: canals, source_slug: canals, name: Canals, description: "AI для автоматизации работы дистрибьюторов"}
+
+# ---- Big Tech и крупные продуктовые компании ----
+- {slug: nvidia, source_slug: nvidia, name: NVIDIA, description: "GPU, платформа CUDA и инфраструктура для AI"}
+- {slug: intel, source_slug: intel, name: Intel, description: "Процессоры и полупроводники"}
+- {slug: cisco, source_slug: cisco, name: Cisco, description: "Сетевое оборудование и решения безопасности"}
+- {slug: salesforce, source_slug: salesforce, name: Salesforce, description: "CRM-платформа и корпоративные облачные сервисы"}
+- {slug: workday, source_slug: workday, name: Workday, description: "Облачные системы для HR и финансов"}
+- {slug: redhat, source_slug: redhat, name: Red Hat, description: "Корпоративный Linux, OpenShift и open source"}
+- {slug: autodesk, source_slug: autodesk, name: Autodesk, description: "САПР и 3D-софт - AutoCAD, Revit, Maya"}
+- {slug: accenture, source_slug: accenture, name: Accenture, description: "Глобальная консалтинговая и IT-компания"}
+- {slug: bosch, source_slug: boschgroup, name: Bosch, description: "Инженерия, электроника и автомобильное ПО"}
+- {slug: renesas, source_slug: renesaselectronics, name: Renesas Electronics, description: "Микроконтроллеры и полупроводники"}
+- {slug: palantir, source_slug: palantir, name: Palantir, description: "Платформы анализа данных Foundry и Gotham"}
+- {slug: airbnb, source_slug: airbnb, name: Airbnb, description: "Платформа аренды жилья"}
+- {slug: lyft, source_slug: lyft, name: Lyft, description: "Сервис заказа поездок в США"}
+- {slug: instacart, source_slug: instacart, name: Instacart, description: "Доставка продуктов в США и Канаде"}
+- {slug: dropbox, source_slug: dropbox, name: Dropbox, description: "Облачное хранение и совместная работа с файлами"}
+- {slug: pinterest, source_slug: pinterest, name: Pinterest, description: "Социальная сеть визуальных идей"}
+- {slug: reddit, source_slug: reddit, name: Reddit, description: "Сообщества и обсуждения"}
+- {slug: snap, source_slug: snap, name: Snap, description: "Snapchat и AR-технологии"}
+- {slug: discord, source_slug: discord, name: Discord, description: "Голосовые и текстовые сообщества"}
+- {slug: spotify, source_slug: spotify, name: Spotify, description: "Стриминг музыки и подкастов"}
+- {slug: tripadvisor, source_slug: tripadvisor, name: Tripadvisor, description: "Отзывы и бронирование для путешественников"}
+- {slug: grab, source_slug: grab, name: Grab, description: "Супер-приложение Юго-Восточной Азии - такси, доставка, платежи"}
+- {slug: vng, source_slug: vng, name: VNG, description: "Технологическая компания Вьетнама, мессенджер Zalo"}
+
+# ---- Инфраструктура, данные и инструменты разработчика ----
+- {slug: cloudflare, source_slug: cloudflare, name: Cloudflare, description: "CDN, защита и edge-платформа"}
+- {slug: datadog, source_slug: datadog, name: Datadog, description: "Мониторинг и observability"}
+- {slug: elastic, source_slug: elastic, name: Elastic, description: "Elasticsearch и решения для поиска и логов"}
+- {slug: mongodb, source_slug: mongodb, name: MongoDB, description: "Документоориентированная база данных и облако Atlas"}
+- {slug: snowflake, source_slug: snowflake, name: Snowflake, description: "Облачное хранилище данных"}
+- {slug: clickhouse, source_slug: clickhouse, name: ClickHouse, description: "Колоночная аналитическая СУБД"}
+- {slug: supabase, source_slug: supabase, name: Supabase, description: "Open source backend на Postgres"}
+- {slug: temporal, source_slug: temporal, name: Temporal, description: "Платформа надёжного выполнения рабочих процессов"}
+- {slug: grafana-labs, source_slug: grafanalabs, name: Grafana Labs, description: "Grafana, Loki, Mimir и инструменты observability"}
+- {slug: gitlab, source_slug: gitlab, name: GitLab, description: "DevSecOps-платформа"}
+- {slug: posthog, source_slug: posthog, name: PostHog, description: "Продуктовая аналитика с открытым кодом"}
+- {slug: linear, source_slug: linear, name: Linear, description: "Трекер задач для продуктовых команд"}
+- {slug: notion, source_slug: notion, name: Notion, description: "Рабочее пространство для заметок и документов"}
+- {slug: figma, source_slug: figma, name: Figma, description: "Совместный дизайн интерфейсов"}
+- {slug: asana, source_slug: asana, name: Asana, description: "Управление задачами и проектами"}
+- {slug: zendesk, source_slug: zendesk, name: Zendesk, description: "Платформа клиентской поддержки"}
+- {slug: twilio, source_slug: twilio, name: Twilio, description: "API для звонков, SMS и коммуникаций"}
+- {slug: contentful, source_slug: contentful, name: Contentful, description: "Headless CMS"}
+- {slug: chromatic, source_slug: chromatic, name: Chromatic, description: "Визуальное тестирование UI и хостинг Storybook"}
+- {slug: phrase, source_slug: phrase, name: Phrase, description: "Платформа локализации и переводов"}
+- {slug: celonis, source_slug: celonis, name: Celonis, description: "Process mining и анализ бизнес-процессов"}
+- {slug: scaleway, source_slug: scaleway, name: Scaleway, description: "Европейский облачный провайдер"}
+- {slug: crusoe, source_slug: crusoe, name: Crusoe, description: "Облако и дата-центры для AI"}
+- {slug: ashby, source_slug: ashby, name: Ashby, description: "Система для найма и рекрутинга"}
+- {slug: kms-technology, source_slug: kmstechnology1, name: KMS Technology, description: "Разработка ПО и IT-консалтинг (США, Вьетнам)"}
+
+# ---- Финтех и крипто ----
+- {slug: stripe, source_slug: stripe, name: Stripe, description: "Платёжная инфраструктура для интернета"}
+- {slug: adyen, source_slug: adyen, name: Adyen, description: "Платёжная платформа для крупного бизнеса"}
+- {slug: paypal, source_slug: paypal, name: PayPal, description: "Онлайн-платежи и переводы"}
+- {slug: plaid, source_slug: plaid, name: Plaid, description: "API для подключения банковских счетов"}
+- {slug: coinbase, source_slug: coinbase, name: Coinbase, description: "Криптовалютная биржа"}
+- {slug: binance, source_slug: binance, name: Binance, description: "Крупнейшая криптовалютная биржа"}
+- {slug: robinhood, source_slug: robinhood, name: Robinhood, description: "Брокер для частных инвесторов"}
+- {slug: ramp, source_slug: ramp, name: Ramp, description: "Корпоративные карты и управление расходами"}
+- {slug: revolut, source_slug: revolut, name: Revolut, description: "Глобальный финтех и цифровой банк"}
+- {slug: monzo, source_slug: monzo, name: Monzo, description: "Цифровой банк Великобритании"}
+- {slug: n26, source_slug: n26, name: N26, description: "Цифровой банк Европы"}
+- {slug: scalable-capital, source_slug: scalable, name: Scalable Capital, description: "Брокер и инвестиционная платформа в Европе"}
+- {slug: wealthsimple, source_slug: wealthsimple, name: Wealthsimple, description: "Инвестиции и финансы в Канаде"}
+- {slug: gocardless, source_slug: gocardless, name: GoCardless, description: "Регулярные банковские платежи"}
+- {slug: pleo, source_slug: pleo, name: Pleo, description: "Корпоративные карты и учёт расходов"}
+- {slug: wayflyer, source_slug: wayflyer, name: Wayflyer, description: "Финансирование для e-commerce брендов"}
+- {slug: deel, source_slug: deel, name: Deel, description: "Найм и зарплаты для распределённых команд"}
+- {slug: kalshi, source_slug: kalshi, name: Kalshi, description: "Регулируемая биржа рынков предсказаний"}
+- {slug: polymarket, source_slug: polymarket, name: Polymarket, description: "Рынок предсказаний"}
+- {slug: xm, source_slug: xm, name: XM, description: "Онлайн-брокер на финансовых рынках"}
+- {slug: midnite, source_slug: midnite, name: Midnite, description: "Платформа ставок на спорт и киберспорт"}
+- {slug: enode, source_slug: enode, name: Enode, description: "API для подключения электромобилей и энергоустройств"}
+
+# ---- Маркетплейсы, доставка и путешествия ----
+- {slug: delivery-hero, source_slug: deliveryhero, name: Delivery Hero, description: "Глобальная платформа доставки еды"}
+- {slug: wolt, source_slug: wolt, name: Wolt, description: "Доставка еды и товаров"}
+- {slug: hellofresh, source_slug: hellofresh, name: HelloFresh, description: "Доставка наборов для приготовления еды"}
+- {slug: getyourguide, source_slug: getyourguide, name: GetYourGuide, description: "Бронирование экскурсий и впечатлений"}
+- {slug: flexport, source_slug: flexport, name: Flexport, description: "Цифровая логистика и грузоперевозки"}
+- {slug: wrapbook, source_slug: wrapbook, name: Wrapbook, description: "Зарплаты и документы для кино- и видеопроизводства"}
+- {slug: reedsy, source_slug: reedsy, name: Reedsy, description: "Платформа для авторов книг и издательских специалистов"}
+- {slug: reacher, source_slug: reacher, name: Reacher, description: "Автоматизация работы с креаторами для e-commerce"}
+- {slug: reflow, source_slug: reflow, name: Reflow, description: "Технологический стартап"}
+
+# ---- Hardware, робототехника и оборона ----
+- {slug: anduril, source_slug: andurilindustries, name: Anduril, description: "Оборонные технологии и автономные системы"}
+- {slug: applied-intuition, source_slug: applied, name: Applied Intuition, description: "ПО для разработки автономного транспорта"}
+- {slug: neuralink, source_slug: neuralink, name: Neuralink, description: "Нейроинтерфейсы мозг-компьютер"}
+- {slug: etched, source_slug: etched, name: Etched, description: "Специализированные чипы для трансформеров"}
+- {slug: figure, source_slug: figure, name: Figure AI, description: "Гуманоидные роботы"}
+- {slug: saronic, source_slug: saronic, name: Saronic, description: "Автономные надводные суда"}
+- {slug: hadrian, source_slug: hadrian-automation, name: Hadrian, description: "Автоматизированные заводы для аэрокосмической отрасли"}
+
+# Добавлена по подтверждённому отчёту о собеседовании.
+- {slug: amazon, source_slug: amazon, name: Amazon, description: "Компания электронной коммерции и облачных сервисов"}
+- {slug: meta, source_slug: meta, name: Meta, description: "Компания, разрабатывающая социальные платформы и цифровые продукты"}

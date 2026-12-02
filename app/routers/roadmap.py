@@ -1,5 +1,6 @@
 """Маршруты для работы с roadmaps."""
 
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -123,6 +124,7 @@ async def get_roadmap_by_slug(
 
 @router.get(
     "/{roadmap_slug}/detail",
+    response_model=dict[str, Any],
     description="Получить детали дорожной карты с вопросами по slug"
 )
 async def get_roadmap_detail_by_slug(
@@ -207,6 +209,7 @@ async def update_roadmap(
 
 @router.delete(
     "/{roadmap_id}",
+    response_model=dict[str, str],
     description="Удалить дорожную карту (только для админа)"
 )
 @check_permission(required_role=UserRole.ADMIN)
@@ -295,6 +298,7 @@ async def update_roadmap_item(
 
 @router.delete(
     "/items/{item_id}",
+    response_model=dict[str, str],
     description="Удалить элемент дорожной карты (только для админа)"
 )
 @check_permission(required_role=UserRole.ADMIN)

@@ -1,0 +1,17 @@
+slug: db-isolation-levels
+title: "Какие уровни изоляции транзакций существуют и чем они отличаются?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Перечислите уровни изоляции стандарта SQL и объясните, какие аномалии они допускают."
+answer:
+  - p: "Стандарт SQL определяет четыре уровня: `READ UNCOMMITTED`, `READ COMMITTED`, `REPEATABLE READ`, `SERIALIZABLE`. Чем выше уровень, тем меньше аномалий (грязное чтение, неповторяемое чтение, фантомы), но выше стоимость и вероятность конфликтов и повторов. В PostgreSQL фактически три уровня, потому что READ UNCOMMITTED работает как READ COMMITTED."
+  - h: "Таблица допустимых аномалий (по стандарту)"
+  - p: "- READ UNCOMMITTED: допускает грязное чтение, неповторяемое чтение, фантомы.\n- READ COMMITTED: допускает неповторяемое чтение и фантомы.\n- REPEATABLE READ: допускает фантомы (в PostgreSQL фантомов нет, из-за снимка).\n- SERIALIZABLE: аномалий нет, результат эквивалентен последовательному выполнению."
+  - code: "BEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT sum(balance) FROM accounts;\n-- ...\nCOMMIT;\n"
+    lang: sql
+  - p: "Уровень по умолчанию: PostgreSQL и Oracle — READ COMMITTED, MySQL InnoDB — REPEATABLE READ. Выбирают минимальный уровень, при котором приложение корректно, и обрабатывают ошибки сериализации повтором транзакции."
+  - warning: "Стандарт определяет уровни через аномалии, а реальные СУБД реализуют их по-разному (снимки, блокировки). Нельзя переносить поведение одного движка на другой: write skew, например, возможен на REPEATABLE READ (snapshot isolation)."
+sources:
+  - https://www.postgresql.org/docs/15/transaction-iso.html

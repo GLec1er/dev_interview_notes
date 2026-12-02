@@ -8,10 +8,11 @@ interface SearchInputProps {
   placeholder?: string;
   autoFocus?: boolean;
   fullWidth?: boolean;
+  maxLength?: number;
   sx?: SxProps<Theme>;
 }
 
-export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoFocus, fullWidth = true, sx }: SearchInputProps) => (
+export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoFocus, fullWidth = true, maxLength, sx }: SearchInputProps) => (
   <TextField
     value={value}
     onChange={(e) => onChange(e.target.value)}
@@ -20,7 +21,7 @@ export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoF
     fullWidth={fullWidth}
     sx={sx}
     slotProps={{
-      htmlInput: { 'aria-label': placeholder, type: 'search' },
+      htmlInput: { 'aria-label': placeholder, type: 'search', maxLength },
       input: {
         startAdornment: (
           <InputAdornment position="start">

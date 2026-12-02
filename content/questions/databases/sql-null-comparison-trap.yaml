@@ -1,0 +1,30 @@
+slug: sql-null-comparison-trap
+title: 'Ловушка NULL: почему = NULL ничего не находит'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: Объясните, почему WHERE city = NULL не возвращает строк, и как правильно найти клиентов без города и сравнить значения с учётом NULL.
+- code: |
+    customers(id, name, city)
+  lang: text
+answer:
+- p: NULL означает «неизвестно», и любое сравнение с ним даёт UNKNOWN, а не TRUE. Для проверки используют IS NULL, а для равенства с учётом NULL оператор IS NOT DISTINCT FROM.
+- h: Разбор
+- p: 'Логика в SQL трёхзначная: TRUE, FALSE, UNKNOWN. WHERE оставляет только TRUE, поэтому строки с UNKNOWN отбрасываются, в том числе при NOT (city = ''Москва'') для NULL-города. Оператор IS NOT DISTINCT FROM считает два NULL равными и удобен при сравнении таблиц и в условиях соединения.'
+- code: |
+    WITH customers(id, name, city) AS (
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    )
+    SELECT
+      (SELECT count(*) FROM customers WHERE city = NULL)  AS eq_null,
+      (SELECT count(*) FROM customers WHERE city IS NULL) AS is_null,
+      (SELECT count(*) FROM customers WHERE city <> 'Москва') AS not_moscow,
+      (SELECT count(*) FROM customers WHERE city IS DISTINCT FROM 'Москва') AS distinct_from;
+  lang: sql
+  runnable: true
+  expect: |
+    0|1|1|2
+- warning: Фильтр city <> 'Москва' не вернёт клиентов с NULL-городом, хотя они тоже не из Москвы. Добавляйте OR city IS NULL либо используйте IS DISTINCT FROM.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

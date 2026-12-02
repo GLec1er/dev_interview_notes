@@ -6,6 +6,7 @@ export interface RoadmapItem {
   category_id: string;
   question_ids?: string[];
   order: number;
+  title?: string | null;
   created_at: string;
   updated_at: string;
   // Новые поля для вопроса
@@ -28,6 +29,8 @@ export interface RoadmapListResponse {
   description?: string;
   is_active: boolean;
   items_count: number;
+  steps_count?: number;
+  questions_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -43,11 +46,17 @@ export interface RoadmapQuestionItem {
   difficulty: 'easy' | 'medium' | 'hard';
   order: number;
   category_id?: string;
+  category_name?: string | null;
+  item_id?: string;
+  item_title?: string | null;
   is_completed?: boolean;
 }
 
+export interface RoadmapStepMeta { id: string; title: string; order: number }
+
 export interface RoadmapDetailResponse extends RoadmapListResponse {
   items: RoadmapQuestionItem[];
+  steps?: RoadmapStepMeta[];
 }
 
 export interface RoadmapCreate {
@@ -68,9 +77,11 @@ export interface RoadmapItemCreate {
   question_ids: string[];
   order: number;
   category_id?: string;
+  title?: string;
 }
 
 export interface RoadmapItemUpdate {
+  title?: string;
   question_ids?: string[];
   order?: number;
   category_id?: string;

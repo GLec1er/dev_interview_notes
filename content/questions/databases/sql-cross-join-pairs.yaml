@@ -1,0 +1,37 @@
+slug: sql-cross-join-pairs
+title: 'CROSS JOIN: все комбинации размеров и цветов'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Есть список размеров и список цветов. Постройте все возможные варианты товара и отметьте те, которых нет в наличии.
+- code: |
+    sizes(size)
+    colors(color)
+    stock(size, color)
+  lang: text
+answer:
+- p: CROSS JOIN даёт декартово произведение, а LEFT JOIN с реальной таблицей показывает недостающие комбинации.
+- h: Разбор
+- p: 'Результат CROSS JOIN содержит N*M строк, поэтому его применяют для небольших справочников: календарей, наборов категорий, матриц. Типичный приём выглядит так: сначала строят полную сетку, потом присоединяют факты и заменяют NULL нулями. Так в отчётах не пропадают пустые периоды.'
+- code: |
+    WITH sizes(size) AS (VALUES ('S'), ('M'), ('L')),
+    colors(color) AS (VALUES ('red'), ('blue')),
+    stock(size, color) AS (VALUES ('S', 'red'), ('M', 'red'), ('M', 'blue'), ('L', 'blue'))
+    SELECT s.size, c.color, st.size IS NULL AS missing
+    FROM sizes s
+    CROSS JOIN colors c
+    LEFT JOIN stock st ON st.size = s.size AND st.color = c.color
+    ORDER BY s.size, c.color;
+  lang: sql
+  runnable: true
+  expect: |
+    L|blue|f
+    L|red|t
+    M|blue|f
+    M|red|f
+    S|blue|t
+    S|red|f
+- warning: Случайное соединение без условия ON превращается в CROSS JOIN и на больших таблицах может положить базу. Старый синтаксис FROM a, b WHERE ... это скрывает.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

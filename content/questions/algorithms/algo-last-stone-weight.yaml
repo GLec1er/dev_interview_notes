@@ -1,0 +1,46 @@
+slug: algo-last-stone-weight
+title: 'Последний камень: симуляция с max-кучей'
+category: algorithms
+difficulty: easy
+companies:
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
+question:
+- p: 'Есть набор камней с весами. Каждый ход берутся два самых тяжёлых и разбиваются: если веса равны, оба исчезают, иначе остаётся камень с разностью весов. Какой вес у последнего камня (или 0)?'
+answer:
+- p: Нужен быстрый доступ к двум максимумам после каждого хода, это приоритетная очередь. В Python `heapq` реализует min-кучу, поэтому веса хранятся с обратным знаком.
+- h: Идея решения
+- p: Кладём в кучу отрицательные веса. Пока в ней больше одного элемента, достаём два минимальных (то есть самых тяжёлых по модулю), и если они различаются, кладём обратно разность. В конце возвращаем модуль единственного элемента или 0 для пустой кучи.
+- code: |
+    import heapq
+
+
+    def last_stone(stones):
+        heap = [-s for s in stones]
+        heapq.heapify(heap)
+        while len(heap) > 1:
+            a = -heapq.heappop(heap)
+            b = -heapq.heappop(heap)
+            if a != b:
+                heapq.heappush(heap, -(a - b))
+        return -heap[0] if heap else 0
+
+
+    assert last_stone([2, 7, 4, 1, 8, 1]) == 1
+    assert last_stone([1]) == 1
+    assert last_stone([3, 3]) == 0
+    print(last_stone([10, 4, 2, 10]))
+  lang: python
+  runnable: true
+  expect: |
+    2
+- h: Сложность
+- p: 'Время O(n log n): до n ходов, каждый ход O(log n). Память O(n).'
+- warning: 'Не сортируйте массив заново после каждого хода: это O(n^2 log n). Не забудьте пустую кучу в конце. Забытый минус при работе с `heapq` даёт симуляцию минимумов вместо максимумов.'
+- info: Это самый простой пример использования кучи как «динамического максимума», хороший разогрев перед задачами про top-K.
+sources:
+- https://leetcode.com/problems/last-stone-weight/

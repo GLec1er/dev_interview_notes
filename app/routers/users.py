@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Form, HTTPException, Request, status
 from slowapi import Limiter
+from sqlalchemy.exc import IntegrityError
 from slowapi.util import get_remote_address
 
 from app.core.authorizer import Permission, ResourceType, check_permission
@@ -11,7 +12,7 @@ from app.db.models.auth import UserRole
 from app.repositories.user import UserRepository
 from app.schemas.base import PaginationParams
 from app.schemas.feedback import FeedbackResponse, FeedbackType
-from app.schemas.user import UserAdminBase, UserUpdate, UserBase, UserUpdateAdminBase
+from app.schemas.user import UserAdminBase, UserUpdate, UserBase, UserPatchAdmin, UserUpdateAdminBase
 from app.services.auth import CurrentActiveUser
 from app.core.loggers import log
 from app.core.configs import settings
@@ -124,6 +125,21 @@ async def get_user(
         )
 
 
+def _forbid_self_lockout(current_user, user_id: UUID, changes: dict) -> None:
+    """Админ не может деактивировать или понизить самого себя."""
+    if user_id != current_user.id:
+        return
+    if (
+        changes.get("is_active") is False
+        or changes.get("is_admin") is False
+        or changes.get("role") == UserRole.USER
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Нельзя деактивировать или понизить самого себя",
+        )
+
+
 @router.put(
     "/{user_id}",
     response_model=UserAdminBase,
@@ -150,6 +166,7 @@ async def update_user(
         HTTPException: Если пользователь не найден или ошибка валидации
     """
     try:
+        _forbid_self_lockout(current_user, user_id, data.model_dump())
         user_repo = UserRepository(session)
         user = await user_repo.get(user_id)
         
@@ -169,12 +186,69 @@ async def update_user(
         
     except HTTPException:
         raise
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Пользователь с таким email уже существует",
+        )
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при обновлении пользователя: {str(e)}")
         await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
+        )
+    except Exception as e:
+        log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Ошибка при обновлении пользователя",
+        )
+
+
+@router.patch(
+    "/{user_id}",
+    response_model=UserAdminBase,
+    description="Частичное обновление пользователя: меняются только переданные поля (только для админа)",
+)
+@check_permission(required_role=UserRole.ADMIN)
+async def patch_user(
+    current_user: CurrentActiveUser,
+    user_id: UUID,
+    data: UserPatchAdmin,
+    session: SessionDep,
+):
+    try:
+        update_data = data.model_dump(exclude_unset=True)
+        if not update_data:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No fields provided for update",
+            )
+        # role и is_admin уже согласованы валидатором схемы
+        if "role" in data.model_fields_set or "is_admin" in data.model_fields_set:
+            update_data["role"], update_data["is_admin"] = data.role, data.is_admin
+        _forbid_self_lockout(current_user, user_id, update_data)
+        user_repo = UserRepository(session)
+        user = await user_repo.get(user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Пользователь с ID {user_id} не найден",
+            )
+        updated_user = await user_repo.update(user, update_data)
+        await session.commit()
+        log.info(f"✅ Пользователь частично обновлен: {user_id}")
+        return UserAdminBase.model_validate(updated_user.__dict__)
+    except HTTPException:
+        raise
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Пользователь с таким email уже существует",
         )
     except Exception as e:
         log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")

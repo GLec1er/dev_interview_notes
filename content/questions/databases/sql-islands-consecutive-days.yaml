@@ -1,0 +1,33 @@
+slug: sql-islands-consecutive-days
+title: Группы подряд идущих дней (gaps and islands)
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'По журналу входов найдите серии подряд идущих дней активности пользователя: начало, конец и длину каждой серии.'
+- code: |
+    logins(user_id, day)
+  lang: text
+answer:
+- p: Если из даты вычесть номер строки row_number, у подряд идущих дней получится одно и то же значение. По нему группируют.
+- h: Разбор
+- p: Приём называют gaps and islands. Внутри серии дата растёт на единицу и номер строки растёт на единицу, поэтому разность постоянна. После пропуска дата прыгает, а номер нет, и разность меняется, значит начинается новая группа. Повторяющиеся входы за день перед этим убирают через DISTINCT.
+- code: |
+    WITH logins(user_id, day) AS (
+      VALUES (1, DATE '2024-01-01'), (1, '2024-01-02'), (1, '2024-01-03'), (1, '2024-01-05'), (1, '2024-01-06'), (2, '2024-01-02')
+    ),
+    grp AS (
+      SELECT user_id, day, day - (row_number() OVER (PARTITION BY user_id ORDER BY day))::int AS g
+      FROM (SELECT DISTINCT user_id, day FROM logins) d
+    )
+    SELECT user_id, min(day) AS start_day, max(day) AS end_day, count(*) AS len
+    FROM grp GROUP BY user_id, g ORDER BY user_id, start_day;
+  lang: sql
+  runnable: true
+  expect: |
+    1|2024-01-01|2024-01-03|3
+    1|2024-01-05|2024-01-06|2
+    2|2024-01-02|2024-01-02|1
+- warning: Разность date - integer работает именно с типом date. Для timestamp сначала приводите значение к дате через ::date.
+sources:
+- https://www.postgresql.org/docs/15/queries.html

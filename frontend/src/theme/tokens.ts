@@ -44,10 +44,10 @@ const dark: Palette = {
   text: '#EDEDEF',
   textMuted: '#A1A1AA',
   textSubtle: '#71717A',
-  accent: '#7C7CFF',
-  accentHover: '#9696FF',
-  accentSoft: 'rgba(124, 124, 255, 0.12)',
-  accentBorder: 'rgba(124, 124, 255, 0.35)',
+  accent: '#E3A478',
+  accentHover: '#F1BD96',
+  accentSoft: 'rgba(227, 164, 120, 0.12)',
+  accentBorder: 'rgba(227, 164, 120, 0.35)',
   onAccent: '#0A0A0B',
   inverse: '#EDEDEF',
   onInverse: '#0A0A0B',
@@ -59,9 +59,9 @@ const dark: Palette = {
   dangerSoft: 'rgba(239, 68, 68, 0.12)',
   info: '#60A5FA',
   infoSoft: 'rgba(96, 165, 250, 0.12)',
-  codeBg: '#0D0D10',
+  codeBg: '#161411',
   overlay: 'rgba(0, 0, 0, 0.6)',
-  heroGlow: 'rgba(124, 124, 255, 0.22)',
+  heroGlow: 'rgba(227, 164, 120, 0.22)',
   gridLine: 'rgba(255, 255, 255, 0.04)',
 };
 
@@ -75,10 +75,10 @@ const light: Palette = {
   text: '#09090B',
   textMuted: '#52525B',
   textSubtle: '#71717A',
-  accent: '#5B5BD6',
-  accentHover: '#4A4AC4',
-  accentSoft: 'rgba(91, 91, 214, 0.10)',
-  accentBorder: 'rgba(91, 91, 214, 0.35)',
+  accent: '#93411F',
+  accentHover: '#793416',
+  accentSoft: 'rgba(147, 65, 31, 0.10)',
+  accentBorder: 'rgba(147, 65, 31, 0.35)',
   onAccent: '#FFFFFF',
   inverse: '#09090B',
   onInverse: '#FAFAFA',
@@ -90,9 +90,9 @@ const light: Palette = {
   dangerSoft: 'rgba(220, 38, 38, 0.10)',
   info: '#2563EB',
   infoSoft: 'rgba(37, 99, 235, 0.10)',
-  codeBg: '#F7F7F8',
+  codeBg: '#F7F3ED',
   overlay: 'rgba(9, 9, 11, 0.4)',
-  heroGlow: 'rgba(91, 91, 214, 0.16)',
+  heroGlow: 'rgba(147, 65, 31, 0.16)',
   gridLine: 'rgba(0, 0, 0, 0.04)',
 };
 
@@ -127,15 +127,20 @@ export const shadows: Record<ThemeMode, { sm: string; md: string; lg: string; fo
     sm: '0 1px 2px rgba(0, 0, 0, 0.4)',
     md: '0 4px 16px rgba(0, 0, 0, 0.4)',
     lg: '0 16px 48px rgba(0, 0, 0, 0.5)',
-    focus: '0 0 0 3px rgba(124, 124, 255, 0.35)',
+    focus: '0 0 0 3px rgba(227, 164, 120, 0.35)',
   },
   light: {
     sm: '0 1px 2px rgba(9, 9, 11, 0.06)',
     md: '0 4px 16px rgba(9, 9, 11, 0.08)',
     lg: '0 16px 48px rgba(9, 9, 11, 0.12)',
-    focus: '0 0 0 3px rgba(91, 91, 214, 0.25)',
+    focus: '0 0 0 3px rgba(147, 65, 31, 0.25)',
   },
 };
+
+export const wideFrame = {
+  maxWidth: '1680px',
+  px: { xs: '16px', sm: '32px', lg: '48px' },
+} as const;
 
 export const layout = {
   headerHeight: 60,

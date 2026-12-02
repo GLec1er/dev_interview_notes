@@ -4,6 +4,23 @@ import Cookies from 'js-cookie';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8888/api/v1';
 
+// Эти эндпоинты не должны запускать refresh: 401 здесь — штатный ответ («неверный пароль» и т.п.).
+// /auth/me намеренно НЕ в списке: на нём refresh нужен при истёкшем access-токене.
+const NO_REFRESH_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+  '/auth/refresh',
+  '/auth/logout',
+]);
+
+const requestPath = (url?: string): string => {
+  if (!url) return '';
+  const withoutQuery = url.split('?')[0];
+  return withoutQuery.startsWith(API_BASE_URL) ? withoutQuery.slice(API_BASE_URL.length) : withoutQuery;
+};
+
 class ApiClient {
   private client: AxiosInstance;
   private isRefreshing = false;
@@ -39,8 +56,8 @@ class ApiClient {
         const originalRequest = error.config as any;
 
         // Если ошибка 401 и это не запрос на refresh
-        if (error.response?.status === 401 && 
-            !originalRequest?.url?.includes('/auth/refresh') &&
+        if (error.response?.status === 401 &&
+            !NO_REFRESH_PATHS.has(requestPath(originalRequest?.url)) &&
             !originalRequest?._retry) {
           
           // Если уже обновляем токен, ставим запрос в очередь
@@ -98,13 +115,14 @@ class ApiClient {
             console.error('[API] Token refresh failed:', refreshError.message);
             
             // Очищаем очередь с ошибкой
-            this.failedQueue.forEach(({ reject }) => reject(refreshError));
+            this.failedQueue.forEach(({ reject }) => reject(error));
             this.failedQueue = [];
             
             // Очищаем токены
             Cookies.remove('access_token');
             
-            return Promise.reject(refreshError);
+            // Отклоняем исходной ошибкой (с detail бэкенда), а не ошибкой refresh
+            return Promise.reject(error);
           } finally {
             this.isRefreshing = false;
           }

@@ -1,0 +1,18 @@
+slug: algo-check-bipartite-graph
+title: Можно ли разделить граф на две независимые группы
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан неориентированный граф списками соседей вершин 0…n−1. Определите, можно ли покрасить вершины в два цвета так, чтобы концы каждого ребра имели разные цвета. Примеры: [[1],[0,2],[1]] → True; [[1,2],[0,2],[0,1]] → False. Пустой граф допустим, петля делает ответ False. Соседи указаны в обе стороны.'
+answer:
+- p: Запустите BFS из каждой ещё не окрашенной вершины. Присваивайте соседу противоположный цвет; если уже окрашенный сосед имеет тот же цвет, граф не двудолен.
+- h: Инвариант и сложность
+- p: 'В каждой компоненте начинаем с произвольного цвета: смена обоих цветов компоненты не влияет на существование решения. Когда обрабатываем ребро, противоположный цвет соседа обязателен. Если сосед ещё не окрашен, сохраняем этот выбор и ставим его в очередь; если он уже такого же цвета, обнаружено противоречие, включая петлю. После обхода всех компонент каждое ребро проверено и соединяет разные цвета, значит найденное окрашивание является свидетельством ответа True. BFS работает за O(V+E), память O(V) для цветов и очереди. Повторные рёбра не меняют правильности, но учитываются в E.'
+- code: "from collections import deque\n\ndef bipartite(graph):\n    color = [-1]*len(graph)\n    for start in range(len(graph)):\n        if color[start] != -1:\n            continue\n        color[start] = 0\n        queue = deque([start])\n        while queue:\n            u = queue.popleft()\n            for v in graph[u]:\n                if color[v] == -1:\n                    color[v] = 1-color[u]\n                    queue.append(v)\n                elif color[v] == color[u]:\n                    return False\n    return True\n\nassert bipartite([[1],[0,2],[1]])\nassert not bipartite([[1,2],[0,2],[0,1]])\nassert not bipartite([[0]])\nassert bipartite([])\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Нужно начинать обход каждой компоненты, а не только вершины 0. Список соседей должен описывать неориентированный граф по условию.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

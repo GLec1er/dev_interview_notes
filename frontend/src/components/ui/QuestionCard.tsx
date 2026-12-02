@@ -10,7 +10,7 @@ export interface QuestionCardData {
   title: string;
   difficulty?: string | null;
   category?: { name: string } | null;
-  company?: { name: string; logo_url?: string | null } | null;
+  companies?: Array<{ id: string; name: string }> | null;
   is_completed?: boolean;
 }
 
@@ -88,8 +88,11 @@ export const QuestionCard = ({ question, to, onClick, index, actions, footer, sh
         <Stack direction="row" spacing={0.75} sx={{ mt: 1.25, flexWrap: 'wrap', rowGap: 0.75 }}>
           {question.difficulty && <DifficultyChip difficulty={question.difficulty} />}
           {question.category?.name && <CategoryChip name={question.category.name} />}
-          {showCompany && question.company?.name && (
-            <CompanyChip name={question.company.name} logoUrl={question.company.logo_url} />
+          {showCompany && question.companies?.slice(0, 3).map((company) => (
+            <CompanyChip key={company.id} name={company.name} />
+          ))}
+          {showCompany && (question.companies?.length ?? 0) > 3 && (
+            <CompanyChip name={`+${(question.companies?.length ?? 0) - 3}`} />
           )}
         </Stack>
         {footer && <Box sx={{ mt: 1.25, position: 'relative', zIndex: 1 }}>{footer}</Box>}

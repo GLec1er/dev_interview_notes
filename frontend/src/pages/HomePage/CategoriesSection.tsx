@@ -1,112 +1,57 @@
-import type { ReactElement } from 'react';
 import { Box, Skeleton, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import {
-  CategoryOutlined as CategoryIcon,
-  CodeOutlined as CodeIcon,
-  BoltOutlined as BoltIcon,
-  TerminalOutlined as TerminalIcon,
-  StorageOutlined as StorageIcon,
-  AccountTreeOutlined as AccountTreeIcon,
-  BubbleChartOutlined as BubbleChartIcon,
-} from '@mui/icons-material';
-import { radius, useTokens } from '../../theme/tokens';
+import { ArrowOutward } from '@mui/icons-material';
+import { Section } from '../../components/ui';
+import { fonts, useTokens } from '../../theme/tokens';
 import { plural } from '../../utils/difficulty';
-import { EmptyState, Section } from '../../components/ui';
-import type { Category } from '../../types';
+import type { HomeCategory } from '../../services/homeService';
+import python from '../../assets/roadmaps/python.webp';
+import sql from '../../assets/roadmaps/sql.webp';
+import algorithms from '../../assets/roadmaps/algorithms.webp';
 
-const CATEGORY_ICONS: Record<string, ReactElement> = {
-  Django: <CodeIcon />,
-  FastAPI: <BoltIcon />,
-  Python: <TerminalIcon />,
-  SQL: <StorageIcon />,
-  'System Design': <AccountTreeIcon />,
-  Алгоритмы: <BubbleChartIcon />,
-};
+const covers: Partial<Record<string, string>> = { python, databases: sql, algorithms };
 
-interface CategoriesSectionProps {
-  categories: Category[];
-  isLoading: boolean;
-  hasError: boolean;
-}
-
-export const CategoriesSection = ({ categories, isLoading, hasError }: CategoriesSectionProps) => {
-  const { c } = useTokens();
-
+export const CategoriesSection = ({ categories, isLoading }: { categories: HomeCategory[]; isLoading: boolean }) => {
+  const { shadow } = useTokens();
   return (
-    <Section title="Категории" description="Темы, которые спрашивают на собеседованиях чаще всего.">
-      {isLoading ? (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(3, 1fr)' }, gap: 2 }}>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} variant="rounded" height={148} sx={{ borderRadius: `${radius.lg}px` }} />
-          ))}
-        </Box>
-      ) : hasError ? (
-        <EmptyState compact title="Не удалось загрузить категории" description="Обновите страницу или зайдите позже." />
-      ) : categories.length === 0 ? (
-        <EmptyState compact icon={<CategoryIcon />} title="Категории пока не добавлены" />
-      ) : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(3, 1fr)' }, gap: 2 }}>
-          {categories.map((category) => (
+    <Section title="Выберите тему" sx={{ py: { xs: 5, md: 7 }, minWidth: 0 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))', lg: '1fr' }, gap: 1.5 }}>
+        {isLoading ? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} variant="rounded" height={97} />) : categories.map((item) => (
+          <Box
+            key={item.slug}
+            component={RouterLink}
+            to={`/questions?category=${encodeURIComponent(item.slug)}`}
+            sx={{
+              position: 'relative', isolation: 'isolate', overflow: 'hidden', display: 'flex',
+              alignItems: 'center', justifyContent: 'space-between', gap: 1.25, minWidth: 0, minHeight: 97,
+              p: 2, border: '1px solid #574936', borderRadius: '15px',
+              color: '#fff9ee', bgcolor: '#302a20', boxShadow: shadow.sm, textDecoration: 'none',
+              '&:hover': { borderColor: '#b5774e' }, '&:focus-visible': { outline: '2px solid #c47e56', outlineOffset: 3 },
+            }}
+          >
+            {covers[item.slug] && (
+              <Box
+                component="img"
+                src={covers[item.slug]}
+                alt=""
+                loading="lazy"
+                sx={{ position: 'absolute', inset: '0 0 0 auto', height: '100%', width: '83%', objectFit: 'cover', filter: item.slug === 'databases' ? 'grayscale(1) sepia(0.65) hue-rotate(58deg)' : 'grayscale(1) sepia(0.85)', zIndex: -2 }}
+              />
+            )}
             <Box
-              key={category.id}
-              component={RouterLink}
-              to={`/questions?category=${category.slug}`}
-              sx={{
-                display: 'block',
-                p: 2.5,
-                border: `1px solid ${c.border}`,
-                borderRadius: `${radius.lg}px`,
-                backgroundColor: c.surface,
-                textDecoration: 'none',
-                color: 'inherit',
-                transition: 'border-color 0.15s ease',
-                '&:hover': { borderColor: c.borderStrong },
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1 }}>
-                <Box
-                  sx={{
-                    width: 36,
-                    height: 36,
-                    flexShrink: 0,
-                    display: 'grid',
-                    placeItems: 'center',
-                    borderRadius: `${radius.md}px`,
-                    border: `1px solid ${c.border}`,
-                    backgroundColor: c.surface2,
-                    color: c.accent,
-                    '& svg': { fontSize: 18 },
-                  }}
-                >
-                  {CATEGORY_ICONS[category.name] ?? <CategoryIcon />}
-                </Box>
-                <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>
-                  {category.name}
-                </Typography>
-              </Box>
-              {category.description && (
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  sx={{
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                    overflowWrap: 'anywhere',
-                  }}
-                >
-                  {category.description}
-                </Typography>
-              )}
-              <Typography variant="caption" sx={{ display: 'block', mt: 1.5, color: c.textMuted }}>
-                {category.question_count} {plural(category.question_count, ['вопрос', 'вопроса', 'вопросов'])}
+              aria-hidden
+              sx={{ position: 'absolute', inset: 0, zIndex: -1, background: 'linear-gradient(90deg, #251f16 4%, #2c251cf5 35%, #302a2077)' }}
+            />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{item.name}</Typography>
+              <Typography sx={{ mt: 0.4, fontFamily: fonts.mono, color: '#f0dcc3', fontSize: '0.75rem' }}>
+                {item.questions_count} {plural(item.questions_count, ['вопрос', 'вопроса', 'вопросов'])}
               </Typography>
             </Box>
-          ))}
-        </Box>
-      )}
+            <ArrowOutward aria-hidden sx={{ fontSize: 17, flexShrink: 0, color: '#fff6e3' }} />
+          </Box>
+        ))}
+      </Box>
     </Section>
   );
 };

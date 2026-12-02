@@ -1,0 +1,24 @@
+slug: python-circular-imports
+title: "Как возникают циклические импорты и как их устранить?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое circular import? Какие есть способы решения?"
+answer:
+  - p: "Цикл возникает, когда модуль A импортирует B, а B (прямо или через цепочку) импортирует A. Python уже положил частично инициализированный A в `sys.modules`, и B видит модуль, в котором нужных имён ещё нет, что даёт `ImportError` или `AttributeError`. Лучшее решение это изменить структуру зависимостей, остальное временные обходные пути."
+  - h: "Способы решения"
+  - p: "- вынести общее в третий модуль, от которого зависят оба\n- импортировать модуль, а не имя (`import a`, затем `a.func()` в момент вызова)\n- сделать импорт внутри функции (отложенный)\n- для аннотаций использовать `if TYPE_CHECKING:` и строковые аннотации"
+  - code: "import sys, types\n\n# имитация двух модулей, зависящих друг от друга\na = types.ModuleType(\"a_mod\")\nb = types.ModuleType(\"b_mod\")\nsys.modules[\"a_mod\"] = a\nsys.modules[\"b_mod\"] = b\n\nexec(\"\"\"\nimport b_mod\ndef a_func():\n    return \"a\" + b_mod.b_func()\n\"\"\", a.__dict__)\n\nexec(\"\"\"\nimport a_mod\ndef b_func():\n    return \"b\"\ndef call_a():\n    return a_mod.a_func()\n\"\"\", b.__dict__)\n\nprint(b.call_a())\n"
+    lang: python
+    runnable: true
+    expect: "ab"
+  - p: "Здесь модули ссылаются друг на друга через `import module`, а имена разворачиваются только при вызове функций, когда оба уже полностью загружены. Если бы использовалось `from a_mod import a_func` на верхнем уровне, при частичной инициализации возникла бы ошибка."
+  - code: "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n\ndef double(x: \"Decimal\") -> \"Decimal\":\n    return x * 2\n\nprint(double(2))\n"
+    lang: python
+    runnable: true
+    expect: "4"
+  - warning: "Отложенный импорт внутри функции скрывает проблему архитектуры и добавляет небольшую стоимость при вызове. Циклы чаще всего указывают, что модули слишком связаны или смешивают уровни абстракции."
+sources:
+  - https://docs.python.org/3/faq/programming.html#what-are-the-best-practices-for-using-import-in-a-module
+  - https://docs.python.org/3/library/typing.html#typing.TYPE_CHECKING

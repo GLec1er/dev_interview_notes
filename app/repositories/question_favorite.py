@@ -3,12 +3,15 @@
 from typing import Optional, List, Dict, Any
 from uuid import UUID
 
-from sqlalchemy import func, select, delete
+from sqlalchemy import case, func, select, delete
+from app.db.models.question import DifficultyQuestionLevel, Question
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.db.models.auth import User
 from app.db.models.question_utils import QuestionFavorite
+from app.repositories.question import ensure_question_visible, visible_questions_clause
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
@@ -30,8 +33,9 @@ class QuestionFavoriteRepository(
         self,
         user_id: UUID,
         question_id: UUID,
+        current_user: Optional[User] = None,
     ) -> Optional[QuestionFavorite]:
-        """Добавить вопрос в избранное.
+        """Добавить вопрос в избранное (вопрос должен быть виден current_user).
         
         Args:
             user_id: UUID пользователя
@@ -41,6 +45,8 @@ class QuestionFavoriteRepository(
             Объект QuestionFavorite или None если уже в избранном
         """
         try:
+            if current_user is not None:
+                await ensure_question_visible(self.session, question_id, current_user)
             # Проверяем, не в избранном ли уже вопрос
             existing = await self.get_favorite(user_id, question_id)
             if existing:
@@ -142,54 +148,36 @@ class QuestionFavoriteRepository(
         self,
         user_id: UUID,
         pagination: Optional[PaginationParams] = None,
+        q: Optional[str] = None,
+        category_id: Optional[UUID] = None,
+        sort_by: str = "added_at",
+        sort_dir: str = "desc",
+        current_user: Optional[User] = None,
     ) -> tuple[List[QuestionFavorite], int]:
-        """Получить список избранных вопросов пользователя.
-        
-        Args:
-            user_id: UUID пользователя
-            pagination: Параметры пагинации
-            
-        Returns:
-            Кортеж (список избранных вопросов, общее количество)
-        """
-        try:
-            # Получаем избранные вопросы
-            stmt = select(QuestionFavorite).where(
-                QuestionFavorite.user_id == user_id
-            ).order_by(
-                QuestionFavorite.added_at.desc()
-            ).options(
-                selectinload(QuestionFavorite.question)
-            )
-            
-            # Считаем общее количество
-            count_stmt = select(func.count()).where(
-                QuestionFavorite.user_id == user_id
-            )
-            
-            total = 0
-            if pagination:
-                # Получаем общее количество
-                count_result = await self.session.execute(count_stmt)
-                total = count_result.scalar_one() or 0
-                
-                # Применяем пагинацию
-                stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(pagination.limit)
-            else:
-                # Если нет пагинации, получаем все записи и считаем их
-                result = await self.session.execute(stmt)
-                favorites = result.scalars().all()
-                total = len(favorites)
-                log.debug(f"📖 Получено {total} избранных вопросов для пользователя {user_id}")
-                return list(favorites), total
-            
-            # Если есть пагинация, выполняем пагинированный запрос
-            result = await self.session.execute(stmt)
-            favorites = result.scalars().all()
-            
-            log.debug(f"📖 Получено {len(favorites)} избранных вопросов для пользователя {user_id} (всего: {total})")
-            return list(favorites), total
-            
-        except SQLAlchemyError as e:
-            log.error(f"❌ Ошибка при получении избранных вопросов: {e}")
-            raise
+        conditions = [QuestionFavorite.user_id == user_id]
+        if current_user is not None:
+            conditions.append(visible_questions_clause(current_user))
+        if q and q.strip():
+            literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
+            conditions.append(Question.title.ilike(f"%{literal}%", escape="/"))
+        if category_id:
+            conditions.append(Question.category_id == category_id)
+        difficulty_order = case(
+            (Question.difficulty == DifficultyQuestionLevel.EASY, 1),
+            (Question.difficulty == DifficultyQuestionLevel.MEDIUM, 2),
+            (Question.difficulty == DifficultyQuestionLevel.HARD, 3),
+            else_=4,
+        )
+        sort_column = {"added_at": QuestionFavorite.added_at, "title": Question.title,
+                       "difficulty": difficulty_order}.get(sort_by, QuestionFavorite.added_at)
+        order = sort_column.asc() if sort_dir == "asc" else sort_column.desc()
+        stmt = (select(QuestionFavorite).join(Question, Question.id == QuestionFavorite.question_id)
+                .where(*conditions).order_by(order, QuestionFavorite.id.asc())
+                .options(selectinload(QuestionFavorite.question).selectinload(Question.category)))
+        count_stmt = (select(func.count()).select_from(QuestionFavorite)
+                      .join(Question, Question.id == QuestionFavorite.question_id).where(*conditions))
+        total = (await self.session.execute(count_stmt)).scalar_one()
+        if pagination:
+            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(pagination.limit)
+        favorites = (await self.session.execute(stmt)).scalars().all()
+        return list(favorites), total
