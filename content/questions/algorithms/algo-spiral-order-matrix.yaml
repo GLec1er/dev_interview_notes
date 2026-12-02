@@ -1,0 +1,50 @@
+slug: algo-spiral-order-matrix
+title: Обход матрицы по спирали
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана прямоугольная матрица m × n. Верните все её элементы в порядке обхода по спирали по часовой стрелке, начиная с левого верхнего угла: вправо по верхней строке, вниз по правому столбцу, влево по нижней строке, вверх по левому столбцу и так далее внутрь. Пример: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] → [1, 2, 3, 6, 9, 8, 7, 4, 5]; [[1, 2, 3, 4], [5, 6, 7, 8]] → [1, 2, 3, 4, 8, 7, 6, 5]; пустая матрица → [].'
+answer:
+- p: Держите четыре границы (top, bottom, left, right) и обходите кольцо за кольцом, сдвигая границы внутрь. Для неквадратных матриц после каждого прохода по горизонтали или вертикали нужна проверка, не схлопнулся ли оставшийся прямоугольник. Время O(mn), память O(1) помимо ответа.
+- h: Идея и инвариант
+- p: 'Инвариант: все элементы вне прямоугольника [top..bottom] × [left..right] уже выведены. Проход вправо по строке top выводит её и сдвигает top вниз; проход вниз по столбцу right выводит его и сдвигает right влево. Потом, только если top ≤ bottom, идём влево по строке bottom; только если left ≤ right, идём вверх по столбцу left. Эти проверки защищают от двойного вывода, когда внутри осталась одна строка или один столбец: без них центр матрицы 3×3 или единственная строка в матрице 1×n выведутся дважды. Альтернативный способ — по очереди снимать первую строку и поворачивать остаток, он проще, но стоит O(mn·min(m, n)) времени из-за копирований.'
+- h: Код
+- code: |
+    def spiral(matrix):
+        if not matrix or not matrix[0]:
+            return []
+        top, bottom = 0, len(matrix) - 1
+        left, right = 0, len(matrix[0]) - 1
+        out = []
+        while top <= bottom and left <= right:
+            out.extend(matrix[top][left:right + 1])
+            for r in range(top + 1, bottom + 1):
+                out.append(matrix[r][right])
+            if top < bottom:
+                out.extend(reversed(matrix[bottom][left:right]))
+            if left < right:
+                for r in range(bottom - 1, top, -1):
+                    out.append(matrix[r][left])
+            top += 1
+            bottom -= 1
+            left += 1
+            right -= 1
+        return out
+
+
+    assert spiral([[1, 2, 3], [4, 5, 6], [7, 8, 9]]) == [1, 2, 3, 6, 9, 8, 7, 4, 5]
+    assert spiral([[1, 2, 3, 4], [5, 6, 7, 8]]) == [1, 2, 3, 4, 8, 7, 6, 5]
+    assert spiral([[1], [2], [3]]) == [1, 2, 3]
+    assert spiral([]) == [] and spiral([[]]) == []
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(mn), каждая клетка выводится один раз; память O(1) сверх результата.
+- warning: Самая частая ошибка — повторный вывод центральной строки или столбца при нечётных размерах. Проверьте матрицы 1×n, n×1 и 3×3.
+sources:
+- https://leetcode.com/problems/spiral-matrix/
+- https://docs.python.org/3/library/functions.html#reversed

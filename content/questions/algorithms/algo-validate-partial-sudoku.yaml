@@ -1,0 +1,56 @@
+slug: algo-validate-partial-sudoku
+title: Проверить частично заполненное судоку
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дана доска судоку 9×9 из строк "1"…"9" и ".", где точка означает пустую клетку. Проверьте только заполненные клетки: в каждой строке, каждом столбце и каждом блоке 3×3 цифры не должны повторяться. Решаемость доски проверять не нужно. Пример: доска без повторов → True; две "5" в одной строке → False; две "3" в одном блоке, но в разных строках и столбцах → False. Пустая доска из точек → True.'
+answer:
+- p: Заведите по 9 множеств для строк, столбцов и блоков. Для каждой заполненной клетки проверьте, нет ли цифры в соответствующих трёх множествах, и добавьте её туда. Индекс блока — (r // 3) * 3 + c // 3. Время O(81), то есть O(1).
+- h: Идея и инвариант
+- p: 'Условие валидности — отсутствие повторов внутри каждой из 27 групп, поэтому достаточно одного прохода по клеткам с тремя множествами-фильтрами. Ключ блока (r // 3, c // 3) можно использовать как кортеж или как число (r // 3) * 3 + c // 3. Можно хранить единое множество кортежей вида ("row", r, v), ("col", c, v), ("box", b, v) и добавлять три элемента за клетку, проверяя уникальность по размеру множества. Ранний выход на первом повторе экономит работу. Важно, что проверяется именно валидность частичной доски: корректная расстановка ещё не гарантирует, что судоку имеет решение.'
+- h: Код
+- code: |
+    import random
+
+
+    def valid_sudoku(board):
+        rows = [set() for _ in range(9)]
+        cols = [set() for _ in range(9)]
+        boxes = [set() for _ in range(9)]
+        for r in range(9):
+            for c in range(9):
+                v = board[r][c]
+                if v == ".":
+                    continue
+                b = (r // 3) * 3 + c // 3
+                if v in rows[r] or v in cols[c] or v in boxes[b]:
+                    return False
+                rows[r].add(v)
+                cols[c].add(v)
+                boxes[b].add(v)
+        return True
+
+
+    empty = [["."] * 9 for _ in range(9)]
+    assert valid_sudoku(empty)
+    row_dup = [row[:] for row in empty]
+    row_dup[0][0] = row_dup[0][8] = "5"
+    assert not valid_sudoku(row_dup)
+    box_dup = [row[:] for row in empty]
+    box_dup[0][0] = box_dup[2][2] = "3"
+    assert not valid_sudoku(box_dup)
+    col_ok = [row[:] for row in empty]
+    col_ok[0][0], col_ok[3][0] = "4", "5"
+    assert valid_sudoku(col_ok)
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(81) = O(1) для фиксированной доски, память O(81).
+- warning: 'Блок — это не строка и не столбец: ошибка в формуле индекса блока ((r // 3) * 3 + c // 3) — самая частая. Не требуйте, чтобы доска была решаемой.'
+sources:
+- https://leetcode.com/problems/valid-sudoku/
+- https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset

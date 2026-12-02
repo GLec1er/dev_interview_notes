@@ -1,0 +1,33 @@
+slug: sql-jsonb-agg-orders-per-customer
+title: Заказы клиента одним JSON-массивом
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблицы customers(id, name) и orders(id, customer_id, total, placed) связаны по клиенту. Верните для каждого клиента имя и JSON-массив его заказов в виде объектов {id, total}, упорядоченных по дате заказа, а затем по id. У клиента без заказов должен быть пустой массив [], а не NULL и не массив с пустым объектом. Сортировка по id клиента. Пример: у клиента с заказами от 5 и от 2 января первым в массиве идёт заказ от 2 января.'
+answer:
+- p: Соедините клиентов с заказами через LEFT JOIN и сгруппируйте по клиенту, собирая jsonb_agg(jsonb_build_object(...) ORDER BY …) FILTER (WHERE o.id IS NOT NULL). Для клиентов без заказов оберните результат в coalesce(…, '[]'::jsonb).
+- h: Ход решения
+- p: 'LEFT JOIN сохраняет клиента без заказов, но порождает одну строку с NULL; без FILTER агрегат добавил бы в массив объект с NULL-полями. Внутренний ORDER BY агрегата задаёт порядок элементов массива, а сортировка внешнего запроса — порядок клиентов; это разные вещи. jsonb нормализует порядок ключей внутри объектов, поэтому вывод детерминирован (сначала короткие ключи, затем по алфавиту), а числа сохраняют точность numeric. Агрегат без строк даёт NULL, поэтому coalesce нужен, чтобы получить пустой массив. Приведение к тексту нужно только для сравнения вывода: в приложении отдаётся jsonb. Если заказов много, подзапрос с LATERAL и LIMIT ограничивает размер массива.'
+- code: |
+    CREATE TEMP TABLE customers(id int PRIMARY KEY, name text NOT NULL);
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL, placed date NOT NULL);
+    INSERT INTO customers VALUES (1,'Ann'),(2,'Bob'),(3,'Eve');
+    INSERT INTO orders VALUES (10,1,30,'2026-01-05'),(11,1,15.5,'2026-01-02'),(12,2,8,'2026-01-03');
+    SELECT c.name,
+           coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total) ORDER BY o.placed, o.id)
+                    FILTER (WHERE o.id IS NOT NULL), '[]'::jsonb)::text AS orders
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    GROUP BY c.id, c.name
+    ORDER BY c.id;
+  lang: sql
+  runnable: true
+  expect: |
+    Ann|[{"id": 11, "total": 15.5}, {"id": 10, "total": 30}]
+    Bob|[{"id": 12, "total": 8}]
+    Eve|[]
+- warning: Без FILTER в массив попадёт объект с NULL-полями для клиента без заказов. Порядок элементов массива гарантирует только ORDER BY внутри агрегата, а не внешний запрос.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/functions-json.html
