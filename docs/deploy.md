@@ -1,0 +1,107 @@
+# Деплой на прод (CI/CD)
+
+## Как это работает
+
+1. PR вливается в `main`.
+2. Workflow **CI** проверяет `main`: тесты, сборка образов, trivy, gitleaks.
+3. Если CI зелёный, запускается workflow **Deploy** (`.github/workflows/deploy.yml`). Он ждёт подтверждения в окружении `production`, если оно включено.
+4. Deploy заходит на сервер по SSH отдельным ключом. Этот ключ умеет запускать только `deploy/deploy.sh` и передаёт ему sha коммита.
+5. `deploy/deploy.sh` на сервере выполняет шаги по порядку:
+   - проверяет, что `.env` есть, а `SECRET_KEY` и `REFRESH_SECRET_KEY` длиной от 32 символов и различаются;
+   - проверяет, что коммит есть в `origin/main`;
+   - снимает и проверяет бэкап базы (`~/backups/predeploy/`, хранятся последние 5);
+   - переключает код на этот коммит и собирает образы. Старая версия продолжает работать;
+   - запускает job `migrations`: миграции и импорт контента;
+   - если сборка или миграции упали, возвращает код на прошлый коммит и ничего не переключает;
+   - выполняет `up -d` и проверяет `/health/ready` внутри сети и снаружи через Caddy.
+
+Если после переключения проверка не прошла, скрипт пишет, какой бэкап восстановить и какой коммит вернуть. Базу автоматически он не откатывает никогда.
+
+Вручную: GitHub → Actions → Deploy → Run workflow. Поле sha пустое — выкатится текущий `main`, или можно указать коммит.
+
+## Разовая настройка
+
+### 1. Подготовка прода
+Сделай её до первого деплоя, по `docs/audit/rollout-runbook.md`:
+- бэкап с проверенным восстановлением;
+- проверка дублей email;
+- переменные в `.env`;
+- `FEEDBACK_RECIPIENT`;
+- JWT-ключи длиной от 32 символов.
+
+Пока секреты GitHub не заданы, Deploy падает сразу на первом шаге и сервер не трогает.
+
+### 2. Пользователь на сервере
+Под ним запускается деплой. Можно взять существующего, если он владеет папкой проекта и состоит в группе `docker`.
+
+```bash
+sudo adduser --disabled-password --gecos "" deploy
+sudo usermod -aG docker deploy
+sudo chown -R deploy:deploy /path/to/project   # папка с docker-compose.prod.yml и .env
+```
+
+У пользователя должен работать `git fetch origin` в папке проекта. Если репозиторий приватный, нужен read-only deploy key на GitHub: Settings → Deploy keys.
+
+Группа `docker` даёт права, равные root. Поэтому ключ CI ниже ограничен одним скриптом.
+
+### 3. Ключ для GitHub Actions
+Создай отдельный ключ без пароля, на своей машине:
+```bash
+ssh-keygen -t ed25519 -N "" -C github-deploy -f ./github-deploy
+```
+
+На сервере допиши в `~deploy/.ssh/authorized_keys` одну строку. Это публичная часть `github-deploy.pub`, перед ней ограничения:
+```
+command="/path/to/project/deploy/deploy.sh",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA... github-deploy
+```
+С таким ключом можно только запустить деплой коммита из `main`. Обычный shell по нему не открыть.
+
+### 4. Секреты GitHub
+Settings → Secrets and variables → Actions → New repository secret:
+
+| Секрет | Значение |
+|---|---|
+| `DEPLOY_HOST` | IP или домен сервера |
+| `DEPLOY_USER` | `deploy` |
+| `DEPLOY_PORT` | порт SSH, если не 22 (необязательно) |
+| `DEPLOY_SSH_KEY` | содержимое приватного `github-deploy` целиком |
+| `DEPLOY_KNOWN_HOSTS` | вывод `ssh-keyscan -p <порт> <host>`. Сверь отпечаток с `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` на сервере |
+
+Сохранив `DEPLOY_SSH_KEY` в GitHub, удали локальный `github-deploy`.
+
+### 5. Подтверждение деплоя (рекомендуется)
+Settings → Environments → `production` → Required reviewers → ты. Каждый деплой будет ждать кнопку «Approve» в Actions. Когда автодеплой себя покажет, подтверждение можно снять.
+
+### 6. Первый запуск — на сервере, руками
+Ключ CI привязан к `deploy/deploy.sh`, а на сервере этого файла ещё нет: он появляется только с этим коммитом. Поэтому первый выкат запускается вручную, в папке проекта под пользователем `deploy`:
+```bash
+git fetch origin
+git show origin/main:deploy/deploy.sh > /tmp/deploy.sh
+PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
+```
+Скрипт печатает шаги с отметками времени. После этого `deploy/deploy.sh` лежит на месте, и дальше выкатывает GitHub Actions. Проверить его можно так: Actions → Deploy → Run workflow. На том же коммите скрипт ответит `already at …, nothing to do`.
+
+## Ночной бэкап
+На проде бэкап делает скрипт вне репозитория, `/home/deploy/bin/interviewbox-backup.sh`. Деплой его не трогает.
+- Cron пользователя `deploy` запускает его в 03:30.
+- Скрипт делает `pg_dump -Fc`, проверяет дамп через `pg_restore --list` и кладёт его в `/home/deploy/backups/nightly/`.
+- Дампы хранятся 14 дней. Лог пишется в `/home/deploy/backups/backup.log`.
+
+Бэкап локальный, на том же сервере. Если сервер пропадёт, пропадут и бэкапы. Для внешней копии с шифрованием есть `deploy/backup.sh`: age и rclone, нужен `AGE_RECIPIENT`.
+
+## Откат
+Код и база откатываются вместе: старый код не понимает новую схему.
+1. Найди бэкап `~/backups/predeploy/predeploy-<время>-<прошлый sha>.dump` или ночной в `~/backups/nightly/`.
+2. Восстанови его в пересозданную базу, чтобы не остались таблицы новой версии:
+   ```bash
+   set -a; . ./.env; set +a
+   C="docker compose -f docker-compose.prod.yml"
+   $C stop api web
+   $C exec -T db dropdb -U "$DB_USER" "$DB_NAME"
+   $C exec -T db createdb -U "$DB_USER" "$DB_NAME"
+   $C exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner < ~/backups/predeploy/<файл>.dump
+   ```
+3. Верни код на прошлый коммит: `git reset --hard <прошлый sha>`.
+4. Пересобери и запусти: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`.
+
+Прямо на сервере тот же деплой запускается так: `deploy/deploy.sh <sha>`. `DEPLOY_FORCE=1` повторяет выкат текущего коммита.
