@@ -42,7 +42,7 @@ export const QuestionsToolbar = ({
     <SearchInput
       value={search}
       onChange={onSearchChange}
-      placeholder="Поиск по названию или slug"
+      placeholder="Поиск по названию"
       sx={{ flex: 1, minWidth: 0 }}
     />
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ xs: 'stretch', sm: 'center' }}>

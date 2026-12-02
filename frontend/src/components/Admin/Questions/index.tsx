@@ -120,6 +120,7 @@ export const AdminQuestions: React.FC = () => {
       setEditingId(null);
     }
     setContentTab(0);
+    setError(null);
     setOpenDialog(true);
   };
 

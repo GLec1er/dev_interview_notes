@@ -138,6 +138,7 @@ export const QuestionsTable = ({
                     <PublishToggle
                       published={question.is_published}
                       updating={updatingIds.has(question.id)}
+                      disabled={question.source === 'content'}
                       onToggle={() => onTogglePublished(question)}
                     />
                   </TableCell>
