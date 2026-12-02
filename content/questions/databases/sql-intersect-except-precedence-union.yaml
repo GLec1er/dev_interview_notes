@@ -1,0 +1,28 @@
+slug: sql-intersect-except-precedence-union
+title: 'Приоритет INTERSECT над UNION и EXCEPT: где ошибаются скобки'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Даны три множества идентификаторов клиентов: a = {1,2,3,4}, b = {3,4,5}, c = {4,5,6}, каждое в своей таблице. Что вернут запросы a UNION b INTERSECT c, (a UNION b) INTERSECT c, a EXCEPT b UNION c и a EXCEPT (b UNION c)? Выведите результаты четырёх выражений в виде строк «выражение|список значений» и объясните разницу приоритетов.'
+answer:
+- p: INTERSECT связывает сильнее, чем UNION и EXCEPT, поэтому a UNION b INTERSECT c означает a UNION (b INTERSECT c). UNION и EXCEPT имеют одинаковый приоритет и выполняются слева направо. Чтобы изменить порядок, нужны скобки.
+- h: Ход решения
+- p: 'Стандарт SQL задаёт INTERSECT более высокий приоритет, и PostgreSQL ему следует. Для a UNION b INTERSECT c сначала считается b ∩ c = {4,5}, затем объединение с a даёт {1,2,3,4,5}. Со скобками (a ∪ b) ∩ c = {1..5} ∩ c = {4,5}: ответ совсем другой. Выражение a EXCEPT b UNION c вычисляется слева направо: (a − b) ∪ c = {1,2} ∪ {4,5,6} = {1,2,4,5,6}, а a EXCEPT (b UNION c) убирает из a всё, что есть хотя бы в одном из b и c, и остаётся {1,2}. Все четыре результата получены в запросе ниже, значения собраны через string_agg с ORDER BY, чтобы вывод был детерминирован. UNION, INTERSECT и EXCEPT без ALL удаляют дубликаты и обрабатывают NULL как равные друг другу (в отличие от сравнений в WHERE).'
+- p: 'Дополнительно: UNION ALL, INTERSECT ALL и EXCEPT ALL учитывают кратность (число копий), а варианты без ALL сводят всё к множеству; EXCEPT ALL отличается от NOT EXISTS именно кратностями. Столбцы сопоставляются по позиции, а типы должны быть совместимы; имена берутся из первого запроса. ORDER BY и LIMIT, записанные в конце, относятся ко всему составному запросу, а для отдельной части нужны скобки. Типичная замена: A INTERSECT B можно писать как A WHERE EXISTS (SELECT 1 FROM B WHERE …), что гибче по столбцам и часто лучше оптимизируется. Проверяйте результат на небольшом наборе значений, пересекающихся специально (как здесь), чтобы разница приоритетов проявилась.'
+- h: Запрос
+- code: "CREATE TEMP TABLE a(x int); CREATE TEMP TABLE b(x int); CREATE TEMP TABLE c(x int);\nINSERT INTO a VALUES (1),(2),(3),(4);\nINSERT INTO b VALUES (3),(4),(5);\nINSERT INTO c VALUES (4),(5),(6);\nSELECT 'a UNION b INTERSECT c' AS expr, string_agg(x::text, ',' ORDER BY x) AS res FROM (\n  SELECT x FROM a UNION SELECT x FROM b INTERSECT SELECT x FROM c) q\nUNION ALL\nSELECT '(a UNION b) INTERSECT c', string_agg(x::text, ',' ORDER BY x) FROM (\n  (SELECT x FROM a UNION SELECT x FROM b) INTERSECT SELECT x FROM c) q\nUNION ALL\nSELECT 'a EXCEPT b UNION c', string_agg(x::text, ',' ORDER BY x) FROM (\n  SELECT x FROM a EXCEPT SELECT x FROM b UNION SELECT x FROM c) q\nUNION ALL\nSELECT 'a EXCEPT (b UNION c)', string_agg(x::text, ',' ORDER BY x) FROM (\n  SELECT x FROM a EXCEPT (SELECT x FROM b UNION SELECT x FROM c)) q;\n"
+  lang: sql
+  runnable: true
+  expect: 'a UNION b INTERSECT c|1,2,3,4,5
+
+    (a UNION b) INTERSECT c|4,5
+
+    a EXCEPT b UNION c|1,2,4,5,6
+
+    a EXCEPT (b UNION c)|1,2
+
+    '
+- warning: Из-за приоритетов выражения вида a UNION b INTERSECT c часто читают слева направо и получают неверный результат без ошибки. Всегда ставьте скобки при смешивании операций. Скобки вокруг подзапросов в самом начале выражения допустимы, но внутри FROM они требуют алиаса у внешнего запроса.
+sources:
+- https://www.postgresql.org/docs/15/queries-union.html

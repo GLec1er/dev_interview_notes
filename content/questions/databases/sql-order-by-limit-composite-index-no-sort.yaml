@@ -1,0 +1,41 @@
+slug: sql-order-by-limit-composite-index-no-sort
+title: 'Индекс (user_id, created_at DESC): как убрать сортировку из ORDER BY … LIMIT'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В таблице events(id, user_id, created_at, payload) 50 000 строк, у каждого из 50 пользователей по 1000 событий. Лента пользователя: WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5. Сначала есть только индекс по user_id. Покажите план (EXPLAIN (COSTS OFF)), затем создайте составной индекс, который позволит вообще обойтись без сортировки, и покажите новый план и результат.'
+answer:
+- p: С индексом только по user_id планировщик находит тысячу строк пользователя и сортирует их (Sort под Limit). Индекс (user_id, created_at DESC) хранит строки пользователя уже в нужном порядке, поэтому Index Scan читает первые 5 записей и останавливается.
+- h: Ход решения
+- p: 'B-дерево упорядочено по ключу целиком: сначала по user_id, внутри равных user_id по created_at. Для условия на равенство user_id индекс отдаёт строки одного пользователя в порядке created_at, и планировщик знает, что порядок совпадает с ORDER BY (убывающий порядок читается обратным обходом, а DESC в индексе делает прямой обход тоже допустимым). Поэтому узел Sort исчезает, а Limit останавливает чтение через 5 строк: стоимость почти не зависит от размера группы. Без такого индекса приходится выбрать все строки пользователя и сортировать top-N. План, выведенный ниже, получен реальным запуском на этих данных после ANALYZE. Порядок столбцов в индексе критичен: равенство идёт первым, затем столбец сортировки; индекс (created_at, user_id) здесь бесполезен для фильтра.'
+- p: 'Практические замечания. Планировщик может предпочесть другой план при иной статистике: на очень маленьких таблицах последовательное сканирование выигрывает, а на пользователе, у которого очень много строк, Bitmap Heap Scan с сортировкой становится дороже индексного обхода ещё сильнее. Для ORDER BY … DESC достаточно и индекса с обычным порядком (user_id, created_at): B-дерево можно читать назад; явный DESC нужен для смешанных направлений вроде ORDER BY user_id, created_at DESC при разных направлениях сортировки. Для ленты с постраничной выдачей лучше keyset-пагинация по (created_at, id) вместо OFFSET: тот же индекс обслуживает условие «created_at меньше последнего». Если нужны только id, можно добавить INCLUDE (id) и получить index-only scan, но тогда индекс шире и дороже при записи.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE events(id serial PRIMARY KEY, user_id int NOT NULL, created_at int NOT NULL, payload text);
+
+    INSERT INTO events(user_id, created_at, payload)
+
+    SELECT g % 50 + 1, g, ''x'' FROM generate_series(1, 50000) g;
+
+    CREATE INDEX events_user_idx ON events(user_id);
+
+    ANALYZE events;
+
+    EXPLAIN (COSTS OFF) SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
+
+    CREATE INDEX events_user_created_idx ON events(user_id, created_at DESC);
+
+    ANALYZE events;
+
+    EXPLAIN (COSTS OFF) SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
+
+    SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
+
+    '
+  lang: sql
+  runnable: true
+  expect: "Limit\n  ->  Sort\n        Sort Key: created_at DESC\n        ->  Bitmap Heap Scan on events\n              Recheck Cond: (user_id = 7)\n              ->  Bitmap Index Scan on events_user_idx\n                    Index Cond: (user_id = 7)\nLimit\n  ->  Index Scan using events_user_created_idx on events\n        Index Cond: (user_id = 7)\n49956\n49906\n49856\n49806\n49756\n"
+- warning: 'Индекс помогает, только если ORDER BY совпадает с порядком ключа после столбцов, заданных равенством: сортировка по другому выражению (например, по created_at::date или по двум направлениям вразнобой) вернёт узел Sort. Каждый лишний индекс замедляет вставки и обновления, поэтому не создавайте его без измеренной нужды.'
+sources:
+- https://www.postgresql.org/docs/15/indexes-ordering.html
+- https://www.postgresql.org/docs/15/sql-explain.html

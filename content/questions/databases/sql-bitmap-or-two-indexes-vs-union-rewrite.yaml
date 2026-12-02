@@ -1,0 +1,44 @@
+slug: sql-bitmap-or-two-indexes-vs-union-rewrite
+title: 'WHERE a = … OR b = …: BitmapOr, UNION и когда остаётся Seq Scan'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В users(id, email, phone) 100 000 строк, на email и phone отдельные индексы. Запрос ищет пользователя по email или по телефону: WHERE email = … OR phone = …. Покажите планы: исходный запрос с двумя индексами, эквивалентный запрос на UNION двух выборок, и исходный запрос после удаления индекса по phone. Выведите id найденных строк.'
+answer:
+- p: 'С двумя независимыми индексами OR превращается в BitmapOr: два Bitmap Index Scan объединяют битовые карты, и таблица читается один раз. Переписывание на UNION даёт два Index Scan и дедупликацию. Если для одной из веток индекса нет, весь OR вынужден читать таблицу целиком (Seq Scan).'
+- h: Ход решения
+- p: 'Для условия вида a = x OR b = y обычный B-дерево по одному столбцу не подходит: нужен доступ по двум разным индексам. PostgreSQL умеет строить для каждой ветки Bitmap Index Scan, затем объединять битовые карты операцией BitmapOr и читать страницы таблицы по карте (Bitmap Heap Scan с проверкой Recheck Cond). Это самый частый вариант и менять запрос не нужно. Переписывание через UNION (не UNION ALL, иначе строка, удовлетворяющая обеим веткам, продублируется) даёт два независимых индексных обхода и дедупликацию через Sort/Unique; оно полезно, когда ветки различаются по плану и ресурсам или когда нужно управлять планом каждой ветки отдельно. Если индекса по phone нет, дешёвого способа проверить вторую ветку нет, и планировщик читает всю таблицу, применяя Filter. Результат запроса один и тот же: найдены строки 42 и 77. Планы получены реальным запуском после VACUUM ANALYZE.'
+- p: 'Дополнительные наблюдения. BitmapOr теряет порядок строк: если нужен ORDER BY … LIMIT, планировщик добавит сортировку, а UNION-вариант с ORDER BY … LIMIT внутри каждой ветки (в скобках) иногда позволяет остановиться раньше: берём top-N из каждой ветки и объединяем. Параметры планировщика enable_bitmapscan и enable_seqscan полезны только для экспериментов, не для боевых настроек. Если ветки OR относятся к одному столбцу (email = ''a'' OR email = ''b''), PostgreSQL превращает их в ANY и использует обычный Index Scan. И последнее: на небольших таблицах планировщик выберет Seq Scan даже при наличии индексов, так что планы нужно смотреть на данных, сопоставимых с боевыми.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE users(id serial PRIMARY KEY, email text NOT NULL, phone text NOT NULL);
+
+    INSERT INTO users(email, phone)
+
+    SELECT ''u'' || g || ''@example.com'', ''+7-'' || lpad(g::text, 7, ''0'') FROM generate_series(1, 100000) g;
+
+    CREATE INDEX users_email_idx ON users(email);
+
+    CREATE INDEX users_phone_idx ON users(phone);
+
+    VACUUM ANALYZE users;
+
+    EXPLAIN (COSTS OFF) SELECT id FROM users WHERE email = ''u42@example.com'' OR phone = ''+7-0000077'';
+
+    EXPLAIN (COSTS OFF) SELECT id FROM users WHERE email = ''u42@example.com'' UNION SELECT id FROM users WHERE phone = ''+7-0000077'';
+
+    DROP INDEX users_phone_idx;
+
+    EXPLAIN (COSTS OFF) SELECT id FROM users WHERE email = ''u42@example.com'' OR phone = ''+7-0000077'';
+
+    SELECT id FROM users WHERE email = ''u42@example.com'' OR phone = ''+7-0000077'' ORDER BY id;
+
+    '
+  lang: sql
+  runnable: true
+  expect: "Bitmap Heap Scan on users\n  Recheck Cond: ((email = 'u42@example.com'::text) OR (phone = '+7-0000077'::text))\n  ->  BitmapOr\n        ->  Bitmap Index Scan on users_email_idx\n              Index Cond: (email = 'u42@example.com'::text)\n        ->  Bitmap Index Scan on users_phone_idx\n              Index Cond: (phone = '+7-0000077'::text)\nUnique\n  ->  Sort\n        Sort Key: users.id\n        ->  Append\n              ->  Index Scan using users_email_idx on users\n                    Index Cond: (email = 'u42@example.com'::text)\n              ->  Index Scan using users_phone_idx on users users_1\n                    Index Cond: (phone = '+7-0000077'::text)\nSeq Scan on users\n  Filter: ((email = 'u42@example.com'::text) OR (phone = '+7-0000077'::text))\n42\n77\n"
+- warning: Индекс на каждый столбец отдельно нужен именно для обеих веток OR. Составной индекс (email, phone) не помогает условию по phone без email. В UNION-переписывании используйте UNION, а не UNION ALL, если ветки могут пересекаться. Не гоняйтесь за переписыванием, пока EXPLAIN показывает BitmapOr на реальных объёмах.
+sources:
+- https://www.postgresql.org/docs/15/indexes-bitmap-scans.html
+- https://www.postgresql.org/docs/15/queries-union.html
+- https://www.postgresql.org/docs/15/using-explain.html

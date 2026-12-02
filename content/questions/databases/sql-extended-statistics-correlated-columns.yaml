@@ -1,0 +1,28 @@
+slug: sql-extended-statistics-correlated-columns
+title: 'Расширенная статистика: почему планировщик ошибается на коррелированных столбцах'
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: В таблице addr(id, city, zip) 100 000 строк; город определяется почтовым индексом (city7 всегда с 1007), 100 разных пар. Для WHERE city = 'city7' AND zip = 1007 реальное число строк 1000, но планировщик оценивает около 10. Покажите, что оценка занижена более чем в 50 раз, создайте расширенную статистику по зависимости столбцов и покажите, что оценка попадает в пределы 20% от фактического числа строк. Оценку и факт возьмите из EXPLAIN (ANALYZE, FORMAT JSON).
+answer:
+- p: 'Планировщик по умолчанию считает условия на разные столбцы независимыми и перемножает селективности: 1/100 × 1/100 × 100 000 = 10 строк. CREATE STATISTICS … (dependencies) сообщает ему, что zip определяет city, и после ANALYZE оценка становится около 1000.'
+- h: Ход решения
+- p: 'Обычная статистика собирается по каждому столбцу отдельно. При независимости столбцов произведение селективностей верно, но здесь связь функциональная, поэтому реальная селективность пары равна селективности одного zip (1/100), а не произведению. Недооценка в 100 раз ведёт к плохим планам: вместо Hash Join выбирается Nested Loop, вместо Bitmap Scan — Index Scan, неверные оценки памяти для сортировки. CREATE STATISTICS … (dependencies) ON city, zip хранит коэффициент функциональной зависимости, который планировщик применяет к условиям равенства на этих столбцах. Для измерения мы пользуемся функцией, которая выполняет EXPLAIN (ANALYZE, FORMAT JSON), и извлекаем «Plan Rows» (оценку) и «Actual Rows» (факт) из верхнего узла. Чтобы вывод был устойчивым, печатаются булевы признаки (оценка занижена более чем в 50 раз, затем попадание в 20%), а не точные оценки, зависящие от случайной выборки ANALYZE. В каталоге виден объект статистики с видом f (functional dependencies).'
+- p: 'Как диагностировать в боевой системе: запустите EXPLAIN (ANALYZE) и сравните rows= в оценке и actual rows= в каждом узле; расхождение в десятки раз — повод проверить корреляцию столбцов, устаревшую статистику (ANALYZE давно не запускался) или параметризованные запросы. Варианты лечения: расширенная статистика (если связь между столбцами устойчива), повышение default_statistics_target для столбца, составной индекс (он не меняет оценку, но помогает выполнению), переписывание запроса или материализация промежуточного результата. Для связи вида «город определяется почтовым индексом» часто лучше нормализовать данные: хранить только zip и справочник городов. Результат окончательно проверяйте на данных, близких к боевым: на малых таблицах разница в оценках не влияет на выбор плана.'
+- h: Запрос
+- code: "CREATE TEMP TABLE addr(id serial PRIMARY KEY, city text NOT NULL, zip int NOT NULL);\nINSERT INTO addr(city, zip) SELECT 'city' || (g % 100), 1000 + g % 100 FROM generate_series(1, 100000) g;\nANALYZE addr;\nCREATE FUNCTION pg_temp.est_vs_act(q text) RETURNS TABLE(est bigint, act bigint) LANGUAGE plpgsql AS $$\nDECLARE j jsonb;\nBEGIN\n  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ' || q INTO j;\n  est := (j -> 0 -> 'Plan' ->> 'Plan Rows')::bigint;\n  act := (j -> 0 -> 'Plan' ->> 'Actual Rows')::bigint;\n  RETURN NEXT;\nEND $$;\nSELECT act, est < act / 50 AS underestimated_50x\nFROM pg_temp.est_vs_act($q$SELECT * FROM addr WHERE city = 'city7' AND zip = 1007$q$);\nCREATE STATISTICS addr_city_zip (dependencies) ON city, zip FROM addr;\nANALYZE addr;\nSELECT act, est BETWEEN act * 0.8 AND act * 1.2 AS within_20_percent\nFROM pg_temp.est_vs_act($q$SELECT * FROM addr WHERE city = 'city7' AND zip = 1007$q$);\nSELECT stxname, stxkind FROM pg_statistic_ext WHERE stxname = 'addr_city_zip';\n"
+  lang: sql
+  runnable: true
+  expect: '1000|t
+
+    1000|t
+
+    addr_city_zip|{f}
+
+    '
+- warning: 'Расширенная статистика не включается сама: её нужно создать и выполнить ANALYZE. Она работает для условий равенства, а зависимости (dependencies) не помогают для диапазонов; для числа различных комбинаций (GROUP BY) нужен вид ndistinct, для частых пар значений — mcv. Каждая такая статистика добавляет время ANALYZE.'
+sources:
+- https://www.postgresql.org/docs/15/planner-stats.html#PLANNER-STATS-EXTENDED
+- https://www.postgresql.org/docs/15/sql-createstatistics.html
+- https://www.postgresql.org/docs/15/sql-explain.html

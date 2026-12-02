@@ -1,0 +1,29 @@
+slug: algo-car-pooling-capacity-trips
+title: 'Автомобиль с попутчиками: хватит ли мест на все поездки'
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Машина вместимостью capacity едет строго в одну сторону по прямой. Дан список поездок (people, start, end): people пассажиров садятся в точке start и выходят в точке end (start < end). В точке, где одни выходят, а другие садятся, сначала выходят. Верните True, если в любой момент пути число пассажиров в машине не превышает capacity, иначе False.
+
+    Ограничения: до 100 000 поездок, 1 ≤ people ≤ 1000, координаты до 10^9 (массив по километрам не годится), capacity ≥ 1.
+
+    Пример 1: trips=[(2,1,5),(3,3,7)], capacity=4 → False (на участке 3..5 едут 5 человек). Пример 2: trips=[(2,1,5),(3,5,7)], capacity=3 → True (в точке 5 сначала выходят двое). Пример 3: trips=[], capacity=1 → True.'
+answer:
+- p: 'Каждая поездка даёт два события: +people в точке start и −people в точке end. Отсортируйте события и пройдите слева направо, поддерживая текущую загрузку; если она хоть раз превысила capacity, ответ False.'
+- h: Идея и инвариант
+- p: Загрузка машины в точке x равна сумме people по поездкам, у которых start ≤ x < end. Это кусочно-постоянная функция, меняющаяся только в точках событий, поэтому максимум достаточно проверить сразу после каждого события. Это та же идея разностного массива, только вместо индексов по километрам используются отсортированные события, что нужно при координатах до 10^9.
+- p: 'Крайние случаи: пустой список; поездка, у которой люди помещаются только по одному (people = capacity); несколько поездок с одинаковыми start и end; capacity меньше people одной поездки (ответ False уже на первом событии). Типичные ошибки: сравнивать загрузку только в конце, проверять загрузку до применения высадок в той же точке, использовать координаты как индексы массива при значениях до 10^9. Варианты: найти максимальную загрузку и точку, где она достигается; найти минимальную вместимость, которая подходит всем поездкам (это просто максимум префиксных сумм); версия с «отложенной» высадкой, где passengers выходят в end + 1, то есть закрытые отрезки: тогда сортировка по (pos, delta) уже не нужна, но end надо сдвигать.'
+- h: Код
+- code: "import random\n\ndef can_carpool(trips, capacity):\n    events = []\n    for people, start, end in trips:\n        events.append((start, people))\n        events.append((end, -people))\n    events.sort()  # при равной точке сначала идут отрицательные: высадка раньше посадки\n    load = 0\n    for _, delta in events:\n        load += delta\n        if load > capacity:\n            return False\n    return True\n\ndef brute(trips, capacity):\n    last = max((e for _, _, e in trips), default=0)\n    for x in range(last + 1):\n        if sum(p for p, s, e in trips if s <= x < e) > capacity:\n            return False\n    return True\n\nassert can_carpool([(2, 1, 5), (3, 3, 7)], 4) is False\nassert can_carpool([(2, 1, 5), (3, 5, 7)], 3) is True\nassert can_carpool([], 1) is True\nrandom.seed(1)\nfor _ in range(3000):\n    trips = []\n    for _ in range(random.randint(0, 6)):\n        s = random.randint(0, 8)\n        trips.append((random.randint(1, 4), s, random.randint(s + 1, 10)))\n\
+    \    cap = random.randint(1, 8)\n    assert can_carpool(trips, cap) == brute(trips, cap), (trips, cap)\nprint('ok')\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n) на сортировку 2n событий, память O(n). Если координаты малы, можно взять массив разностей за O(n + max_coord) без сортировки.
+- warning: Порядок событий в одной точке решает всё. Кортежи (pos, delta) сортируются по delta по возрастанию, поэтому отрицательная высадка идёт раньше посадки; если отсортировать по (pos, -delta) или обработать посадку первой, получите ложный отказ на примере 2.
+sources:
+- https://docs.python.org/3/howto/sorting.html
