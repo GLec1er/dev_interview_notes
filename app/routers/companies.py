@@ -21,6 +21,7 @@ from app.schemas.company import (
 )
 from app.services.auth import CurrentActiveUser
 from app.services.deps import CompanyServiceDep
+from app.utils.search import MAX_QUERY_LENGTH
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/companies",
@@ -80,12 +81,14 @@ async def get_companies(
     service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
+    q: Annotated[str | None, Query(max_length=MAX_QUERY_LENGTH)] = None,
 ):
     """Получить список компаний.
 
     Args:
         pagination: Параметры пагинации
         include_inactive: Включать неактивные компании
+        q: Поиск по подстроке в названии
 
     Returns:
         CompanyListResponse со списком компаний
@@ -93,6 +96,7 @@ async def get_companies(
     return await service.get_many(
         pagination=pagination,
         include_inactive=include_inactive and current_user.is_admin,
+        q=(q or "").strip() or None,
     )
 
 

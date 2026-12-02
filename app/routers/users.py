@@ -1,6 +1,7 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Form, HTTPException, Request, status
+from fastapi import APIRouter, Form, HTTPException, Query, Request, status
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -17,6 +18,7 @@ from app.schemas.user import (
 )
 from app.services.auth import CurrentActiveUser
 from app.services.deps import UserServiceDep
+from app.utils.search import MAX_QUERY_LENGTH
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/users",
@@ -42,8 +44,16 @@ ADMIN_ONLY = require_access(required_role=UserRole.ADMIN)
     description="Получение списка всех пользователей (только для админа)",
     dependencies=[ADMIN_ONLY],
 )
-async def get_users(service: UserServiceDep):
-    users, total = await service.list_users()
+async def get_users(
+    service: UserServiceDep,
+    q: Annotated[
+        str | None,
+        Query(max_length=MAX_QUERY_LENGTH, description="Поиск по имени, фамилии и email"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
+    page_number: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+):
+    users, total = await service.list_users(q=q, limit=limit, page_number=page_number)
     return {"items": [UserAdminBase.model_validate(u) for u in users], "total": total}
 
 

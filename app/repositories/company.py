@@ -12,6 +12,7 @@ from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.company import CompanyCreate, CompanyUpdate
 from app.schemas.question import QuestionListItem
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
@@ -45,8 +46,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         if level:
             filters.append(Company.level == level)
         if q:
-            escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            filters.append(Company.name.ilike(f"%{escaped}%", escape="\\"))
+            filters.append(Company.name.ilike(like_pattern(q), escape=ESCAPE_CHAR))
         if has_questions:
             filters.append(
                 exists(

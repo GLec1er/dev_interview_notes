@@ -11,20 +11,30 @@ from sqlalchemy.orm import selectinload
 from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User
-from app.db.models.question import Answer, Category, Company, Question, QuestionCompany
+from app.db.models.question import (
+    Answer,
+    Category,
+    Company,
+    DifficultyQuestionLevel,
+    Question,
+    QuestionCompany,
+)
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    DifficultyFacet,
     QuestionCategoryBrief,
     QuestionCompanyResponse,
     QuestionCreate,
+    QuestionFacets,
     QuestionFilterParams,
     QuestionListItem,
     QuestionListItemWithContent,
     QuestionSortParams,
     QuestionUpdate,
 )
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class QuestionNotFound(Exception):
@@ -151,6 +161,8 @@ class QuestionRepository(
             clauses.append(Question.difficulty == filters["difficulty"])
         if filters.get("category_id") is not None:
             clauses.append(Question.category_id == filters["category_id"])
+        if filters.get("q"):
+            clauses.append(Question.title.ilike(like_pattern(filters["q"]), escape=ESCAPE_CHAR))
         if filters.get("exclude_inactive_categories"):
             clauses.append(Category.is_active.is_(True))
         if filters.get("company_id") is not None:
@@ -273,6 +285,19 @@ class QuestionRepository(
                 QuestionCompanyResponse(id=cid, name=name, slug=slug, source_url=source_url)
             )
         return result
+
+    async def get_facets(self, current_user: User, filters: QuestionFilterParams) -> QuestionFacets:
+        """Счётчики по сложности: те же фильтры, что у списка, кроме самой сложности."""
+        clauses = self._filter_clauses(current_user, filters.get_filters(), skip=("difficulty",))
+        rows = await self.session.execute(
+            select(Question.difficulty, func.count())
+            .select_from(Question)
+            .join(Category, Category.id == Question.category_id)
+            .where(*clauses)
+            .group_by(Question.difficulty)
+        )
+        counts = {DifficultyQuestionLevel(d).value: n for d, n in rows.all()}
+        return QuestionFacets(difficulty=DifficultyFacet(**counts))
 
     async def get_questions_list(
         self,

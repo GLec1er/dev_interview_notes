@@ -11,6 +11,7 @@ from app.db.models.question import DifficultyQuestionLevel, Question
 from app.db.models.question_utils import QuestionFavorite
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
@@ -142,8 +143,7 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
 
             conditions.append(visible_questions_clause(current_user))
         if q and q.strip():
-            literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
-            conditions.append(Question.title.ilike(f"%{literal}%", escape="/"))
+            conditions.append(Question.title.ilike(like_pattern(q), escape=ESCAPE_CHAR))
         if category_id:
             conditions.append(Question.category_id == category_id)
         difficulty_order = case(

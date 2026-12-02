@@ -895,6 +895,28 @@
         "title": "CompletionStatsResponse",
         "type": "object"
       },
+      "DifficultyFacet": {
+        "description": "Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.",
+        "properties": {
+          "easy": {
+            "default": 0,
+            "title": "Easy",
+            "type": "integer"
+          },
+          "hard": {
+            "default": 0,
+            "title": "Hard",
+            "type": "integer"
+          },
+          "medium": {
+            "default": 0,
+            "title": "Medium",
+            "type": "integer"
+          }
+        },
+        "title": "DifficultyFacet",
+        "type": "object"
+      },
       "DifficultyQuestionLevel": {
         "description": "Уровни сложности вопросов.",
         "enum": [
@@ -1364,6 +1386,18 @@
         "title": "QuestionCreate",
         "type": "object"
       },
+      "QuestionFacets": {
+        "properties": {
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyFacet"
+          }
+        },
+        "required": [
+          "difficulty"
+        ],
+        "title": "QuestionFacets",
+        "type": "object"
+      },
       "QuestionListItem": {
         "description": "Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).",
         "properties": {
@@ -1587,6 +1621,9 @@
       },
       "QuestionListResponse": {
         "properties": {
+          "facets": {
+            "$ref": "#/components/schemas/QuestionFacets"
+          },
           "items": {
             "items": {
               "anyOf": [
@@ -1608,7 +1645,8 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "facets"
         ],
         "title": "QuestionListResponse",
         "type": "object"
@@ -3223,6 +3261,23 @@
           },
           {
             "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -3781,6 +3836,23 @@
                 }
               ],
               "title": "Company Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
             }
           },
           {
@@ -5686,6 +5758,51 @@
       "get": {
         "description": "Получение списка всех пользователей (только для админа)",
         "operationId": "get_users_api_v1_users__get",
+        "parameters": [
+          {
+            "description": "Поиск по имени, фамилии и email",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Поиск по имени, фамилии и email",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_number",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page Number",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -5698,6 +5815,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

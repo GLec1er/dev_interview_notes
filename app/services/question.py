@@ -11,6 +11,7 @@ from app.repositories.question import QuestionRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
     QuestionCreate,
+    QuestionFacets,
     QuestionFilterParams,
     QuestionListItem,
     QuestionResponse,
@@ -94,6 +95,9 @@ class QuestionService:
         )
         log.debug(f"📖 Получено {len(question_list)} из {total} вопросов")
         return question_list, total
+
+    async def get_facets(self, current_user: User, filters: QuestionFilterParams) -> QuestionFacets:
+        return await self.repository.get_facets(current_user, filters)
 
     async def get_one(
         self,

@@ -61,6 +61,7 @@ class CompanyService:
         self,
         pagination: PaginationParams,
         include_inactive: bool = False,
+        q: str | None = None,
     ) -> CompanyListResponse:
         """Получить список компаний с пагинацией.
 
@@ -74,6 +75,7 @@ class CompanyService:
         companies, total = await self.repository.get_many(
             pagination=pagination,
             include_inactive=include_inactive,
+            q=q,
         )
 
         log.debug(f"📖 Получено {len(companies)} из {total} компаний")

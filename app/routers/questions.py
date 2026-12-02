@@ -100,6 +100,7 @@ async def get_questions(
     return QuestionListResponse(
         items=question_list,
         total=total,
+        facets=await service.get_facets(current_user, filters),
     )
 
 

@@ -140,10 +140,23 @@ class QuestionListItemWithContent(QuestionListItem):
     content: list[dict[str, Any]]
 
 
+class DifficultyFacet(BaseModel):
+    """Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности."""
+
+    easy: int = 0
+    medium: int = 0
+    hard: int = 0
+
+
+class QuestionFacets(BaseModel):
+    difficulty: DifficultyFacet
+
+
 class QuestionListResponse(BaseModel):
     # Точный тип первым не нужен: pydantic выбирает член объединения по типу экземпляра
     items: list[QuestionListItemWithContent | QuestionListItem]
     total: int
+    facets: QuestionFacets
 
 
 class QuestionUpdate(BaseModel):
@@ -197,6 +210,9 @@ class QuestionFilterParams(BaseModel):
     difficulty: DifficultyQuestionLevel | None = None
     category_id: UUID | None = None
     company_id: UUID | None = None
+    q: str | None = Field(
+        None, max_length=200, description="Поиск по подстроке в заголовке (без учёта регистра)"
+    )
 
     # доп.фильтры
     is_completed: bool | None = None
@@ -217,6 +233,9 @@ class QuestionFilterParams(BaseModel):
 
         if self.company_id is not None:
             filters["company_id"] = self.company_id
+
+        if self.q is not None and self.q.strip():
+            filters["q"] = self.q
 
         if self.is_completed is not None:
             filters["is_completed"] = self.is_completed

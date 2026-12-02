@@ -1354,6 +1354,27 @@ export interface components {
             total_medium: number;
         };
         /**
+         * DifficultyFacet
+         * @description Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.
+         */
+        DifficultyFacet: {
+            /**
+             * Easy
+             * @default 0
+             */
+            easy: number;
+            /**
+             * Hard
+             * @default 0
+             */
+            hard: number;
+            /**
+             * Medium
+             * @default 0
+             */
+            medium: number;
+        };
+        /**
          * DifficultyQuestionLevel
          * @description Уровни сложности вопросов.
          * @enum {string}
@@ -1595,6 +1616,10 @@ export interface components {
              */
             title: string;
         };
+        /** QuestionFacets */
+        QuestionFacets: {
+            difficulty: components["schemas"]["DifficultyFacet"];
+        };
         /**
          * QuestionListItem
          * @description Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).
@@ -1693,6 +1718,7 @@ export interface components {
         };
         /** QuestionListResponse */
         QuestionListResponse: {
+            facets: components["schemas"]["QuestionFacets"];
             /** Items */
             items: (components["schemas"]["QuestionListItemWithContent"] | components["schemas"]["QuestionListItem"])[];
             /** Total */
@@ -2574,6 +2600,7 @@ export interface operations {
         parameters: {
             query?: {
                 include_inactive?: boolean;
+                q?: string | null;
                 limit?: number;
                 page_number?: number;
             };
@@ -2832,6 +2859,7 @@ export interface operations {
                 difficulty?: components["schemas"]["DifficultyQuestionLevel"] | null;
                 category_id?: string | null;
                 company_id?: string | null;
+                q?: string | null;
                 is_completed?: boolean | null;
                 exclude_inactive_categories?: boolean | null;
                 sort_by?: "created_at" | "updated_at" | "title" | "difficulty";
@@ -3931,7 +3959,12 @@ export interface operations {
     };
     get_users_api_v1_users__get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Поиск по имени, фамилии и email */
+                q?: string | null;
+                limit?: number;
+                page_number?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3947,6 +3980,15 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
