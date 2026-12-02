@@ -1,0 +1,33 @@
+slug: ml-train-val-test-protocol
+title: Три части выборки и перебор гиперпараметров
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Вам нужно настроить гиперпараметры и честно сообщить итоговое качество. Выборка 1000 строк, доля положительного класса 10%. Коллега перебрал 200 конфигураций, выбрал лучшую по тесту и отчитался этой же цифрой.
+- p: '- Постройте схему 60/20/20 с сохранением доли класса и проверкой, что части не пересекаются.
+
+    - Объясните, почему лучшее из 200 значений на одних и тех же данных завышено, и покажите это числом на модели-шуме.
+
+    - Когда достаточно CV вместо отдельной валидации и что такое вложенная CV.'
+answer:
+- p: 'Обучающая часть подгоняет параметры модели, валидация выбирает гиперпараметры и архитектуру, тест используется один раз для итоговой оценки. Любой выбор по тесту превращает его в ещё одну валидационную выборку, и итоговая цифра становится завышенной: максимум из многих шумных оценок систематически выше среднего. Для малых выборок валидацию заменяют кросс-валидацией, а для честной оценки самого процесса настройки используют вложенную CV.'
+- h: Схема
+- p: 'Два вызова `train_test_split` со стратификацией: сначала отделяем 20% на тест, затем 25% от оставшихся 80% на валидацию, получая 60/20/20. `random_state` фиксируют, чтобы разбиение воспроизводилось, а индексы сохраняют, чтобы проверять непересечение. В задаче с 10% позитивов в каждой части должно быть около 10%.'
+- h: Эффект максимума
+- code: "import numpy as np\nfrom sklearn.model_selection import train_test_split\n\nrng = np.random.default_rng(0)\nn = 1000\ny = (rng.random(n) < 0.1).astype(int)\nX = rng.normal(size=(n, 3))\n\n# 60/20/20 в два шага, стратификация сохраняет долю класса в каждой части\nX_tmp, X_test, y_tmp, y_test = train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)\nX_train, X_val, y_train, y_val = train_test_split(\n    X_tmp, y_tmp, test_size=0.25, stratify=y_tmp, random_state=42)   # 0.25 от 80% = 20%\nassert (len(X_train), len(X_val), len(X_test)) == (600, 200, 200)\nfor part in (y_train, y_val, y_test):\n    assert abs(part.mean() - y.mean()) < 0.01\n\n# части не пересекаются по индексам\nidx = np.arange(n)\ni_tmp, i_test = train_test_split(idx, test_size=0.2, stratify=y, random_state=42)\ni_train, i_val = train_test_split(i_tmp, test_size=0.25, stratify=y[i_tmp], random_state=42)\nassert not (set(i_train) & set(i_val)) and not (set(i_tmp) & set(i_test))\nassert sorted(np.r_[i_train,\
+    \ i_val, i_test]) == list(idx)\n\n# перебор гиперпараметра по val: \"лучший\" из 200 случайных вариантов завышен\nfrom sklearn.metrics import roc_auc_score\nbest_val, test_of_best = 0, 0\nfor k in range(200):\n    s_val = rng.random(len(y_val)); s_test = rng.random(len(y_test))   # модель-шум\n    v = roc_auc_score(y_val, s_val)\n    if v > best_val:\n        best_val, test_of_best = v, roc_auc_score(y_test, s_test)\nprint(round(best_val, 2), round(test_of_best, 2))\nassert best_val > 0.6 and test_of_best < best_val - 0.05\nprint(\"ok\")\n"
+  lang: python
+- p: Модель-шум на 200 случайных попытках даёт на валидации лучший AUC около 0.70, хотя на независимом тесте у «лучшей» конфигурации около 0.54. Чем больше конфигураций и чем меньше валидация, тем сильнее завышение.
+- h: Когда что
+- p: '- Данных много: фиксированные train/val/test достаточны и дешевы.
+
+    - Данных мало: `GridSearchCV` или `RandomizedSearchCV` по train, а test остаётся нетронутым.
+
+    - Нужна честная оценка всей процедуры настройки: вложенная CV (внешний цикл оценивает, внутренний выбирает параметры).
+
+    - Данные со временем или группами: те же схемы разбиения, но временные или групповые (см. соседние карточки).'
+- warning: После выбора лучшей конфигурации допустимо переобучить модель на train+val, но тест при этом остаётся неприкосновенным. Если вы посмотрели на тест, выбрали другой порог или признаки и перезапустили, тест потерян, и нужна новая отложенная выборка.
+sources:
+- https://scikit-learn.org/stable/modules/cross_validation.html
+- https://scikit-learn.org/stable/auto_examples/model_selection/plot_nested_cross_validation_iris.html

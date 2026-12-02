@@ -1,0 +1,80 @@
+slug: ml-impute-inside-pipeline
+title: Где считать медиану для заполнения пропусков
+category: machine-learning
+difficulty: easy
+companies: []
+question:
+- p: Вы обучаете модель оттока клиентов по таблице из 50 000 строк. В числовых колонках есть пропуски, коллега заполнил их медианой по всей таблице, а затем запустил кросс-валидацию и получил AUC 0.81. Вы подозреваете, что оценка нечестная.
+- p: Объясните, в чём проблема, как правильно организовать заполнение пропусков при кросс-валидации и по какому признаку в коде можно убедиться, что медиана считается только по обучающей части фолда.
+- p: '- Данные: 50 000 строк, 12 числовых признаков, доля пропусков 5-25% по колонкам.
+
+    - Нужен конкретный способ, при котором один и тот же объект `Pipeline` работает и в CV, и в проде.
+
+    - Назовите, что изменится в оценке качества и почему эффект обычно небольшой, но принципиальный.'
+answer:
+- p: 'Статистики для заполнения (медиана, среднее, самое частое значение) нужно считать только по обучающей части и применять к валидационной. Если вычислить медиану по всей таблице до разбиения, в признак попадает информация о валидационных строках. Правильное решение: поставить `SimpleImputer` первым шагом `Pipeline`, тогда `fit` вызывается на каждом фолде только на его train.'
+- h: Почему это утечка
+- p: 'Медиана по всей таблице включает значения из валидационных строк. Для медианы это слабая утечка: одно число на колонку, и оно мало зависит от конкретных объектов. Но принцип общий для всех обучаемых преобразований: масштабирование, кодирование, отбор признаков, понижение размерности. Привычка делать подготовку «до split» срабатывает без последствий на медиане и очень дорого на target-encoding или отборе признаков. Поэтому правило одно: всё, что имеет `fit`, живёт внутри пайплайна.'
+- h: Как проверить
+- p: После `fit` у `SimpleImputer` есть атрибут `statistics_`. Его можно сравнить с `np.nanmedian` по train-индексам фолда и убедиться, что он совпадает с ним и отличается от медианы по всей выборке. Валидационные пропуски заполняются теми же `statistics_`, а не своими значениями.
+- h: Пример
+- code: 'import numpy as np
+
+    from sklearn.impute import SimpleImputer
+
+    from sklearn.linear_model import LogisticRegression
+
+    from sklearn.model_selection import KFold
+
+    from sklearn.pipeline import make_pipeline
+
+
+    rng = np.random.default_rng(0)
+
+    X = rng.normal(size=(60, 3))
+
+    X[rng.random(X.shape) < 0.2] = np.nan
+
+    y = (np.nan_to_num(X[:, 0]) + rng.normal(scale=0.5, size=60) > 0).astype(int)
+
+
+    kf = KFold(n_splits=3)
+
+    train_idx, val_idx = next(kf.split(X))
+
+
+    pipe = make_pipeline(SimpleImputer(strategy="median"), LogisticRegression())
+
+    pipe.fit(X[train_idx], y[train_idx])
+
+    fold_medians = pipe[0].statistics_
+
+    assert np.allclose(fold_medians, np.nanmedian(X[train_idx], axis=0))   # только train
+
+    assert not np.allclose(fold_medians, np.nanmedian(X, axis=0))          # не вся выборка
+
+
+    # validation-строки заполняются медианами train, а не своими
+
+    filled = pipe[0].transform(X[val_idx])
+
+    mask = np.isnan(X[val_idx])
+
+    assert np.allclose(filled[mask], np.broadcast_to(fold_medians, X[val_idx].shape)[mask])
+
+    print("ok")
+
+    '
+  lang: python
+- h: Что изменится на практике
+- p: 'На 50 000 строк оценка почти не сдвинется: медиана устойчива. Но при редких категориях, малых выборках или заполнении по группам (медиана по городу) разница становится заметной. Второй выигрыш: тот же `pipe.predict(raw_df)` работает в проде без отдельного кода подготовки, так что расхождение между обучением и сервисом исключено.'
+- h: Варианты
+- p: '- Заполнение по группам (`groupby(...).transform(''median'')`) вручную легко ломает правило: используйте `ColumnTransformer` либо считайте группы на train и сохраняйте словарь.
+
+    - `KNNImputer` и `IterativeImputer` тоже обучаемые и тоже должны жить в пайплайне.
+
+    - Если пропусков очень много, подумайте о флаге пропуска (см. отдельную карточку).'
+- warning: 'Вызов `imputer.fit_transform(X)` перед `cross_val_score` кажется безобидным, но именно так утечки и попадают в проекты. Не помогает и «заполнение только test»: статистики для test нужно брать из train, а не пересчитывать на test.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.impute.SimpleImputer.html
+- https://scikit-learn.org/stable/common_pitfalls.html#data-leakage

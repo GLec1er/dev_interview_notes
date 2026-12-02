@@ -1,0 +1,36 @@
+slug: ml-columntransformer-pipeline
+title: Единый пайплайн для числовых и категориальных колонок
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'В таблице есть числовые `age`, `income` с пропусками, категориальный `plan` с пропусками и бинарный флаг `is_mobile`. Нужно собрать один объект, принимающий сырой `DataFrame` и возвращающий предсказание. Числовые колонки: медиана и стандартизация; категориальные: самое частое значение и one-hot с игнорированием неизвестных; флаг пропускается как есть.'
+- p: '- Опишите структуру `ColumnTransformer` и `Pipeline`.
+
+    - Какой порядок колонок на выходе и как узнать имена признаков.
+
+    - Что делает параметр `remainder` и чем опасен `remainder=''drop''` по умолчанию.
+
+    - Как проверить, что в прод попадает та же подготовка.'
+answer:
+- p: 'Подготовку оформляют как `Pipeline([(''pre'', ColumnTransformer([...])), (''clf'', model)])`. Внутри `ColumnTransformer` каждой группе колонок назначают свой под-пайплайн: числовым `SimpleImputer + StandardScaler`, категориальным `SimpleImputer + OneHotEncoder`. Колонки, не названные явно, по умолчанию отбрасываются (`remainder=''drop''`), поэтому для флага ставят `remainder=''passthrough''`.'
+- h: Структура
+- code: "import numpy as np\nimport pandas as pd\nfrom sklearn.compose import ColumnTransformer\nfrom sklearn.impute import SimpleImputer\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.pipeline import Pipeline\nfrom sklearn.preprocessing import OneHotEncoder, StandardScaler\n\ndf = pd.DataFrame({\n    \"age\": [25.0, np.nan, 40.0, 33.0, 51.0, 29.0],\n    \"income\": [50.0, 70.0, np.nan, 65.0, 120.0, 58.0],\n    \"plan\": [\"free\", \"pro\", np.nan, \"pro\", \"free\", \"free\"],\n    \"is_mobile\": [1, 0, 1, 1, 0, 1],\n})\ny = [0, 1, 0, 1, 1, 0]\n\nnum = Pipeline([(\"imp\", SimpleImputer(strategy=\"median\")), (\"sc\", StandardScaler())])\ncat = Pipeline([(\"imp\", SimpleImputer(strategy=\"most_frequent\")),\n                (\"oh\", OneHotEncoder(handle_unknown=\"ignore\"))])\npre = ColumnTransformer(\n    [(\"num\", num, [\"age\", \"income\"]), (\"cat\", cat, [\"plan\"])],\n    remainder=\"passthrough\",\n)\nmodel = Pipeline([(\"pre\", pre), (\"clf\", LogisticRegression())]).fit(df,\
+    \ y)\n\nnames = list(model[0].get_feature_names_out())\nassert names == [\"num__age\", \"num__income\", \"cat__plan_free\", \"cat__plan_pro\",\n                 \"remainder__is_mobile\"], names\n# порядок колонок результата = порядок трансформеров, а не порядок в df\nX = model[0].transform(df)\nassert X.shape == (6, 5)\nassert abs(X[:, 0].mean()) < 1e-9          # age отмасштабирован\n# модель принимает сырой DataFrame - вся подготовка внутри\nassert model.predict(df.iloc[:2]).shape == (2,)\nprint(\"ok\")\n"
+  lang: python
+- h: Важные детали
+- p: '- Порядок колонок на выходе равен порядку трансформеров в списке, а потом идут оставшиеся (`remainder__...`), а не порядку колонок в исходном датафрейме.
+
+    - Имена признаков получаем через `get_feature_names_out()`; префиксы `num__`, `cat__` помогают при отладке важностей.
+
+    - Выбор колонок по имени (`[''age'', ''income'']`) надёжнее индексов, но тогда на вход нужен `DataFrame` с теми же именами. Для динамических наборов есть `make_column_selector(dtype_include=...)`.
+
+    - Пропуски в строковой колонке должны быть `np.nan`: значение `None` может превратиться в категорию `None`.
+
+    - Один объект сохраняют целиком (`joblib`), чтобы скейлер, энкодер и модель не расходились.'
+- h: Как проверять
+- p: 'Контрольные тесты: размер выхода (6 строк, 5 колонок), среднее стандартизированного признака около нуля на train, отсутствие падения на неизвестной категории и на полностью пропущенной колонке, одинаковое предсказание на одной и той же строке до и после сериализации. Хорошо также прогнать `set_output(transform=''pandas'')`, чтобы промежуточный результат был читаемым датафреймом.'
+- warning: 'Самая частая ошибка: забытая колонка исчезает из модели молча из-за `remainder=''drop''`. Явно сверяйте `get_feature_names_out()` со списком ожидаемых признаков, особенно после изменений схемы данных.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.compose.ColumnTransformer.html
+- https://scikit-learn.org/stable/modules/compose.html
