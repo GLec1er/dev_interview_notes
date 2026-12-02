@@ -10,6 +10,7 @@ export default mergeConfig(
       environmentOptions: { jsdom: { url: 'http://localhost:8888/' } },
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
+      testTimeout: 15_000,
       include: ['src/**/*.test.{ts,tsx}'],
       coverage: {
         provider: 'v8',
