@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Box } from '@mui/material';
 import { roadmapService } from '../../../services/roadmapService';
 import type { RoadmapListResponse } from '../../../services/roadmapService';
@@ -11,28 +11,31 @@ export const AdminRoadmapItems: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedRoadmap, setSelectedRoadmap] = useState<RoadmapListResponse | null>(null);
 
-  const loadRoadmaps = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const data = await roadmapService.getAllRoadmaps();
-      setRoadmaps(data);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load roadmaps:', err);
-      setError('Не удалось загрузить роадмапы. Попробуйте ещё раз.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
+  // state меняется только в колбэках запроса; ответ после размонтирования игнорируется
   useEffect(() => {
-    loadRoadmaps();
-  }, [loadRoadmaps]);
+    let ignore = false;
+    roadmapService
+      .getAllRoadmaps()
+      .then((data) => {
+        if (ignore) return;
+        setRoadmaps(data);
+        setError(null);
+      })
+      .catch((err) => {
+        if (ignore) return;
+        console.error('Failed to load roadmaps:', err);
+        setError('Не удалось загрузить роадмапы. Попробуйте ещё раз.');
+      })
+      .finally(() => !ignore && setIsLoading(false));
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   return (
     <Box>
       {selectedRoadmap ? (
-        <ItemsManager roadmap={selectedRoadmap} onBack={() => setSelectedRoadmap(null)} />
+        <ItemsManager key={selectedRoadmap.slug} roadmap={selectedRoadmap} onBack={() => setSelectedRoadmap(null)} />
       ) : (
         <RoadmapSelect roadmaps={roadmaps} isLoading={isLoading} error={error} onSelectRoadmap={setSelectedRoadmap} />
       )}

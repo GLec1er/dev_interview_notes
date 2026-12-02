@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Box } from '@mui/material';
 import { useCategories, useQuestionById, useQuestionList } from '../../../queries/questions';
-import { ADMIN_PAGE_SIZES, useDebouncedValue, useDeleteQuestion, useSaveQuestion } from '../../../queries/admin';
+import { ADMIN_PAGE_SIZES, useAdminUsers, useDebouncedValue, useDeleteQuestion, useSaveQuestion } from '../../../queries/admin';
 import { keys } from '../../../queries/keys';
-import { userService } from '../../../services/userService';
-import type { ContentBlock, Question, QuestionCompany, User } from '../../../types';
+import type { ContentBlock, Question, QuestionCompany } from '../../../types';
 import { ConfirmDialog } from '../../ui';
 import { plural } from '../../../utils/difficulty';
 import { SectionHeader } from '../common';
@@ -23,8 +22,11 @@ export const AdminQuestions: React.FC = () => {
   const queryClient = useQueryClient();
   const saveQuestion = useSaveQuestion();
   const deleteQuestion = useDeleteQuestion();
-  const [users, setUsers] = useState<User[]>([]);
-  const [isLoadingUsers, setIsLoadingUsers] = useState(false);
+  // авторы для выбора в диалоге: первые 100 пользователей
+  const usersQuery = useAdminUsers({ page: 1, limit: 100 });
+  const users = usersQuery.data?.items ?? [];
+  const isLoadingUsers = usersQuery.isPending;
+  const usersError = usersQuery.isError ? 'Не удалось загрузить пользователей.' : null;
   const [openDialog, setOpenDialog] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const populatedId = useRef<string | null>(null);
@@ -68,7 +70,7 @@ export const AdminQuestions: React.FC = () => {
   const questions = listQuery.data?.items ?? [];
   const total = listQuery.data?.total ?? 0;
   const isLoading = listQuery.isPending;
-  const loadError = listQuery.isError ? 'Не удалось загрузить вопросы. Попробуйте ещё раз.' : null;
+  const loadError = listQuery.isError ? 'Не удалось загрузить вопросы. Попробуйте ещё раз.' : usersError;
   const saving = saveQuestion.isPending;
   const deleting = deleteQuestion.isPending;
 
@@ -90,23 +92,6 @@ export const AdminQuestions: React.FC = () => {
     });
     setContent(normalizeCodeBlocks(fullQuestion.content || []));
   }, [fullQuestion]);
-
-  const loadUsers = useCallback(async () => {
-    try {
-      setIsLoadingUsers(true);
-      const data = await userService.getUsers(1, 100);
-      setUsers(data.items);
-    } catch (err) {
-      console.error('Failed to load users:', err);
-      setError('Не удалось загрузить пользователей.');
-    } finally {
-      setIsLoadingUsers(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
 
   const handleOpenDialog = (question?: Question) => {
     populatedId.current = null;
@@ -293,7 +278,7 @@ export const AdminQuestions: React.FC = () => {
         users={users}
         isLoadingCategories={isLoadingCategories}
         isLoadingUsers={isLoadingUsers}
-        error={error}
+        error={error ?? usersError}
         onErrorClose={() => setError(null)}
         saving={saving}
         onClose={handleCloseDialog}
