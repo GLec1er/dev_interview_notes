@@ -1,0 +1,35 @@
+slug: sql-percentile-latency-filter
+title: Перцентили задержек по эндпоинтам с фильтром и NULL
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В requests(endpoint, ms, ok) хранятся задержки в миллисекундах; ms бывает NULL (замер не удался), ok — признак успешного ответа. Для каждого эндпоинта выведите число известных замеров, медиану, 95-й перцентил по успешным запросам и 95-й перцентил по всем запросам. Перцентили выбирайте как реальные наблюдаемые значения (дискретные), медиану — с интерполяцией; если замеров нет, показывайте <NULL>. Сортировка по endpoint. Пример: один медленный неуспешный запрос в 900 мс влияет на p95 по всем, но не на p95 по успешным.'
+answer:
+- p: Используйте упорядоченные агрегаты percentile_cont(0.5) и percentile_disc(0.95) с WITHIN GROUP (ORDER BY ms) и FILTER (WHERE ok) для успешных запросов. NULL в ms агрегаты игнорируют, а для группы без замеров результат NULL.
+- h: Ход решения
+- p: percentile_cont интерполирует между соседними значениями и возвращает double precision, а percentile_disc выбирает первое наблюдаемое значение, накопленная доля которого не меньше заданной, поэтому для 95-го перцентила SLA честнее дискретный вариант. Упорядоченные агрегаты игнорируют NULL в аргументе сортировки, поэтому count(ms) считает только реальные замеры, а count(*) завысил бы их число. FILTER применяется перед агрегированием и позволяет получить сразу два перцентила (по успешным и по всем) за один проход. Для эндпоинта /c нет ни одного замера, и все агрегаты дают NULL; coalesce с текстовой меткой нужен только для читаемого вывода. Результат percentile_cont для чётного числа замеров может быть дробным, а на больших объёмах агрегат требует сортировки, что дорого.
+- code: |
+    CREATE TEMP TABLE requests(endpoint text NOT NULL, ms int, ok boolean NOT NULL);
+    INSERT INTO requests SELECT '/a', g * 10, true FROM generate_series(1, 20) g;
+    INSERT INTO requests VALUES ('/a', 900, false), ('/a', NULL, true);
+    INSERT INTO requests SELECT '/b', g, true FROM generate_series(1, 5) g;
+    INSERT INTO requests VALUES ('/c', NULL, true);
+    SELECT endpoint,
+           count(ms) AS timed,
+           coalesce((percentile_cont(0.5) WITHIN GROUP (ORDER BY ms))::text, '<NULL>') AS p50,
+           coalesce((percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) FILTER (WHERE ok))::text, '<NULL>') AS p95_ok,
+           coalesce((percentile_disc(0.95) WITHIN GROUP (ORDER BY ms))::text, '<NULL>') AS p95_all
+    FROM requests
+    GROUP BY endpoint
+    ORDER BY endpoint;
+  lang: sql
+  runnable: true
+  expect: |
+    /a|21|110|190|200
+    /b|5|3|5|5
+    /c|0|<NULL>|<NULL>|<NULL>
+- warning: 'Среднее и медиана скрывают хвост распределения. Если подменить NULL нулём, перцентили будут занижены. percentile_disc и percentile_cont дают разные значения: назовите в отчёте, какой из них использован.'
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES

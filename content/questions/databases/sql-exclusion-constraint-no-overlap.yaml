@@ -1,0 +1,49 @@
+slug: sql-exclusion-constraint-no-overlap
+title: Запрет пересекающихся бронирований ограничением EXCLUDE
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В bookings(room, during tsrange) нельзя допустить пересечение интервалов для одной комнаты, но разные комнаты не конфликтуют, а бронирования, где одно кончается там же, где начинается другое, допустимы. Реализуйте это ограничением базы (не триггером и не проверкой в приложении) и покажите три попытки вставки: пересекающийся интервал в той же комнате, стык «конец = начало» и тот же интервал в другой комнате. Пример: интервал [10:30, 11:30) пересекает существующий [10:00, 11:00).'
+answer:
+- p: 'Используйте ограничение исключения EXCLUDE USING gist (room WITH =, during WITH &&) с расширением btree_gist: оператор && проверяет пересечение диапазонов, а = ограничивает проверку одной комнатой. Полуоткрытые диапазоны [) делают стык допустимым.'
+- h: Ход решения
+- p: 'Обычный UNIQUE умеет только равенство, поэтому пересечение интервалов им не выразить. Ограничение исключения обобщает уникальность: никакие две строки не могут одновременно удовлетворять всем перечисленным операторам. Для сравнения целого числа room в gist-индексе нужен класс операторов из расширения btree_gist. Диапазон tsrange в записи [a, b) включает начало и исключает конец, поэтому интервалы [10:00, 11:00) и [11:00, 12:00) не пересекаются. Проверка происходит на уровне индекса в момент вставки и защищает от гонок параллельных транзакций, в отличие от схемы «SELECT, затем INSERT». Нарушение даёт ошибку exclusion_violation (SQLSTATE 23P01), которую блок EXCEPTION перехватывает в примере. Расширение требует прав на создание, а временные таблицы допускают такое ограничение.'
+- code: |
+    CREATE EXTENSION IF NOT EXISTS btree_gist;
+    CREATE TEMP TABLE bookings(
+      room int NOT NULL,
+      during tsrange NOT NULL,
+      EXCLUDE USING gist (room WITH =, during WITH &&)
+    );
+    CREATE TEMP TABLE attempts(label text, outcome text);
+    INSERT INTO bookings VALUES (1, '[2026-06-01 10:00, 2026-06-01 11:00)');
+    DO $$
+    BEGIN
+      BEGIN
+        INSERT INTO bookings VALUES (1, '[2026-06-01 10:30, 2026-06-01 11:30)');
+        INSERT INTO attempts VALUES ('1 overlapping','inserted');
+      EXCEPTION WHEN exclusion_violation THEN INSERT INTO attempts VALUES ('1 overlapping','rejected'); END;
+      BEGIN
+        INSERT INTO bookings VALUES (1, '[2026-06-01 11:00, 2026-06-01 12:00)');
+        INSERT INTO attempts VALUES ('2 touching','inserted');
+      EXCEPTION WHEN exclusion_violation THEN INSERT INTO attempts VALUES ('2 touching','rejected'); END;
+      BEGIN
+        INSERT INTO bookings VALUES (2, '[2026-06-01 10:30, 2026-06-01 11:30)');
+        INSERT INTO attempts VALUES ('3 other room','inserted');
+      EXCEPTION WHEN exclusion_violation THEN INSERT INTO attempts VALUES ('3 other room','rejected'); END;
+    END $$;
+    SELECT label, outcome FROM attempts ORDER BY label;
+    SELECT room, count(*) FROM bookings GROUP BY room ORDER BY room;
+  lang: sql
+  runnable: true
+  expect: |
+    1 overlapping|rejected
+    2 touching|inserted
+    3 other room|inserted
+    1|2
+    2|1
+- warning: Без btree_gist ограничение с оператором = для целого столбца в gist не создаётся. Закрытые с обеих сторон диапазоны [] сделают стык конфликтом. Проверка в приложении без ограничения подвержена гонкам.
+sources:
+- https://www.postgresql.org/docs/15/rangetypes.html#RANGETYPES-CONSTRAINT
+- https://www.postgresql.org/docs/15/btree-gist.html
