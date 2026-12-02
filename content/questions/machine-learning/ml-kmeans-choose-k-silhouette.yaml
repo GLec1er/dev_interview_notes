@@ -1,0 +1,22 @@
+slug: ml-kmeans-choose-k-silhouette
+title: 'Выбор числа кластеров: инерция, силуэт и пределы k-means'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Маркетологи просят сегментировать клиентов и не знают, сколько сегментов нужно. Вы строите k-means на 600 точках в 2D (визуально три облака) и перебираете k от 2 до 7.
+- p: Объясните, почему «локоть» инерции ненадёжен, как использовать силуэт, какие допущения у k-means (форма, масштаб, размеры кластеров), на чём он ломается и чем заменить. Как проверить устойчивость сегментов?
+- p: 'Проверьте кодом: инерция строго убывает с k, силуэт максимален при k = 3 (около 0.55). На данных «две луны» k-means должен плохо восстановить кластеры (ARI ниже 0.6), а DBSCAN с eps = 0.2 хорошо (ARI выше 0.95).'
+answer:
+- p: 'Инерция (сумма квадратов расстояний до центров) убывает при любом росте k, поэтому «локоть» субъективен, а минимум никогда не достигается. Силуэт сравнивает сплочённость внутри кластера и отделённость от соседнего и имеет максимум, что даёт объективный критерий: в примере силуэт 0.55 при k = 3 против 0.51 при k = 2 и 0.45 при k = 4. K-means предполагает выпуклые, примерно сферические кластеры сопоставимого размера в евклидовом пространстве.'
+- h: Допущения и поломки
+- p: K-means минимизирует расстояние до центроидов, поэтому режет вытянутые и невыпуклые формы (две луны), чувствителен к масштабу признаков (нужна стандартизация), к выбросам (центроид смещается) и к инициализации (используйте k-means++ и n_init). Для плотностных кластеров произвольной формы и выбросов подходит DBSCAN/HDBSCAN, для кластеров разной формы и мягкого членства смесь гауссиан, для иерархии агломеративная кластеризация.
+- p: 'Метрики без истинных меток (силуэт, Davies-Bouldin, Calinski-Harabasz) измеряют геометрию, а не полезность. Для бизнеса важнее устойчивость и интерпретируемость: повторите кластеризацию на бутстрэп-подвыборках и сравните разбиения по ARI; сегменты должны воспроизводиться и различаться по профилю (средние признаки, размер, доход). Если сегмент нельзя назвать и использовать в действии, k слишком велико.'
+- code: "import numpy as np\nfrom sklearn.datasets import make_blobs\nfrom sklearn.cluster import KMeans\nfrom sklearn.metrics import silhouette_score\n\nX, _ = make_blobs(n_samples=600, centers=3, cluster_std=0.8, random_state=0)\ninertia, sil = {}, {}\nfor k in range(2, 8):\n    km = KMeans(k, n_init=10, random_state=0).fit(X)\n    inertia[k], sil[k] = km.inertia_, silhouette_score(X, km.labels_)\nks = sorted(inertia)\nassert all(inertia[a] > inertia[b] for a, b in zip(ks, ks[1:]))   # inertia падает всегда\nassert max(sil, key=sil.get) == 3                                  # силуэт пикует на истинном k\nprint({k: round(v, 2) for k, v in sil.items()})\n# k-means не справляется с неглобулярной формой\nfrom sklearn.datasets import make_moons\nfrom sklearn.cluster import DBSCAN\nfrom sklearn.metrics import adjusted_rand_score\nXm, ym = make_moons(400, noise=0.05, random_state=0)\nari_km = adjusted_rand_score(ym, KMeans(2, n_init=10, random_state=0).fit_predict(Xm))\nari_db = adjusted_rand_score(ym,\
+    \ DBSCAN(eps=0.2).fit_predict(Xm))\nassert ari_km < 0.6 and ari_db > 0.95\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Типичная ошибка: считать «лучший» k истиной. Реальные данные не имеют единственно верного числа кластеров, а силуэт может сильно меняться при смене масштаба признаков. Вторая ошибка: кластеризовать сырые признаки в разных единицах без стандартизации.'
+sources:
+- https://scikit-learn.org/stable/modules/clustering.html#k-means
+- https://scikit-learn.org/stable/modules/clustering.html#silhouette-coefficient
+- https://scikit-learn.org/stable/modules/clustering.html#dbscan

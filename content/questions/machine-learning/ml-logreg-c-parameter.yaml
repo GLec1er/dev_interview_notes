@@ -1,0 +1,22 @@
+slug: ml-logreg-c-parameter
+title: Что делает параметр C в логистической регрессии
+category: machine-learning
+difficulty: easy
+companies: []
+question:
+- p: 'Коллега обучил LogisticRegression с параметрами по умолчанию и увидел переобучение: на train accuracy выше, чем на validation. Он поднял C с 1 до 100, «чтобы усилить регуляризацию», и стало хуже.'
+- p: Объясните, как C связан с силой регуляризации, как меняются нормы коэффициентов при C = 100, 1, 0.01, когда использовать L1, а когда L2, и почему признаки нужно стандартизировать.
+- p: 'Для проверки: на 10 стандартизованных признаках норма вектора коэффициентов должна убывать при уменьшении C, а L1 с малым C должна обнулять часть коэффициентов.'
+answer:
+- p: 'C это обратная сила регуляризации: большая C слабая регуляризация (модель свободнее, веса больше), малая C сильная. В sklearn минимизируется C * сумма потерь + штраф, поэтому C примерно равно 1/lambda. Коллега сделал наоборот: чтобы усилить регуляризацию, C нужно уменьшать, а не увеличивать.'
+- h: Что происходит с весами
+- p: При C = 100 штраф почти не работает, и вектор весов приближается к решению без регуляризации; при C = 0.01 веса сильно сжаты к нулю, предсказания приближаются к базовой доле классов. Это снижает дисперсию и повышает смещение. Оптимальное C ищут по логарифмической сетке (1e-3 ... 1e3) кросс-валидацией, лучше с LogisticRegressionCV.
+- p: L2 (по умолчанию) сжимает веса гладко и устойчив к коррелированным признакам; L1 даёт разреженные веса и встроенный отбор, требует solver liblinear или saga. При малом C L1 обнуляет слабые признаки. Для небольшой выборки с шумовыми признаками L1 уместна; если признаков мало и все осмысленны, L2.
+- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.preprocessing import StandardScaler\n\nX, y = make_classification(n_samples=400, n_features=10, n_informative=4, random_state=0)\nX = StandardScaler().fit_transform(X)\nnorms = []\nfor C in [100, 1, 0.01]:\n    m = LogisticRegression(C=C, max_iter=2000).fit(X, y)\n    norms.append(np.linalg.norm(m.coef_))\nprint(np.round(norms, 3))\nassert norms[0] > norms[1] > norms[2]     # меньше C -> сильнее регуляризация -> меньше веса\n# L1 при малом C зануляет признаки\nl1 = LogisticRegression(C=0.05, penalty=\"l1\", solver=\"liblinear\").fit(X, y)\nassert (l1.coef_ == 0).sum() >= 3\nprint(\"ok\")\n"
+  lang: python
+- h: Стандартизация и интерпретация
+- p: Штраф одинаков для всех весов, а размер веса зависит от масштаба признака. Признак в рублях и признак в долях получат несопоставимые штрафы, поэтому перед линейной регуляризованной моделью признаки стандартизуют (внутри Pipeline). Коэффициенты после сильной регуляризации смещены, их нельзя читать как несмещённые эффекты, а вероятности стоит калибровать, потому что сжатие делает их менее уверенными.
+- warning: 'Типичная ошибка: путать C в SVM и логистической регрессии с alpha в Ridge/Lasso. В Ridge и Lasso alpha это прямая сила штрафа (больше значит сильнее), а C в sklearn-классификаторах обратная.'
+sources:
+- https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression
+- https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html

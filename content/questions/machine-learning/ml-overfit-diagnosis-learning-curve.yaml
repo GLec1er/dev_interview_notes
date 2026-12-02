@@ -1,0 +1,23 @@
+slug: ml-overfit-diagnosis-learning-curve
+title: Диагностика переобучения по кривой обучения
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Решающее дерево без ограничений на 1200 примерах (20 признаков, 4 информативных, 15% шума в метках) даёт точность 1.0 на train и около 0.8 на кросс-валидации. Заказчик просит «повысить качество».
+- p: 'Опишите диагностику: что покажет кривая обучения (train/validation по размеру выборки) для переобученной и для недообученной модели, какие меры вы попробуете по порядку и как убедитесь, что мера помогла, а не подогнала валидацию.'
+- p: 'Проверьте кодом: для дерева без ограничений разрыв train и validation должен превышать 0.15, для дерева с max_depth=4 и min_samples_leaf=20 разрыв должен быть менее 0.08 без заметной потери качества на validation.'
+answer:
+- p: 'Большой разрыв между train (1.0) и validation (0.8) при высоком train-качестве признак высокой дисперсии: модель запоминает шум. Лечим ограничением сложности (глубина, min_samples_leaf, усреднение деревьев), увеличением данных, регуляризацией и отбором признаков. Если же и train, и validation низкие и близкие, это смещение, и ограничения сложности только ухудшат модель.'
+- h: Что показывает кривая
+- p: 'Кривая обучения строит train- и validation-качество для растущих долей выборки. Переобучение: train-кривая остаётся около 1.0, validation растёт и не достигает её, кривые не сходятся; добавление данных помогает. Недообучение: обе кривые быстро сходятся на низком уровне, больше данных не помогает. Плато validation с небольшим разрывом означает, что модель использует данные, и нужен лучший класс моделей или признаки.'
+- p: 'Не стоит делать вывод только по train == 1.0: для случайного леса или kNN это норма и не означает плохое обобщение; всегда смотрим на validation и на разрыв. Для шумных меток потолок качества ограничен шумом (15% плохих меток означает потолок около 0.85-0.9), и ожидать большего бессмысленно.'
+- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.model_selection import learning_curve, StratifiedKFold\n\nX, y = make_classification(n_samples=1200, n_features=20, n_informative=4, flip_y=0.15, random_state=0)\ncv = StratifiedKFold(5, shuffle=True, random_state=0)\ndef curve(m):\n    _, tr, va = learning_curve(m, X, y, train_sizes=[0.2, 0.5, 1.0], cv=cv, scoring=\"accuracy\")\n    return tr.mean(1), va.mean(1)\n\ndeep_tr, deep_va = curve(DecisionTreeClassifier(random_state=0))\nshal_tr, shal_va = curve(DecisionTreeClassifier(max_depth=4, min_samples_leaf=20, random_state=0))\nprint(deep_tr.round(2), deep_va.round(2))\nprint(shal_tr.round(2), shal_va.round(2))\nassert deep_tr[-1] > 0.99 and deep_tr[-1] - deep_va[-1] > 0.15   # большой разрыв: переобучение\nassert shal_tr[-1] - shal_va[-1] < 0.08                          # разрыв мал\nassert shal_va[-1] > deep_va[-1] - 0.02                        \
+    \  # ограничение сложности не вредит\nprint(\"ok\")\n"
+  lang: python
+- h: План мер
+- p: '1) Убедиться, что оценка честная (группы, время, утечки). 2) Ограничить сложность: max_depth, min_samples_leaf, ccp_alpha; заменить одно дерево лесом или бустингом с ранней остановкой. 3) Добавить данные или аугментацию, если кривая ещё растёт. 4) Убрать шумовые признаки. 5) Подтвердить результат на отложенной выборке, которая не использовалась при подборе.'
+- warning: 'Типичная ошибка: «лечить» переобучение подбором параметров по той же validation, а затем рапортовать её же как итог. Вторая ошибка: усложнять модель при высоком смещении или регуляризовать при недообучении, перепутав диагноз.'
+sources:
+- https://scikit-learn.org/stable/modules/learning_curve.html
+- https://scikit-learn.org/stable/modules/tree.html#minimal-cost-complexity-pruning
