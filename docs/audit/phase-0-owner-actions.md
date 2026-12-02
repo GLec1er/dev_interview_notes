@@ -120,3 +120,64 @@ pip install pre-commit && pre-commit install   # хук gitleaks уже в .pre-
 3. Критерий T0.5: две сборки одного SHA дают одинаковый `pip freeze`.
 4. Проверка из чистого клона: `git clone <url> /tmp/c && cd /tmp/c && docker build -t t .`
 5. После деплоя: register → login → `/auth/me` вручную; при выключенном bcrypt api теперь падает на старте, а не отдаёт «Invalid credentials».
+
+## T0.6 — миграции и сброс пароля (SEC-2, ARC-4, DB-13, SEC-25)
+
+Новые ревизии: `c4d8a1f07e35` (таблица `password_reset_tokens`, `users.token_version`) и
+`d9e2b6a35c18` (email → lower, `UNIQUE INDEX uq_users_email_lower`). Применённые ревизии не менялись.
+Проверено локально на Postgres 15: апгрейд с `b7c3e51a92f4` до head, нижний регистр применяется,
+при дублях по регистру миграция падает с понятным сообщением и данные не меняются.
+
+До деплоя (после первого успешного restore из T0.3!):
+1. Проверить дубли на проде заранее:
+   ```sql
+   SELECT lower(email), count(*) FROM users GROUP BY 1 HAVING count(*) > 1;
+   ```
+   Если строки есть — объединить/переименовать аккаунты вручную, иначе `migrations` упадёт и api не поднимется.
+2. Убедиться, что в прод-`.env` реальные `SMTP_*`, `FRONTEND_BASE_URL=https://interviewbox.ru`, `PASSWORD_RESET_EXPIRE_MINUTES`
+   (в `.env.production.example` — заглушки: без SMTP письма со ссылкой не уйдут).
+3. После деплоя: «Забыли пароль» для своего аккаунта → письмо со ссылкой → смена пароля → вход.
+   Токены, выданные до миграции, остаются рабочими (по умолчанию `token_version = 0`); после смены пароля все старые сессии отзываются.
+4. Старый механизм (новый пароль в открытом виде в письме и в ответе API) удалён.
+   Фронтенд и бэкенд деплоить вместе: старая форма ждала поле `email` в ответе.
+
+## T0.7–T0.9 — заметки к деплою
+- `include_inactive=true` и `is_published=false` теперь работают только для админа; публичные `/roadmaps/{slug}` для неактивных — 404.
+  Если админка смотрела неактивные роадмапы по slug — открывать их по id.
+- `DELETE /questions/categories/{id}` отвечает 409, пока есть любые вопросы (включая черновики) или шаги роадмапов.
+- `python -m app.scripts.import_content --apply --delete-legacy` теперь удаляет только вопросы с `user_id IS NULL`, печатает список и число
+  затронутых completions/favorites и просит ввести `yes` (`--dry-run` — только отчёт, `--yes` — без вопроса). Перед реальным прогоном на проде — сделать backup.
+- Фронтенд: добавлена зависимость `react-error-boundary`; `package-lock.json` при этом дополнился optional-пакетами esbuild для других платформ (нормально).
+
+## T0.10 — Caddy, health, секреты в production (SEC-3, SEC-6, SEC-7, SEC-8, OPS-9, OPS-10, OPS-16, ARC-12, ARC-13, DEP-16, DEP-3, QA-6, ARC-23)
+
+Caddy в этой среде не запускался (`caddy validate` не выполнен) — проверить на сервере:
+```bash
+docker run --rm -v $PWD/deploy/Caddyfile:/etc/caddy/Caddyfile caddy:2 caddy validate --config /etc/caddy/Caddyfile
+```
+После деплоя:
+```bash
+head -c 5000000 /dev/zero | curl -s -o /dev/null -w '%{http_code}\n' -X POST --data-binary @- https://interviewbox.ru/api/v1/auth/login   # ожидается 413
+curl -s -o /dev/null -w '%{http_code}\n' https://interviewbox.ru/docs                      # ожидается 200 с SPA-заглушкой, но НЕ Swagger; /openapi.json — не JSON схемы
+curl -sI https://interviewbox.ru/ | grep -i 'strict-transport\|content-security\|x-content-type\|referrer\|permissions\|^server'
+docker compose -f docker-compose.prod.yml stop db; curl -s -o /dev/null -w '%{http_code}\n' https://interviewbox.ru/health/ready  # 503
+```
+- `/docs`, `/redoc`, `/openapi.json` больше не проксируются, а в production и сам FastAPI их не отдаёт (`ENVIRONMENT=production`).
+- CSP пока `Report-Only`; хэш inline-скрипта темы посчитан по `frontend/index.html`. Откройте сайт с консолью, проверьте нарушения (в том числе Python-демо на главной, Google Fonts),
+  сверьте хэш с собранным `dist/index.html`, и только потом переименуйте заголовок в `Content-Security-Policy`.
+- HSTS выставлен на год без `includeSubDomains`/`preload`; решите отдельно.
+- `/health` заменён на `/health/live` и `/health/ready` (без версии БД и текста ошибок). Если внешний мониторинг ходил на `/health` — перенастроить на `/health/ready`.
+- SMTP теперь проверяет сертификат и имя хоста. Если `SMTP_SERVER` отдаёт сертификат на другое имя — отправка начнёт падать (см. лог api «Ошибка при отправке письма»). Проверить отправкой письма сброса.
+- **Приложение не стартует в production** при: `DEBUG=true`, дефолтных/placeholder-секретах (`secretkey1234567890`, `CHANGE_ME…`), `SECRET_KEY`/`REFRESH_SECRET_KEY` короче 32 символов
+  или равных друг другу, `DB_PASSWORD` = `postgres`/пустой/`CHANGE_ME…`. Перед деплоем проверить прод-`.env` (значения не печатать):
+  `awk -F= '/^(SECRET_KEY|REFRESH_SECRET_KEY)=/{print $1, length($2)}' .env`.
+- `sort_by` принимает только перечисленные поля (`created_at`, `updated_at`, `title`, `difficulty` для вопросов), иначе 422.
+
+## Как прогнать тесты локально
+```bash
+poetry install            # bcrypt берётся из lock
+pip install pytest pytest-asyncio   # пока не в pyproject (Фаза 1)
+python -m pytest tests -q                          # без БД: DB-тесты пропускаются
+TEST_DB_PORT=5432 TEST_DB_USER=postgres TEST_DB_NAME=throwaway python -m pytest tests -q   # с пустой БД
+```
+**Внимание:** DB-тесты делают `DROP ALL` + `CREATE ALL` в базе `TEST_DB_NAME` — указывать только одноразовую БД.

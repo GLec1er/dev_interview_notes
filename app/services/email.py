@@ -130,10 +130,8 @@ class EmailService:
             part = MIMEText(html_content, "html")
             message.attach(part)
 
-            # Создаем SSL контекст без проверки сертификатов
+            # Контекст с проверкой сертификата и имени хоста
             ssl_context = ssl.create_default_context()
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
             
             # Отправляем письмо
             async with aiosmtplib.SMTP(

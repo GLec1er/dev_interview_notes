@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
@@ -196,7 +196,7 @@ class QuestionFilterParams(BaseModel):
 
 class QuestionSortParams(SortMixin):
     """Параметры сортировки вопросов."""
-    sort_by: str = Field(
+    sort_by: Literal["created_at", "updated_at", "title", "difficulty"] = Field(
         "created_at", 
         description="Поле для сортировки",
     )

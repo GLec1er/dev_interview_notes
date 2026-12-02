@@ -127,10 +127,8 @@ class FeedbackService:
             html_part = MIMEText(html_content, "html", "utf-8")
             msg.attach(html_part)
             
-            # Отправляем письмо через SMTP
+            # Отправляем письмо через SMTP (с проверкой сертификата)
             ssl_context = ssl.create_default_context()
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
             
             async with aiosmtplib.SMTP(
                 hostname=self.email_settings.smtp_server,
