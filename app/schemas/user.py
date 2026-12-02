@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import ClassVar, Optional
 from uuid import UUID
 
@@ -22,6 +22,21 @@ def check_password_strength(v: str) -> str:
     if not any(c in "!@#$%^&*()_+-=[]{}|;:,.<>?" for c in v):
         raise ValueError('Пароль должен содержать хотя бы один специальный символ')
     return v
+
+
+def sync_role_and_admin(model) -> None:
+    """Единственное место, где role и is_admin приводятся в соответствие.
+
+    Передана одна из пары — вторая выводится; переданы обе и они противоречат — ошибка.
+    """
+    fields = model.model_fields_set
+    if "role" in fields and "is_admin" in fields:
+        if (model.role == UserRole.ADMIN) != bool(model.is_admin):
+            raise ValueError("role and is_admin are inconsistent")
+    elif "role" in fields and model.role is not None:
+        model.is_admin = model.role == UserRole.ADMIN
+    elif "is_admin" in fields and model.is_admin is not None:
+        model.role = UserRole.ADMIN if model.is_admin else UserRole.USER
 
 
 # ==================== Main Schema ====================
@@ -288,6 +303,11 @@ class UserUpdateAdminBase(BaseModel):
         description="Подтвержден ли email",
     )
 
+    @model_validator(mode='after')
+    def sync_role(self):
+        sync_role_and_admin(self)
+        return self
+
 
 class UserPatchAdmin(BaseModel):
     """Частичное обновление пользователя админом (только переданные поля)."""
@@ -304,6 +324,15 @@ class UserPatchAdmin(BaseModel):
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
+
+    @model_validator(mode='after')
+    def no_nulls_and_sync_role(self):
+        # Явный null в NOT NULL-колонке дал бы 500 (NotNullViolation)
+        for name in ('first_name', 'last_name', 'email', 'is_active', 'is_admin', 'role', 'email_verified'):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
+        sync_role_and_admin(self)
+        return self
 
 
 # ==================== Forgot / Reset Password Schemas ====================
