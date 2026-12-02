@@ -139,11 +139,13 @@
           },
           "message": {
             "default": "пусто",
+            "maxLength": 5000,
             "title": "Message",
             "type": "string"
           },
           "subject": {
             "default": "пусто",
+            "maxLength": 200,
             "title": "Subject",
             "type": "string"
           }
@@ -1046,7 +1048,7 @@
             "title": "Id"
           },
           "message": {
-            "default": "Feedback sent successfully",
+            "default": "Feedback accepted",
             "title": "Message",
             "type": "string"
           }
@@ -6108,7 +6110,7 @@
     },
     "/api/v1/users/feedback": {
       "post": {
-        "description": "Отправка отзыва или предложения по развитию сервиса",
+        "description": "Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP",
         "operationId": "send_feedback_api_v1_users_feedback_post",
         "requestBody": {
           "content": {
@@ -6121,7 +6123,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {

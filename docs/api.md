@@ -73,7 +73,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `PUT` | `/users/{user_id}` | Admin | Обновление пользователя по ID (только для админа) |
 | `PATCH` | `/users/{user_id}` | Admin | Частичное обновление: меняются только переданные поля (только для админа) |
 | `DELETE` | `/users/{user_id}` | Admin | Удаление пользователя по ID (только для админа) |
-| `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения по развитию сервиса |
+| `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP |
 <!-- endpoints:end -->
 
 System routes outside the prefix: `GET /` (welcome payload), `GET /health/live` (liveness, no DB access) and `GET /health/ready` (readiness: `200` when the database answers, `503` with `{"status": "unavailable"}` otherwise).

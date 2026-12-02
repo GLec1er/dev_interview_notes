@@ -24,6 +24,9 @@ class EmailSettings(BaseSettings):
     sender_email: str = Field(alias="SENDER_EMAIL")
     sender_name: str = Field(alias="SENDER_NAME")
 
+    # Кому уходят отзывы (по умолчанию прежний адрес владельца)
+    feedback_recipient: str = Field(default="grisha.lavrov.178@mail.ru", alias="FEEDBACK_RECIPIENT")
+
     # Времена жизни ссылок
     password_reset_expire_minutes: int = Field(alias="PASSWORD_RESET_EXPIRE_MINUTES")
 

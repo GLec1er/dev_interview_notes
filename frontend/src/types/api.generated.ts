@@ -821,7 +821,7 @@ export interface paths {
         put?: never;
         /**
          * Send Feedback
-         * @description Отправка отзыва или предложения по развитию сервиса
+         * @description Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP
          */
         post: operations["send_feedback_api_v1_users_feedback_post"];
         delete?: never;
@@ -1483,7 +1483,7 @@ export interface components {
             id?: number | null;
             /**
              * Message
-             * @default Feedback sent successfully
+             * @default Feedback accepted
              */
             message: string;
         };
@@ -4174,7 +4174,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
