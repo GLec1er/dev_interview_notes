@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Box } from '@mui/material';
 import { useCategories, useQuestionById, useQuestionList } from '../../../queries/questions';
-import { useDeleteQuestion, useSaveQuestion } from '../../../queries/admin';
+import { ADMIN_PAGE_SIZES, useDebouncedValue, useDeleteQuestion, useSaveQuestion } from '../../../queries/admin';
 import { keys } from '../../../queries/keys';
-import { companyService } from '../../../services/companyService';
 import { userService } from '../../../services/userService';
-import type { Company, ContentBlock, Question, User } from '../../../types';
+import type { ContentBlock, Question, QuestionCompany, User } from '../../../types';
 import { ConfirmDialog } from '../../ui';
 import { plural } from '../../../utils/difficulty';
 import { SectionHeader } from '../common';
@@ -15,7 +14,6 @@ import { QuestionsTable } from './QuestionsTable';
 import { QuestionFormDialog } from './QuestionFormDialog';
 import {
   EMPTY_QUESTION_FORM,
-  ITEMS_PER_PAGE,
   getErrorDetail,
   normalizeCodeBlocks,
 } from './utils';
@@ -25,9 +23,7 @@ export const AdminQuestions: React.FC = () => {
   const queryClient = useQueryClient();
   const saveQuestion = useSaveQuestion();
   const deleteQuestion = useDeleteQuestion();
-  const [companies, setCompanies] = useState<Company[]>([]);
   const [users, setUsers] = useState<User[]>([]);
-  const [isLoadingCompanies, setIsLoadingCompanies] = useState(false);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -41,8 +37,14 @@ export const AdminQuestions: React.FC = () => {
 
   const [page, setPage] = useState(1);
 
+  const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZES[0]);
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [searchForPage, setSearchForPage] = useState(debouncedSearch);
+  if (searchForPage !== debouncedSearch) {
+    setSearchForPage(debouncedSearch);
+    setPage(1);
+  }
 
   const [sortBy, setSortBy] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<string>('desc');
@@ -50,17 +52,10 @@ export const AdminQuestions: React.FC = () => {
   const [difficulty, setDifficulty] = useState<string>('');
   const [categoryId, setCategoryId] = useState<string>('');
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const listQuery = useQuestionList({
     page,
-    limit: ITEMS_PER_PAGE,
+    limit: pageSize,
+    q: debouncedSearch,
     difficulty,
     categoryId,
     sortBy,
@@ -96,19 +91,6 @@ export const AdminQuestions: React.FC = () => {
     setContent(normalizeCodeBlocks(fullQuestion.content || []));
   }, [fullQuestion]);
 
-  const loadCompanies = useCallback(async () => {
-    try {
-      setIsLoadingCompanies(true);
-      const data = await companyService.getCompanies(1, 100);
-      setCompanies(data.items);
-    } catch (err) {
-      console.error('Failed to load companies:', err);
-      setError('Не удалось загрузить компании.');
-    } finally {
-      setIsLoadingCompanies(false);
-    }
-  }, []);
-
   const loadUsers = useCallback(async () => {
     try {
       setIsLoadingUsers(true);
@@ -123,20 +105,8 @@ export const AdminQuestions: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadCompanies();
-  }, [loadCompanies]);
-
-  useEffect(() => {
     loadUsers();
   }, [loadUsers]);
-
-  const filteredQuestions = debouncedSearch
-    ? questions.filter(
-        (q) =>
-          q.title.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          q.slug.toLowerCase().includes(debouncedSearch.toLowerCase()),
-      )
-    : questions;
 
   const handleOpenDialog = (question?: Question) => {
     populatedId.current = null;
@@ -240,7 +210,6 @@ export const AdminQuestions: React.FC = () => {
 
   const handleResetFilters = () => {
     setSearch('');
-    setDebouncedSearch('');
     setDifficulty('');
     setCategoryId('');
     setSortBy('updated_at');
@@ -250,7 +219,6 @@ export const AdminQuestions: React.FC = () => {
 
   const handleClearSearch = () => {
     setSearch('');
-    setDebouncedSearch('');
   };
 
   return (
@@ -284,7 +252,7 @@ export const AdminQuestions: React.FC = () => {
       )}
 
       <QuestionsTable
-        questions={filteredQuestions}
+        questions={questions}
         categories={categories}
         isLoading={isLoading}
         sortBy={sortBy}
@@ -297,6 +265,11 @@ export const AdminQuestions: React.FC = () => {
         total={total}
         page={page}
         onPageChange={setPage}
+        pageSize={pageSize}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
         hasSearch={Boolean(debouncedSearch)}
         onClearSearch={handleClearSearch}
         onAdd={() => handleOpenDialog()}
@@ -315,10 +288,9 @@ export const AdminQuestions: React.FC = () => {
         contentTab={contentTab}
         onContentTabChange={setContentTab}
         categories={categories}
-        companies={companies}
+        linkedCompanies={(fullQuestion?.companies ?? []) as QuestionCompany[]}
         users={users}
         isLoadingCategories={isLoadingCategories}
-        isLoadingCompanies={isLoadingCompanies}
         isLoadingUsers={isLoadingUsers}
         error={error}
         onErrorClose={() => setError(null)}

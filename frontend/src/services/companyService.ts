@@ -20,6 +20,14 @@ export const companyService = {
     return response.data;
   },
 
+  /** Серверный поиск для автокомплита: `GET /companies/?q=…&limit=…`. */
+  async searchCompanies(q: string, limit: number = 20, signal?: AbortSignal): Promise<Company[]> {
+    const params: Record<string, string | number> = { page_number: 1, limit, sort_by: 'name', sort_dir: 'asc' };
+    if (q.trim()) params.q = q.trim();
+    const response = await api.get('/companies/', { params, signal });
+    return response.data.items;
+  },
+
   async getCompaniesWithQuestions(
     pageNumber: number = 1,
     limit: number = 10,

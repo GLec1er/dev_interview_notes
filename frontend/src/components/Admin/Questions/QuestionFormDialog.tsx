@@ -1,6 +1,5 @@
 import {
   Alert,
-  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -19,11 +18,12 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import { CompanyPicker } from './CompanyPicker';
 import { ContentEditor } from '../ContentEditor';
 import { radius, useTokens } from '../../../theme/tokens';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../../utils/difficulty';
 import type { Difficulty } from '../../../utils/difficulty';
-import type { Category, Company, ContentBlock, User } from '../../../types';
+import type { Category, ContentBlock, QuestionCompany, User } from '../../../types';
 import type { QuestionFormData } from './utils';
 
 interface QuestionFormDialogProps {
@@ -39,10 +39,10 @@ interface QuestionFormDialogProps {
   contentTab: number;
   onContentTabChange: (tab: number) => void;
   categories: Category[];
-  companies: Company[];
+  /** Компании полного вопроса: имена уже привязанных. */
+  linkedCompanies: QuestionCompany[];
   users: User[];
   isLoadingCategories: boolean;
-  isLoadingCompanies: boolean;
   isLoadingUsers: boolean;
   error: string | null;
   onErrorClose: () => void;
@@ -66,10 +66,9 @@ export const QuestionFormDialog = ({
   contentTab,
   onContentTabChange,
   categories,
-  companies,
+  linkedCompanies,
   users,
   isLoadingCategories,
-  isLoadingCompanies,
   isLoadingUsers,
   error,
   onErrorClose,
@@ -159,23 +158,10 @@ export const QuestionFormDialog = ({
                 </MenuItem>
               ))}
             </TextField>
-            <Autocomplete
-              multiple
-              fullWidth
-              options={companies}
-              getOptionLabel={(company) => company.name}
-              isOptionEqualToValue={(a, b) => a.id === b.id}
-              value={companies.filter((company) => formData.company_ids.includes(company.id))}
-              onChange={(_, selected) => onFormChange({ company_ids: selected.map((company) => company.id) })}
-              disabled={isLoadingCompanies}
-              noOptionsText="Компании не найдены"
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Компании (необязательно)"
-                  helperText={isLoadingCompanies ? LOADING_HELPER : 'Где встречался вопрос'}
-                />
-              )}
+            <CompanyPicker
+              value={formData.company_ids}
+              onChange={(company_ids) => onFormChange({ company_ids })}
+              linked={linkedCompanies}
             />
             <TextField
               select

@@ -1,8 +1,6 @@
 import type { ContentBlock } from '../../../types';
 import type { Difficulty } from '../../../utils/difficulty';
 
-export const ITEMS_PER_PAGE = 10;
-
 export interface QuestionFormData {
   title: string;
   slug: string;
