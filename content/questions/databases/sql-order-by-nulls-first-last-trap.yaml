@@ -1,0 +1,42 @@
+slug: sql-order-by-nulls-first-last-trap
+title: 'NULL в сортировке: куда попадают пустые значения'
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В scores(name, score) лежат пять участников: a — 90, b — NULL, c — 80, d — 95, e — NULL. Покажите, в каком порядке PostgreSQL выводит участников при ORDER BY score DESC, при ORDER BY score DESC NULLS LAST и при ORDER BY score (по возрастанию); при равенстве упорядочивайте по имени. Затем выведите двух лучших с учётом NULL как отсутствия результата. Ожидается: «b,e,d,a,c» для первого, «d,a,c,b,e» для второго, «c,a,d,b,e» для третьего и «d,a» для лучших двух.'
+answer:
+- p: 'В PostgreSQL NULL считается больше любого значения: при возрастающей сортировке он идёт последним, при убывающей — первым. Поэтому «топ по убыванию» без NULLS LAST выдаст сначала участников без результата.'
+- h: Ход решения
+- p: 'Порядок можно задать явно: NULLS FIRST или NULLS LAST, и это работает независимо от ASC/DESC. Другие СУБД ведут себя иначе (например, SQL Server и MySQL ставят NULL меньше любого значения), поэтому перенос запросов опасен. Для топ-N без пустых значений можно добавить WHERE score IS NOT NULL, но NULLS LAST универсальнее, когда нужен и полный список. Индекс используется для ORDER BY только если порядок NULL в запросе совпадает с порядком индекса: по умолчанию индекс ASC NULLS LAST, а запрос DESC NULLS LAST потребует индекса, созданного с таким же порядком, либо обратного сканирования с NULLS FIRST. Детерминированный порядок при равных значениях задаёт дополнительный ключ — имя.'
+- h: Запрос
+- code: 'CREATE TEMP TABLE scores(name text, score int);
+
+    INSERT INTO scores VALUES (''a'',90),(''b'',NULL),(''c'',80),(''d'',95),(''e'',NULL);
+
+    SELECT string_agg(name, '','' ORDER BY score DESC, name) AS desc_default FROM scores;
+
+    SELECT string_agg(name, '','' ORDER BY score DESC NULLS LAST, name) AS desc_nulls_last FROM scores;
+
+    SELECT string_agg(name, '','' ORDER BY score, name) AS asc_default FROM scores;
+
+    SELECT string_agg(name, '','' ORDER BY score DESC, name) AS top2
+
+    FROM (SELECT name, score FROM scores ORDER BY score DESC NULLS LAST, name LIMIT 2) t;
+
+    '
+  lang: sql
+  runnable: true
+  expect: 'b,e,d,a,c
+
+    d,a,c,b,e
+
+    c,a,d,b,e
+
+    d,a
+
+    '
+- warning: Ранжирование по убыванию без NULLS LAST ставит пустые значения на первое место. Не полагайтесь на то, что другая СУБД ведёт себя так же.
+sources:
+- https://www.postgresql.org/docs/15/queries-order.html
+- https://www.postgresql.org/docs/15/indexes-ordering.html

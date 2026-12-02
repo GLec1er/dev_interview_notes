@@ -1,0 +1,25 @@
+slug: algo-paint-houses-k-colors-dp
+title: Покраска домов в k цветов без одинаковых соседей
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Есть n домов подряд и k цветов; costs[i][c] — стоимость покраски дома i в цвет c. Соседние дома не могут иметь одинаковый цвет. Найдите минимальную стоимость покраски всех домов. Пример: costs = [[1, 5, 3], [2, 9, 4]] → 5 (1 + 4). Пример 2: costs = [[7]] → 7. Если k = 1 и домов больше одного, покраска невозможна — верните None. Размеры: n·k до 10^6, решение за O(nk).'
+answer:
+- p: 'Динамика по домам: dp[c] — минимальная стоимость покраски до текущего дома включительно при цвете c. Переход dp''[c] = costs[i][c] + min(dp[j] для j ≠ c). Чтобы не перебирать j за O(k), хранится наименьшее и второе наименьшее значение dp и индекс наименьшего.'
+- h: Идея и инвариант
+- p: 'Для цвета c лучший предыдущий — минимум dp, если он достигнут не на цвете c, иначе второй минимум. Это даёт O(k) на дом и O(nk) всего вместо O(nk²). Память O(k) при хранении одной строки. Особые случаи: один дом (ответ — минимум первой строки), k = 1 при n > 1 (невозможно), равные минимумы (второй минимум равен первому, но индекс отличается — корректно). Проверка — полный перебор раскрасок через itertools.product на малых n и k.'
+- h: Код
+- code: "import random\nfrom itertools import product\n\n\ndef paint(costs):\n    if not costs:\n        return 0\n    k = len(costs[0])\n    dp = costs[0][:]\n    for row in costs[1:]:\n        if k == 1:\n            return None\n        m1 = min(dp)\n        i1 = dp.index(m1)\n        m2 = min(dp[:i1] + dp[i1 + 1:])\n        dp = [row[c] + (m2 if c == i1 else m1) for c in range(k)]\n    return min(dp)\n\n\ndef brute(costs):\n    n = len(costs)\n    k = len(costs[0]) if costs else 0\n    best = None\n    for colors in product(range(k), repeat=n):\n        if all(colors[i] != colors[i + 1] for i in range(n - 1)):\n            s = sum(costs[i][colors[i]] for i in range(n))\n            best = s if best is None else min(best, s)\n    return best if costs else 0\n\n\nassert paint([[1, 5, 3], [2, 9, 4]]) == 5\nassert paint([[7]]) == 7 and paint([[1], [2]]) is None\nfor _ in range(1500):\n    n, k = random.randint(1, 5), random.randint(1, 4)\n    c = [[random.randint(1, 9) for _ in range(k)]\
+    \ for _ in range(n)]\n    assert paint(c) == brute(c), c\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(nk), память O(k).
+- warning: Второй минимум нужно искать среди остальных индексов, а не среди значений (при равных минимумах значение второго равно первому). Случай k = 1 при n > 1 нужно проверять отдельно.
+sources:
+- https://leetcode.com/problems/paint-house-ii/
+- https://en.wikipedia.org/wiki/Dynamic_programming

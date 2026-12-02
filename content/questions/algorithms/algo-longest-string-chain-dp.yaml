@@ -1,0 +1,25 @@
+slug: algo-longest-string-chain-dp
+title: Самая длинная цепочка слов с добавлением буквы
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Слово A — предшественник слова B, если B получается из A вставкой ровно одной буквы в любое место (порядок остальных букв сохраняется). Дан список слов. Найдите длину самой длинной цепочки w1, w2, …, где каждое слово — предшественник следующего. Цепочка из одного слова допустима. Пример: [«a», «b», «ba», «bca», «bda», «bdca»] → 4 («a» → «ba» → «bda» → «bdca»). Пример 2: [«abcd», «dbqca»] → 1.'
+answer:
+- p: Сортируем слова по длине и считаем dp[w] — длину лучшей цепочки, заканчивающейся в w. Для слова w перебираем все удаления одной буквы; если получившееся слово есть в словаре, dp[w] = max(dp[w], dp[predecessor] + 1).
+- h: Идея и инвариант
+- p: 'Предшественники строго короче, поэтому при обходе в порядке возрастания длины все нужные dp уже посчитаны. Вместо проверки всех пар слов (O(n²·L)) мы порождаем L кандидатов-предшественников и ищем их в словаре за O(L), итого O(n·L²). Дубликаты слов безвредны. В проверке сравниваем с вариантом без словаря: попарная проверка is_pred двумя указателями и динамика по парам.'
+- h: Код
+- code: "import random\n\n\ndef chain(words):\n    dp = {}\n    best = 0\n    for w in sorted(set(words), key=len):\n        dp[w] = 1\n        for i in range(len(w)):\n            p = w[:i] + w[i + 1:]\n            if p in dp:\n                dp[w] = max(dp[w], dp[p] + 1)\n        best = max(best, dp[w])\n    return best\n\n\ndef is_pred(a, b):\n    if len(b) != len(a) + 1:\n        return False\n    i = 0\n    for ch in b:\n        if i < len(a) and a[i] == ch:\n            i += 1\n    return i == len(a)\n\n\ndef brute(words):\n    ws = sorted(set(words), key=len)\n    best = {w: 1 for w in ws}\n    for i, b in enumerate(ws):\n        for a in ws[:i]:\n            if is_pred(a, b):\n                best[b] = max(best[b], best[a] + 1)\n    return max(best.values(), default=0)\n\n\nassert chain([\"a\", \"b\", \"ba\", \"bca\", \"bda\", \"bdca\"]) == 4\nassert chain([\"abcd\", \"dbqca\"]) == 1 and chain([]) == 0\nfor _ in range(3000):\n    ws = [\"\".join(random.choice(\"abc\") for _ in range(random.randint(1,\
+    \ 5))) for _ in range(random.randint(0, 8))]\n    assert chain(ws) == brute(ws), ws\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·L²), память O(n·L).
+- warning: Обход должен идти по возрастанию длины, иначе dp предшественника ещё не готов. Вставка буквы означает удаление при поиске предшественника — не наоборот.
+sources:
+- https://leetcode.com/problems/longest-string-chain/
+- https://docs.python.org/3/library/stdtypes.html#dict

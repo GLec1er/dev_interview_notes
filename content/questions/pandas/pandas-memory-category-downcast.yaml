@@ -1,0 +1,18 @@
+slug: pandas-memory-category-downcast
+title: 'Экономия памяти: category и уменьшение целых типов'
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В DataFrame на 1000 строк столбец status содержит три повторяющихся строковых значения (object), а столбец qty — целые числа от 0 до 999 в int64. Уменьшите потребление памяти: переведите status в category, а qty в минимально достаточный целочисленный тип, сохранив значения. Проверьте, что значения не изменились, типы стали category и int16, а память (memory_usage(deep=True)) уменьшилась более чем в пять раз.'
+answer:
+- p: 'Для столбца с малым числом уникальных строк подходит category: хранятся целочисленные коды и словарь категорий. Для целых используйте pd.to_numeric(..., downcast=''integer''), который выбирает минимальный подходящий тип. Размер нужно измерять с deep=True, иначе строки object считаются только как указатели.'
+- h: Идея
+- p: 'memory_usage по умолчанию не заглядывает внутрь объектов Python: строки object занимают заметно больше, чем показывает неглубокая оценка. category эффективен, когда число уникальных значений мало относительно числа строк: коды int8 вместо строк. Побочные эффекты: нельзя присвоить значение, которого нет среди категорий (будет ошибка или NaN в зависимости от операции); groupby по category по умолчанию учитывает неиспользованные категории (observed=False); сравнения порядка работают только у ordered категорий. Уменьшение целого типа безопасно, если значения гарантированно помещаются: при последующей арифметике возможно переполнение (int16 после умножения не расширяется автоматически). Для столбцов с пропусками используйте nullable-типы Int16.'
+- h: Код
+- code: "import pandas as pd\n\nn = 1000\ndf = pd.DataFrame({\n    \"status\": pd.Series([\"new\", \"paid\", \"cancelled\"] * 334, dtype=\"object\").iloc[:n].reset_index(drop=True),\n    \"qty\": pd.Series(range(n), dtype=\"int64\"),\n})\nbefore = df.memory_usage(deep=True).sum()\nsmall = df.assign(\n    status=df[\"status\"].astype(\"category\"),\n    qty=pd.to_numeric(df[\"qty\"], downcast=\"integer\"),\n)\nafter = small.memory_usage(deep=True).sum()\nassert str(small[\"status\"].dtype) == \"category\" and str(small[\"qty\"].dtype) == \"int16\"\nassert (small[\"status\"].astype(object) == df[\"status\"]).all() and (small[\"qty\"] == df[\"qty\"]).all()\nassert after * 5 < before, (before, after)\nprint(\"ok\")\n"
+  lang: python
+- warning: Без deep=True память строк будет сильно занижена. После уменьшения типа арифметика может переполнить int16; приводите обратно перед вычислениями с большими числами.
+sources:
+- https://pandas.pydata.org/docs/user_guide/categorical.html
+- https://pandas.pydata.org/docs/reference/api/pandas.to_numeric.html

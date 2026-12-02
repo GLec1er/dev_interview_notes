@@ -1,0 +1,25 @@
+slug: algo-minimum-semesters-course-layers
+title: Минимальное число семестров для всех курсов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Есть n курсов 1..n и список зависимостей (a, b): курс a нужно пройти раньше курса b. За семестр можно пройти любое число курсов, у которых все предшественники уже пройдены в прошлых семестрах. Найдите минимальное число семестров или −1, если из-за цикла пройти все курсы нельзя. Пример: n = 3, зависимости (1,3), (2,3) → 2. Пример 2: n = 3, (1,2), (2,3), (3,1) → −1. Пример 3: n = 4, без зависимостей → 1.'
+answer:
+- p: 'Топологическая сортировка по слоям (алгоритм Кана): на каждом шаге все вершины с нулевой входной степенью проходятся в один семестр, после чего их исходящие рёбра удаляются. Число слоёв — ответ; если пройдено меньше n вершин, есть цикл.'
+- h: Идея и инвариант
+- p: 'Слой k содержит курсы, для которых самая длинная цепочка предшественников состоит из k − 1 курсов, поэтому ответ равен длине самого длинного пути в графе (в вершинах). Обработка слоями по очереди гарантирует именно это: вершина попадает в слой, когда последний из её предшественников обработан. Проверка цикла — через счётчик обработанных вершин. Независимая сверка: итеративно вычисляем level[v] = 1 + max(level[u]) релаксацией n раз; если на n-й итерации значения ещё меняются, цикл есть. Время O(n + m), память O(n + m).'
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\ndef semesters(n, rel):\n    g = [[] for _ in range(n + 1)]\n    indeg = [0] * (n + 1)\n    for a, b in rel:\n        g[a].append(b)\n        indeg[b] += 1\n    layer = deque(v for v in range(1, n + 1) if indeg[v] == 0)\n    done = sem = 0\n    while layer:\n        sem += 1\n        for _ in range(len(layer)):\n            v = layer.popleft()\n            done += 1\n            for w in g[v]:\n                indeg[w] -= 1\n                if indeg[w] == 0:\n                    layer.append(w)\n    return sem if done == n else -1\n\n\ndef brute(n, rel):\n    level = [0] + [1] * n\n    for it in range(n + 1):\n        changed = False\n        for a, b in rel:\n            if level[b] < level[a] + 1:\n                level[b] = level[a] + 1\n                changed = True\n        if not changed:\n            return max(level)\n    return -1\n\n\nassert semesters(3, [(1, 3), (2, 3)]) == 2\nassert semesters(3, [(1, 2), (2, 3), (3, 1)])\
+    \ == -1\nassert semesters(4, []) == 1\nfor _ in range(3000):\n    n = random.randint(1, 6)\n    rel = list({(random.randint(1, n), random.randint(1, n)) for _ in range(random.randint(0, 8))})\n    assert semesters(n, rel) == brute(n, rel), (n, rel)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n + m), память O(n + m).
+- warning: 'Нельзя брать курс в тот же семестр, что и его предшественник: вершины нового слоя берутся только после обработки всего предыдущего. Самопетля (a, a) — цикл.'
+sources:
+- https://leetcode.com/problems/parallel-courses/
+- https://cp-algorithms.com/graph/topological-sort.html

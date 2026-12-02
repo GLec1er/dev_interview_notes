@@ -1,0 +1,25 @@
+slug: algo-max-product-word-lengths-bitmask
+title: Максимум произведения длин слов без общих букв
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан список слов из строчных латинских букв. Найдите максимальное значение len(a) · len(b) по парам слов, не имеющих общих букв. Если таких пар нет, верните 0. Пример: [«abcw», «baz», «foo», «bar», «xtfn», «abcdef»] → 16 («abcw» и «xtfn»). Пример 2: [«a», «aa», «aaa», «aaaa»] → 0. Слов до 1000.'
+answer:
+- p: Каждое слово кодируем 26-битной маской его букв. Два слова не пересекаются по буквам тогда и только тогда, когда побитовое И их масок равно нулю. Это сводит проверку пары к одной операции за O(1) после предварительной обработки.
+- h: Идея и инвариант
+- p: 'Дополнительно для одной маски достаточно хранить самую длинную длину слова с такой маской: слова-анаграммы дают одну маску, и лишние пары не нужны. Тогда перебор пар идёт по различным маскам (не более 2^26, но на практике не более n). Время O(n·L + m²), где m — число различных масок. Проверка — прямое сравнение множеств букв на случайных наборах слов из пяти букв.'
+- h: Код
+- code: "import random\n\n\ndef max_product(words):\n    best_len = {}\n    for w in words:\n        m = 0\n        for ch in w:\n            m |= 1 << (ord(ch) - 97)\n        best_len[m] = max(best_len.get(m, 0), len(w))\n    masks = list(best_len)\n    res = 0\n    for i in range(len(masks)):\n        for j in range(i + 1, len(masks)):\n            if masks[i] & masks[j] == 0:\n                res = max(res, best_len[masks[i]] * best_len[masks[j]])\n    return res\n\n\ndef brute(words):\n    res = 0\n    for i in range(len(words)):\n        for j in range(i + 1, len(words)):\n            if not set(words[i]) & set(words[j]):\n                res = max(res, len(words[i]) * len(words[j]))\n    return res\n\n\nassert max_product([\"abcw\", \"baz\", \"foo\", \"bar\", \"xtfn\", \"abcdef\"]) == 16\nassert max_product([\"a\", \"aa\", \"aaa\", \"aaaa\"]) == 0\nfor _ in range(3000):\n    ws = [\"\".join(random.choice(\"abcde\") for _ in range(random.randint(1, 4))) for _ in range(random.randint(0,\
+    \ 7))]\n    assert max_product(ws) == brute(ws), ws\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·L + m²), память O(m).
+- warning: 'Проверка «И равно нулю» — не равенство масок. Слово не должно спариваться с самим собой: перебор идёт по различным индексам (или различным маскам).'
+sources:
+- https://leetcode.com/problems/maximum-product-of-word-lengths/
+- https://docs.python.org/3/reference/expressions.html#binary-bitwise-operations

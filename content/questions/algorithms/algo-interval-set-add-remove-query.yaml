@@ -1,0 +1,25 @@
+slug: algo-interval-set-add-remove-query
+title: 'Множество отрезков: добавить, удалить, проверить покрытие'
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Реализуйте множество вещественной оси из непересекающихся полуинтервалов [l, r): add(l, r) — добавить отрезок, remove(l, r) — удалить, query(l, r) — верно, если [l, r) целиком покрыт. Пример: add(1, 5); query(2, 4) → true; remove(2, 3); query(2, 4) → false; query(3, 5) → true; add(5, 8); query(4, 7) → true (отрезки [3,5) и [5,8) склеились). Операций до 10^5.'
+answer:
+- p: Храним отсортированные непересекающиеся интервалы в двух списках границ L и R. Бинарный поиск находит интервалы, пересекающиеся с операцией или касающиеся её; add склеивает их в один, remove вырезает кусок и оставляет не более двух остатков, query проверяет один интервал-кандидат.
+- h: Идея и инвариант
+- p: 'Склеиваем и касающиеся полуинтервалы ([1,3) и [3,5) дают [1,5)), иначе query(2, 4) вернёт false, хотя точки покрыты. В add: i = bisect_left(R, l) — первый интервал, у которого правая граница не меньше l; j = bisect_right(L, r) — после последнего, у которого левая граница не больше r; объединяем срез i:j. В remove касаются только интервалы с R > l и L < r: левый остаток [L[i], l) и правый [r, R[j−1]) сохраняются. query берёт последний интервал с L ≤ l и сверяет R ≥ r. Срезовая замена списков стоит O(n) в худшем случае, зато проста; для строгих O(log n) используют сбалансированное дерево. Сверка — множество целых точек.'
+- h: Код
+- code: "import random\nfrom bisect import bisect_left, bisect_right\n\n\nclass RangeSet:\n    def __init__(self):\n        self.L, self.R = [], []\n\n    def add(self, l, r):\n        i, j = bisect_left(self.R, l), bisect_right(self.L, r)\n        if i < j:\n            l, r = min(l, self.L[i]), max(r, self.R[j - 1])\n        self.L[i:j], self.R[i:j] = [l], [r]\n\n    def remove(self, l, r):\n        i, j = bisect_right(self.R, l), bisect_left(self.L, r)\n        if i >= j:\n            return\n        nl, nr = [], []\n        if self.L[i] < l:\n            nl.append(self.L[i])\n            nr.append(l)\n        if self.R[j - 1] > r:\n            nl.append(r)\n            nr.append(self.R[j - 1])\n        self.L[i:j], self.R[i:j] = nl, nr\n\n    def query(self, l, r):\n        i = bisect_right(self.L, l) - 1\n        return i >= 0 and self.R[i] >= r\n\n\ns = RangeSet()\ns.add(1, 5)\nassert s.query(2, 4)\ns.remove(2, 3)\nassert not s.query(2, 4) and s.query(3, 5)\ns.add(5, 8)\nassert s.query(4,\
+    \ 7)\nfor _ in range(500):\n    s, pts = RangeSet(), set()\n    for _ in range(30):\n        l = random.randint(0, 14)\n        r = random.randint(l + 1, 16)\n        op = random.choice(\"arq\")\n        if op == \"a\":\n            s.add(l, r)\n            pts |= set(range(l, r))\n        elif op == \"r\":\n            s.remove(l, r)\n            pts -= set(range(l, r))\n        else:\n            assert s.query(l, r) == all(x in pts for x in range(l, r)), (l, r)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Поиск O(log n), изменение списков O(n) в худшем случае; память O(n).
+- warning: 'Если не склеивать касающиеся интервалы, query по составному отрезку вернёт false. Границы полуинтервалов: правая не включается, поэтому [1,3) и [3,5) смежны.'
+sources:
+- https://leetcode.com/problems/range-module/
+- https://docs.python.org/3/library/bisect.html

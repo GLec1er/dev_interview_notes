@@ -1,0 +1,26 @@
+slug: sql-savepoint-partial-rollback-exception-block
+title: SAVEPOINT и частичный откат внутри транзакции
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В одной транзакции нужно вставить строки в таблицу t(id primary key, note). Часть вставок можно отменить, не отменяя всю транзакцию: сначала вставьте id = 1, поставьте SAVEPOINT, вставьте id = 2 и откатитесь к точке сохранения, затем вставьте id = 3 и зафиксируйте. Отдельно покажите, как PL/pgSQL-блок с EXCEPTION перехватывает нарушение уникальности повторной вставки id = 1, записывает отметку в журнал и не портит остальную транзакцию. Выведите итоговые строки t и журнал.'
+answer:
+- p: 'SAVEPOINT отмечает точку внутри транзакции, ROLLBACK TO SAVEPOINT отменяет всё сделанное после неё, не затрагивая более раннее; транзакция продолжается. Блок BEGIN … EXCEPTION в PL/pgSQL делает то же самое неявно: при исключении откатывается только содержимое блока.'
+- h: Ход решения
+- p: 'Без точек сохранения любая ошибка в транзакции переводит её в состояние «aborted», и до ROLLBACK команды не выполняются. Именно поэтому приложения ставят savepoint перед рискованной командой (например, вставкой, которая может нарушить уникальность) и откатываются к нему при ошибке. Блок с EXCEPTION использует подтранзакцию, а она стоит ресурсов: идентификатор подтранзакции расходуется, и большое число вложенных подтранзакций (больше 64 в сеансе) может ухудшить производительность. Для массовых вставок лучше INSERT … ON CONFLICT DO NOTHING, чем перехват исключений в цикле. Откат не возвращает значения sequence — их выдача не транзакционна.'
+- h: Запрос
+- code: "CREATE TEMP TABLE t(id int PRIMARY KEY, note text);\nCREATE TEMP TABLE log(msg text);\nBEGIN;\nINSERT INTO t VALUES (1, 'first');\nSAVEPOINT sp;\nINSERT INTO t VALUES (2, 'undone');\nROLLBACK TO SAVEPOINT sp;\nINSERT INTO t VALUES (3, 'third');\nDO $$\nBEGIN\n  BEGIN\n    INSERT INTO t VALUES (1, 'duplicate');\n  EXCEPTION WHEN unique_violation THEN\n    INSERT INTO log VALUES ('duplicate rejected');\n  END;\nEND $$;\nCOMMIT;\nSELECT id, note FROM t ORDER BY id;\nSELECT msg FROM log;\n"
+  lang: sql
+  runnable: true
+  expect: '1|first
+
+    3|third
+
+    duplicate rejected
+
+    '
+- warning: После ошибки без savepoint вся транзакция непригодна до ROLLBACK. Откат к точке сохранения не возвращает значения последовательностей и не отменяет побочные эффекты вне базы.
+sources:
+- https://www.postgresql.org/docs/15/sql-savepoint.html
+- https://www.postgresql.org/docs/15/plpgsql-control-structures.html#PLPGSQL-ERROR-TRAPPING

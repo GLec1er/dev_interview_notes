@@ -1,0 +1,25 @@
+slug: algo-ipo-maximize-capital-two-heaps
+title: Максимальный капитал после k проектов
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'У вас стартовый капитал w и список проектов: у проекта i есть требуемый капитал capital[i] и чистая прибыль profits[i] (прибыль добавляется к капиталу после завершения). Можно выполнить не более k проектов, по одному за раз; проект доступен, только если текущий капитал не меньше требуемого. Найдите максимальный капитал в конце. Пример: k = 2, w = 0, profits = [1, 2, 3], capital = [0, 1, 1] → 4. Пример 2: k = 3, w = 0, profits = [1, 2, 3], capital = [0, 1, 2] → 6.'
+answer:
+- p: 'Жадность: на каждом шаге из всех доступных проектов берём с наибольшей прибылью. Проекты сортируем по требуемому капиталу, по мере роста капитала переносим доступные в максимум-кучу прибылей и извлекаем лучший.'
+- h: Идея и инвариант
+- p: 'Выбор максимальной прибыли оптимален по обмену: капитал только растёт, значит, доступность проектов не уменьшается; взяв проект с меньшей прибылью, мы получим не больший капитал и не больше возможностей на следующем шаге. Если куча доступных пуста, останавливаемся раньше k. Время O(n log n). Прибыли неотрицательны; при отрицательных жадность нужно менять (и лучше пропускать такие проекты). Проверка — полный перебор всех последовательностей выбора на малых входах.'
+- h: Код
+- code: "import heapq\nimport random\n\n\ndef max_capital(k, w, profits, capital):\n    projects = sorted(zip(capital, profits))\n    h, i = [], 0\n    for _ in range(k):\n        while i < len(projects) and projects[i][0] <= w:\n            heapq.heappush(h, -projects[i][1])\n            i += 1\n        if not h:\n            break\n        w -= heapq.heappop(h)\n    return w\n\n\ndef brute(k, w, profits, capital):\n    n = len(profits)\n\n    def go(left, cap, used):\n        best = cap\n        if left == 0:\n            return best\n        for i in range(n):\n            if not used >> i & 1 and capital[i] <= cap:\n                best = max(best, go(left - 1, cap + profits[i], used | 1 << i))\n        return best\n\n    return go(k, w, 0)\n\n\nassert max_capital(2, 0, [1, 2, 3], [0, 1, 1]) == 4\nassert max_capital(3, 0, [1, 2, 3], [0, 1, 2]) == 6\nassert max_capital(5, 0, [1], [1]) == 0\nfor _ in range(2000):\n    n = random.randint(0, 6)\n    pr = [random.randint(0, 5) for _ in range(n)]\n\
+    \    cp = [random.randint(0, 6) for _ in range(n)]\n    k, w = random.randint(0, 4), random.randint(0, 3)\n    assert max_capital(k, w, pr, cp) == brute(k, w, pr, cp), (k, w, pr, cp)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n), память O(n).
+- warning: Куча должна пополняться проектами заново после каждого выполненного проекта, поскольку капитал вырос. Если ни один проект не доступен, цикл прерывается.
+sources:
+- https://leetcode.com/problems/ipo/
+- https://docs.python.org/3/library/heapq.html
