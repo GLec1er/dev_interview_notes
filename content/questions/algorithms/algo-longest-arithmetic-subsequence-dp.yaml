@@ -1,0 +1,24 @@
+slug: algo-longest-arithmetic-subsequence-dp
+title: Самая длинная арифметическая подпоследовательность
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив целых чисел. Найдите длину самой длинной подпоследовательности (не обязательно подряд идущих элементов, порядок сохраняется), в которой разность между соседними элементами постоянна. Пример: [3, 6, 9, 12] → 4. Пример 2: [9, 4, 7, 2, 10] → 3 (4, 7, 10). Пример 3: [20, 1, 15, 3, 10, 5, 8] → 4 (20, 15, 10, 5). Пример 4: [5] → 1. Длина до 1000.'
+answer:
+- p: 'Динамика по парам: dp[i][d] — длина лучшей арифметической подпоследовательности, оканчивающейся в i с разностью d. Для каждой пары j < i: d = a[i] − a[j], dp[i][d] = dp[j].get(d, 1) + 1. Ответ — максимум по всем значениям.'
+- h: Идея и инвариант
+- p: Если до j уже была цепочка с разностью d, она продлевается элементом a[i]; иначе начинается новая цепочка из двух элементов (dp[j].get(d, 1) даёт 1). Словарь на каждую позицию хранит только реально встретившиеся разности, поэтому память O(n²) в худшем случае, время O(n²). Разность может быть отрицательной или нулевой — для ключа это обычное число, а одинаковые элементы дают цепочку нулевой разности. Для проверки перебираются все подмножества индексов малых массивов и проверяется постоянство шага.
+- h: Код
+- code: "import random\nfrom itertools import combinations\n\n\ndef longest(a):\n    n = len(a)\n    if n < 3:\n        return n\n    dp = [{} for _ in range(n)]\n    best = 2\n    for i in range(n):\n        for j in range(i):\n            d = a[i] - a[j]\n            dp[i][d] = dp[j].get(d, 1) + 1\n            best = max(best, dp[i][d])\n    return best\n\n\ndef brute(a):\n    n, best = len(a), min(len(a), 1)\n    for r in range(2, n + 1):\n        for idx in combinations(range(n), r):\n            vals = [a[i] for i in idx]\n            if len({y - x for x, y in zip(vals, vals[1:])}) == 1:\n                best = max(best, r)\n    return best\n\n\nassert longest([3, 6, 9, 12]) == 4 and longest([9, 4, 7, 2, 10]) == 3\nassert longest([20, 1, 15, 3, 10, 5, 8]) == 4 and longest([5]) == 1 and longest([]) == 0\nfor _ in range(2000):\n    a = [random.randint(-4, 8) for _ in range(random.randint(0, 9))]\n    assert longest(a) == brute(a), a\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n²), память O(n²).
+- warning: 'Начальное значение для новой цепочки — 2 (пара), а не 1. Не заводите массив размера O(n·maxDiff): разности хранятся в словарях.'
+sources:
+- https://leetcode.com/problems/longest-arithmetic-subsequence/
+- https://en.wikipedia.org/wiki/Dynamic_programming

@@ -1,0 +1,25 @@
+slug: algo-maximum-events-attended-heap
+title: Максимум посещённых событий
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Каждое событие длится от дня start до дня end включительно, и посетить его можно в любой один день этого отрезка. За день можно посетить не более одного события. Найдите наибольшее число событий, которые можно посетить. Пример: [[1, 2], [2, 3], [3, 4]] → 3. Пример 2: [[1, 2], [2, 3], [3, 4], [1, 2]] → 4. Пример 3: [[1, 1], [1, 1], [1, 1]] → 1. До 10^5 событий.'
+answer:
+- p: Идём по дням слева направо и в каждый день из доступных событий (начавшихся и не закончившихся) выбираем то, которое заканчивается раньше всех. Доступные события хранятся в мин-куче по дате окончания.
+- h: Идея и инвариант
+- p: 'Жадность по ближайшему дедлайну оптимальна: любое решение можно переупорядочить так, чтобы более срочное событие не откладывалось (обмен). Перед выбором выбрасываем из кучи события, у которых end меньше текущего дня. Если куча пуста, перепрыгиваем сразу к началу следующего события, а не идём по пустым дням — иначе диапазон дней в 10^9 даст слишком долгий цикл. Время O(n log n). Проверка — полный перебор: по дням либо пропускаем день, либо выбираем любое ещё не посещённое событие, содержащее этот день.'
+- h: Код
+- code: "import heapq\nimport random\n\n\ndef max_events(events):\n    ev = sorted(events)\n    h, i, day, cnt, n = [], 0, 0, 0, len(ev)\n    while i < n or h:\n        if not h:\n            day = max(day, ev[i][0])\n        while i < n and ev[i][0] <= day:\n            heapq.heappush(h, ev[i][1])\n            i += 1\n        while h and h[0] < day:\n            heapq.heappop(h)\n        if h:\n            heapq.heappop(h)\n            cnt += 1\n            day += 1\n    return cnt\n\n\ndef brute(events):\n    n = len(events)\n    last = max((e for _, e in events), default=0)\n\n    def go(day, used):\n        if day > last:\n            return 0\n        best = go(day + 1, used)\n        for i, (s, e) in enumerate(events):\n            if not used >> i & 1 and s <= day <= e:\n                best = max(best, 1 + go(day + 1, used | 1 << i))\n        return best\n\n    return go(1, 0)\n\n\nassert max_events([[1, 2], [2, 3], [3, 4]]) == 3\nassert max_events([[1, 2], [2, 3], [3, 4], [1, 2]])\
+    \ == 4\nassert max_events([[1, 1], [1, 1], [1, 1]]) == 1 and max_events([]) == 0\nfor _ in range(2000):\n    ev = []\n    for _ in range(random.randint(0, 6)):\n        s = random.randint(1, 6)\n        ev.append([s, random.randint(s, 7)])\n    assert max_events(ev) == brute(ev), ev\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n), память O(n).
+- warning: Просроченные события нужно удалять из кучи до выбора. Если куча пуста, переходите сразу к началу следующего события, иначе цикл по дням будет слишком длинным.
+sources:
+- https://leetcode.com/problems/maximum-number-of-events-that-can-be-attended/
+- https://docs.python.org/3/library/heapq.html

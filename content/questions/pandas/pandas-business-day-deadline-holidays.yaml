@@ -1,0 +1,18 @@
+slug: pandas-business-day-deadline-holidays
+title: Срок в рабочих днях с учётом праздников
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В orders(order_date) лежат даты заказов (могут быть пропуски NaT). Срок выполнения — через 3 рабочих дня, выходные суббота и воскресенье, праздник 9 марта 2026 нерабочий. Если заказ оформлен в нерабочий день, отсчёт идёт от ближайшего следующего рабочего дня. Пример: пятница 6 марта → четверг 12 марта; среда 4 марта → вторник 10 марта; суббота 7 марта → пятница 13 марта; NaT остаётся NaT.'
+answer:
+- p: 'Используйте numpy.busday_offset с параметрами holidays и roll=''forward'': функция векторно прибавляет рабочие дни к массиву дат datetime64[D], а roll сдвигает нерабочие даты вперёд до рабочего дня перед отсчётом. Пропуски NaT исключаем маской и возвращаем на место.'
+- h: Идея
+- p: 'pandas.offsets.BDay умеет пропускать выходные, но праздники и правило roll удобнее задать в numpy.busday_offset; CustomBusinessDay из pandas тоже поддерживает holidays, но поведение для нерабочего старта нужно проверять отдельно. Для даты в субботу roll=''forward'' переносит старт на понедельник, а если понедельник праздничный — на вторник; затем прибавляются три рабочих дня. Тип должен быть datetime64[D] (без времени): при наличии времени суток значения усекаются. NaT numpy не принимает, поэтому считаем только для непустых и присваиваем результат по маске. Для количества рабочих дней между двумя датами есть numpy.busday_count.'
+- h: Код
+- code: "import numpy as np\nimport pandas as pd\n\norders = pd.Series(pd.to_datetime([\"2026-03-06\", \"2026-03-04\", \"2026-03-07\", None]))\nmask = orders.notna()\ndue = pd.Series(pd.NaT, index=orders.index, dtype=\"datetime64[ns]\")\ndue[mask] = pd.to_datetime(\n    np.busday_offset(orders[mask].values.astype(\"datetime64[D]\"), 3, roll=\"forward\", holidays=[\"2026-03-09\"])\n)\nassert due.iloc[0] == pd.Timestamp(\"2026-03-12\")\nassert due.iloc[1] == pd.Timestamp(\"2026-03-10\")\nassert due.iloc[2] == pd.Timestamp(\"2026-03-13\")\nassert pd.isna(due.iloc[3])\nprint(\"ok\")\n"
+  lang: python
+- warning: Без roll функция выбросит ошибку для даты в выходной день. Время суток в датах нужно отбросить заранее; NaT нужно обработать отдельно.
+sources:
+- https://numpy.org/doc/stable/reference/generated/numpy.busday_offset.html
+- https://pandas.pydata.org/docs/reference/api/pandas.tseries.offsets.CustomBusinessDay.html

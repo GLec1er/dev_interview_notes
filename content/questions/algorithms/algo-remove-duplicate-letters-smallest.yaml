@@ -1,0 +1,24 @@
+slug: algo-remove-duplicate-letters-smallest
+title: Наименьшая подпоследовательность с каждой буквой один раз
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана строка из строчных латинских букв. Удалите повторяющиеся буквы так, чтобы каждая различная буква осталась ровно один раз, а результат был лексикографически наименьшим среди всех таких подпоследовательностей (порядок оставшихся букв — как в исходной строке). Пример: «bcabc» → «abc». Пример 2: «cbacdcbc» → «acdb». Пример 3: «aaa» → «a». Длина до 10^4.'
+answer:
+- p: 'Монотонный стек: идём по строке, держим стек результата и множество букв в нём. Для новой буквы c, которой ещё нет в стеке, выталкиваем верхние буквы, пока они больше c и встретятся позже по строке; затем кладём c.'
+- h: Идея и инвариант
+- p: 'Верхнюю букву можно убрать, только если её копия есть правее — иначе мы потеряем её совсем. Поэтому заранее запоминаем последнюю позицию каждой буквы. Выталкивание большей буквы перед меньшей делает префикс результата меньше, а жадность корректна по лексикографическому порядку: решение для префикса определяется самой ранней возможной малой буквой. Если буква уже в стеке, её повторное вхождение пропускаем — раньше стоящая копия всегда не хуже. Время O(n), память O(алфавит). Проверка — перебор всех подпоследовательностей, содержащих каждую различную букву ровно один раз.'
+- h: Код
+- code: "import random\n\n\ndef smallest(s):\n    last = {c: i for i, c in enumerate(s)}\n    st, inside = [], set()\n    for i, c in enumerate(s):\n        if c in inside:\n            continue\n        while st and st[-1] > c and last[st[-1]] > i:\n            inside.discard(st.pop())\n        st.append(c)\n        inside.add(c)\n    return \"\".join(st)\n\n\ndef brute(s):\n    n, k = len(s), len(set(s))\n    best = None\n    for mask in range(1 << n):\n        sub = \"\".join(s[i] for i in range(n) if mask >> i & 1)\n        if len(sub) == k == len(set(sub)):\n            if best is None or sub < best:\n                best = sub\n    return best if s else \"\"\n\n\nassert smallest(\"bcabc\") == \"abc\" and smallest(\"cbacdcbc\") == \"acdb\" and smallest(\"aaa\") == \"a\"\nfor _ in range(3000):\n    s = \"\".join(random.choice(\"abcd\") for _ in range(random.randint(0, 11)))\n    assert smallest(s) == brute(s), s\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(1) по размеру алфавита.
+- warning: 'Нельзя выталкивать букву, у которой нет копии правее: условие last[top] > i обязательно. Букву, уже лежащую в стеке, повторно не добавляют.'
+sources:
+- https://leetcode.com/problems/remove-duplicate-letters/
+- https://docs.python.org/3/tutorial/datastructures.html#using-lists-as-stacks

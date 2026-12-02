@@ -1,0 +1,25 @@
+slug: algo-most-stones-removed-dsu-rows-columns
+title: Максимальное число удалённых камней с общей строкой или столбцом
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'На плоскости лежат камни с целыми координатами (x, y), не более одного камня в клетке. Камень можно убрать, если в его строке или столбце остаётся хотя бы один другой камень (не убранный). Найдите наибольшее число камней, которые можно убрать. Пример: [[0,0],[0,1],[1,0],[1,2],[2,1],[2,2]] → 5. Пример 2: [[0,0],[0,2],[1,1],[2,0],[2,2]] → 3. Пример 3: [[0,0]] → 0. До 1000 камней.'
+answer:
+- p: Камни, связанные общей строкой или столбцом (напрямую или цепочкой), образуют компоненту. В каждой компоненте можно убрать все камни, кроме одного, поэтому ответ равен n − (число компонент). Компоненты находим системой непересекающихся множеств, где строки и столбцы — вершины.
+- h: Идея и инвариант
+- p: 'Вместо сравнения камней попарно объединяем номер строки x и номер столбца y (как разные вершины, например, y сдвигаем или используем кортежи (''r'', x), (''c'', y)). Тогда камень соединяет свою строку и столбец, а камни одной компоненты оказываются в одном множестве. Почему убрать можно всё, кроме одного: берём остовное дерево компоненты и убираем листья по одному — каждый лист связан с оставшимся камнем. Сверка — полный перебор порядка удалений (рекурсия по состояниям с запоминанием) на малых наборах.'
+- h: Код
+- code: "import random\nfrom functools import lru_cache\n\n\ndef remove_stones(stones):\n    parent = {}\n\n    def find(x):\n        parent.setdefault(x, x)\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    for x, y in stones:\n        parent[find((\"r\", x))] = find((\"c\", y))\n    comps = len({find((\"r\", x)) for x, _ in stones})\n    return len(stones) - comps\n\n\ndef brute(stones):\n    stones = tuple(stones)\n\n    @lru_cache(maxsize=None)\n    def go(rem):\n        best = 0\n        for s in rem:\n            if any(t != s and (t[0] == s[0] or t[1] == s[1]) for t in rem):\n                best = max(best, 1 + go(tuple(t for t in rem if t != s)))\n        return best\n\n    return go(stones)\n\n\nassert remove_stones([(0, 0), (0, 1), (1, 0), (1, 2), (2, 1), (2, 2)]) == 5\nassert remove_stones([(0, 0), (0, 2), (1, 1), (2, 0), (2, 2)]) == 3 and remove_stones([(0, 0)]) == 0\nfor _ in range(1500):\n    cells\
+    \ = random.sample([(x, y) for x in range(4) for y in range(4)], random.randint(0, 8))\n    assert remove_stones(cells) == brute(cells), cells\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n·α(n)), память O(n).
+- warning: 'Строки и столбцы должны быть разными вершинами: если смешать x и y как числа, камень (1, 2) ошибочно свяжет строку 2 и столбец 2. Ответ — число камней минус число компонент, а не число различных строк или столбцов.'
+sources:
+- https://leetcode.com/problems/most-stones-removed-with-same-row-or-column/
+- https://cp-algorithms.com/data_structures/disjoint_set_union.html

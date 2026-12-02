@@ -1,0 +1,18 @@
+slug: pandas-running-record-flag-by-group
+title: Отметка новых рекордов внутри группы
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'В DataFrame столбцы g (группа), t (порядок) и v (float, возможны пропуски). Для каждой строки отметьте, является ли значение v новым рекордом: строго больше всех предыдущих известных значений той же группы; первое известное значение группы — рекорд. Строки с пропуском рекордом не считаются и не мешают последующим. Пример: группа A со значениями 3, 5, NA, 5, 7 → True, True, False, False, True; группа B: 2, 2, 1 → True, False, False.'
+answer:
+- p: 'Сортируем по (g, t), считаем бегущий максимум groupby().cummax(), заполняем пропуски вперёд внутри группы, сдвигаем на строку вниз внутри группы и сравниваем: рекорд, если v известно и больше сдвинутого максимума или максимума ещё нет.'
+- h: Идея
+- p: 'cummax по умолчанию пропускает NA: в строке с NA результат тоже NA, но следующие строки продолжают с прежним максимумом. Поэтому после cummax нужен ffill внутри группы — иначе сдвиг принесёт NA и следующая строка ошибочно станет рекордом. shift(1) внутри группы даёт «максимум до текущей строки». Для первой строки группы сдвиг NA, и мы считаем её рекордом, если v известно. Сравнение строгое: повтор значения рекордом не является. Операции векторные, без apply, и работают на миллионах строк. Результат выравнивается по исходному индексу благодаря индексному выравниванию Series.'
+- h: Код
+- code: "import pandas as pd\n\ndf = pd.DataFrame({\n    \"g\": [\"B\", \"A\", \"A\", \"A\", \"A\", \"A\", \"B\", \"B\"],\n    \"t\": [2, 1, 2, 3, 4, 5, 1, 3],\n    \"v\": [2.0, 3.0, 5.0, None, 5.0, 7.0, 2.0, 1.0],\n}).sort_values([\"g\", \"t\"])\n\nrunning = df.groupby(\"g\")[\"v\"].cummax()\nrunning = running.groupby(df[\"g\"]).ffill()\nprev = running.groupby(df[\"g\"]).shift()\ndf[\"is_record\"] = df[\"v\"].notna() & (prev.isna() | (df[\"v\"] > prev))\n\nassert df[df[\"g\"] == \"A\"][\"is_record\"].tolist() == [True, True, False, False, True]\nassert df[df[\"g\"] == \"B\"][\"is_record\"].tolist() == [True, False, False]\nprint(\"ok\")\n"
+  lang: python
+- warning: Без ffill после cummax строка после пропуска получит NA в качестве предыдущего максимума и станет «рекордом». Без сортировки по (g, t) порядок строк исказит результат.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.cummax.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.shift.html

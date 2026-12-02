@@ -1,0 +1,24 @@
+slug: algo-stone-game-interval-dp-difference
+title: 'Игра с камнями: разница очков при оптимальной игре'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Два игрока по очереди берут пирамиду камней с любого края ряда: piles[i] — число камней в i-й пирамиде. Побеждает тот, у кого в конце больше камней. Оба играют оптимально, первый ходит первым. Найдите максимально достижимую разность «очки первого − очки второго». Пример: [5, 3, 4, 5] → 1. Пример 2: [3, 7, 2, 3] → 5. Пример 3: [4] → 4. До 1000 пирамид.'
+answer:
+- p: 'Интервальная динамика по разности: f[l][r] — лучшая разность для игрока, чей ход, на отрезке l..r. Берёт слева: piles[l] − f[l+1][r], берёт справа: piles[r] − f[l][r−1]; f[l][r] — максимум из двух.'
+- h: Идея и инвариант
+- p: 'Вычитание f следующего хода работает потому, что соперник на оставшемся отрезке тоже максимизирует свою разность, а наша разность — это зеркало его. База: f[i][i] = piles[i]. Ответ f[0][n−1]; положительное значение означает победу первого. Таблицу можно свернуть в один массив длины n, перебирая длину отрезка возрастающе. Время O(n²). Сверка — минимакс-рекурсия без запоминания на малых массивах (по тем же правилам, но без таблицы).'
+- h: Код
+- code: "import random\n\n\ndef stone_diff(piles):\n    n = len(piles)\n    f = piles[:]\n    for length in range(2, n + 1):\n        for l in range(n - length + 1):\n            r = l + length - 1\n            f[l] = max(piles[l] - f[l + 1], piles[r] - f[l])\n    return f[0] if n else 0\n\n\ndef brute(piles, l=0, r=None):\n    if r is None:\n        r = len(piles) - 1\n    if l > r:\n        return 0\n    return max(piles[l] - brute(piles, l + 1, r), piles[r] - brute(piles, l, r - 1))\n\n\nassert stone_diff([5, 3, 4, 5]) == 1 and stone_diff([3, 7, 2, 3]) == 5 and stone_diff([4]) == 4\nfor _ in range(2000):\n    p = [random.randint(1, 9) for _ in range(random.randint(0, 9))]\n    assert stone_diff(p) == brute(p), p\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n²), память O(n).
+- warning: Разность текущего хода и соперника вычитается, а не складывается. В свёрнутом массиве f[l] читает старое f[l+1] и ещё не обновлённое f[l] — порядок обхода по l возрастающий.
+sources:
+- https://leetcode.com/problems/stone-game/
+- https://en.wikipedia.org/wiki/Minimax

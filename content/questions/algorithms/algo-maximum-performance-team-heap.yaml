@@ -1,0 +1,25 @@
+slug: algo-maximum-performance-team-heap
+title: Команда с максимальной производительностью
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Есть n инженеров: скорость speed[i] и эффективность efficiency[i]. Можно выбрать не более k инженеров. Производительность команды равна (сумма скоростей) × (минимальная эффективность в команде). Найдите максимум. Пример: speed = [2, 10, 3, 1, 5, 8], efficiency = [5, 4, 3, 9, 7, 2], k = 2 → 60 (инженеры со скоростями 10 и 5 и эффективностями 4 и 7). Пример 2: k = 3 → 68. Пример 3: k = 1 → 40. До 10^5 инженеров.'
+answer:
+- p: 'Сортируем инженеров по убыванию эффективности и перебираем её как минимальную: текущий инженер задаёт минимум, а среди уже просмотренных (с не меньшей эффективностью) берём k − 1 самых быстрых. Сумму скоростей поддерживаем в мин-куче размера k.'
+- h: Идея и инвариант
+- p: 'Когда обрабатываем инженера с эффективностью e, все рассмотренные ранее имеют эффективность не меньше e, поэтому e действительно минимум команды. Чтобы сумма скоростей была максимальной, оставляем в куче k лучших скоростей: при переполнении выталкиваем наименьшую. Кандидат на ответ — sum · e после добавления текущего. Сортировка O(n log n) плюс куча O(n log k). Проверка — перебор всех подмножеств до размера k на малых входах.'
+- h: Код
+- code: "import heapq\nimport random\nfrom itertools import combinations\n\n\ndef max_performance(speed, efficiency, k):\n    eng = sorted(zip(efficiency, speed), reverse=True)\n    h, total, best = [], 0, 0\n    for e, s in eng:\n        heapq.heappush(h, s)\n        total += s\n        if len(h) > k:\n            total -= heapq.heappop(h)\n        best = max(best, total * e)\n    return best\n\n\ndef brute(speed, efficiency, k):\n    n, best = len(speed), 0\n    for r in range(1, min(k, n) + 1):\n        for idx in combinations(range(n), r):\n            best = max(best, sum(speed[i] for i in idx) * min(efficiency[i] for i in idx))\n    return best\n\n\nsp, ef = [2, 10, 3, 1, 5, 8], [5, 4, 3, 9, 7, 2]\nassert max_performance(sp, ef, 2) == 60 and max_performance(sp, ef, 3) == 68 and max_performance(sp, ef, 1) == 40\nfor _ in range(2000):\n    n = random.randint(1, 8)\n    sp = [random.randint(1, 9) for _ in range(n)]\n    ef = [random.randint(1, 9) for _ in range(n)]\n    k = random.randint(1,\
+    \ n)\n    assert max_performance(sp, ef, k) == brute(sp, ef, k), (sp, ef, k)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n), память O(k).
+- warning: Эффективность идёт по убыванию, иначе текущий инженер не будет минимумом команды. Размер кучи ограничивается именно k, поскольку текущий инженер входит в команду.
+sources:
+- https://leetcode.com/problems/maximum-performance-of-a-team/
+- https://docs.python.org/3/library/heapq.html
