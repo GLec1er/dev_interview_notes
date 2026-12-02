@@ -35,6 +35,7 @@ class QuestionFavoriteService:
         self,
         user_id: UUID,
         question_id: UUID,
+        current_user,
     ) -> QuestionFavorite | None:
         """Добавить вопрос в избранное.
 
@@ -48,7 +49,7 @@ class QuestionFavoriteService:
         Raises:
             ValueError: Если пользователь или вопрос не найдены
         """
-        if not await self.repository.question_exists(question_id):
+        if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
         favorite = await self.repository.add_to_favorites(user_id, question_id)
 
@@ -105,6 +106,7 @@ class QuestionFavoriteService:
         category_id: UUID | None = None,
         sort_by: str = "added_at",
         sort_dir: str = "desc",
+        current_user=None,
     ) -> tuple[list[QuestionFavorite], int]:
         """Получить список избранных вопросов пользователя.
 
@@ -122,6 +124,7 @@ class QuestionFavoriteService:
             category_id=category_id,
             sort_by=sort_by,
             sort_dir=sort_dir,
+            current_user=current_user,
         )
 
         log.debug(f"📖 Получено {len(favorites)} избранных вопросов для пользователя {user_id}")

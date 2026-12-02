@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import BackgroundTasks
+from pwdlib.exceptions import PwdlibError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import SecurityUtils
@@ -14,6 +15,8 @@ from app.repositories.password_reset import PasswordResetRepository
 from app.repositories.user import UserRepository
 from app.schemas.user import UserCreate, UserLogin
 from app.services.email import EmailService
+
+RESET_COOLDOWN_SECONDS = 60
 
 
 class AuthService:
@@ -85,9 +88,16 @@ class AuthService:
 
         # 5. Проверяем пароль
         # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
-        password_valid, new_hash = await self.security.averify_and_update(
-            login_data.password, user.password
-        )
+        try:
+            password_valid, new_hash = await self.security.averify_and_update(
+                login_data.password, user.password
+            )
+        except (PwdlibError, ValueError) as e:
+            # Нераспознаваемый хеш в БД: наружу общий ответ, внутри — error и учёт попытки
+            log.error(
+                f"❌ Нераспознаваемый хеш пароля у пользователя {user.id}: {type(e).__name__}"
+            )
+            password_valid, new_hash = False, None
 
         if not password_valid:
             # 6. 💥 Атомарно обрабатываем неудачную попытку
@@ -154,6 +164,10 @@ class AuthService:
         )
 
         reset_repo = PasswordResetRepository(self.user_repository.session)
+        # Лимит по email: свежий токен уже есть — новый не выпускаем и письмо не шлём
+        if await reset_repo.has_recent(user.id, RESET_COOLDOWN_SECONDS):
+            log.info("Повторный запрос сброса пароля в пределах cooldown, письмо не отправлено")
+            return
         await reset_repo.invalidate_active(user.id, now)
         await reset_repo.create(user.id, self.hash_reset_token(token), expires_at)
         await self.user_repository.session.commit()
@@ -171,11 +185,17 @@ class AuthService:
         session = self.user_repository.session
         now = datetime.now(timezone.utc)
 
-        # Хеш считаем до транзакции: bcrypt медленный, не держим блокировку строки
+        reset_repo = PasswordResetRepository(session)
+        token_hash = self.hash_reset_token(token)
+        # Сначала дешёвая проверка: с мусорным токеном хеширование пароля не запускаем
+        if not await reset_repo.is_valid(token_hash, now):
+            await session.rollback()
+            raise ValueError("Invalid or expired token")
+
+        # Хеш считаем до consume: он медленный, не держим блокировку строки
         hashed_password = await self.security.aget_password_hash(new_password)
 
-        reset_repo = PasswordResetRepository(session)
-        user_id = await reset_repo.consume(self.hash_reset_token(token), now)
+        user_id = await reset_repo.consume(token_hash, now)
         if user_id is None:
             await session.rollback()
             raise ValueError("Invalid or expired token")

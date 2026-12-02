@@ -1,6 +1,5 @@
 """Сервис для отправки feedback."""
 
-import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -8,6 +7,7 @@ import aiosmtplib
 
 from app.core.configs import settings
 from app.core.loggers import log
+from app.services.smtp import smtp_client_kwargs
 
 
 class FeedbackService:
@@ -128,15 +128,7 @@ class FeedbackService:
             html_part = MIMEText(html_content, "html", "utf-8")
             msg.attach(html_part)
 
-            # Отправляем письмо через SMTP (с проверкой сертификата)
-            ssl_context = ssl.create_default_context()
-
-            async with aiosmtplib.SMTP(
-                hostname=self.email_settings.smtp_server,
-                port=self.email_settings.smtp_port,
-                tls_context=ssl_context,
-                timeout=30,
-            ) as smtp:
+            async with aiosmtplib.SMTP(**smtp_client_kwargs(self.email_settings)) as smtp:
                 await smtp.login(
                     self.email_settings.smtp_user,
                     self.email_settings.smtp_password,

@@ -23,6 +23,18 @@ from app.schemas.question import (
 )
 
 
+class QuestionNotFound(Exception):
+    """Вопрос не существует или не виден пользователю (для не-админа черновик == не найден)."""
+
+
+async def ensure_question_visible(session: AsyncSession, question_id: UUID, user: User) -> None:
+    found = await session.scalar(
+        select(Question.id).where(Question.id == question_id, visible_questions_clause(user))
+    )
+    if found is None:
+        raise QuestionNotFound(str(question_id))
+
+
 def visible_questions_clause(user: User):
     """Единственное место, где решается, какие вопросы видит пользователь.
 

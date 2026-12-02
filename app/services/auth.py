@@ -22,7 +22,7 @@ async def set_cookies(
             key="access_token",
             value=access_token,
             httponly=True,
-            secure=settings.app.environment == "production",
+            secure=settings.is_production,
             samesite="lax",  # Changed from "strict" to "lax" for better compatibility
             max_age=settings.auth.access_token_expire_minutes * 60,
             path="/",
@@ -33,7 +33,7 @@ async def set_cookies(
             key="refresh_token",
             value=refresh_token,
             httponly=True,
-            secure=settings.app.environment == "production",
+            secure=settings.is_production,
             samesite="lax",  # Changed from "strict" to "lax" for better compatibility
             max_age=settings.auth.refresh_token_expire_days * 24 * 60 * 60,
             path="/",

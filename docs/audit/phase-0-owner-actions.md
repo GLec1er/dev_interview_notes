@@ -167,7 +167,7 @@ docker compose -f docker-compose.prod.yml stop db; curl -s -o /dev/null -w '%{ht
   сверьте хэш с собранным `dist/index.html`, и только потом переименуйте заголовок в `Content-Security-Policy`.
 - HSTS выставлен на год без `includeSubDomains`/`preload`; решите отдельно.
 - `/health` заменён на `/health/live` и `/health/ready` (без версии БД и текста ошибок). Если внешний мониторинг ходил на `/health` — перенастроить на `/health/ready`.
-- SMTP теперь проверяет сертификат и имя хоста. Если `SMTP_SERVER` отдаёт сертификат на другое имя — отправка начнёт падать (см. лог api «Ошибка при отправке письма»). Проверить отправкой письма сброса.
+- SMTP: TLS теперь обязателен. Новая переменная `SMTP_SECURITY` (`starttls` по умолчанию для порта 587, `tls` для 465, `none` только для dev и запрещён в production); добавьте её в прод-`.env` (при порте 465 — `tls`). Сертификат и имя хоста проверяются. Если `SMTP_SERVER` отдаёт сертификат на другое имя — отправка начнёт падать (см. лог api «Ошибка при отправке письма»). Проверить отправкой письма сброса.
 - **Приложение не стартует в production** при: `DEBUG=true`, дефолтных/placeholder-секретах (`secretkey1234567890`, `CHANGE_ME…`), `SECRET_KEY`/`REFRESH_SECRET_KEY` короче 32 символов
   или равных друг другу, `DB_PASSWORD` = `postgres`/пустой/`CHANGE_ME…`. Перед деплоем проверить прод-`.env` (значения не печатать):
   `awk -F= '/^(SECRET_KEY|REFRESH_SECRET_KEY)=/{print $1, length($2)}' .env`.

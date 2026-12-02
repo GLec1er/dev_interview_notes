@@ -60,6 +60,7 @@ async def mark_question_complete(
     completion = await service.mark_question_complete(
         user_id=current_user.id,
         question_id=question_id,
+        current_user=current_user,
     )
 
     if not completion:

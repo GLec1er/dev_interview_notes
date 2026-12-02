@@ -20,11 +20,17 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
     def __init__(self, session: AsyncSession):
         super().__init__(QuestionCompletion, session)
 
-    async def question_exists(self, question_id: UUID) -> bool:
+    async def question_visible(self, question_id: UUID, user) -> bool:
+        """Вопрос существует и виден пользователю (для не-админа черновик == не найден)."""
         from app.db.models.question import Question
+        from app.repositories.question import visible_questions_clause
 
         return (
-            await self.session.scalar(select(Question.id).where(Question.id == question_id))
+            await self.session.scalar(
+                select(Question.id).where(
+                    Question.id == question_id, visible_questions_clause(user)
+                )
+            )
         ) is not None
 
     async def mark_question_complete(
@@ -193,7 +199,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             )
             .select_from(QuestionCompletion)
             .join(Question, Question.id == QuestionCompletion.question_id)
-            .where(QuestionCompletion.user_id == user_id)
+            .where(QuestionCompletion.user_id == user_id, Question.is_published.is_(True))
         )
 
         result = await self.session.execute(stmt)
@@ -323,7 +329,8 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         completed_stmt = (
             select(func.count())
             .select_from(QuestionCompletion)
-            .where(QuestionCompletion.user_id == user_id)
+            .join(Question, Question.id == QuestionCompletion.question_id)
+            .where(QuestionCompletion.user_id == user_id, Question.is_published.is_(True))
         )
         completed_result = await self.session.execute(completed_stmt)
         completed_questions = completed_result.scalar_one()

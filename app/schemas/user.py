@@ -194,12 +194,19 @@ class UserAdminBase(BaseModel):
 
 
 def _is_admin_to_role(data):
-    """Устаревший is_admin на входе превращается в role (role — единственный источник)."""
+    """Устаревший is_admin на входе превращается в role (role — единственный источник).
+
+    Противоречие (role=user, is_admin=true) — ошибка валидации (422).
+    """
     if isinstance(data, dict) and "is_admin" in data:
         data = dict(data)
         flag = data.pop("is_admin")
-        if "role" not in data and flag is not None:
-            data["role"] = UserRole.ADMIN if flag else UserRole.USER
+        if flag is None:
+            raise ValueError("is_admin must not be null")
+        derived = UserRole.ADMIN if flag else UserRole.USER
+        if "role" in data and data["role"] is not None and UserRole(data["role"]) != derived:
+            raise ValueError("role and is_admin are inconsistent")
+        data.setdefault("role", derived)
     return data
 
 
@@ -242,6 +249,14 @@ class UserPatchAdmin(BaseModel):
     @classmethod
     def _legacy_is_admin(cls, data):
         return _is_admin_to_role(data)
+
+    @model_validator(mode="after")
+    def _no_nulls(self):
+        # Явный null в NOT NULL-колонке дал бы 500 (NotNullViolation)
+        for name in ("first_name", "last_name", "email", "is_active", "role"):
+            if name in self.model_fields_set and getattr(self, name) is None:
+                raise ValueError(f"{name} must not be null")
+        return self
 
     @field_validator("email", mode="before")
     @classmethod

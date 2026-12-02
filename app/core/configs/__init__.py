@@ -26,7 +26,7 @@ INSECURE_SECRETS = {
 }
 
 
-def production_config_problems(app, auth, database) -> list[str]:
+def production_config_problems(app, auth, database, email=None) -> list[str]:
     """Список проблем конфигурации, недопустимых в production."""
     problems: list[str] = []
     if app.debug:
@@ -45,6 +45,8 @@ def production_config_problems(app, auth, database) -> list[str]:
         "CHANGE_ME"
     ):
         problems.append("DB_PASSWORD is a default/placeholder value")
+    if email is not None and email.smtp_security == "none":
+        problems.append("SMTP_SECURITY=none is not allowed (use starttls or tls)")
     return problems
 
 
@@ -57,7 +59,7 @@ class Settings:
         self.auth = get_auth_settings()
         self.email = get_email_settings()
         if self.is_production:
-            problems = production_config_problems(self.app, self.auth, self.database)
+            problems = production_config_problems(self.app, self.auth, self.database, self.email)
             if problems:
                 raise ValueError("Insecure production configuration: " + "; ".join(problems))
 

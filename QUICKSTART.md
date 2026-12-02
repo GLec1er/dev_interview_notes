@@ -19,7 +19,7 @@ docker compose up --build db migrations api frontend
 
 Open the application at <http://localhost:5173>.
 
-The API is available at <http://localhost:8888>. Interactive documentation is available at <http://localhost:8888/docs>, and the health endpoint is <http://localhost:8888/health>.
+The API is available at <http://localhost:8888>. Interactive documentation is available at <http://localhost:8888/docs>, and the health endpoints are <http://localhost:8888/health/live> and <http://localhost:8888/health/ready>.
 
 The database is exposed to the host on port `5454`. Inside Docker Compose, the API and migrations service connect to PostgreSQL through `db:5432`.
 
@@ -67,7 +67,8 @@ Set `VITE_API_URL=http://localhost:8888/api/v1` in `frontend/.env` when the API 
 
 ```bash
 curl http://localhost:8888/
-curl http://localhost:8888/health
+curl http://localhost:8888/health/live
+curl http://localhost:8888/health/ready
 ```
 
 For configuration, architecture, API routes, and contribution workflow, see the [main README](README.md) and the [docs](docs/).

@@ -33,12 +33,15 @@ mkdir -p "$DIR"
 LOCAL_TMP="$(mktemp "$DIR/.db-$STAMP.XXXXXX")"
 OUT="$DIR/db-$STAMP.dump.age"
 
+ENCRYPTED_OK=0
+
 cleanup() {
   rc=$?
   rm -f "$LOCAL_TMP" 2>/dev/null || true
   "${COMPOSE[@]}" exec -T db rm -f "$REMOTE_TMP" >/dev/null 2>&1 || true
   if [ $rc -ne 0 ]; then
-    rm -f "$OUT" 2>/dev/null || true
+    # Keep a fully encrypted backup even if the offsite upload failed; drop only a partial file
+    [ "$ENCRYPTED_OK" -eq 1 ] || rm -f "$OUT" 2>/dev/null || true
     echo "backup FAILED (exit $rc); rotation skipped" >&2
     ping_hc /fail
   fi
@@ -64,6 +67,7 @@ fi
 # 4. encrypt; plaintext never stays under its final name
 age -r "$AGE_RECIPIENT" -o "$OUT" "$LOCAL_TMP"
 [ -s "$OUT" ] || { echo "encrypted file is empty" >&2; exit 1; }
+ENCRYPTED_OK=1
 
 # 5. offsite copy BEFORE rotation, so a failed upload keeps old local copies
 if [ -n "${RCLONE_REMOTE:-}" ]; then

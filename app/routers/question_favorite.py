@@ -64,6 +64,7 @@ async def add_to_favorites(
     favorite = await service.add_to_favorites(
         user_id=current_user.id,
         question_id=question_id,
+        current_user=current_user,
     )
 
     if not favorite:
@@ -216,6 +217,7 @@ async def get_user_favorites(
         category_id=category_id,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        current_user=current_user,
     )
 
     items = [

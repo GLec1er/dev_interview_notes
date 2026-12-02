@@ -19,11 +19,17 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
     def __init__(self, session: AsyncSession):
         super().__init__(QuestionFavorite, session)
 
-    async def question_exists(self, question_id: UUID) -> bool:
+    async def question_visible(self, question_id: UUID, user) -> bool:
+        """Вопрос существует и виден пользователю (для не-админа черновик == не найден)."""
         from app.db.models.question import Question
+        from app.repositories.question import visible_questions_clause
 
         return (
-            await self.session.scalar(select(Question.id).where(Question.id == question_id))
+            await self.session.scalar(
+                select(Question.id).where(
+                    Question.id == question_id, visible_questions_clause(user)
+                )
+            )
         ) is not None
 
     async def add_to_favorites(
@@ -128,8 +134,13 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         category_id: UUID | None = None,
         sort_by: str = "added_at",
         sort_dir: str = "desc",
+        current_user=None,
     ) -> tuple[list[QuestionFavorite], int]:
         conditions = [QuestionFavorite.user_id == user_id]
+        if current_user is not None:
+            from app.repositories.question import visible_questions_clause
+
+            conditions.append(visible_questions_clause(current_user))
         if q and q.strip():
             literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
             conditions.append(Question.title.ilike(f"%{literal}%", escape="/"))

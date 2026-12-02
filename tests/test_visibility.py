@@ -164,3 +164,40 @@ class VisibilityTests(ApiTestCase):
         await self.login("user@x.com")
         r = await self.client.get("/api/v1/companies/", params={"include_inactive": "true"})
         self.assertEqual([c["name"] for c in r.json()["items"]], ["Acme"])
+
+
+@requires_db
+class FavoritesAndCompletionVisibilityTests(VisibilityTests):
+    async def test_draft_cannot_be_favorited_or_completed_by_user(self):
+        await self.login("user@x.com")
+        r = await self.client.post(f"/api/v1/questions/{self.draft_id}/favorite")
+        self.assertEqual(r.status_code, 404, r.text)
+        r = await self.client.post(f"/api/v1/questions/{self.draft_id}/complete")
+        self.assertEqual(r.status_code, 404, r.text)
+        ok = await self.client.post(f"/api/v1/questions/{self.published_id}/favorite")
+        self.assertEqual(ok.status_code, 200, ok.text)
+        ok = await self.client.post(f"/api/v1/questions/{self.published_id}/complete")
+        self.assertEqual(ok.status_code, 200, ok.text)
+
+    async def test_favorites_list_hides_question_unpublished_after_favoriting(self):
+        from sqlalchemy import update
+
+        from app.db.models.question import Question
+
+        await self.login("user@x.com")
+        await self.client.post(f"/api/v1/questions/{self.published_id}/favorite")
+        async with self.session_factory() as s:
+            await s.execute(
+                update(Question).where(Question.id == self.published_id).values(is_published=False)
+            )
+            await s.commit()
+        r = await self.client.get("/api/v1/questions/favorites/list")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["total"], 0)
+
+    async def test_completion_stats_count_only_published(self):
+        await self.login("user@x.com")
+        await self.client.post(f"/api/v1/questions/{self.published_id}/complete")
+        stats = (await self.client.get("/api/v1/questions/completion/stats")).json()
+        self.assertEqual(stats["total"], 1)  # draft not counted
+        self.assertEqual(stats["total_completed"], 1)

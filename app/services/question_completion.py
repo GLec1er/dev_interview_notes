@@ -36,6 +36,7 @@ class QuestionCompletionService:
         self,
         user_id: UUID,
         question_id: UUID,
+        current_user,
     ) -> QuestionCompletion | None:
         """Отметить вопрос как выполненный.
 
@@ -49,7 +50,7 @@ class QuestionCompletionService:
         Raises:
             ValueError: Если пользователь или вопрос не найдены
         """
-        if not await self.repository.question_exists(question_id):
+        if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
         completion = await self.repository.mark_question_complete(user_id, question_id)
 
