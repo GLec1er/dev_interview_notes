@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     ForeignKey,
     Index,
+    Integer,
     String,
     func,
 )
@@ -152,6 +153,13 @@ class Question(ContentManagedMixin, Base):
         default=False,
         index=True,
     )
+    position: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="Порядок вопроса внутри категории (стабильный «следующий вопрос»)",
+    )
 
     # Связь с компанией
     company_id: Mapped[UUID | None] = mapped_column(
@@ -259,6 +267,8 @@ class Question(ContentManagedMixin, Base):
         # Индекс для сложности и публикации
         Index("idx_questions_difficulty_published", "difficulty", "is_published", "created_at"),
         Index("idx_questions_category", "category_id", "is_published", "created_at"),
+        # Соседи в категории: «следующий/предыдущий вопрос» по (position, id)
+        Index("idx_questions_category_position", "category_id", "position", "id"),
         # Индекс для компании
         Index("idx_questions_company", "company_id", "is_published", "created_at"),
         # Составной индекс для частых запросов по компании и категории

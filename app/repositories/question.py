@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import delete, exists, func, select, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.errors import NotFoundError
 from app.core.loggers import log
@@ -62,9 +62,12 @@ def visible_questions_clause(user: User):
 
 def answers_loader(user: User):
     """Подгрузка ответов: не-админу — только опубликованные."""
+    # Автор ответа (Answer.user) в ответах API не нужен: не тянем users вместе с ответами
     if user.is_admin:
-        return selectinload(Question.answers)
-    return selectinload(Question.answers.and_(Answer.is_published.is_(True)))
+        return selectinload(Question.answers).options(noload(Answer.user))
+    return selectinload(Question.answers.and_(Answer.is_published.is_(True))).options(
+        noload(Answer.user)
+    )
 
 
 def _filters_for(user: User, filters: dict[str, Any] | None) -> dict[str, Any]:
@@ -101,6 +104,16 @@ class QuestionRepository(
                 # Совместимость со старыми клиентами, которые шлют одиночный company_id.
                 company_ids = [legacy_company_id]
             data.update(extra_data)
+            if not data.get("position"):
+                # вручную созданный вопрос встаёт в конец своей категории
+                data["position"] = (
+                    await self.session.scalar(
+                        select(func.coalesce(func.max(Question.position), 0) + 1).where(
+                            Question.category_id == data["category_id"]
+                        )
+                    )
+                    or 1
+                )
 
             db_obj = self.model(**data)
             self.session.add(db_obj)
@@ -350,33 +363,47 @@ class QuestionRepository(
 
         return question
 
-    async def get_by_slug(
-        self,
-        slug: str,
-    ) -> Question | None:
-        """Получение вопроса по слагу.
+    async def get_by_slug(self, slug: str, current_user: User) -> Question | None:
+        """Вопрос по slug (только видимый пользователю) с ответами, категорией и компаниями.
 
-        Args:
-            slug: Слаг вопроса
-
-        Returns:
-            Объект Question или None
+        Запросов: вопрос с категорией, ответы, компании.
         """
         stmt = (
             select(Question)
-            .where(Question.slug == slug)
+            .where(Question.slug == slug, visible_questions_clause(current_user))
             .options(
-                selectinload(Question.answers),
+                joinedload(Question.category),
+                noload(Question.user),
+                noload(Question.company),
+                answers_loader(current_user),
                 selectinload(Question.company_links),
             )
         )
-        result = await self.session.execute(stmt)
-        question = result.scalar_one_or_none()
+        return (await self.session.execute(stmt)).unique().scalar_one_or_none()
 
-        if question:
-            log.debug(f"📖 Вопрос найден по слагу: {slug}")
-
-        return question
+    async def get_neighbors(self, question: Question, current_user: User) -> dict[str, Any]:
+        """Соседи вопроса в категории по ``(position, id)`` среди видимых пользователю: один запрос."""
+        order = (Question.position, Question.id)
+        ordered = (
+            select(
+                Question.id.label("id"),
+                func.lag(Question.id).over(order_by=order).label("prev_id"),
+                func.lag(Question.slug).over(order_by=order).label("prev_slug"),
+                func.lead(Question.id).over(order_by=order).label("next_id"),
+                func.lead(Question.slug).over(order_by=order).label("next_slug"),
+            )
+            .where(
+                Question.category_id == question.category_id,
+                visible_questions_clause(current_user),
+            )
+            .subquery()
+        )
+        row = (
+            await self.session.execute(select(ordered).where(ordered.c.id == question.id))
+        ).one_or_none()
+        if row is None:
+            return {}
+        return {k: getattr(row, k) for k in ("prev_id", "prev_slug", "next_id", "next_slug")}
 
     async def get_by_ids(
         self,

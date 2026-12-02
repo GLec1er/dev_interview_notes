@@ -10,6 +10,7 @@ from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    QuestionBySlugResponse,
     QuestionCreate,
     QuestionFilterParams,
     QuestionListResponse,
@@ -102,6 +103,27 @@ async def get_questions(
         total=total,
         facets=await service.get_facets(current_user, filters),
     )
+
+
+@router.get(
+    "/by-slug/{slug}",
+    response_model=QuestionBySlugResponse,
+    description="Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev",
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
+)
+async def get_question_by_slug(
+    current_user: CurrentActiveUser,
+    slug: str,
+    session: SessionDep,
+    service: QuestionServiceDep,
+):
+    return await service.get_by_slug(slug, current_user)
 
 
 @router.get(

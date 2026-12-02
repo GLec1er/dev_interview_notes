@@ -200,6 +200,16 @@ class QuestionDetailResponse(QuestionResponse):
     answers: list[AnswerResponse] = []
 
 
+class QuestionBySlugResponse(QuestionResponse):
+    """Карточка вопроса: вопрос, ответы, категория и соседи по порядку внутри категории."""
+
+    answers: list[AnswerResponse] = Field(default_factory=list)
+    next_id: UUID | None = Field(None, description="Следующий вопрос категории (position, id)")
+    next_slug: str | None = None
+    prev_id: UUID | None = Field(None, description="Предыдущий вопрос категории (position, id)")
+    prev_slug: str | None = None
+
+
 # ============== Additional Schemas for Pagination and Sorting and Filtering ==============
 
 

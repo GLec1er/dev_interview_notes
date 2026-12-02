@@ -18,6 +18,7 @@ MATRIX = {
     ("GET", "/api/v1/home/"): (200, 200, 200),
     ("POST", "/api/v1/questions/"): (401, 403, 422),
     ("GET", "/api/v1/questions/"): (401, 200, 200),
+    ("GET", "/api/v1/questions/by-slug/{slug}"): (401, 404, 404),
     ("GET", "/api/v1/questions/{question_id}"): (401, 404, 404),
     ("PUT", "/api/v1/questions/{question_id}"): (401, 403, 422),
     ("DELETE", "/api/v1/questions/{question_id}"): (401, 403, 404),

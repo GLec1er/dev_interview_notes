@@ -152,3 +152,62 @@ def test_content_migration_keeps_manual_questions_admin_and_importer_adopts_by_s
         sources = dict(c.execute(text("SELECT slug, source FROM questions")).all())
     assert sources["manual-only"] == "admin"
     assert sources["gil"] == "content"
+
+
+def test_migration_backfills_position_from_roadmaps(alembic_runner, alembic_engine):
+    alembic_runner.migrate_up_before("f5a3c8d27b61")
+    cat, rm = str(uuid.uuid4()), str(uuid.uuid4())
+    q = {k: str(uuid.uuid4()) for k in "abcd"}
+    with alembic_engine.begin() as c:
+        c.execute(
+            text("INSERT INTO categories (id, name, slug, is_active) VALUES (:i,'c','c',true)"),
+            {"i": cat},
+        )
+        # created_at задаёт порядок «вне роадмапа»: d раньше b
+        for key, ts in (("a", 1), ("b", 3), ("c", 2), ("d", 0)):
+            c.execute(
+                text(
+                    "INSERT INTO questions (id, title, slug, content, difficulty, is_published, "
+                    "category_id, created_at) VALUES (:i,:s,:s,'[]','EASY',true,:cat,"
+                    "now() + make_interval(secs => :ts))"
+                ),
+                {"i": q[key], "s": key, "cat": cat, "ts": ts},
+            )
+        c.execute(
+            text(
+                "INSERT INTO roadmaps (id, title, slug, profession, is_active) "
+                "VALUES (:i,'r','r','p',true)"
+            ),
+            {"i": rm},
+        )
+        # шаг 1: [c, a]; в шаге 2 лежат невалидные значения, которые миграция не должна ронять
+        for order, ids in ((1, [q["c"], q["a"]]), (2, ["not-a-uuid", 5])):
+            c.execute(
+                text(
+                    'INSERT INTO roadmap_items (id, roadmap_id, category_id, question_ids, "order") '
+                    "VALUES (gen_random_uuid(), :r, :c, CAST(:ids AS jsonb), :o)"
+                ),
+                {"r": rm, "c": cat, "ids": __import__("json").dumps(ids), "o": order},
+            )
+    alembic_runner.migrate_up_one()
+    with alembic_engine.connect() as c:
+        pos = dict(c.execute(text("SELECT slug, position FROM questions")).all())
+    # c, a — по роадмапу; затем d, b по created_at
+    assert pos == {"c": 1, "a": 2, "d": 3, "b": 4}
+
+
+def test_migration_downgrade_drops_column(alembic_runner, alembic_engine):
+    alembic_runner.migrate_up_to("f5a3c8d27b61")
+    alembic_runner.migrate_down_one()
+    with alembic_engine.connect() as c:
+        cols = {
+            r[0]
+            for r in c.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name='questions'"
+                )
+            )
+        }
+    assert "position" not in cols
+    alembic_runner.migrate_up_one()

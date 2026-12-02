@@ -318,6 +318,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/questions/by-slug/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Question By Slug
+         * @description Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev
+         */
+        get: operations["get_question_by_slug_api_v1_questions_by_slug__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/questions/categories/": {
         parameters: {
             query?: never;
@@ -1570,6 +1590,72 @@ export interface components {
             completed_ids?: string[];
             /** Favorite Ids */
             favorite_ids?: string[];
+        };
+        /**
+         * QuestionBySlugResponse
+         * @description Карточка вопроса: вопрос, ответы, категория и соседи по порядку внутри категории.
+         */
+        QuestionBySlugResponse: {
+            /** Answers */
+            answers?: components["schemas"]["AnswerResponse"][];
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /**
+             * Next Id
+             * @description Следующий вопрос категории (position, id)
+             */
+            next_id?: string | null;
+            /** Next Slug */
+            next_slug?: string | null;
+            /**
+             * Prev Id
+             * @description Предыдущий вопрос категории (position, id)
+             */
+            prev_id?: string | null;
+            /** Prev Slug */
+            prev_slug?: string | null;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
         };
         /** QuestionCategoryBrief */
         QuestionCategoryBrief: {
@@ -2963,6 +3049,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_question_by_slug_api_v1_questions_by_slug__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionBySlugResponse"];
                 };
             };
             /** @description Validation Error */

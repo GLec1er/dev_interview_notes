@@ -4,12 +4,14 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User
 from app.db.models.question import Question
 from app.repositories.question import QuestionRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    QuestionBySlugResponse,
     QuestionCreate,
     QuestionFacets,
     QuestionFilterParams,
@@ -119,6 +121,17 @@ class QuestionService:
             return None
 
         return QuestionResponse.model_validate(question)
+
+    async def get_by_slug(self, slug: str, current_user: User) -> QuestionBySlugResponse:
+        """Карточка вопроса по slug: вопрос, ответы, категория, next/prev. Невидимый — 404."""
+        question = await self.repository.get_by_slug(slug, current_user)
+        if question is None:
+            raise NotFoundError(f"Вопрос {slug} не найден")
+        neighbors = await self.repository.get_neighbors(question, current_user)
+        response = QuestionBySlugResponse.model_validate(question)
+        for key, value in neighbors.items():
+            setattr(response, key, value)
+        return response
 
     async def update_question(
         self,
