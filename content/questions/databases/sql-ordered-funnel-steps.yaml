@@ -1,0 +1,43 @@
+slug: sql-ordered-funnel-steps
+title: Воронка с обязательным порядком шагов
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Таблица events(user_id int, step text, ts timestamp) хранит шаги view, cart и buy. Пользователь проходит воронку, если у него есть view, затем cart строго позже этого view, затем buy строго позже этого cart. Верните число пользователей, дошедших до каждого шага, в порядке view, cart, buy. Шаг, случившийся раньше предыдущего или в тот же момент, не считается; повторные события игнорируются. Пример: пользователь с cart в 09:00 и view в 10:00 остаётся только на первом шаге.'
+answer:
+- p: 'Считайте воронку цепочкой CTE: для каждого шага берите самое раннее событие после времени предыдущего шага. Минимальное время на каждом уровне — жадный выбор, который оставляет максимум возможностей для следующих шагов. Затем сведите три счётчика через UNION ALL.'
+- h: Ход решения
+- p: 'Раннее событие подходит для жадного выбора: любой допустимый путь view → cart → buy можно заменить путём, где view самый ранний, cart самый ранний после него и buy самый ранний после cart, и пользователь не потеряется. Поэтому CTE v берёт min(ts) по view, CTE c соединяет события cart с v и оставляет только те, что строго позже, и снова берёт min, а CTE b делает то же для buy. Строгое «позже» исключает совпадающие метки времени. Простая проверка «у пользователя есть все три шага» ошибочна: она не знает про порядок. Подсчёт count(*) в каждом CTE даёт количество пользователей, дошедших до шага, потому что внутри CTE на пользователя остаётся одна строка. Пользователь без view в воронку не попадает, даже если у него есть buy. Для оконного варианта можно использовать LEAD по шагам, но он ломается при чередующихся повторах.'
+- code: |
+    CREATE TEMP TABLE events(user_id int NOT NULL, step text NOT NULL, ts timestamp NOT NULL);
+    INSERT INTO events VALUES
+    (1,'view','2026-03-01 10:00'),(1,'cart','2026-03-01 10:05'),(1,'buy','2026-03-01 10:09'),
+    (2,'cart','2026-03-01 09:00'),(2,'view','2026-03-01 10:00'),(2,'buy','2026-03-01 11:00'),
+    (3,'view','2026-03-01 10:00'),(3,'cart','2026-03-01 10:00'),
+    (4,'view','2026-03-01 08:00'),(4,'cart','2026-03-01 09:00'),(4,'view','2026-03-01 09:30'),(4,'buy','2026-03-01 09:15'),
+    (5,'buy','2026-03-01 12:00'),
+    (6,'view','2026-03-01 07:00'),(6,'cart','2026-03-01 07:30'),(6,'buy','2026-03-01 07:30');
+    WITH v AS (
+      SELECT user_id, min(ts) AS t FROM events WHERE step = 'view' GROUP BY user_id
+    ), c AS (
+      SELECT e.user_id, min(e.ts) AS t FROM events e JOIN v ON v.user_id = e.user_id
+      WHERE e.step = 'cart' AND e.ts > v.t GROUP BY e.user_id
+    ), b AS (
+      SELECT e.user_id, min(e.ts) AS t FROM events e JOIN c ON c.user_id = e.user_id
+      WHERE e.step = 'buy' AND e.ts > c.t GROUP BY e.user_id
+    )
+    SELECT 1 AS n, 'view' AS step, count(*) FROM v
+    UNION ALL SELECT 2, 'cart', count(*) FROM c
+    UNION ALL SELECT 3, 'buy', count(*) FROM b
+    ORDER BY n;
+  lang: sql
+  runnable: true
+  expect: |
+    1|view|5
+    2|cart|3
+    3|buy|2
+- warning: Без min(ts) на каждом уровне пользователь с несколькими событиями одного шага даст несколько строк и завысит счётчик следующего шага. Сравнение «>=» вместо «>» засчитает одновременные события как упорядоченные.
+sources:
+- https://www.postgresql.org/docs/15/queries-with.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

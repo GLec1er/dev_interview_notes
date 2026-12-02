@@ -1,0 +1,37 @@
+slug: pandas-explode-distinct-tags-per-user
+title: Сколько разных пользователей использовали каждый тег
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками user_id (int64) и tags (object): в каждой ячейке список строк, возможно пустой, а у части строк значение NaN. Один пользователь может встречаться в нескольких строках, а тег — повторяться внутри списка и между строками. Для каждого тега посчитайте число различных пользователей, которые его использовали. Верните колонки tag и users (int64), сортировка по users по убыванию, затем по tag. Пример: у пользователя 1 теги [a, b, a] и [b], у пользователя 2 теги [b], у пользователя 3 пустой список и NaN → a: 1, b: 2.'
+answer:
+- p: Разверните списки методом explode, удалите пропуски, оставьте уникальные пары (user_id, tag) и посчитайте число пользователей по тегу. Пустой список и NaN после explode превращаются в NaN и удаляются.
+- h: Ход решения
+- p: 'explode превращает каждый элемент списка в отдельную строку и дублирует остальные колонки; пустой список даёт одну строку со значением NaN, как и исходный NaN. После dropna остаются только реальные теги. Дубли пары (user_id, tag) убираем drop_duplicates до группировки, иначе повторный тег внутри списка или между строками завысит счётчик; nunique решает ту же задачу короче, но создаёт промежуточный объект на группу. Пользователь без тегов в ответ не попадает, и это правильно: считается число пользователей на тег. Индекс после explode повторяется, поэтому сбрасывайте его, прежде чем соединять результат с другими таблицами. Размер результата ограничен числом элементов во всех списках, поэтому для очень длинных списков explode стоит применять порциями.'
+- code: |
+    import pandas as pd
+
+
+    def tag_users(df):
+        pairs = df.explode("tags").dropna(subset=["tags"])[["user_id", "tags"]].drop_duplicates()
+        out = pairs.groupby("tags", as_index=False)["user_id"].count()
+        out.columns = ["tag", "users"]
+        out["users"] = out["users"].astype("int64")
+        return out.sort_values(["users", "tag"], ascending=[False, True]).reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user_id": pd.Series([1, 1, 2, 3, 3], dtype="int64"),
+        "tags": [["a", "b", "a"], ["b"], ["b"], [], float("nan")],
+    })
+    res = tag_users(df)
+    assert res["tag"].tolist() == ["b", "a"] and res["users"].tolist() == [2, 1]
+    assert res["users"].dtype == "int64"
+    assert tag_users(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: explode не удаляет пустые списки, а превращает их в NaN. Если считать count по колонке тега без dropna, получится лишний «тег» NaN. Проверьте пустой DataFrame и список из одного повтора.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.explode.html
+- https://pandas.pydata.org/docs/user_guide/groupby.html

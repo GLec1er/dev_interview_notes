@@ -1,0 +1,45 @@
+slug: sql-union-covered-duration
+title: Суммарное покрытое время без двойного счёта
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'Таблица shifts(room text, starts timestamp, ends timestamp) хранит смены по комнатам; смены в одной комнате могут пересекаться, вкладываться одна в другую или касаться концами. Для каждой комнаты найдите суммарное время, покрытое хотя бы одной сменой, в минутах без двойного счёта пересечений. Пример: смены 09:00–10:00, 09:30–10:30 и 10:30–11:00 дают 120 минут. Сортировка по room.'
+answer:
+- p: Отсортируйте смены по началу, для каждой найдите максимальный конец всех предыдущих и откройте новую группу, если начало строго больше этого максимума. Затем в каждой группе возьмите min(starts) и max(ends) и просуммируйте длины. Это сведение интервалов к объединению.
+- h: Ход решения
+- p: 'Оконный max(ends) по строкам от начала раздела до предыдущей даёт самый дальний конец уже просмотренных смен. Если starts не больше него, смена продолжает текущий остров, иначе открывает новый. Накопительный count(*) FILTER (WHERE …) превращает флаги «новый остров» в номер группы. Суммировать длины исходных смен нельзя: пересечения посчитаются дважды; вложенная смена не должна ни расширять, ни сокращать остров, что обеспечивает max. Касание концами (10:30 и 10:30) объединяется, но на сумму влияния не имеет. Сортировка в окне по (starts, ends) делает результат детерминированным. Минуты получаются из extract(epoch FROM …)/60; округление безопасно только если смены на целые минуты, иначе оставляйте numeric.'
+- code: |
+    CREATE TEMP TABLE shifts(room text NOT NULL, starts timestamp NOT NULL, ends timestamp NOT NULL);
+    INSERT INTO shifts VALUES
+    ('A','2026-04-01 09:00','2026-04-01 10:00'),
+    ('A','2026-04-01 09:30','2026-04-01 10:30'),
+    ('A','2026-04-01 10:30','2026-04-01 11:00'),
+    ('A','2026-04-01 13:00','2026-04-01 14:00'),
+    ('A','2026-04-01 13:15','2026-04-01 13:45'),
+    ('B','2026-04-01 08:00','2026-04-01 12:00'),
+    ('B','2026-04-01 09:00','2026-04-01 10:00'),
+    ('B','2026-04-01 12:30','2026-04-01 13:00');
+    WITH marked AS (
+      SELECT room, starts, ends,
+             max(ends) OVER (PARTITION BY room ORDER BY starts, ends
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_end
+      FROM shifts
+    ), grouped AS (
+      SELECT *, count(*) FILTER (WHERE prev_end IS NULL OR starts > prev_end)
+                  OVER (PARTITION BY room ORDER BY starts, ends) AS grp
+      FROM marked
+    ), merged AS (
+      SELECT room, grp, min(starts) AS s, max(ends) AS e FROM grouped GROUP BY room, grp
+    )
+    SELECT room, round(sum(extract(epoch FROM e - s)) / 60) AS covered_minutes
+    FROM merged GROUP BY room ORDER BY room;
+  lang: sql
+  runnable: true
+  expect: |
+    A|180
+    B|270
+- warning: 'Сравнение с максимумом, а не с концом непосредственно предыдущей смены, обязательно: вложенная короткая смена иначе «закроет» остров раньше времени. Строгое «>» при объединении касающихся смен допустимо для суммы, но поменяйте условие, если нужно считать число островов.'
+sources:
+- https://www.postgresql.org/docs/15/tutorial-window.html
+- https://www.postgresql.org/docs/15/functions-window.html

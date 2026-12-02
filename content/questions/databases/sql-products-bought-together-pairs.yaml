@@ -1,0 +1,38 @@
+slug: sql-products-bought-together-pairs
+title: Товары, которые покупают вместе
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица order_items(order_id int, product text) содержит строки заказов; один товар может встретиться в заказе несколько раз (разные строки). Найдите неупорядоченные пары товаров, которые встречались в одном заказе минимум в двух разных заказах. Верните product_a < product_b, число заказов, сортировка по числу заказов по убыванию, затем по названиям. Пример: пара bread и milk в заказах 1, 2 и 4 даёт 3, даже если в заказе 1 молоко записано дважды.'
+answer:
+- p: 'Сначала уберите дубликаты (order_id, product), затем соедините таблицу саму с собой по order_id с условием a.product < b.product: так каждая неупорядоченная пара появляется один раз. Сгруппируйте по паре и оставьте count(*) ≥ 2.'
+- h: Ход решения
+- p: 'Условие a.product < b.product одновременно убирает пару товара с самим собой и зеркальные дубликаты (A, B) и (B, A). Дедупликация до соединения важна: если молоко записано в заказе двумя строками, соединение породит две пары bread+milk для одного заказа и завысит счётчик. Группа по паре считает количество заказов, потому что после DISTINCT в каждом заказе товар представлен одной строкой. HAVING применяется после агрегирования, поэтому фильтр WHERE по count невозможен. Для больших заказов число пар растёт квадратично от размера заказа: на реальных данных ограничивают заказы с очень длинными корзинами или считают пары по частым товарам. Для сравнения регистр и пробелы названий надо нормализовать заранее.'
+- code: |
+    CREATE TEMP TABLE order_items(order_id int NOT NULL, product text NOT NULL);
+    INSERT INTO order_items VALUES
+    (1,'bread'),(1,'milk'),(1,'milk'),(1,'jam'),
+    (2,'bread'),(2,'milk'),
+    (3,'milk'),(3,'jam'),
+    (4,'bread'),(4,'jam'),(4,'milk'),
+    (5,'tea');
+    WITH items AS (
+      SELECT DISTINCT order_id, product FROM order_items
+    )
+    SELECT a.product, b.product, count(*) AS orders
+    FROM items a
+    JOIN items b ON b.order_id = a.order_id AND a.product < b.product
+    GROUP BY a.product, b.product
+    HAVING count(*) >= 2
+    ORDER BY orders DESC, a.product, b.product;
+  lang: sql
+  runnable: true
+  expect: |
+    bread|milk|3
+    jam|milk|3
+    bread|jam|2
+- warning: Без DISTINCT пара считается по строкам, а не по заказам. Условие <> вместо < вернёт каждую пару дважды. Товар с NULL названием не сравнится и выпадет из пар; решите заранее, как с ним поступать.
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html
+- https://www.postgresql.org/docs/15/sql-select.html

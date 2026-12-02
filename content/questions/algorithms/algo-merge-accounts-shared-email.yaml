@@ -1,0 +1,68 @@
+slug: algo-merge-accounts-shared-email
+title: Склеить профили с общими email
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны профили; каждый профиль — непустой список email, возможно с повторами внутри списка. Два профиля относятся к одному человеку, если у них есть хотя бы один общий email, причём связь транзитивна: профили A и C склеиваются, если A делит email с B, а B — с C. Верните список людей: для каждого — отсортированный список его уникальных email; сами списки отсортируйте по первому email. Пример: [["a","b"],["b","c"],["d"]] → [["a","b","c"],["d"]]. Пример: [["x","y"],["y"],["x","z"]] → [["x","y","z"]].'
+answer:
+- p: 'Свяжите профили через общие email системой непересекающихся множеств (union-find): для каждого email запоминайте первый профиль, где он встретился, и объединяйте с ним остальные. В конце соберите email по корням. Время почти линейное, O(E·α(N)) плюс сортировка итогового результата.'
+- h: Идея и инвариант
+- p: 'Инвариант DSU: профили одного множества уже известно принадлежат одному человеку. Словарь first[email] хранит индекс профиля, который первым назвал этот email. Увидев тот же email у профиля j, делаем union(first[email], j). Транзитивность получается автоматически: цепочка A–B–C сливается через два union. После обработки всех профилей группируем email по find(i), убираем повторы множеством и сортируем. Альтернатива — обход графа в ширину, где вершины — email, а ребра соединяют email одного профиля; DSU проще, если не нужна сама структура связей. Для сжатия путей достаточно итеративного find, чтобы не упереться в лимит рекурсии на длинных цепочках.'
+- h: Код
+- code: |
+    def merge_accounts(profiles):
+        parent = list(range(len(profiles)))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        first = {}
+        for i, emails in enumerate(profiles):
+            for e in emails:
+                if e in first:
+                    a, b = find(first[e]), find(i)
+                    if a != b:
+                        parent[b] = a
+                else:
+                    first[e] = i
+        groups = {}
+        for i, emails in enumerate(profiles):
+            groups.setdefault(find(i), set()).update(emails)
+        return sorted(sorted(g) for g in groups.values())
+
+
+    def brute(profiles):
+        sets = [set(p) for p in profiles]
+        changed = True
+        while changed:
+            changed = False
+            for i in range(len(sets)):
+                for j in range(i + 1, len(sets)):
+                    if sets[i] & sets[j]:
+                        sets[i] |= sets[j]
+                        del sets[j]
+                        changed = True
+                        break
+                if changed:
+                    break
+        return sorted(sorted(s) for s in sets)
+
+
+    assert merge_accounts([["a", "b"], ["b", "c"], ["d"]]) == [["a", "b", "c"], ["d"]]
+    assert merge_accounts([["x", "y"], ["y"], ["x", "z"]]) == [["x", "y", "z"]]
+    assert merge_accounts([]) == [] and merge_accounts([["q", "q"]]) == [["q"]]
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(E·α(N) + E log E) с учётом сортировки email, память O(E) на словарь и группы; E — общее число email, N — число профилей.
+- warning: 'Склеивать по имени человека нельзя: однофамильцы с разными email — разные люди. Не забывайте убирать дубли внутри профиля и сортировать результат; без этого вывод зависит от порядка входа.'
+sources:
+- https://en.wikipedia.org/wiki/Disjoint-set_data_structure
+- https://leetcode.com/problems/accounts-merge/

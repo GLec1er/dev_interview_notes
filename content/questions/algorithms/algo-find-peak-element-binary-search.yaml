@@ -1,0 +1,54 @@
+slug: algo-find-peak-element-binary-search
+title: Найти пик за логарифм
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив целых чисел, в котором соседние элементы различны. Пиком называется индекс i, для которого nums[i] строго больше обоих соседей; за пределами массива считаем значения равными минус бесконечности. Верните индекс любого пика за O(log n). Пример: [1, 2, 3, 1] → 2; [1, 3, 2, 4, 1] → 1 или 3; [5] → 0; [1, 2] → 1. Проверяется, что вернувшийся индекс действительно пик.'
+answer:
+- p: 'Двоичный поиск по индексу: сравниваем nums[mid] и nums[mid+1]. Если элемент слева меньше правого соседа, пик существует справа (подъём не может продолжаться вечно), иначе — в левой половине включая mid. Каждый шаг сужает отрезок вдвое, O(log n).'
+- h: Идея и инвариант
+- p: 'Инвариант: в текущем отрезке [lo, hi] точно есть пик, при этом nums[lo−1] < nums[lo] (или lo = 0) и nums[hi] > nums[hi+1] (или hi = n−1). Если nums[mid] < nums[mid+1], двигаясь вправо по возрастающему склону, мы либо упрёмся в пик, либо дойдём до конца массива, где граница даёт −∞; значит, отрезок [mid+1, hi] содержит пик, и lo = mid+1. Иначе nums[mid] > nums[mid+1], и аналогично пик есть в [lo, mid], hi = mid. Равных соседей быть не может по условию — иначе сравнение теряет смысл. Линейный поиск тоже корректен, но не удовлетворяет требованию к времени.'
+- h: Код
+- code: |
+    import random
+
+
+    def find_peak(nums):
+        lo, hi = 0, len(nums) - 1
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if nums[mid] < nums[mid + 1]:
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo
+
+
+    def is_peak(nums, i):
+        left = nums[i - 1] if i > 0 else float("-inf")
+        right = nums[i + 1] if i + 1 < len(nums) else float("-inf")
+        return nums[i] > left and nums[i] > right
+
+
+    assert find_peak([1, 2, 3, 1]) == 2
+    assert find_peak([5]) == 0 and find_peak([1, 2]) == 1
+    for _ in range(1000):
+        n = random.randint(1, 9)
+        a = [random.randint(0, 30)]
+        while len(a) < n:
+            x = random.randint(0, 30)
+            if x != a[-1]:
+                a.append(x)
+        assert is_peak(a, find_peak(a))
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(log n), память O(1).
+- warning: Сравнивайте с правым соседом, а не с левым, и сдвигайте hi = mid (а не mid − 1), иначе можно потерять единственный пик. Алгоритм возвращает какой-то пик, а не глобальный максимум.
+sources:
+- https://leetcode.com/problems/find-peak-element/
+- https://docs.python.org/3/library/bisect.html
