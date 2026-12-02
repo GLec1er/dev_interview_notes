@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -29,12 +29,12 @@ import { EmptyState, FilterBar, PageHeader, SearchInput } from '../../components
 import { radius, useTokens, wideFrame } from '../../theme/tokens';
 import { plural } from '../../utils/difficulty';
 import { ProgressStrip } from './ProgressStrip';
-import { DEFAULT_SORT_BY, DEFAULT_SORT_DIR, QuestionsFilters } from './QuestionsFilters';
+import { QuestionsFilters } from './QuestionsFilters';
+import { DEFAULT_SORT_BY, DEFAULT_SORT_DIR, LIMITS, applyPatch, hasActiveFilters, parseListState, serializeListState } from './urlState';
+import type { ListState } from './urlState';
 import { QuestionListItem } from './QuestionListItem';
 import { CreateQuestionDialog } from './CreateQuestionDialog';
 
-const LIMITS = [5, 10, 20, 50];
-const DEFAULT_LIMIT = 10;
 const QUESTION_FORMS: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
 
 const NO_COUNTS = { easy: 0, medium: 0, hard: 0 };
@@ -51,18 +51,44 @@ export const QuestionsPage = () => {
   const categories = useMemo(() => (categoriesQuery.data ?? []).filter((cat) => cat.is_active), [categoriesQuery.data]);
   const isLoadingCategories = categoriesQuery.isPending;
 
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(DEFAULT_LIMIT);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [difficulty, setDifficulty] = useState<string>('');
-  const [isCompletedFilter, setIsCompletedFilter] = useState<boolean | undefined>(undefined);
-  const [sortBy, setSortBy] = useState<string>(DEFAULT_SORT_BY);
-  const [sortDir, setSortDir] = useState<string>(DEFAULT_SORT_DIR);
   const [openDialog, setOpenDialog] = useState(false);
 
+  // Всё состояние списка живёт в URL: Back/forward и перезагрузка восстанавливают фильтры и страницу.
+  const state = useMemo(() => parseListState(searchParams), [searchParams]);
+  const { page, limit, sort: sortBy, dir: sortDir, difficulty, completed: isCompletedFilter } = state;
+  const debouncedSearch = state.q;
+  const latestParams = useRef(searchParams);
+  latestParams.current = searchParams;
+
+  // Любое изменение, кроме номера страницы, сбрасывает page. Скролл при смене фильтра не сбрасываем.
+  const update = (patch: Partial<ListState>, opts: { replace?: boolean } = {}) => {
+    const current = latestParams.current;
+    const next = serializeListState(applyPatch(parseListState(current), patch), current);
+    if (next.toString() === current.toString()) return;
+    setSearchParams(next, { replace: opts.replace ?? false, preventScrollReset: !('page' in patch) });
+  };
+
+  // Поле поиска отзывчивое (локальное состояние), в URL пишется с задержкой через replace.
+  const [search, setSearch] = useState(state.q);
+  const lastWrittenQ = useRef(state.q);
+  useEffect(() => {
+    if (state.q === lastWrittenQ.current) return;
+    lastWrittenQ.current = state.q;
+    setSearch(state.q);
+  }, [state.q]);
+  useEffect(() => {
+    const query = search.trim();
+    if (query === lastWrittenQ.current) return;
+    const timer = setTimeout(() => {
+      lastWrittenQ.current = query;
+      update({ q: query }, { replace: true });
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   // Категория хранится в URL как slug (?category=python), API ждёт id.
-  const categorySlug = searchParams.get('category') ?? '';
+  const categorySlug = state.category;
   const categoryId = useMemo(
     () => (categorySlug ? (categories.find((cat) => cat.slug === categorySlug)?.id ?? '') : ''),
     [categories, categorySlug],
@@ -73,25 +99,10 @@ export const QuestionsPage = () => {
   // Неизвестный или неактивный slug иначе молча показал бы все вопросы под видом фильтра.
   useEffect(() => {
     if (!unknownCategory) return;
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete('category');
-        return next;
-      },
-      { replace: true },
-    );
+    const next = new URLSearchParams(latestParams.current);
+    next.delete('category');
+    setSearchParams(next, { replace: true, preventScrollReset: true });
   }, [unknownCategory, setSearchParams]);
-
-  useEffect(() => {
-    const query = search.trim();
-    if (query === debouncedSearch) return;
-    const timer = setTimeout(() => {
-      setDebouncedSearch(query);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search, debouncedSearch]);
 
   const statsQuery = useCompletionStats();
   const completion = statsQuery.data
@@ -125,42 +136,19 @@ export const QuestionsPage = () => {
 
   const visibleQuestions = result?.items ?? [];
 
-  const setCategoryParam = (slug: string) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (slug) next.set('category', slug);
-        else next.delete('category');
-        return next;
-      },
-      { replace: true },
-    );
-  };
-
-  const handleCategoryChange = (id: string) => {
-    setCategoryParam(categories.find((cat) => cat.id === id)?.slug ?? '');
-    setPage(1);
-  };
-
-  const handleDifficultyChange = (value: string) => {
-    setDifficulty(value);
-    setPage(1);
-  };
-
-  const handleCompletionFilterSelect = (filter: boolean | undefined) => {
-    setIsCompletedFilter(filter);
-    setPage(1);
-  };
+  const handleCategoryChange = (id: string) => update({ category: categories.find((cat) => cat.id === id)?.slug ?? '' });
+  const handleDifficultyChange = (value: string) => update({ difficulty: value as ListState['difficulty'] });
+  const handleCompletionFilterSelect = (filter: boolean | undefined) => update({ completed: filter });
+  const setSortBy = (value: string) => update({ sort: value });
+  const setSortDir = (value: string) => update({ dir: value as ListState['dir'] });
+  const setPage = (value: number) => update({ page: value });
 
   const handleResetFilters = () => {
+    lastWrittenQ.current = '';
     setSearch('');
-    setDebouncedSearch('');
-    setDifficulty('');
-    setCategoryParam('');
-    setIsCompletedFilter(undefined);
-    setPage(1);
-    setSortBy(DEFAULT_SORT_BY);
-    setSortDir(DEFAULT_SORT_DIR);
+    const next = new URLSearchParams(searchParams);
+    for (const key of ['category', 'q', 'difficulty', 'status', 'sort', 'dir', 'page', 'limit']) next.delete(key);
+    setSearchParams(next, { preventScrollReset: true });
   };
 
   const handleQuestionCreated = () => {
@@ -169,11 +157,13 @@ export const QuestionsPage = () => {
     void qc.invalidateQueries({ queryKey: ['categories'] });
   };
 
-  const isSortChanged = sortBy !== DEFAULT_SORT_BY || sortDir !== DEFAULT_SORT_DIR;
-  const activeCount = [Boolean(categorySlug), Boolean(difficulty), isCompletedFilter !== undefined, isSortChanged].filter(
-    Boolean,
-  ).length;
-  const hasAnyFilter = activeCount > 0 || Boolean(debouncedSearch);
+  const activeCount = [
+    Boolean(categorySlug),
+    Boolean(difficulty),
+    isCompletedFilter !== undefined,
+    sortBy !== DEFAULT_SORT_BY || sortDir !== DEFAULT_SORT_DIR,
+  ].filter(Boolean).length;
+  const hasAnyFilter = hasActiveFilters(state);
 
   const description = isLoading && !result
     ? 'Обновляем список вопросов…'
@@ -327,15 +317,9 @@ export const QuestionsPage = () => {
             isCompleted={isCompletedFilter}
             onCompletedChange={handleCompletionFilterSelect}
             sortBy={sortBy}
-            onSortByChange={(value) => {
-              setSortBy(value);
-              setPage(1);
-            }}
+            onSortByChange={setSortBy}
             sortDir={sortDir}
-            onSortDirChange={(value) => {
-              setSortDir(value);
-              setPage(1);
-            }}
+            onSortDirChange={setSortDir}
             categories={categories}
             isLoadingCategories={isLoadingCategories}
           />
@@ -350,9 +334,9 @@ export const QuestionsPage = () => {
             isCompleted={isCompletedFilter}
             onCompletedChange={handleCompletionFilterSelect}
             sortBy={sortBy}
-            onSortByChange={(value) => { setSortBy(value); setPage(1); }}
+            onSortByChange={setSortBy}
             sortDir={sortDir}
-            onSortDirChange={(value) => { setSortDir(value); setPage(1); }}
+            onSortDirChange={setSortDir}
             categories={categories}
             isLoadingCategories={isLoadingCategories}
             showCategory={false}
@@ -363,7 +347,7 @@ export const QuestionsPage = () => {
         </Box>
 
         <Box sx={{ display: 'block', maxWidth: { xs: 220, sm: 240 }, '@media (min-width:1024px)': { display: 'none' } }}>
-          <QuestionsFilters categoryId={categoryId} onCategoryChange={handleCategoryChange} difficulty={difficulty} onDifficultyChange={handleDifficultyChange} isCompleted={isCompletedFilter} onCompletedChange={handleCompletionFilterSelect} sortBy={sortBy} onSortByChange={value => { setSortBy(value); setPage(1); }} sortDir={sortDir} onSortDirChange={value => { setSortDir(value); setPage(1); }} categories={categories} isLoadingCategories={isLoadingCategories} showCategory={false} showDifficulty={false} showStatus={false} showSortDirection={false} />
+          <QuestionsFilters categoryId={categoryId} onCategoryChange={handleCategoryChange} difficulty={difficulty} onDifficultyChange={handleDifficultyChange} isCompleted={isCompletedFilter} onCompletedChange={handleCompletionFilterSelect} sortBy={sortBy} onSortByChange={setSortBy} sortDir={sortDir} onSortDirChange={setSortDir} categories={categories} isLoadingCategories={isLoadingCategories} showCategory={false} showDifficulty={false} showStatus={false} showSortDirection={false} />
         </Box>
 
         {nextEnabled && (nextQuestion || nextLoading || isLoading) && <Box aria-busy={isLoading || nextLoading} sx={{ height: 96, boxSizing: 'border-box', px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, border: `1px solid ${c.border}`, borderLeft: `3px solid ${c.accent}`, borderRadius: '6px', bgcolor: c.accentSoft, minWidth: 0 }}>
@@ -393,10 +377,7 @@ export const QuestionsPage = () => {
                 label="На странице"
                 value={String(limit)}
                 disabled={isLoading}
-                onChange={(e) => {
-                  setLimit(Number(e.target.value));
-                  setPage(1);
-                }}
+                onChange={(e) => update({ limit: Number(e.target.value) })}
               >
                 {LIMITS.map((n) => (
                   <MenuItem key={n} value={String(n)}>

@@ -11,9 +11,6 @@ const SORT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'difficulty', label: 'Сложность' },
 ];
 
-export const DEFAULT_SORT_BY = 'updated_at';
-export const DEFAULT_SORT_DIR = 'desc';
-
 const controlSx = { minWidth: { xs: '100%', md: 160 } };
 
 interface QuestionsFiltersProps {
