@@ -58,7 +58,7 @@
 ## Секреты и окружение
 
 - `DEBUG` по умолчанию теперь `false`; SQL-эхо включается только `DB_ECHO=true`. Если в прод-`.env` явно стоит `DEBUG=true`, старт в production упадёт (проверка из фазы 0).
-- Новые необязательные переменные: `SERVER_TIMING` (по умолчанию `true`, заголовок `Server-Timing`), `LOG_LEVEL` (по умолчанию `INFO`; в production DEBUG игнорируется).
+- Новые необязательные переменные: `SERVER_TIMING` (заголовок `Server-Timing`: по умолчанию включён вне production и выключен в production), `LOG_LEVEL` (по умолчанию `INFO`; в production DEBUG игнорируется).
 - В логах production теперь JSON на stdout без файлов; каталог `logs/` внутри контейнера больше не нужен.
 - Образ api работает не от root (uid 10001): если на хосте смонтированы тома в `/app`, права нужно проверить (в prod-compose таких томов нет).
 

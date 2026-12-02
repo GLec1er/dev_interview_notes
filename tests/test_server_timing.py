@@ -40,3 +40,14 @@ async def test_server_timing_can_be_disabled():
     names = [m.cls.__name__ for m in create_app(off).user_middleware]
     assert "ServerTimingMiddleware" not in names
     assert "RequestIdMiddleware" in names
+
+
+def test_server_timing_default_depends_on_environment(monkeypatch):
+    from app.core.configs.app import AppSettings
+
+    monkeypatch.delenv("SERVER_TIMING", raising=False)
+    assert AppSettings(ENVIRONMENT="production").server_timing is False
+    assert AppSettings(ENVIRONMENT="Production").server_timing is False
+    assert AppSettings(ENVIRONMENT="development").server_timing is True
+    assert AppSettings(ENVIRONMENT="production", SERVER_TIMING="true").server_timing is True
+    assert AppSettings(ENVIRONMENT="development", SERVER_TIMING="false").server_timing is False

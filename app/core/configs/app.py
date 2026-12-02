@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,9 +27,12 @@ class AppSettings(BaseSettings):
     # Режим работы
     debug: bool = Field(default=False, description="Режим отладки", alias="DEBUG")
     environment: str = Field(default="development", description="Окружение", alias="ENVIRONMENT")
-    server_timing: bool = Field(
-        default=True,
-        description="Заголовок Server-Timing (длительность и число SQL)",
+    server_timing: bool | None = Field(
+        default=None,
+        description=(
+            "Заголовок Server-Timing (длительность и число SQL). Не задан: включён вне "
+            "production и выключен в production (заголовок раскрывает число запросов и время)"
+        ),
         alias="SERVER_TIMING",
     )
     log_level: str = Field(default="INFO", description="Уровень логирования", alias="LOG_LEVEL")
@@ -61,6 +64,12 @@ class AppSettings(BaseSettings):
 
             return json.loads(value)
         return value
+
+    @model_validator(mode="after")
+    def default_server_timing(self):
+        if self.server_timing is None:
+            self.server_timing = self.environment.strip().lower() != "production"
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
