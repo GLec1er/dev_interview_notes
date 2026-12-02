@@ -31,6 +31,11 @@ describe('QuestionListItem completion toggle', () => {
   it('updates optimistically on a double click and settles on the right final state', async () => {
     const server_completed = new Set<string>();
     const calls: string[] = [];
+    // POST answers only when the test releases it, so the optimistic state is checked while the request is in flight
+    let releasePost: () => void = () => {};
+    const postGate = new Promise<void>((r) => {
+      releasePost = r;
+    });
     server.use(
       http.get(`${BASE}/auth/me`, () => HttpResponse.json({ id: 'u1', email: 'a@b.c' })),
       http.get(`${BASE}/me/progress`, () =>
@@ -38,7 +43,7 @@ describe('QuestionListItem completion toggle', () => {
       ),
       http.post(`${BASE}/questions/q1/complete`, async () => {
         calls.push('POST');
-        await new Promise((r) => setTimeout(r, 30));
+        await postGate;
         server_completed.add('q1');
         return HttpResponse.json({ success: true });
       }),
@@ -75,6 +80,7 @@ describe('QuestionListItem completion toggle', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Снять отметку о выполнении' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Отметить выполненным' })).toHaveAttribute('aria-pressed', 'false'));
+    releasePost();
 
     await waitFor(() => expect(calls).toEqual(['POST', 'DELETE']));
     await waitFor(() => expect(client.isMutating()).toBe(0));
