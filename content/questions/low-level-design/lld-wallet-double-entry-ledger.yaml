@@ -1,0 +1,43 @@
+slug: lld-wallet-double-entry-ledger
+title: Кошелёк с журналом проводок и идемпотентными переводами
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Спроектируйте модуль внутреннего кошелька. Деньги хранятся в целых копейках, каждый перевод записывается в неизменяемый журнал двумя проводками (списание и зачисление), а баланс счёта не может уйти ниже нуля, кроме системных счетов.
+- p: '- `Ledger()`; `open(acc, allow_negative=False)`, `transfer(key, src, dst, cents) -> entry_id`, `balance(acc)`, `audit()`.
+
+    - `key` — ключ идемпотентности клиента: повтор того же перевода возвращает прежний `entry_id` без нового движения денег; тот же ключ с другими параметрами — `KeyConflict`.
+
+    - Ошибки: неизвестный счёт, `InsufficientFunds`, перевод на себя, нецелая или неположительная сумма — `ValueError`.
+
+    - Инвариант: сумма всех балансов всегда равна нулю (деньги не создаются из воздуха; внешний мир моделируется системным счётом, которому разрешён минус).
+
+    - Журнал только добавляется; баланс совпадает с суммой проводок счёта.
+
+    - Параллельные списания не должны привести к отрицательному балансу.'
+answer:
+- p: 'Двойная запись: каждый перевод — две проводки с одним `entry_id` и суммой +c / −c. Поэтому сумма всех проводок равна нулю по построению, а любое расхождение сразу видно в `audit()`. Проверка остатка, запись проводок и запоминание ключа идемпотентности выполняются в одной критической секции: иначе два параллельных списания по 60 с баланса 100 оба пройдут проверку.'
+- h: Состояние и интерфейс
+- p: '`bal: acc -> int` (кэш), `entries: list[(entry_id, acc, delta)]` (источник истины) и `keys: key -> (параметры, entry_id)`. Баланс хранится в кэше для скорости, но `audit()` пересчитывает его из журнала: кэш — оптимизация, а не второй источник истины. Деньги — только `int`: `float` теряет копейки, а `Decimal` нужен лишь при пересчёте валют и процентов.'
+- h: Инварианты
+- p: 1) Для каждого `entry_id` ровно две проводки с суммой ноль. 2) `sum(bal.values()) == 0`. 3) Для несистемного счёта `bal >= 0` после каждой операции. 4) Один `key` соответствует не более чем одному движению денег. Нарушение любого из пунктов — баг, который `audit()` должен находить.
+- h: Контракт ошибок
+- p: 'Результат неуспешного перевода (`InsufficientFunds`) в таблице ключей не запоминается: у клиента есть право повторить тот же ключ после пополнения. Успешный результат запоминается навсегда (в реальной системе — на срок хранения ключей). Тот же ключ с другой суммой — это баг клиента, и он получает `KeyConflict`, а не тихий возврат старого результата.'
+- h: Конкуренция
+- p: 'В памяти достаточно одного замка. В реальной БД эквивалент — транзакция с `SELECT ... FOR UPDATE` по обоим счетам в порядке возрастания id (против взаимных блокировок) и уникальный индекс по ключу идемпотентности: вторая вставка падает, и клиент читает уже записанный результат.'
+- h: Тесты
+- p: 'Остаток 100, десять потоков списывают по 30: успешных ровно три, итоговый баланс 10. Повтор по ключу возвращает тот же id и не меняет баланс. Конфликт ключа. `audit()` после случайной серии переводов.'
+- h: Реализация и тесты
+- code: "import threading\n\nclass LedgerError(Exception): pass\nclass UnknownAccount(LedgerError): pass\nclass InsufficientFunds(LedgerError): pass\nclass KeyConflict(LedgerError): pass\n\nclass Ledger:\n    def __init__(self):\n        self._bal, self._neg, self._entries, self._keys = {}, set(), [], {}\n        self._lock = threading.Lock()\n\n    def open(self, acc, allow_negative=False):\n        with self._lock:\n            self._bal.setdefault(acc, 0)\n            if allow_negative:\n                self._neg.add(acc)\n\n    def balance(self, acc):\n        with self._lock:\n            if acc not in self._bal:\n                raise UnknownAccount(acc)\n            return self._bal[acc]\n\n    def transfer(self, key, src, dst, cents):\n        if type(cents) is not int or cents <= 0 or src == dst:\n            raise ValueError((src, dst, cents))\n        with self._lock:\n            req = (src, dst, cents)\n            if key in self._keys:\n                if self._keys[key][0]\
+    \ != req:\n                    raise KeyConflict(key)\n                return self._keys[key][1]\n            for a in (src, dst):\n                if a not in self._bal:\n                    raise UnknownAccount(a)\n            if src not in self._neg and self._bal[src] < cents:\n                raise InsufficientFunds(src)\n            eid = len(self._entries) // 2 + 1\n            self._entries += [(eid, src, -cents), (eid, dst, cents)]\n            self._bal[src] -= cents\n            self._bal[dst] += cents\n            self._keys[key] = (req, eid)\n            return eid\n\n    def audit(self):\n        with self._lock:\n            calc = dict.fromkeys(self._bal, 0)\n            for _, acc, d in self._entries:\n                calc[acc] += d\n            assert calc == self._bal and sum(calc.values()) == 0\n            assert all(b >= 0 for a, b in calc.items() if a not in self._neg)\n\nL = Ledger(); L.open(\"bank\", True); L.open(\"u1\"); L.open(\"u2\")\ne1 = L.transfer(\"k1\"\
+    , \"bank\", \"u1\", 100)\nassert L.transfer(\"k1\", \"bank\", \"u1\", 100) == e1 and L.balance(\"u1\") == 100\ntry: L.transfer(\"k1\", \"bank\", \"u1\", 5); assert False\nexcept KeyConflict: pass\nfor bad in [((\"k2\", \"u1\", \"u1\", 5)), (\"k2\", \"u1\", \"u2\", 0), (\"k2\", \"u1\", \"u2\", 1.5)]:\n    try: L.transfer(*bad); assert False\n    except ValueError: pass\ntry: L.transfer(\"k3\", \"u1\", \"zz\", 5); assert False\nexcept UnknownAccount: pass\nok = []\ndef w(i):\n    try: L.transfer(\"t%d\" % i, \"u1\", \"u2\", 30); ok.append(i)\n    except InsufficientFunds: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(10)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(ok) == 3 and L.balance(\"u1\") == 10 and L.balance(\"u2\") == 90\nL.audit()\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не проверяйте баланс до взятия блокировки и не вычисляйте новый баланс как `balance(src) - cents` вне критической секции: классическая потерянная запись. Не храните деньги во `float` и не запоминайте результат неуспешного перевода под тем же ключом.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/decimal.html

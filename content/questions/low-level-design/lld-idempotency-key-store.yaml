@@ -1,0 +1,43 @@
+slug: lld-idempotency-key-store
+title: Хранилище ключей идемпотентности с параллельными повторами
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Платёжный API получает запросы с заголовком `Idempotency-Key`. Клиент при таймауте повторяет запрос, иногда параллельно с ещё выполняющимся первым. Реализуйте обёртку, которая гарантирует единственное выполнение операции на ключ.
+- p: '- `IdempotencyStore()`; `run(key, fingerprint, fn) -> result`.
+
+    - Первый вызов с ключом выполняет `fn()` и запоминает результат; следующие вызовы с тем же ключом и тем же `fingerprint` возвращают сохранённый результат без выполнения `fn`.
+
+    - Повтор, пришедший во время выполнения первого, ждёт его завершения и получает тот же результат.
+
+    - Тот же ключ с другим `fingerprint` (другим телом запроса) — `KeyConflict`.
+
+    - Если `fn` упала, ключ освобождается: ждущие получают `RetryNeeded`, а следующая попытка выполнит `fn` заново.
+
+    - Восемь параллельных вызовов с одним ключом: `fn` исполняется один раз, все получают один результат.'
+answer:
+- p: 'На ключ хранится запись `{fingerprint, done: Event, result, failed}`. Под коротким замком решается лишь, кто владелец: первый создаёт запись и выполняет `fn` уже вне замка, остальные получают ту же запись и ждут `done`. Долгая операция вне замка не блокирует другие ключи, а общий замок защищает только словарь.'
+- h: Состояние и протокол
+- p: 'Три состояния ключа: нет записи, «выполняется», «завершён». Переход «нет записи → выполняется» совершается под замком и определяет единственного владельца. Ждущие держат ссылку на запись, а не на словарь: если владелец при ошибке удалит ключ из словаря, ждущие всё равно увидят `failed` на своей ссылке.'
+- h: Инварианты
+- p: '`fn` для одного ключа выполняется не более одного раза в каждый момент; при успехе — ровно один раз за всё время хранения; результат один и тот же для всех вызывающих. Конфликт отпечатка выявляется независимо от состояния записи — и пока она выполняется, и после завершения.'
+- h: Контракт ошибок
+- p: 'Исключение `fn` не кэшируется: ошибка может быть временной (таймаут банка), и клиенту нужно разрешить повтор. Но владелец получает исходное исключение, а ждущие — `RetryNeeded`, потому что чужое исключение им не принадлежит, и они сами решают, повторять ли. Если ошибки нужно кэшировать (детерминированный отказ валидации), это отдельное явное правило.'
+- h: Практические замечания
+- p: 'В базе данных запись «выполняется» делается вставкой со статусом и уникальным индексом по ключу, а ждущие опрашивают статус или получают `409 Conflict`; в памяти хватает `Event`. Нужен срок жизни записей (24 часа типично) и очистка. Отпечаток — хэш тела запроса: он защищает от случайного использования одного ключа для разных операций.'
+- h: Тесты
+- p: 'Восемь потоков с одним ключом при заблокированной `fn` (ворота `Event`): счётчик вызовов равен единице; тот же ключ с другим отпечатком; сбой владельца и успешный повтор после него.'
+- h: Реализация и тесты
+- code: "import threading, time\n\nclass KeyConflict(Exception): pass\nclass RetryNeeded(Exception): pass\n\nclass IdempotencyStore:\n    def __init__(self):\n        self._d, self._lock = {}, threading.Lock()\n\n    def run(self, key, fingerprint, fn):\n        with self._lock:\n            e = self._d.get(key)\n            owner = e is None\n            if owner:\n                e = self._d[key] = {\"fp\": fingerprint, \"done\": threading.Event(),\n                                    \"res\": None, \"failed\": False}\n            elif e[\"fp\"] != fingerprint:\n                raise KeyConflict(key)\n        if owner:\n            try:\n                e[\"res\"] = fn()\n            except BaseException:\n                e[\"failed\"] = True\n                with self._lock:\n                    del self._d[key]\n                raise\n            finally:\n                e[\"done\"].set()\n            return e[\"res\"]\n        e[\"done\"].wait()\n        if e[\"failed\"]:\n       \
+    \     raise RetryNeeded(key)\n        return e[\"res\"]\n\nst = IdempotencyStore(); calls = []; gate = threading.Event(); results = []\ndef slow():\n    calls.append(1); gate.wait(); return {\"charge\": 42}\ndef client():\n    results.append(st.run(\"k1\", \"body-A\", slow))\nts = [threading.Thread(target=client) for _ in range(8)]\n[t.start() for t in ts]\ngate.set(); [t.join() for t in ts]\nassert len(calls) == 1 and results == [{\"charge\": 42}] * 8\nassert st.run(\"k1\", \"body-A\", slow) == {\"charge\": 42} and len(calls) == 1\ntry: st.run(\"k1\", \"body-B\", slow); assert False\nexcept KeyConflict: pass\ndef boom(): raise RuntimeError(\"bank timeout\")\ntry: st.run(\"k2\", \"x\", boom); assert False\nexcept RuntimeError: pass\nassert st.run(\"k2\", \"x\", lambda: \"second try\") == \"second try\"\ng2, outcome = threading.Event(), []\ndef failing_owner():\n    g2.wait(); raise RuntimeError(\"late failure\")\ndef own():\n    try: st.run(\"k3\", \"x\", failing_owner)\n    except RuntimeError:\
+    \ outcome.append(\"owner\")\ndef wait():\n    try: st.run(\"k3\", \"x\", lambda: \"never\")\n    except RetryNeeded: outcome.append(\"waiter\")\na = threading.Thread(target=own); a.start()\nwhile \"k3\" not in st._d: pass\nb = threading.Thread(target=wait); b.start()\ntime.sleep(0.3)                      # ждущий успел встать на Event\ng2.set(); a.join(); b.join()\nassert sorted(outcome) == [\"owner\", \"waiter\"]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не держите общий замок на время выполнения `fn`: один медленный платёж остановит все остальные ключи. Не делайте «сначала проверить `key in cache`, потом выполнить»: два параллельных повтора оба увидят отсутствие записи и выполнят операцию дважды. Владельца определяет атомарная вставка записи.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/threading.html#threading.Event

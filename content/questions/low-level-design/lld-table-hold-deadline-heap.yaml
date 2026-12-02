@@ -1,0 +1,43 @@
+slug: lld-table-hold-deadline-heap
+title: Удержание столиков с очередью дедлайнов и ленивым удалением
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: 'В ресторане `n` столиков. Гость удерживает столик на `ttl` секунд, затем подтверждает или он освобождается. Операций много, и сканировать все удержания при каждом обращении слишком дорого: нужно освобождать просроченные удержания за амортизированный O(log n) на операцию.'
+- p: '- `Tables(n, ttl, clock)`; `hold(guest) -> table`; `extend(guest, table)`; `confirm(guest, table)`; `leave(table)`.
+
+    - Столик с наименьшим номером выдаётся первым; нет свободных — `NoTable`.
+
+    - Просроченное удержание (граница `now >= deadline`) освобождается и выдаётся другому; подтверждение просроченного — `HoldExpired`.
+
+    - `extend` переносит срок на `now + ttl` только владельцу и только пока удержание действует.
+
+    - Устаревшие записи очереди дедлайнов не должны освобождать столик, переданный затем другому гостю.
+
+    - Каждый столик либо свободен, либо в одном состоянии (удержан или занят), и никогда в обоих.'
+answer:
+- p: 'Две кучи: свободные столики и очередь дедлайнов `(deadline, seq, table)`. В начале каждой операции из очереди выбираются все записи с дедлайном `<= now`; запись освобождает столик, только если её порядковый номер `seq` совпадает с текущим номером удержания этого столика. Продление и освобождение не вычищают старые записи из кучи: они просто делают их «устаревшими», и проверка `seq` отбрасывает такую запись при извлечении. Это и есть ленивое удаление.'
+- h: Почему нужна версия записи
+- p: 'Удалять произвольный элемент из бинарной кучи нельзя за O(log n), поэтому при продлении мы добавляем новую запись, а старая остаётся. Если столик к моменту старого дедлайна уже передан другому гостю, то голая запись `(deadline, table)` освободила бы чужое удержание. Порядковый номер удержания `seq` — «версия»: он уникален для каждой выдачи и каждого продления, и запись актуальна, только если её `seq` равен текущему у столика.'
+- h: Состояние и инварианты
+- p: '`free` — куча свободных номеров, `res[table] = [guest, seq, state]` и `deadlines` — куча записей. Инварианты: 1) столик ровно в одном из мест — `free` или `res`; 2) у удержанного столика ровно одна актуальная запись в `deadlines`, ещё сколько-то устаревших; 3) подтверждённый столик не освобождается дедлайном. Размер очереди дедлайнов ограничен числом операций, а каждая запись извлекается не более одного раза, поэтому амортизированная цена одной операции — O(log n).'
+- h: Контракт ошибок
+- p: '`NoTable` — штатная нехватка. `HoldExpired` — гость опоздал, предлагаем начать заново. `extend` и `confirm` чужого столика отвечают тем же `HoldExpired`: так по ответу нельзя определить чужие удержания. `leave` освобождает подтверждённый столик, а освобождение свободного — `ValueError`.'
+- h: Сравнение с ленивой чисткой всего словаря
+- p: 'Задача об удержании места с TTL просматривает все удержания на каждой операции за O(m). Для малых залов это нормально и проще. Очередь дедлайнов окупается, когда удержаний тысячи, а доля просроченных мала: работа пропорциональна числу реально просроченных записей. Платой становятся устаревшие записи и дополнительная проверка версии.'
+- h: Тесты
+- p: Выдача по возрастанию; освобождение по дедлайну; продление переносит срок и оставляет устаревшую запись, которая не должна освободить столик; передача столика после освобождения и срабатывание старой записи; подтверждённый столик не освобождается; `check()` на случайной нагрузке.
+- h: Реализация и тесты
+- code: "import heapq, random\n\nclass TableError(Exception): pass\nclass NoTable(TableError): pass\nclass HoldExpired(TableError): pass\n\nclass Tables:\n    def __init__(self, n, ttl, clock):\n        self.free, self.res, self.dl = list(range(1, n + 1)), {}, []\n        self.n, self.ttl, self.clock, self._seq = n, ttl, clock, 0\n\n    def _expire(self):\n        now = self.clock()\n        while self.dl and self.dl[0][0] <= now:\n            _, seq, table = heapq.heappop(self.dl)\n            r = self.res.get(table)\n            if r and r[1] == seq and r[2] == \"held\":\n                del self.res[table]\n                heapq.heappush(self.free, table)\n\n    def _push(self, table):\n        self._seq += 1\n        self.res[table][1] = self._seq\n        heapq.heappush(self.dl, (self.clock() + self.ttl, self._seq, table))\n\n    def hold(self, guest):\n        self._expire()\n        if not self.free:\n            raise NoTable()\n        table = heapq.heappop(self.free)\n        self.res[table]\
+    \ = [guest, 0, \"held\"]\n        self._push(table)\n        return table\n\n    def _mine(self, guest, table):\n        self._expire()\n        r = self.res.get(table)\n        if r is None or r[0] != guest or r[2] != \"held\":\n            raise HoldExpired(table)\n        return r\n\n    def extend(self, guest, table):\n        self._mine(guest, table)\n        self._push(table)\n\n    def confirm(self, guest, table):\n        self._mine(guest, table)[2] = \"taken\"\n\n    def leave(self, table):\n        if table not in self.res:\n            raise ValueError(table)\n        del self.res[table]\n        heapq.heappush(self.free, table)\n\n    def check(self):\n        assert sorted(self.free + list(self.res)) == list(range(1, self.n + 1))\n\nt = [0]\nT_ = Tables(2, 10, lambda: t[0])\na = T_.hold(\"ann\"); b = T_.hold(\"bob\")\nassert (a, b) == (1, 2)\ntry: T_.hold(\"cat\"); assert False\nexcept NoTable: pass\nt[0] = 5; T_.extend(\"ann\", 1)                  # ann: до 15; в куче осталась\
+    \ старая запись (10)\nt[0] = 10\nassert T_.hold(\"cat\") == 2                      # столик bob освободился ровно на границе\ntry: T_.confirm(\"bob\", 2); assert False\nexcept HoldExpired: pass\nt[0] = 14; T_.confirm(\"ann\", 1)\nassert T_.res[1][0] == \"ann\" and T_.res[2][0] == \"cat\"   # старая запись ann (10) ничего не освободила\nt[0] = 20\nassert T_.hold(\"dan\") == 2 and T_.res[1][2] == \"taken\"   # cat истёк, подтверждённый 1 остался\nT_.leave(1); T_.check()\ntry: T_.leave(1); assert False\nexcept ValueError: pass\nt[0] = 100                                      # столик 2 у dan истёк, 1 свободен\nx = T_.hold(\"x\"); assert x == 1\nt[0] = 105; T_.leave(1); y = T_.hold(\"y\"); assert y == 1   # передали тот же столик (дедлайн 115)\nt[0] = 110                                      # дедлайн старой записи x (110) не трогает y\nassert T_.hold(\"z\") == 2 and T_.res[1][0] == \"y\"\nrandom.seed(4)\nfor _ in range(300):\n    t = [0]; T_ = Tables(3, 5, lambda: t[0])\n    for _ in range(80):\n\
+    \        t[0] += random.randint(0, 3)\n        g, tb = random.choice(\"abc\"), random.randint(1, 3)\n        try:\n            random.choice([lambda: T_.hold(g), lambda: T_.extend(g, tb), lambda: T_.confirm(g, tb),\n                           lambda: T_.leave(tb)])()\n        except (TableError, ValueError):\n            pass\n        T_.check()\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не освобождайте столик по записи очереди без проверки версии: после продления или передачи столика старая запись освободит чужое удержание. И не пытайтесь удалять произвольный элемент из `heapq` линейным поиском — вместо этого помечайте запись устаревшей.'
+sources:
+- https://docs.python.org/3/library/heapq.html

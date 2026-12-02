@@ -1,0 +1,43 @@
+slug: lld-adjacent-seats-block
+title: Покупка группы соседних мест в ряду
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Группа покупает `n` мест подряд в одном ряду зала. Нужно выбрать самый левый свободный блок из `n` подряд идущих мест и занять его атомарно.
+- p: '- `Hall({row: seats_count})`; `book_block(user, row, n) -> [seat numbers]`; `cancel(user, row, seats)`.
+
+    - Нумерация мест в ряду с 1; блок — непрерывный диапазон свободных мест; выбирается блок с наименьшим первым номером.
+
+    - Нет подходящего блока — `NoBlock`; неизвестный ряд — `UnknownRow`; `n < 1` или `n` больше ряда — `ValueError`.
+
+    - Бронь атомарна: никогда не занимается часть блока.
+
+    - `cancel` освобождает только места, принадлежащие этому пользователю, и всё-или-ничего: если среди указанных есть чужое или свободное место — `NotOwner` без изменений.
+
+    - Сложность поиска блока — O(длина ряда).'
+answer:
+- p: Ряд — массив владельцев (`None` = свободно). Один проход слева направо считает длину текущей серии свободных мест; как только серия достигает `n`, блок найден, причём он самый левый по построению. Затем те же места занимаются в той же критической секции. Из того, что и поиск, и запись выполняются под одним замком, следует атомарность.
+- h: Идея и инвариант
+- p: 'Инвариант прохода: `run` — число свободных мест, непрерывно заканчивающихся на текущем индексе. Когда `run == n`, блок — `[i-n+1 .. i]`. Первый найденный блок самый левый, потому что проход идёт слева направо и останавливается на первом. Это время O(m) на ряд из `m` мест и память O(1) сверх самого ряда.'
+- h: Состояние и интерфейс
+- p: '`rows: row -> list[owner|None]`. Номера мест наружу — с единицы, внутри — индексы с нуля: преобразование держим в двух местах (поиск и отмена) и покрываем тестом на граничных местах 1 и `m`, где ошибки «на единицу» самые частые.'
+- h: Контракт ошибок
+- p: '`NoBlock` — штатная ситуация: UI предлагает меньшую группу или раздельные места. Валидация `n` идёт до замка. `cancel` проверяет всё до первого изменения: сначала собираем индексы и проверяем владельца для каждого, затем освобождаем. Иначе исключение посередине оставит часть мест освобождённой.'
+- h: Варианты
+- p: Выбор блока по близости к центру ряда — тот же проход, но с выбором лучшего по метрике среди всех найденных блоков (O(m)). Несколько рядов подряд — перебор рядов в фиксированном порядке под замком зала. Сегментное дерево с максимальной свободной серией ускорит поиск до O(log m) при очень больших рядах, но для залов это перебор.
+- h: Тесты
+- p: 'Пустой ряд даёт места 1..n; после занятого центра блок ищется справа от дыры; блок ровно на последних местах; отсутствие блока при формально достаточном числе свободных мест (дыры по одному); частичная отмена чужих мест; гонка: двадцать групп по три в ряду из десяти — успешных ровно три, пересечений нет.'
+- h: Реализация и тесты
+- code: "import threading\n\nclass HallError(Exception): pass\nclass UnknownRow(HallError): pass\nclass NoBlock(HallError): pass\nclass NotOwner(HallError): pass\n\nclass Hall:\n    def __init__(self, rows):\n        self._rows = {r: [None] * m for r, m in rows.items()}\n        self._lock = threading.Lock()\n\n    def book_block(self, user, row, n):\n        with self._lock:\n            if row not in self._rows:\n                raise UnknownRow(row)\n            seats = self._rows[row]\n            if not 1 <= n <= len(seats):\n                raise ValueError(n)\n            run = 0\n            for i, owner in enumerate(seats):\n                run = run + 1 if owner is None else 0\n                if run == n:\n                    for j in range(i - n + 1, i + 1):\n                        seats[j] = user\n                    return list(range(i - n + 2, i + 2))\n            raise NoBlock((row, n))\n\n    def cancel(self, user, row, nums):\n        with self._lock:\n            seats\
+    \ = self._rows[row]\n            if any(not 1 <= s <= len(seats) or seats[s - 1] != user for s in nums):\n                raise NotOwner((user, nums))\n            for s in nums:\n                seats[s - 1] = None\n\nh = Hall({\"A\": 10, \"B\": 3})\nassert h.book_block(\"u1\", \"A\", 3) == [1, 2, 3]\nassert h.book_block(\"u2\", \"A\", 2) == [4, 5]\nh.cancel(\"u1\", \"A\", [2])                      # дыра в одно место\nassert h.book_block(\"u3\", \"A\", 2) == [6, 7]\nassert h.book_block(\"u4\", \"A\", 1) == [2]\nassert h.book_block(\"u5\", \"A\", 3) == [8, 9, 10]\ntry: h.book_block(\"u6\", \"A\", 1); assert False\nexcept NoBlock: pass\nh.cancel(\"u5\", \"A\", [9]); \ntry: h.book_block(\"u6\", \"A\", 2); assert False  # свободно одно место - блока из двух нет\nexcept NoBlock: pass\ntry: h.cancel(\"u1\", \"A\", [1, 2]); assert False  # место 2 уже у u4: ничего не меняется\nexcept NotOwner: pass\nassert h._rows[\"A\"][0] == \"u1\"\nfor bad in (0, 4):\n    try: h.book_block(\"u\", \"B\"\
+    , bad); assert False\n    except ValueError: pass\ntry: h.book_block(\"u\", \"Z\", 1); assert False\nexcept UnknownRow: pass\nh2 = Hall({\"R\": 10}); got = []\ndef w(i):\n    try: got.append(h2.book_block(\"g%d\" % i, \"R\", 3))\n    except NoBlock: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(20)]\n[t.start() for t in ts]; [t.join() for t in ts]\nflat = [s for g in got for s in g]\nassert len(got) == 3 and len(flat) == len(set(flat)) == 9\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не считайте, что блок есть, если свободных мест не меньше `n`: дыры по одному месту дают достаточное число свободных, но ни одного блока. Не занимайте места по одному в цикле с проверкой каждого: исключение или параллельный поток посередине оставляет группу разорванной.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/functions.html#enumerate

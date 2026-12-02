@@ -1,0 +1,44 @@
+slug: lld-recurring-booking-series
+title: 'Еженедельная серия броней: всё или ничего'
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: 'В календаре переговорных можно забронировать повторяющуюся встречу: один и тот же слот каждую неделю в течение `weeks` недель. Серия либо создаётся целиком, либо не создаётся вовсе, а при конфликте пользователь должен получить полный список недель, которые мешают.'
+- p: '- Время — целые минуты от общего начала отсчёта; неделя = 10080 минут; интервалы полуоткрытые `[start, end)`.
+
+    - `RecurringCalendar()`; `book_weekly(room, start, end, weeks) -> series_id`; `cancel_occurrence(series_id, i)`; `cancel_series(series_id)`; `occurrences(room)`.
+
+    - При конфликте — `SeriesConflict` с индексами всех конфликтующих недель (а не только первой); состояние не меняется.
+
+    - `weeks >= 1`; `start < end`; длительность не больше недели (иначе вхождения серии пересекали бы друг друга) — `ValueError`.
+
+    - Отмена одного вхождения освобождает только его; повторная отмена того же вхождения безопасна; неизвестная серия — `UnknownSeries`.
+
+    - Две параллельные серии на один слот: успешна не более чем одна.'
+answer:
+- p: 'Фаза проверки и фаза записи разделены и выполняются под одним замком: сначала строим все вхождения и собираем **все** конфликты со всеми существующими бронями; если список не пуст — исключение без побочных эффектов; иначе добавляем все вхождения. Конфликты собираем целиком, чтобы пользователь исправил серию за один шаг, а не по одной неделе за попытку.'
+- h: Состояние и интерфейс
+- p: '`busy[room]` — список `(start, end, series_id, idx)`, `series[sid] = (room, weeks)`. Вхождение серии определяется индексом `i`: `(start + i·WEEK, end + i·WEEK)`. Индексация вхождений делает «отменить третью неделю» точной операцией, не зависящей от дат.'
+- h: Инварианты
+- p: '1) Брони одной комнаты не пересекаются. 2) Серия состоит из вхождений с индексами `0..weeks-1`, часть которых может быть отменена по одному. 3) После успешного `book_weekly` присутствуют все `weeks` вхождений; после неуспешного — ни одного нового. Пункт 3 — суть атомарности: в тесте проверяется, что состояние до и после неуспешного вызова идентично.'
+- h: Контракт ошибок
+- p: '`SeriesConflict.indexes` отсортирован и содержит все конфликтующие вхождения (в том числе конфликтующие с разными чужими бронями). Валидация длительности нужна: при `end - start > WEEK` вхождения серии пересекали бы друг друга, а проверка со старыми бронями этого не заметила бы, ведь собственные вхождения серии при проверке ещё не добавлены. `cancel_occurrence` идемпотентна: повторный вызов — не ошибка.'
+- h: Сложность и улучшения
+- p: 'Прямая проверка каждого вхождения со всеми бронями комнаты — O(weeks · n). Для больших календарей брони хранят отсортированными и ищут соседей бисекцией: O(weeks · log n). Исключения серии (например, пропуск праздничной недели) моделируются индексами отменённых вхождений, а перенос одного вхождения — это отмена вхождения плюс одиночная бронь с повторной проверкой.'
+- h: Тесты
+- p: Успешная серия на 4 недели; конфликт на неделях 1 и 3 даёт `[1, 3]` и не меняет календарь; после отмены мешавшего вхождения серия проходит; отмена одного вхождения не трогает остальные; длительность больше недели отклоняется; гонка двух серий на один слот.
+- h: Реализация и тесты
+- code: "import threading\n\nWEEK = 7 * 24 * 60\n\nclass SeriesConflict(Exception):\n    def __init__(self, indexes):\n        super().__init__(indexes)\n        self.indexes = indexes\n\nclass UnknownSeries(Exception): pass\n\nclass RecurringCalendar:\n    def __init__(self):\n        self._busy, self._series, self._next = {}, {}, 1\n        self._lock = threading.Lock()\n\n    def book_weekly(self, room, start, end, weeks):\n        if weeks < 1 or not 0 <= start < end or end - start > WEEK:\n            raise ValueError((start, end, weeks))\n        occ = [(start + i * WEEK, end + i * WEEK) for i in range(weeks)]\n        with self._lock:\n            lst = self._busy.setdefault(room, [])\n            bad = [i for i, (s, e) in enumerate(occ)\n                   if any(s < e2 and s2 < e for s2, e2, _, _ in lst)]\n            if bad:\n                raise SeriesConflict(bad)\n            sid, self._next = self._next, self._next + 1\n            lst.extend((s, e, sid, i) for i, (s, e) in\
+    \ enumerate(occ))\n            self._series[sid] = room\n            return sid\n\n    def _drop(self, sid, keep):\n        room = self._series.get(sid)\n        if room is None:\n            raise UnknownSeries(sid)\n        self._busy[room] = [x for x in self._busy[room] if x[2] != sid or keep(x[3])]\n\n    def cancel_occurrence(self, sid, i):\n        with self._lock:\n            self._drop(sid, lambda idx: idx != i)\n\n    def cancel_series(self, sid):\n        with self._lock:\n            self._drop(sid, lambda idx: False)\n\n    def occurrences(self, room):\n        with self._lock:\n            return sorted((s, e) for s, e, _, _ in self._busy.get(room, []))\n\nc = RecurringCalendar()\nsingle = c.book_weekly(\"r\", WEEK + 600, WEEK + 660, 1)             # одиночная бронь недели 1\nsingle2 = c.book_weekly(\"r\", 3 * WEEK + 630, 3 * WEEK + 700, 1)    # и недели 3\nbefore = c.occurrences(\"r\")\ntry: c.book_weekly(\"r\", 600, 660, 5); assert False\nexcept SeriesConflict as e: assert\
+    \ e.indexes == [1, 3]\nassert c.occurrences(\"r\") == before\nc.cancel_series(single); c.cancel_series(single2)\nsid = c.book_weekly(\"r\", 600, 660, 5)\nassert [s for s, _ in c.occurrences(\"r\")] == [600 + i * WEEK for i in range(5)]\nc.cancel_occurrence(sid, 2); c.cancel_occurrence(sid, 2)\nassert len(c.occurrences(\"r\")) == 4 and (600 + 2 * WEEK, 660 + 2 * WEEK) not in c.occurrences(\"r\")\nc.book_weekly(\"r\", 600 + 2 * WEEK, 660 + 2 * WEEK, 1)             # слот снова свободен\nc.cancel_series(sid); assert c.occurrences(\"r\") == [(600 + 2 * WEEK, 660 + 2 * WEEK)]\ntry: c.cancel_series(999); assert False\nexcept UnknownSeries: pass\nfor bad in [(0, WEEK + 1, 2), (5, 5, 2), (0, 10, 0)]:\n    try: c.book_weekly(\"r\", *bad); assert False\n    except ValueError: pass\nc2 = RecurringCalendar(); ok = []\ndef w(i):\n    try: c2.book_weekly(\"x\", 100, 200, 3); ok.append(i)\n    except SeriesConflict: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(6)]\n[t.start() for\
+    \ t in ts]; [t.join() for t in ts]\nassert len(ok) == 1 and len(c2.occurrences(\"x\")) == 3\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не бронируйте вхождения по одному в цикле, откатывая при ошибке: между бронированием и откатом другие потоки видят «половину серии», а исключение посередине откат пропускает. Сначала полная проверка, затем запись — под одним замком. Ещё одна ошибка — вернуть пользователю только первый конфликт: он исправит одну неделю и получит следующий отказ.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/functions.html#any

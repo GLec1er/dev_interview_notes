@@ -1,0 +1,41 @@
+slug: lld-room-booking-no-overlap
+title: Бронирование переговорных без пересечений
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Реализуйте календарь переговорных комнат. Бронь задаётся полуинтервалом `[start, end)` в целых минутах. Нужны быстрая проверка пересечений и отмена брони по идентификатору.
+- p: '- `Calendar()`; `book(room, start, end) -> booking_id`, `cancel(booking_id)`, `is_free(room, start, end)`.
+
+    - Брони одной комнаты не пересекаются; брони, у которых `end` одной равен `start` другой, допустимы.
+
+    - `start >= end` и отрицательные значения — `ValueError`; пересечение — `RoomBusy`; неизвестный id при отмене — `UnknownBooking`.
+
+    - Проверка и вставка занимают O(log n) поиска плюс вставка в список; комнаты независимы.
+
+    - Два потока бронируют пересекающиеся интервалы: успех не более чем у одного.'
+answer:
+- p: 'Для каждой комнаты держим список непересекающихся интервалов, отсортированный по `start`. Раз интервалы не пересекаются, отсортированы также и их `end`, поэтому новому интервалу нужно сравниться только с двумя соседями: предыдущим (его `end` не должен быть больше нового `start`) и следующим (его `start` не должен быть меньше нового `end`). Поиск места — `bisect`.'
+- h: Идея и инвариант
+- p: 'Инвариант: в списке комнаты для соседних интервалов `a.end <= b.start`. Тогда проверка по двум соседям достаточна: если новый интервал пересекает какой-то дальний, то он пересекает и ближайший к нему. Полуинтервалы выбраны сознательно: `[9,10)` и `[10,11)` не конфликтуют, и это исключает путаницу с «включительными» границами и лишними плюс-минус единицами.'
+- h: Интерфейс и состояние
+- p: '`rooms: room -> sorted list[(start, end, id)]` и `index: id -> (room, start)`; по `index` отмена находит комнату и позицию бисекцией по `(start,)`. Кортеж `(start,)` меньше любого `(start, end, id)`, поэтому `bisect_left` возвращает первую запись с `start'' >= start`. Идентификатор выдаёт счётчик под той же блокировкой, чтобы id не повторялись.'
+- h: Контракт ошибок
+- p: 'Валидация аргументов выполняется до взятия блокировки и бросает `ValueError`. Конфликт — собственное исключение `RoomBusy`, которое не меняет состояние: проверка выполняется целиком до вставки. `is_free` — чистая проверка без побочных эффектов, но её результат в многопоточной среде носит лишь справочный характер: между `is_free` и `book` слот может занять другой поток, поэтому решение принимает только `book`.'
+- h: Конкуренция
+- p: Одна блокировка на календарь проще и надёжнее; блокировка на комнату даёт параллелизм, если комнат много и в коде нет операций над несколькими комнатами сразу. Главное — проверка и вставка под одной блокировкой (check-then-act).
+- h: Тесты
+- p: 'Граничные пары (касание не конфликтует, пересечение на одну минуту конфликтует), вложенный интервал, интервал, накрывающий несколько броней, отмена и повторная бронь освободившегося слота, а главное — сравнение со случайным перебором: храним множество занятых минут и проверяем, что решение календаря совпадает с «есть ли пересечение множеств».'
+- h: Реализация и тесты
+- code: "import bisect, random, threading\n\nclass RoomBusy(Exception): pass\nclass UnknownBooking(Exception): pass\n\nclass Calendar:\n    def __init__(self):\n        self._rooms, self._index, self._next = {}, {}, 1\n        self._lock = threading.Lock()\n\n    @staticmethod\n    def _check(start, end):\n        if start < 0 or start >= end:\n            raise ValueError((start, end))\n\n    def _conflict(self, lst, start, end):\n        i = bisect.bisect_left(lst, (start,))\n        if i > 0 and lst[i - 1][1] > start:\n            return i, True\n        return i, i < len(lst) and lst[i][0] < end\n\n    def is_free(self, room, start, end):\n        self._check(start, end)\n        with self._lock:\n            return not self._conflict(self._rooms.get(room, []), start, end)[1]\n\n    def book(self, room, start, end):\n        self._check(start, end)\n        with self._lock:\n            lst = self._rooms.setdefault(room, [])\n            i, bad = self._conflict(lst, start, end)\n   \
+    \         if bad:\n                raise RoomBusy((room, start, end))\n            bid, self._next = self._next, self._next + 1\n            lst.insert(i, (start, end, bid))\n            self._index[bid] = (room, start)\n            return bid\n\n    def cancel(self, bid):\n        with self._lock:\n            if bid not in self._index:\n                raise UnknownBooking(bid)\n            room, start = self._index.pop(bid)\n            lst = self._rooms[room]\n            del lst[bisect.bisect_left(lst, (start,))]\n\nc = Calendar()\na = c.book(\"r1\", 9, 10); c.book(\"r1\", 10, 11); c.book(\"r2\", 9, 11)\nfor bad in [(9, 10), (8, 12), (10, 10), (9, 9)]:\n    try: c.book(\"r1\", *bad); assert False\n    except (RoomBusy, ValueError): pass\nassert c.is_free(\"r1\", 11, 12) and not c.is_free(\"r1\", 10, 12)\nc.cancel(a); assert c.is_free(\"r1\", 9, 10); c.book(\"r1\", 8, 10)\ntry: c.cancel(a); assert False\nexcept UnknownBooking: pass\nrandom.seed(7)\nfor _ in range(300):\n    c, busy,\
+    \ ids = Calendar(), set(), {}\n    for _ in range(40):\n        s = random.randint(0, 20); e = s + random.randint(1, 5)\n        cells = set(range(s, e))\n        if random.random() < 0.2 and ids:\n            k = random.choice(list(ids)); busy -= ids.pop(k); c.cancel(k)\n        elif cells & busy:\n            try: c.book(\"r\", s, e); assert False\n            except RoomBusy: pass\n        else:\n            ids[c.book(\"r\", s, e)] = cells; busy |= cells\nres = []\ndef w(i):\n    try: c.book(\"x\", 0, 5); res.append(i)\n    except RoomBusy: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(res) == 1\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не проверяйте пересечение формулой «start внутри существующего или end внутри существующего»: она пропускает случай, когда новая бронь целиком накрывает старую. Корректное условие для полуинтервалов — `a.start < b.end and b.start < a.end`; через соседей оно проверяется на двух элементах.'
+sources:
+- https://docs.python.org/3/library/bisect.html
+- https://docs.python.org/3/library/threading.html

@@ -1,0 +1,43 @@
+slug: lld-course-waitlist-promotion
+title: Запись на курс с листом ожидания и автоматическим продвижением
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: На курс записывается ограниченное число студентов. Остальные попадают в лист ожидания в порядке обращения. Когда место освобождается, первый из листа автоматически становится записанным.
+- p: '- `Course(capacity)`; `enroll(student) -> ("enrolled", None) | ("waitlisted", position)`; `drop(student) -> promoted | None`; `set_capacity(n) -> [promoted]`.
+
+    - Позиция в листе нумеруется с 1.
+
+    - Студент не может быть записан и в листе одновременно, и повторная запись — `AlreadyIn`.
+
+    - Отчисление записанного освобождает место и сразу продвигает первого из листа; выход из листа не продвигает никого.
+
+    - `set_capacity` увеличивает вместимость и продвигает столько студентов, сколько появилось мест; уменьшение ниже числа записанных — `ValueError`.
+
+    - Инвариант: `len(enrolled) <= capacity`; если лист не пуст, то `len(enrolled) == capacity`.'
+answer:
+- p: 'Два упорядоченных набора: записанные и лист ожидания. Продвижение выполняется в той же операции, которая освободила место, и возвращает продвинутого вызывающему, чтобы тот отправил уведомление. Так между освобождением и продвижением нет окна, в которое «чужой» `enroll` мог бы занять место в обход очереди.'
+- h: Состояние и интерфейс
+- p: '`enrolled` — множество, `wait` — `dict` как упорядоченное множество: вставка в конец, удаление произвольного студента и извлечение первого — за O(1) (список дал бы O(n) на удаление из середины). Позиция в листе — вычисляемое значение (индекс в `dict`), её не хранят: она меняется при каждом выходе из листа.'
+- h: Инварианты
+- p: 'Главный инвариант связывает два набора: свободное место и непустой лист не бывают одновременно. Достигается он тем, что **любая операция, освобождающая место или увеличивающая вместимость, завершается циклом продвижения**, а `enroll` кладёт студента в лист, только когда мест нет. Непересечение наборов проверяется при каждой записи.'
+- h: Контракт ошибок
+- p: '`AlreadyIn` отличается от идемпотентного ответа: повторная запись — скорее ошибка интерфейса (двойной клик), но и скрывать её нельзя, ведь студент мог не знать, что он уже в листе. `drop` неизвестного студента — `NotEnrolled`. Продвижение возвращается как значение, а не вызывается как колбэк внутри критической секции: уведомление не должно выполняться под блокировкой и не должно ронять операцию.'
+- h: Варианты
+- p: 'Приоритеты (старшекурсники вперёд) превращают лист в кучу с ключом `(приоритет, номер обращения)`, но выход из листа тогда требует ленивого удаления. Таймаут на подтверждение продвижения («у вас сутки, чтобы подтвердить место») — отдельное состояние `offered` со сроком: см. задачу про удержание места с TTL. Одновременная запись на несколько курсов с конфликтами расписания — уже задача на атомарность между курсами.'
+- h: Тесты
+- p: 'Заполнение, затем лист: позиции 1, 2, 3; отчисление записанного продвигает первого, и позиции остальных сдвигаются; выход из середины листа не меняет записанных; рост вместимости на два продвигает двух; сокращение ниже числа записанных отклоняется; инвариант проверяется после случайной серии операций.'
+- h: Реализация и тесты
+- code: "class CourseError(Exception): pass\nclass AlreadyIn(CourseError): pass\nclass NotEnrolled(CourseError): pass\n\nclass Course:\n    def __init__(self, capacity):\n        self.cap, self.enrolled, self.wait = capacity, set(), {}\n\n    def _promote(self):\n        out = []\n        while self.wait and len(self.enrolled) < self.cap:\n            s = next(iter(self.wait))\n            del self.wait[s]\n            self.enrolled.add(s)\n            out.append(s)\n        return out\n\n    def enroll(self, s):\n        if s in self.enrolled or s in self.wait:\n            raise AlreadyIn(s)\n        if len(self.enrolled) < self.cap:\n            self.enrolled.add(s)\n            return (\"enrolled\", None)\n        self.wait[s] = True\n        return (\"waitlisted\", len(self.wait))\n\n    def drop(self, s):\n        if s in self.enrolled:\n            self.enrolled.discard(s)\n            promoted = self._promote()\n            return promoted[0] if promoted else None\n        if s in\
+    \ self.wait:\n            del self.wait[s]\n            return None\n        raise NotEnrolled(s)\n\n    def set_capacity(self, n):\n        if n < len(self.enrolled):\n            raise ValueError(n)\n        self.cap = n\n        return self._promote()\n\n    def position(self, s):\n        return list(self.wait).index(s) + 1\n\nc = Course(2)\nassert c.enroll(\"a\") == (\"enrolled\", None) and c.enroll(\"b\") == (\"enrolled\", None)\nassert [c.enroll(x) for x in \"cde\"] == [(\"waitlisted\", 1), (\"waitlisted\", 2), (\"waitlisted\", 3)]\ntry: c.enroll(\"c\"); assert False\nexcept AlreadyIn: pass\ntry: c.enroll(\"a\"); assert False\nexcept AlreadyIn: pass\nassert c.drop(\"a\") == \"c\" and c.enrolled == {\"b\", \"c\"}\nassert (c.position(\"d\"), c.position(\"e\")) == (1, 2)\nassert c.drop(\"d\") is None and c.position(\"e\") == 1 and c.enrolled == {\"b\", \"c\"}\nc.enroll(\"f\"); c.enroll(\"g\")\nassert c.set_capacity(4) == [\"e\", \"f\"] and list(c.wait) == [\"g\"]\ntry: c.set_capacity(3);\
+    \ assert False\nexcept ValueError: pass\ntry: c.drop(\"zzz\"); assert False\nexcept NotEnrolled: pass\nassert c.set_capacity(5) == [\"g\"] and not c.wait\nimport random\nrandom.seed(1)\nc = Course(3)\nfor _ in range(500):\n    s = random.choice(\"abcdefgh\")\n    try:\n        c.enroll(s) if random.random() < 0.6 else c.drop(s)\n    except CourseError:\n        pass\n    assert len(c.enrolled) <= 3 and not (c.enrolled & set(c.wait))\n    assert not c.wait or len(c.enrolled) == 3\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не продвигайте студента «потом, фоновой задачей» и не проверяйте `len(enrolled) < cap` в `enroll` до очистки листа: пока продвижение не произошло, новый студент занимает освободившееся место в обход очереди. Продвижение должно быть частью операции, освободившей место.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict
+- https://docs.python.org/3/library/exceptions.html

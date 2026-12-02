@@ -1,0 +1,40 @@
+slug: lld-bank-transfer-lock-order
+title: Параллельные переводы между счетами без взаимной блокировки
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: В приложении много потоков одновременно переводят деньги между счетами; каждый счёт защищён собственным замком, чтобы переводы между непересекающимися парами шли параллельно. Нужно исключить взаимную блокировку и потерю денег, а также уметь получить согласованную сумму по всем счетам.
+- p: '- `Bank({acc: balance})`; `transfer(src, dst, amount)`; `total() -> int`.
+
+    - Балансы — целые; баланс не может стать отрицательным (`Insufficient`); перевод на себя и неположительная сумма — `ValueError`; неизвестный счёт — `KeyError`.
+
+    - Потоки `transfer(A,B)` и `transfer(B,A)` одновременно не приводят к взаимной блокировке.
+
+    - `total()` возвращает сумму на моментальный срез: в нём деньги «в полёте» не теряются и не удваиваются.
+
+    - После любой параллельной нагрузки `total()` равен начальной сумме.'
+answer:
+- p: 'Замки на счета берутся всегда в одном глобальном порядке (по возрастанию идентификатора), независимо от направления перевода. Тогда цикл ожидания невозможен: поток, держащий замок меньшего счёта, ждёт только больший, а держащий больший — никого меньшего не ждёт. `total()` берёт все замки в том же порядке и получает срез, не пересекающийся ни с одним переводом.'
+- h: Почему возникает взаимная блокировка
+- p: 'Поток 1 переводит `A→B` и берёт замок `A`, затем `B`. Поток 2 переводит `B→A`, берёт `B`, затем `A`. Каждый держит то, что нужно другому, и ждёт — классический цикл. Условие Коффмана «циклическое ожидание» разрушается упорядочиванием ресурсов: порядок берём не по направлению перевода, а по значению идентификатора счёта (`sorted((src, dst))`).'
+- h: Инварианты
+- p: 1) Сумма балансов постоянна вне критических секций перевода. 2) Внутри секции оба замка удерживаются, поэтому проверка `balance >= amount` и два изменения неделимы. 3) Замки всегда берутся по возрастанию id. Для `total()` пункт 3 распространяется на все счета, поэтому снимок согласован и тоже не создаёт циклов.
+- h: Контракт ошибок
+- p: 'Исключения бросаются до взятия замков (валидация) или внутри секции без изменений (нехватка средств): в обоих случаях состояние не меняется, и замки освобождаются через `with`. Нельзя брать замки вручную `acquire()` без `try/finally`: любое исключение между ними навсегда блокирует счёт.'
+- h: Альтернативы
+- p: Один глобальный замок проще и не имеет циклов, но сериализует все переводы; для небольших нагрузок это лучший выбор. Попытка с `acquire(timeout=...)` и откатом ловит блокировку, но порождает «живую блокировку» без рандомизации. В базе данных тот же приём — `SELECT ... FOR UPDATE` по строкам в порядке id; СУБД ещё и обнаруживает взаимную блокировку и откатывает одну из транзакций, но приложение обязано уметь повторить транзакцию.
+- h: Тесты
+- p: 'Восемь потоков по 2000 случайных переводов между пятью счетами в обоих направлениях: все потоки завершаются в таймаут (иначе блокировка), `total()` равен начальной сумме, ни один баланс не отрицателен. Параллельный вызов `total()` во время нагрузки не нарушает сумму.'
+- h: Реализация и тесты
+- code: "import random, threading\n\nclass Insufficient(Exception): pass\n\nclass Bank:\n    def __init__(self, balances):\n        self._b = dict(balances)\n        self._locks = {a: threading.Lock() for a in balances}\n\n    def transfer(self, src, dst, amount):\n        if src == dst or amount <= 0:\n            raise ValueError((src, dst, amount))\n        first, second = sorted((src, dst))\n        with self._locks[first], self._locks[second]:\n            if self._b[src] < amount:\n                raise Insufficient(src)\n            self._b[src] -= amount\n            self._b[dst] += amount\n\n    def total(self):\n        accs = sorted(self._locks)\n        for a in accs:\n            self._locks[a].acquire()\n        try:\n            return sum(self._b.values())\n        finally:\n            for a in reversed(accs):\n                self._locks[a].release()\n\naccs = [\"a1\", \"a2\", \"a3\", \"a4\", \"a5\"]\nbank = Bank({a: 1000 for a in accs})\nfor bad in [(\"a1\", \"a1\", 5),\
+    \ (\"a1\", \"a2\", 0)]:\n    try: bank.transfer(*bad); assert False\n    except ValueError: pass\ntry: bank.transfer(\"a1\", \"a2\", 1001); assert False\nexcept Insufficient: pass\ntry: bank.transfer(\"a1\", \"zz\", 1); assert False\nexcept KeyError: pass\nassert bank.total() == 5000\ndef worker(seed):\n    rnd = random.Random(seed)\n    for _ in range(2000):\n        s, d = rnd.sample(accs, 2)\n        try: bank.transfer(s, d, rnd.randint(1, 300))\n        except Insufficient: pass\nsnaps = []\ndef snapshotter():\n    for _ in range(200):\n        snaps.append(bank.total())\nts = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(8)]\nts.append(threading.Thread(target=snapshotter, daemon=True))\n[t.start() for t in ts]\nfor t in ts:\n    t.join(timeout=30)\n    assert not t.is_alive(), \"deadlock\"\nassert bank.total() == 5000 and set(snaps) == {5000}\nassert all(v >= 0 for v in bank._b.values())\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Порядок захвата замков по аргументам (`src`, затем `dst`) — именно та ошибка, которая приводит к взаимной блокировке под нагрузкой и не воспроизводится в однопоточных тестах. Второй типичный промах — `total()` без замков: сумма, прочитанная посередине перевода, не равна истинной.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/functions.html#sorted

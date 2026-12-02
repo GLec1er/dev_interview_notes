@@ -1,0 +1,44 @@
+slug: lld-inventory-reservation
+title: 'Резервирование товара: reserve, commit, release'
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Интернет-магазин резервирует товар на время оплаты. Спроектируйте модуль склада, в котором резерв уменьшает доступный остаток сразу, но физический остаток уменьшается только при подтверждении.
+- p: '- `Stock({sku: qty})`; `reserve(res_id, {sku: qty}) `, `commit(res_id)`, `release(res_id)`, `available(sku)`, `restock(sku, n)`.
+
+    - Инвариант: для каждого sku `0 <= reserved <= on_hand`; `available = on_hand - reserved`.
+
+    - `reserve` атомарен по всей корзине: если хоть одной позиции не хватает, не меняется ничего.
+
+    - `reserve` идемпотентен по `res_id`: тот же состав возвращает без эффекта, другой состав с тем же id — `Conflict`.
+
+    - `commit` и `release` идемпотентны в своём состоянии; `commit` после `release` и наоборот — `InvalidState`.
+
+    - Ошибки: неизвестный sku — `UnknownSku`; нехватка — `Insufficient` с указанием sku.'
+answer:
+- p: 'Две величины на sku: `on_hand` и `reserved`. Резерв — запись с состоянием `active`, `committed` или `released`. Атомарность по корзине достигается проверкой всех позиций до первого изменения под одним замком. Идемпотентность по идентификатору резерва защищает от повторных запросов клиента при сетевых таймаутах.'
+- h: Состояние и интерфейс
+- p: '`on_hand: sku -> int`, `reserved: sku -> int` и `res: res_id -> (state, items)`. `available` считается, а не хранится: производная величина, которую можно рассинхронизировать, — лишний источник багов. `restock` увеличивает только `on_hand`.'
+- h: Инварианты и переходы
+- p: 'Переходы резерва: `active -> committed` (уменьшает и `on_hand`, и `reserved` на одно и то же количество, поэтому `available` не меняется) и `active -> released` (уменьшает `reserved`). Из `committed` и `released` выхода нет. Повторный `commit` в состоянии `committed` — успех без эффекта, но в состоянии `released` — `InvalidState`: клиент, получивший отказ, не должен считать заказ оплаченным.'
+- h: Контракт ошибок
+- p: 'Идемпотентность требует сравнивать состав: `reserve("r1", {A:1})` повторно — тот же результат, а `reserve("r1", {A:5})` — `Conflict`, иначе клиент с багом тихо получит не то, что просил. Исключение `Insufficient` несёт sku и доступное количество, чтобы UI предложил поменять количество. Нулевое и отрицательное количество — `ValueError`.'
+- h: Конкуренция
+- p: Один замок на склад. Для разных sku можно разделять замки, но тогда `reserve` корзины должен брать замки в отсортированном порядке sku, иначе две корзины с одними и теми же позициями в разном порядке блокируются взаимно. В распределённой версии то же самое выражается условным `UPDATE ... SET reserved = reserved + n WHERE on_hand - reserved >= n` и проверкой числа затронутых строк.
+- h: Тесты
+- p: 'Нехватка одной из трёх позиций не оставляет следов в двух других; повторный `reserve` с тем же и с другим составом; `commit` не меняет `available`; `release` возвращает остаток; конкурентная гонка: 50 потоков резервируют по одной единице из 20, успешных ровно 20 и `available == 0`.'
+- h: Реализация и тесты
+- code: "import threading\n\nclass StockError(Exception): pass\nclass UnknownSku(StockError): pass\nclass Insufficient(StockError): pass\nclass Conflict(StockError): pass\nclass InvalidState(StockError): pass\n\nclass Stock:\n    def __init__(self, items):\n        self._on_hand, self._res_qty = dict(items), {k: 0 for k in items}\n        self._res, self._lock = {}, threading.Lock()\n\n    def available(self, sku):\n        with self._lock:\n            return self._on_hand[sku] - self._res_qty[sku]\n\n    def restock(self, sku, n):\n        with self._lock:\n            self._on_hand[sku] += n\n\n    def reserve(self, rid, items):\n        if not items or any(n <= 0 for n in items.values()):\n            raise ValueError(items)\n        with self._lock:\n            if rid in self._res:\n                state, old = self._res[rid]\n                if old != items:\n                    raise Conflict(rid)\n                return\n            for sku, n in items.items():\n               \
+    \ if sku not in self._on_hand:\n                    raise UnknownSku(sku)\n                if self._on_hand[sku] - self._res_qty[sku] < n:\n                    raise Insufficient(sku)\n            for sku, n in items.items():\n                self._res_qty[sku] += n\n            self._res[rid] = [\"active\", dict(items)]\n\n    def _finish(self, rid, new, consume):\n        with self._lock:\n            if rid not in self._res:\n                raise InvalidState(rid)\n            r = self._res[rid]\n            if r[0] == new:\n                return\n            if r[0] != \"active\":\n                raise InvalidState(rid)\n            for sku, n in r[1].items():\n                self._res_qty[sku] -= n\n                if consume:\n                    self._on_hand[sku] -= n\n            r[0] = new\n\n    def commit(self, rid): self._finish(rid, \"committed\", True)\n    def release(self, rid): self._finish(rid, \"released\", False)\n\ns = Stock({\"A\": 5, \"B\": 1})\ns.reserve(\"\
+    r1\", {\"A\": 2, \"B\": 1}); assert (s.available(\"A\"), s.available(\"B\")) == (3, 0)\ntry: s.reserve(\"r2\", {\"A\": 1, \"B\": 1}); assert False\nexcept Insufficient: pass\nassert s.available(\"A\") == 3                      # частичный резерв не остался\ns.reserve(\"r1\", {\"A\": 2, \"B\": 1})                 # идемпотентно\ntry: s.reserve(\"r1\", {\"A\": 3}); assert False\nexcept Conflict: pass\ns.commit(\"r1\"); s.commit(\"r1\")\nassert (s.available(\"A\"), s.available(\"B\")) == (3, 0)\ntry: s.release(\"r1\"); assert False\nexcept InvalidState: pass\ns.reserve(\"r3\", {\"A\": 3}); s.release(\"r3\"); s.release(\"r3\"); assert s.available(\"A\") == 3\ntry: s.reserve(\"r4\", {\"Z\": 1}); assert False\nexcept UnknownSku: pass\ns2 = Stock({\"X\": 20}); ok = []\ndef w(i):\n    try: s2.reserve(\"r%d\" % i, {\"X\": 1}); ok.append(i)\n    except Insufficient: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(50)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert len(ok)\
+    \ == 20 and s2.available(\"X\") == 0\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не списывайте физический остаток при `reserve` и не пересчитывайте его при `release` «обратным плюсом»: при повторном или конкурентном `release` остаток уйдёт за реальные значения. Меняйте счётчики только на переходе состояния резерва и только один раз.'
+sources:
+- https://docs.python.org/3/library/threading.html
+- https://docs.python.org/3/library/exceptions.html
