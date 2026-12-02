@@ -50,8 +50,9 @@ def access_of(route) -> str:
 
 
 def build_table() -> str:
-    from app.core.main import ROUTERS
     from fastapi.routing import APIRoute
+
+    from app.core.main import ROUTERS
 
     rows = []
     for router in ROUTERS:
