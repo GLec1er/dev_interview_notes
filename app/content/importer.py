@@ -94,6 +94,9 @@ async def apply_content(
         await _confirm_legacy_delete(content, dry_run, confirm)
     async with AsyncSessionFactory() as session:
         try:
+            # импорт — не веб-запрос: statement_timeout приложения (5 с) для него слишком мал,
+            # а ожидание advisory lock параллельного импорта не должно обрываться им
+            await session.execute(text("SET LOCAL statement_timeout = '120s'"))
             await session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CONTENT_LOCK_ID})
             stats = await _apply(session, content, delete_legacy)
             if dry_run:

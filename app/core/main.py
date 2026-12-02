@@ -36,6 +36,7 @@ async def lifespan(app: FastAPI):
     check_password_backend()  # падаем на старте, если нет bcrypt
     yield
     log.info("Завершение работы приложения...")
+    await engine.dispose()  # закрыть соединения пула до остановки процесса
 
 
 ROUTERS = (
