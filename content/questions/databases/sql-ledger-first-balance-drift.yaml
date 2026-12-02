@@ -1,0 +1,37 @@
+slug: sql-ledger-first-balance-drift
+title: Первая строка с расхождением остатка в журнале
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В ledger(account, seq, amount, balance) каждая строка хранит сумму операции и заявленный остаток после неё. Остаток должен равняться накопленной сумме операций по счёту в порядке seq. Для каждого счёта с расхождением найдите первую строку, где заявленный остаток не равен накопленной сумме, и выведите account, seq, balance, ожидаемый остаток и разницу. Последующие строки, унаследовавшие ошибку, не выводить. Сортировка по account. Пример: если на втором шаге остаток записан на 5 больше, выводится именно эта строка.'
+answer:
+- p: Посчитайте ожидаемый остаток оконной суммой sum(amount) OVER (PARTITION BY account ORDER BY seq), вычислите расхождение, а затем оставьте строки, где расхождение не нулевое, а у предыдущей строки того же счёта нулевое (через lag с значением по умолчанию 0).
+- h: Ход решения
+- p: 'Накопленная сумма даёт эталон, а расхождение balance − expected показывает ошибку. Ошибка обычно сохраняется во всех последующих строках, поэтому нужна только первая: её признак — расхождение не равно нулю, тогда как у предыдущей строки оно нулевое. Функция lag с третьим аргументом 0 возвращает 0 для первой строки счёта, чтобы она тоже могла быть «первой с расхождением». Рамка суммы по умолчанию — RANGE, но при уникальном seq она совпадает с ROWS. Исправляющая операция, вернувшая остаток к норме, снова обнулит расхождение, и последующая ошибка будет найдена как новая: алгоритм находит начала всех отклонений, а не только первое по счёту. Для аудита в реальных системах разницу сохраняют и привязывают к конкретной операции.'
+- code: |
+    CREATE TEMP TABLE ledger(account int NOT NULL, seq int NOT NULL, amount numeric NOT NULL, balance numeric NOT NULL, PRIMARY KEY (account, seq));
+    INSERT INTO ledger VALUES
+    (1,1,100,100),(1,2,-30,70),(1,3,-20,50),(1,4,10,60),
+    (2,1,50,50),(2,2,25,80),(2,3,-10,70),
+    (3,1,0,0);
+    WITH calc AS (
+      SELECT *, sum(amount) OVER (PARTITION BY account ORDER BY seq) AS expected
+      FROM ledger
+    ), flagged AS (
+      SELECT *, balance - expected AS drift,
+             lag(balance - expected, 1, 0) OVER (PARTITION BY account ORDER BY seq) AS prev_drift
+      FROM calc
+    )
+    SELECT account, seq, balance, expected, drift
+    FROM flagged
+    WHERE drift <> 0 AND prev_drift = 0
+    ORDER BY account, seq;
+  lang: sql
+  runnable: true
+  expect: |
+    2|2|80|75|5
+- warning: Сравнение с предыдущим остатком вместо накопленной суммы пропустит ошибки, унаследованные из предыдущей строки. Без значения по умолчанию в lag первая строка счёта выпадет из условия.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/tutorial-window.html

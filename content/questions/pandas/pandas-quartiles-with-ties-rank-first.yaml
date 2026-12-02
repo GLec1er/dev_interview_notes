@@ -1,0 +1,45 @@
+slug: pandas-quartiles-with-ties-rank-first
+title: Квартили со стабильным разрешением ничьих
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame с колонками id (int64) и score (Float64, возможны NA). Разделите строки с известным score на четыре группы Q1…Q4 примерно равного размера по возрастанию score; при равных значениях порядок определяет id по возрастанию (разные группы допустимы для равных score). Строки с NA получают NA в колонке quartile (string). Верните id, score и quartile, порядок строк как у входа. Пример: при восьми известных значениях в каждой группе по две строки (первые две по порядку (score, id) — Q1), а строка с NA получает NA.'
+answer:
+- p: 'Сначала отсортируйте по (score, id) и вычислите ранг методом first, который даёт уникальные ранги даже при ничьих. Затем примените pd.qcut к рангам, а не к score: уникальные значения не дают ошибки повторяющихся границ.'
+- h: Ход решения
+- p: 'qcut(score) падает на повторяющихся границах квартилей (ValueError) либо сливает группы при duplicates="drop", что нарушает требование четырёх групп. Рангование с method="first" присваивает ничьим уникальные последовательные ранги в порядке появления, то есть по id после сортировки, и qcut по рангам всегда имеет различные границы. Строки с NA в score исключаем из ранжирования (rank пропускает NA), и их quartile остаётся NA. Метки Q1…Q4 задаём явно, а результат приводим к string, чтобы categorical dtype не просочился в выход. Равные score могут оказаться в разных группах: это сознательный компромисс ради равного размера групп; если нужно одинаковое решение для равных значений, используйте границы по значениям и мирятся с неравными размерами.'
+- code: |
+    import pandas as pd
+
+
+    def assign_quartiles(df):
+        ordered = df.sort_values(["score", "id"], na_position="last")
+        known = ordered[ordered["score"].notna()]
+        ranks = pd.Series(range(len(known)), index=known.index, dtype="float64")
+        labels = ["Q1", "Q2", "Q3", "Q4"]
+        quart = pd.qcut(ranks, 4, labels=labels) if len(known) >= 4 else pd.Series(["Q1"] * len(known), index=known.index)
+        out = df.copy()
+        out["quartile"] = pd.Series(pd.NA, index=df.index, dtype="string")
+        out.loc[known.index, "quartile"] = quart.astype("string")
+        return out[["id", "score", "quartile"]]
+
+
+    df = pd.DataFrame({
+        "id": pd.Series(range(1, 10), dtype="int64"),
+        "score": pd.Series([5, 5, 5, 5, 1, 9, None, 3, 7], dtype="Float64"),
+    })
+    res = assign_quartiles(df)
+    q = dict(zip(res["id"], res["quartile"]))
+    assert q[5] == "Q1" and q[8] == "Q1"
+    assert q[1] == "Q2" and q[2] == "Q2"
+    assert q[3] == "Q3" and q[4] == "Q3"
+    assert q[9] == "Q4" and q[6] == "Q4"
+    assert pd.isna(q[7])
+    assert res["id"].tolist() == list(range(1, 10)) and str(res["quartile"].dtype) == "string"
+    print("ok")
+  lang: python
+- warning: qcut напрямую по score при повторах падает или даёт меньше четырёх групп. Для выходных меток используйте явный список, иначе границы интервалов попадают в результат.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.qcut.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.rank.html

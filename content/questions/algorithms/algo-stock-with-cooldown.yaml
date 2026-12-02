@@ -1,0 +1,39 @@
+slug: algo-stock-with-cooldown
+title: Прибыль от акций с паузой после продажи
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив цен акции по дням. Можно совершать сколько угодно сделок, но одновременно держать не больше одной акции, а после продажи следующая покупка возможна не раньше чем через день (сутки паузы). Найдите максимальную прибыль. Пример: [1, 2, 3, 0, 2] → 3 (купить 1, продать 3, пауза, купить 0, продать 2); [1] → 0; [2, 1] → 0; пустой массив → 0.'
+answer:
+- p: 'Динамика с тремя состояниями на каждый день: держим акцию (hold), только что продали (sold) и свободны без акции (rest). Переходы: hold = max(hold, rest − цена), sold = hold + цена, rest = max(rest, предыдущий sold). Время O(n), память O(1).'
+- h: Идея и инвариант
+- p: 'Пауза требует различать «свободен, можно покупать» и «продал сегодня, покупать нельзя». Поэтому состояний три. Из rest можно купить (стать hold) или остаться в rest; из hold — остаться в hold или продать (стать sold); из sold на следующий день автоматически переходим в rest. Порядок обновления важен: используем значение sold за вчера при пересчёте rest, а hold пересчитываем из вчерашнего rest. Ответ — максимум из sold и rest на последний день: держать акцию в конце бессмысленно. Можно записать это и как рекурсию с мемоизацией по (день, состояние), но три переменные короче и работают за константную память.'
+- h: Код
+- code: |
+    def max_profit_cooldown(prices):
+        hold = sold = float("-inf")
+        rest = 0
+        for p in prices:
+            prev_sold = sold
+            sold = hold + p
+            hold = max(hold, rest - p)
+            rest = max(rest, prev_sold)
+        return max(sold, rest)
+
+
+    assert max_profit_cooldown([1, 2, 3, 0, 2]) == 3
+    assert max_profit_cooldown([1]) == 0
+    assert max_profit_cooldown([2, 1]) == 0
+    assert max_profit_cooldown([]) == 0
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n), память O(1).
+- warning: 'Нельзя пересчитывать rest из уже обновлённого sold: потеряется сутки паузы. Не включайте hold в ответ — незакрытая позиция не приносит прибыли.'
+sources:
+- https://leetcode.com/problems/best-time-to-buy-and-sell-stock-with-cooldown/
+- https://en.wikipedia.org/wiki/Dynamic_programming

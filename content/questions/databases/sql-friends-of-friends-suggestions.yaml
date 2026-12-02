@@ -1,0 +1,38 @@
+slug: sql-friends-of-friends-suggestions
+title: Рекомендации друзей через общих знакомых
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица friendships(a int, b int) хранит дружбу как неупорядоченную пару с условием a < b, каждая пара встречается один раз. Предложите знакомства: для каждой пары людей, которые не дружат, но имеют хотя бы одного общего друга, выведите person < suggested и число общих друзей. Сортировка: по числу общих по убыванию, затем по person и suggested. Пример: люди 1 и 4 не дружат, но у них два общих друга (2 и 3).'
+answer:
+- p: Сделайте дружбу симметричной (UNION ALL с переставленными столбцами), соедините таблицу саму с собой по общему другу, исключите уже существующие пары через NOT EXISTS и сгруппируйте по паре, считая общих друзей. Условие person < suggested убирает зеркальные дубликаты.
+- h: Ход решения
+- p: Хранение пары как a < b удобно для уникальности, но для обхода нужны оба направления, поэтому CTE edges содержит каждое ребро дважды. Соединение e1 JOIN e2 ON e2.u = e1.v находит пути длины два u → v → w, где v — общий друг. Условие e2.v <> e1.u исключает возврат к самому себе, а NOT EXISTS — пары, уже являющиеся друзьями (anti-join надёжнее NOT IN, который ломается при NULL). Условие e1.u < e2.v оставляет по одной записи на неупорядоченную пару, а count(*) считает число путей, то есть общих друзей, так как каждый друг даёт ровно один путь. На больших графах это соединение растёт квадратично от числа друзей, поэтому на практике ограничивают степень вершин или считают заранее материализованное представление.
+- code: |
+    CREATE TEMP TABLE friendships(a int NOT NULL, b int NOT NULL, CHECK (a < b), PRIMARY KEY (a, b));
+    INSERT INTO friendships VALUES (1,2),(1,3),(2,4),(3,4),(3,5),(5,6),(7,8);
+    WITH edges AS (
+      SELECT a AS u, b AS v FROM friendships
+      UNION ALL
+      SELECT b, a FROM friendships
+    )
+    SELECT e1.u AS person, e2.v AS suggested, count(*) AS mutual
+    FROM edges e1
+    JOIN edges e2 ON e2.u = e1.v AND e2.v <> e1.u
+    WHERE NOT EXISTS (SELECT 1 FROM edges d WHERE d.u = e1.u AND d.v = e2.v)
+      AND e1.u < e2.v
+    GROUP BY e1.u, e2.v
+    ORDER BY mutual DESC, person, suggested;
+  lang: sql
+  runnable: true
+  expect: |
+    1|4|2
+    2|3|2
+    1|5|1
+    3|6|1
+    4|5|1
+- warning: Без симметризации пары, где общий друг стоит в «правой» колонке, теряются. NOT IN вместо NOT EXISTS даёт неверный результат при NULL. Без e1.u < e2.v каждая пара выводится дважды.
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html
+- https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS
