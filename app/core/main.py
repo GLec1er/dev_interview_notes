@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -68,7 +69,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 
 
-@app.get("/")
+@app.get("/", response_model=dict[str, str])
 async def root():
     """Root endpoint."""
     return {
@@ -78,7 +79,7 @@ async def root():
     }
 
 
-@app.get("/health")
+@app.get("/health", response_model=dict[str, Any])
 async def health():
     """Health check endpoint with detailed information."""
     try:

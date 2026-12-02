@@ -78,7 +78,7 @@ class QuestionService:
 
     async def get_many(
         self,
-        current_user_id: UUID,
+        current_user: User,
         filters: QuestionFilterParams,
         sort: QuestionSortParams,
         pagination: PaginationParams,
@@ -94,7 +94,7 @@ class QuestionService:
         """
         try:
             question_list, total = await self.repository.get_questions_list(
-                current_user_id=current_user_id,
+                current_user=current_user,
                 filters=filters,
                 sort=sort,
                 pagination=pagination,
@@ -115,7 +115,7 @@ class QuestionService:
     async def get_one(
         self, 
         question_id: UUID,
-        current_user_id: UUID,
+        current_user: User,
     ) -> Optional[QuestionResponse]:
         """Получение вопроса по ID.
         
@@ -126,7 +126,7 @@ class QuestionService:
             QuestionResponse или None
         """
         try:
-            question = await self.repository.get_by_id(question_id, current_user_id)
+            question = await self.repository.get_by_id(question_id, current_user)
             
             if not question:
                 log.warning(f"⚠️ Вопрос не найден: {question_id}")
@@ -142,7 +142,7 @@ class QuestionService:
         self,
         question_id: UUID,
         data: QuestionUpdate,
-        current_user_id: UUID,
+        current_user: User,
     ) -> Optional[QuestionUpdateResponse]:
         """Обновление вопроса.
         
@@ -160,7 +160,7 @@ class QuestionService:
             # Проверка существования вопроса
             existing_question = await self.repository.get_by_id(
                 question_id, 
-                current_user_id,
+                current_user,
             )
             if not existing_question:
                 log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")
@@ -172,7 +172,7 @@ class QuestionService:
             # Обновление в БД
             updated_question = await self.repository.update(
                 question_id,
-                current_user_id,
+                current_user,
                 **update_data,
             )
             

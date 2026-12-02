@@ -34,14 +34,16 @@ class RoadmapRepository(BaseRepository[Roadmap, RoadmapCreate, RoadmapUpdate]):
             log.error(f"Ошибка при получении roadmap по ID {id}: {e}")
             raise
 
-    async def get_by_slug(self, slug: str) -> Optional[Roadmap]:
-        """Получить roadmap по slug с элементами."""
+    async def get_by_slug(self, slug: str, only_active: bool = False) -> Optional[Roadmap]:
+        """Получить roadmap по slug с элементами (only_active — для публичных эндпоинтов)."""
         try:
             query = (
                 select(self.model)
                 .where(self.model.slug == slug)
                 .options(selectinload(self.model.roadmap_items).selectinload(RoadmapItem.category))
             )
+            if only_active:
+                query = query.where(self.model.is_active.is_(True))
             result = await self.session.execute(query)
             return result.scalars().first()
         except SQLAlchemyError as e:

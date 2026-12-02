@@ -86,7 +86,9 @@ async def get_categories(
     """
     try:
         service = CategoryService.from_session(session)
-        return await service.get_many(pagination, include_inactive, current_user.id)
+        return await service.get_many(
+            pagination, include_inactive and current_user.is_admin, current_user.id,
+        )
     except Exception as e:
         log.error(f"❌ Ошибка при получении списка категорий: {str(e)}")
         raise HTTPException(

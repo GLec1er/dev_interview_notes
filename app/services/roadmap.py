@@ -134,7 +134,7 @@ class RoadmapService:
         Returns:
             RoadmapResponse
         """
-        roadmap = await self.roadmap_repo.get_by_slug(slug)
+        roadmap = await self.roadmap_repo.get_by_slug(slug, only_active=True)
         if not roadmap:
             raise ValueError(f"Roadmap с slug {slug} не найден")
         
@@ -149,7 +149,7 @@ class RoadmapService:
         Returns:
             Словарь с roadmap и items (вопросы из категорий)
         """
-        roadmap = await self.roadmap_repo.get_by_slug(slug)
+        roadmap = await self.roadmap_repo.get_by_slug(slug, only_active=True)
         if not roadmap:
             raise ValueError(f"Roadmap с slug {slug} не найден")
         

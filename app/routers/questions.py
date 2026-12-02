@@ -89,7 +89,7 @@ async def get_questions(
     try:
         service = QuestionService.from_session(session)
         question_list, total = await service.get_many(
-            current_user_id=current_user.id,
+            current_user=current_user,
             filters=filters, 
             sort=sort, 
             pagination=pagination,
@@ -136,7 +136,7 @@ async def get_question(
     """
     try:
         service = QuestionService.from_session(session)
-        question = await service.get_one(question_id, current_user.id)
+        question = await service.get_one(question_id, current_user)
         
         if not question:
             log.warning(f"⚠️ Вопрос не найден: {question_id}")
@@ -186,7 +186,7 @@ async def update_question(
         question = await service.update_question(
             question_id, 
             data,
-            current_user.id
+            current_user,
         )
         
         if not question:

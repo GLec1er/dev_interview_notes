@@ -7,7 +7,7 @@ from sqlalchemy import func, select, delete, and_, or_, exists, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.db.models.question import Company, Question, QuestionCompany
+from app.db.models.question import Answer, Company, Question, QuestionCompany
 from app.core.loggers import log
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
@@ -234,7 +234,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             Кортеж (список вопросов, общее количество)
         """
         try:
-            from sqlalchemy.orm import joinedload
+            from sqlalchemy.orm import selectinload
             
             # Подсчет общего количества
             count_query = (
@@ -253,7 +253,10 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
                 .join(QuestionCompany, QuestionCompany.question_id == Question.id)
                 .where(QuestionCompany.company_id == company_id, Question.is_published == True)
             )
-            query = query.options(joinedload(Question.answers))
+            query = query.options(
+                selectinload(Question.answers.and_(Answer.is_published.is_(True))),
+                selectinload(Question.company_links),
+            )
             query = query.order_by(Question.created_at.desc(), Question.id.asc())
             
             if pagination:

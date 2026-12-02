@@ -3,16 +3,47 @@
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, delete
+from sqlalchemy import and_, func, or_, select, delete
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.db.models.question import Company, Question, QuestionCompany
+from app.db.models.auth import User
+from app.db.models.question import Answer, Company, Question, QuestionCompany
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import QuestionCreate,QuestionUpdate, QuestionFilterParams, QuestionSortParams
+
+
+def visible_questions_clause(user: User):
+    """Единственное место, где решается, какие вопросы видит пользователь.
+
+    Админ: глобальные и свои вопросы (любой статус публикации).
+    Остальные: то же, но только опубликованные (свои черновики владельцу видны).
+    """
+    own_or_global = or_(Question.user_id == user.id, Question.user_id.is_(None))
+    if user.is_admin:
+        return own_or_global
+    return and_(
+        own_or_global,
+        or_(Question.is_published.is_(True), Question.user_id == user.id),
+    )
+
+
+def answers_loader(user: User):
+    """Подгрузка ответов: не-админу — только опубликованные."""
+    if user.is_admin:
+        return selectinload(Question.answers)
+    return selectinload(Question.answers.and_(Answer.is_published.is_(True)))
+
+
+def _filters_for(user: User, filters: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """is_published из query учитывается только для админа."""
+    result = dict(filters or {})
+    if not user.is_admin:
+        result.pop("is_published", None)
+    return result
 
 
 class QuestionRepository(
@@ -104,19 +135,17 @@ class QuestionRepository(
     async def count_filtered(
         self,
         filters: Optional[Dict[str, Any]] = None,
-        current_user_id: UUID = None,
+        current_user: User = None,
     ) -> int:
         """Посчитать количество отфильтрованных записей."""
         try:
             query = select(func.count()).select_from(self.model).where(
-                or_(
-                    self.model.user_id == current_user_id,
-                    self.model.user_id.is_(None),
-                )
+                visible_questions_clause(current_user)
             )
             
+            filters = _filters_for(current_user, filters)
             if filters:
-                query = await self._apply_filters(query, filters, current_user_id)
+                query = await self._apply_filters(query, filters, current_user.id)
             
             result = await self.session.execute(query)
             return result.scalar_one()
@@ -127,27 +156,21 @@ class QuestionRepository(
 
     async def get_questions_list(
         self,
-        current_user_id: UUID,
+        current_user: User,
         filters: QuestionFilterParams,
         sort: QuestionSortParams,
         pagination: PaginationParams,
     ) -> tuple[List[Question], int]:
         """Получить отфильтрованный список вопросов."""
         try:
-            query = select(self.model).where(
-                or_(
-                    self.model.user_id == current_user_id,
-                    self.model.user_id.is_(None),
-                ),
-                # self.model.company_id.is_(None)
-            )
+            query = select(self.model).where(visible_questions_clause(current_user))
             
             # Применяем фильтры
             if filters:
                 query = await self._apply_filters(
                     query, 
-                    filters.get_filters(),
-                    current_user_id=current_user_id,
+                    _filters_for(current_user, filters.get_filters()),
+                    current_user_id=current_user.id,
                 )
             
             # Применяем сортировку
@@ -165,7 +188,7 @@ class QuestionRepository(
                 query = query.offset((pagination.page_number - 1) * pagination.limit).limit(pagination.limit)
             
             result = await self.session.execute(query.options(
-                selectinload(Question.answers),
+                answers_loader(current_user),
                 selectinload(Question.company_links),
             ))
             question_list = result.scalars().all()
@@ -174,16 +197,16 @@ class QuestionRepository(
             log.error(f"❌ Ошибка при фильтрации {self.model.__name__}: {e}")
             raise
         
-        total = await self.count_filtered(filters=filters.get_filters(), current_user_id=current_user_id)
+        total = await self.count_filtered(filters=filters.get_filters(), current_user=current_user)
         
         return question_list, total
 
     async def get_by_id(
         self, 
         question_id: UUID,
-        current_user_id: UUID,
+        current_user: User,
     ) -> Optional[Question]:
-        """Получение вопроса по ID.
+        """Получение вопроса по ID (только видимого пользователю).
         
         Args:
             question_id: UUID вопроса
@@ -196,13 +219,10 @@ class QuestionRepository(
                 select(Question)
                 .where(
                     Question.id == question_id,
-                    or_(
-                        Question.user_id == current_user_id,
-                        Question.user_id.is_(None),
-                    )
+                    visible_questions_clause(current_user),
                 )
                 .options(
-                    selectinload(Question.answers),
+                    answers_loader(current_user),
                     selectinload(Question.company_links),
                 )
             )
@@ -321,7 +341,7 @@ class QuestionRepository(
     async def update(
         self, 
         question_id: UUID,
-        current_user_id: UUID,
+        current_user: User,
         **kwargs
     ) -> Optional[Question]:
         """Обновление вопроса.
@@ -334,7 +354,7 @@ class QuestionRepository(
             Обновленный объект Question или None
         """
         try:
-            question = await self.get_by_id(question_id, current_user_id)
+            question = await self.get_by_id(question_id, current_user)
             
             if not question:
                 log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")

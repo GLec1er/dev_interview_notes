@@ -94,7 +94,7 @@ class CompanyService:
             log.error(f"❌ Ошибка при получении списка компаний: {str(e)}")
             raise
 
-    async def get_one(self, company_id: UUID) -> Optional[CompanyResponse]:
+    async def get_one(self, company_id: UUID, is_admin: bool = False) -> Optional[CompanyResponse]:
         """Получение компании по ID.
         
         Args:
@@ -105,7 +105,7 @@ class CompanyService:
         """
         try:
             company = await self.repository.get_by_id(company_id)
-            if company:
+            if company and (company.is_active or is_admin):
                 return CompanyResponse.model_validate(company)
             return None
         except Exception as e:
@@ -255,6 +255,7 @@ class CompanyService:
         self,
         company_id: UUID,
         pagination: Optional[PaginationParams] = None,
+        is_admin: bool = False,
     ) -> tuple[List[Question], int]:
         """Получить вопросы компании.
         
@@ -268,7 +269,7 @@ class CompanyService:
         try:
             # Проверяем существование компании
             company = await self.repository.get_by_id(company_id)
-            if not company:
+            if not company or not (company.is_active or is_admin):
                 raise ValueError(f"Компания с ID {company_id} не найдена")
             
             questions, total = await self.repository.get_company_questions(

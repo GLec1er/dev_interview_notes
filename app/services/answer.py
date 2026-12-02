@@ -59,7 +59,7 @@ class AnswerService:
         """
         try:
             # Проверка существования вопроса
-            question = await self.question_repository.get_by_id(question_id, current_user.id)
+            question = await self.question_repository.get_by_id(question_id, current_user)
             if not question:
                 log.warning(f"⚠️ Вопрос не найден: {question_id}")
                 raise ValueError(f"Вопрос с ID {question_id} не существует")
@@ -89,6 +89,8 @@ class AnswerService:
     async def get_answer(
         self, 
         answer_id: UUID,
+        question_id: Optional[UUID] = None,
+        current_user=None,
     ) -> Optional[AnswerResponse]:
         """Получение ответа по ID.
         
@@ -104,6 +106,16 @@ class AnswerService:
             if not answer:
                 log.warning(f"⚠️ Ответ не найден: {answer_id}")
                 return None
+
+            if current_user is not None:
+                # Видимость ответа = видимость вопроса + публикация ответа (для не-админа)
+                question = await self.question_repository.get_by_id(
+                    answer.question_id, current_user,
+                )
+                if question is None or (question_id and answer.question_id != question_id):
+                    return None
+                if not current_user.is_admin and not answer.is_published:
+                    return None
             
             return AnswerResponse.model_validate(answer)
         except Exception as e:
@@ -113,7 +125,7 @@ class AnswerService:
     async def get_answers_by_question(
         self,
         question_id: UUID,
-        current_user_id: UUID,
+        current_user,
         filters: AnswerFilterParams,
         sort: AnswerSortParams,
         pagination: PaginationParams,
@@ -134,11 +146,15 @@ class AnswerService:
         """
         try:
             # Проверка существования вопроса
-            question = await self.question_repository.get_by_id(question_id, current_user_id)
+            question = await self.question_repository.get_by_id(question_id, current_user)
             if not question:
                 log.warning(f"⚠️ Вопрос не найден: {question_id}")
                 raise ValueError(f"Вопрос с ID {question_id} не существует")
             
+            if not current_user.is_admin:
+                # is_published из query учитывается только для админа
+                filters = filters.model_copy(update={"is_published": True})
+
             answers = await self.repository.get_by_question_id(
                 question_id=question_id,
                 filters=filters,
