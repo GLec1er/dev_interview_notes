@@ -211,3 +211,6 @@ __marimo__/
 .playwright-mcp/
 design-previews/
 logs/
+
+# local visual-check screenshots and lint logs
+docs/superpowers/verification/
