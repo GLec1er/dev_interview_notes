@@ -27,6 +27,11 @@ class AppSettings(BaseSettings):
     # Режим работы
     debug: bool = Field(default=False, description="Режим отладки", alias="DEBUG")
     environment: str = Field(default="development", description="Окружение", alias="ENVIRONMENT")
+    server_timing: bool = Field(
+        default=True,
+        description="Заголовок Server-Timing (длительность и число SQL)",
+        alias="SERVER_TIMING",
+    )
     log_level: str = Field(default="INFO", description="Уровень логирования", alias="LOG_LEVEL")
 
     # CORS

@@ -124,6 +124,11 @@ jobs:
       - run: yarn knip
       - run: yarn build
       - run: yarn audit --groups dependencies --level high
+      # бюджеты размера и Lighthouse пока в режиме предупреждений (T1.12)
+      - run: yarn size-limit
+        continue-on-error: true
+      - run: npx --yes @lhci/cli@0.14 autorun --config=../lighthouserc.json
+        continue-on-error: true
 
   api-types:
     # сгенерированные типы фронтенда должны совпадать с OpenAPI бэкенда

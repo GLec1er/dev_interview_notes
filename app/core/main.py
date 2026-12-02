@@ -11,7 +11,11 @@ from app.core.auth import check_password_backend
 from app.core.configs import settings
 from app.core.errors import register_exception_handlers
 from app.core.loggers import configure_logger, log
-from app.core.middleware import CookieAuthMiddleware, RequestIdMiddleware
+from app.core.middleware import (
+    CookieAuthMiddleware,
+    RequestIdMiddleware,
+    ServerTimingMiddleware,
+)
 from app.db.database import engine
 from app.routers.answers import router as answer_router
 from app.routers.auth import router as auth_router
@@ -69,6 +73,8 @@ def create_app(app_settings=None) -> FastAPI:
         allow_headers=cfg.app.cors_allow_headers,
     )
     application.add_middleware(CookieAuthMiddleware)
+    if cfg.app.server_timing:
+        application.add_middleware(ServerTimingMiddleware)
     application.add_middleware(RequestIdMiddleware)
     register_exception_handlers(application)
     for router in ROUTERS:
