@@ -253,15 +253,16 @@ yarn lint
 yarn build
 ```
 
-The repository currently does not include an automated backend test suite. The generated Swagger UI, health endpoint, frontend linting, and TypeScript production build are useful baseline checks during development.
+The repository currently does not include an automated backend test suite. The generated Swagger UI (development only), health endpoints, frontend linting, and TypeScript production build are useful baseline checks during development.
 
 ## Health check
 
 ```bash
-curl http://localhost:8888/health
+curl http://localhost:8888/health/live    # process is up
+curl http://localhost:8888/health/ready   # PostgreSQL is reachable
 ```
 
-The response includes application metadata and PostgreSQL connectivity status. A healthy response reports `status: "healthy"` and database information.
+`/health/live` and `/health/ready` return `{"status": "ok"}`. When the database is unreachable `/health/ready` answers `503` with `{"status": "unavailable"}`; details go to the server log only.
 
 ## Database migrations
 

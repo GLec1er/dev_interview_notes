@@ -93,4 +93,4 @@ The Compose migration service waits for PostgreSQL and applies the same command 
 - Set `DEBUG=False` outside local development.
 - Run the API behind HTTPS so production cookies are marked secure.
 - Configure a real SMTP provider before enabling password recovery or email-based feedback delivery.
-- Add health monitoring around `/health` and PostgreSQL connectivity.
+- Add health monitoring around `/health/live`, `/health/ready` and PostgreSQL connectivity.
