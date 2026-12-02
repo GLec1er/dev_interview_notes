@@ -1,0 +1,16 @@
+slug: pandas-team-top-two-distinct-scores
+title: Два наибольших различных результата команды
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны team типа string и score типа Float64, team заполнен, score может быть NA; строки могут повторяться. Верните для каждой команды до двух наибольших различных известных score по убыванию. Команда только с NA не выводится. Пример A: 5,5,3,1 → 5 и 3; B: 2 → 2. Сортировка по team и score убыванию.'
+answer:
+- p: Исключите NA и дубли (team,score), отсортируйте по team и убыванию score, затем возьмите head(2) каждой группы.
+- h: Ход решения
+- p: 'Дедупликация по паре гарантирует, что одинаковая оценка занимает только одно из двух мест. Сортировка помещает наибольшие значения в начало каждой команды, а GroupBy.head сохраняет первые две строки, либо меньше при недостатке различных значений. Группа только с NA исчезает по условию. Пустая таблица даёт пустой результат. Если требовалось вернуть всех участников с двумя лучшими результатами, фильтровать дубли строк участников было бы неверно: нужен другой выход и соединение с исходными строками.'
+- code: "import pandas as pd\n\ndef top_scores(df):\n    x=df.dropna(subset=['score']).drop_duplicates(['team','score'])\n    x=x.sort_values(['team','score'],ascending=[True,False])\n    return x.groupby('team',sort=False).head(2).reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','A','B','C'],dtype='string'),'score':pd.Series([5,5,3,1,2,None],dtype='Float64')})\nassert top_scores(df).values.tolist()==[['A',5],['A',3],['B',2]]\nassert top_scores(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Нельзя просто взять две строки до удаления повторов: они могут иметь одинаковую оценку и скрыть второе различное значение.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.head.html

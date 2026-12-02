@@ -1,0 +1,16 @@
+slug: pandas-daily-net-positive
+title: Положительные дневные изменения счетов
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Даны account типа string, day типа datetime64[ns] без времени и amount типа Float64; account и day заполнены, amount может быть NA. Для каждой пары счёт-день верните сумму известных amount и их количество, только если сумма строго положительна. Группа только из NA не выводится. Пример 5,−2,NA → сумма 3 и count 2; 5,−5 → нет строки. Сортировка по account и day.
+answer:
+- p: Сгруппируйте по account,day, вычислите sum(min_count=1) и count, затем отберите положительную сумму.
+- h: Ход решения
+- p: Sum с min_count=1 возвращает NA, когда известных значений нет, и такая группа не проходит фильтр. Count игнорирует NA, но считает известный ноль. Положительные и отрицательные значения суммируются со знаком, а строгая граница исключает нулевой итог. Группировка по двум ключам не смешивает дни и счета. Пустой вход даёт пустой результат. Неизвестные значения по условию исключаются из суммы; если они означают неучтённые движения, бизнес-семантика может требовать отдельного статуса.
+- code: "import pandas as pd\n\ndef positive_days(df):\n    g=df.groupby(['account','day'])['amount']\n    out=pd.DataFrame({'total':g.sum(min_count=1),'count':g.count()}).reset_index()\n    out['count']=out['count'].astype('Int64')\n    return out.loc[out['total'].gt(0).fillna(False)].sort_values(['account','day']).reset_index(drop=True)\n\ndf=pd.DataFrame({'account':pd.Series(['A','A','A','A','A','B'],dtype='string'),'day':pd.to_datetime(['2026-01-01']*3+['2026-01-02']*2+['2026-01-01']),'amount':pd.Series([5,-2,None,5,-5,None],dtype='Float64')})\nout=positive_days(df)\nassert len(out)==1 and out.loc[0,'total']==3 and out.loc[0,'count']==2\nassert positive_days(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Не заполняйте пропуски нулями до подсчёта известных значений. День с нулевой суммой исключается строгим сравнением.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.sum.html

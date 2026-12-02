@@ -1,0 +1,18 @@
+slug: algo-shortest-path-with-alternating-colors
+title: Кратчайшие пути с чередованием цветов рёбер
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан ориентированный граф из n≥1 вершин с красными и синими рёбрами. Из вершины 0 найдите для каждой вершины минимальное число рёбер пути, на котором соседние рёбра имеют разные цвета, либо −1, если пути нет. Первое ребро может иметь любой цвет. Пример красные [(0,1)], синие [(1,2)] → [0,1,2]; два красных ребра 0→1→2 → [0,1,-1].
+answer:
+- p: Запустите BFS по состояниям (вершина, цвет последнего ребра), инициализировав старт обоими возможными последними цветами на расстоянии 0.
+- h: Инвариант и сложность
+- p: 'Последний цвет влияет на допустимость следующего ребра, поэтому одна отметка посещения вершины недостаточна. Два стартовых состояния позволяют начать ребром любого цвета: каждому из них доступен противоположный. После прохода ребра записываем его цвет как последний. BFS по единичным рёбрам находит минимум для каждого состояния; ответ вершины — минимум по двум цветам. Всего 2n состояний и не более удвоенного числа переходов, время O(n+m), память O(n+m).'
+- code: "from collections import deque\n\ndef alternating_paths(n,red,blue):\n    adj=[[[] for _ in range(2)] for _ in range(n)]\n    for color,edges in enumerate((red,blue)):\n        for u,v in edges:adj[u][color].append(v)\n    dist=[[-1,-1] for _ in range(n)];dist[0]=[0,0]\n    q=deque([(0,0),(0,1)])\n    while q:\n        u,last=q.popleft();color=1-last\n        for v in adj[u][color]:\n            if dist[v][color]==-1:\n                dist[v][color]=dist[u][last]+1;q.append((v,color))\n    return [min((x for x in pair if x>=0),default=-1) for pair in dist]\n\nassert alternating_paths(3,[(0,1)],[(1,2)])==[0,1,2]\nassert alternating_paths(3,[(0,1),(1,2)],[])==[0,1,-1]\nassert alternating_paths(1,[],[])==[0]\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Посещение вершины после красного ребра и после синего — разные состояния. Граф ориентированный.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

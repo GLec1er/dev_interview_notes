@@ -1,0 +1,16 @@
+slug: pandas-normalize-score-within-team
+title: Стандартизация оценки внутри команды
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дан DataFrame team типа string и score типа Float64. team заполнен, score может быть NA. Добавьте z=(score−среднее команды)/стандартное отклонение команды с ddof=0. Для NA score, группы без известных значений или нулевого отклонения верните NA. Сохраните порядок и индекс. Пример A: 1,3,NA → −1,1,NA; B: 5,5 → NA,NA.'
+answer:
+- p: Используйте groupby.transform для среднего и стандартного отклонения с ddof=0, замените нулевой знаменатель на NA и разделите.
+- h: Ход решения
+- p: Transform возвращает групповые показатели с исходным индексом, поэтому каждой строке сопоставляется статистика её команды. Среднее и стандартное отклонение игнорируют NA. Параметр ddof=0 явно задаёт деление дисперсии на число известных значений; значение по умолчанию ddof=1 дало бы иной результат. Если разброс равен нулю, стандартизация не определена по контракту, поэтому нулевой знаменатель маскируется. Пропущенная оценка остаётся NA. Группа без известных значений получает отсутствующие статистики. Пустой вход даёт пустой результат.
+- code: "import pandas as pd\n\ndef standardize(df):\n    g=df.groupby('team')['score']\n    mean=g.transform('mean');std=g.transform('std',ddof=0)\n    z=((df['score']-mean)/std.mask(std.eq(0))).astype('Float64')\n    return df.assign(z=z)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B','B'],dtype='string'),'score':pd.Series([1,3,None,5,5],dtype='Float64')})\nout=standardize(df)['z']\nassert out.iloc[:2].tolist()==[-1,1] and out.iloc[2:].isna().all()\nassert standardize(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Не вычисляйте статистику по всей таблице вместо команды. Для единственной известной оценки отклонение при ddof=0 равно нулю и результат NA.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.std.html

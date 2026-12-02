@@ -1,0 +1,16 @@
+slug: pandas-minimum-value-unique-key
+title: Группы с единственным минимальным значением
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны group типа string, item_id типа Int64 и value типа Float64. group и item_id заполнены, item_id уникален, value может быть NA. Верните group, item_id и value для групп, где минимальное известное value встречается ровно у одной строки. Ничья и группа только с NA исключаются. Пример A: (1,5),(2,7) → (A,1,5); B: (3,2),(4,2) → нет. Сортировка по group.'
+answer:
+- p: Найдите групповой минимум через transform, оставьте равные ему известные строки и затем оставьте только группы с одной такой строкой.
+- h: Ход решения
+- p: Transform вычисляет минимум, не сворачивая исходные строки. Маска notna и сравнение с минимумом выбирают все строки с минимальным известным значением. Групповой размер выбранных строк показывает, уникален ли минимум; он не зависит от того, сколько более дорогих строк было в исходной группе. Группа только с NA не имеет выбранных строк. Уникальность item_id позволяет вернуть однозначный ID, но число победителей определяется строками, а не различными ID после агрегации. Пустой вход даёт пустой результат.
+- code: "import pandas as pd\n\ndef unique_min(df):\n    minimum=df.groupby('group')['value'].transform('min')\n    x=df.loc[df['value'].notna() & df['value'].eq(minimum).fillna(False)].copy()\n    count=x.groupby('group')['item_id'].transform('size')\n    return x.loc[count.eq(1)].sort_values('group').reset_index(drop=True)\n\ndf=pd.DataFrame({'group':pd.Series(['A','A','B','B','C'],dtype='string'),'item_id':pd.Series([1,2,3,4,5],dtype='Int64'),'value':pd.Series([5,7,2,2,None],dtype='Float64')})\nassert unique_min(df)[['group','item_id']].values.tolist()==[['A',1]]\nassert unique_min(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: idxmin выберет одну строку даже при ничьей, хотя такие группы должны быть исключены.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html

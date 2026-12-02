@@ -1,0 +1,16 @@
+slug: pandas-merge-orphan-orders
+title: Заказы без существующего клиента
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Даны customers с id типа Int64 и orders с order_id и customer_id типа Int64. Первичные ID заполнены и уникальны; customer_id может быть NA или отсутствовать в customers. Верните order_id заказов без существующего клиента по возрастанию. Пример customers=[1,2], заказы (10,1),(11,3),(12,NA) → [11,12]; при пустом справочнике все заказы являются сиротами.
+answer:
+- p: Соедините orders с customers слева с indicator и validate='many_to_one'; оставьте строки left_only, предварительно исключив NA из справочника.
+- h: Ход решения
+- p: Индикатор соединения показывает отсутствие соответствующей строки в справочнике, не завися от других атрибутов клиента. ID справочника по условию заполнены, поэтому NA customer_id не должен совпасть с клиентом; явная фильтрация справа закрепляет это правило, учитывая особенность pandas сопоставлять пропуски ключей. validate='many_to_one' обнаружит повтор ID справочника, который мог бы размножить заказы. После фильтрации сортируем order_id; наличие нескольких заказов одного неизвестного клиента не объединяет их. Пустой вход заказов даёт пустой результат.
+- code: "import pandas as pd\n\ndef orphan_orders(customers,orders):\n    lookup=customers.loc[customers['id'].notna(),['id']]\n    x=orders.merge(lookup,left_on='customer_id',right_on='id',how='left',indicator=True,validate='many_to_one')\n    return x.loc[x['_merge'].eq('left_only'),'order_id'].sort_values().reset_index(drop=True)\n\ncustomers=pd.DataFrame({'id':pd.Series([1,2],dtype='Int64')})\norders=pd.DataFrame({'order_id':pd.Series([10,11,12],dtype='Int64'),'customer_id':pd.Series([1,3,None],dtype='Int64')})\nassert orphan_orders(customers,orders).tolist()==[11,12]\nassert orphan_orders(customers.iloc[:0],orders).tolist()==[10,11,12]\nassert orphan_orders(customers,orders.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: Pandas сопоставляет NA в ключах merge, в отличие от обычного SQL-сравнения NULL. Здесь ID справочника заполнены.
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html

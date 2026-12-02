@@ -1,0 +1,24 @@
+slug: sql-first-day-with-two-orders
+title: Первый день с двумя заказами клиента
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица orders(user_id int not null,id int primary key,day date not null) содержит заказы. Для каждого пользователя найдите первый день, в который он сделал не менее двух заказов; если такого дня нет, не выводите пользователя. Пример в день 1 один заказ, в день 2 два, в день 3 три → день 2. Сортировка по user_id.
+answer:
+- p: Сгруппируйте заказы по пользователю и дню, оставьте группы с COUNT(*)≥2 и выберите минимальную дату по каждому пользователю.
+- h: Ход решения
+- p: Первый уровень считает отдельные заказы дня; первичный ключ id гарантирует различие строк. HAVING применяется к группам и проверяет порог до выбора даты. Внешний MIN(day) выбирает самый ранний подходящий день, а пользователь без такой группы отсутствует. Несколько подходящих дней не создают дубли пользователя. Пустая таблица даёт пустой результат. Если повторы строк могли бы представлять один заказ, потребовалось бы отдельное определение ключа и дедупликация.
+- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,day date not null);
+
+    INSERT INTO orders VALUES (1,1,''2026-01-01''),(1,2,''2026-01-02''),(1,3,''2026-01-02''),(1,4,''2026-01-03''),(1,5,''2026-01-03''),(2,6,''2026-01-01'');
+
+    WITH daily AS (SELECT user_id,day FROM orders GROUP BY user_id,day HAVING count(*)>=2)
+
+    SELECT user_id,min(day) FROM daily GROUP BY user_id ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: 1|2026-01-02
+- warning: 'Нельзя выбирать первую покупку до группировки: требуется первая дата, удовлетворяющая условию по числу заказов.'
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP

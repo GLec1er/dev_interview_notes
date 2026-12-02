@@ -1,0 +1,18 @@
+slug: algo-count-ways-to-target-with-signs
+title: Число способов расставить знаки перед числами
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив неотрицательных целых чисел и целое target. Перед каждым числом нужно поставить + или −. Посчитайте варианты знаков, дающие target. Разные знаки перед нулём считаются разными вариантами. Пример [1,1,1], target=1 → 3; [0,0], target=0 → 4; пустой массив и target=0 → 1.
+answer:
+- p: Храните словарь «достижимая сумма → число вариантов» и для каждого числа формируйте новый словарь, добавляя варианты с плюс и минус.
+- h: Инвариант и сложность
+- p: После обработки префикса freq[s] — число вариантов знаков, дающих сумму s. Для следующего числа x каждый прежний вариант порождает два варианта с суммами s+x и s−x. Новый словарь не позволяет использовать x повторно; если x=0, оба перехода приходят в один ключ и оба должны быть учтены. База {0:1} соответствует пустому набору знаков. После всех элементов ответ — частота target или 0. Время O(n·R), память O(R), где R — число достижимых сумм; при целых неотрицательных числах R не больше 2·sum(nums)+1.
+- code: "from collections import defaultdict\n\ndef sign_ways(nums,target):\n    freq={0:1}\n    for x in nums:\n        nxt=defaultdict(int)\n        for total,count in freq.items():\n            nxt[total+x]+=count\n            nxt[total-x]+=count\n        freq=nxt\n    return freq.get(target,0)\n\nassert sign_ways([1,1,1],1)==3\nassert sign_ways([0,0],0)==4\nassert sign_ways([],0)==1\nassert sign_ways([2],1)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Два знака перед нулём считаются разными, поэтому переходы нельзя объединять в один. Подмножества индексов и варианты знаков связаны, но контракт подсчёта здесь явный.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.defaultdict

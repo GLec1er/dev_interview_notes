@@ -1,0 +1,18 @@
+slug: algo-maximum-subarray-sum-with-length-range
+title: Максимальная сумма участка с ограниченной длиной
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан массив целых чисел и длины 1≤L≤R≤n. Найдите максимальную сумму непрерывного участка длиной от L до R включительно. Пример [2,-1,2,-3,4], L=2,R=3 → 3; [-3,-2,-1], L=1,R=2 → −1.
+answer:
+- p: Используйте префиксные суммы и монотонную очередь минимумов допустимых начальных префиксов для каждого конца.
+- h: Инвариант и сложность
+- p: 'Для конца j допустимые начала i лежат в [j−R,j−L], а сумма равна P[j]−P[i]. Значит нужен минимальный P[i] в этом диапазоне. При увеличении j добавляем новый индекс j−L, удаляя с конца очереди префиксы не меньше нового: более поздний и не больший префикс не хуже для будущих концов. С начала убираем индексы меньше j−R. Голова содержит минимальный допустимый префикс. Каждый индекс добавляется и удаляется не более раза: O(n) времени и памяти. Инициализация минус бесконечностью поддерживает отрицательные массивы.'
+- code: "from collections import deque\n\ndef max_range_sum(nums,L,R):\n    p=[0]\n    for x in nums:p.append(p[-1]+x)\n    q=deque();best=float('-inf')\n    for j in range(L,len(nums)+1):\n        i=j-L\n        while q and p[q[-1]]>=p[i]:q.pop()\n        q.append(i)\n        while q[0]<j-R:q.popleft()\n        best=max(best,p[j]-p[q[0]])\n    return best\n\nassert max_range_sum([2,-1,2,-3,4],2,3)==3\nassert max_range_sum([-3,-2,-1],1,2)==-1\nassert max_range_sum([5],1,1)==5\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Нельзя использовать обычное положительное скользящее окно: элементы могут быть отрицательными. Границы длины включительны.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

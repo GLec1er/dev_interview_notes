@@ -1,0 +1,28 @@
+slug: sql-monthly-share-of-customer-revenue
+title: Доля месяца в выручке клиента
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица orders(user_id int not null,id int primary key,day date not null,amount numeric not null) содержит неотрицательные суммы. Для каждого пользователя и месяца с заказами найдите долю месячной суммы в общей сумме его заказов. Если общая сумма равна нулю, доля NULL. Пример пользователь 1: январь 2+3, февраль 5 → доли 0.5 и 0.5; пользователь 2: один заказ 0 → NULL. Сортировка по пользователю и месяцу.'
+answer:
+- p: Сначала агрегируйте сумму по пользователю и месяцу, затем оконной SUM получите общую сумму пользователя и разделите месячную сумму на NULLIF(total,0).
+- h: Ход решения
+- p: Агрегирование до окна создаёт одну строку на месяц; оконная сумма по пользователю складывает эти месячные значения. Деление на NULLIF(total,0) возвращает NULL для нулевого знаменателя вместо ошибки. Date_trunc('month',day) включает год, поэтому месяцы разных лет не объединяются. Неотрицательность сумм делает нулевую общую сумму однозначной по заданному контракту. Результат округляется только на выводе; месяцы без заказов отсутствуют, поскольку календарь не задан.
+- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,day date not null,amount numeric not null CHECK(amount>=0));
+
+    INSERT INTO orders VALUES (1,1,''2026-01-01'',2),(1,2,''2026-01-02'',3),(1,3,''2026-02-01'',5),(2,4,''2026-01-01'',0);
+
+    WITH monthly AS (SELECT user_id,date_trunc(''month'',day::timestamp)::date AS month,sum(amount) amount FROM orders GROUP BY user_id,month), x AS (SELECT *,sum(amount) OVER (PARTITION BY user_id) total FROM monthly)
+
+    SELECT user_id,month,coalesce(round(amount/nullif(total,0),2)::text,''<NULL>'') FROM x ORDER BY user_id,month;'
+  lang: sql
+  runnable: true
+  expect: '1|2026-01-01|0.50
+
+    1|2026-02-01|0.50
+
+    2|2026-01-01|<NULL>'
+- warning: Если общая сумма равна нулю, деление без NULLIF приведёт к ошибке. Здесь доля не определяется и возвращается NULL.
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

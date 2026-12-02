@@ -1,0 +1,28 @@
+slug: sql-team-score-spread
+title: Размах известных оценок по командам
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Таблица scores(team text not null,score numeric) содержит оценки, в том числе NULL. Для каждой команды верните размах max(score)−min(score), если известно хотя бы два значения; иначе NULL. Повторные значения считаются отдельными измерениями. Пример A: 2,5,NULL → 3; B: 4 → NULL; C: 7,7 → 0. Сортировка по team.'
+answer:
+- p: Группируйте по team и используйте CASE по COUNT(score), затем MAX(score)−MIN(score).
+- h: Ход решения
+- p: 'COUNT(score) учитывает известные значения, включая дубли, а MIN и MAX игнорируют NULL. Условие количества отличает единственное известное значение от двух одинаковых: в последнем случае размах равен нулю, в первом по контракту отсутствует. Команда только с NULL сохраняется, поскольку группировка выполняется до какой-либо фильтрации. Пустая таблица не создаёт строк. Если требуется количество различных значений, COUNT(DISTINCT score) будет иным правилом.'
+- code: 'CREATE TEMP TABLE scores(team text not null,score numeric);
+
+    INSERT INTO scores VALUES (''A'',2),(''A'',5),(''A'',NULL),(''B'',4),(''C'',7),(''C'',7),(''D'',NULL);
+
+    SELECT team,coalesce((CASE WHEN count(score)>=2 THEN max(score)-min(score) END)::text,''<NULL>'') FROM scores GROUP BY team ORDER BY team;'
+  lang: sql
+  runnable: true
+  expect: 'A|3
+
+    B|<NULL>
+
+    C|0
+
+    D|<NULL>'
+- warning: Не фильтруйте NULL до группировки, если нужно сохранить команды только с пропущенными оценками.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

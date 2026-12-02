@@ -1,0 +1,24 @@
+slug: sql-customer-order-date-gaps
+title: Максимальный разрыв между днями покупок
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица orders(user_id int not null,id int primary key,day date not null) содержит заказы. Для каждого пользователя с заказами минимум в два разных дня найдите максимальное число дней между соседними различными днями покупок. Несколько заказов одного дня считаются одним днём. Пример дни 1,1,3,8 января → максимум 5; только один день → пользователь не выводится.
+answer:
+- p: Получите DISTINCT (user_id,day), затем LAG(day) по пользователю и возьмите MAX разности дат.
+- h: Ход решения
+- p: Дедупликация до окна исключает нулевые разрывы между заказами одного дня и соответствует условию о разных днях. LAG по возрастающей дате выдаёт предыдущий представленный день, а вычитание date в PostgreSQL даёт целое число дней. Первая строка имеет NULL предшественника; MAX игнорирует его. HAVING COUNT(prev)>0 исключает пользователей с единственным днём. Пустая таблица даёт пустой результат. Если нужны пропущенные дни между покупками без самих границ, из разницы следует вычесть единицу, но здесь требуется расстояние между датами.
+- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,day date not null);
+
+    INSERT INTO orders VALUES (1,1,''2026-01-01''),(1,2,''2026-01-01''),(1,3,''2026-01-03''),(1,4,''2026-01-08''),(2,5,''2026-01-01'');
+
+    WITH days AS (SELECT DISTINCT user_id,day FROM orders), x AS (SELECT *,lag(day) OVER (PARTITION BY user_id ORDER BY day) prev FROM days)
+
+    SELECT user_id,max(day-prev) FROM x GROUP BY user_id HAVING count(prev)>0 ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: 1|5
+- warning: 'Не используйте LAG по исходным заказам, если требуется соседство различных дней: сначала устраните повторы дня.'
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

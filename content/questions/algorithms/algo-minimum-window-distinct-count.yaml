@@ -1,0 +1,18 @@
+slug: algo-minimum-window-distinct-count
+title: Кратчайший участок с не менее чем k разными значениями
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дан массив целых чисел и k>0. Найдите минимальную длину непустого непрерывного участка, содержащего не менее k различных значений, или −1, если его нет. Пример [1,2,1,3], k=3 → 3; [4,4], k=2 → −1; [1], k=1 → 1.
+answer:
+- p: Расширяйте окно вправо и храните частоты. Пока окно содержит не менее k разных значений, обновляйте минимум и удаляйте левый элемент.
+- h: Инвариант и сложность
+- p: Когда окно достигает требуемого числа различных значений, все его дальнейшие расширения с тем же началом будут не короче, поэтому это начало можно проверить и отбросить. Последовательно сдвигая левую границу, рассматриваем все потенциально более короткие допустимые окна для текущего правого конца. Удаление ключа при нулевой частоте поддерживает число различных значений равным размеру словаря. Каждый индекс входит и выходит не более одного раза, время O(n) в среднем, память O(min(n,k)) для текущего окна с учётом кратковременного добавления нового значения. Если подходящего окна нет, минимум не обновится.
+- code: "def shortest_distinct(nums,k):\n    freq={};left=0;best=len(nums)+1\n    for right,value in enumerate(nums):\n        freq[value]=freq.get(value,0)+1\n        while len(freq)>=k:\n            best=min(best,right-left+1)\n            x=nums[left];freq[x]-=1\n            if freq[x]==0:del freq[x]\n            left+=1\n    return -1 if best>len(nums) else best\n\nassert shortest_distinct([1,2,1,3],3)==3\nassert shortest_distinct([4,4],2)==-1\nassert shortest_distinct([1],1)==1\nassert shortest_distinct([],1)==-1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Здесь требуется минимум длины и не менее k разных значений, а не количество окон ровно с k значениями. k положительно.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#mapping-types-dict

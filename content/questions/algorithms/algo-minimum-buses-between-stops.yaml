@@ -1,0 +1,18 @@
+slug: algo-minimum-buses-between-stops
+title: Минимальное число автобусов между остановками
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны маршруты автобусов: каждый — список остановок, которые автобус посещает; на одной остановке можно пересесть. Найдите минимальное число автобусов от source до target или −1, если добраться нельзя. Каждый автобус можно использовать между любыми двумя его остановками. Если source=target, ответ 0. Пример маршруты [[1,2,7],[3,6,7]], 1→6 → 2; 1→9 → −1.'
+answer:
+- p: Постройте отображение остановка→маршруты и выполните BFS по остановкам. При первом использовании маршрута добавьте все его остановки на следующий уровень и больше не обрабатывайте этот маршрут.
+- h: Инвариант и сложность
+- p: Каждое ребро неявного графа соответствует поездке одним автобусом между двумя остановками одного маршрута, поэтому BFS по уровням минимизирует число автобусов. Если маршрут обработан впервые, все его остановки получены с минимально возможным числом поездок через него; повторный просмотр этого маршрута не улучшит расстояния. Списки маршрутов у остановок позволяют находить доступные пересадки без сравнения всех пар маршрутов. При L суммарных упоминаниях остановок время и память O(L), считая построение индекса и посещение каждой остановки маршрута один раз.
+- code: "from collections import defaultdict,deque\n\ndef min_buses(routes,source,target):\n    if source==target:return 0\n    index=defaultdict(list)\n    for i,route in enumerate(routes):\n        for stop in route:index[stop].append(i)\n    q=deque([(source,0)]);seen_stops={source};seen_routes=set()\n    while q:\n        stop,dist=q.popleft()\n        for route_id in index[stop]:\n            if route_id in seen_routes:continue\n            seen_routes.add(route_id)\n            for nxt in routes[route_id]:\n                if nxt==target:return dist+1\n                if nxt not in seen_stops:\n                    seen_stops.add(nxt);q.append((nxt,dist+1))\n    return -1\n\nassert min_buses([[1,2,7],[3,6,7]],1,6)==2\nassert min_buses([[1,2]],1,9)==-1\nassert min_buses([],5,5)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Нельзя прибавлять поездку за каждую остановку внутри одного маршрута: автобус считается один раз. Время ожидания не учитывается.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque

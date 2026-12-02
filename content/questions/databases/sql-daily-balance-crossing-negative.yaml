@@ -1,0 +1,24 @@
+slug: sql-daily-balance-crossing-negative
+title: Первый день отрицательного остатка
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица movements(account_id int not null, id int primary key, day date not null, delta int not null) содержит изменения; начальный остаток равен 0. Для каждого счёта найдите первый день, в конце которого остаток отрицателен. Несколько изменений одного дня суммируются до проверки; если отрицательного дня нет, счёт не выводите. Пример изменения по дням +3,−5,+10 → второй день; +2,−2 → нет. Сортировка по account_id.
+answer:
+- p: Агрегируйте delta по счёту и дню, вычислите накопительную сумму и выберите MIN(day) среди дней с отрицательным остатком.
+- h: Ход решения
+- p: 'Проверка производится на конец дня, поэтому сначала нужно сложить все изменения одного дня: промежуточный отрицательный остаток внутри дня не является ответом. Оконный SUM по датам внутри счёта считает остаток после каждого представленного дня. Неотображённые дни не меняют остаток и не могут стать первым отрицательным днём без изменения. MIN(day) после фильтра выбирает первое отрицательное состояние и не возвращает счёт, который никогда не ушёл в минус. SUM(int) в PostgreSQL возвращает bigint; количество строк и диапазон значений всё равно нужно учитывать в реальной системе.'
+- code: 'CREATE TEMP TABLE movements(account_id int not null,id int primary key,day date not null,delta int not null);
+
+    INSERT INTO movements VALUES (1,1,''2026-01-01'',3),(1,2,''2026-01-02'',-5),(1,3,''2026-01-03'',10),(2,4,''2026-01-01'',2),(2,5,''2026-01-02'',-2),(3,6,''2026-01-01'',-5),(3,7,''2026-01-01'',6);
+
+    WITH daily AS (SELECT account_id,day,sum(delta) change FROM movements GROUP BY account_id,day), balances AS (SELECT *,sum(change) OVER (PARTITION BY account_id ORDER BY day ROWS UNBOUNDED PRECEDING) balance FROM daily)
+
+    SELECT account_id,min(day) FROM balances WHERE balance<0 GROUP BY account_id ORDER BY account_id;'
+  lang: sql
+  runnable: true
+  expect: 1|2026-01-02
+- warning: 'Нельзя искать отрицательное промежуточное движение, не агрегировав его с остальными изменениями дня: условие проверяет остаток на конец дня.'
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

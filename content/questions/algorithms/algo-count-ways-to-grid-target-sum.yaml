@@ -1,0 +1,18 @@
+slug: algo-count-ways-to-grid-target-sum
+title: Число путей с заданной суммой в сетке
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дана прямоугольная сетка неотрицательных целых и target≥0. Из верхней левой клетки можно двигаться только вправо и вниз. Посчитайте пути до нижней правой, сумма всех посещённых значений которых равна target. Пустая сетка даёт 0. Пример [[1,2],[1,1]], target=3 → 1; [[0]], target=0 → 1.
+answer:
+- p: В каждой клетке храните словарь «сумма → число путей». Объединяйте распределения сверху и слева, прибавляя значение текущей клетки.
+- h: Инвариант и сложность
+- p: 'Любой путь в клетку, кроме старта, приходит сверху или слева; эти множества путей различаются последним шагом. Для каждой ранее достижимой суммы добавляем значение клетки и переносим количество способов. Неотрицательность позволяет отбросить суммы больше target: дальнейшие шаги их не уменьшат. Начальная клетка задаёт один путь со своей стоимостью. При S различных достижимых суммах на клетку время O(rows·cols·S), память O(cols·S) при хранении одной строки распределений. Если значения могут быть отрицательными, отсечение по target недопустимо.'
+- code: "from collections import defaultdict\n\ndef grid_sum_paths(grid,target):\n    if not grid or not grid[0]:return 0\n    cols=len(grid[0]);dp=[{} for _ in range(cols)]\n    for r,row in enumerate(grid):\n        for c,value in enumerate(row):\n            if r==0 and c==0:\n                dp[c]={value:1} if value<=target else {}\n                continue\n            sums=defaultdict(int)\n            for source in (dp[c],dp[c-1] if c else {}):\n                for total,count in source.items():\n                    if total+value<=target:sums[total+value]+=count\n            dp[c]=sums\n    return dp[-1].get(target,0)\n\nassert grid_sum_paths([[1,2],[1,1]],3)==1\nassert grid_sum_paths([[0]],0)==1\nassert grid_sum_paths([[2]],1)==0\nassert grid_sum_paths([],0)==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Нельзя отбрасывать суммы больше target, если допускаются отрицательные значения. Начальная клетка входит в сумму.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.defaultdict

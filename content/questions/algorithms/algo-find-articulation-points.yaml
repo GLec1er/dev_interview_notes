@@ -1,0 +1,18 @@
+slug: algo-find-articulation-points
+title: Точки сочленения неориентированного графа
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: Дан простой неориентированный граф из n вершин. Найдите все вершины, удаление которых вместе с инцидентными рёбрами увеличивает число компонент связности; верните их по возрастанию. Пример рёбра [(0,1),(1,2),(1,3)] → [1]; треугольник → []. Граф может быть несвязным.
+answer:
+- p: В DFS вычисляйте tin и low. Некорневая вершина u является точкой сочленения, если у неё есть ребёнок v с low[v] ≥ tin[u]; корень — если у него более одного ребёнка DFS.
+- h: Инвариант и сложность
+- p: 'Low[v] показывает минимальное время входа предка, достижимого из поддерева v обратным ребром. Для некорневой u условие low[v]≥tin[u] означает, что поддерево v не может обойти u и после удаления отделяется. Корень не имеет предка, поэтому для него отдельный критерий: два или более независимых DFS-поддерева. Обход запускается из каждой компоненты. Граф простой; для кратных рёбер нужно различать идентификаторы рёбер. Время O(n+m), память O(n+m) вместе с рекурсивным стеком.'
+- code: "def articulation(n,edges):\n    adj=[[] for _ in range(n)]\n    for u,v in edges:adj[u].append(v);adj[v].append(u)\n    tin=[-1]*n;low=[0]*n;cut=set();timer=0\n    def dfs(u,parent):\n        nonlocal timer\n        tin[u]=low[u]=timer;timer+=1;children=0\n        for v in adj[u]:\n            if v==parent:continue\n            if tin[v]!=-1:low[u]=min(low[u],tin[v])\n            else:\n                children+=1;dfs(v,u);low[u]=min(low[u],low[v])\n                if parent!=-1 and low[v]>=tin[u]:cut.add(u)\n        if parent==-1 and children>1:cut.add(u)\n    for u in range(n):\n        if tin[u]==-1:dfs(u,-1)\n    return sorted(cut)\n\nassert articulation(4,[(0,1),(1,2),(1,3)])==[1]\nassert articulation(3,[(0,1),(1,2),(2,0)])==[]\nassert articulation(3,[(0,1)])==[]\nassert articulation(0,[])==[]\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Корневую вершину нельзя проверять тем же условием, что некорневую. На глубоком графе рекурсивный DFS может превысить лимит стека.
+sources:
+- https://docs.python.org/3/library/sys.html#sys.getrecursionlimit

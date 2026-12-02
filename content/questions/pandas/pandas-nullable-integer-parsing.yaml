@@ -1,0 +1,17 @@
+slug: pandas-nullable-integer-parsing
+title: Разбор целых идентификаторов с ошибками
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: Дан Series строк типа string. Преобразуйте значения в nullable Int64, вернув отдельно булеву маску invalid для непустых исходных строк, которые не представляют допустимое целое в диапазоне от −1000 до 1000 включительно. NA на входе даёт NA и invalid=False; пробелы по краям игнорируются; пустая строка считается некорректной. Пример [' 12 ','-2','x',NA,'1001',''] → значения [12,-2,NA,NA,NA,NA], invalid [False,False,True,False,True,True].
+answer:
+- p: Нормализуйте пробелы, проверьте полный строковый шаблон знакового целого, затем разбирайте только совпавшие значения и примените проверку диапазона.
+- h: Ход решения
+- p: Проверка полного шаблона не допускает дробную запись, экспоненту или частичное совпадение, даже если общий числовой парсер их принимает. После проверки шаблона убираем знак и ведущие нули и ограничиваем число значащих цифр перед преобразованием в int; это также обходит ограничение Python на длину десятичного ввода. Проверку диапазона выполняем до приведения к Int64. NA на входе отдельно исключается из invalid; пустая строка и неправильный формат попадают в invalid. Значения вне диапазона заменяются на NA. Возвращаем две Series с исходным индексом. Для больших данных можно рассмотреть векторизованный парсер с явной проверкой переполнения.
+- code: "import pandas as pd\n\ndef parse_ids(s):\n    cleaned=s.str.strip()\n    valid_format=cleaned.str.fullmatch(r'[+-]?[0-9]+').fillna(False)\n    values=[];invalid=[]\n    for original,text,ok in zip(s,cleaned,valid_format):\n        if pd.isna(original):values.append(pd.NA);invalid.append(False);continue\n        digits=text.lstrip('+-').lstrip('0') if ok else ''\n        number=int(text) if ok and len(digits)<=4 and len(text)<=4300 else None\n        if ok and len(digits)<=4 and len(text)>4300:\n            number=int(('-' if text.startswith('-') else '')+(digits or '0'))\n        good=number is not None and -1000<=number<=1000\n        values.append(number if good else pd.NA);invalid.append(not good)\n    return pd.Series(values,index=s.index,dtype='Int64'),pd.Series(invalid,index=s.index,dtype='boolean')\n\ns=pd.Series([' 12 ','-2','x',None,'1001',''],dtype='string')\nvalues,invalid=parse_ids(s)\nassert values.iloc[:2].tolist()==[12,-2] and values.iloc[2:].isna().all()\nassert\
+    \ invalid.tolist()==[False,False,True,False,True,True]\nassert parse_ids(s.iloc[:0])[0].empty\nprint('ok')\nlarge=pd.Series(['9'*5000,'0'*5000+'1'],dtype='string')\nv,bad=parse_ids(large)\nassert pd.isna(v.iloc[0]) and v.iloc[1]==1 and bad.tolist()==[True,False]\n"
+  lang: python
+- warning: Не приводите неверные строки или слишком большие числа напрямую к Int64 до проверки. NA и пустая строка различаются.
+sources:
+- https://pandas.pydata.org/docs/user_guide/integer_na.html

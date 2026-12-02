@@ -1,0 +1,30 @@
+slug: sql-rank-daily-revenue-with-ties
+title: Три лучших дня продаж с учётом ничьих
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица sales(day date not null, amount numeric not null) содержит продажи; в день может быть несколько строк. Найдите дни с первыми тремя различными суммами дневной выручки, включая все дни с одинаковой суммой. Пример дневные суммы 10,10,8,7,5 → первые четыре дня с суммами 10,10,8,7. Результат отсортируйте по сумме убыванию и дате возрастанию.
+answer:
+- p: Агрегируйте выручку по дням, затем примените DENSE_RANK по убыванию суммы и оставьте ранги не больше трёх.
+- h: Ход решения
+- p: Сначала суммируем строки одного дня, чтобы ранжировать дни, а не отдельные продажи. DENSE_RANK присваивает одинаковый ранг равным суммам и не пропускает следующий ранг, поэтому rank≤3 соответствует трём различным значениям выручки. ROW_NUMBER или LIMIT 3 могли бы отбросить часть ничьей, а RANK после ничьей пропускает позиции и решает иной контракт. Внутренний ORDER BY окна включает только сумму; добавление даты разорвало бы ничьи. Итоговая сортировка отдельно задаёт порядок выдачи.
+- code: 'CREATE TEMP TABLE sales(day date not null,amount numeric not null);
+
+    INSERT INTO sales VALUES (''2026-01-01'',10),(''2026-01-02'',10),(''2026-01-03'',8),(''2026-01-04'',7),(''2026-01-05'',5);
+
+    WITH daily AS (SELECT day,sum(amount) total FROM sales GROUP BY day), ranked AS (SELECT *,dense_rank() OVER (ORDER BY total DESC) rank FROM daily)
+
+    SELECT day,total FROM ranked WHERE rank<=3 ORDER BY total DESC,day;'
+  lang: sql
+  runnable: true
+  expect: '2026-01-01|10
+
+    2026-01-02|10
+
+    2026-01-03|8
+
+    2026-01-04|7'
+- warning: 'Формулировка «три дня» отличалась бы от «три различные суммы»: при ничьих здесь может вернуться больше трёх строк.'
+sources:
+- https://www.postgresql.org/docs/15/functions-window.html

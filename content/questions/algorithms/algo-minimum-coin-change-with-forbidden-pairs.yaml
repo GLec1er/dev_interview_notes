@@ -1,0 +1,18 @@
+slug: algo-minimum-coin-change-with-forbidden-pairs
+title: Подбор монет с запретом соседних одинаковых номиналов
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны различные положительные номиналы coins и сумма target ≥ 0. Найдите минимальное число монет в последовательности с суммой target, если два соседних номинала не могут совпадать. Порядок монет имеет значение только для проверки соседства. Верните −1, если последовательности нет. Пример coins=[1,2], target=4 → 3: 1,2,1; coins=[2], target=4 → −1. Для target=0 ответ 0.'
+answer:
+- p: 'Используйте DP по сумме и последнему виду монеты: переход к новой монете разрешён только из состояния с другим последним видом.'
+- h: Инвариант и сложность
+- p: Состояние dp[s][j] хранит минимальное число монет с суммой s и последним видом j. Чтобы добавить монету j, берём допустимое состояние суммы s−coins[j] с последним видом i≠j и прибавляем единицу. Отдельно допускаем первую монету, когда её номинал равен s. Положительные номиналы гарантируют, что все переходы идут из меньших сумм. Минимум по последним видам даёт ответ; бесконечность означает недостижимость. Для target=0 допустима пустая последовательность. Время O(target·m²), память O(target·m), где m — число видов.
+- code: "def min_alternating(coins,target):\n    if target==0: return 0\n    inf=float('inf');m=len(coins)\n    dp=[[inf]*m for _ in range(target+1)]\n    for s in range(1,target+1):\n        for j,coin in enumerate(coins):\n            if s==coin: dp[s][j]=1\n            if s>coin:\n                for i in range(m):\n                    if i!=j: dp[s][j]=min(dp[s][j],dp[s-coin][i]+1)\n    ans=min(dp[target],default=inf)\n    return -1 if ans==inf else ans\n\nassert min_alternating([1,2],4)==3\nassert min_alternating([2],4)==-1\nassert min_alternating([],0)==0\nassert min_alternating([],3)==-1\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Хранить только минимум по сумме недостаточно: допустимость следующей монеты зависит от последнего вида. Номиналы различны и положительны.'
+sources:
+- https://docs.python.org/3/library/functions.html#min

@@ -1,0 +1,18 @@
+slug: algo-count-rectangles-in-binary-matrix
+title: Число прямоугольников из единиц
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дана прямоугольная бинарная матрица. Посчитайте все непустые прямоугольные подматрицы, состоящие только из единиц. Пример [[1,1],[1,1]] → 9; [[1,0]] → 1; пустая матрица → 0.
+answer:
+- p: Для каждой пары верхней и нижней строк поддерживайте столбцы, состоящие только из единиц между ними. Число подходящих горизонтальных отрезков равно сумме длин текущих серий допустимых столбцов.
+- h: Инвариант и сложность
+- p: Фиксируем верхнюю строку и постепенно расширяем нижнюю; булев массив good показывает, заполнен ли единицами каждый столбец на всей высоте. Для каждого правого столбца длина текущей серии good равна числу допустимых левых границ прямоугольника с этой парой строк и правой границей. Суммируем эти количества по всем границам и парам строк, считая каждый прямоугольник ровно один раз. Время O(rows²·cols), память O(cols). Для больших матриц возможен монотонный стек с лучшей асимптотикой.
+- code: "def count_rectangles(grid):\n    if not grid or not grid[0]:return 0\n    rows,cols=len(grid),len(grid[0]);total=0\n    for top in range(rows):\n        good=[True]*cols\n        for bottom in range(top,rows):\n            run=0\n            for c in range(cols):\n                good[c]=good[c] and bool(grid[bottom][c])\n                run=run+1 if good[c] else 0\n                total+=run\n    return total\n\nassert count_rectangles([[1,1],[1,1]])==9\nassert count_rectangles([[1,0]])==1\nassert count_rectangles([])==0\nassert count_rectangles([[0]])==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Не путайте количество прямоугольников с площадью наибольшего прямоугольника. Вход прямоугольный.
+sources:
+- https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range

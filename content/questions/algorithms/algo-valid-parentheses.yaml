@@ -3,6 +3,8 @@ title: "Правильная скобочная последовательнос
 category: algorithms
 difficulty: easy
 companies:
+  - company: bloomberg
+    source: https://www.fastprep.io/problems/bloomberg-valid-parentheses
   - company: cisco
     source: https://www.fastprep.io/problems/cisco-valid-parentheses
   - company: meta

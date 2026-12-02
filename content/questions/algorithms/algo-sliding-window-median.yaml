@@ -1,0 +1,20 @@
+slug: algo-sliding-window-median
+title: Медианы окон фиксированной длины
+category: algorithms
+difficulty: hard
+companies:
+- company: notion
+  source: https://www.fastprep.io/problems/notion-sliding-window-median
+question:
+- p: Дан массив целых чисел nums и размер окна k, 1 ≤ k ≤ len(nums). Верните медианы всех непрерывных окон длины k слева направо. Для нечётного k медиана — средний элемент отсортированного окна; для чётного — среднее двух средних. Пример nums=[4,1,7,2], k=2 → [2.5,4.0,4.5]; nums=[3,3,1], k=3 → [3.0].
+answer:
+- p: Сожмите значения в ранги и поддерживайте частоты текущего окна деревом Фенвика. Для медианы найдите элементы с порядковыми номерами (k+1)//2 и (k+2)//2 по префиксным частотам.
+- h: Инвариант и сложность
+- p: В дереве хранится число вхождений каждого ранга в текущем окне, поэтому префиксная сумма до ранга показывает число элементов не больше соответствующего значения. Двоичный подъём по дереву Фенвика находит наименьший ранг, префиксная сумма которого достигает нужного порядкового номера, за O(log n). Для нечётной длины оба номера совпадают; для чётной дают две центральные позиции. При сдвиге окна уменьшаем частоту уходящего и увеличиваем частоту входящего значения, сохраняя кратность дублей. Координатное сжатие занимает O(n log n), каждый сдвиг и поиск медианы O(log n), память O(n). В языках с фиксированными целыми сумму центральных элементов следует вычислять в широком типе.
+- code: "from bisect import bisect_left\n\ndef medians(nums,k):\n    values=sorted(set(nums));m=len(values);bit=[0]*(m+1)\n    def add(value,delta):\n        i=bisect_left(values,value)+1\n        while i<=m:\n            bit[i]+=delta;i+=i & -i\n    def kth(order):\n        i=0;step=1 << (m.bit_length()-1)\n        while step:\n            j=i+step\n            if j<=m and bit[j]<order:\n                order-=bit[j];i=j\n            step//=2\n        return values[i]\n    for value in nums[:k]:add(value,1)\n    out=[]\n    for right in range(k,len(nums)+1):\n        a=kth((k+1)//2);b=kth((k+2)//2)\n        out.append((a+b)/2)\n        if right<len(nums):\n            add(nums[right-k],-1);add(nums[right],1)\n    return out\n\nassert medians([4,1,7,2],2)==[2.5,4.0,4.5]\nassert medians([3,3,1],3)==[3.0]\nassert medians([2,2,2],1)==[2.0,2.0,2.0]\nassert medians([-3,5],2)==[1.0]\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: 'Не удаляйте все вхождения значения при сдвиге: из окна уходит только одна позиция. k по условию находится в допустимом диапазоне.'
+sources:
+- https://docs.python.org/3/library/bisect.html

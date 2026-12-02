@@ -1,0 +1,22 @@
+slug: sql-users-with-exactly-two-distinct-devices
+title: Пользователи ровно с двумя известными устройствами
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: Таблица sessions(user_id int not null, device text) содержит сессии, в том числе NULL и повторы. Найдите пользователей ровно с двумя различными известными устройствами. Пример A,A,B,NULL → подходит; A,NULL → нет; A,B,C → нет. Сортировка по user_id.
+answer:
+- p: Группируйте по user_id и оставьте группы с COUNT(DISTINCT device)=2.
+- h: Ход решения
+- p: COUNT(DISTINCT device) учитывает каждое известное значение один раз и исключает NULL. Поэтому повторные сессии того же устройства не увеличивают показатель, а неизвестное устройство не считается третьим. Пользователь с нулём или одним известным устройством не проходит проверку. Пустая таблица даёт пустой результат, а пользователь без строк не представлен. Если NULL должен считаться отдельным устройством, потребуется иная политика, явно заданная в условии.
+- code: 'CREATE TEMP TABLE sessions(user_id int not null,device text);
+
+    INSERT INTO sessions VALUES (1,''A''),(1,''A''),(1,''B''),(1,NULL),(2,''A''),(2,NULL),(3,''A''),(3,''B''),(3,''C'');
+
+    SELECT user_id FROM sessions GROUP BY user_id HAVING count(DISTINCT device)=2 ORDER BY user_id;'
+  lang: sql
+  runnable: true
+  expect: '1'
+- warning: COUNT(*) посчитает сессии, а не разные устройства. COUNT(DISTINCT) игнорирует NULL по заданному контракту.
+sources:
+- https://www.postgresql.org/docs/15/functions-aggregate.html

@@ -1,0 +1,16 @@
+slug: pandas-aggregate-known-sales-and-missing
+title: Сумма и число неизвестных продаж по дню
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Даны day типа datetime64[ns] без времени и amount типа Float64; day заполнен. Для каждого дня верните сумму известных amount и число строк с NA. Если все суммы дня отсутствуют, total=NA. Пример день 1: 2,3,NA → total=5, missing=1; день 2: NA → NA,1. Сортировка по day.'
+answer:
+- p: Сгруппируйте по day, вычислите sum(min_count=1), size и count; число пропусков равно size−count.
+- h: Ход решения
+- p: Sum с min_count=1 сохраняет NA для группы без известных значений, не выдавая фиктивный ноль. Size считает все строки дня, а count — только известные amount, поэтому их разность равна числу пропусков. Нулевое значение amount является известным и входит в count. Группировка возвращает только даты с событиями; дополнительные календарные дни не создаются. Пустой вход даёт пустую таблицу. Nullable-типы Float64 и Int64 позволяют представить результат и пропуски.
+- code: "import pandas as pd\n\ndef summarize(df):\n    g=df.groupby('day')['amount']\n    out=pd.DataFrame({'total':g.sum(min_count=1),'missing':g.size()-g.count()}).reset_index()\n    out['total']=out['total'].astype('Float64');out['missing']=out['missing'].astype('Int64')\n    return out.sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'day':pd.to_datetime(['2026-01-01','2026-01-01','2026-01-01','2026-01-02']),'amount':pd.Series([2,3,None,None],dtype='Float64')})\nout=summarize(df)\nassert out.loc[0,'total']==5 and out.loc[0,'missing']==1\nassert pd.isna(out.loc[1,'total']) and out.loc[1,'missing']==1\nassert summarize(df.iloc[:0]).empty\nprint('ok')"
+  lang: python
+- warning: 'Не заполняйте пропуски нулём до подсчёта: тогда нельзя отличить неизвестную сумму от известного нуля.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.sum.html

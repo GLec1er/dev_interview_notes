@@ -1,0 +1,18 @@
+slug: algo-min-cost-path-grid-obstacles
+title: Минимальная стоимость пути по сетке с препятствиями
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: Дана прямоугольная сетка неотрицательных стоимостей или None для препятствий. Из верхней левой клетки можно двигаться только вправо и вниз. Стоимость пути включает начальную и конечную клетки. Найдите минимальную стоимость или None, если путь невозможен. Пример [[1,3],[2,1]] → 4; [[1,None],[None,1]] → None; пустая сетка → None.
+answer:
+- p: 'Используйте DP по строкам: стоимость свободной клетки равна её стоимости плюс минимум достижимых соседей сверху и слева; препятствие недостижимо.'
+- h: Инвариант и сложность
+- p: Все пути к клетке заканчиваются переходом либо сверху, либо слева, поэтому минимум двух уже вычисленных состояний покрывает все варианты. Одномерный массив хранит стоимость сверху до обновления, а предыдущий элемент — стоимость слева после обновления. Препятствие заменяется бесконечностью и не пропускает путь через себя. Начальная клетка обрабатывается отдельно, чтобы её стоимость считалась один раз; заблокированные старт или финиш автоматически дадут отсутствие пути. Время O(rows×cols), память O(cols).
+- code: "def min_grid_cost(grid):\n    if not grid or not grid[0]:return None\n    inf=float('inf');dp=[inf]*len(grid[0])\n    for r,row in enumerate(grid):\n        for c,value in enumerate(row):\n            if value is None:dp[c]=inf\n            elif r==0 and c==0:dp[c]=value\n            else:dp[c]=value+min(dp[c],dp[c-1] if c else inf)\n    return None if dp[-1]==inf else dp[-1]\n\nassert min_grid_cost([[1,3],[2,1]])==4\nassert min_grid_cost([[1,None],[None,1]]) is None\nassert min_grid_cost([]) is None\nassert min_grid_cost([[0]])==0\nprint('ok')"
+  lang: python
+  runnable: true
+  expect: ok
+- warning: Не путайте None-препятствие с нулевой стоимостью. Матрица прямоугольная, значения неотрицательны.
+sources:
+- https://docs.python.org/3/library/functions.html#min

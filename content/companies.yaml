@@ -165,3 +165,4 @@
 # Добавлена по подтверждённому отчёту о собеседовании.
 - {slug: amazon, source_slug: amazon, name: Amazon, description: "Компания электронной коммерции и облачных сервисов"}
 - {slug: meta, source_slug: meta, name: Meta, description: "Компания, разрабатывающая социальные платформы и цифровые продукты"}
+- {slug: bloomberg, source_slug: bloomberg, name: Bloomberg, description: "Компания финансовой информации, аналитики и новостей"}
