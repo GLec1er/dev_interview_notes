@@ -1252,6 +1252,29 @@
         "title": "LevelCompanyInterview",
         "type": "string"
       },
+      "ProgressResponse": {
+        "description": "Идентификаторы видимых пользователю вопросов, отмеченных выполненными и избранными.",
+        "properties": {
+          "completed_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Completed Ids",
+            "type": "array"
+          },
+          "favorite_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Favorite Ids",
+            "type": "array"
+          }
+        },
+        "title": "ProgressResponse",
+        "type": "object"
+      },
       "QuestionCategoryBrief": {
         "properties": {
           "id": {
@@ -3745,6 +3768,33 @@
         "summary": "Get Home",
         "tags": [
           "Home"
+        ]
+      }
+    },
+    "/api/v1/me/progress": {
+      "get": {
+        "description": "Выполненные и избранные вопросы текущего пользователя (только видимые ему)",
+        "operationId": "get_my_progress_api_v1_me_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Progress",
+        "tags": [
+          "Progress"
         ]
       }
     },

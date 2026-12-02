@@ -274,6 +274,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Progress
+         * @description Выполненные и избранные вопросы текущего пользователя (только видимые ему)
+         */
+        get: operations["get_my_progress_api_v1_me_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/questions/": {
         parameters: {
             query?: never;
@@ -1541,6 +1561,16 @@ export interface components {
          * @enum {string}
          */
         LevelCompanyInterview: "junior" | "middle" | "senior";
+        /**
+         * ProgressResponse
+         * @description Идентификаторы видимых пользователю вопросов, отмеченных выполненными и избранными.
+         */
+        ProgressResponse: {
+            /** Completed Ids */
+            completed_ids?: string[];
+            /** Favorite Ids */
+            favorite_ids?: string[];
+        };
         /** QuestionCategoryBrief */
         QuestionCategoryBrief: {
             /**
@@ -2846,6 +2876,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeResponse"];
+                };
+            };
+        };
+    };
+    get_my_progress_api_v1_me_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgressResponse"];
                 };
             };
         };

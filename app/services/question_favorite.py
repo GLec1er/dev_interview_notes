@@ -31,32 +31,11 @@ class QuestionFavoriteService:
         repository = QuestionFavoriteRepository(session)
         return cls(repository)
 
-    async def add_to_favorites(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-        current_user,
-    ) -> QuestionFavorite | None:
-        """Добавить вопрос в избранное.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
-
-        Returns:
-            QuestionFavorite или None
-
-        Raises:
-            ValueError: Если пользователь или вопрос не найдены
-        """
+    async def add_to_favorites(self, user_id: UUID, question_id: UUID, current_user) -> bool:
+        """Добавить вопрос в избранное (идемпотентно). Невидимый вопрос — 404."""
         if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
-        favorite = await self.repository.add_to_favorites(user_id, question_id)
-
-        if favorite:
-            log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
-
-        return favorite
+        return await self.repository.add_to_favorites(user_id, question_id)
 
     async def remove_from_favorites(
         self,

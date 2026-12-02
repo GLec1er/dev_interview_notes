@@ -32,32 +32,11 @@ class QuestionCompletionService:
         repository = QuestionCompletionRepository(session)
         return cls(repository)
 
-    async def mark_question_complete(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-        current_user,
-    ) -> QuestionCompletion | None:
-        """Отметить вопрос как выполненный.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
-
-        Returns:
-            QuestionCompletion или None
-
-        Raises:
-            ValueError: Если пользователь или вопрос не найдены
-        """
+    async def mark_question_complete(self, user_id: UUID, question_id: UUID, current_user) -> bool:
+        """Отметить вопрос выполненным (идемпотентно). Невидимый вопрос — 404."""
         if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
-        completion = await self.repository.mark_question_complete(user_id, question_id)
-
-        if completion:
-            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
-
-        return completion
+        return await self.repository.mark_question_complete(user_id, question_id)
 
     async def unmark_question_complete(
         self,

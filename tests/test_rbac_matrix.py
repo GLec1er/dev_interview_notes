@@ -47,6 +47,7 @@ MATRIX = {
     ("DELETE", "/api/v1/questions/{question_id}/favorite"): (401, 404, 404),
     ("GET", "/api/v1/questions/{question_id}/is-favorited"): (401, 200, 200),
     ("GET", "/api/v1/questions/favorites/list"): (401, 200, 200),
+    ("GET", "/api/v1/me/progress"): (401, 200, 200),
     ("GET", "/api/v1/roadmaps/"): (200, 200, 200),
     ("GET", "/api/v1/roadmaps/professions"): (200, 200, 200),
     ("GET", "/api/v1/roadmaps/profession/{profession}"): (200, 200, 200),

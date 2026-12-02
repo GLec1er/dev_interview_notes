@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from sqlalchemy import case, delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,36 +34,21 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
             )
         ) is not None
 
-    async def add_to_favorites(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-    ) -> QuestionFavorite | None:
-        """Добавить вопрос в избранное.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
+    async def add_to_favorites(self, user_id: UUID, question_id: UUID) -> bool:
+        """Добавить вопрос в избранное; идемпотентно, в том числе при параллельных запросах.
 
         Returns:
-            Объект QuestionFavorite или None если уже в избранном
+            True, если запись создана этим вызовом; False, если уже была.
         """
-        # Проверяем, не в избранном ли уже вопрос
-        existing = await self.get_favorite(user_id, question_id)
-        if existing:
-            log.warning(f"⚠️ Вопрос {question_id} уже в избранном у пользователя {user_id}")
-            return existing
-
-        # Создаем новую запись
-        favorite = QuestionFavorite(
-            user_id=user_id,
-            question_id=question_id,
+        result = await self.session.execute(
+            pg_insert(QuestionFavorite)
+            .values(user_id=user_id, question_id=question_id)
+            .on_conflict_do_nothing(index_elements=["user_id", "question_id"])
         )
-        self.session.add(favorite)
-        await self.session.flush()
-
-        log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
-        return favorite
+        created = bool(result.rowcount)
+        if created:
+            log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
+        return created
 
     async def remove_from_favorites(
         self,

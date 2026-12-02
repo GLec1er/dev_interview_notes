@@ -56,19 +56,12 @@ async def mark_question_complete(
         HTTPException: Если вопрос не найден
     """
 
-    # Отмечаем вопрос как выполненный
-    completion = await service.mark_question_complete(
+    # Идемпотентно: повторная отметка (двойной клик, параллельные запросы) — тоже 200
+    await service.mark_question_complete(
         user_id=current_user.id,
         question_id=question_id,
         current_user=current_user,
     )
-
-    if not completion:
-        log.warning(f"⚠️ Не удалось отметить вопрос {question_id} как выполненный")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Не удалось отметить вопрос как выполненный",
-        )
 
     return CompletionResponse(
         success=True,

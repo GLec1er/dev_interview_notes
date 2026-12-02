@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import case, delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,38 +34,21 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             )
         ) is not None
 
-    async def mark_question_complete(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-    ) -> QuestionCompletion | None:
-        """Отметить вопрос как выполненный.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
+    async def mark_question_complete(self, user_id: UUID, question_id: UUID) -> bool:
+        """Отметить вопрос выполненным; идемпотентно, в том числе при параллельных запросах.
 
         Returns:
-            Объект QuestionCompletion или None если уже существует
+            True, если запись создана этим вызовом; False, если отметка уже была.
         """
-        # Проверяем, не отмечен ли уже вопрос как выполненный
-        existing = await self.get_completion(user_id, question_id)
-        if existing:
-            log.warning(
-                f"⚠️ Вопрос {question_id} уже отмечен как выполненный для пользователя {user_id}"
-            )
-            return existing
-
-        # Создаем новую запись
-        completion = QuestionCompletion(
-            user_id=user_id,
-            question_id=question_id,
+        result = await self.session.execute(
+            pg_insert(QuestionCompletion)
+            .values(user_id=user_id, question_id=question_id)
+            .on_conflict_do_nothing(index_elements=["user_id", "question_id"])
         )
-        self.session.add(completion)
-        await self.session.flush()
-
-        log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
-        return completion
+        created = bool(result.rowcount)
+        if created:
+            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
+        return created
 
     async def unmark_question_complete(
         self,
