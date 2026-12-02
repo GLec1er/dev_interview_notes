@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: frontend/.nvmrc
           cache: yarn
           cache-dependency-path: frontend/yarn.lock
       - run: yarn install --frozen-lockfile
@@ -147,7 +147,7 @@ jobs:
       - run: poetry install --only main --no-interaction
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: frontend/.nvmrc
           cache: yarn
           cache-dependency-path: frontend/yarn.lock
       - run: yarn install --frozen-lockfile
@@ -177,6 +177,21 @@ jobs:
       - uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: interviewbox-api:ci
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+      # образ web (Node-сборка + Caddy): ловит несовместимость Node с зависимостями и CVE
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.frontend.prod
+          load: true
+          tags: interviewbox-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: interviewbox-web:ci
           severity: CRITICAL
           exit-code: "1"
           ignore-unfixed: true
