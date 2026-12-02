@@ -11,7 +11,7 @@ from app.db.models.auth import UserRole
 from app.repositories.user import UserRepository
 from app.schemas.base import PaginationParams
 from app.schemas.feedback import FeedbackResponse, FeedbackType
-from app.schemas.user import UserAdminBase, UserUpdate, UserBase, UserUpdateAdminBase
+from app.schemas.user import UserAdminBase, UserUpdate, UserBase, UserPatchAdmin, UserUpdateAdminBase
 from app.services.auth import CurrentActiveUser
 from app.core.loggers import log
 from app.core.configs import settings
@@ -176,6 +176,47 @@ async def update_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+    except Exception as e:
+        log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Ошибка при обновлении пользователя",
+        )
+
+
+@router.patch(
+    "/{user_id}",
+    response_model=UserAdminBase,
+    description="Частичное обновление пользователя: меняются только переданные поля (только для админа)",
+)
+@check_permission(required_role=UserRole.ADMIN)
+async def patch_user(
+    current_user: CurrentActiveUser,
+    user_id: UUID,
+    data: UserPatchAdmin,
+    session: SessionDep,
+):
+    try:
+        update_data = data.model_dump(exclude_unset=True)
+        if not update_data:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No fields provided for update",
+            )
+        user_repo = UserRepository(session)
+        user = await user_repo.get(user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Пользователь с ID {user_id} не найден",
+            )
+        updated_user = await user_repo.update(user, update_data)
+        await session.commit()
+        log.info(f"✅ Пользователь частично обновлен: {user_id}")
+        return UserAdminBase.model_validate(updated_user.__dict__)
+    except HTTPException:
+        raise
     except Exception as e:
         log.error(f"❌ Ошибка при обновлении пользователя: {str(e)}")
         await session.rollback()

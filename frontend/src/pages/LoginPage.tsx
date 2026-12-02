@@ -3,8 +3,7 @@ import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, Visibility, VisibilityOff } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
-
-type ApiError = { response?: { data?: { detail?: string } } };
+import { getApiErrorMessage } from '../lib/apiError';
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;
 
@@ -38,8 +37,7 @@ export const LoginPage: React.FC = () => {
       navigate(returnTo, { replace: true });
     } catch (err: unknown) {
       setLocalError(
-        (err as ApiError).response?.data?.detail ||
-          'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.',
+        getApiErrorMessage(err, 'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.'),
       );
     } finally {
       setIsLoading(false);

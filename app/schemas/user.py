@@ -289,6 +289,23 @@ class UserUpdateAdminBase(BaseModel):
     )
 
 
+class UserPatchAdmin(BaseModel):
+    """Частичное обновление пользователя админом (только переданные поля)."""
+    first_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    last_name: Optional[str] = Field(None, min_length=2, max_length=100)
+    email: Optional[EmailStr] = None
+    avatar_url: Optional[str] = Field(None, max_length=500)
+    is_active: Optional[bool] = None
+    is_admin: Optional[bool] = None
+    role: Optional[UserRole] = None
+    email_verified: Optional[bool] = None
+
+    @field_validator('email', mode='before')
+    @classmethod
+    def lower_email(cls, v):
+        return normalize_email(v)
+
+
 # ==================== Forgot / Reset Password Schemas ====================
 class ForgotPasswordRequest(BaseModel):
     """Схема для запроса восстановления пароля."""

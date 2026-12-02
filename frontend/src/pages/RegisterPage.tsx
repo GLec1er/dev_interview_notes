@@ -16,9 +16,8 @@ import {
 import type { TextFieldProps } from '@mui/material';
 import { ArrowBack, Check, Close, Visibility, VisibilityOff } from '@mui/icons-material';
 import { useAuth } from '../context/AuthContext';
+import { getApiErrorMessage } from '../lib/apiError';
 import { useTokens } from '../theme/tokens';
-
-type ApiError = { response?: { data?: { detail?: string } } };
 
 interface PasswordRequirement {
   text: string;
@@ -139,9 +138,7 @@ export const RegisterPage: React.FC = () => {
       navigate('/', { replace: true });
     } catch (err: unknown) {
       console.error('Ошибка регистрации:', err);
-      setLocalError(
-        (err as ApiError).response?.data?.detail || 'Регистрация не удалась. Пожалуйста, попробуйте еще раз.',
-      );
+      setLocalError(getApiErrorMessage(err, 'Регистрация не удалась. Пожалуйста, попробуйте еще раз.'));
     } finally {
       setIsLoading(false);
     }
