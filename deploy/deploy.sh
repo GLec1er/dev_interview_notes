@@ -84,16 +84,31 @@ log "backup -> $DUMP"
 "${COMPOSE[@]}" exec -T db rm -f "$REMOTE_TMP"
 [ "$(stat -c %s "$DUMP")" -gt 1024 ] || die "backup looks empty: $DUMP"
 ls -1t "$BACKUP_DIR"/predeploy-*.dump 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
+ls -1t "$BACKUP_DIR"/build-*.log 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f || true  # no logs on the first run
 
 # --- new code, build, migrations; on failure return to the previous commit ---
+# Services are built one by one (a small VPS chokes on parallel yarn + poetry installs),
+# each with one retry for flaky registry downloads. The full log goes to BUILD_LOG.
+BUILD_LOG="$BACKUP_DIR/build-$STAMP.log"
+build_images() {
+  local svc try
+  for svc in migrations web; do
+    for try in 1 2; do
+      if "${COMPOSE[@]}" --progress=plain build "$svc" >>"$BUILD_LOG" 2>&1; then continue 2; fi
+      log "build of $svc failed (attempt $try), log: $BUILD_LOG"
+    done
+    tail -n 40 "$BUILD_LOG" | sed 's/^/    /'
+    return 1
+  done
+}
 rollback_code() {
   log "returning code to ${PREV:0:12}; the running containers were not switched"
   git reset --quiet --hard "$PREV"
-  "${COMPOSE[@]}" build --quiet >/dev/null 2>&1 || log "warning: rebuild of previous images failed; run '${COMPOSE[*]} build' by hand"
+  build_images || log "warning: rebuild of previous images failed; run '${COMPOSE[*]} build' by hand"
 }
 git reset --quiet --hard "$SHA"
-log "build"
-if ! "${COMPOSE[@]}" build --quiet; then rollback_code; die "build failed"; fi
+log "build (log: $BUILD_LOG)"
+if ! build_images; then rollback_code; die "build failed"; fi
 log "migrations + content import (old version still serving)"
 if ! "${COMPOSE[@]}" run --rm migrations; then rollback_code; die "migrations failed; database unchanged (migrations are transactional)"; fi
 
