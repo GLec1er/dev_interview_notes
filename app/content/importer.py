@@ -35,10 +35,15 @@ async def apply_content(
     delete_legacy: bool = False,
     confirm: Optional[Callable[[str], bool]] = ask_confirmation,
 ) -> None:
-    """confirm=None пропускает вопрос (--yes); в dry-run вопрос не задаётся."""
+    """confirm=None пропускает вопрос (--yes); в dry-run вопрос не задаётся.
+
+    Подтверждение запрашивается до открытия транзакции записи.
+    """
+    if delete_legacy:
+        await _confirm_legacy_delete(content, dry_run, confirm)
     async with AsyncSessionFactory() as session:
         try:
-            stats = await _apply(session, content, delete_legacy, dry_run, confirm)
+            stats = await _apply(session, content, delete_legacy)
             if dry_run:
                 await session.rollback()
                 print(f"dry-run, транзакция откатена: {stats}")
@@ -54,8 +59,6 @@ async def _apply(
     session,
     content: Content,
     delete_legacy: bool,
-    dry_run: bool = False,
-    confirm: Optional[Callable[[str], bool]] = None,
 ) -> Dict[str, int]:
     stats = {"categories": 0, "companies": 0, "questions": 0, "links": 0, "roadmaps": 0, "deleted": 0}
 
@@ -151,33 +154,47 @@ async def _apply(
     await session.flush()
 
     if delete_legacy:
-        keep = [q.slug for q in content.questions]
-        # Только «глобальные» вопросы (user_id IS NULL): пользовательские не трогаем.
-        legacy = (await session.execute(
-            select(Question.id, Question.slug)
-            .where(Question.slug.not_in(keep), Question.user_id.is_(None))
-            .order_by(Question.slug)
-        )).all()
-        legacy_ids = [row.id for row in legacy]
-        completions = favorites = 0
-        if legacy_ids:
-            completions = await session.scalar(
-                select(func.count()).select_from(QuestionCompletion)
-                .where(QuestionCompletion.question_id.in_(legacy_ids))
-            )
-            favorites = await session.scalar(
-                select(func.count()).select_from(QuestionFavorite)
-                .where(QuestionFavorite.question_id.in_(legacy_ids))
-            )
-        print(f"--delete-legacy: будет удалено вопросов: {len(legacy)}, "
-              f"затронуто completions: {completions}, favorites: {favorites}")
-        for row in legacy:
-            print(f"  - {row.slug}")
-        if legacy_ids and not dry_run and confirm is not None:
-            if not confirm(f"Удалить {len(legacy)} вопросов вместе с прогрессом пользователей?"):
-                raise LegacyDeleteAborted("удаление отменено, транзакция откатывается")
-        if legacy_ids:
-            res = await session.execute(delete(Question).where(Question.id.in_(legacy_ids)))
+        legacy, _, _ = await _find_legacy(session, [q.slug for q in content.questions])
+        if legacy:
+            res = await session.execute(delete(Question).where(Question.id.in_([r.id for r in legacy])))
             stats["deleted"] = res.rowcount or 0
 
     return stats
+
+
+async def _find_legacy(session, keep: list):
+    """Глобальные вопросы (user_id IS NULL), которых нет в content/, и затрагиваемый прогресс."""
+    legacy = (await session.execute(
+        select(Question.id, Question.slug)
+        .where(Question.slug.not_in(keep), Question.user_id.is_(None))
+        .order_by(Question.slug)
+    )).all()
+    ids = [row.id for row in legacy]
+    completions = favorites = 0
+    if ids:
+        completions = await session.scalar(
+            select(func.count()).select_from(QuestionCompletion)
+            .where(QuestionCompletion.question_id.in_(ids))
+        )
+        favorites = await session.scalar(
+            select(func.count()).select_from(QuestionFavorite)
+            .where(QuestionFavorite.question_id.in_(ids))
+        )
+    return legacy, completions, favorites
+
+
+async def _confirm_legacy_delete(content: Content, dry_run: bool, confirm) -> None:
+    """Короткая read-only сессия: печатает отчёт и спрашивает подтверждение ДО записи."""
+    if not content.questions:
+        raise ValueError("--delete-legacy отклонён: в content/ нет ни одного вопроса, "
+                         "иначе были бы удалены все глобальные вопросы")
+    async with AsyncSessionFactory() as session:
+        legacy, completions, favorites = await _find_legacy(session, [q.slug for q in content.questions])
+        await session.rollback()
+    print(f"--delete-legacy: будет удалено вопросов: {len(legacy)}, "
+          f"затронуто completions: {completions}, favorites: {favorites}")
+    for row in legacy:
+        print(f"  - {row.slug}")
+    if legacy and not dry_run and confirm is not None:
+        if not confirm(f"Удалить {len(legacy)} вопросов вместе с прогрессом пользователей?"):
+            raise LegacyDeleteAborted("удаление отменено, ничего не записано")

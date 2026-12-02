@@ -80,13 +80,24 @@ class DeleteLegacyTests(ApiTestCase):
             s.add(QuestionCompletion(user_id=user.id, question_id=self.legacy.id))
             await s.commit()
 
-    async def run_import(self, **kwargs):
+    @staticmethod
+    def real_content():
+        from app.content.loader import Block, CategoryEntry, Content, QuestionEntry
+
+        return Content(
+            categories=[CategoryEntry(slug="python", name="Python", description="d")],
+            questions=[QuestionEntry(
+                slug="keep-me", title="Keep this question", category="python", difficulty="easy",
+                question=[Block(p="q")], answer=[Block(p="a"), Block(p="b")],
+            )],
+        )
+
+    async def run_import(self, content=None, **kwargs):
         from app.content.importer import apply_content
-        from app.content.loader import Content
 
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            await apply_content(Content(), **kwargs)
+            await apply_content(content or self.real_content(), **kwargs)
         return out.getvalue()
 
     async def slugs(self):
@@ -111,4 +122,34 @@ class DeleteLegacyTests(ApiTestCase):
 
     async def test_confirmed_deletes_only_global_questions(self):
         await self.run_import(delete_legacy=True, confirm=lambda _prompt: True)
-        self.assertEqual(await self.slugs(), ["mine"])
+        self.assertEqual(await self.slugs(), ["keep-me", "mine"])
+
+    async def test_empty_content_refuses_delete_legacy(self):
+        from app.content.loader import Content
+
+        with self.assertRaises(ValueError):
+            await self.run_import(content=Content(), delete_legacy=True, confirm=None)
+        self.assertEqual(await self.slugs(), ["mine", "old-global"])
+
+    async def test_confirmation_asked_before_any_write(self):
+        from types import SimpleNamespace
+
+        from app.content import importer
+
+        content = SimpleNamespace(questions=[SimpleNamespace(slug="keep")],
+                                  categories=[], companies=[], roadmaps=[])
+        calls = []
+        original = importer._apply
+
+        async def spy(*a, **k):
+            calls.append("apply")
+            return await original(*a, **k)
+
+        importer._apply = spy
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(importer.LegacyDeleteAborted):
+                await importer.apply_content(content, delete_legacy=True, confirm=lambda _p: False)
+        finally:
+            importer._apply = original
+        self.assertEqual(calls, [])   # declined before the write transaction was opened
+        self.assertEqual(await self.slugs(), ["mine", "old-global"])
