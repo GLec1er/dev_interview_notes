@@ -100,3 +100,23 @@ pip install pre-commit && pre-commit install   # хук gitleaks уже в .pre-
    docker rm -f restore-test
    ```
    Сравнить числа с продом. Критерий готовности T0.3 — совпадение и копия лежит offsite.
+
+## T0.4 / T0.5 — зависимости и сборка (QA-1, DEP-1, DEP-2, OPS-2, QA-13, SEC-15)
+
+Код: `bcrypt==4.0.1` добавлен в `pyproject.toml`/`poetry.lock`; Dockerfile ставит `poetry==2.2.1` и
+`poetry install --only main --no-root` строго по `poetry.lock` (`poetry.lock` убран из `.dockerignore`).
+Я не добавлял `--sync` из плана: при `virtualenvs.create false` poetry может удалить из системного окружения
+собственные зависимости, а образ и так собирается с нуля. `docker build` здесь **не запускался** (нет Docker daemon).
+
+**До деплоя этой ветки, на проде:**
+1. Зафиксировать текущее состояние образа и сравнить с lock:
+   ```bash
+   docker compose -f docker-compose.prod.yml exec api pip freeze | sort > prod-freeze-before.txt
+   docker compose -f docker-compose.prod.yml exec api python -c 'import bcrypt; print(bcrypt.__version__)'
+   ```
+   Если `import bcrypt` падает — сейчас прод не может ни логинить, ни регистрировать (это и есть QA-1);
+   новый образ это исправит. Если версия ≠ 4.0.1 — это нормально, образ пересоберётся на 4.0.1; существующие `$2b$`-хеши продолжат проверяться (покрыто тестом).
+2. После сборки нового образа: `pip freeze | sort > prod-freeze-after.txt`, `diff` с «before»; расхождения (прод ушёл от lock) разобрать.
+3. Критерий T0.5: две сборки одного SHA дают одинаковый `pip freeze`.
+4. Проверка из чистого клона: `git clone <url> /tmp/c && cd /tmp/c && docker build -t t .`
+5. После деплоя: register → login → `/auth/me` вручную; при выключенном bcrypt api теперь падает на старте, а не отдаёт «Invalid credentials».

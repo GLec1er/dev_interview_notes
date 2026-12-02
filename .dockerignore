@@ -43,7 +43,6 @@ env/
 
 # Dependencies
 .poetry
-poetry.lock
 
 # Testing
 .pytest_cache/

@@ -9,14 +9,14 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Установка Poetry
-RUN pip install --no-cache-dir poetry
+RUN pip install --no-cache-dir poetry==2.2.1
 
-# Копируем только pyproject.toml и poetry.lock (если есть)
-COPY pyproject.toml poetry.lock* ./
+# Копируем pyproject.toml и poetry.lock: сборка строго по lock
+COPY pyproject.toml poetry.lock ./
 
 # Устанавливаем зависимости в виртуальное окружение Poetry и отключаем активацию виртуалки
 RUN poetry config virtualenvs.create false \
-    && poetry install --no-interaction --no-ansi
+    && poetry install --only main --no-root --sync --no-interaction --no-ansi
 
 # Копируем исходники
 COPY app/ ./app/
