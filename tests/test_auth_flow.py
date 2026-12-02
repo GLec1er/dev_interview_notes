@@ -162,10 +162,6 @@ async def test_token_version_bump_revokes_tokens(user_client, session):
     assert (await user_client.post(f"{API}/refresh")).status_code == 401
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SEC-23: токены выпускаются с naive datetime.now(); чинится в T1.4(A)",
-)
 async def test_expired_access_token_rejected(client, make_user):
     from datetime import timedelta
 
@@ -177,22 +173,133 @@ async def test_expired_access_token_rejected(client, make_user):
     assert r.status_code == 401
 
 
+def _claims(user_id, **over):
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.configs import settings
+
+    now = datetime.now(timezone.utc)
+    base = {
+        "sub": str(user_id),
+        "tv": 0,
+        "type": "access",
+        "iss": settings.auth.jwt_issuer,
+        "aud": settings.auth.jwt_audience,
+        "jti": "abc",
+        "iat": now,
+        "exp": now + timedelta(hours=1),
+    }
+    base.update(over)
+    return {k: v for k, v in base.items() if v is not None}
+
+
+async def _me(client, token):
+    return await client.get(f"{API}/me", headers={"Authorization": f"Bearer {token}"})
+
+
 async def test_token_signed_with_other_secret_rejected(client, make_user):
-    from jose import jwt
+    import jwt
 
     u = await make_user()
-    from datetime import datetime, timedelta
+    forged = jwt.encode(_claims(u.id), "x" * 40, algorithm="HS256")
+    assert (await _me(client, forged)).status_code == 401
 
-    forged = jwt.encode(
-        {"sub": str(u.id), "tv": 0, "type": "access", "exp": datetime.now() + timedelta(hours=1)},
-        "x" * 40,
-        algorithm="HS256",
+
+async def test_alg_none_token_rejected(client, make_user):
+    import jwt
+
+    u = await make_user()
+    token = jwt.encode(_claims(u.id), None, algorithm="none")
+    assert (await _me(client, token)).status_code == 401
+
+
+async def test_wrong_issuer_or_audience_rejected(client, make_user):
+    import jwt
+
+    from app.core.configs import settings
+
+    u = await make_user()
+    key = settings.auth.secret_key.get_secret_value()
+    for over in ({"iss": "evil"}, {"aud": "other"}):
+        token = jwt.encode(_claims(u.id, **over), key, algorithm="HS256")
+        assert (await _me(client, token)).status_code == 401
+
+
+async def test_token_without_required_claims_rejected(client, make_user):
+    import jwt
+
+    from app.core.configs import settings
+
+    u = await make_user()
+    key = settings.auth.secret_key.get_secret_value()
+    for missing in ("jti", "iat", "type", "exp"):
+        token = jwt.encode(_claims(u.id, **{missing: None}), key, algorithm="HS256")
+        assert (await _me(client, token)).status_code == 401, missing
+
+
+async def test_issued_tokens_carry_iss_aud_jti_and_utc_exp(make_user):
+    import jwt
+
+    from app.core.auth import security
+    from app.core.configs import settings
+
+    u = await make_user()
+    token = security.create_access_token({"sub": str(u.id), "tv": 0})
+    payload = jwt.decode(
+        token,
+        options={"verify_signature": False},
     )
-    r = await client.get(f"{API}/me", headers={"Authorization": f"Bearer {forged}"})
-    assert r.status_code == 401
+    assert payload["iss"] == settings.auth.jwt_issuer
+    assert payload["aud"] == settings.auth.jwt_audience
+    assert payload["jti"] and payload["type"] == "access"
+    remaining = payload["exp"] - payload["iat"]
+    assert remaining == settings.auth.access_token_expire_minutes * 60
+
+
+async def test_each_token_has_unique_jti(make_user):
+    import jwt
+
+    from app.core.auth import security
+
+    u = await make_user()
+    ids = {
+        jwt.decode(
+            security.create_access_token({"sub": str(u.id)}), options={"verify_signature": False}
+        )["jti"]
+        for _ in range(5)
+    }
+    assert len(ids) == 5
 
 
 async def test_update_me_changes_names(user_client):
     r = await user_client.put(f"{API}/me", json={"first_name": "Renamed"})
     assert r.status_code == 200, r.text
     assert (await user_client.get(f"{API}/me")).json()["first_name"] == "Renamed"
+
+
+async def test_login_rehashes_legacy_bcrypt_hash_without_revoking_tokens(
+    client, make_user, session
+):
+    import bcrypt
+    from sqlalchemy import select, update
+
+    from app.db.models.auth import User
+
+    u = await make_user()
+    legacy = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decode()
+    await session.execute(update(User).where(User.id == u.id).values(password=legacy))
+    await session.commit()
+    r = await client.post(f"{API}/login", json={"email": u.email, "password": PASSWORD})
+    assert r.status_code == 200
+    session.expire_all()
+    row = (await session.execute(select(User).where(User.id == u.id))).scalar_one()
+    assert row.password.startswith("$argon2id$")
+    assert row.token_version == 0
+    again = await client.post(f"{API}/login", json={"email": u.email, "password": PASSWORD})
+    assert again.status_code == 200
+
+
+async def test_register_rejects_password_longer_than_72_bytes(client):
+    long_pw = "Aa1!" + "x" * 80
+    r = await client.post(f"{API}/register", json=reg_payload(password=long_pw))
+    assert r.status_code == 422

@@ -34,17 +34,8 @@ class UserRepository(
         try:
             # Хешируем пароль перед сохранением
             hashed_password = await self.security.aget_password_hash(user_data.password)
-            db_data = user_data.model_dump(exclude={"password"})
-            db_data["password"] = hashed_password
-
-            user_dict = {
-                "first_name": db_data["first_name"],
-                "last_name": db_data["last_name"],
-                "email": db_data["email"],
-                "password": db_data["password"],
-            }
-
-            return await super().create(UserCreate(**user_dict))
+            # Пароль подменяется хешем в extra_data; открытый пароль в БД не попадает
+            return await super().create(user_data, password=hashed_password)
 
         except IntegrityError as e:
             log.error(f"❌ Ошибка уникальности при создании пользователя: {e}")
@@ -166,6 +157,12 @@ class UserRepository(
         except SQLAlchemyError as e:
             log.error(f"❌ Ошибка при обновлении времени входа: {e}")
             raise
+
+    async def rehash_password(self, user_id: UUID, hashed_password: str) -> None:
+        """Заменить хеш на актуальный без отзыва токенов; коммит — в вызывающем коде."""
+        await self.session.execute(
+            update(User).where(User.id == user_id).values(password=hashed_password)
+        )
 
     async def set_password_no_commit(self, user_id: UUID, hashed_password: str) -> None:
         """Сменить пароль и отозвать выданные токены; коммитит вызывающий."""

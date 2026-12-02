@@ -94,7 +94,7 @@ class AuthService:
 
             # 5. Проверяем пароль
             # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
-            password_valid = await self.security.averify_password(
+            password_valid, new_hash = await self.security.averify_and_update(
                 login_data.password, user.password
             )
 
@@ -117,6 +117,10 @@ class AuthService:
 
             # 7. ✅ Успешный вход — сбрасываем счётчик
             await self.user_repository.reset_failed_login_attempts(user.id)
+
+            # 7b. Старый хеш (bcrypt) молча заменяем на актуальный (argon2id)
+            if new_hash:
+                await self.user_repository.rehash_password(user.id, new_hash)
 
             # 8. Обновляем last_login
             await self.user_repository.update_last_login(user.id)

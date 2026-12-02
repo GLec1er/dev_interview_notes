@@ -15,8 +15,10 @@ class AuthSettings(BaseSettings):
     )
     algorithm: str = Field(
         default="HS256",
-        description="Алгоритм шифрования",
+        description="Алгоритм подписи JWT (decode принимает только HS256)",
     )
+    jwt_issuer: str = Field(default="interviewbox", description="Claim iss")
+    jwt_audience: str = Field(default="interviewbox-web", description="Claim aud")
     access_token_expire_minutes: int = Field(
         default=30,
         description="Время жизни токена в минутах",

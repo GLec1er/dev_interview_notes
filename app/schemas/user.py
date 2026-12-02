@@ -7,6 +7,8 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from app.core.configs import settings
 from app.db.models.auth import UserRole
 
+MAX_PASSWORD_BYTES = 72  # предел bcrypt; длиннее — ValueError в bcrypt>=5
+
 
 def normalize_email(value):
     """strip().lower() до валидации EmailStr: Ivan@Mail.ru == ivan@mail.ru."""
@@ -14,6 +16,8 @@ def normalize_email(value):
 
 
 def check_password_strength(v: str) -> str:
+    if len(v.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Пароль не должен быть длиннее {MAX_PASSWORD_BYTES} байт")
     if not any(c.islower() for c in v):
         raise ValueError("Пароль должен содержать хотя бы одну строчную букву")
     if not any(c.isupper() for c in v):

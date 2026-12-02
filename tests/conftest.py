@@ -24,6 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 for key, value in {
+    "SECRET_KEY": "test-access-secret-key-0123456789abcdef",
+    "REFRESH_SECRET_KEY": "test-refresh-secret-key-fedcba9876543210",
     "SMTP_SERVER": "smtp.test.local",
     "SMTP_PORT": "465",
     "SMTP_USER": "test@test.local",
@@ -67,8 +69,9 @@ def pytest_sessionfinish(session, exitstatus):
 
 def build_schema() -> None:
     """Строит схему тем же путём, что и прод: ``alembic upgrade head``."""
-    from alembic import command
     from alembic.config import Config
+
+    from alembic import command
 
     command.upgrade(Config("alembic.ini"), "head")
 
@@ -89,11 +92,17 @@ def _schema():
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _fast_bcrypt():
-    """Минимальная стоимость bcrypt в тестах (прод остаётся на дефолте)."""
+def _fast_hashing():
+    """Дешёвые параметры argon2/bcrypt в тестах (прод остаётся на дефолтах)."""
+    from pwdlib import PasswordHash
+    from pwdlib.hashers.argon2 import Argon2Hasher
+    from pwdlib.hashers.bcrypt import BcryptHasher
+
     from app.core import auth
 
-    auth.pwd_context.update(bcrypt__rounds=4)
+    auth.password_hash = PasswordHash(
+        (Argon2Hasher(time_cost=1, memory_cost=8, parallelism=1), BcryptHasher(rounds=4))
+    )
 
 
 @pytest_asyncio.fixture(autouse=True, loop_scope="function")
