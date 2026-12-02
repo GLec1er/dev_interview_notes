@@ -2,7 +2,9 @@ slug: algo-group-anagrams
 title: "Группировка анаграмм"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: epam
+  source: https://www.fastprep.io/problems/epam-group-anagrams
 question:
   - p: "Дан список слов. Нужно сгруппировать слова так, чтобы в каждой группе были только анаграммы друг друга."
 answer:

@@ -166,3 +166,20 @@
 - {slug: amazon, source_slug: amazon, name: Amazon, description: "Компания электронной коммерции и облачных сервисов"}
 - {slug: meta, source_slug: meta, name: Meta, description: "Компания, разрабатывающая социальные платформы и цифровые продукты"}
 - {slug: bloomberg, source_slug: bloomberg, name: Bloomberg, description: "Компания финансовой информации, аналитики и новостей"}
+
+# ---- Компании из публичных отчётов об интервью (fastprep.io) ----
+- {slug: google, source_slug: google, name: Google, description: "Поисковые, облачные и потребительские сервисы"}
+- {slug: uber, source_slug: uber, name: Uber, description: "Сервисы заказа поездок и доставки"}
+- {slug: bytedance, source_slug: bytedance, name: ByteDance, description: "Разработчик TikTok и других рекомендательных платформ"}
+- {slug: oracle, source_slug: oracle, name: Oracle, description: "Базы данных, облако и корпоративное программное обеспечение"}
+- {slug: jpmorgan, source_slug: jpmorgan, name: JPMorgan Chase, description: "Международный банк и инвестиционная компания"}
+- {slug: goldman-sachs, source_slug: goldman-sachs, name: Goldman Sachs, description: "Инвестиционный банк и финансовая группа"}
+- {slug: atlassian, source_slug: atlassian, name: Atlassian, description: "Jira, Confluence и другие инструменты командной работы"}
+- {slug: akuna-capital, source_slug: akuna-capital, name: Akuna Capital, description: "Торговая компания, занимающаяся опционами и количественным трейдингом"}
+- {slug: abridge, source_slug: abridge, name: Abridge, description: "Разработчик ИИ для клинической документации"}
+- {slug: amd, source_slug: amd, name: AMD, description: "Процессоры, графические ускорители и вычислительные платформы"}
+- {slug: optimus-information, source_slug: optimus-information, name: Optimus Information, description: "Канадская компания по разработке программного обеспечения"}
+- {slug: epam, source_slug: epam, name: EPAM, description: "Международная компания по разработке программного обеспечения"}
+- {slug: walmart-labs, source_slug: walmart-labs, name: Walmart Labs, description: "Технологическое подразделение розничной сети Walmart"}
+- {slug: upstart, source_slug: upstart, name: Upstart, description: "Финтех-платформа потребительского кредитования"}
+- {slug: mygate, source_slug: mygate, name: Mygate, description: "Индийская платформа управления жилыми комплексами"}

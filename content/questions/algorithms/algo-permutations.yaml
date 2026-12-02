@@ -2,7 +2,9 @@ slug: algo-permutations
 title: "Все перестановки массива"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: epam
+  source: https://www.fastprep.io/problems/epam-permutations
 question:
   - p: "Дан массив различных чисел. Верните все возможные перестановки."
 answer:

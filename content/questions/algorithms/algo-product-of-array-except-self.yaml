@@ -2,7 +2,9 @@ slug: algo-product-of-array-except-self
 title: "Произведение всех элементов, кроме текущего"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: walmart-labs
+  source: https://www.fastprep.io/problems/walmart-labs-product-of-array-except-self
 question:
   - p: "Для массива чисел постройте массив, где i-й элемент равен произведению всех остальных элементов исходного. Делить нельзя."
 answer:

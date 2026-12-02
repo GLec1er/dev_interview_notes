@@ -2,7 +2,11 @@ slug: algo-three-sum
 title: "3Sum - все тройки с нулевой суммой"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: google
+  source: https://www.fastprep.io/problems/google-three-sum-zero-unique-triplets
+- company: optimus-information
+  source: https://www.fastprep.io/problems/optimus-information-three-sum
 question:
   - p: "Дан массив целых чисел. Найдите все уникальные тройки элементов, дающие в сумме ноль. Повторяющиеся тройки в ответе быть не должны."
 answer:

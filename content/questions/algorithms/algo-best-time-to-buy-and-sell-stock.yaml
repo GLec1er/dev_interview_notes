@@ -2,7 +2,9 @@ slug: algo-best-time-to-buy-and-sell-stock
 title: Как найти максимальную прибыль от сделок с паузой после продажи?
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: oracle
+  source: https://www.fastprep.io/problems/oracle-best-time-to-buy-and-sell-stock
 question:
   - p: Известны цены акции на каждый день. Можно совершить несколько сделок, держа максимум одну акцию. После продажи следующий день нужно пропустить перед новой покупкой. Как найти максимальную прибыль?
 answer:

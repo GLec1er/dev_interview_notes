@@ -2,7 +2,13 @@ slug: algo-meeting-rooms-min-rooms
 title: "Минимальное число переговорок для встреч"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: bytedance
+  source: https://www.fastprep.io/problems/bytedance-meeting-rooms-ii
+- company: oracle
+  source: https://www.fastprep.io/problems/oracle-meeting-rooms-ii
+- company: jpmorgan
+  source: https://www.fastprep.io/problems/jpmorgan-minimum-meeting-rooms
 question:
   - p: "Дан список встреч с временем начала и конца. Сколько переговорных комнат нужно, чтобы провести все встречи?"
 answer:

@@ -41,6 +41,8 @@ companies:
     source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/twilio_alltime.csv
   - company: yandex
     source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+  - company: akuna-capital
+    source: https://www.fastprep.io/problems/akuna-two-sum
 question:
   - p: |-
       Дан массив целых чисел nums и число target. Нужно вернуть индексы двух разных элементов, сумма которых равна target. Гарантируется, что ответ существует и единственен. Пример: nums = [2, 7, 11, 15], target = 9 - ответ [0, 1], потому что nums[0] + nums[1] = 9.

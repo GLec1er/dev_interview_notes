@@ -2,7 +2,13 @@ slug: algo-lru-cache
 title: "Реализация LRU-кэша"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: bytedance
+  source: https://www.fastprep.io/problems/bytedance-lru-cache
+- company: goldman-sachs
+  source: https://www.fastprep.io/problems/goldman-sachs-lru-cache
+- company: amd
+  source: https://www.fastprep.io/problems/amd-lru-cache
 question:
   - p: "Спроектируйте кэш фиксированной ёмкости с операциями get(key) и put(key, value), работающими за O(1). При переполнении вытесняется элемент, к которому дольше всего не обращались."
 answer:
