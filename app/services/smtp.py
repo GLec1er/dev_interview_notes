@@ -1,11 +1,12 @@
 """Общие параметры SMTP-клиента: TLS обязателен, кроме явного SMTP_SECURITY=none (только вне production)."""
+
 import ssl
-from typing import Any, Dict
+from typing import Any
 
 
-def smtp_client_kwargs(email_settings) -> Dict[str, Any]:
+def smtp_client_kwargs(email_settings) -> dict[str, Any]:
     security = email_settings.smtp_security
-    kwargs: Dict[str, Any] = {
+    kwargs: dict[str, Any] = {
         "hostname": email_settings.smtp_server,
         "port": email_settings.smtp_port,
         "timeout": 30,

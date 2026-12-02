@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Box, Stack, Tab, Tabs } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import type { User } from '../../types';
 import { ProfileCard } from './common';
 import { ProfileForm } from './ProfileForm';

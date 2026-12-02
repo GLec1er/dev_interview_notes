@@ -1,24 +1,25 @@
-from typing import List, Optional
+from datetime import datetime
+from enum import Enum
 from uuid import uuid4
+
 from sqlalchemy import (
-    TIMESTAMP, 
+    TIMESTAMP,
     Boolean,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    Numeric, 
-    String, 
-    Text, 
+    String,
+    Text,
     func,
     text,
+)
+from sqlalchemy import (
     Enum as SQLEnum,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.associationproxy import association_proxy
-from sqlalchemy.dialects.postgresql import UUID
-from datetime import datetime
-from enum import Enum
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.models.base import Base
 from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
@@ -31,6 +32,7 @@ class UserRole(str, Enum):
 
 class User(Base):
     """Модель пользователя"""
+
     __tablename__ = "users"
     __table_args__ = (
         # Email уникален без учёта регистра (Ivan@Mail.ru == ivan@mail.ru)
@@ -38,35 +40,18 @@ class User(Base):
     )
 
     ############# Main fields #############
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True), 
-        primary_key=True, 
-        default=uuid4
-    )
-    first_name: Mapped[str] = mapped_column(
-        String(100), 
-        index=True, 
-        nullable=False
-    )
-    last_name: Mapped[str] = mapped_column(
-        String(100), 
-        index=True, 
-        nullable=False
-    )
-    email: Mapped[str] = mapped_column(
-        String(255), 
-        unique=True, 
-        index=True, 
-        nullable=False
-    )
-    avatar_url: Mapped[Optional[str]] = mapped_column(
-        String(500), 
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    first_name: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    last_name: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    avatar_url: Mapped[str | None] = mapped_column(
+        String(500),
         nullable=True,
     )
 
     ############# Security #############
     password: Mapped[str] = mapped_column(
-        Text, 
+        Text,
         nullable=False,
     )
     email_verified: Mapped[bool] = mapped_column(
@@ -75,17 +60,17 @@ class User(Base):
         nullable=True,
     )
     last_login: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), 
-        nullable=True, 
+        DateTime(timezone=True),
+        nullable=True,
         default=None,
     )
     failed_login_attempts: Mapped[int] = mapped_column(
-        Integer, 
+        Integer,
         default=0,
     )
     locked_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), 
-        nullable=True, 
+        DateTime(timezone=True),
+        nullable=True,
         default=None,
     )
     token_version: Mapped[int] = mapped_column(
@@ -102,20 +87,21 @@ class User(Base):
         nullable=False,
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, 
+        Boolean,
         default=True,
         index=True,
     )
-    is_admin: Mapped[bool] = mapped_column(
-        Boolean, 
+    # Устаревшая колонка: источник истины — role. Колонка остаётся одну версию
+    # (expand/contract) и синхронизируется из role; удаляется следующей миграцией.
+    is_admin_legacy: Mapped[bool] = mapped_column(
+        "is_admin",
+        Boolean,
         default=False,
     )
-    
+
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -124,50 +110,68 @@ class User(Base):
         nullable=False,
     )
 
+    @property
+    def is_admin(self) -> bool:
+        """Вычисляется из role (ADMIN ⊇ USER)."""
+        return self.role == UserRole.ADMIN
+
+    @is_admin.setter
+    def is_admin(self, value: bool) -> None:
+        self.role = UserRole.ADMIN if value else UserRole.USER
+
+    @validates("role")
+    def _sync_legacy_flag(self, _key, role):
+        self.is_admin_legacy = role == UserRole.ADMIN
+        return role
+
     ############# Relationships #############
-    questions: Mapped[List["Question"]] = relationship(
-        "Question", 
+    # Авторство вопросов и ответов — только аудит: при удалении пользователя
+    # created_by обнуляется на уровне БД, контент не удаляется.
+    questions: Mapped[list["Question"]] = relationship(
+        "Question",
         back_populates="user",
-        cascade="all, delete-orphan",
-        lazy="dynamic"
+        foreign_keys="Question.created_by",
+        passive_deletes=True,
+        lazy="dynamic",
     )
 
-    answers: Mapped[List["Answer"]] = relationship(
-        "Answer", 
+    answers: Mapped[list["Answer"]] = relationship(
+        "Answer",
         back_populates="user",
-        cascade="all, delete-orphan",
-        lazy="dynamic"
+        foreign_keys="Answer.created_by",
+        passive_deletes=True,
+        lazy="dynamic",
     )
 
-    completed_questions: Mapped[List["QuestionCompletion"]] = relationship(
+    completed_questions: Mapped[list["QuestionCompletion"]] = relationship(
         "QuestionCompletion",
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="dynamic"  # Для пагинации
+        lazy="dynamic",  # Для пагинации
     )
 
     favorite_questions: Mapped[list["QuestionFavorite"]] = relationship(
         "QuestionFavorite",
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="dynamic", # Для пагинации
+        lazy="dynamic",  # Для пагинации
     )
 
     # Association proxy для прямого доступа к вопросам
     completed_question_objects = association_proxy(
-        'completed_questions', 
-        'question',
+        "completed_questions",
+        "question",
     )
 
     favorite_question_objects = association_proxy(
-        'favorite_questions', 
-        'question',
+        "favorite_questions",
+        "question",
     )
-
 
 
 class PasswordResetToken(Base):
     """Одноразовый токен сброса пароля. Хранится только sha256 токена."""
+
     __tablename__ = "password_reset_tokens"
 
     id: Mapped[UUID] = mapped_column(
@@ -200,3 +204,22 @@ class PasswordResetToken(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class AdminAuditLog(Base):
+    """Журнал административных изменений (кто, что, когда)."""
+
+    __tablename__ = "admin_audit_log"
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    actor_id: Mapped[UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    action: Mapped[str] = mapped_column(String(120), nullable=False)
+    entity: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    diff: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

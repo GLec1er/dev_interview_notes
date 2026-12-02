@@ -39,7 +39,7 @@ docker compose down
 docker compose down -v
 ```
 
-The optional `nginx` service requires reverse-proxy configuration and SSL files under `nginx/`. Those files are not included in the current development setup.
+Production uses Caddy (`deploy/Caddyfile`, `docker-compose.prod.yml`); the development stack needs no reverse proxy.
 
 ## Local backend run
 

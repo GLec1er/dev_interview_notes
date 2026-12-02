@@ -22,7 +22,7 @@ import { AddOutlined, ApiOutlined, CategoryOutlined, CodeRounded, DataObjectOutl
 import { questionService } from '../../services/questionService';
 import { categoryService } from '../../services/categoryService';
 import { questionCompletionService } from '../../services/questionCompletionService';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import type { Category, Question } from '../../types';
 import { EmptyState, FilterBar, PageHeader, SearchInput } from '../../components/ui';
 import { radius, useTokens, wideFrame } from '../../theme/tokens';

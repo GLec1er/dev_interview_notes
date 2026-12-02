@@ -1,22 +1,11 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
+import { AuthContext } from './auth-context';
+import type { AuthContextType } from './auth-context';
+import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../lib/apiError';
-
-interface AuthContextType {
-  user: User | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, firstName: string, lastName: string) => Promise<void>;
-  logout: () => Promise<void>;
-  updateProfile: (firstName?: string, lastName?: string, avatarUrl?: string) => Promise<void>;
-  error: string | null;
-  clearError: () => void;
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -29,10 +18,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       try {
         const currentUser = await authService.getCurrentUser();
         setUser(currentUser);
-      } catch (error: any) {
+      } catch (error: unknown) {
         // Only set user to null if it's a 401 error
         // For other errors (like network issues), keep the user state as is
-        if (error.response?.status === 401) {
+        if (isAxiosError(error) && error.response?.status === 401) {
           setUser(null);
         }
       } finally {
@@ -48,7 +37,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(null);
       const userData = await authService.login({ email, password });
       setUser(userData);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Login failed');
       setError(errorMessage);
       throw err;
@@ -69,7 +58,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       // Automatically log in after registration
       const userData = await authService.login({ email, password });
       setUser(userData);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Registration failed');
       setError(errorMessage);
       throw err;
@@ -81,7 +70,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(null);
       await authService.logout();
       setUser(null);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Logout failed');
       setError(errorMessage);
       throw err;
@@ -97,7 +86,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         avatar_url: avatarUrl,
       });
       setUser(updatedUser);
-    } catch (err: any) {
+    } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Profile update failed');
       setError(errorMessage);
       throw err;
@@ -119,12 +108,4 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-};
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 };

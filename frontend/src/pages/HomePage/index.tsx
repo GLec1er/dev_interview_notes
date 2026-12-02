@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Box, Button, Container, Typography } from '@mui/material';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { homeService } from '../../services/homeService';
 import type { HomeData } from '../../services/homeService';
 import { wideFrame } from '../../theme/tokens';

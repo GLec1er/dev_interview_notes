@@ -28,7 +28,7 @@ import {
   PersonOutline,
 } from '@mui/icons-material';
 import { NavLink, Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { layout, useTokens, wideFrame } from '../../theme/tokens';
 import { ThemeToggle } from '../ThemeToggle';
 import { FeedbackDialog } from '../FeedbackDialog';

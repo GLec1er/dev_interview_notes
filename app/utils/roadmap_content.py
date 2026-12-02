@@ -24,11 +24,13 @@ def build_roadmap_detail(
     steps = []
     for step in ordered_steps:
         category_name = category_names.get(step.category_id)
-        steps.append({
-            'id': str(step.id),
-            'title': step.title or category_name or 'Без категории',
-            'order': step.order,
-        })
+        steps.append(
+            {
+                "id": str(step.id),
+                "title": step.title or category_name or "Без категории",
+                "order": step.order,
+            }
+        )
         if step.question_ids:
             questions = []
             for question_id in step.question_ids:
@@ -40,31 +42,33 @@ def build_roadmap_detail(
             questions = questions_by_category.get(step.category_id, [])
 
         for index, question in enumerate(questions):
-            question_category_id = question['category_id'] or step.category_id
-            items.append({
-                'id': str(question['id']),
-                'title': question['title'],
-                'slug': question['slug'],
-                'difficulty': question['difficulty'],
-                'order': step.order * 1_000_000 + index,
-                'category_id': str(question_category_id) if question_category_id else None,
-                'category_name': category_names.get(question_category_id),
-                'item_id': str(step.id),
-                'item_title': step.title,
-            })
+            question_category_id = question["category_id"] or step.category_id
+            items.append(
+                {
+                    "id": str(question["id"]),
+                    "title": question["title"],
+                    "slug": question["slug"],
+                    "difficulty": question["difficulty"],
+                    "order": step.order * 1_000_000 + index,
+                    "category_id": str(question_category_id) if question_category_id else None,
+                    "category_name": category_names.get(question_category_id),
+                    "item_id": str(step.id),
+                    "item_title": step.title,
+                }
+            )
 
     return {
-        'id': str(roadmap.id),
-        'title': roadmap.title,
-        'slug': roadmap.slug,
-        'profession': roadmap.profession,
-        'description': roadmap.description,
-        'is_active': roadmap.is_active,
-        'items_count': len(items),
-        'steps_count': len(steps),
-        'questions_count': len(items),
-        'steps': steps,
-        'created_at': roadmap.created_at,
-        'updated_at': roadmap.updated_at,
-        'items': items,
+        "id": str(roadmap.id),
+        "title": roadmap.title,
+        "slug": roadmap.slug,
+        "profession": roadmap.profession,
+        "description": roadmap.description,
+        "is_active": roadmap.is_active,
+        "items_count": len(items),
+        "steps_count": len(steps),
+        "questions_count": len(items),
+        "steps": steps,
+        "created_at": roadmap.created_at,
+        "updated_at": roadmap.updated_at,
+        "items": items,
     }

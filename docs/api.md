@@ -1,112 +1,101 @@
 # API Reference
 
-The API prefix defaults to `/api/v1`. FastAPI generates the authoritative OpenAPI schema at `/openapi.json`, with interactive documentation at `/docs` and ReDoc at `/redoc`.
+The API prefix defaults to `/api/v1` (paths below are relative to it). FastAPI generates the authoritative OpenAPI schema at `/openapi.json`; interactive documentation lives at `/docs` and `/redoc` and is **disabled when `ENVIRONMENT=production`**.
 
-Unless a route is marked public, it requires the authentication cookies issued by the API. Routes marked `Admin` require the `admin` role.
+The table below is generated from the real routes by `scripts/gen_api_docs.py` and verified by the test suite (`tests/test_docs.py`) — do not edit it by hand. Regenerate with:
 
-## System
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/` | Public | API welcome payload and documentation links |
-| `GET` | `/health/live` | Public | Liveness: process is up |
-| `GET` | `/health/ready` | Public | Readiness: database reachable (503 otherwise) |
-
-## Authentication
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `POST` | `/auth/register` | Public | Create a user account |
-| `POST` | `/auth/login` | Public | Authenticate and set access/refresh cookies |
-| `POST` | `/auth/refresh` | Authenticated by refresh cookie | Issue a new access token |
-| `POST` | `/auth/logout` | Authenticated | Clear authentication cookies |
-| `GET` | `/auth/me` | Authenticated | Return the current user |
-| `PUT` | `/auth/me` | Authenticated | Update the current user's profile |
-| `POST` | `/auth/forgot-password` | Public | Start password recovery through email |
-
-## Questions and answers
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/questions/` | Authenticated | List questions with filters, sorting, and pagination |
-| `GET` | `/questions/{question_id}` | Authenticated | Get one question with its answers |
-| `POST` | `/questions/` | Admin | Create a question |
-| `PUT` | `/questions/{question_id}` | Admin | Update a question |
-| `DELETE` | `/questions/{question_id}` | Admin | Delete a question |
-| `GET` | `/questions/{question_id}/answers/` | Authenticated | List answers for a question |
-| `GET` | `/questions/{question_id}/answers/{answer_id}` | Authenticated | Get one answer |
-| `POST` | `/questions/{question_id}/answers/` | Admin | Create an answer |
-| `PUT` | `/questions/{question_id}/answers/{answer_id}` | Admin | Update an answer |
-| `DELETE` | `/questions/{question_id}/answers/{answer_id}` | Admin | Delete an answer |
-
-Question list filters include publication state, difficulty, category, company, completion state, and inactive-category handling. Pagination uses `page_number` and `limit`; the configured maximum limit is 1000.
-
-## Categories
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/questions/categories/` | Authenticated | List categories |
-| `GET` | `/questions/categories/{category_id}` | Authenticated | Get one category |
-| `POST` | `/questions/categories/` | Admin | Create a category |
-| `PUT` | `/questions/categories/{category_id}` | Admin | Update a category |
-| `DELETE` | `/questions/categories/{category_id}` | Admin | Delete a category |
-
-## Companies
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/companies/` | Authenticated | List companies with pagination |
-| `GET` | `/companies/with-questions` | Authenticated | List companies with question and completion counts |
-| `GET` | `/companies/{company_id}` | Authenticated | Get one company |
-| `GET` | `/companies/{company_id}/questions` | Authenticated | List questions linked to a company |
-| `POST` | `/companies/` | Admin | Create a company |
-| `PATCH` | `/companies/{company_id}` | Admin | Update a company |
-| `DELETE` | `/companies/{company_id}` | Admin | Delete a company |
-
-## Progress and favorites
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `POST` | `/questions/{question_id}/complete` | Authenticated | Mark a question as completed |
-| `DELETE` | `/questions/{question_id}/complete` | Authenticated | Remove completion state |
-| `GET` | `/questions/{question_id}/is-completed` | Authenticated | Check completion state |
-| `GET` | `/questions/completion/stats` | Authenticated | Get overall completion statistics |
-| `GET` | `/questions/completion/stats-by-category` | Authenticated | Get completion statistics by category |
-| `POST` | `/questions/{question_id}/favorite` | Authenticated | Add a question to favorites |
-| `DELETE` | `/questions/{question_id}/favorite` | Authenticated | Remove a question from favorites |
-| `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Check favorite state |
-| `GET` | `/questions/favorites/list` | Authenticated | List the current user's favorites |
-
-## Roadmaps
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/roadmaps/` | Public | List active roadmaps |
-| `GET` | `/roadmaps/professions` | Public | List available professions |
-| `GET` | `/roadmaps/profession/{profession}` | Public | List roadmaps for a profession |
-| `GET` | `/roadmaps/{roadmap_slug}` | Public | Get a roadmap by slug |
-| `GET` | `/roadmaps/{roadmap_slug}/detail` | Public | Get a roadmap with question details |
-| `POST` | `/roadmaps/` | Admin | Create a roadmap |
-| `PUT` | `/roadmaps/{roadmap_id}` | Admin | Update a roadmap |
-| `DELETE` | `/roadmaps/{roadmap_id}` | Admin | Delete a roadmap |
-| `POST` | `/roadmaps/{roadmap_id}/items` | Admin | Add a roadmap item |
-| `PUT` | `/roadmaps/items/{item_id}` | Admin | Update a roadmap item |
-| `DELETE` | `/roadmaps/items/{item_id}` | Admin | Delete a roadmap item |
-
-## Users and feedback
-
-| Method | Endpoint | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/users/` | Admin | List users |
-| `GET` | `/users/{user_id}` | Admin | Get one user |
-| `PUT` | `/users/{user_id}` | Admin | Update a user |
-| `DELETE` | `/users/{user_id}` | Admin | Delete a user |
-| `POST` | `/users/feedback` | Authenticated | Send feedback or a product suggestion |
-
-## Example health responses
-
-```json
-{ "status": "ok" }
+```bash
+poetry run python scripts/gen_api_docs.py
 ```
 
-`/health/ready` returns `503` with `{ "status": "unavailable" }` when the database is unreachable; error details are only logged.
+Access levels: **Public** — no authentication; **Authenticated** — a valid access cookie or Bearer token; **Admin** — role `admin` (every admin mutation is written to `admin_audit_log`).
+
+## Endpoints
+
+<!-- endpoints:start -->
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/home/` | Public | get_home |
+| `POST` | `/questions/` | Admin | Создание нового вопроса - таблица Question |
+| `GET` | `/questions/` | Authenticated | Получение списка вопросов с фильтрацией, сортировкой и пагинацией |
+| `GET` | `/questions/{question_id}` | Authenticated | Получение вопроса по ID |
+| `PUT` | `/questions/{question_id}` | Admin | Обновление вопроса по ID |
+| `DELETE` | `/questions/{question_id}` | Admin | Удаление вопроса по ID |
+| `POST` | `/questions/{question_id}/answers/` | Admin | Создание нового ответа на вопрос |
+| `GET` | `/questions/{question_id}/answers/` | Authenticated | Получение всех ответов на вопрос |
+| `GET` | `/questions/{question_id}/answers/{answer_id}` | Authenticated | Получение ответа по ID |
+| `PUT` | `/questions/{question_id}/answers/{answer_id}` | Admin | Обновление ответа по ID |
+| `DELETE` | `/questions/{question_id}/answers/{answer_id}` | Admin | Удаление ответа по ID |
+| `POST` | `/questions/categories/` | Admin | Создание новой категории |
+| `GET` | `/questions/categories/` | Authenticated | Получение списка категорий с пагинацией |
+| `GET` | `/questions/categories/{category_id}` | Authenticated | Получение категории по ID |
+| `PUT` | `/questions/categories/{category_id}` | Admin | Обновление категории по ID |
+| `DELETE` | `/questions/categories/{category_id}` | Admin | Удаление категории по ID |
+| `POST` | `/companies/` | Admin | Создание новой компании |
+| `GET` | `/companies/` | Authenticated | Получение списка компаний с пагинацией |
+| `GET` | `/companies/with-questions` | Authenticated | Получение списка компаний с информацией о количестве вопросов |
+| `GET` | `/companies/{company_id}` | Authenticated | Получение компании по ID |
+| `PATCH` | `/companies/{company_id}` | Admin | Обновление компании |
+| `DELETE` | `/companies/{company_id}` | Admin | Удаление компании |
+| `GET` | `/companies/{company_id}/questions` | Authenticated | Получение вопросов компании с пагинацией |
+| `POST` | `/questions/{question_id}/complete` | Authenticated | Отметить вопрос как выполненный |
+| `DELETE` | `/questions/{question_id}/complete` | Authenticated | Снять отметку выполнения с вопроса |
+| `GET` | `/questions/{question_id}/is-completed` | Authenticated | Проверить, выполнен ли вопрос пользователем |
+| `GET` | `/questions/completion/stats` | Authenticated | Получить статистику выполнения вопросов |
+| `GET` | `/questions/completion/stats-by-category` | Authenticated | Получить статистику выполнения вопросов по категориям |
+| `POST` | `/questions/{question_id}/favorite` | Authenticated | Добавить вопрос в избранное |
+| `DELETE` | `/questions/{question_id}/favorite` | Authenticated | Удалить вопрос из избранного |
+| `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
+| `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
+| `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
+| `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
+| `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |
+| `GET` | `/roadmaps/{roadmap_slug}` | Public | Получить дорожную карту по slug |
+| `GET` | `/roadmaps/{roadmap_slug}/detail` | Public | Получить детали дорожной карты с вопросами по slug |
+| `POST` | `/roadmaps/` | Admin | Создать новую дорожную карту (только для админа) |
+| `PUT` | `/roadmaps/{roadmap_id}` | Admin | Обновить дорожную карту (только для админа) |
+| `DELETE` | `/roadmaps/{roadmap_id}` | Admin | Удалить дорожную карту (только для админа) |
+| `POST` | `/roadmaps/{roadmap_id}/items` | Admin | Добавить элемент в дорожную карту (только для админа) |
+| `PUT` | `/roadmaps/items/{item_id}` | Admin | Обновить элемент дорожной карты (только для админа) |
+| `DELETE` | `/roadmaps/items/{item_id}` | Admin | Удалить элемент дорожной карты (только для админа) |
+| `POST` | `/auth/register` | Public | Создает новый аккаунт пользователя с валидацией данных |
+| `POST` | `/auth/login` | Public | Проверяет учетные данные и выдает токены доступа |
+| `POST` | `/auth/refresh` | Public | Выдает новый access токен на основе refresh токена |
+| `POST` | `/auth/logout` | Authenticated | Очищает все токены аутентификации |
+| `GET` | `/auth/me` | Authenticated | Возвращает информацию о текущем аутентифицированном пользователе |
+| `PUT` | `/auth/me` | Authenticated | Обновление доступных полей профиля текущего пользователя |
+| `POST` | `/auth/forgot-password` | Public | Всегда отвечает одинаково; если аккаунт есть, отправляет ссылку для сброса |
+| `POST` | `/auth/reset-password` | Public | Сброс пароля по токену из письма |
+| `GET` | `/users/` | Admin | Получение списка всех пользователей (только для админа) |
+| `GET` | `/users/{user_id}` | Admin | Получение пользователя по ID (только для админа) |
+| `PUT` | `/users/{user_id}` | Admin | Обновление пользователя по ID (только для админа) |
+| `PATCH` | `/users/{user_id}` | Admin | Частичное обновление: меняются только переданные поля (только для админа) |
+| `DELETE` | `/users/{user_id}` | Admin | Удаление пользователя по ID (только для админа) |
+| `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения по развитию сервиса |
+<!-- endpoints:end -->
+
+System routes outside the prefix: `GET /` (welcome payload), `GET /health/live` (liveness, no DB access) and `GET /health/ready` (readiness: `200` when the database answers, `503` with `{"status": "unavailable"}` otherwise).
+
+## Conventions
+
+- Pagination uses `page_number` (1–1 000 000) and `limit` (max 1000).
+- Records imported from `content/` carry `"source": "content"`; changing or deleting them returns `409`.
+- Every response carries an `X-Request-ID` header; send your own safe value in the request to correlate logs.
+
+## Error format
+
+All errors have the same envelope; `detail` is a string, or a list of `{loc, msg, type}` for `422`:
+
+```json
+{ "detail": "Категория со слагом 'python' уже существует", "code": "conflict", "request_id": "3f2a…" }
+```
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `validation_error` | Business rule violated |
+| 401 / 403 | `http_401` / `forbidden` | Not authenticated / role is not enough |
+| 404 | `not_found` | Entity does not exist or is hidden from the caller |
+| 409 | `conflict` | Duplicate slug, entity in use, content-managed record, self-lockout |
+| 422 | `validation_error` | Request body or query failed validation (input values are not echoed) |
+| 429 | `rate_limited` | Rate limit exceeded |
+| 5xx | `internal_error` | Unexpected failure; the stack trace is only in the server log, correlated by `request_id` |

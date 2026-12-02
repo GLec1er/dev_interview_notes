@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import { DeleteOutline as DeleteIcon, EditOutlined as EditIcon, People as PeopleIcon } from '@mui/icons-material';
 import { isAxiosError } from 'axios';
+import { useAuth } from '../../../context/auth-context';
 import { userService } from '../../../services/userService';
 import type { User, UserUpdate } from '../../../types';
 import { useTokens } from '../../../theme/tokens';
@@ -92,6 +93,7 @@ export const AdminUsers: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const { user: currentUser } = useAuth();
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -296,10 +298,17 @@ export const AdminUsers: React.FC = () => {
                 <EditIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Удалить">
-              <IconButton onClick={() => setDeleteTarget(user)} aria-label="Удалить" sx={{ '&:hover': { color: 'error.main' } }}>
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={user.id === currentUser?.id ? 'Нельзя удалить самого себя' : 'Удалить'}>
+              <span>
+                <IconButton
+                  onClick={() => setDeleteTarget(user)}
+                  aria-label="Удалить"
+                  disabled={user.id === currentUser?.id}
+                  sx={{ '&:hover': { color: 'error.main' } }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
           </Stack>
         </TableCell>

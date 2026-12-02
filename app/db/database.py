@@ -1,23 +1,24 @@
 """Конфигурация базы данных и сессии."""
 
-from typing import Annotated, AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated, AsyncIterator
+
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import (
-    create_async_engine,
     AsyncSession,
     async_sessionmaker,
+    create_async_engine,
 )
 
 from app.core.configs import settings
 
-
 engine = create_async_engine(
     settings.database.database_url,
-    echo=settings.app.debug,
-    pool_size=settings.database.db_pool_size,        
-    max_overflow=settings.database.db_max_overflow,           
-    pool_timeout=settings.database.db_pool_timeout,        
+    echo=settings.database.db_echo,
+    hide_parameters=True,  # значения параметров не попадают в тексты ошибок и логи
+    pool_size=settings.database.db_pool_size,
+    max_overflow=settings.database.db_max_overflow,
+    pool_timeout=settings.database.db_pool_timeout,
     pool_recycle=settings.database.db_pool_recycle,
     pool_pre_ping=settings.database.db_pool_pre_ping,
 )
@@ -26,9 +27,9 @@ engine = create_async_engine(
 AsyncSessionFactory = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
-    expire_on_commit=False, # чтобы объекты не становились "отсоединенными" после коммита
-    autoflush=False,        # отключаем autoflush для явного контроля
-    autocommit=False,      # отключаем autocommit для явного контроля
+    expire_on_commit=False,  # чтобы объекты не становились "отсоединенными" после коммита
+    autoflush=False,  # отключаем autoflush для явного контроля
+    autocommit=False,  # отключаем autocommit для явного контроля
 )
 
 
@@ -51,12 +52,15 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
 
+
 # Тип для аннотации зависимостей сессии в FastAPI
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# scope="function": коммит выполняется ДО отправки ответа, поэтому сбой commit
+# превращается в 5xx, а не прячется за уже отправленным 2xx (ARC-6/DB-5).
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 # ---------------------------------------------------------------- #
-# Контекстный менеджер для работы с сессией 
+# Контекстный менеджер для работы с сессией
 @asynccontextmanager
 async def session_ctx() -> AsyncIterator[AsyncSession]:
     """Контекстный менеджер для работы с сессией базы данных."""

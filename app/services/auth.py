@@ -1,11 +1,12 @@
-from typing import Optional, Annotated
+from typing import Annotated
+
 from fastapi import Depends, HTTPException, Response, status
 
+from app.core.auth import oauth2_scheme, security
+from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import User
-from app.core.auth import oauth2_scheme, security
 from app.repositories.user import UserRepository
-from app.core.configs import settings
 
 
 async def set_cookies(
@@ -27,7 +28,7 @@ async def set_cookies(
             path="/",
         )
 
-    if refresh_token:  
+    if refresh_token:
         response.set_cookie(
             key="refresh_token",
             value=refresh_token,
@@ -40,35 +41,35 @@ async def set_cookies(
 
 
 async def get_current_user(
-    token: Optional[str] = Depends(oauth2_scheme),
+    token: str | None = Depends(oauth2_scheme),
     session: SessionDep = None,
-) -> Optional[User]:
+) -> User | None:
     """
     Получить текущего пользователя по JWT токену.
     Возвращает None, если пользователь не аутентифицирован.
     """
     if not token:
         return None
-    
+
     try:
         payload = security.verify_token(token)
         user_id: str = payload.get("sub")
-        
+
         if user_id is None:
             return None
-        
+
         repository = UserRepository(session)
         user = await repository.get(user_id)
-        
+
         if user is None or not user.is_active:
             return None
 
         # Смена пароля увеличивает token_version и отзывает старые токены
         if payload.get("tv", 0) != user.token_version:
             return None
-        
+
         return user
-        
+
     except HTTPException:
         return None
     except Exception:
@@ -76,7 +77,7 @@ async def get_current_user(
 
 
 async def get_current_active_user(
-    current_user: Optional[User] = Depends(get_current_user),
+    current_user: User | None = Depends(get_current_user),
 ) -> User:
     """Получить текущего активного пользователя (обязательная аутентификация)."""
     if current_user is None:
@@ -85,13 +86,13 @@ async def get_current_active_user(
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
+
     if not current_user.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Inactive user",
         )
-    
+
     return current_user
 
 

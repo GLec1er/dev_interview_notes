@@ -8,13 +8,20 @@ as the latest revision. Otherwise apply pending migrations.
 
 import asyncio
 
-from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 import app.db.models  # noqa: F401  (registers all tables on Base.metadata)
+from alembic import command
 from app.db.database import engine
 from app.db.models.base import Base
+
+# Та же best-effort логика, что в ревизии e4f2a7b91c53: на свежей базе миграции пропускаются
+# (create_all + stamp head), поэтому расширение создаётся здесь. Нет прав/расширения — не падаем.
+PG_STAT_STATEMENTS_SQL = (
+    "DO $$ BEGIN CREATE EXTENSION IF NOT EXISTS pg_stat_statements; "
+    "EXCEPTION WHEN OTHERS THEN RAISE NOTICE 'pg_stat_statements unavailable: %', SQLERRM; END $$"
+)
 
 
 async def _create_schema_if_fresh() -> bool:
@@ -24,6 +31,7 @@ async def _create_schema_if_fresh() -> bool:
             if has_users:
                 return False
             await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text(PG_STAT_STATEMENTS_SQL))
             return True
     finally:
         await engine.dispose()

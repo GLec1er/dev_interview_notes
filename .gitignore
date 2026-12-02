@@ -211,3 +211,14 @@ __marimo__/
 .playwright-mcp/
 design-previews/
 logs/
+
+# локальные артефакты инструментов
+.playwright-mcp/
+design-previews/
+.venv/
+.mypy_cache/
+.ruff_cache/
+
+# frontend
+frontend/coverage/
+frontend/openapi.json.tmp

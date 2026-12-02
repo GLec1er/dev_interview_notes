@@ -1,21 +1,21 @@
 """Основной модуль конфигурации."""
 
-from pathlib import Path
 from functools import lru_cache
+from pathlib import Path
+
 from dotenv import load_dotenv
 
 # Загружаем переменные окружения из .env файла
 # Путь: от configs/__init__.py нужно подняться на 3 уровня вверх
 # configs -> core -> app -> корень проекта
-env_path = Path(__file__).parent.parent.parent.parent / '.env'
+env_path = Path(__file__).parent.parent.parent.parent / ".env"
 load_dotenv(env_path)
 load_dotenv()
 
 from app.core.configs.app import get_app_settings
-from app.core.configs.database import get_database_settings
 from app.core.configs.auth import get_auth_settings
+from app.core.configs.database import get_database_settings
 from app.core.configs.email import get_email_settings
-
 
 MIN_SECRET_LENGTH = 32
 INSECURE_SECRETS = {
@@ -41,7 +41,9 @@ def production_config_problems(app, auth, database, email=None) -> list[str]:
             problems.append(f"{name} must be at least {MIN_SECRET_LENGTH} characters")
     if auth.secret_key.get_secret_value() == auth.refresh_secret_key.get_secret_value():
         problems.append("SECRET_KEY and REFRESH_SECRET_KEY must differ")
-    if database.db_password in ("", "postgres") or database.db_password.upper().startswith("CHANGE_ME"):
+    if database.db_password in ("", "postgres") or database.db_password.upper().startswith(
+        "CHANGE_ME"
+    ):
         problems.append("DB_PASSWORD is a default/placeholder value")
     if email is not None and email.smtp_security == "none":
         problems.append("SMTP_SECURITY=none is not allowed (use starttls or tls)")
@@ -50,7 +52,7 @@ def production_config_problems(app, auth, database, email=None) -> list[str]:
 
 class Settings:
     """Основные настройки приложения."""
-    
+
     def __init__(self):
         self.app = get_app_settings()
         self.database = get_database_settings()
@@ -60,24 +62,24 @@ class Settings:
             problems = production_config_problems(self.app, self.auth, self.database, self.email)
             if problems:
                 raise ValueError("Insecure production configuration: " + "; ".join(problems))
-    
+
     @property
     def is_production(self) -> bool:
         """Проверка, является ли окружение production."""
         return self.app.environment.lower() == "production"
-    
+
     @property
     def is_development(self) -> bool:
         """Проверка, является ли окружение development."""
         return self.app.environment.lower() == "development"
-    
+
     @property
     def is_testing(self) -> bool:
         """Проверка, является ли окружение testing."""
         return self.app.environment.lower() == "testing"
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     """Получить кешированные настройки."""
     return Settings()

@@ -24,7 +24,7 @@ import {
   People as UsersIcon,
   QuestionAnswer as QuestionsIcon,
 } from '@mui/icons-material';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/auth-context';
 import { layout, radius, useTokens } from '../theme/tokens';
 import { PageHeader } from '../components/ui';
 import { AdminQuestions } from '../components/Admin/Questions';

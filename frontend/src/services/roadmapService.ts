@@ -211,7 +211,7 @@ class RoadmapService {
   /**
    * Обновить элемент роадмапа
    */
-  async updateRoadmapItem(itemId: string, data: any): Promise<RoadmapItem> {
+  async updateRoadmapItem(itemId: string, data: Partial<RoadmapItemCreate>): Promise<RoadmapItem> {
     try {
       const response = await api.put<RoadmapItem>(`/roadmaps/items/${itemId}`, data);
       return response.data;

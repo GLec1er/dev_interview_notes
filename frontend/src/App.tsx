@@ -1,5 +1,6 @@
 import { ThemeProvider as MuiThemeProvider, CssBaseline } from '@mui/material';
-import { ThemeProvider, useTheme } from './context/ThemeContext';
+import { ThemeProvider } from './context/ThemeContext';
+import { useTheme } from './context/theme-context';
 import { darkTheme, lightTheme } from './theme/muiTheme';
 import AppContent from './AppContent';
 

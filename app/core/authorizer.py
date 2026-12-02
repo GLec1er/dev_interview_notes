@@ -1,19 +1,71 @@
-"""
-Система контроля доступа (Role-Based Access Control).
-Универсальный валидатор прав доступа для эндпоинтов.
+"""Контроль доступа (RBAC) через зависимости FastAPI.
+
+Роль — единственный источник прав. Иерархия: ADMIN ⊇ USER. Использование:
+
+    @router.delete("/{id}", dependencies=[require_access(required_role=UserRole.ADMIN)])
+
+Админские мутации (POST/PUT/PATCH/DELETE под ролью ADMIN) автоматически пишутся в
+``admin_audit_log``; подробный diff сервис может положить в ``request.state.audit_diff``.
 """
 
+import json
+from collections.abc import AsyncIterator
 from enum import Enum
-from functools import wraps
-from typing import Optional
-from fastapi import Depends, HTTPException, status
-from app.db.models.auth import User, UserRole
+from typing import Any
+
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session
+
 from app.core.loggers import log
+from app.db.database import SessionDep
+from app.db.models.auth import AdminAuditLog, User, UserRole
 from app.services.auth import CurrentActiveUser
+
+ROLE_LEVEL = {UserRole.USER: 1, UserRole.ADMIN: 2}
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+SECRET_COLUMN_MARKERS = ("password", "hash", "token", "secret")
+MAX_AUDIT_VALUE_CHARS = 2000
+AUDIT_NEW_KEY = "audit_new"
+
+
+def _audit_value(value: Any) -> Any:
+    if isinstance(value, Enum):
+        value = value.value
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, list | dict):
+        if len(json.dumps(value, default=str, ensure_ascii=False)) > MAX_AUDIT_VALUE_CHARS:
+            return "<omitted: too large>"
+        return json.loads(json.dumps(value, default=str))
+    return str(value)
+
+
+def _snapshot(obj: Any) -> tuple[str | None, dict[str, Any]]:
+    """id и поля созданной сущности без секретов, хешей и токенов."""
+    mapper = inspect(obj).mapper
+    fields = {
+        col.key: _audit_value(getattr(obj, col.key, None))
+        for col in mapper.column_attrs
+        if not any(m in col.key.lower() for m in SECRET_COLUMN_MARKERS)
+    }
+    pk = fields.get("id")
+    return (str(pk) if pk is not None else None), fields
+
+
+@event.listens_for(Session, "after_flush")
+def _collect_created(session: Session, _ctx: Any) -> None:
+    """Запоминает созданные в запросе строки: нужны аудиту POST (id и поля новой сущности)."""
+    for obj in session.new:
+        if isinstance(obj, AdminAuditLog):
+            continue
+        session.info.setdefault(AUDIT_NEW_KEY, []).append(_snapshot(obj))
 
 
 class Permission(str, Enum):
     """Разрешения (permissions)."""
+
     CREATE = "create"
     READ = "read"
     UPDATE = "update"
@@ -23,266 +75,127 @@ class Permission(str, Enum):
 
 class ResourceType(str, Enum):
     """Типы ресурсов."""
+
     USER = "user"
     QUESTION = "question"
     ANSWER = "answer"
     ADMIN_PANEL = "admin_panel"
     CATEGORY = "category"
+    COMPANY = "company"
+    ROADMAP = "roadmap"
 
 
 class Authorizer:
-    """
-    Универсальный валидатор прав доступа для эндпоинтов.
-    
-    Поддерживает проверку:
-    - Ролей (admin, moderator, user)
-    - Разрешений (create, read, update, delete)
-    - Контекстных правил (владелец ресурса)
-    
-    Примеры использования:
-    
-    1. Проверка роли:
-        authorizer.check_role(
-            user, 
-            UserRole.ADMIN,
-        )
-    
-    2. Проверка разрешения:
-        authorizer.check_permission(
-            user, 
-            Permission.DELETE, 
-            ResourceType.QUESTION,
-        )
-    
-    3. Комбинированная проверка:
-        authorizer.check_access(
-            user=user,
-            required_role=UserRole.ADMIN,
-            required_permission=Permission.DELETE,
-            resource_type=ResourceType.QUESTION
-        )
-    """
-    
-    # Матрица разрешений: роль -> ресурс -> разрешения
+    """Проверки роли и разрешений."""
+
+    # Матрица разрешений: роль -> ресурс -> разрешения. ADMIN проходит все проверки.
     ROLE_PERMISSIONS = {
         UserRole.USER: {
-            ResourceType.QUESTION: [
-                Permission.READ,
-            ],
-            ResourceType.ANSWER: [
-                Permission.READ,
-            ],
-            ResourceType.USER: [
-                Permission.READ,
-                Permission.UPDATE,
-            ],
-            ResourceType.CATEGORY: [
-                Permission.READ,
-            ],
+            ResourceType.QUESTION: [Permission.READ],
+            ResourceType.ANSWER: [Permission.READ],
+            ResourceType.USER: [Permission.READ, Permission.UPDATE],
+            ResourceType.CATEGORY: [Permission.READ],
+            ResourceType.COMPANY: [Permission.READ],
+            ResourceType.ROADMAP: [Permission.READ],
         },
     }
-    
+
     @staticmethod
-    def check_role(
-        user: User,
-        required_role: UserRole,
-        raise_exception: bool = True,
-    ) -> bool:
-        """
-        Проверить роль пользователя.
-        
-        Args:
-            user: Объект пользователя
-            required_role: Требуемая роль
-            raise_exception: Выбросить исключение при отсутствии доступа
-            
-        Returns:
-            True если роль совпадает, False иначе
-            
-        Raises:
-            HTTPException: Если raise_exception=True и доступ запрещен
-        """
-        has_access = user.role == required_role
-        
-        if not has_access and raise_exception:
-            log.warning(
-                f"🚫 Доступ запрещен: пользователь {user.email} "
-                f"не имеет роль {required_role}"
-            )
+    def has_role(user: User, required_role: UserRole) -> bool:
+        """Иерархия: роль пользователя не ниже требуемой."""
+        return ROLE_LEVEL[user.role] >= ROLE_LEVEL[required_role]
+
+    @staticmethod
+    def check_role(user: User, required_role: UserRole) -> None:
+        if not Authorizer.has_role(user, required_role):
+            log.warning(f"🚫 Доступ запрещён: у {user.email} нет роли {required_role}")
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Required role: {required_role}",
+                status_code=status.HTTP_403_FORBIDDEN, detail=f"Required role: {required_role}"
             )
-        
-        return has_access
-    
+
     @staticmethod
-    def check_permission(
-        user: User,
-        permission: Permission,
-        resource_type: ResourceType,
-        raise_exception: bool = True,
-    ) -> bool:
-        """
-        Проверить разрешение пользователя на ресурс.
-        
-        Args:
-            user: Объект пользователя
-            permission: Требуемое разрешение
-            resource_type: Тип ресурса
-            raise_exception: Выбросить исключение при отсутствии доступа
-            
-        Returns:
-            True если разрешение есть, False иначе
-            
-        Raises:
-            HTTPException: Если raise_exception=True и доступ запрещен
-        """
-        # Получаем разрешения для роли пользователя
-        role_perms = Authorizer.ROLE_PERMISSIONS.get(user.role, {})
-        resource_perms = role_perms.get(resource_type, [])
-        
-        has_access = permission in resource_perms
-        
-        if not has_access and raise_exception:
+    def check_permission(user: User, permission: Permission, resource_type: ResourceType) -> None:
+        if user.role == UserRole.ADMIN:
+            return
+        allowed = Authorizer.ROLE_PERMISSIONS.get(user.role, {}).get(resource_type, [])
+        if permission not in allowed:
             log.warning(
-                f"🚫 Доступ запрещен: пользователь {user.email} "
-                f"не имеет разрешение {permission} на {resource_type}"
+                f"🚫 Доступ запрещён: у {user.email} нет разрешения {permission} на {resource_type}"
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Permission denied: {permission} on {resource_type}",
             )
-        
-        return has_access
 
     @staticmethod
     def check_access(
         user: User,
-        required_role: Optional[UserRole],
-        required_permission: Optional[Permission],
-        resource_type: Optional[ResourceType],
-        raise_exception: bool = True,
-    ) -> bool:
-        """
-        Комбинированная проверка доступа.
-        
-        Проверяет все указанные условия (AND логика).
-        
-        Args:
-            user: Объект пользователя
-            required_role: Требуемая роль
-            required_permission: Требуемое разрешение
-            resource_type: Тип ресурса
-
-            raise_exception: Выбросить исключение при отсутствии доступа (опционально)
-            
-        Returns:
-            True если все условия выполнены, False иначе
-            
-        Raises:
-            HTTPException: Если raise_exception=True и доступ запрещен
-        """
-        try:
-            if user.is_admin:
-                return True
-            
-            # Проверка роли
-            if required_role:
-                Authorizer.check_role(
-                    user, 
-                    required_role, 
-                    raise_exception=True,
-                )
-            
-            # Проверка разрешения
-            if required_permission and resource_type:
-                Authorizer.check_permission(
-                    user, 
-                    required_permission, 
-                    resource_type, 
-                    raise_exception=True
-                )
-            
-            log.debug(f"✅ Доступ разрешен для пользователя {user.email}")
-            return True
-            
-        except HTTPException:
-            if raise_exception:
-                raise
-            return False
-    
-
-    # ================================ Check methods ================================ #
-    @staticmethod
-    def can_perform_action(
-        user: User,
-        action: Permission,
-        resource_type: ResourceType,
-    ) -> bool:
-        """
-        Проверить, может ли пользователь выполнить действие.
-        
-        Args:
-            user: Объект пользователя
-            action: Действие (разрешение)
-            resource_type: Тип ресурса
-            
-        Returns:
-            True если действие разрешено, False иначе
-        """
-        try:
-            # Проверяем разрешение
-            if not Authorizer.check_permission(
-                user, 
-                action, 
-                resource_type, 
-                raise_exception=False
-            ):
-                return False
-            
-            return True
-            
-        except Exception as e:
-            log.error(f"❌ Ошибка при проверке доступа: {e}")
-            return False
+        required_role: UserRole | None = None,
+        required_permission: Permission | None = None,
+        resource_type: ResourceType | None = None,
+    ) -> None:
+        """Комбинированная проверка (AND): роль и разрешение. Админ проходит всё."""
+        if user.role == UserRole.ADMIN:
+            return
+        if required_role:
+            Authorizer.check_role(user, required_role)
+        if required_permission and resource_type:
+            Authorizer.check_permission(user, required_permission, resource_type)
 
 
 authorizer = Authorizer()
 
 
-def check_permission(
-    required_role: Optional[UserRole] = None,
-    required_permission: Optional[Permission] = None,
-    resource_type: Optional[ResourceType] = None,
+def _entity_of(path: str) -> str:
+    parts = [p for p in path.strip("/").split("/") if p]
+    # /api/v1/<entity>/...
+    return parts[2] if len(parts) > 2 else (parts[-1] if parts else "unknown")
+
+
+def require_access(
+    required_role: UserRole | None = None,
+    required_permission: Permission | None = None,
+    resource_type: ResourceType | None = None,
 ):
-    """
-    Декоратор для проверки прав доступа к эндпоинту.
-    
-    Args:
-        required_role: Требуемая роль
-        required_permission: Требуемое разрешение
-        resource_type: Тип ресурса
-        check_ownership: Проверять ли владение (True если ресурс принадлежит пользователю)
-    """
-    def decorator(func):
-        @wraps(func)
-        async def wrapper(
-            *args,
-            current_user: User = Depends(CurrentActiveUser),
-            **kwargs
-        ):  
-            Authorizer.check_access(
-                user=current_user,
-                required_role=required_role,
-                required_permission=required_permission,
-                resource_type=resource_type,
+    """Фабрика зависимости: проверка прав + аудит админских мутаций."""
+
+    audited = required_role == UserRole.ADMIN
+
+    async def dependency(
+        request: Request, current_user: CurrentActiveUser, session: SessionDep
+    ) -> AsyncIterator[User]:
+        Authorizer.check_access(current_user, required_role, required_permission, resource_type)
+        yield current_user
+        # Сюда управление приходит только если обработчик отработал без исключения
+        if audited and request.method in MUTATING_METHODS:
+            route = request.scope.get("route")
+            path_template = getattr(route, "path", request.url.path)
+            params = request.path_params
+            entity_id = str(next(reversed(params.values()))) if params else None
+            diff = getattr(request.state, "audit_diff", None)
+            created = session.info.pop(AUDIT_NEW_KEY, [])
+            if request.method == "POST" and not params and created:
+                # создание: первая добавленная строка — сама сущность, остальные её дочерние
+                created_id, created_fields = created[0]
+                entity_id = created_id
+                if diff is None:
+                    diff = {"created": created_fields}
+            session.add(
+                AdminAuditLog(
+                    actor_id=current_user.id,
+                    actor_email=current_user.email,
+                    action=f"{request.method} {path_template}",
+                    entity=_entity_of(path_template),
+                    entity_id=entity_id,
+                    diff=diff,
+                )
             )
-            
-            return await func(
-                *args, 
-                current_user=current_user, 
-                **kwargs,
-            )
-        return wrapper
-    return decorator
+            await session.flush()
+
+    # метаданные для генерации документации (scripts/gen_api_docs.py)
+    dependency.access_role = required_role  # type: ignore[attr-defined]
+    return Depends(dependency, scope="function")
+
+
+def require_role(role: UserRole):
+    return require_access(required_role=role)

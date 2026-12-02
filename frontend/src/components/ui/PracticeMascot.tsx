@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography } from '@mui/material';
 import { ArrowForward, Close, Loop } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../context/auth-context';
 import { useTokens } from '../../theme/tokens';
 import bit from '../../assets/mascot/bit.webp';
 

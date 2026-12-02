@@ -118,13 +118,28 @@ python -m app.scripts.import_content --apply --dry-run
 python -m app.scripts.import_content --apply --delete-legacy
 ```
 
-На проде команды выполняются в контейнере api:
+Импорт запускается автоматически: job `migrations` (prod и dev) выполняет миграции и
+`import_content --apply` при каждом деплое. Вручную на проде:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec api python -m app.scripts.import_content --apply
+docker compose -f docker-compose.prod.yml run --rm migrations python -m app.scripts.import_content --apply
 ```
 
-Импорт идёт в одной транзакции и идемпотентен: записи находятся по slug и
-обновляются. У каждого вопроса ровно один опубликованный ответ, он перезаписывается
-при каждом импорте. Отметки «выполнено» и избранное пользователей сохраняются, пока
-вопрос есть в `content/`.
+Правила владения (`source`):
+
+- записи из `content/` помечаются `source='content'`, у них есть `content_hash` и `imported_at`;
+  API отвечает **409** на правку и удаление таких вопросов, ответов, категорий, компаний и
+  роадмапов — меняйте YAML;
+- запись, созданная в админке (`source='admin'`), импорт не трогает; исключение — запись с
+  совпавшим slug: она «усыновляется» (счётчик `adopted` и список `adopted_slugs` в статистике; только запись, чей slug есть в `content/`);
+- переименовать slug можно только явно: `renamed_from: старый-slug` в YAML;
+- вопрос публикуется по полю `published` (по умолчанию `true`);
+- импорт идемпотентен: неизменённые записи (совпал `content_hash`) не пишутся, повторный
+  запуск даёт `changed: 0`; параллельные запуски сериализует `pg_advisory_xact_lock`;
+- каждый реальный запуск записывается в таблицу `content_imports` (git sha и статистика);
+- `--delete-legacy` удаляет только вопросы с `source='content'`, которых больше нет в
+  `content/`; в автоматический job он не входит.
+
+CI (job `content`) выполняет `--check`, `--run-python`, `--dump-sql`, прогоняет все
+SQL-сниппеты через `psql` и сверяет вывод с `.expect` (`scripts/check_sql_snippets.sh`),
+затем применяет миграции и импорт на чистой БД.

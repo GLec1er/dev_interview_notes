@@ -1,7 +1,4 @@
 """Drafts, unpublished answers and inactive entities must be hidden from non-admins (T0.7)."""
-from uuid import uuid4
-
-from sqlalchemy import select
 
 from tests.db_support import ApiTestCase, requires_db
 
@@ -23,33 +20,59 @@ def walk_keys(node):
 class VisibilityTests(ApiTestCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        from app.core.auth import SecurityUtils
         from app.db.models.auth import User, UserRole
         from app.db.models.question import (
-            Answer, Category, Company, Question, QuestionCompany,
+            Answer,
+            Category,
+            Company,
+            Question,
+            QuestionCompany,
         )
-        from app.core.auth import SecurityUtils
 
         hashed = await SecurityUtils.aget_password_hash(PASSWORD)
         async with self.session_factory() as s:
-            admin = User(first_name="Ad", last_name="Min", email="admin@x.com",
-                         password=hashed, is_admin=True, role=UserRole.ADMIN)
+            admin = User(
+                first_name="Ad",
+                last_name="Min",
+                email="admin@x.com",
+                password=hashed,
+                is_admin=True,
+                role=UserRole.ADMIN,
+            )
             user = User(first_name="Us", last_name="Er", email="user@x.com", password=hashed)
             cat = Category(name="Python", slug="python", is_active=True)
             company = Company(name="Acme", slug="acme", is_active=True)
             s.add_all([admin, user, cat, company])
             await s.flush()
-            self.published = Question(title="Pub", slug="pub", content=[], difficulty="easy",
-                                      is_published=True, category_id=cat.id)
-            self.draft = Question(title="Draft", slug="draft", content=[], difficulty="easy",
-                                  is_published=False, category_id=cat.id)
+            self.published = Question(
+                title="Pub",
+                slug="pub",
+                content=[],
+                difficulty="easy",
+                is_published=True,
+                category_id=cat.id,
+            )
+            self.draft = Question(
+                title="Draft",
+                slug="draft",
+                content=[],
+                difficulty="easy",
+                is_published=False,
+                category_id=cat.id,
+            )
             s.add_all([self.published, self.draft])
             await s.flush()
-            s.add_all([
-                QuestionCompany(question_id=self.published.id, company_id=company.id),
-                QuestionCompany(question_id=self.draft.id, company_id=company.id),
-            ])
+            s.add_all(
+                [
+                    QuestionCompany(question_id=self.published.id, company_id=company.id),
+                    QuestionCompany(question_id=self.draft.id, company_id=company.id),
+                ]
+            )
             self.pub_answer = Answer(question_id=self.published.id, content=[], is_published=True)
-            self.hidden_answer = Answer(question_id=self.published.id, content=[], is_published=False)
+            self.hidden_answer = Answer(
+                question_id=self.published.id, content=[], is_published=False
+            )
             self.draft_answer = Answer(question_id=self.draft.id, content=[], is_published=True)
             s.add_all([self.pub_answer, self.hidden_answer, self.draft_answer])
             await s.commit()
@@ -59,7 +82,9 @@ class VisibilityTests(ApiTestCase):
             self.draft_answer_id = self.draft_answer.id
 
     async def login(self, email):
-        r = await self.client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+        r = await self.client.post(
+            "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
+        )
         self.assertEqual(r.status_code, 200, r.text)
 
     async def test_company_questions_has_no_sensitive_keys_and_no_unpublished(self):
@@ -86,20 +111,28 @@ class VisibilityTests(ApiTestCase):
 
     async def test_draft_question_and_its_answers_are_404_for_user(self):
         await self.login("user@x.com")
-        self.assertEqual((await self.client.get(f"/api/v1/questions/{self.draft_id}")).status_code, 404)
-        r = await self.client.get(f"/api/v1/questions/{self.draft_id}/answers/{self.draft_answer_id}")
+        self.assertEqual(
+            (await self.client.get(f"/api/v1/questions/{self.draft_id}")).status_code, 404
+        )
+        r = await self.client.get(
+            f"/api/v1/questions/{self.draft_id}/answers/{self.draft_answer_id}"
+        )
         self.assertEqual(r.status_code, 404)
-        self.assertEqual((await self.client.get(f"/api/v1/questions/{self.draft_id}/answers/")).status_code, 400)
+        self.assertEqual(
+            (await self.client.get(f"/api/v1/questions/{self.draft_id}/answers/")).status_code, 404
+        )
 
     async def test_unpublished_answer_hidden_from_user_but_visible_to_admin(self):
         await self.login("user@x.com")
         q = await self.client.get(f"/api/v1/questions/{self.published_id}")
         self.assertEqual(len(q.json()["answers"]), 1)
         listing = await self.client.get(
-            f"/api/v1/questions/{self.published_id}/answers/", params={"is_published": "false"})
+            f"/api/v1/questions/{self.published_id}/answers/", params={"is_published": "false"}
+        )
         self.assertEqual([a["id"] for a in listing.json()], [str(self.pub_answer_id)])
         one = await self.client.get(
-            f"/api/v1/questions/{self.published_id}/answers/{self.hidden_answer_id}")
+            f"/api/v1/questions/{self.published_id}/answers/{self.hidden_answer_id}"
+        )
         self.assertEqual(one.status_code, 404)
 
         self.client.cookies.clear()
@@ -107,7 +140,8 @@ class VisibilityTests(ApiTestCase):
         q = await self.client.get(f"/api/v1/questions/{self.published_id}")
         self.assertEqual(len(q.json()["answers"]), 2)
         one = await self.client.get(
-            f"/api/v1/questions/{self.published_id}/answers/{self.hidden_answer_id}")
+            f"/api/v1/questions/{self.published_id}/answers/{self.hidden_answer_id}"
+        )
         self.assertEqual(one.status_code, 200)
 
     async def test_inactive_roadmap_slug_is_404_publicly(self):
@@ -146,13 +180,16 @@ class FavoritesAndCompletionVisibilityTests(VisibilityTests):
         self.assertEqual(ok.status_code, 200, ok.text)
 
     async def test_favorites_list_hides_question_unpublished_after_favoriting(self):
-        from app.db.models.question import Question
         from sqlalchemy import update
+
+        from app.db.models.question import Question
 
         await self.login("user@x.com")
         await self.client.post(f"/api/v1/questions/{self.published_id}/favorite")
         async with self.session_factory() as s:
-            await s.execute(update(Question).where(Question.id == self.published_id).values(is_published=False))
+            await s.execute(
+                update(Question).where(Question.id == self.published_id).values(is_published=False)
+            )
             await s.commit()
         r = await self.client.get("/api/v1/questions/favorites/list")
         self.assertEqual(r.status_code, 200, r.text)
@@ -162,5 +199,5 @@ class FavoritesAndCompletionVisibilityTests(VisibilityTests):
         await self.login("user@x.com")
         await self.client.post(f"/api/v1/questions/{self.published_id}/complete")
         stats = (await self.client.get("/api/v1/questions/completion/stats")).json()
-        self.assertEqual(stats["total"], 1)           # draft not counted
+        self.assertEqual(stats["total"], 1)  # draft not counted
         self.assertEqual(stats["total_completed"], 1)
