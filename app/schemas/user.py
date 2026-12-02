@@ -7,6 +7,23 @@ from app.core.configs import settings
 from app.db.models.auth import UserRole
 
 
+def normalize_email(value):
+    """strip().lower() до валидации EmailStr: Ivan@Mail.ru == ivan@mail.ru."""
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+def check_password_strength(v: str) -> str:
+    if not any(c.islower() for c in v):
+        raise ValueError('Пароль должен содержать хотя бы одну строчную букву')
+    if not any(c.isupper() for c in v):
+        raise ValueError('Пароль должен содержать хотя бы одну заглавную букву')
+    if not any(c.isdigit() for c in v):
+        raise ValueError('Пароль должен содержать хотя бы одну цифру')
+    if not any(c in "!@#$%^&*()_+-=[]{}|;:,.<>?" for c in v):
+        raise ValueError('Пароль должен содержать хотя бы один специальный символ')
+    return v
+
+
 # ==================== Main Schema ====================
 class UserBase(BaseModel):
     """
@@ -55,15 +72,12 @@ class UserCreate(UserBase):
     @field_validator('password')
     @classmethod
     def validate_password(cls, v: str) -> str:
-        if not any(c.islower() for c in v):
-            raise ValueError('Пароль должен содержать хотя бы одну строчную букву')
-        if not any(c.isupper() for c in v):
-            raise ValueError('Пароль должен содержать хотя бы одну заглавную букву')
-        if not any(c.isdigit() for c in v):
-            raise ValueError('Пароль должен содержать хотя бы одну цифру')
-        if not any(c in "!@#$%^&*()_+-=[]{}|;:,.<>?" for c in v):
-            raise ValueError('Пароль должен содержать хотя бы один специальный символ')
-        return v
+        return check_password_strength(v)
+
+    @field_validator('email', mode='before')
+    @classmethod
+    def lower_email(cls, v):
+        return normalize_email(v)
     
     @field_validator('email')
     @classmethod
@@ -85,6 +99,12 @@ class UserLogin(BaseModel):
         max_length=100,
         description="Email пользователя"
     )
+
+    @field_validator('email', mode='before')
+    @classmethod
+    def lower_email(cls, v):
+        return normalize_email(v)
+
     password: str = Field(
         ...,
         min_length=1,
@@ -221,6 +241,11 @@ class UserAdminBase(BaseModel):
 
 
 class UserUpdateAdminBase(BaseModel):
+    @field_validator('email', mode='before', check_fields=False)
+    @classmethod
+    def lower_email(cls, v):
+        return normalize_email(v)
+
     first_name: str = Field(
         ..., 
         min_length=2, 
@@ -264,7 +289,7 @@ class UserUpdateAdminBase(BaseModel):
     )
 
 
-# ==================== Forgot Password Schema ====================
+# ==================== Forgot / Reset Password Schemas ====================
 class ForgotPasswordRequest(BaseModel):
     """Схема для запроса восстановления пароля."""
     email: EmailStr = Field(
@@ -272,14 +297,25 @@ class ForgotPasswordRequest(BaseModel):
         description="Email пользователя для восстановления пароля"
     )
 
+    @field_validator('email', mode='before')
+    @classmethod
+    def lower_email(cls, v):
+        return normalize_email(v)
+
 
 class ForgotPasswordResponse(BaseModel):
-    """Схема для ответа восстановления пароля."""
+    """Одинаковый ответ независимо от того, существует ли аккаунт."""
     message: str = Field(
         ...,
         description="Сообщение об операции"
     )
-    email: str = Field(
-        ...,
-        description="Email, на который было отправлено письмо"
-    )
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=200, description="Токен из письма")
+    new_password: str = Field(..., min_length=8, max_length=128, description="Новый пароль")
+
+    @field_validator('new_password')
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return check_password_strength(v)

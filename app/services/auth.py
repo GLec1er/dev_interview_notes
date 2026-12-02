@@ -62,6 +62,10 @@ async def get_current_user(
         
         if user is None or not user.is_active:
             return None
+
+        # Смена пароля увеличивает token_version и отзывает старые токены
+        if payload.get("tv", 0) != user.token_version:
+            return None
         
         return user
         

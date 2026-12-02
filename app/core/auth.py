@@ -89,7 +89,8 @@ class SecurityUtils:
     @staticmethod
     def create_refresh_token(
         user_id: str, 
-        expires_delta: Optional[timedelta] = None
+        expires_delta: Optional[timedelta] = None,
+        token_version: int = 0,
     ) -> str:
         """Создать refresh токен."""
         if expires_delta:
@@ -101,6 +102,7 @@ class SecurityUtils:
         
         to_encode = {
             "sub": str(user_id),
+            "tv": token_version,
             "exp": expire,
             "type": "refresh",
             "iat": datetime.now(),
@@ -157,13 +159,15 @@ class SecurityUtils:
     def create_tokens(
         self,
         user_id: UUID,
+        token_version: int = 0,
     ) -> Token:
         """Создать пару токенов."""
         access_token = self.create_access_token(
-            data={"sub": str(user_id)},
+            data={"sub": str(user_id), "tv": token_version},
         )
         refresh_token = self.create_refresh_token(
             str(user_id),
+            token_version=token_version,
         )
         
         return Token(

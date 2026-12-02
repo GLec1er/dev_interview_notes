@@ -1,9 +1,8 @@
 """Сервис для отправки email."""
 
 from datetime import datetime
-import secrets
+from html import escape
 import ssl
-import string
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import aiosmtplib
@@ -18,39 +17,19 @@ class EmailService:
     def __init__(self):
         self.email_settings = settings.email
     
-    @staticmethod
-    def generate_password(length: int = 12) -> str:
-        """
-        Генерирует новый пароль.
-        
-        Args:
-            length: Длина пароля (по умолчанию 12)
-            
-        Returns:
-            Новый пароль с буквами, цифрами и спецсимволами
-        """
-        # Убираем похожие символы: 0, O, l, 1, I для удобства
-        chars = string.ascii_letters + string.digits + string.punctuation
-        # Исключаем некоторые спецсимволы которые могут вызвать проблемы
-        chars = chars.replace("'", "").replace('"', "").replace("\\", "").replace("/", "")
-        
-        password = ''.join(secrets.choice(chars) for _ in range(length))
-        return password
-    
-
     async def send_password_reset_email(
         self,
         to_email: str,
         first_name: str,
-        new_password: str,
+        reset_url: str,
     ) -> bool:
         """
-        Отправляет email с новым паролем.
+        Отправляет письмо со ссылкой для сброса пароля.
         
         Args:
             to_email: Email адрес получателя
             first_name: Имя пользователя
-            new_password: Новый пароль
+            reset_url: Ссылка с одноразовым токеном
             
         Returns:
             True если успешно отправлено, False в случае ошибки
@@ -58,7 +37,7 @@ class EmailService:
         try:
             # Создаем сообщение
             message = MIMEMultipart("alternative")
-            message["Subject"] = "🔐 Восстановление пароля - InterviewBox"
+            message["Subject"] = "Восстановление пароля - InterviewBox"
             message["From"] = f"{self.email_settings.sender_name} <{self.email_settings.sender_email}>"
             message["To"] = to_email
             
@@ -85,27 +64,12 @@ class EmailService:
                         <!-- Приветствие -->
                         <div style="margin-bottom: 32px;">
                             <h2 style="color: #2D3748; margin: 0 0 16px 0; font-weight: 600; font-size: 20px;">
-                                👋 Привет, {first_name}!
+                                👋 Привет, {escape(first_name)}!
                             </h2>
                             <p style="color: #4A5568; margin: 0; font-size: 16px;">
                                 Был выполнен запрос на восстановление пароля для вашего аккаунта. 
-                                Используйте новый пароль ниже для входа в систему.
+                                Нажмите кнопку ниже, чтобы задать новый пароль.
                             </p>
-                        </div>
-                        
-                        <!-- Карточка с паролем -->
-                        <div style="background-color: #F7FAFC; border: 2px solid #E2E8F0; border-radius: 10px; padding: 24px; margin: 32px 0; position: relative;">
-                            <div style="display: flex; align-items: center; margin-bottom: 16px;">
-                                <h3 style="color: #2D3748; margin: 0; font-weight: 600; font-size: 18px;">
-                                    Ваш новый пароль
-                                </h3>
-                            </div>
-                            
-                            <div style="background-color: white; border: 1px solid #E2E8F0; border-radius: 8px; padding: 20px; text-align: center;">
-                                <code style="font-family: 'SF Mono', Monaco, 'Cascadia Mono', monospace; font-size: 18px; letter-spacing: 1px; color: #2D3748; font-weight: 600;">
-                                    {new_password}
-                                </code>
-                            </div>
                         </div>
                         
                         <!-- Важное уведомление -->
@@ -123,7 +87,7 @@ class EmailService:
                                         Важная информация
                                     </h4>
                                     <p style="color: #4A5568; margin: 0; font-size: 14px;">
-                                        Пароль сгенерирован и готов к использованию.
+                                        Ссылка одноразовая и действует {self.email_settings.password_reset_expire_minutes} минут.
                                     </p>
                                 </div>
                             </div>
@@ -131,8 +95,8 @@ class EmailService:
                         
                         <!-- Кнопка входа -->
                         <div style="text-align: center; margin-bottom: 32px;">
-                            <a href="{self.email_settings.frontend_base_url}/login" style="display: inline-block; background: linear-gradient(135deg, #3182CE 0%, #2B6CB0 100%); color: white; text-decoration: none; padding: 16px 40px; border-radius: 8px; font-weight: 600; font-size: 16px; letter-spacing: 0.3px; box-shadow: 0 4px 12px rgba(49, 130, 206, 0.3); transition: all 0.2s;">
-                                Перейти к входу →
+                            <a href="{reset_url}" style="display: inline-block; background: linear-gradient(135deg, #3182CE 0%, #2B6CB0 100%); color: white; text-decoration: none; padding: 16px 40px; border-radius: 8px; font-weight: 600; font-size: 16px; letter-spacing: 0.3px; box-shadow: 0 4px 12px rgba(49, 130, 206, 0.3); transition: all 0.2s;">
+                                Задать новый пароль →
                             </a>
                         </div>
                         
@@ -184,9 +148,9 @@ class EmailService:
                 )
                 await smtp.send_message(message)
 
-            log.info(f"✅ Email с новым паролем отправлен на {to_email}")
+            log.info("✅ Письмо для сброса пароля отправлено")
             return True
             
         except Exception as e:
-            log.error(f"❌ Ошибка при отправке email на {to_email}: {e}")
+            log.error(f"❌ Ошибка при отправке письма сброса пароля: {e}")
             return False

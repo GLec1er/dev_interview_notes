@@ -188,6 +188,20 @@ class UserRepository(
             log.error(f"❌ Ошибка при обновлении времени входа: {e}")
             raise
     
+    async def set_password_no_commit(self, user_id: UUID, hashed_password: str) -> None:
+        """Сменить пароль и отозвать выданные токены; коммитит вызывающий."""
+        await self.session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(
+                password=hashed_password,
+                updated_at=func.now(),
+                token_version=User.token_version + 1,
+                failed_login_attempts=0,
+                locked_until=None,
+            )
+        )
+
     async def update_password(self, user_id: UUID, hashed_password: str) -> None:
         """
         Обновить пароль пользователя.
@@ -203,6 +217,8 @@ class UserRepository(
                 .values(
                     password=hashed_password,
                     updated_at=func.now(),
+                    # Старые токены перестают действовать
+                    token_version=User.token_version + 1,
                     # Сбрасываем попытки входа при изменении пароля
                     failed_login_attempts=0,
                     locked_until=None,
