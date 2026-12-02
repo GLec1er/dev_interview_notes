@@ -1,0 +1,98 @@
+import { Navigate, createBrowserRouter } from 'react-router-dom';
+import type { RouteObject } from 'react-router-dom';
+import { PageSpinner, RootLayout } from './components/layout/RootLayout';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { GuestRoute } from './components/GuestRoute';
+import { RouteError } from './components/RouteError';
+import { AppLayout } from './components/layout/AppLayout';
+import { AuthLayout } from './components/layout/AuthLayout';
+import { NotFoundPage } from './pages/NotFoundPage';
+
+export const routes: RouteObject[] = [
+  {
+    path: '/',
+    element: <RootLayout />,
+    errorElement: <RouteError fullPage />,
+    HydrateFallback: PageSpinner,
+    children: [
+      {
+        element: <GuestRoute />,
+        children: [
+          {
+            element: <AuthLayout />,
+            children: [
+              {
+                errorElement: <RouteError />,
+                children: [
+                  { path: 'login', lazy: () => import('./pages/LoginPage').then((m) => ({ Component: m.LoginPage })) },
+                  { path: 'register', lazy: () => import('./pages/RegisterPage').then((m) => ({ Component: m.RegisterPage })) },
+                  {
+                    path: 'forgot-password',
+                    lazy: () => import('./pages/ForgotPasswordPage').then((m) => ({ Component: m.ForgotPasswordPage })),
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        element: <AuthLayout />,
+        children: [
+          {
+            errorElement: <RouteError />,
+            children: [
+              {
+                path: 'reset-password',
+                lazy: () => import('./pages/ResetPasswordPage').then((m) => ({ Component: m.ResetPasswordPage })),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        element: <AppLayout />,
+        children: [
+          {
+            errorElement: <RouteError />,
+            children: [
+              { index: true, lazy: () => import('./pages/HomePage').then((m) => ({ Component: m.HomePage })) },
+              {
+                element: <ProtectedRoute />,
+                children: [
+                  { path: 'companies', lazy: () => import('./pages/CompaniesPage').then((m) => ({ Component: m.CompaniesPage })) },
+                  {
+                    path: 'companies/:companyId/questions',
+                    lazy: () => import('./pages/CompanyQuestionsPage').then((m) => ({ Component: m.CompanyQuestionsPage })),
+                  },
+                  {
+                    path: 'companies/:companyId/interview/:questionIndex',
+                    lazy: () => import('./pages/InterviewModePage').then((m) => ({ Component: m.InterviewModePage })),
+                  },
+                  { path: 'questions', lazy: () => import('./pages/QuestionsPage').then((m) => ({ Component: m.QuestionsPage })) },
+                  {
+                    path: 'questions/:questionId',
+                    lazy: () => import('./pages/QuestionDetailPage').then((m) => ({ Component: m.QuestionDetailPage })),
+                  },
+                  { path: 'profile', lazy: () => import('./pages/UserProfilePage').then((m) => ({ Component: m.UserProfilePage })) },
+                  { path: 'favorites', lazy: () => import('./pages/FavoritesPage').then((m) => ({ Component: m.FavoritesPage })) },
+                  { path: 'roadmap', lazy: () => import('./pages/RoadmapsPage').then((m) => ({ Component: m.RoadmapsPage })) },
+                ],
+              },
+              {
+                element: <ProtectedRoute requiredRole="admin" />,
+                children: [
+                  { path: 'admin', element: <Navigate to="questions" replace /> },
+                  { path: 'admin/:section', lazy: () => import('./pages/AdminPage').then((m) => ({ Component: m.AdminPage })) },
+                ],
+              },
+              { path: '*', element: <NotFoundPage /> },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];
+
+export const createAppRouter = () => createBrowserRouter(routes);

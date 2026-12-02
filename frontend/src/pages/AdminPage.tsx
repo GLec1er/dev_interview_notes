@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import React, { useCallback } from 'react';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -27,6 +27,7 @@ import {
 import { useAuth } from '../context/auth-context';
 import { layout, radius, useTokens } from '../theme/tokens';
 import { PageHeader } from '../components/ui';
+import { NotFoundPage } from './NotFoundPage';
 import { AdminQuestions } from '../components/Admin/Questions';
 import { AdminAnswers } from '../components/Admin/Answers';
 import { AdminCategories } from '../components/Admin/Categories';
@@ -36,13 +37,13 @@ import { AdminRoadmaps } from '../components/Admin/Roadmaps';
 import { AdminRoadmapItems } from '../components/Admin/RoadmapItems';
 
 const SECTIONS = [
-  { label: 'Вопросы', icon: <QuestionsIcon fontSize="small" />, content: <AdminQuestions /> },
-  { label: 'Ответы', icon: <AnswersIcon fontSize="small" />, content: <AdminAnswers /> },
-  { label: 'Категории', icon: <CategoriesIcon fontSize="small" />, content: <AdminCategories /> },
-  { label: 'Компании', icon: <CompaniesIcon fontSize="small" />, content: <AdminCompanies /> },
-  { label: 'Роадмапы', icon: <RoadmapsIcon fontSize="small" />, content: <AdminRoadmaps /> },
-  { label: 'Шаги роадмапов', icon: <RoadmapItemsIcon fontSize="small" />, content: <AdminRoadmapItems /> },
-  { label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
+  { slug: 'questions', label: 'Вопросы', icon: <QuestionsIcon fontSize="small" />, content: <AdminQuestions /> },
+  { slug: 'answers', label: 'Ответы', icon: <AnswersIcon fontSize="small" />, content: <AdminAnswers /> },
+  { slug: 'categories', label: 'Категории', icon: <CategoriesIcon fontSize="small" />, content: <AdminCategories /> },
+  { slug: 'companies', label: 'Компании', icon: <CompaniesIcon fontSize="small" />, content: <AdminCompanies /> },
+  { slug: 'roadmaps', label: 'Роадмапы', icon: <RoadmapsIcon fontSize="small" />, content: <AdminRoadmaps /> },
+  { slug: 'roadmap-items', label: 'Шаги роадмапов', icon: <RoadmapItemsIcon fontSize="small" />, content: <AdminRoadmapItems /> },
+  { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
 ];
 
 export const AdminPage: React.FC = () => {
@@ -50,11 +51,12 @@ export const AdminPage: React.FC = () => {
   const { c } = useTokens();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
-  const [tab, setTab] = useState(0);
+  const navigate = useNavigate();
+  const { section } = useParams();
+  const tab = SECTIONS.findIndex((s) => s.slug === section);
 
-  const handleTabChange = useCallback((_: React.SyntheticEvent, value: number) => {
-    setTab(value);
-  }, []);
+  const goTo = useCallback((index: number) => navigate(`/admin/${SECTIONS[index].slug}`), [navigate]);
+  const handleTabChange = useCallback((_: React.SyntheticEvent, value: number) => goTo(value), [goTo]);
 
   if (!user?.is_admin) {
     return (
@@ -73,6 +75,8 @@ export const AdminPage: React.FC = () => {
       </Container>
     );
   }
+
+  if (tab === -1) return <NotFoundPage />;
 
   return (
     <Container maxWidth="lg" sx={{ pb: 6 }}>
@@ -119,7 +123,7 @@ export const AdminPage: React.FC = () => {
                 <ListItemButton
                   key={section.label}
                   selected={tab === index}
-                  onClick={() => setTab(index)}
+                  onClick={() => goTo(index)}
                   sx={{ px: 1.5, py: 1 }}
                 >
                   <ListItemIcon>{section.icon}</ListItemIcon>

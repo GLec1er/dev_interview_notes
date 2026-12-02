@@ -35,7 +35,7 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
   const { c } = useTokens();
   const isAdmin = Boolean(user?.is_admin);
 
-  const { isLoading, error, question, answers, categories, category, reload, removeAnswer } =
+  const { isLoading, error, question, answers, answersError, categories, category, reload, removeAnswer } =
     useQuestionDetail(questionId);
   const nextId = useNextQuestion(question);
 
@@ -219,6 +219,8 @@ const QuestionDetailView = ({ questionId }: { questionId?: string }) => {
 
           <AnswersSection
             answers={answers}
+            loadFailed={answersError}
+            onRetry={reload}
             expanded={expandedSolutions}
             onToggle={handleSolutionToggle}
             isAdmin={isAdmin}

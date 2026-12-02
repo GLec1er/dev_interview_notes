@@ -26,7 +26,7 @@ export interface UserLogin {
 export interface UserUpdate {
   first_name?: string;
   last_name?: string;
-  avatar_url?: string;
+  avatar_url?: string | null;
 }
 
 // Question types

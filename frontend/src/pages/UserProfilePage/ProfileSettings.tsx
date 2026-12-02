@@ -39,7 +39,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
 
     try {
       setIsSaving(true);
-      await updateProfile(firstName.trim(), lastName.trim(), avatarUrl.trim() || undefined);
+      await updateProfile(firstName.trim(), lastName.trim(), avatarUrl.trim() || null);
       setSuccessMessage('Профиль успешно обновлён');
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err: unknown) {

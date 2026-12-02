@@ -115,8 +115,8 @@ export const difficultyPalette: Record<ThemeMode, Record<Difficulty, { fg: strin
 };
 
 export const fonts = {
-  sans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  sans: '"Inter", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  mono: '"JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
 };
 
 /** Радиусы в px. В `sx` передавать как строку `${radius.md}px` — число MUI умножит на shape.borderRadius. */
