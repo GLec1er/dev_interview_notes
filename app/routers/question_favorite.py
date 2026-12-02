@@ -16,6 +16,7 @@ from app.schemas.question_favorite import (
     FavoriteQuestionInfo,
 )
 from app.schemas.base import PaginationParams
+from app.repositories.question import QuestionNotFound
 from app.services.auth import CurrentActiveUser
 from app.services.question_favorite import QuestionFavoriteService
 from app.core.loggers import log
@@ -64,6 +65,7 @@ async def add_to_favorites(
         favorite = await service.add_to_favorites(
             user_id=current_user.id,
             question_id=question_id,
+            current_user=current_user,
         )
         
         if not favorite:
@@ -84,6 +86,9 @@ async def add_to_favorites(
         )
     except HTTPException:
         raise
+    except QuestionNotFound:
+        await session.rollback()
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Вопрос не найден")
     except Exception as e:
         log.error(f"❌ Ошибка при добавлении вопроса в избранное: {str(e)}")
         await session.rollback()
@@ -238,6 +243,7 @@ async def get_user_favorites(
         favorites, total = await service.get_user_favorite_questions(
             user_id=current_user.id,
             pagination=pagination, q=q, category_id=category_id, sort_by=sort_by, sort_dir=sort_dir,
+            current_user=current_user,
         )
         
         items = [

@@ -9,7 +9,9 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.db.models.auth import User
 from app.db.models.question_utils import QuestionFavorite
+from app.repositories.question import ensure_question_visible, visible_questions_clause
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
@@ -31,8 +33,9 @@ class QuestionFavoriteRepository(
         self,
         user_id: UUID,
         question_id: UUID,
+        current_user: Optional[User] = None,
     ) -> Optional[QuestionFavorite]:
-        """Добавить вопрос в избранное.
+        """Добавить вопрос в избранное (вопрос должен быть виден current_user).
         
         Args:
             user_id: UUID пользователя
@@ -42,6 +45,8 @@ class QuestionFavoriteRepository(
             Объект QuestionFavorite или None если уже в избранном
         """
         try:
+            if current_user is not None:
+                await ensure_question_visible(self.session, question_id, current_user)
             # Проверяем, не в избранном ли уже вопрос
             existing = await self.get_favorite(user_id, question_id)
             if existing:
@@ -147,8 +152,11 @@ class QuestionFavoriteRepository(
         category_id: Optional[UUID] = None,
         sort_by: str = "added_at",
         sort_dir: str = "desc",
+        current_user: Optional[User] = None,
     ) -> tuple[List[QuestionFavorite], int]:
         conditions = [QuestionFavorite.user_id == user_id]
+        if current_user is not None:
+            conditions.append(visible_questions_clause(current_user))
         if q and q.strip():
             literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
             conditions.append(Question.title.ilike(f"%{literal}%", escape="/"))
