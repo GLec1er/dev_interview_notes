@@ -1,9 +1,10 @@
-import React, { useCallback } from 'react';
+import React, { Suspense, lazy, useCallback } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Container,
   List,
   ListItemButton,
@@ -21,6 +22,7 @@ import {
   Chat as AnswersIcon,
   Map as RoadmapsIcon,
   MapOutlined as RoadmapItemsIcon,
+  AccountTree as ArchitectureIcon,
   People as UsersIcon,
   QuestionAnswer as QuestionsIcon,
 } from '@mui/icons-material';
@@ -36,6 +38,23 @@ import { AdminUsers } from '../components/Admin/Users';
 import { AdminRoadmaps } from '../components/Admin/Roadmaps';
 import { AdminRoadmapItems } from '../components/Admin/RoadmapItems';
 
+// Схема системы большая и нужна редко — отдельный чанк, чтобы не раздувать админку.
+const AdminArchitecture = lazy(() =>
+  import('../components/Admin/Architecture').then((m) => ({ default: m.AdminArchitecture })),
+);
+
+const ArchitectureSection: React.FC = () => (
+  <Suspense
+    fallback={
+      <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+        <CircularProgress size={28} />
+      </Box>
+    }
+  >
+    <AdminArchitecture />
+  </Suspense>
+);
+
 const SECTIONS = [
   { slug: 'questions', label: 'Вопросы', icon: <QuestionsIcon fontSize="small" />, content: <AdminQuestions /> },
   { slug: 'answers', label: 'Ответы', icon: <AnswersIcon fontSize="small" />, content: <AdminAnswers /> },
@@ -44,6 +63,7 @@ const SECTIONS = [
   { slug: 'roadmaps', label: 'Роадмапы', icon: <RoadmapsIcon fontSize="small" />, content: <AdminRoadmaps /> },
   { slug: 'roadmap-items', label: 'Шаги роадмапов', icon: <RoadmapItemsIcon fontSize="small" />, content: <AdminRoadmapItems /> },
   { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
+  { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <ArchitectureSection /> },
 ];
 
 export const AdminPage: React.FC = () => {
