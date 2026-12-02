@@ -123,7 +123,15 @@ jobs:
       - run: yarn test:cov
       - run: yarn knip
       - run: yarn build
-      - run: yarn audit --groups dependencies --level high
+      - name: yarn audit (fail on high/critical only)
+        # yarn v1 игнорирует --level в коде выхода: он битовая маска (1 info, 2 low, 4 moderate,
+        # 8 high, 16 critical), поэтому падаем только при high или critical
+        run: |
+          set +e
+          yarn audit --groups dependencies
+          code=$?
+          echo "yarn audit exit code: $code"
+          if [ $((code & 24)) -ne 0 ]; then exit 1; fi
       # бюджеты размера и Lighthouse пока в режиме предупреждений (T1.12)
       - run: yarn size-limit
         continue-on-error: true
