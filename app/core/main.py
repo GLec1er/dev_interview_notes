@@ -11,6 +11,7 @@ from app.core.configs import settings
 from app.core.middleware import CookieAuthMiddleware
 from app.db.models.base import Base
 from app.db.database import engine
+from app.core.auth import check_password_backend
 from app.core.loggers import log
 from app.routers.home import router as home_router
 from app.routers.questions import router as question_router
@@ -26,6 +27,7 @@ from app.routers.roadmap import router as roadmap_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_password_backend()  # падаем на старте, если нет bcrypt
     # log.info("Создание таблиц в БД...")
     # async with engine.begin() as conn:
     #     await conn.run_sync(Base.metadata.create_all)

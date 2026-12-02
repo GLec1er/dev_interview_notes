@@ -85,11 +85,8 @@ class AuthService:
                 raise ValueError(f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes")
 
             # 5. Проверяем пароль
-            password_valid = False
-            try:
-                password_valid = self.security.verify_password(login_data.password, user.password)
-            except Exception as e:
-                log.error(f"❌ Ошибка проверки пароля: {e}")
+            # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
+            password_valid = await self.security.averify_password(login_data.password, user.password)
 
             if not password_valid:
                 # 6. 💥 Атомарно обрабатываем неудачную попытку
@@ -121,7 +118,7 @@ class AuthService:
             raise
         except Exception as e:
             log.error(f"❌ Неожиданная ошибка при входе: {e}")
-            raise ValueError("Login failed")
+            raise
     
     
     async def forgot_password(
@@ -150,7 +147,7 @@ class AuthService:
             new_password = EmailService.generate_password()
             
             # 3. Хешируем и обновляем в БД
-            hashed_password = self.security.get_password_hash(new_password)
+            hashed_password = await self.security.aget_password_hash(new_password)
             await self.user_repository.update_password(user.id, hashed_password)
             
             # 4. Отправляем email

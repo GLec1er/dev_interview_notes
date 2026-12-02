@@ -5,6 +5,7 @@ from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi.security import OAuth2PasswordBearer, HTTPBearer
 from fastapi import HTTPException, status
+from starlette.concurrency import run_in_threadpool
 
 from app.core.configs import settings
 from app.schemas.user import Token
@@ -14,6 +15,12 @@ pwd_context = CryptContext(
     schemes=["bcrypt"], 
     deprecated="auto",
 )
+
+
+def check_password_backend() -> None:
+    """Fail fast if the bcrypt backend is missing or broken (passlib loads it lazily)."""
+    pwd_context.hash("probe")
+
 
 # OAuth2 для паролей
 oauth2_scheme = OAuth2PasswordBearer(
@@ -41,6 +48,16 @@ class SecurityUtils:
         """Хешировать пароль."""
         return pwd_context.hash(password)
     
+    @staticmethod
+    async def averify_password(plain_password: str, hashed_password: str) -> bool:
+        """Проверить пароль, не блокируя event loop (bcrypt ~100–300 мс)."""
+        return await run_in_threadpool(pwd_context.verify, plain_password, hashed_password)
+
+    @staticmethod
+    async def aget_password_hash(password: str) -> str:
+        """Хешировать пароль, не блокируя event loop."""
+        return await run_in_threadpool(pwd_context.hash, password)
+
     @staticmethod
     def create_access_token(
         data: Dict[str, Any], 

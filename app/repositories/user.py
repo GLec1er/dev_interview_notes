@@ -33,7 +33,7 @@ class UserRepository(
         """Создать нового пользователя."""
         try:
             # Хешируем пароль перед сохранением
-            hashed_password = self.security.get_password_hash(user_data.password)
+            hashed_password = await self.security.aget_password_hash(user_data.password)
             db_data = user_data.model_dump(exclude={"password"})
             db_data["password"] = hashed_password
             
