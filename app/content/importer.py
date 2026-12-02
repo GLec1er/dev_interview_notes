@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Dict
+from typing import Callable, Dict, Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app.content.loader import Content, build_answer_blocks
 from app.db.database import AsyncSessionFactory
@@ -18,12 +18,27 @@ from app.db.models.question import (
     Roadmap,
     RoadmapItem,
 )
+from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
 
 
-async def apply_content(content: Content, dry_run: bool = False, delete_legacy: bool = False) -> None:
+class LegacyDeleteAborted(Exception):
+    """Пользователь не подтвердил удаление устаревших вопросов."""
+
+
+def ask_confirmation(prompt: str) -> bool:
+    return input(f"{prompt} [введите 'yes' для подтверждения]: ").strip().lower() == "yes"
+
+
+async def apply_content(
+    content: Content,
+    dry_run: bool = False,
+    delete_legacy: bool = False,
+    confirm: Optional[Callable[[str], bool]] = ask_confirmation,
+) -> None:
+    """confirm=None пропускает вопрос (--yes); в dry-run вопрос не задаётся."""
     async with AsyncSessionFactory() as session:
         try:
-            stats = await _apply(session, content, delete_legacy)
+            stats = await _apply(session, content, delete_legacy, dry_run, confirm)
             if dry_run:
                 await session.rollback()
                 print(f"dry-run, транзакция откатена: {stats}")
@@ -35,7 +50,13 @@ async def apply_content(content: Content, dry_run: bool = False, delete_legacy: 
             raise
 
 
-async def _apply(session, content: Content, delete_legacy: bool) -> Dict[str, int]:
+async def _apply(
+    session,
+    content: Content,
+    delete_legacy: bool,
+    dry_run: bool = False,
+    confirm: Optional[Callable[[str], bool]] = None,
+) -> Dict[str, int]:
     stats = {"categories": 0, "companies": 0, "questions": 0, "links": 0, "roadmaps": 0, "deleted": 0}
 
     categories: Dict[str, Category] = {}
@@ -131,7 +152,32 @@ async def _apply(session, content: Content, delete_legacy: bool) -> Dict[str, in
 
     if delete_legacy:
         keep = [q.slug for q in content.questions]
-        res = await session.execute(delete(Question).where(Question.slug.not_in(keep)))
-        stats["deleted"] = res.rowcount or 0
+        # Только «глобальные» вопросы (user_id IS NULL): пользовательские не трогаем.
+        legacy = (await session.execute(
+            select(Question.id, Question.slug)
+            .where(Question.slug.not_in(keep), Question.user_id.is_(None))
+            .order_by(Question.slug)
+        )).all()
+        legacy_ids = [row.id for row in legacy]
+        completions = favorites = 0
+        if legacy_ids:
+            completions = await session.scalar(
+                select(func.count()).select_from(QuestionCompletion)
+                .where(QuestionCompletion.question_id.in_(legacy_ids))
+            )
+            favorites = await session.scalar(
+                select(func.count()).select_from(QuestionFavorite)
+                .where(QuestionFavorite.question_id.in_(legacy_ids))
+            )
+        print(f"--delete-legacy: будет удалено вопросов: {len(legacy)}, "
+              f"затронуто completions: {completions}, favorites: {favorites}")
+        for row in legacy:
+            print(f"  - {row.slug}")
+        if legacy_ids and not dry_run and confirm is not None:
+            if not confirm(f"Удалить {len(legacy)} вопросов вместе с прогрессом пользователей?"):
+                raise LegacyDeleteAborted("удаление отменено, транзакция откатывается")
+        if legacy_ids:
+            res = await session.execute(delete(Question).where(Question.id.in_(legacy_ids)))
+            stats["deleted"] = res.rowcount or 0
 
     return stats

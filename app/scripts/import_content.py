@@ -90,7 +90,8 @@ def main() -> int:
     parser.add_argument("--dump-sql", type=Path, metavar="DIR", help="выгрузить sql-сниппеты с runnable: true")
     parser.add_argument("--apply", action="store_true", help="записать контент в БД")
     parser.add_argument("--dry-run", action="store_true", help="с --apply: выполнить и откатить транзакцию")
-    parser.add_argument("--delete-legacy", action="store_true", help="с --apply: удалить вопросы, которых нет в content/")
+    parser.add_argument("--delete-legacy", action="store_true", help="с --apply: удалить глобальные вопросы (user_id IS NULL), которых нет в content/; печатает список и число затронутых completions/favorites")
+    parser.add_argument("--yes", action="store_true", help="с --delete-legacy: не спрашивать подтверждение")
     args = parser.parse_args()
 
     content = load_content(args.content_dir)
@@ -109,9 +110,14 @@ def main() -> int:
     if args.apply:
         import asyncio
 
-        from app.content.importer import apply_content
+        from app.content.importer import LegacyDeleteAborted, apply_content
 
-        asyncio.run(apply_content(content, dry_run=args.dry_run, delete_legacy=args.delete_legacy))
+        kwargs = {"confirm": None} if args.yes else {}
+        try:
+            asyncio.run(apply_content(content, dry_run=args.dry_run, delete_legacy=args.delete_legacy, **kwargs))
+        except LegacyDeleteAborted as exc:
+            print(exc)
+            return 1
     return 1 if failures else 0
 
 

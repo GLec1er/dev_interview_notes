@@ -16,6 +16,10 @@ from app.schemas.category import (
 from app.core.loggers import log
 
 
+class CategoryInUseError(Exception):
+    """Категория используется вопросами или шагами роадмапов."""
+
+
 class CategoryService:
     """Сервис для работы с категориями."""
 
@@ -198,11 +202,11 @@ class CategoryService:
         """
         try:
             # Проверяем, есть ли вопросы в категории
-            question_count = await self.repository.get_question_count(category_id)
-            if question_count > 0:
-                raise ValueError(
-                    f"Невозможно удалить категорию с {question_count} вопросами. "
-                    "Сначала удалите или переместите вопросы."
+            question_count, step_count = await self.repository.count_dependents(category_id)
+            if question_count > 0 or step_count > 0:
+                raise CategoryInUseError(
+                    f"Невозможно удалить категорию: вопросов (включая черновики) — {question_count}, "
+                    f"шагов роадмапов — {step_count}. Сначала удалите или переместите их."
                 )
             
             deleted = await self.repository.delete(category_id)
@@ -213,7 +217,7 @@ class CategoryService:
                 log.warning(f"⚠️ Категория не найдена для удаления: {category_id}")
             
             return deleted
-        except ValueError as e:
+        except (ValueError, CategoryInUseError) as e:
             log.warning(f"⚠️ Ошибка при удалении категории: {str(e)}")
             raise
         except Exception as e:

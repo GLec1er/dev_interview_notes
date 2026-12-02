@@ -200,18 +200,3 @@ class RoadmapItemRepository(BaseRepository[RoadmapItem, dict, dict]):
         except SQLAlchemyError as e:
             log.error(f"Ошибка при получении максимального порядка для roadmap {roadmap_id}: {e}")
             raise
-
-    async def reorder_items(self, roadmap_id: UUID, item_orders: dict) -> None:
-        """Переупорядочить элементы roadmap."""
-        try:
-            for item_id, new_order in item_orders.items():
-                await self.session.execute(
-                    select(self.model)
-                    .where(self.model.id == item_id)
-                    .update({"order": new_order})
-                )
-            await self.session.commit()
-        except SQLAlchemyError as e:
-            await self.session.rollback()
-            log.error(f"Ошибка при переупорядочивании элементов roadmap {roadmap_id}: {e}")
-            raise
