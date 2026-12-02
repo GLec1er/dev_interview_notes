@@ -31,6 +31,8 @@ class DatabaseSettings(BaseSettings):
         description="Имя базы данных",
     )
 
+    db_echo: bool = Field(default=False, description="Логировать каждый SQL (только для отладки)")
+
     # Connection pool settings
     db_pool_size: int = Field(
         default=20,

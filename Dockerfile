@@ -26,7 +26,7 @@ COPY content/ ./content/
 COPY alembic/ ./alembic/
 COPY alembic.ini ./
 EXPOSE 8888
-CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none", "--reload"]
+CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none", "--no-access-log", "--reload"]
 
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
@@ -43,4 +43,4 @@ USER app
 EXPOSE 8888
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/health/live', timeout=3)"]
-CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none"]
+CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none", "--no-access-log"]

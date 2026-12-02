@@ -14,7 +14,8 @@ from app.core.configs import settings
 
 engine = create_async_engine(
     settings.database.database_url,
-    echo=settings.app.debug,
+    echo=settings.database.db_echo,
+    hide_parameters=True,  # значения параметров не попадают в тексты ошибок и логи
     pool_size=settings.database.db_pool_size,
     max_overflow=settings.database.db_max_overflow,
     pool_timeout=settings.database.db_pool_timeout,

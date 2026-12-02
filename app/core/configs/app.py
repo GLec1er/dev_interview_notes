@@ -25,7 +25,7 @@ class AppSettings(BaseSettings):
     port: int = Field(default=8888, description="Порт сервера", alias="PORT")
 
     # Режим работы
-    debug: bool = Field(default=True, description="Режим отладки", alias="DEBUG")
+    debug: bool = Field(default=False, description="Режим отладки", alias="DEBUG")
     environment: str = Field(default="development", description="Окружение", alias="ENVIRONMENT")
     log_level: str = Field(default="INFO", description="Уровень логирования", alias="LOG_LEVEL")
 

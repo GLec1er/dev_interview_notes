@@ -1,8 +1,10 @@
 """ASGI middleware: request_id и извлечение токена из cookie."""
 
 import re
+import time
 import uuid
 
+from loguru import logger
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -10,7 +12,7 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 
 
 class RequestIdMiddleware:
-    """Присваивает каждому запросу request_id (из X-Request-ID, если он безопасен)."""
+    """request_id (из безопасного X-Request-ID или новый), контекст логов и access-лог."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -23,12 +25,27 @@ class RequestIdMiddleware:
         request_id = incoming if _REQUEST_ID_RE.match(incoming) else uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = request_id
 
+        status_code = 500
+        started = time.perf_counter()
+
         async def send_with_id(message: Message) -> None:
+            nonlocal status_code
             if message["type"] == "http.response.start":
+                status_code = message["status"]
                 MutableHeaders(scope=message)["X-Request-ID"] = request_id
             await send(message)
 
-        await self.app(scope, receive, send_with_id)
+        with logger.contextualize(request_id=request_id):
+            try:
+                await self.app(scope, receive, send_with_id)
+            finally:
+                duration_ms = (time.perf_counter() - started) * 1000
+                logger.bind(
+                    method=scope["method"],
+                    path=scope["path"],
+                    status=status_code,
+                    duration_ms=round(duration_ms, 1),
+                ).info(f"{scope['method']} {scope['path']} {status_code} {duration_ms:.1f}ms")
 
 
 class CookieAuthMiddleware:
