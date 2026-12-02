@@ -180,3 +180,34 @@ async def test_questions_of_any_author_are_visible_to_other_users(admin_client, 
     )
     listing = await user_client.get(f"{API}/questions/")
     assert [q["slug"] for q in listing.json()["items"]] == ["pub"]
+
+
+async def test_post_audit_records_created_entity_id_and_fields(admin_client, session):
+    r = await admin_client.post(f"{API}/questions/categories/", json={"name": "New", "slug": "new"})
+    assert r.status_code in (200, 201), r.text
+    row = (
+        await session.execute(
+            select(AdminAuditLog).where(
+                AdminAuditLog.action == "POST /api/v1/questions/categories/"
+            )
+        )
+    ).scalar_one()
+    assert row.entity_id == r.json()["id"]
+    assert row.diff["created"]["slug"] == "new"
+    assert row.diff["created"]["id"] == r.json()["id"]
+
+
+def test_audit_snapshot_excludes_secrets_and_hashes():
+    from app.core.authorizer import _snapshot
+
+    user = User(
+        first_name="Ann",
+        last_name="Lee",
+        email="ann@example.com",
+        password="$argon2id$secret-hash",
+        role=UserRole.USER,
+    )
+    _, fields = _snapshot(user)
+    assert fields["email"] == "ann@example.com" and fields["role"] == "user"
+    assert "secret-hash" not in str(fields)
+    assert not [k for k in fields if any(m in k for m in ("password", "hash", "token"))]
