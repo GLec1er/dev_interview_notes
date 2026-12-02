@@ -1,6 +1,6 @@
 """Печатает OpenAPI-схему приложения (источник для сгенерированных типов фронтенда).
 
-    poetry run python scripts/dump_openapi.py > frontend/openapi.json
+poetry run python scripts/dump_openapi.py > frontend/openapi.json
 """
 
 import json

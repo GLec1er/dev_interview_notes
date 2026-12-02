@@ -149,7 +149,7 @@ The command starts PostgreSQL, applies all Alembic migrations, and launches the 
 | ReDoc | <http://localhost:8888/redoc> |
 | PostgreSQL from the host | `localhost:5454` |
 
-The `nginx` service in `docker-compose.yml` is an optional reverse-proxy setup. It expects configuration and SSL files under `nginx/`, which are not part of the current development checkout. Start the four core services above for local development.
+The development stack has no reverse proxy: the frontend runs on `:5173`, the API on `:8888`. Production serves everything through Caddy (`docker-compose.prod.yml`, `deploy/Caddyfile`).
 
 ### 3. Useful Docker commands
 

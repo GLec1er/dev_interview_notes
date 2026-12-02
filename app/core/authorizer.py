@@ -142,6 +142,8 @@ def require_access(
             )
             await session.flush()
 
+    # метаданные для генерации документации (scripts/gen_api_docs.py)
+    dependency.access_role = required_role  # type: ignore[attr-defined]
     return Depends(dependency, scope="function")
 
 

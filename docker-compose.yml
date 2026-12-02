@@ -83,23 +83,6 @@ services:
       - .:/app
     command: sh -c "alembic upgrade head && python -m app.scripts.import_content --apply"
 
-  nginx:
-    image: nginx:alpine
-    container_name: nginx
-    ports:
-      - "80:80"
-      - "443:443"  # Для HTTPS
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/conf.d:/etc/nginx/conf.d:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
-      - ./nginx/logs:/var/log/nginx
-    depends_on:
-      - api
-      - frontend
-    networks:
-      - interview_network
-
 volumes:
   postgres_data:
 
