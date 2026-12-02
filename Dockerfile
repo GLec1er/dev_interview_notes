@@ -20,6 +20,7 @@ RUN poetry config virtualenvs.create false \
 
 # Копируем исходники
 COPY app/ ./app/
+COPY content/ ./content/
 COPY alembic/ ./alembic/
 COPY alembic.ini ./
 

@@ -124,6 +124,8 @@ async def get_companies_with_questions(
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
     level: LevelCompanyInterview = None,
+    q: str | None = None,
+    has_questions: bool | None = None,
 ):
     """Получить список компаний с информацией о количестве вопросов.
     
@@ -136,12 +138,19 @@ async def get_companies_with_questions(
     """
     try:
         service = CompanyService.from_session(session)
+        normalized_query = (q or "").strip()
+        if len(normalized_query) > 200:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="q must be at most 200 characters")
         return await service.get_with_questions(
             level=level,
             current_user=current_user,
             pagination=pagination,
             include_inactive=include_inactive,
+            q=normalized_query or None,
+            has_questions=has_questions,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         log.error(f"❌ Ошибка при получении списка компаний с вопросами: {str(e)}")
         raise HTTPException(

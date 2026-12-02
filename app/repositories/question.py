@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.db.models.question import Question
+from app.db.models.question import Company, Question, QuestionCompany
 from app.core.loggers import log
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
@@ -26,7 +26,81 @@ class QuestionRepository(
 
     def __init__(self, session: AsyncSession):
         super().__init__(Question, session)
-    
+
+    async def create(
+        self,
+        obj_in: QuestionCreate,
+        **extra_data,
+    ) -> Question:
+        """Создать вопрос и связать его с компаниями через question_companies."""
+        try:
+            data = obj_in.model_dump()
+            company_ids = list(data.pop("company_ids", None) or [])
+            legacy_company_id = data.pop("company_id", None)
+            if not company_ids and legacy_company_id:
+                # Совместимость со старыми клиентами, которые шлют одиночный company_id.
+                company_ids = [legacy_company_id]
+            data.update(extra_data)
+
+            db_obj = self.model(**data)
+            self.session.add(db_obj)
+            await self.session.flush()
+            await self._sync_company_links(db_obj, company_ids)
+            log.info(f"✅ {self.model.__name__} создан: {db_obj.id}")
+            return db_obj
+        except SQLAlchemyError as e:
+            log.error(f"Ошибка при создании {self.model.__name__}: {e}")
+            await self.session.rollback()
+            raise
+
+    async def _sync_company_links(
+        self,
+        question: Question,
+        company_ids: List[UUID],
+    ) -> None:
+        """Заменить связи вопроса с компаниями, сохраняя source_url у существующих."""
+        unique_ids = list(dict.fromkeys(company_ids))
+        if unique_ids:
+            result = await self.session.execute(
+                select(Company.id).where(Company.id.in_(unique_ids))
+            )
+            found = {row[0] for row in result.all()}
+            missing = [str(cid) for cid in unique_ids if cid not in found]
+            if missing:
+                raise ValueError(f"Компании не найдены: {', '.join(missing)}")
+
+        existing = await self.session.execute(
+            select(QuestionCompany).where(QuestionCompany.question_id == question.id)
+        )
+        sources = {link.company_id: link.source_url for link in existing.scalars()}
+        await self.session.execute(
+            delete(QuestionCompany).where(QuestionCompany.question_id == question.id)
+        )
+        for cid in unique_ids:
+            self.session.add(QuestionCompany(
+                question_id=question.id,
+                company_id=cid,
+                source_url=sources.get(cid),
+            ))
+        await self.session.flush()
+
+    async def _apply_filters(
+        self,
+        query,
+        filters: Dict[str, Any],
+        current_user_id: UUID = None,
+    ):
+        """Фильтр по компании идет через question_companies, остальное — как в базовом."""
+        filters = dict(filters)
+        company_id = filters.pop("company_id", None)
+        query = await super()._apply_filters(query, filters, current_user_id)
+        if company_id is not None:
+            query = (
+                query.join(QuestionCompany, QuestionCompany.question_id == self.model.id)
+                .where(QuestionCompany.company_id == company_id)
+            )
+        return query
+
     async def count_filtered(
         self,
         filters: Optional[Dict[str, Any]] = None,
@@ -82,12 +156,18 @@ class QuestionRepository(
                 sort.sort_by, 
                 sort.sort_dir.value,
             )
+            # A unique tie-breaker keeps pagination and the next-question
+            # lookup consistent when multiple questions share a sort value.
+            query = query.order_by(self.model.id.asc())
             
             # Применяем пагинацию
             if pagination:
                 query = query.offset((pagination.page_number - 1) * pagination.limit).limit(pagination.limit)
             
-            result = await self.session.execute(query.options(selectinload(Question.answers)))
+            result = await self.session.execute(query.options(
+                selectinload(Question.answers),
+                selectinload(Question.company_links),
+            ))
             question_list = result.scalars().all()
             
         except SQLAlchemyError as e:
@@ -123,6 +203,7 @@ class QuestionRepository(
                 )
                 .options(
                     selectinload(Question.answers),
+                    selectinload(Question.company_links),
                 )
             )
             result = await self.session.execute(stmt)
@@ -156,6 +237,7 @@ class QuestionRepository(
                 .where(Question.slug == slug)
                 .options(
                     selectinload(Question.answers),
+                    selectinload(Question.company_links),
                 )
             )
             result = await self.session.execute(stmt)
@@ -193,6 +275,7 @@ class QuestionRepository(
                 .where(Question.id.in_(uuid_ids))
                 .options(
                     selectinload(Question.answers),
+                    selectinload(Question.company_links),
                 )
             )
             result = await self.session.execute(stmt)
@@ -223,6 +306,7 @@ class QuestionRepository(
                 .order_by(Question.created_at.desc())
                 .options(
                     selectinload(Question.answers),
+                    selectinload(Question.company_links),
                 )
             )
             result = await self.session.execute(stmt)
@@ -256,11 +340,17 @@ class QuestionRepository(
                 log.warning(f"⚠️ Вопрос не найден для обновления: {question_id}")
                 return None
             
+            # Связи с компаниями обновляются отдельно от скалярных полей.
+            company_ids = kwargs.pop("company_ids", None)
+            kwargs.pop("company_id", None)
+
             for key, value in kwargs.items():
                 if value is not None and hasattr(question, key):
                     setattr(question, key, value)
             
             await self.session.flush()
+            if company_ids is not None:
+                await self._sync_company_links(question, company_ids)
             log.info(f"✅ Вопрос обновлен: {question_id}")
             return question
         except Exception as e:

@@ -1,12 +1,31 @@
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.db.models.question import DifficultyQuestionLevel, Question
 from app.schemas.base import SortMixin
 from app.schemas.answer import AnswerResponse
-from app.schemas.category import CategoryResponse
+
+
+class QuestionCompanyResponse(BaseModel):
+    """Компания, на собеседовании в которой встречался вопрос."""
+    id: UUID
+    name: str
+    slug: str
+    source_url: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class QuestionCategoryBrief(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+
+    class Config:
+        from_attributes = True
 
 
 # ==================== Main Schemas ====================
@@ -44,7 +63,11 @@ class QuestionCreate(BaseModel):
     )
     company_id: Optional[UUID] = Field(
         None,
-        description="ID компании, связанной с вопросом",
+        description="Устарело: используйте company_ids",
+    )
+    company_ids: List[UUID] = Field(
+        default_factory=list,
+        description="ID компаний, на собеседованиях которых встречался вопрос",
     )
 
     class Config:
@@ -60,13 +83,27 @@ class QuestionResponse(BaseModel):
     difficulty: DifficultyQuestionLevel
     is_published: bool
     category_id: UUID
+    created_at: Optional[datetime] = None
     updated_at: datetime
     user_id: UUID | None = None
     company_id: UUID | None = None
+    companies: List[QuestionCompanyResponse] = Field(
+        default_factory=list,
+        validation_alias="company_links",
+    )
+    category: Optional[QuestionCategoryBrief] = None
     answers: Optional[List[AnswerResponse]] = None
+
+    @model_validator(mode="after")
+    def _first_company_as_company_id(self):
+        # Старые клиенты читают одиночный company_id.
+        if self.companies:
+            self.company_id = self.companies[0].id
+        return self
 
     class Config:
         from_attributes = True
+        populate_by_name = True
 
 
 class QuestionListResponse(BaseModel):
@@ -88,7 +125,11 @@ class QuestionUpdate(BaseModel):
     )
     company_id: Optional[UUID] = Field(
         None,
-        description="ID компании, связанной с вопросом",
+        description="Устарело: используйте company_ids",
+    )
+    company_ids: Optional[List[UUID]] = Field(
+        None,
+        description="ID компаний; пустой список отвязывает все компании",
     )
 
     class Config:

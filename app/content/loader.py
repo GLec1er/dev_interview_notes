@@ -1,0 +1,258 @@
+"""Загрузка и проверка контента из каталога content/ (без обращения к БД)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
+
+from app.validators import validate_content_structure
+
+CONTENT_DIR = Path(__file__).resolve().parents[2] / "content"
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+CODE_LANGUAGES = {"python", "sql", "bash", "html", "css", "json", "yaml", "markdown", "text", "other"}
+# Короче этого ответ считается заготовкой, а не разбором.
+MIN_ANSWER_CHARS = 600
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CategoryEntry(Strict):
+    slug: str
+    name: str
+    description: str
+
+
+class CompanyEntry(Strict):
+    slug: str
+    source_slug: str
+    name: str
+    description: str
+
+
+class Block(Strict):
+    """Блок контента в авторском формате: ровно одно из p / h / code / info / warning."""
+
+    p: Optional[str] = None
+    h: Optional[str] = None
+    code: Optional[str] = None
+    info: Optional[str] = None
+    warning: Optional[str] = None
+    lang: Optional[str] = None
+    runnable: bool = False
+    expect: Optional[str] = None
+
+    @model_validator(mode="after")
+    def check_kind(self) -> "Block":
+        kinds = [k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None]
+        if len(kinds) != 1:
+            raise ValueError(f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}")
+        text = getattr(self, kinds[0])
+        if not text.strip():
+            raise ValueError(f"пустой блок {kinds[0]}")
+        if self.code is not None:
+            if self.lang not in CODE_LANGUAGES:
+                raise ValueError(f"code-блок: lang должен быть одним из {sorted(CODE_LANGUAGES)}")
+            if self.runnable and self.lang not in ("python", "sql"):
+                raise ValueError("runnable поддерживается только для python и sql")
+        elif self.lang or self.runnable or self.expect is not None:
+            raise ValueError("lang/runnable/expect допустимы только в code-блоке")
+        if self.expect is not None and not self.runnable:
+            raise ValueError("expect требует runnable: true")
+        return self
+
+    @property
+    def kind(self) -> str:
+        return next(k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None)
+
+    def to_api(self) -> Dict[str, Any]:
+        if self.p is not None:
+            return {"type": "paragraph", "data": {"text": self.p.strip()}}
+        if self.h is not None:
+            return {"type": "heading", "data": {"text": self.h.strip(), "level": 2}}
+        if self.code is not None:
+            return {"type": "code", "data": {"code": self.code.rstrip("\n"), "language": self.lang}}
+        if self.info is not None:
+            return {"type": "info", "data": {"text": self.info.strip()}}
+        return {"type": "warning", "data": {"text": self.warning.strip()}}
+
+
+class CompanyLink(Strict):
+    company: str
+    source: HttpUrl
+
+
+class QuestionEntry(Strict):
+    slug: str
+    title: str = Field(min_length=5, max_length=500)
+    category: str
+    difficulty: Literal["easy", "medium", "hard"]
+    companies: List[CompanyLink] = Field(default_factory=list)
+    question: List[Block] = Field(min_length=1)
+    answer: List[Block] = Field(min_length=2)
+    sources: List[HttpUrl] = Field(default_factory=list)
+
+
+class RoadmapStep(Strict):
+    title: str = Field(min_length=1, max_length=200)
+    category: str
+    questions: List[str] = Field(min_length=1)
+
+
+class RoadmapEntry(Strict):
+    slug: str
+    title: str = Field(min_length=1, max_length=255)
+    profession: str = Field(min_length=1, max_length=100)
+    description: str
+    steps: List[RoadmapStep] = Field(min_length=1)
+
+
+@dataclass
+class Content:
+    categories: List[CategoryEntry] = field(default_factory=list)
+    companies: List[CompanyEntry] = field(default_factory=list)
+    questions: List[QuestionEntry] = field(default_factory=list)
+    roadmaps: List[RoadmapEntry] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+
+    def company_names(self) -> Dict[str, str]:
+        return {c.slug: c.name for c in self.companies}
+
+
+def _load_yaml(path: Path) -> Any:
+    with path.open(encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def _parse(model, data, where: str, errors: List[str]):
+    try:
+        return model.model_validate(data)
+    except ValidationError as e:
+        for err in e.errors():
+            loc = ".".join(str(x) for x in err["loc"])
+            errors.append(f"{where}: {loc}: {err['msg']}")
+        return None
+
+
+def load_content(root: Path = CONTENT_DIR) -> Content:
+    content = Content()
+    errors = content.errors
+
+    for i, raw in enumerate(_load_yaml(root / "categories.yaml") or []):
+        item = _parse(CategoryEntry, raw, f"categories.yaml[{i}]", errors)
+        if item:
+            content.categories.append(item)
+    for i, raw in enumerate(_load_yaml(root / "companies.yaml") or []):
+        item = _parse(CompanyEntry, raw, f"companies.yaml[{i}]", errors)
+        if item:
+            content.companies.append(item)
+
+    for path in sorted((root / "questions").glob("*/*.yaml")):
+        rel = path.relative_to(root)
+        try:
+            raw = _load_yaml(path)
+        except yaml.YAMLError as e:
+            errors.append(f"{rel}: YAML: {e}")
+            continue
+        item = _parse(QuestionEntry, raw, str(rel), errors)
+        if not item:
+            continue
+        if path.stem != item.slug:
+            errors.append(f"{rel}: имя файла должно совпадать со slug ({item.slug})")
+        if path.parent.name != item.category:
+            errors.append(f"{rel}: файл лежит в {path.parent.name}/, а category = {item.category}")
+        content.questions.append(item)
+
+    for path in sorted((root / "roadmaps").glob("*.yaml")):
+        rel = path.relative_to(root)
+        item = _parse(RoadmapEntry, _load_yaml(path), str(rel), errors)
+        if item:
+            if path.stem != item.slug:
+                errors.append(f"{rel}: имя файла должно совпадать со slug ({item.slug})")
+            content.roadmaps.append(item)
+
+    _cross_check(content)
+    return content
+
+
+def _dupes(values: List[str]) -> List[str]:
+    seen, out = set(), set()
+    for v in values:
+        (out if v in seen else seen).add(v)
+    return sorted(out)
+
+
+def _cross_check(content: Content) -> None:
+    errors = content.errors
+    cat_slugs = {c.slug for c in content.categories}
+    company_slugs = {c.slug for c in content.companies}
+    q_by_slug = {q.slug: q for q in content.questions}
+
+    for kind, slugs in (
+        ("категорий", [c.slug for c in content.categories]),
+        ("компаний", [c.slug for c in content.companies]),
+        ("вопросов", [q.slug for q in content.questions]),
+        ("роадмапов", [r.slug for r in content.roadmaps]),
+    ):
+        for d in _dupes(slugs):
+            errors.append(f"повтор slug среди {kind}: {d}")
+        for s in slugs:
+            if not SLUG_RE.match(s):
+                errors.append(f"slug {s!r} ({kind}) должен состоять из a-z, 0-9 и дефисов")
+    for d in _dupes([q.title.strip().lower() for q in content.questions]):
+        errors.append(f"повтор заголовка вопроса: {d}")
+
+    for q in content.questions:
+        where = f"questions/{q.category}/{q.slug}.yaml"
+        if q.category not in cat_slugs:
+            errors.append(f"{where}: неизвестная категория {q.category}")
+        linked = [link.company for link in q.companies]
+        for d in _dupes(linked):
+            errors.append(f"{where}: компания {d} указана дважды")
+        for c in linked:
+            if c not in company_slugs:
+                errors.append(f"{where}: неизвестная компания {c}")
+        if q.answer[0].kind != "p":
+            errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
+        answer_chars = sum(len(getattr(b, b.kind)) for b in q.answer)
+        if answer_chars < MIN_ANSWER_CHARS:
+            errors.append(f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)")
+        for part, blocks in (("question", q.question), ("answer", q.answer)):
+            try:
+                validate_content_structure([b.to_api() for b in blocks])
+            except ValueError as e:
+                errors.append(f"{where}: {part}: {e}")
+
+    for r in content.roadmaps:
+        where = f"roadmaps/{r.slug}.yaml"
+        all_q = [s for step in r.steps for s in step.questions]
+        for d in _dupes(all_q):
+            errors.append(f"{where}: вопрос {d} встречается в роадмапе дважды")
+        for d in _dupes([step.title for step in r.steps]):
+            errors.append(f"{where}: повтор названия шага {d}")
+        for step in r.steps:
+            if step.category not in cat_slugs:
+                errors.append(f"{where}: шаг «{step.title}»: неизвестная категория {step.category}")
+            for s in step.questions:
+                q = q_by_slug.get(s)
+                if not q:
+                    errors.append(f"{where}: шаг «{step.title}»: нет вопроса {s}")
+                elif q.category != step.category:
+                    errors.append(f"{where}: шаг «{step.title}»: вопрос {s} из категории {q.category}, а шаг из {step.category}")
+
+
+def build_answer_blocks(q: QuestionEntry, company_names: Dict[str, str]) -> List[Dict[str, Any]]:
+    """Блоки ответа для API: текст ответа, затем источники по компаниям и общие."""
+    blocks = [b.to_api() for b in q.answer]
+    lines = [f"- {company_names[c.company]}: {c.source}" for c in q.companies]
+    lines += [f"- {url}" for url in q.sources]
+    if lines:
+        blocks.append({"type": "heading", "data": {"text": "Источники", "level": 2}})
+        blocks.append({"type": "paragraph", "data": {"text": "\n".join(lines)}})
+    return blocks

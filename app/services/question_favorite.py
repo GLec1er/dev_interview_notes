@@ -111,6 +111,10 @@ class QuestionFavoriteService:
         self,
         user_id: UUID,
         pagination: Optional[PaginationParams] = None,
+        q: Optional[str] = None,
+        category_id: Optional[UUID] = None,
+        sort_by: str = "added_at",
+        sort_dir: str = "desc",
     ) -> tuple[List[QuestionFavorite], int]:
         """Получить список избранных вопросов пользователя.
         
@@ -124,7 +128,7 @@ class QuestionFavoriteService:
         try:
             favorites, total = await self.repository.get_user_favorite_questions(
                 user_id, 
-                pagination,
+                pagination, q=q, category_id=category_id, sort_by=sort_by, sort_dir=sort_dir,
             )
             
             log.debug(f"📖 Получено {len(favorites)} избранных вопросов для пользователя {user_id}")

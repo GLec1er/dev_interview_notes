@@ -61,9 +61,12 @@ class QuestionService:
                 obj_in=data, 
                 user_id=question_user,
             )
-            # После flush server_default-поля истекли, а answers не загружены:
+            # После flush server_default-поля истекли, а связи не загружены:
             # без явной подгрузки model_validate запустит ленивую загрузку вне greenlet.
-            await self.repository.session.refresh(question, attribute_names=["updated_at", "answers"])
+            await self.repository.session.refresh(
+                question,
+                attribute_names=["created_at", "updated_at", "answers", "category", "company_links"],
+            )
             log.info(f"✅ Вопрос успешно создан: {question.id}")
             return QuestionResponse.model_validate(question)
         except ValueError as e:

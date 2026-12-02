@@ -19,6 +19,7 @@ from app.schemas.roadmap import (
 )
 from app.core.loggers import log
 from sqlalchemy import select
+from app.utils.roadmap_content import build_roadmap_detail, parse_question_id
 
 
 class RoadmapService:
@@ -63,7 +64,7 @@ class RoadmapService:
         
         Args:
             data: Данные для создания roadmap
-            
+
         Returns:
             RoadmapResponse с созданной дорожной картой
         """
@@ -95,6 +96,7 @@ class RoadmapService:
                         category_id=item_data.category_id,
                         question_ids=item_data.question_ids or [],
                         order=item_data.order if item_data.order else idx,
+                        title=item_data.title,
                     )
                     self.session.add(roadmap_item)
             
@@ -151,43 +153,78 @@ class RoadmapService:
         if not roadmap:
             raise ValueError(f"Roadmap с slug {slug} не найден")
         
-        # Собираем вопросы из каждого элемента (категории)
-        items = []
-        for roadmap_item in roadmap.roadmap_items:
-            # Если указаны конкретные question_ids, берем только их
-            if roadmap_item.question_ids:
-                questions = await self.question_repo.get_by_ids(roadmap_item.question_ids)
+        return (await self._build_roadmap_details([roadmap]))[roadmap.id]
+
+    async def _build_roadmap_details(self, roadmaps: List[Roadmap]) -> dict[UUID, dict]:
+        """Единообразно собрать roadmap list/detail через пакетные лёгкие запросы."""
+        ordered_items = {
+            roadmap.id: sorted(roadmap.roadmap_items, key=lambda item: (item.order, str(item.id)))
+            for roadmap in roadmaps
+        }
+        category_ids = {
+            item.category_id
+            for items in ordered_items.values()
+            for item in items
+            if item.category_id
+        }
+        explicit_ids = {
+            parsed_id
+            for items in ordered_items.values()
+            for item in items
+            for question_id in (item.question_ids or [])
+            if (parsed_id := parse_question_id(question_id)) is not None
+        }
+
+        questions_by_id: dict[UUID, dict] = {}
+        questions_by_category: dict[UUID, list[dict]] = {}
+        if category_ids or explicit_ids:
+            query = select(
+                Question.id, Question.title, Question.slug, Question.difficulty,
+                Question.category_id, Question.created_at,
+            ).where(Question.is_published == True)
+            if category_ids and explicit_ids:
+                query = query.where(
+                    (Question.id.in_(explicit_ids)) | (Question.category_id.in_(category_ids))
+                )
+            elif explicit_ids:
+                query = query.where(Question.id.in_(explicit_ids))
             else:
-                # Иначе берем все вопросы из категории
-                result = await self.question_repo.get_by_category_id(roadmap_item.category_id)
-                questions = result if result else []
-            
-            # Добавляем вопросы с информацией о порядке
-            for idx, question in enumerate(questions):
-                items.append({
-                    'id': str(question.id),
-                    'title': question.title,
-                    'slug': question.slug,
-                    'difficulty': question.difficulty,
-                    'order': roadmap_item.order * 1000 + idx,  # Гарантируем уникальный порядок
-                    'category_id': str(roadmap_item.category_id),
-                    'category_name': (await self.category_repo.get_by_id(roadmap_item.category_id)).name if roadmap_item.category_id else None,
-                })
-        
-        # Сортируем по порядку
-        items.sort(key=lambda x: x['order'])
-        
+                query = query.where(Question.category_id.in_(category_ids))
+            query = query.order_by(Question.created_at.desc(), Question.id.asc())
+            result = await self.session.execute(query)
+            for row in result.all():
+                question = {
+                    'id': row.id,
+                    'title': row.title,
+                    'slug': row.slug,
+                    'difficulty': row.difficulty,
+                    'category_id': row.category_id,
+                }
+                questions_by_id[row.id] = question
+                if row.category_id:
+                    questions_by_category.setdefault(row.category_id, []).append(question)
+
+        referenced_category_ids = category_ids | {
+            question['category_id']
+            for question in questions_by_id.values()
+            if question['category_id']
+        }
+        category_names: dict[UUID, str] = {}
+        if referenced_category_ids:
+            result = await self.session.execute(
+                select(Category.id, Category.name).where(Category.id.in_(referenced_category_ids))
+            )
+            category_names = {row.id: row.name for row in result.all()}
+
         return {
-            'id': str(roadmap.id),
-            'title': roadmap.title,
-            'slug': roadmap.slug,
-            'profession': roadmap.profession,
-            'description': roadmap.description,
-            'is_active': roadmap.is_active,
-            'items_count': len(items),
-            'created_at': roadmap.created_at,
-            'updated_at': roadmap.updated_at,
-            'items': items,
+            roadmap.id: build_roadmap_detail(
+                roadmap,
+                ordered_items[roadmap.id],
+                category_names,
+                questions_by_id,
+                questions_by_category,
+            )
+            for roadmap in roadmaps
         }
 
     async def get_roadmaps_by_profession(self, profession: str) -> List[RoadmapResponse]:
@@ -216,8 +253,10 @@ class RoadmapService:
         else:
             roadmaps = await self.roadmap_repo.get_all()
         
+        details = await self._build_roadmap_details(roadmaps)
         result = []
         for roadmap in roadmaps:
+            detail = details[roadmap.id]
             result.append(
                 RoadmapListResponse(
                     id=roadmap.id,
@@ -226,7 +265,9 @@ class RoadmapService:
                     profession=roadmap.profession,
                     description=roadmap.description,
                     is_active=roadmap.is_active,
-                    items_count=len(roadmap.roadmap_items),
+                    items_count=detail['steps_count'],
+                    steps_count=detail['steps_count'],
+                    questions_count=detail['questions_count'],
                     created_at=roadmap.created_at,
                     updated_at=roadmap.updated_at,
                 )
@@ -315,6 +356,7 @@ class RoadmapService:
                 category_id=item_data.category_id,
                 question_ids=item_data.question_ids or [],
                 order=item_data.order if item_data.order > 0 else max_order + 1,
+                title=item_data.title,
             )
             
             self.session.add(roadmap_item)
@@ -363,6 +405,9 @@ class RoadmapService:
             if 'order' in data and data['order'] is not None:
                 item.order = data['order']
             
+            if 'title' in data:
+                item.title = data['title'] or None
+
             await self.session.commit()
             await self.session.refresh(item)
             
@@ -401,6 +446,7 @@ class RoadmapService:
                 category_id=item.category_id,
                 question_ids=item.question_ids,
                 order=item.order,
+                title=item.title,
                 created_at=item.created_at,
                 updated_at=item.updated_at,
             )

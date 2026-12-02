@@ -12,6 +12,7 @@ from app.core.middleware import CookieAuthMiddleware
 from app.db.models.base import Base
 from app.db.database import engine
 from app.core.loggers import log
+from app.routers.home import router as home_router
 from app.routers.questions import router as question_router
 from app.routers.answers import router as answer_router
 from app.routers.category import router as category_router
@@ -53,6 +54,7 @@ app.add_middleware(CookieAuthMiddleware)
 
 
 # Root endpoint
+app.include_router(home_router)
 app.include_router(question_router)
 app.include_router(answer_router)
 app.include_router(category_router)

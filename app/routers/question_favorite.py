@@ -1,6 +1,7 @@
 """Маршруты для работы с избранными вопросами."""
 
 from uuid import UUID
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -218,6 +219,10 @@ async def get_user_favorites(
     current_user: CurrentActiveUser,
     session: SessionDep,
     pagination: PaginationParams = Depends(),
+    q: Optional[str] = None,
+    category_id: Optional[UUID] = None,
+    sort_by: Literal["added_at", "title", "difficulty"] = "added_at",
+    sort_dir: Literal["asc", "desc"] = "desc",
 ):
     """Получить список избранных вопросов пользователя.
     
@@ -232,7 +237,7 @@ async def get_user_favorites(
         service = QuestionFavoriteService.from_session(session)
         favorites, total = await service.get_user_favorite_questions(
             user_id=current_user.id,
-            pagination=pagination,
+            pagination=pagination, q=q, category_id=category_id, sort_by=sort_by, sort_dir=sort_dir,
         )
         
         items = [
@@ -241,6 +246,8 @@ async def get_user_favorites(
                 question_id=favorite.question_id,
                 question_title=favorite.question.title,
                 question_difficulty=favorite.question.difficulty,
+                question_category_id=favorite.question.category_id,
+                question_category_name=favorite.question.category.name if favorite.question.category else None,
                 user_id=favorite.user_id,
                 added_at=favorite.added_at,
             )
