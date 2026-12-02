@@ -11,6 +11,8 @@ import uuid
 
 import pytest
 
+from tests.helpers import iter_api_routes
+
 # (метод, шаблон пути) -> (anon, user, admin)
 MATRIX = {
     ("GET", "/api/v1/home/"): (200, 200, 200),
@@ -81,9 +83,9 @@ KNOWN_500 = {
 }
 
 
-def api_routes(app):
-    for r in app.routes:
-        if getattr(r, "methods", None) and r.path.startswith("/api/v1"):
+def api_routes(app=None):
+    for r in iter_api_routes():
+        if r.path.startswith("/api/v1"):
             for m in sorted(r.methods - {"HEAD", "OPTIONS"}):
                 yield m, r.path
 

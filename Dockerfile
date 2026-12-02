@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.12-slim-bookworm
 
 WORKDIR /app
 
@@ -26,4 +26,4 @@ COPY alembic.ini ./
 
 EXPOSE 8888
 
-CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888"]
+CMD ["uvicorn", "app.core.main:app", "--host", "0.0.0.0", "--port", "8888", "--ws", "none"]
