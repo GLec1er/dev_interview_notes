@@ -1,0 +1,25 @@
+slug: algo-circular-queue-fixed-capacity
+title: Очередь фиксированной ёмкости на кольцевом буфере
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Реализуйте очередь с ёмкостью k на массиве без перераспределения памяти. push(x) возвращает False, если очередь полна, иначе добавляет элемент и возвращает True. pop() возвращает самый старый элемент и вызывает IndexError на пустой очереди. Также нужны front(), back() и размер. Все операции за O(1). Пример при k = 2: push(1), push(2) → True, True; push(3) → False; pop() → 1; push(3) → True; front() → 2, back() → 3.'
+answer:
+- p: Храните массив длины k, индекс головы head и размер size. Элемент записывается в позицию (head + size) mod k, чтение идёт с head, после pop голова сдвигается по модулю k. Явный счётчик size различает полную и пустую очереди.
+- h: Идея и инвариант
+- p: 'Если хранить только индексы head и tail, пустая и полная очередь выглядят одинаково (head == tail), и приходится жертвовать одной ячейкой или вести флаг. Пара (head, size) избавляет от этой неоднозначности: пусто при size = 0, полно при size = k. Индекс конца вычисляется, а не хранится, поэтому не нужно синхронизировать два указателя. После pop ячейку стоит обнулить, чтобы не удерживать ссылку на объект. Ёмкость 0 допустима: push всегда возвращает False, а операции чтения вызывают ошибку. Для многопоточного использования потребуется блокировка или lock-free кольцо с атомарными индексами; в однопоточном коде достаточно описанного.'
+- h: Код
+- code: "class CircularQueue:\n    def __init__(self, capacity):\n        self.buf = [None] * capacity\n        self.head = 0\n        self.size = 0\n\n    def push(self, x):\n        if self.size == len(self.buf):\n            return False\n        self.buf[(self.head + self.size) % len(self.buf)] = x\n        self.size += 1\n        return True\n\n    def pop(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        x = self.buf[self.head]\n        self.buf[self.head] = None\n        self.head = (self.head + 1) % len(self.buf)\n        self.size -= 1\n        return x\n\n    def front(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        return self.buf[self.head]\n\n    def back(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        return self.buf[(self.head + self.size - 1) % len(self.buf)]\n\n\nq = CircularQueue(2)\nassert q.push(1) and q.push(2) and not q.push(3)\nassert q.pop() == 1\nassert q.push(3)\n\
+    assert q.front() == 2 and q.back() == 3\nassert CircularQueue(0).push(1) is False\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Все операции O(1), память O(k).
+- warning: Пара указателей без счётчика не отличает полную очередь от пустой. Не забывайте остаток от деления при вычислении позиции записи и ёмкость 0.
+sources:
+- https://en.wikipedia.org/wiki/Circular_buffer
+- https://docs.python.org/3/library/collections.html#collections.deque

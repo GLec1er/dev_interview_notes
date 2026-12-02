@@ -1,0 +1,24 @@
+slug: algo-flatten-binary-tree-preorder
+title: Разворачивание дерева в список по порядку прямого обхода
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Преобразуйте бинарное дерево в «список» на месте: у каждого узла левая ссылка становится None, а правая указывает на следующий узел в порядке прямого обхода (корень, левое поддерево, правое поддерево). Допустима только O(1) дополнительной памяти. Пример: дерево 1 с левым поддеревом 2(4, 5) и правым 3(None, 6) превращается в цепочку 1 → 2 → 4 → 5 → 3 → 6.'
+answer:
+- p: Для узла с левым поддеревом найдите самый правый узел этого поддерева, подвесьте к нему исходное правое поддерево, затем сделайте левое поддерево правым и обнулите левую ссылку. После этого переходите к правому ребёнку. Каждая ссылка проходится ограниченное число раз, время O(n).
+- h: Идея и инвариант
+- p: 'Инвариант цикла: все узлы, уже оставленные позади cur, образуют корректную цепочку. Самый правый узел левого поддерева — последний в его прямом обходе, поэтому именно за ним должен идти бывший правый ребёнок. Это идея обхода Морриса без восстановления ссылок. Рекурсивное решение через обратный прямой обход (правое, левое, корень с хранением предыдущего узла) проще, но использует стек глубины h. Время линейно, хотя внутри цикла есть поиск самого правого узла: каждое ребро левого поддерева проходится поиском один раз. Пустое дерево и дерево без левых детей обрабатываются без особой ветки.'
+- h: Код
+- code: "class Node:\n    def __init__(self, val, left=None, right=None):\n        self.val, self.left, self.right = val, left, right\n\n\ndef flatten(root):\n    cur = root\n    while cur:\n        if cur.left:\n            tail = cur.left\n            while tail.right:\n                tail = tail.right\n            tail.right = cur.right\n            cur.right = cur.left\n            cur.left = None\n        cur = cur.right\n\n\ndef chain(root):\n    out = []\n    while root:\n        assert root.left is None\n        out.append(root.val)\n        root = root.right\n    return out\n\n\ntree = Node(1, Node(2, Node(4), Node(5)), Node(3, None, Node(6)))\nflatten(tree)\nassert chain(tree) == [1, 2, 4, 5, 3, 6]\nflatten(None)\nsingle = Node(7)\nflatten(single)\nassert chain(single) == [7]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(1).
+- warning: 'Не теряйте исходное правое поддерево: подвешивайте его к хвосту левого до смены ссылок. Не забывайте обнулять левую ссылку.'
+sources:
+- https://en.wikipedia.org/wiki/Tree_traversal#Pre-order,_NLR
+- https://en.wikipedia.org/wiki/Threaded_binary_tree

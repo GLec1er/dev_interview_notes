@@ -1,0 +1,25 @@
+slug: algo-binary-heap-from-scratch
+title: 'Двоичная куча: вставка, извлечение и построение за O(n)'
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Реализуйте мин-кучу на массиве без heapq: push(x), pop() (извлечь минимум), peek() и построение из готового списка. Построение должно выполняться за O(n), а не n вставками по O(log n). Пример: из [5, 3, 8, 1] pop() выдаёт 1, 3, 5, 8 по очереди; после push(0) следующим идёт 0.'
+answer:
+- p: 'Куча хранится массивом: у узла i дети 2i + 1 и 2i + 2, родитель (i − 1) // 2. Вставка добавляет элемент в конец и поднимает его. Извлечение подменяет корень последним элементом и опускает его. Построение просеивает вниз все внутренние узлы от последнего к первому — O(n).'
+- h: Идея и инвариант
+- p: 'Инвариант кучи: каждый узел не больше своих детей. Подъём останавливается, когда родитель не больше; спуск выбирает меньшего ребёнка и останавливается, когда узел не больше обоих. Построение за O(n) даёт сумма высот: большая часть узлов лежит близко к листьям и спускается на один-два шага, поэтому ряд сходится к линейному, а не к n log n. Начинать надо с индекса n // 2 − 1: листья уже кучи. Для извлечения замена корня последним элементом сохраняет форму полного дерева. При равных ключах корректность не страдает, но порядок равных элементов не стабилен; для стабильности добавляют порядковый номер в ключ. На пустой куче pop должен вызывать ошибку.'
+- h: Код
+- code: "class MinHeap:\n    def __init__(self, items=()):\n        self.a = list(items)\n        for i in range(len(self.a) // 2 - 1, -1, -1):\n            self._down(i)\n\n    def push(self, x):\n        self.a.append(x)\n        self._up(len(self.a) - 1)\n\n    def peek(self):\n        return self.a[0]\n\n    def pop(self):\n        a = self.a\n        a[0], a[-1] = a[-1], a[0]\n        x = a.pop()\n        if a:\n            self._down(0)\n        return x\n\n    def _up(self, i):\n        a = self.a\n        while i > 0:\n            p = (i - 1) // 2\n            if a[p] <= a[i]:\n                break\n            a[p], a[i] = a[i], a[p]\n            i = p\n\n    def _down(self, i):\n        a, n = self.a, len(self.a)\n        while True:\n            c = 2 * i + 1\n            if c >= n:\n                break\n            if c + 1 < n and a[c + 1] < a[c]:\n                c += 1\n            if a[i] <= a[c]:\n                break\n            a[i], a[c] = a[c], a[i]\n          \
+    \  i = c\n\n\nh = MinHeap([5, 3, 8, 1])\nassert [h.pop() for _ in range(4)] == [1, 3, 5, 8]\nh = MinHeap([5, 3, 8, 1])\nh.push(0)\nassert h.peek() == 0\nassert [h.pop() for _ in range(5)] == [0, 1, 3, 5, 8]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: push и pop — O(log n), построение O(n), память O(n).
+- warning: Начинать построение нужно с n // 2 − 1, а не с последнего индекса. При спуске сравнивайте с меньшим из детей, иначе инвариант нарушится.
+sources:
+- https://en.wikipedia.org/wiki/Binary_heap
+- https://docs.python.org/3/library/heapq.html

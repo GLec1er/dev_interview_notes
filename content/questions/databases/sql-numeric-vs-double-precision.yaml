@@ -1,0 +1,32 @@
+slug: sql-numeric-vs-double-precision
+title: 'numeric или double precision: деньги, суммы и округление'
+category: databases
+difficulty: easy
+companies: []
+question:
+- p: 'Покажите на примере различия между double precision и numeric для денежных расчётов: сравнение 0.1 + 0.2 = 0.3, сумма десяти значений 0.1 и округление середины (2.5). Объясните, какой тип выбрать для денег и почему.'
+answer:
+- p: double precision — двоичная плавающая запятая, большинство десятичных дробей в ней неточны (0.1 + 0.2 ≠ 0.3). numeric хранит десятичные цифры точно и подходит для денег; округление numeric идёт «от нуля» (2.5 → 3), а у double — к ближайшему чётному (2.5 → 2).
+- h: Ход решения
+- p: 'Двоичные числа с плавающей запятой представляют дроби вида m / 2^k, а 0.1 в такую форму не укладывается: накапливается ошибка, и точное сравнение на равенство ненадёжно. Сумма десяти значений 0.1 даёт 0.9999999999999999. numeric с заданной точностью, например numeric(12,2), считает в десятичной арифметике: сложение, вычитание и умножение точны, деление округляется до заданной шкалы. Платой становится скорость и размер, но для денег и учёта это оправданно. Округление numeric по умолчанию «half away from zero», а у double используется системное округление к чётному. Для сравнения чисел с плавающей запятой используйте допуск abs(a − b) < ε, а деньги храните в numeric или в целых минимальных единицах (копейки).'
+- h: Запрос
+- code: "SELECT line FROM (\n  SELECT 1 AS n, 'float_eq|' || ((0.1::double precision + 0.2::double precision) = 0.3::double precision) AS line\n  UNION ALL SELECT 2, 'numeric_eq|' || ((0.1::numeric + 0.2::numeric) = 0.3::numeric)\n  UNION ALL SELECT 3, 'float_sum|' || (SELECT sum(x) FROM (SELECT 0.1::double precision AS x FROM generate_series(1,10)) t)\n  UNION ALL SELECT 4, 'numeric_sum|' || (SELECT sum(x) FROM (SELECT 0.1::numeric AS x FROM generate_series(1,10)) t)\n  UNION ALL SELECT 5, 'round_float|' || round(2.5::double precision)\n  UNION ALL SELECT 6, 'round_numeric|' || round(2.5::numeric)\n) t ORDER BY n;\n"
+  lang: sql
+  runnable: true
+  expect: 'float_eq|false
+
+    numeric_eq|true
+
+    float_sum|0.9999999999999999
+
+    numeric_sum|1.0
+
+    round_float|2
+
+    round_numeric|3
+
+    '
+- warning: 'Не сравнивайте значения с плавающей запятой на равенство и не храните деньги в float. Округление «банковское» и «от нуля» даёт расхождения в итогах: фиксируйте правило и тип.'
+sources:
+- https://www.postgresql.org/docs/15/datatype-numeric.html
+- https://www.postgresql.org/docs/15/functions-math.html

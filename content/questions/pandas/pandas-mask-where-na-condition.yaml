@@ -1,0 +1,18 @@
+slug: pandas-mask-where-na-condition
+title: 'mask и where: как условие с NA превращается в True'
+category: pandas
+difficulty: hard
+companies: []
+question:
+- p: 'В DataFrame колонка category имеет тип string (есть NA), price — float64. Нужно снизить цену на 10% только там, где category == ''sale''. Строки с NA в category должны остаться без изменений. Пример: category [sale, new, NA, sale], price [100, 50, 80, 40] → [90, 50, 80, 36]. Покажите, почему прямой вызов mask с условием, содержащим NA, даёт неверный результат.'
+answer:
+- p: 'Сравнение строковой колонки с литералом возвращает boolean с NA. Series.mask и Series.where трактуют NA в условии как True и заменяют значение, поэтому строка с пропуском в category получает скидку (72). Приведите условие к обычному булевому: (df.category == ''sale'').fillna(False).'
+- h: Идея и инвариант
+- p: 'Расширяемые типы (string, boolean) используют NA вместо NaN и сохраняют трёхзначную логику: сравнение с NA даёт NA. Но не каждая операция её уважает: mask/where превращают NA в True и тем самым молча меняют данные, а df.loc[cond] с NA трактует пропуск как False. Поэтому разные способы записи одной и той же идеи дают разный результат. Надёжное правило: перед использованием условия как маски явно решить, чему равен пропуск, и вызвать fillna(False) или fillna(True). После fillna тип остаётся boolean без NA, и этого достаточно. Проверку полезно закрепить тестом на строке с NA, ведь типовые тестовые данные пропусков не содержат.'
+- h: Код
+- code: "import pandas as pd\n\ndf = pd.DataFrame({\n    \"category\": pd.Series([\"sale\", \"new\", None, \"sale\"], dtype=\"string\"),\n    \"price\": [100.0, 50.0, 80.0, 40.0],\n})\ncond = df[\"category\"] == \"sale\"\nassert cond.tolist()[2] is pd.NA\nwrong = df[\"price\"].mask(cond, df[\"price\"] * 0.9)\nassert wrong.tolist() == [90.0, 50.0, 72.0, 36.0]\nsafe = df[\"price\"].mask(cond.fillna(False), df[\"price\"] * 0.9)\nassert safe.tolist() == [90.0, 50.0, 80.0, 36.0]\nassert df.loc[cond.fillna(False), \"price\"].tolist() == [100.0, 40.0]\nprint(\"ok\")\n"
+  lang: python
+- warning: 'mask и where молча считают NA истинным условием. Не полагайтесь на поведение по умолчанию: явно заполняйте пропуски в условии.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.mask.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.where.html
