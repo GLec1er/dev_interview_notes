@@ -1,0 +1,25 @@
+slug: algo-ones-and-zeroes-two-dimensional-knapsack
+title: Наибольший набор строк при лимитах нулей и единиц
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан список бинарных строк и два бюджета: не более m нулей и не более n единиц суммарно. Каждую строку можно взять не более одного раза. Найдите наибольшее число строк, которые можно взять. Пример: strs = [«10», «0001», «111001», «1», «0»], m = 5, n = 3 → 4 («10», «0001», «1», «0»). Пример 2: strs = [«10», «0», «1»], m = 1, n = 1 → 2. Ограничения: до 600 строк, m, n до 100.'
+answer:
+- p: 'Это рюкзак 0/1 с двумя весами: dp[z][o] — максимум строк при бюджете z нулей и o единиц. Для каждой строки с (a нулей, b единиц) обновляем таблицу в порядке убывания z и o: dp[z][o] = max(dp[z][o], dp[z−a][o−b] + 1).'
+- h: Идея и инвариант
+- p: 'Убывающий порядок обхода обязателен: так при обновлении клетки мы читаем значения, ещё не затронутые текущей строкой, и строка берётся максимум один раз. Если пройти по возрастанию, получится неограниченный рюкзак, где одну строку можно брать повторно. Таблица (m+1)×(n+1) переиспользуется, поэтому память O(mn), время O(len·m·n). Строки, которым не хватает бюджета (a > m или b > n), нужно пропускать — цикл с границами это делает сам. Проверка — перебор всех подмножеств на малых входах.'
+- h: Код
+- code: "import random\nfrom itertools import combinations\n\n\ndef max_strings(strs, m, n):\n    dp = [[0] * (n + 1) for _ in range(m + 1)]\n    for s in strs:\n        a, b = s.count(\"0\"), s.count(\"1\")\n        for z in range(m, a - 1, -1):\n            for o in range(n, b - 1, -1):\n                dp[z][o] = max(dp[z][o], dp[z - a][o - b] + 1)\n    return dp[m][n]\n\n\ndef brute(strs, m, n):\n    best = 0\n    for r in range(len(strs) + 1):\n        for c in combinations(strs, r):\n            if sum(s.count(\"0\") for s in c) <= m and sum(s.count(\"1\") for s in c) <= n:\n                best = max(best, r)\n    return best\n\n\nassert max_strings([\"10\", \"0001\", \"111001\", \"1\", \"0\"], 5, 3) == 4\nassert max_strings([\"10\", \"0\", \"1\"], 1, 1) == 2\nassert max_strings([], 3, 3) == 0\nfor _ in range(1500):\n    strs = [\"\".join(random.choice(\"01\") for _ in range(random.randint(1, 4))) for _ in range(random.randint(0, 7))]\n    m, n = random.randint(0, 5), random.randint(0,\
+    \ 5)\n    assert max_strings(strs, m, n) == brute(strs, m, n), (strs, m, n)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(L·m·n), память O(m·n).
+- warning: Обход таблицы по возрастанию превращает задачу в неограниченный рюкзак и завышает ответ. Нулевой бюджет — допустимое значение, поэтому границы циклов включают 0.
+sources:
+- https://leetcode.com/problems/ones-and-zeroes/
+- https://en.wikipedia.org/wiki/Knapsack_problem

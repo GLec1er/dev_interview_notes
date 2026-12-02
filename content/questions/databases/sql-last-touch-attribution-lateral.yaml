@@ -1,0 +1,41 @@
+slug: sql-last-touch-attribution-lateral
+title: Последний клик перед покупкой
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: В clicks(id, user_id, clicked_at, channel) лежат клики по рекламе, в purchases(id, user_id, purchased_at, amount) — покупки. Каждую покупку нужно отнести к каналу последнего клика того же пользователя, сделанного не позже покупки и не раньше чем за 7 суток до неё (границы включительно). При одинаковом времени кликов побеждает больший id. Если подходящего клика нет, канал — direct. Выведите канал для каждой покупки по возрастанию id, затем сумму покупок по каналам.
+answer:
+- p: 'Для каждой покупки через LEFT JOIN LATERAL берём один клик: фильтр по пользователю и окну времени, ORDER BY clicked_at DESC, id DESC LIMIT 1. LEFT нужен, чтобы покупки без клика не пропали, а COALESCE подставляет direct.'
+- h: Ход решения
+- p: 'LATERAL позволяет подзапросу ссылаться на строку покупки и вернуть ровно одну лучшую строку, поэтому покупки не размножаются при нескольких кликах. Граничные случаи: клик ровно в момент покупки допустим (<=), клик ровно за 7 суток до покупки допустим (>=), клик позже покупки — нет, клик старше 7 суток — нет. Детерминированный тайбрейкер id убирает произвольность при равных метках времени. Альтернативы: DISTINCT ON (p.id) с сортировкой по клику или оконный row_number() после соединения — но обе материализуют все пары клик–покупка, а LATERAL с индексом по (user_id, clicked_at) читает только нужные клики. Второй запрос агрегирует суммы по каналам из той же атрибуции.'
+- h: Запрос
+- code: "CREATE TEMP TABLE clicks(id int, user_id int, clicked_at timestamp, channel text);\nCREATE TEMP TABLE purchases(id int, user_id int, purchased_at timestamp, amount int);\nINSERT INTO clicks VALUES\n  (1,1,'2026-03-01 10:00','email'),(2,1,'2026-03-03 09:00','ads'),(3,1,'2026-03-03 09:00','social'),\n  (4,2,'2026-03-01 08:00','ads'),(5,3,'2026-03-10 12:00','email'),(6,5,'2026-03-01 00:00','email');\nINSERT INTO purchases VALUES\n  (1,1,'2026-03-03 09:00',100),(2,1,'2026-03-12 10:00',50),(3,2,'2026-03-05 08:00',70),\n  (4,3,'2026-03-09 12:00',30),(5,4,'2026-03-02 00:00',20),(6,5,'2026-03-08 00:00',40);\nCREATE TEMP VIEW attributed AS\nSELECT p.id, p.amount, COALESCE(c.channel, 'direct') AS channel\nFROM purchases p\nLEFT JOIN LATERAL (\n  SELECT channel FROM clicks c\n  WHERE c.user_id = p.user_id\n    AND c.clicked_at <= p.purchased_at\n    AND c.clicked_at >= p.purchased_at - interval '7 days'\n  ORDER BY c.clicked_at DESC, c.id DESC\n  LIMIT 1\n) c ON true;\nSELECT id, channel FROM\
+    \ attributed ORDER BY id;\nSELECT channel, sum(amount) FROM attributed GROUP BY channel ORDER BY channel;\n"
+  lang: sql
+  runnable: true
+  expect: '1|social
+
+    2|direct
+
+    3|ads
+
+    4|direct
+
+    5|direct
+
+    6|email
+
+    ads|70
+
+    direct|100
+
+    email|40
+
+    social|100
+
+    '
+- warning: Соединение clicks и purchases обычным JOIN с последующим отбором размножит покупки; LEFT JOIN LATERAL с LIMIT 1 сохраняет по одной строке на покупку. Без LEFT покупки без клика пропадут.
+sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+- https://www.postgresql.org/docs/15/queries-limit.html

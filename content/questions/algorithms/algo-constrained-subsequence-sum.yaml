@@ -1,0 +1,25 @@
+slug: algo-constrained-subsequence-sum
+title: Подпоследовательность с ограничением шага
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан массив целых nums и число k. Выберите непустую подпоследовательность, у которой любые два соседних выбранных индекса i < j удовлетворяют j − i ≤ k, и найдите максимально возможную сумму. Пример: nums = [10, 2, −10, 5, 20], k = 2 → 37 (10, 2, 5, 20). Пример 2: nums = [−1, −2, −3], k = 1 → −1. Ограничение: длина до 10^5.'
+answer:
+- p: 'Динамика dp[i] — лучшая сумма подпоследовательности, оканчивающейся в i: dp[i] = nums[i] + max(0, max dp[i−k..i−1]). Максимум по скользящему окну из k значений держим в убывающей очереди, поэтому каждый шаг O(1) амортизированно.'
+- h: Идея и инвариант
+- p: 'Нулевой вариант означает «начать новую подпоследовательность в i», поэтому отрицательное предыдущее значение не берётся. Ответ — максимум по всем dp[i], а не dp[n−1], так как подпоследовательность может закончиться где угодно, и обязательно непустая: при всех отрицательных числах ответ — наибольшее из них, а не 0. Очередь хранит индексы с убывающими dp; перед чтением выбрасываем индексы старше i − k. Наивное окно за O(k) даёт O(nk), чего не хватает для 10^5. Проверка перебирает все непустые подмножества индексов на малых массивах и условие на соседние индексы.'
+- h: Код
+- code: "import random\nfrom collections import deque\nfrom itertools import combinations\n\n\ndef constrained(nums, k):\n    dp = []\n    q = deque()\n    best = float(\"-inf\")\n    for i, x in enumerate(nums):\n        while q and q[0] < i - k:\n            q.popleft()\n        cur = x + (max(dp[q[0]], 0) if q else 0)\n        dp.append(cur)\n        while q and dp[q[-1]] <= cur:\n            q.pop()\n        q.append(i)\n        best = max(best, cur)\n    return best\n\n\ndef brute(nums, k):\n    best = float(\"-inf\")\n    n = len(nums)\n    for r in range(1, n + 1):\n        for idx in combinations(range(n), r):\n            if all(idx[t + 1] - idx[t] <= k for t in range(r - 1)):\n                best = max(best, sum(nums[i] for i in idx))\n    return best\n\n\nassert constrained([10, 2, -10, 5, 20], 2) == 37\nassert constrained([-1, -2, -3], 1) == -1\nfor _ in range(1500):\n    a = [random.randint(-6, 6) for _ in range(random.randint(1, 9))]\n    k = random.randint(1, 4)\n    assert\
+    \ constrained(a, k) == brute(a, k), (a, k)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: 'Ответом должен быть максимум по всем dp[i], а не последний элемент. Не прибавляйте отрицательное значение из окна: берите max(dp, 0). Пустую подпоследовательность разрешать нельзя.'
+sources:
+- https://leetcode.com/problems/constrained-subsequence-sum/
+- https://docs.python.org/3/library/collections.html#collections.deque

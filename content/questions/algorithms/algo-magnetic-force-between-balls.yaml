@@ -1,0 +1,24 @@
+slug: algo-magnetic-force-between-balls
+title: Максимизировать минимальное расстояние между шарами
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Даны позиции корзин на прямой (различные целые числа) и число m ≥ 2. Нужно разместить m шаров по разным корзинам так, чтобы минимальное расстояние между любыми двумя шарами было как можно больше. Верните это максимальное минимальное расстояние. Пример: positions = [1, 2, 3, 4, 7], m = 3 → 3 (корзины 1, 4, 7). Пример 2: positions = [5, 4, 3, 2, 1, 1000000000], m = 2 → 999999999. Ограничение: до 10^5 корзин, координаты до 10^9.'
+answer:
+- p: 'Бинарный поиск по ответу d: после сортировки жадно ставим шар в первую корзину, затем в каждую следующую, отстоящую от последнего шара не меньше чем на d. Если удалось поставить m шаров, d допустимо; допустимость монотонна (меньшее d проще), значит, ищем наибольшее допустимое.'
+- h: Идея и инвариант
+- p: 'Жадность корректна: самая левая корзина всегда безопасна для первого шара, а ставить следующий как можно левее оставляет больше места остальным (обмен: любое решение можно сдвинуть влево, не нарушая расстояний). Границы поиска: от 1 до (max − min) // (m − 1); верхняя оценка следует из того, что m − 1 промежутков по d помещаются в размах. Проверка сложности: log(10^9) ≈ 30 итераций по O(n) плюс сортировка. Для проверки используется полный перебор всех сочетаний корзин на малых входах.'
+- h: Код
+- code: "import random\nfrom itertools import combinations\n\n\ndef max_min_dist(positions, m):\n    pos = sorted(positions)\n\n    def ok(d):\n        cnt, last = 1, pos[0]\n        for x in pos[1:]:\n            if x - last >= d:\n                cnt += 1\n                last = x\n        return cnt >= m\n\n    lo, hi = 1, (pos[-1] - pos[0]) // (m - 1)\n    while lo < hi:\n        mid = (lo + hi + 1) // 2\n        if ok(mid):\n            lo = mid\n        else:\n            hi = mid - 1\n    return lo\n\n\ndef brute(positions, m):\n    pos = sorted(positions)\n    return max(min(b - a for a, b in zip(c, c[1:])) for c in combinations(pos, m))\n\n\nassert max_min_dist([1, 2, 3, 4, 7], 3) == 3\nassert max_min_dist([5, 4, 3, 2, 1, 10**9], 2) == 10**9 - 1\nfor _ in range(2000):\n    n = random.randint(2, 8)\n    p = random.sample(range(0, 30), n)\n    m = random.randint(2, n)\n    assert max_min_dist(p, m) == brute(p, m), (p, m)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n + n log C), память O(1) сверх сортировки.
+- warning: Не забудьте отсортировать позиции. Верхняя граница поиска — (max − min) // (m − 1), а не max − min; при m = 2 они совпадают. Проверку нужно строить жадно слева направо, а не по парам.
+sources:
+- https://leetcode.com/problems/magnetic-force-between-two-balls/
+- https://docs.python.org/3/library/bisect.html

@@ -1,0 +1,25 @@
+slug: algo-longest-subarray-abs-diff-limit
+title: Подмассив с разницей максимума и минимума не больше limit
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив целых nums и число limit ≥ 0. Найдите длину самого длинного непрерывного подмассива, в котором разность между максимумом и минимумом не превышает limit. Пример: nums = [8, 2, 4, 7], limit = 4 → 2 ([2, 4] или [4, 7]). Пример 2: nums = [10, 1, 2, 4, 7, 2], limit = 5 → 4 ([2, 4, 7, 2]). Ограничение: длина до 10^5.'
+answer:
+- p: 'Скользящее окно с двумя монотонными очередями: одна хранит кандидатов на максимум (убывающая), другая — на минимум (возрастающая). Расширяем окно вправо, пока max − min ≤ limit, иначе сдвигаем левую границу, вытаскивая из очередей устаревшие индексы.'
+- h: Идея и инвариант
+- p: 'Элемент, который левее и не больше нового, никогда не станет максимумом окна — его можно выбросить с хвоста убывающей очереди; для минимума симметрично. Голова очереди — всегда текущий максимум (минимум), и её индекс нужно удалить, когда левая граница его обошла. Поскольку удаление подмассива лишь уменьшает размах, жадно сжимаем окно, пока размах велик: это корректно, потому что нам нужна именно максимальная длина, а не все окна. Каждый индекс вставляется и удаляется из каждой очереди не более раза, поэтому время O(n). Альтернативы — две кучи с ленивым удалением (O(n log n)) или отсортированный мультимножество. Проверка — перебор всех пар границ на малых массивах.'
+- h: Код
+- code: "import random\nfrom collections import deque\n\n\ndef longest(nums, limit):\n    mx, mn = deque(), deque()\n    left = best = 0\n    for r, x in enumerate(nums):\n        while mx and nums[mx[-1]] <= x:\n            mx.pop()\n        mx.append(r)\n        while mn and nums[mn[-1]] >= x:\n            mn.pop()\n        mn.append(r)\n        while nums[mx[0]] - nums[mn[0]] > limit:\n            left += 1\n            if mx[0] < left:\n                mx.popleft()\n            if mn[0] < left:\n                mn.popleft()\n        best = max(best, r - left + 1)\n    return best\n\n\ndef brute(nums, limit):\n    best = 0\n    for i in range(len(nums)):\n        for j in range(i, len(nums)):\n            w = nums[i:j + 1]\n            if max(w) - min(w) <= limit:\n                best = max(best, j - i + 1)\n    return best\n\n\nassert longest([8, 2, 4, 7], 4) == 2\nassert longest([10, 1, 2, 4, 7, 2], 5) == 4\nassert longest([], 3) == 0 and longest([5], 0) == 1\nfor _ in range(3000):\n\
+    \    a = [random.randint(-6, 6) for _ in range(random.randint(0, 10))]\n    lim = random.randint(0, 8)\n    assert longest(a, lim) == brute(a, lim), (a, lim)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n), память O(n).
+- warning: Сравнивайте в очередях с нестрогим неравенством, чтобы не копить равные значения, и удаляйте голову только когда её индекс вышел за левую границу. Пустой массив нужно обработать отдельно.
+sources:
+- https://docs.python.org/3/library/collections.html#collections.deque
+- https://leetcode.com/problems/longest-continuous-subarray-with-absolute-diff-less-than-or-equal-to-limit/

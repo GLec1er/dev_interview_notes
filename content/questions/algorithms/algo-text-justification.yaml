@@ -1,0 +1,25 @@
+slug: algo-text-justification
+title: Выравнивание текста по ширине
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дан список слов и ширина строки W (каждое слово не длиннее W). Разместите слова жадно: в каждую строку помещаем как можно больше слов, между соседними словами не менее одного пробела. Все строки, кроме последней, выравниваются по ширине: лишние пробелы распределяются между словами поровну, а остаток — слева направо по одному; строка из одного слова прижимается влево с добавлением пробелов справа. Последняя строка выравнивается влево с одним пробелом между словами и добивается справа. Пример: words = [«This», «is», «an», «example»], W = 16 → [«This    is    an», «example         »]. Пример 2: [«a», «b», «c»], W = 5 → [«a b c»].'
+answer:
+- p: 'Жадно набираем слова в строку, пока сумма длин слов плюс минимальные пробелы помещается в W. Затем для обычной строки делим свободные пробелы на число промежутков: каждому поровну, а первым остаток по одному. Последняя строка и строка из одного слова — особые случаи.'
+- h: Идея и инвариант
+- p: 'Условие переноса: если длина слов в строке + число слов (по одному пробелу) + длина следующего слова превысит W, начинаем новую строку. Для строки из k слов промежутков k − 1; total_spaces = W − сумма длин; base, extra = divmod(total_spaces, k − 1) — каждому промежутку base пробелов, первым extra ещё по одному. При k = 1 делить на ноль нельзя — слово добивается пробелами справа, как и последняя строка. Проверка здесь свойствами: все строки длиной W; слова не потеряны и сохраняют порядок; в обычных строках разница между промежутками не более 1 и она не возрастает слева направо; строка не могла вместить следующее слово.'
+- h: Код
+- code: "import random\nimport re\n\n\ndef justify(words, W):\n    lines, cur, cur_len = [], [], 0\n    for w in words:\n        if cur and cur_len + len(cur) + len(w) > W:\n            lines.append(cur)\n            cur, cur_len = [], 0\n        cur.append(w)\n        cur_len += len(w)\n    lines.append(cur)\n    out = []\n    for idx, line in enumerate(lines):\n        if idx == len(lines) - 1 or len(line) == 1:\n            s = \" \".join(line)\n            out.append(s + \" \" * (W - len(s)))\n        else:\n            spaces = W - sum(map(len, line))\n            base, extra = divmod(spaces, len(line) - 1)\n            parts = []\n            for i, w in enumerate(line[:-1]):\n                parts.append(w + \" \" * (base + (1 if i < extra else 0)))\n            out.append(\"\".join(parts) + line[-1])\n    return out\n\n\nassert justify([\"This\", \"is\", \"an\", \"example\"], 16) == [\"This    is    an\", \"example         \"]\nassert justify([\"a\", \"b\", \"c\"], 5) == [\"a b c\"\
+    ]\nfor _ in range(2000):\n    W = random.randint(4, 12)\n    words = [\"x\" * random.randint(1, W) for _ in range(random.randint(1, 12))]\n    res = justify(words, W)\n    assert all(len(r) == W for r in res)\n    assert [w for r in res for w in r.split()] == words\n    for k, r in enumerate(res[:-1]):\n        ws = r.split()\n        nxt = res[k + 1].split()[0]\n        if len(ws) > 1:\n            gaps = [len(g) for g in re.findall(\" +\", r)]\n            assert max(gaps) - min(gaps) <= 1 and gaps == sorted(gaps, reverse=True)\n        used = sum(len(w) for w in ws) + len(ws) - 1\n        assert used + 1 + len(nxt) > W\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(суммарная длина слов), память O(W) сверх результата.
+- warning: Деление на ноль для строки из одного слова — классическая ошибка. Лишние пробелы отдаются левым промежуткам, а последняя строка не растягивается.
+sources:
+- https://leetcode.com/problems/text-justification/
+- https://docs.python.org/3/library/stdtypes.html#str.join

@@ -1,0 +1,24 @@
+slug: algo-permutations-with-duplicates
+title: Уникальные перестановки при повторах
+category: algorithms
+difficulty: medium
+companies: []
+question:
+- p: 'Дан массив целых чисел, в котором возможны повторы. Верните все различные перестановки в лексикографическом порядке. Пример: [1, 1, 2] → [[1,1,2], [1,2,1], [2,1,1]]. Пример 2: [2, 2] → [[2, 2]]. Пример 3: [] → [[]]. Длина до 8. Нельзя генерировать все n! перестановок и затем удалять дубликаты.'
+answer:
+- p: 'Сортируем массив и строим перестановку по позициям возвратом. На каждой позиции перебираем неиспользованные элементы, но пропускаем элемент, равный предыдущему, если предыдущий в этой ветке ещё не использован: иначе получим одну и ту же перестановку дважды.'
+- h: Идея и инвариант
+- p: 'Правило отсечения: среди одинаковых значений в перестановке они должны браться в порядке индексов. Если nums[i] == nums[i−1] и used[i−1] ложно, то мы пытаемся поставить «второй» экземпляр раньше «первого», а такая ветка дублирует ветку с первым экземпляром. Благодаря сортировке порядок вывода получается лексикографическим без последующей сортировки. Время пропорционально числу выданных перестановок (умноженному на n на копирование), без лишних ветвей. Проверка — сравнение с sorted(set(itertools.permutations)) на малых случайных входах.'
+- h: Код
+- code: "import random\nfrom itertools import permutations\n\n\ndef unique_perms(nums):\n    nums = sorted(nums)\n    n, used, cur, out = len(nums), [False] * len(nums), [], []\n\n    def go():\n        if len(cur) == n:\n            out.append(cur[:])\n            return\n        for i in range(n):\n            if used[i] or (i > 0 and nums[i] == nums[i - 1] and not used[i - 1]):\n                continue\n            used[i] = True\n            cur.append(nums[i])\n            go()\n            cur.pop()\n            used[i] = False\n\n    go()\n    return out\n\n\nassert unique_perms([1, 1, 2]) == [[1, 1, 2], [1, 2, 1], [2, 1, 1]]\nassert unique_perms([2, 2]) == [[2, 2]] and unique_perms([]) == [[]]\nfor _ in range(1500):\n    a = [random.randint(0, 3) for _ in range(random.randint(0, 6))]\n    assert unique_perms(a) == [list(p) for p in sorted(set(permutations(a)))], a\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n · P), где P — число различных перестановок; память O(n) сверх результата.
+- warning: 'Условие пропуска зависит от used[i−1] в текущей ветке: если проверять только равенство соседей, потеряются валидные перестановки. Без сортировки равные элементы не окажутся рядом.'
+sources:
+- https://leetcode.com/problems/permutations-ii/
+- https://docs.python.org/3/library/itertools.html#itertools.permutations

@@ -1,0 +1,32 @@
+slug: sql-window-frame-exclude-current-row
+title: Среднее по соседям без текущей строки
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В readings(day, v) лежат ежедневные показания датчика: 10, 12, 11, 40, 13, 12 за шесть подряд идущих дней. Для каждого дня вычислите среднее значение соседей в окне из двух предыдущих и двух следующих строк, не включая сам день, и отклонение показания от этого среднего (оба числа с двумя знаками). Крайние дни имеют меньше соседей, и это нормально. Выведите день, значение, среднее и отклонение.'
+answer:
+- p: 'Оконная функция avg(v) OVER (ORDER BY day ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW) считает среднее по рамке без текущей строки: параметр EXCLUDE CURRENT ROW — часть спецификации рамки в PostgreSQL 11 и новее.'
+- h: Ход решения
+- p: 'Без EXCLUDE пришлось бы вычитать текущую строку: (sum − v) / (count − 1), что ломается на единственной строке (деление на 0) и при NULL. Исключение встроено в рамку и корректно обрабатывает края: у первого дня соседей двое (дни 2 и 3), у второго — трое. Если соседей нет вообще (одна строка), avg возвращает NULL, а не 0, — это нужно учитывать в проверке порога. Режим ROWS считает физические строки; если дни могут пропускаться, используйте RANGE с интервалом по значению дня. Есть и другие варианты: EXCLUDE TIES убирает равные текущей по ORDER BY, EXCLUDE GROUP — всю группу равных, включая текущую. Деление numeric даёт точный результат, поэтому округление делаем только при выводе.'
+- h: Запрос
+- code: "CREATE TEMP TABLE readings(day int, v int);\nINSERT INTO readings VALUES (1,10),(2,12),(3,11),(4,40),(5,13),(6,12);\nSELECT day, v,\n       round(m, 2) AS neighbors_avg,\n       round(v - m, 2) AS deviation\nFROM (\n  SELECT day, v,\n         avg(v) OVER (ORDER BY day ROWS BETWEEN 2 PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW) AS m\n  FROM readings\n) t\nORDER BY day;\n"
+  lang: sql
+  runnable: true
+  expect: '1|10|11.50|-1.50
+
+    2|12|20.33|-8.33
+
+    3|11|18.75|-7.75
+
+    4|40|12.00|28.00
+
+    5|13|21.00|-8.00
+
+    6|12|26.50|-14.50
+
+    '
+- warning: Не округляйте среднее до вычисления отклонения, иначе накопится ошибка. Для строк без соседей результат — NULL, и сравнение отклонения с порогом даст NULL, а не false.
+sources:
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+- https://www.postgresql.org/docs/15/functions-window.html

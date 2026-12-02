@@ -1,0 +1,25 @@
+slug: algo-longest-repeated-substring-rolling-hash
+title: Самая длинная повторяющаяся подстрока
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана строка s из строчных латинских букв, длина до 3·10^4. Найдите длину самой длинной подстроки, которая встречается в s не менее двух раз (вхождения могут пересекаться). Пример: «banana» → 3 («ana» встречается на позициях 1 и 3). Пример 2: «abcd» → 0. Пример 3: «aaaa» → 3. Перебор всех подстрок за O(n²) памяти и времени не подходит.'
+answer:
+- p: 'Двоичный поиск по длине L: если есть повтор длины L, то есть и повтор длины L − 1 (отрезаем последний символ у обоих вхождений), поэтому предикат монотонен. Для проверки конкретной L катим полиномиальный хэш окна по строке и ищем совпавшие хэши — это O(n) на проверку, всего O(n log n).'
+- h: Идея и инвариант
+- p: 'Хэш окна обновляется за O(1): h = (h·B + новый − старый·B^L) mod M. Чтобы не зависеть от коллизий, храним для каждого хэша позиции начал и при совпадении хэшей сравниваем сами подстроки; тогда результат всегда верный, а коллизии лишь замедляют в худшем случае. Модуль 2^61 − 1 и произвольное основание делают коллизии крайне редкими; для защиты от специально подобранных тестов основание берут случайным. Альтернативы: суффиксный массив с массивом LCP (максимум LCP — ответ, время O(n log n)) и суффиксный автомат. Проверка здесь — перебор всех подстрок множеством на малых случайных строках из двух-трёх букв, где повторов много.'
+- h: Код
+- code: "import random\n\n\ndef longest_repeat(s):\n    n = len(s)\n    mod, base = (1 << 61) - 1, random.randrange(1000, 10**9)\n\n    def has(L):\n        h = 0\n        for c in s[:L]:\n            h = (h * base + ord(c)) % mod\n        p = pow(base, L, mod)\n        seen = {h: [0]}\n        for i in range(L, n):\n            h = (h * base + ord(s[i]) - ord(s[i - L]) * p) % mod\n            start = i - L + 1\n            for j in seen.get(h, ()):\n                if s[j:j + L] == s[start:start + L]:\n                    return True\n            seen.setdefault(h, []).append(start)\n        return False\n\n    lo, hi = 0, max(0, n - 1)\n    while lo < hi:\n        mid = (lo + hi + 1) // 2\n        if has(mid):\n            lo = mid\n        else:\n            hi = mid - 1\n    return lo\n\n\ndef brute(s):\n    best = 0\n    for L in range(1, len(s)):\n        subs = [s[i:i + L] for i in range(len(s) - L + 1)]\n        if len(subs) != len(set(subs)):\n            best = L\n    return best\n\
+    \n\nassert longest_repeat(\"banana\") == 3\nassert longest_repeat(\"abcd\") == 0 and longest_repeat(\"aaaa\") == 3 and longest_repeat(\"\") == 0\nfor _ in range(2000):\n    s = \"\".join(random.choice(\"abc\") for _ in range(random.randint(0, 14)))\n    assert longest_repeat(s) == brute(s), s\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n log n) в среднем, память O(n).
+- warning: Без сравнения подстрок при совпадении хэшей алгоритм вероятностный. Забывают, что вхождения могут пересекаться («aaaa» → 3, а не 2), и ошибаются при вычитании старого символа без приведения по модулю.
+sources:
+- https://cp-algorithms.com/string/string-hashing.html
+- https://leetcode.com/problems/longest-duplicate-substring/
