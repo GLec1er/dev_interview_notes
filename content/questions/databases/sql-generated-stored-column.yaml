@@ -1,0 +1,34 @@
+slug: sql-generated-stored-column
+title: Вычисляемый столбец GENERATED ALWAYS AS
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'В line_items(id, qty, unit_price) нужен столбец total = qty × unit_price, который база поддерживает сама и который нельзя записать вручную. Реализуйте его, покажите, что после UPDATE количества сумма пересчитывается, что попытка вставить своё значение в total отвергается, и выведите итоги по строкам. Пример: после изменения qty с 3 до 4 при цене 2,50 total становится 10,00.'
+answer:
+- p: Объявите столбец как total numeric(12,2) GENERATED ALWAYS AS (qty * unit_price) STORED. PostgreSQL пересчитывает его при каждой вставке и обновлении зависимых столбцов и запрещает явную запись.
+- h: Ход решения
+- p: 'STORED-столбец физически хранится в строке и обновляется вместе с зависимыми столбцами, поэтому чтение дёшево, а запись чуть дороже; в PostgreSQL 15 доступен только STORED (виртуальные столбцы появились позже). Выражение должно быть детерминированным и неизменяемым (immutable) и ссылаться только на столбцы этой же строки. Попытка записать значение напрямую даёт ошибку generated_always, что защищает от рассинхронизации с источником данных. Это надёжнее триггера: логика декларативна и видна в схеме. Менять формулу нельзя без пересоздания столбца, а индексировать такой столбец можно как обычный.'
+- code: |
+    CREATE TEMP TABLE line_items(id int PRIMARY KEY, qty int NOT NULL, unit_price numeric(10,2) NOT NULL,
+      total numeric(12,2) GENERATED ALWAYS AS (qty * unit_price) STORED);
+    CREATE TEMP TABLE log(id serial, step text, result text);
+    INSERT INTO line_items(id, qty, unit_price) VALUES (1,3,2.50),(2,0,9.99);
+    UPDATE line_items SET qty = 4 WHERE id = 1;
+    DO $$
+    BEGIN
+      BEGIN
+        INSERT INTO line_items(id, qty, unit_price, total) VALUES (3,1,1,100);
+        INSERT INTO log(step, result) VALUES ('write generated column', 'inserted');
+      EXCEPTION WHEN generated_always THEN INSERT INTO log(step, result) VALUES ('write generated column', 'rejected'); END;
+    END $$;
+    INSERT INTO log(step, result) SELECT 'totals', string_agg(id || ':' || total, ',' ORDER BY id) FROM line_items;
+    SELECT step, result FROM log ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    write generated column|rejected
+    totals|1:10.00,2:0.00
+- warning: Явная запись в generated-столбец отвергается. Выражение нельзя строить на недетерминированных функциях вроде now() и на данных других таблиц.
+sources:
+- https://www.postgresql.org/docs/15/ddl-generated-columns.html

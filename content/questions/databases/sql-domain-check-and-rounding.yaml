@@ -1,0 +1,40 @@
+slug: sql-domain-check-and-rounding
+title: Домен с CHECK и ловушка округления numeric
+category: databases
+difficulty: medium
+companies: []
+question:
+- p: 'Нужен переиспользуемый тип «процент» от 0 до 100 с двумя знаками. Создайте домен над numeric(5,2) с проверкой диапазона, используйте его в таблице discounts и проверьте вставки 15.5, 120, NULL и 100.004. Покажите, что именно сохранено. Пример: значение 100.004 принимается и хранится как 100.00, потому что округление выполняется до проверки; а NULL проходит проверку.'
+answer:
+- p: CREATE DOMAIN percent AS numeric(5,2) CHECK (VALUE >= 0 AND VALUE <= 100) задаёт тип с ограничением, которое применяется везде, где домен используется. CHECK не отвергает NULL, для запрета NULL нужен NOT NULL в домене или столбце.
+- h: Ход решения
+- p: Домен — тип с общим набором ограничений, поэтому правило объявляется один раз и применяется во всех таблицах. Приведение значения к numeric(5,2) выполняется до проверки CHECK, поэтому 100.004 округляется до 100.00 и проходит, а 100.006 стало бы 100.01 и было бы отвергнуто. CHECK возвращает истину для NULL (неизвестно не нарушает ограничение), поэтому NULL принимается, если не добавлен NOT NULL. Изменение домена затрагивает все столбцы, поэтому для эволюции правил его меняют через ALTER DOMAIN … ADD CONSTRAINT … NOT VALID с последующей проверкой. Альтернатива — отдельные CHECK в каждой таблице, которые проще, но размножаются.
+- code: |
+    CREATE DOMAIN percent AS numeric(5,2) CHECK (VALUE >= 0 AND VALUE <= 100);
+    CREATE TEMP TABLE discounts(id int PRIMARY KEY, pct percent);
+    CREATE TEMP TABLE log(id serial, step text, result text);
+    DO $$
+    BEGIN
+      BEGIN INSERT INTO discounts VALUES (1, 15.5); INSERT INTO log(step, result) VALUES ('15.5', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('15.5', 'rejected'); END;
+      BEGIN INSERT INTO discounts VALUES (2, 120); INSERT INTO log(step, result) VALUES ('120', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('120', 'rejected'); END;
+      BEGIN INSERT INTO discounts VALUES (3, NULL); INSERT INTO log(step, result) VALUES ('NULL', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('NULL', 'rejected'); END;
+      BEGIN INSERT INTO discounts VALUES (4, 100.004); INSERT INTO log(step, result) VALUES ('100.004', 'inserted');
+      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('100.004', 'rejected'); END;
+    END $$;
+    INSERT INTO log(step, result) SELECT 'stored', string_agg(id || '=' || coalesce(pct::text,'null'), ',' ORDER BY id) FROM discounts;
+    SELECT step, result FROM log ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    15.5|inserted
+    120|rejected
+    NULL|inserted
+    100.004|inserted
+    stored|1=15.50,3=null,4=100.00
+- warning: 'Округление numeric(p, s) происходит до CHECK: пограничные значения могут проходить. CHECK не запрещает NULL.'
+sources:
+- https://www.postgresql.org/docs/15/sql-createdomain.html
+- https://www.postgresql.org/docs/15/datatype-numeric.html

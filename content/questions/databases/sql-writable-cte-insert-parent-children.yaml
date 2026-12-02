@@ -1,0 +1,35 @@
+slug: sql-writable-cte-insert-parent-children
+title: Вставка родителей и детей одним оператором через CTE
+category: databases
+difficulty: hard
+companies: []
+question:
+- p: 'В staging(customer, sku, qty) лежат строки будущих заказов: у клиента может быть несколько позиций. Создайте по одному заказу на клиента в orders(id serial, customer) и позиции в order_items(order_id, sku, qty) одним оператором, получив сгенерированные id через RETURNING, затем выведите число созданных заказов и позиций и итоги по клиентам. Пример: у клиента ann две позиции, у bob одна — два заказа и три позиции.'
+answer:
+- p: 'Используйте модифицирующие CTE: первый INSERT … RETURNING id, customer создаёт заказы, второй INSERT … SELECT соединяет staging с new_orders по клиенту и вставляет позиции с полученными id.'
+- h: Ход решения
+- p: 'Модифицирующие CTE выполняются в одном снимке данных, и результат RETURNING первого оператора доступен следующим, поэтому сгенерированные serial-значения можно использовать без отдельных запросов и без гонок. DISTINCT в первом INSERT гарантирует один заказ на клиента. Соединение USING (customer) связывает позиции с нужным заказом; если клиент в staging не уникален по смыслу (два заказа одного клиента), нужен отдельный ключ группировки. Всё выполняется атомарно: при ошибке откатывается и родитель, и дети. Внешний SELECT должен ссылаться на CTE, иначе его результат нельзя прочитать, хотя оператор всё равно будет выполнен.'
+- code: |
+    CREATE TEMP TABLE orders(id serial PRIMARY KEY, customer text NOT NULL);
+    CREATE TEMP TABLE order_items(order_id int NOT NULL REFERENCES orders(id), sku text NOT NULL, qty int NOT NULL);
+    CREATE TEMP TABLE staging(customer text, sku text, qty int);
+    INSERT INTO staging VALUES ('ann','pen',2),('ann','ink',1),('bob','pad',5);
+    WITH new_orders AS (
+      INSERT INTO orders(customer) SELECT DISTINCT customer FROM staging RETURNING id, customer
+    ), new_items AS (
+      INSERT INTO order_items(order_id, sku, qty)
+      SELECT o.id, s.sku, s.qty FROM staging s JOIN new_orders o USING (customer)
+      RETURNING order_id
+    )
+    SELECT (SELECT count(*) FROM new_orders) AS orders_created, (SELECT count(*) FROM new_items) AS items_created;
+    SELECT o.customer, count(*) AS items, sum(i.qty) AS qty FROM orders o JOIN order_items i ON i.order_id = o.id GROUP BY o.customer ORDER BY o.customer;
+  lang: sql
+  runnable: true
+  expect: |
+    2|3
+    ann|2|3
+    bob|1|5
+- warning: Если клиент в staging должен получить несколько заказов, соединение по клиенту размножит позиции. Результат RETURNING доступен только внутри того же оператора.
+sources:
+- https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING
+- https://www.postgresql.org/docs/15/dml-returning.html

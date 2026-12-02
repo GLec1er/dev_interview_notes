@@ -1,0 +1,45 @@
+slug: algo-valid-palindrome-one-deletion
+title: Палиндром после удаления не более одного символа
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Определите, можно ли сделать строку палиндромом, удалив не более одного символа (возможно, ни одного). Пример: "aba" → True; "abca" → True (удалить "b" или "c"); "abc" → False; "" → True; "deeee" → True. Решение должно быть линейным.'
+answer:
+- p: Два указателя с концов. При первом несовпадении пробуем пропустить символ слева или справа и проверяем, что оставшийся фрагмент — палиндром. Если хотя бы одно удаление помогает, ответ True. Время O(n), память O(1).
+- h: Идея и инвариант
+- p: 'Пока символы на концах совпадают, они не влияют на ответ и могут быть отброшены. На первом несовпадении s[i] ≠ s[j] удалить нужно либо s[i], либо s[j], другого выбора нет: иначе пара останется несовпадающей. Для каждого варианта проверяем оставшийся отрезок обычной проверкой палиндрома. Дальше удалений нет, поэтому ветвление происходит один раз, и общая сложность линейна. Если несовпадений нет, строка уже палиндром. Для разрешённых k удалений задача превращается в динамику и требует O(nk) или O(n²).'
+- h: Код
+- code: |
+    def valid_palindrome_one_deletion(s):
+        def is_pal(i, j):
+            while i < j:
+                if s[i] != s[j]:
+                    return False
+                i += 1
+                j -= 1
+            return True
+
+        i, j = 0, len(s) - 1
+        while i < j:
+            if s[i] != s[j]:
+                return is_pal(i + 1, j) or is_pal(i, j - 1)
+            i += 1
+            j -= 1
+        return True
+
+
+    assert valid_palindrome_one_deletion("aba")
+    assert valid_palindrome_one_deletion("abca")
+    assert not valid_palindrome_one_deletion("abc")
+    assert valid_palindrome_one_deletion("") and valid_palindrome_one_deletion("deeee")
+    print("ok")
+  lang: python
+  runnable: true
+  expect: |
+    ok
+- h: Сложность
+- p: Время O(n), память O(1).
+- warning: Нужно проверить оба варианта удаления, а не один. Рекурсивное ветвление на каждом несовпадении даёт экспоненту, но здесь удаление только одно.
+sources:
+- https://leetcode.com/problems/valid-palindrome-ii/

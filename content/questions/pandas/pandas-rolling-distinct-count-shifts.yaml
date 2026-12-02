@@ -1,0 +1,32 @@
+slug: pandas-rolling-distinct-count-shifts
+title: Число различных значений в скользящем окне строк
+category: pandas
+difficulty: hard
+companies: []
+question:
+- p: 'Дан DataFrame с колонкой item (string, возможны NA), порядок строк — порядок событий. Для каждой строки посчитайте число различных известных значений item среди последних трёх строк, включая текущую; NA не учитываются. Верните колонку distinct_3 типа int64 в исходном порядке. Пример: [a, a, b, NA, b, c] → [1, 1, 2, 2, 1, 2]. Встроенное rolling не умеет считать различные значения, поэтому нужен другой приём.'
+answer:
+- p: Постройте сдвиги колонки на 0, 1 и 2 строки в один DataFrame и посчитайте число уникальных ненулевых значений по строке через nunique(axis=1). Для окна длины w нужно w сдвигов.
+- h: Ход решения
+- p: rolling().apply работает с числами и медленно, а nunique по скользящему окну не реализован. Сдвиги shift(k) выстраивают в одной строке значения текущего и предыдущих событий, и DataFrame.nunique(axis=1) по умолчанию игнорирует NA, как требует условие. Для первых строк недостающие значения — NA, поэтому окно автоматически укорачивается. Результат приводим к int64. Приём пригоден для малых окон; для больших окон поддерживают словарь счётчиков при проходе по строкам, что даёт O(n) независимо от размера окна, но выполняется в Python-цикле. Пустой вход даёт пустой столбец.
+- code: |
+    import pandas as pd
+
+
+    def distinct_in_window(df, w=3):
+        shifted = pd.concat({k: df["item"].shift(k) for k in range(w)}, axis=1)
+        counts = shifted.astype("object").nunique(axis=1).astype("int64")
+        return pd.DataFrame({"distinct_3": counts})
+
+
+    df = pd.DataFrame({"item": pd.Series(["a", "a", "b", None, "b", "c"], dtype="string")})
+    res = distinct_in_window(df)
+    assert res["distinct_3"].tolist() == [1, 1, 2, 2, 1, 2]
+    assert str(res["distinct_3"].dtype) == "int64"
+    assert distinct_in_window(df.iloc[:0]).empty
+    print("ok")
+  lang: python
+- warning: 'Для строк с NA в первых позициях окно короче w; это ожидаемо. Не используйте rolling().apply со строками: он требует числовые значения.'
+sources:
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.nunique.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.shift.html
