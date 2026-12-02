@@ -91,7 +91,13 @@ class AuthService:
 
             # 5. Проверяем пароль
             # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
-            password_valid = await self.security.averify_password(login_data.password, user.password)
+            try:
+                password_valid = await self.security.averify_password(login_data.password, user.password)
+            except ValueError as e:
+                # passlib UnknownHashError/MalformedHashError наследуются от ValueError:
+                # битый хеш в БД. Наружу — общий ответ, внутри — error в лог и учёт попытки.
+                log.error(f"❌ Нераспознаваемый хеш пароля у пользователя {user.id}: {type(e).__name__}")
+                password_valid = False
 
             if not password_valid:
                 # 6. 💥 Атомарно обрабатываем неудачную попытку
