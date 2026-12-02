@@ -81,9 +81,17 @@ PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
 ```
 Скрипт печатает шаги с отметками времени. После этого `deploy/deploy.sh` лежит на месте, и дальше выкатывает GitHub Actions. Проверить его можно так: Actions → Deploy → Run workflow. На том же коммите скрипт ответит `already at …, nothing to do`.
 
+## Ночной бэкап
+На проде бэкап делает скрипт вне репозитория, `/home/deploy/bin/interviewbox-backup.sh`. Деплой его не трогает.
+- Cron пользователя `deploy` запускает его в 03:30.
+- Скрипт делает `pg_dump -Fc`, проверяет дамп через `pg_restore --list` и кладёт его в `/home/deploy/backups/nightly/`.
+- Дампы хранятся 14 дней. Лог пишется в `/home/deploy/backups/backup.log`.
+
+Бэкап локальный, на том же сервере. Если сервер пропадёт, пропадут и бэкапы. Для внешней копии с шифрованием есть `deploy/backup.sh`: age и rclone, нужен `AGE_RECIPIENT`.
+
 ## Откат
 Код и база откатываются вместе: старый код не понимает новую схему.
-1. Найди бэкап `~/backups/predeploy/predeploy-<время>-<прошлый sha>.dump`.
+1. Найди бэкап `~/backups/predeploy/predeploy-<время>-<прошлый sha>.dump` или ночной в `~/backups/nightly/`.
 2. Восстанови его в пересозданную базу, чтобы не остались таблицы новой версии:
    ```bash
    set -a; . ./.env; set +a
