@@ -10,7 +10,6 @@ import type { AuthContextType } from './auth-context';
 import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../lib/apiError';
 import { onSessionExpired } from '../services/api';
-import Cookies from 'js-cookie';
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const qc = useQueryClient();
@@ -86,7 +85,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       // Локальное состояние сбрасываем всегда: пользователь не должен «застрять» залогиненным
       console.warn('[auth] logout request failed:', getApiErrorMessage(err, 'Logout failed'));
     } finally {
-      Cookies.remove('access_token');
+      // Куки httpOnly: их удаляет бэкенд в ответе на /auth/logout
       resetUserData(qc, keys.me, null);
     }
   }, [qc]);
