@@ -1,0 +1,25 @@
+slug: ml-calibration-after-undersampling-prior-correction
+title: 'Вероятности после undersampling: поправка на prior shift'
+category: machine-learning
+difficulty: hard
+companies: []
+question:
+- p: Для ускорения обучения команда оставила в обучающей выборке все положительные примеры и 10% отрицательных (доля положительных в данных 3%). Логистическая регрессия на урезанной выборке показывает средний прогноз около 12%.
+- p: Объясните, откуда смещение, выведите поправку, которая возвращает вероятности к исходной популяции, и проверьте её на синтетических данных. Скажите, что происходит с ранжированием и с порогом.
+- info: 'Из проверки: реальная доля 0.03, среднее по модели на полных данных 0.03, на урезанных 0.117, после поправки 0.029. Формула: p = β·p_s / (β·p_s + 1 − p_s), где β — доля оставленных отрицательных. Уровень: senior.'
+answer:
+- p: 'Undersampling отрицательных меняет prior: модель учится на популяции, где положительных намного больше, и её вероятности завышены. Поправка: p = β·p_s / (β·p_s + 1 − p_s), где β — доля оставленных отрицательных, p_s — вероятность модели. Это монотонное преобразование, поэтому AUC и порядок объектов не меняются, а вероятности и пороги — меняются.'
+- h: Вывод
+- p: 'Пусть s — признак «объект попал в выборку». Для положительных P(s=1)=1, для отрицательных P(s=1)=β. По формуле Байеса p_s = P(y=1|x,s=1) = p / (p + β(1−p)), откуда p = β·p_s / (β·p_s + 1 − p_s). Эквивалентно: логит поправляется на константу ln β, то есть сдвиг интерсепта. Для логистической регрессии можно просто вычесть ln(1/β) из свободного члена, не трогая коэффициенты.'
+- p: 'Важное условие: сэмплирование зависит только от класса, а не от признаков. Если вы отбирали отрицательные «сложные» примеры (hard negative mining) или стратифицировали по признакам, константной поправки недостаточно, нужна взвешенная или эмпирическая калибровка на выборке с естественным распределением.'
+- h: Практика и проверка
+- p: 'Поправку проверяют так: сравнить среднюю предсказанную вероятность с исходной долей положительных на выборке, не затронутой пересэмплированием. Дополнительно строят reliability-кривую по корзинам. Если порог выбирался по стоимости ошибок, его считают на скорректированных вероятностях; если он подбирался по F1 на урезанной выборке, его нельзя переносить на естественную: precision при редком классе падает.'
+- p: 'Альтернатива: обучать на всех данных с весами (class_weight) и калибровать затем. Это даёт ту же поправку, но использует больше информации ценой скорости обучения. В бустинге и нейросетях, где вероятности не получаются точной MLE, константная поправка лишь приближение, и калибровка на естественном срезе остаётся обязательной.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.linear_model import LogisticRegression\n\nX, y = make_classification(n_samples=60000, n_features=8, n_informative=5, weights=[0.97],\n                           flip_y=0.0, random_state=0)\nrng = np.random.default_rng(0)\nbeta = 0.1                                          # keep 10% of negatives\nkeep = (y == 1) | (rng.random(y.size) < beta)\nfull = LogisticRegression(max_iter=2000).fit(X, y)\nunder = LogisticRegression(max_iter=2000).fit(X[keep], y[keep])\np_full = full.predict_proba(X)[:, 1]\np_s = under.predict_proba(X)[:, 1]\n# the correction: p = beta * p_s / (beta * p_s + 1 - p_s)   (equivalently p_s / (p_s + (1 - p_s) / beta))\np_fix = beta * p_s / (beta * p_s + 1 - p_s)\nprint(round(y.mean(), 3), round(p_full.mean(), 3), round(p_s.mean(), 3), round(p_fix.mean(), 3))\nassert p_s.mean() > 2.5 * y.mean()                  # without correction probabilities are inflated\nassert abs(p_fix.mean()\
+    \ - y.mean()) < 0.005\nassert np.abs(p_fix - p_full).mean() < 0.02\n# ranking is not affected by the correction (monotone transformation)\nfrom scipy.stats import spearmanr\nassert spearmanr(p_s, p_fix).statistic > 0.9999\nprint(\"ok\")\n"
+  lang: python
+- warning: Применить поправку к порогу F1 из урезанной выборки или забыть, что поправка работает только при отборе, не зависящем от признаков. Также ошибка — калибровать модель на урезанной выборке и считать, что вероятности относятся к реальной популяции.
+sources:
+- https://scikit-learn.org/stable/modules/calibration.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.LogisticRegression.html

@@ -1,0 +1,25 @@
+slug: ml-calibration-reliability-class-weight
+title: 'Калибровка вероятностей: reliability-кривая, Brier и эффект class_weight'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Модель оттока даёт вероятности, которые используются в расчёте ожидаемой выручки. Доля ушедших — около 6%. Аналитик обучил логистическую регрессию с class_weight="balanced", чтобы поднять recall, а затем умножил вероятности на размер клиента.
+- p: Проверьте, что с вероятностями не так, покажите как оценивать калибровку (reliability-кривая, Brier score, ECE), и объясните, почему class_weight ломает вероятности, но почти не меняет ранжирование.
+- info: 'Ориентир из проверки: доля положительных 0.06, средняя вероятность простой модели 0.059, у модели с class_weight=balanced — 0.28; Brier и ECE у второй модели хуже. Уровень: middle.'
+answer:
+- p: 'Модель калибрована, если среди объектов с предсказанием p доля положительных примерно равна p. Для проверки строят reliability-кривую (доля положительных по корзинам против средней вероятности), смотрят Brier score и сводную меру вроде ECE. class_weight="balanced" искусственно повышает вес редкого класса и поднимает вероятности: средняя оценка 0.28 при реальной доле 0.06 делает расчёт ожидаемой выручки неверным в разы.'
+- h: Что проверять
+- p: 'Первая быстрая проверка: средняя предсказанная вероятность на отложенной выборке должна совпадать с долей положительных (калибровка «в большом»). Вторая: reliability-кривая по квантильным корзинам; при дисбалансе равные по ширине корзины почти пусты, поэтому берут strategy="quantile". Третья: Brier score = среднее (p−y)², он разлагается на надёжность, разрешающую способность и неопределённость, то есть падает и от лучшей калибровки, и от лучшего ранжирования.'
+- p: ECE — простое среднее (или среднее со взвешиванием по размеру корзины) расхождений по корзинам. Это грубая мера, зависящая от числа корзин, поэтому сопровождайте её графиком и доверительными интервалами.
+- h: Почему class_weight ломает вероятности
+- p: 'Взвешивание классов эквивалентно смене априорной вероятности: логит смещается на константу ln(вес), а порядок объектов почти не меняется. Поэтому AUC и PR-кривая остаются прежними, а вероятности — нет. Если вероятности нужны для денег, обучайте без весов и подбирайте порог под стоимость ошибок (см. карточку про матрицу стоимости) либо калибруйте после взвешивания на выборке с естественным распределением. Для редких событий калибровку проверяйте отдельно по значимым срезам: общая калибровка не гарантирует калибровку по сегментам.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.model_selection import train_test_split\nfrom sklearn.metrics import brier_score_loss\nfrom sklearn.calibration import calibration_curve\n\nX, y = make_classification(n_samples=20000, n_features=10, n_informative=5,\n                           weights=[0.95], flip_y=0.02, random_state=0)\nXtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0, stratify=y)\nplain = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\nbal = LogisticRegression(max_iter=1000, class_weight=\"balanced\").fit(Xtr, ytr)\np_plain, p_bal = plain.predict_proba(Xte)[:, 1], bal.predict_proba(Xte)[:, 1]\n\nbase = yte.mean()\nprint(round(base, 3), round(p_plain.mean(), 3), round(p_bal.mean(), 3))\nassert abs(p_plain.mean() - base) < 0.01      # plain LR is calibrated in the large\nassert p_bal.mean() > 2 * base                # class_weight inflates probabilities\n\
+    assert brier_score_loss(yte, p_plain) < brier_score_loss(yte, p_bal)\n\ndef ece(y, p, bins=10):\n    frac, mean_p = calibration_curve(y, p, n_bins=bins, strategy=\"quantile\")\n    return np.abs(frac - mean_p).mean()       # unweighted mean of bin gaps (equal-size quantile bins)\n\nassert ece(yte, p_plain) < ece(yte, p_bal)\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Оценивать калибровку на тех же данных, на которых модель обучалась или калибровалась: кривая получится красивой и бесполезной. Также ошибка — использовать равные по ширине корзины на редком классе, где в большинстве корзин нет положительных объектов.'
+sources:
+- https://scikit-learn.org/stable/modules/calibration.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.calibration.calibration_curve.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.brier_score_loss.html

@@ -1,0 +1,50 @@
+slug: ml-precision-recall-fbeta-from-confusion
+title: 'Precision, recall и F-beta: считаем по матрице ошибок и выбираем beta'
+category: machine-learning
+difficulty: easy
+companies: []
+question:
+- p: 'Модель антифрода проверила 1000 транзакций. Среди них 60 мошеннических. Модель пометила 50 транзакций как подозрительные, из них 40 действительно мошеннические. Матрица ошибок: TP=40, FP=10, FN=20, TN=930.'
+- p: Посчитайте precision, recall, F1 и F2. Объясните, почему accuracy здесь (97%) ничего не говорит о качестве и какую beta выбрать, если пропущенное мошенничество в несколько раз дороже ложной тревоги.
+- info: 'Ожидаемый порядок значений: precision = 0.8, recall = 2/3 ≈ 0.667, F1 = 8/11 ≈ 0.727, F2 = 20/29 ≈ 0.690. Уровень: junior/middle, оценка классификатора на несбалансированных данных.'
+answer:
+- p: Precision = TP/(TP+FP) отвечает на вопрос «сколько из срабатываний настоящие», recall = TP/(TP+FN) — «сколько настоящих мы нашли». F-beta — взвешенное гармоническое среднее, где recall считается в beta раз важнее precision. Здесь P=0.8, R=0.667, F1=0.727, F2=0.690; accuracy 97% получается почти даром, потому что 94% транзакций честные.
+- h: Формулы и смысл beta
+- p: F-beta = (1+β²)·P·R / (β²·P + R). При β=1 это обычное F1, при β=2 вес recall выше (штраф за пропуски), при β=0.5 выше вес precision. Гармоническое среднее сильнее арифметического тянется к меньшему из двух чисел, поэтому нельзя «купить» высокий F1 одним только precision при нулевом recall.
+- p: Выбор beta — это перевод бизнес-стоимости в число. Если пропуск мошенничества стоит в 4-5 раз дороже ложной тревоги, разумно смотреть на F2 или, лучше, напрямую минимизировать ожидаемую стоимость на матрице ошибок. F-beta удобна как одна цифра для сравнения моделей, но она не заменяет разговор о цене ошибок.
+- h: Что проверять и где ломается
+- p: 'Метрики определены только для фиксированного порога. Сначала нужно договориться, при каком пороге они считаются, иначе сравнение двух моделей бессмысленно: одна может выигрывать при 0.3, другая при 0.7. Для сравнения моделей независимо от порога используют PR-кривую или ROC-AUC.'
+- p: 'При TP+FP=0 precision не определён (sklearn вернёт 0 с предупреждением, параметр zero_division). Macro/micro/weighted усреднение в мультиклассе даёт разные числа: macro отдаёт одинаковый вес редким классам, micro по сути совпадает с accuracy. Не забывайте также, что F1 не учитывает TN и поэтому не отражает работу на «честном» классе.'
+- h: Проверка в коде
+- code: 'import numpy as np
+
+    from sklearn.metrics import precision_score, recall_score, f1_score, fbeta_score
+
+
+    # TP=40, FP=10, FN=20, TN=930
+
+    y_true = np.r_[np.ones(60), np.zeros(940)].astype(int)
+
+    y_pred = np.r_[np.ones(40), np.zeros(20), np.ones(10), np.zeros(930)].astype(int)
+
+    p, r = precision_score(y_true, y_pred), recall_score(y_true, y_pred)
+
+    assert abs(p - 0.8) < 1e-12 and abs(r - 2 / 3) < 1e-12
+
+    assert abs(f1_score(y_true, y_pred) - 8 / 11) < 1e-12
+
+    assert abs(fbeta_score(y_true, y_pred, beta=2) - 20 / 29) < 1e-12
+
+    b = 0.5
+
+    assert abs(fbeta_score(y_true, y_pred, beta=b) - (1 + b * b) * p * r / (b * b * p + r)) < 1e-12
+
+    print("ok")
+
+    '
+  lang: python
+- warning: 'Считать F1 как среднее арифметическое precision и recall: (0.8 + 0.667)/2 = 0.733 вместо 0.727, а при P=1, R=0.01 получится 0.505 вместо 0.02. Ещё одна ошибка — сообщить F1 без порога и без размера положительного класса.'
+sources:
+- https://scikit-learn.org/stable/modules/model_evaluation.html#precision-recall-f-measure-metrics
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.fbeta_score.html
+- https://developers.google.com/machine-learning/crash-course/classification/accuracy-precision-recall

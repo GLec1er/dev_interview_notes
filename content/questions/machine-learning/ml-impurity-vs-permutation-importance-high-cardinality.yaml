@@ -1,0 +1,76 @@
+slug: ml-impurity-vs-permutation-importance-high-cardinality
+title: 'Важность признаков: impurity-importance завышает шумовой ID, перестановка на отложенной выборке нет'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: 'Случайный лес для классификации обучен на трёх признаках: слабый настоящий сигнал, уникальное для строки число (по сути идентификатор, шум) и бинарный шум. По feature_importances_ идентификатор набрал 0.45 и оказался «вторым по важности». Продакт предлагает сделать его ключевым в продукте.'
+- p: Объясните причину, сравните impurity-importance с перестановочной важностью на обучении и на отложенной выборке и скажите, что можно и что нельзя утверждать на основании любой важности.
+- info: 'Из проверки: impurity-importance — signal 0.55, user_id 0.445, flag 0.005; перестановка на тесте — 0.116, 0.014 и 0.010; перестановка на обучающей выборке даёт шумовым признакам 0.34 и 0.20, потому что лес запомнил шум. Уровень: middle.'
+answer:
+- p: Impurity-importance считается по уменьшению нечистоты на обучающих разбиениях. Признаки с множеством уникальных значений дают больше вариантов разбиений и «объясняют» шум, поэтому уникальные числа и идентификаторы получают завышенную важность. Перестановочная важность на отложенной выборке измеряет падение качества при разрушении связи признака с целью и не награждает запоминание шума.
+- h: Что показывает каждый метод
+- p: 'Impurity (MDI) быстрый, но вычисляется на обучающих данных и смещён к признакам с большой кардинальностью и непрерывным шкалам. Перестановка на тесте отвечает на вопрос «насколько этот признак нужен обученной модели для предсказаний на новых данных». На обучающей выборке перестановка тоже не спасает: сильная модель запомнила шум и покажет его как значимый. Поэтому — только отложенная выборка, повторы (n_repeats) для интервала и та же метрика, что используется для оценки модели.'
+- p: Интерпретация. Важность — свойство пары «модель плюс данные», а не причинная связь. Признак с нулевой важностью может быть замещён скоррелированным (см. разбор по коррелированным копиям), признак с высокой важностью может быть следствием утечки. Для решения «делать ли признак ключевым» нужен эксперимент, а не график важности.
+- h: Практический чек-лист
+- p: Добавьте контрольные случайные признаки (шумовые столбцы) и считайте важными лишь те, которые заметно выше шумовых. Сравните важность на кросс-валидации по фолдам и посмотрите разброс. Для групповых данных перемешивайте внутри групп или целыми блоками. Если нужна оценка для подмножества, используйте drop-column или повторное обучение, понимая, что они отвечают на другой вопрос.
+- h: Проверка в коде
+- code: 'import numpy as np
+
+    from sklearn.ensemble import RandomForestClassifier
+
+    from sklearn.inspection import permutation_importance
+
+    from sklearn.model_selection import train_test_split
+
+
+    rng = np.random.default_rng(0)
+
+    n = 3000
+
+    signal = rng.normal(size=n)                    # a weak real signal
+
+    user_id = rng.normal(size=n)                   # a unique-per-row number: pure noise with huge cardinality
+
+    flag = rng.integers(0, 2, n)                   # binary noise
+
+    y = (signal + rng.normal(scale=2.0, size=n) > 0).astype(int)
+
+    X = np.c_[signal, user_id, flag]
+
+    cols = ["signal", "user_id", "flag"]
+
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
+
+    rf = RandomForestClassifier(n_estimators=200, random_state=0, n_jobs=1).fit(Xtr, ytr)
+
+
+    impurity = dict(zip(cols, rf.feature_importances_))
+
+    perm_te = dict(zip(cols, permutation_importance(rf, Xte, yte, n_repeats=10, random_state=0).importances_mean))
+
+    perm_tr = dict(zip(cols, permutation_importance(rf, Xtr, ytr, n_repeats=10, random_state=0).importances_mean))
+
+    print({k: round(v, 3) for k, v in impurity.items()})
+
+    print({k: round(v, 3) for k, v in perm_te.items()})
+
+    print({k: round(v, 3) for k, v in perm_tr.items()})
+
+    assert impurity["user_id"] > 0.3                     # the noise column looks important by impurity
+
+    assert perm_te["user_id"] < 0.02 and perm_te["flag"] < 0.02       # held-out permutation: ~0
+
+    assert perm_te["signal"] > 0.04                      # the real signal remains visible
+
+    assert perm_tr["user_id"] > 0.1                      # on train data the forest memorised the noise
+
+    print("ok")
+
+    '
+  lang: python
+- warning: 'Показывать feature_importances_ леса бизнесу как «влияние признака» и принимать по нему продуктовые решения. Ещё ошибка — считать перестановочную важность по обучающей выборке: переобученная модель превращает шум в сигнал.'
+sources:
+- https://scikit-learn.org/stable/modules/permutation_importance.html
+- https://scikit-learn.org/stable/modules/generated/sklearn.inspection.permutation_importance.html
+- https://scikit-learn.org/stable/auto_examples/inspection/plot_permutation_importance.html

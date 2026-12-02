@@ -1,0 +1,24 @@
+slug: ml-uplift-vs-response-targeting
+title: 'Uplift против response-модели: кого стоит убеждать'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: Маркетинг рассылает скидку и хочет выбрать 30% клиентов с максимальным эффектом. Есть данные рандомизированного эксперимента (скидка выдана случайной половине) по 200 тысячам клиентов. Команда предлагает обучить классификатор «купит или нет» и отправить скидку тем, у кого вероятность покупки выше.
+- p: Объясните, почему response-модель решает не ту задачу, постройте T-learner для оценки uplift и покажите на синтетических данных с известным эффектом, как сравнить две стратегии по рандомизированной отложенной выборке.
+- info: 'Из проверки: прирост конверсии в топ-30% по uplift ≈ +10 п.п., в топ-30% по response-модели — около +3.6 п.п. (она выбирает тех, кто и так купит). Уровень: middle/senior.'
+answer:
+- p: Response-модель оценивает P(покупка | x), uplift-модель — разницу P(покупка | x, обработка) − P(покупка | x, контроль). Скидка полезна тем, у кого эффект положителен, а не тем, кто и так купит (sure things) или реагирует негативно (sleeping dogs). T-learner обучает две модели на группах обработки и контроля и берёт разность; качество сравнивается на отложенной рандомизированной выборке по приросту в топ-k% (Qini или uplift@k).
+- h: Оценка и сравнение
+- p: 'Истинный индивидуальный эффект невидим: у клиента нет двух исходов одновременно. Поэтому качество стратегии оценивают на группах: выбираем топ-30% по оценке и считаем разность средних между обработкой и контролем внутри выбранных. Рандомизация гарантирует, что внутри выбранных групп сравнение несмещённое. Кривую по всем долям от 0 до 100% (uplift-кривая, Qini) сравнивают с случайной стратегией.'
+- p: 'Перекос выбора на трафике: если решение «кому давать» принимала модель или маркетолог, а не монета, переносить выводы нельзя, нужны методы с учётом пропенсити (IPW, doubly robust). Поэтому хотя бы часть трафика всегда держат рандомизированной.'
+- h: Типичные вопросы и ловушки
+- p: 'Размер выборки: эффект много меньше базовой конверсии, а шум в разнице средних велик, поэтому для обучения uplift нужны на порядок большие данные, чем для response. Деревья и ансамбли дают шумные оценки: проверяйте стабильность ранга по бутстрепу и на кросс-валидации. Метрика бизнеса — прирост прибыли с учётом стоимости скидки, поэтому порог выбирают по условию «uplift × маржа > стоимость обработки». Альтернативы T-learner: S-learner (одна модель с признаком обработки), X-learner, causal forest.'
+- h: Проверка в коде
+- code: "import numpy as np\nfrom sklearn.linear_model import LogisticRegression\n\nrng = np.random.default_rng(0)\nn = 200_000\nx0 = rng.random(n)                         # drives baseline conversion\nx1 = rng.uniform(-1, 1, n)                 # drives the treatment effect (can be negative)\nt = rng.random(n) < 0.5                    # randomised treatment\np = np.clip(0.1 + 0.4 * x0 + t * 0.15 * x1, 0, 1)\ny = rng.random(n) < p\nX = np.c_[x0, x1]\ntr = np.arange(n) < n // 2\nte = ~tr\n\nm1 = LogisticRegression().fit(X[tr & t], y[tr & t])\nm0 = LogisticRegression().fit(X[tr & ~t], y[tr & ~t])\nuplift = m1.predict_proba(X)[:, 1] - m0.predict_proba(X)[:, 1]     # T-learner\nresp = LogisticRegression().fit(X[tr], y[tr]).predict_proba(X)[:, 1]  # response model ignores treatment\n\ndef realised_gain(score, frac=0.3):\n    \"\"\"Difference in means T-C among the top `frac` by score on the held-out randomised half.\"\"\"\n    idx = te & (score >= np.quantile(score[te], 1 - frac))\n    return\
+    \ y[idx & t].mean() - y[idx & ~t].mean()\n\ng_up, g_resp = realised_gain(uplift), realised_gain(resp)\nprint(round(g_up, 3), round(g_resp, 3))\nassert g_up > 0.08\nassert g_resp < 0.5 * g_up          # ranking by P(y) mostly picks people who would buy anyway\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Оценивать uplift-модель обычными метриками (AUC, log-loss) на факте покупки: они измеряют ответ, а не эффект. Ещё ошибка — выбирать тех, у кого высокая вероятность покупки, и приписывать себе конверсии, которые произошли бы и без скидки.'
+sources:
+- https://scikit-learn.org/stable/modules/model_evaluation.html
+- https://developers.google.com/machine-learning/guides/rules-of-ml

@@ -1,0 +1,56 @@
+slug: ml-pr-auc-vs-roc-auc-rare-positives
+title: 'ROC-AUC 0.87, а модель слабая: PR-AUC при 1% положительных'
+category: machine-learning
+difficulty: medium
+companies: []
+question:
+- p: В данных 10 000 объектов, 100 из них положительные (1%). Модель даёт ROC-AUC около 0.87. Команда радуется, а операционисты жалуются, что среди первых сотен срабатываний почти всё ложное.
+- p: Объясните расхождение, покажите на синтетических оценках с одинаковыми распределениями, как ROC-AUC и average precision ведут себя при 1% и при 50% положительных, и предложите метрики для отчёта.
+- info: 'Ориентир из проверки: при 1% положительных ROC-AUC ≈ 0.87, average precision ≈ 0.17; при 50% положительных и тех же распределениях ROC-AUC почти не меняется, а AP превышает 0.8. Уровень: middle.'
+answer:
+- p: 'ROC учитывает долю ложных срабатываний среди отрицательных: при 9900 отрицательных даже FPR=1% означает 99 ложных тревог на 100 настоящих. PR-кривая считает precision от числа срабатываний, поэтому честно показывает цену верха списка. При редком классе ROC-AUC выглядит оптимистично, а PR-AUC (average precision) падает при тех же распределениях оценок.'
+- h: Почему так происходит
+- p: 'FPR = FP / (число отрицательных). Если отрицательных почти 10 000, большое абсолютное число ложных тревог превращается в малую долю. Precision = TP/(TP+FP) знаменатель содержит FP в абсолютных числах, поэтому он чувствителен к дисбалансу: при тех же TPR и FPR precision падает вместе с долей положительных. Отсюда стандартный совет: при редких событиях и при интересе к верху списка смотрите PR-кривую.'
+- p: 'Стоит помнить, что у PR-AUC нет универсального «хорошо»: базовый уровень равен доле положительных (случайная модель даёт AP ≈ 0.01 при 1%). Значение 0.17 в 17 раз выше случайного, и это тоже важная информация. Сравнивать AP между выборками с разной долей положительных нельзя.'
+- h: Что выбрать для отчёта
+- p: 'Сначала решите, какое действие стоит за моделью. Если проверяется фиксированное число объектов в день, берите precision@K и recall@K. Если нужно достичь покрытия, берите precision при recall=0.8. Если нужно честное сравнение двух моделей на одной выборке, годятся и ROC-AUC, и AP, но AP чувствительнее к улучшениям в верхней части. Дополнительно покажите базовый уровень и доверительные интервалы: при 100 положительных объектах AP шумит заметно.'
+- h: Проверка в коде
+- code: 'import numpy as np
+
+    from sklearn.metrics import roc_auc_score, average_precision_score
+
+
+    rng = np.random.default_rng(0)
+
+    n_pos, n_neg = 100, 9900                      # 1% positives
+
+    y = np.r_[np.ones(n_pos), np.zeros(n_neg)]
+
+    s = np.r_[rng.normal(1.5, 1, n_pos), rng.normal(0, 1, n_neg)]
+
+    roc, ap = roc_auc_score(y, s), average_precision_score(y, s)
+
+    print(round(roc, 3), round(ap, 3))
+
+    assert roc > 0.8 and ap < 0.25                # looks great on ROC, weak on PR
+
+
+    # same score distributions, but 50% positives: AP rises a lot, ROC-AUC stays the same
+
+    y2 = np.r_[np.ones(n_neg), np.zeros(n_neg)]
+
+    s2 = np.r_[rng.normal(1.5, 1, n_neg), rng.normal(0, 1, n_neg)]
+
+    assert abs(roc_auc_score(y2, s2) - roc) < 0.03
+
+    assert average_precision_score(y2, s2) > 0.8
+
+    print("ok")
+
+    '
+  lang: python
+- warning: 'Сообщать ROC-AUC как «качество» на данных с 0.1-1% положительных и сравнивать с AP другого датасета. Ещё ошибка — считать AP трапециями по PR-кривой: интерполяция линейная завышает значение, sklearn использует ступенчатую сумму.'
+sources:
+- https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html
+- https://scikit-learn.org/stable/auto_examples/model_selection/plot_precision_recall.html
+- https://scikit-learn.org/stable/modules/model_evaluation.html#precision-recall-and-f-measures
