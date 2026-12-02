@@ -43,17 +43,26 @@ class ProductionConfigTests(unittest.TestCase):
             "print(json.dumps([app.docs_url, app.redoc_url, app.openapi_url]))"
         )
         return subprocess.run(
-            [sys.executable, "-c", code], cwd=ROOT, env=full, capture_output=True, text=True,
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            env=full,
+            capture_output=True,
+            text=True,
         )
 
     def test_production_start_fails_with_default_secret_and_disables_docs_when_valid(self):
-        bad = self._import_app(DEBUG="false", SECRET_KEY="secretkey1234567890",
-                               REFRESH_SECRET_KEY=STRONG_B, DB_PASSWORD="x" * 20)
+        bad = self._import_app(
+            DEBUG="false",
+            SECRET_KEY="secretkey1234567890",
+            REFRESH_SECRET_KEY=STRONG_B,
+            DB_PASSWORD="x" * 20,
+        )
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("Insecure production configuration", bad.stderr)
 
-        good = self._import_app(DEBUG="false", SECRET_KEY=STRONG_A,
-                                REFRESH_SECRET_KEY=STRONG_B, DB_PASSWORD="x" * 20)
+        good = self._import_app(
+            DEBUG="false", SECRET_KEY=STRONG_A, REFRESH_SECRET_KEY=STRONG_B, DB_PASSWORD="x" * 20
+        )
         self.assertEqual(good.returncode, 0, good.stderr[-500:])
         self.assertEqual(json.loads(good.stdout.strip().splitlines()[-1]), [None, None, None])
 
@@ -85,7 +94,9 @@ class SortValidationTests(ApiTestCase):
         async with self.session_factory() as s:
             s.add(User(first_name="Us", last_name="Er", email="u@x.com", password=hashed))
             await s.commit()
-        await self.client.post("/api/v1/auth/login", json={"email": "u@x.com", "password": "Passw0rd!x"})
+        await self.client.post(
+            "/api/v1/auth/login", json={"email": "u@x.com", "password": "Passw0rd!x"}
+        )
         bad = await self.client.get("/api/v1/questions/", params={"sort_by": "answers"})
         self.assertEqual(bad.status_code, 422)
         ok = await self.client.get("/api/v1/questions/", params={"sort_by": "title"})

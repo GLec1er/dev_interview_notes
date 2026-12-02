@@ -3,15 +3,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.configs import settings
+from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
-from app.schemas.category import CategoryCreate, CategoryListResponse, CategoryResponse, CategoryUpdate
+from app.schemas.base import PaginationParams
+from app.schemas.category import (
+    CategoryCreate,
+    CategoryListResponse,
+    CategoryResponse,
+    CategoryUpdate,
+)
 from app.services.auth import CurrentActiveUser
 from app.services.category import CategoryInUseError, CategoryService
-from app.schemas.base import PaginationParams
-from app.core.loggers import log
-from app.core.configs import settings
-
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -32,13 +36,13 @@ async def create_category(
     session: SessionDep,
 ):
     """Создать новую категорию.
-    
+
     Args:
         data: Данные для создания категории
-        
+
     Returns:
         CategoryResponse с созданной категорией
-        
+
     Raises:
         HTTPException: Если категория с таким именем или слагом уже существует
     """
@@ -76,18 +80,20 @@ async def get_categories(
     include_inactive: bool = False,
 ):
     """Получить список категорий.
-    
+
     Args:
         pagination: Параметры пагинации
         include_inactive: Включать неактивные категории
-        
+
     Returns:
         CategoryListResponse
     """
     try:
         service = CategoryService.from_session(session)
         return await service.get_many(
-            pagination, include_inactive and current_user.is_admin, current_user.id,
+            pagination,
+            include_inactive and current_user.is_admin,
+            current_user.id,
         )
     except Exception as e:
         log.error(f"❌ Ошибка при получении списка категорий: {str(e)}")
@@ -113,27 +119,27 @@ async def get_category(
     session: SessionDep,
 ):
     """Получить категорию по ID.
-    
+
     Args:
         category_id: UUID категории
-        
+
     Returns:
         CategoryResponse
-        
+
     Raises:
         HTTPException: Если категория не найдена
     """
     try:
         service = CategoryService.from_session(session)
         category = await service.get_one(category_id)
-        
+
         if not category:
             log.warning(f"⚠️ Категория не найдена: {category_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Категория с ID {category_id} не найдена",
             )
-        
+
         return category
     except HTTPException:
         raise
@@ -158,28 +164,28 @@ async def update_category(
     session: SessionDep,
 ):
     """Обновить категорию.
-    
+
     Args:
         category_id: UUID категории
         data: Данные для обновления
-        
+
     Returns:
         CategoryResponse с обновленной категорией
-        
+
     Raises:
         HTTPException: Если категория не найдена
     """
     try:
         service = CategoryService.from_session(session)
         category = await service.update_category(category_id, data)
-        
+
         if not category:
             log.warning(f"⚠️ Категория не найдена для обновления: {category_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Категория с ID {category_id} не найдена",
             )
-        
+
         return category
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при обновлении категории: {str(e)}")
@@ -209,18 +215,18 @@ async def delete_category(
     session: SessionDep,
 ) -> None:
     """Удалить категорию.
-    
+
     Args:
         category_id: UUID категории
         session: Сессия БД
-        
+
     Raises:
         HTTPException: Если категория не найдена или содержит вопросы
     """
     try:
         service = CategoryService.from_session(session)
         deleted = await service.delete_category(category_id)
-        
+
         if not deleted:
             log.warning(f"⚠️ Категория не найдена для удаления: {category_id}")
             raise HTTPException(

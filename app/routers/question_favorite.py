@@ -1,26 +1,24 @@
 """Маршруты для работы с избранными вопросами."""
 
+from typing import Literal
 from uuid import UUID
-from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.configs import settings
+from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
+from app.schemas.base import PaginationParams
 from app.schemas.question_favorite import (
+    FavoriteQuestionInfo,
     FavoriteResponse,
     IsFavoritedResponse,
     UserFavoritesListResponse,
-    FavoritesCountResponse,
-    FavoriteQuestionInfo,
 )
-from app.schemas.base import PaginationParams
 from app.services.auth import CurrentActiveUser
 from app.services.question_favorite import QuestionFavoriteService
-from app.core.loggers import log
-from app.core.configs import settings
-
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -28,6 +26,7 @@ router = APIRouter(
 )
 
 # ==================== Favorite Management ====================
+
 
 @router.post(
     "/{question_id}/favorite",
@@ -46,36 +45,36 @@ async def add_to_favorites(
     session: SessionDep,
 ):
     """Добавить вопрос в избранное.
-    
+
     Args:
         question_id: UUID вопроса
         session: Сессия БД
-        
+
     Returns:
         FavoriteResponse
-        
+
     Raises:
         HTTPException: Если вопрос не найден или уже в избранном
     """
     try:
         service = QuestionFavoriteService.from_session(session)
-        
+
         # Добавляем вопрос в избранное
         favorite = await service.add_to_favorites(
             user_id=current_user.id,
             question_id=question_id,
         )
-        
+
         if not favorite:
             log.warning(f"⚠️ Не удалось добавить вопрос {question_id} в избранное")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Не удалось добавить вопрос в избранное",
             )
-        
+
         # Сохраняем изменения
         await session.commit()
-        
+
         return FavoriteResponse(
             success=True,
             message="Вопрос успешно добавлен в избранное",
@@ -110,36 +109,36 @@ async def remove_from_favorites(
     session: SessionDep,
 ):
     """Удалить вопрос из избранного.
-    
+
     Args:
         question_id: UUID вопроса
         session: Сессия БД
-        
+
     Returns:
         FavoriteResponse
-        
+
     Raises:
         HTTPException: Если вопрос не был в избранном
     """
     try:
         service = QuestionFavoriteService.from_session(session)
-        
+
         # Удаляем вопрос из избранного
         deleted = await service.remove_from_favorites(
             user_id=current_user.id,
             question_id=question_id,
         )
-        
+
         if not deleted:
             log.warning(f"⚠️ Вопрос {question_id} не был в избранном пользователя {current_user.id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Вопрос не найден в избранном",
             )
-        
+
         # Сохраняем изменения
         await session.commit()
-        
+
         return FavoriteResponse(
             success=True,
             message="Вопрос успешно удален из избранного",
@@ -174,22 +173,22 @@ async def is_question_favorited(
     session: SessionDep,
 ):
     """Проверить, находится ли вопрос в избранном пользователя.
-    
+
     Args:
         question_id: UUID вопроса
         session: Сессия БД
-        
+
     Returns:
         IsFavoritedResponse с информацией о статусе
     """
     try:
         service = QuestionFavoriteService.from_session(session)
-        
+
         is_favorited = await service.is_question_favorited(
             user_id=current_user.id,
             question_id=question_id,
         )
-        
+
         return IsFavoritedResponse(
             question_id=question_id,
             is_favorited=is_favorited,
@@ -203,6 +202,7 @@ async def is_question_favorited(
 
 
 # ==================== Favorites List ====================
+
 
 @router.get(
     "/favorites/list",
@@ -219,17 +219,17 @@ async def get_user_favorites(
     current_user: CurrentActiveUser,
     session: SessionDep,
     pagination: PaginationParams = Depends(),
-    q: Optional[str] = None,
-    category_id: Optional[UUID] = None,
+    q: str | None = None,
+    category_id: UUID | None = None,
     sort_by: Literal["added_at", "title", "difficulty"] = "added_at",
     sort_dir: Literal["asc", "desc"] = "desc",
 ):
     """Получить список избранных вопросов пользователя.
-    
+
     Args:
         current_user: Текущий пользователь
         session: Сессия БД
-        
+
     Returns:
         UserFavoritesListResponse со списком избранных вопросов
     """
@@ -237,9 +237,13 @@ async def get_user_favorites(
         service = QuestionFavoriteService.from_session(session)
         favorites, total = await service.get_user_favorite_questions(
             user_id=current_user.id,
-            pagination=pagination, q=q, category_id=category_id, sort_by=sort_by, sort_dir=sort_dir,
+            pagination=pagination,
+            q=q,
+            category_id=category_id,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
         )
-        
+
         items = [
             FavoriteQuestionInfo(
                 favorite_id=favorite.id,
@@ -247,13 +251,15 @@ async def get_user_favorites(
                 question_title=favorite.question.title,
                 question_difficulty=favorite.question.difficulty,
                 question_category_id=favorite.question.category_id,
-                question_category_name=favorite.question.category.name if favorite.question.category else None,
+                question_category_name=favorite.question.category.name
+                if favorite.question.category
+                else None,
                 user_id=favorite.user_id,
                 added_at=favorite.added_at,
             )
             for favorite in favorites
         ]
-        
+
         return UserFavoritesListResponse(
             items=items,
             total=total,

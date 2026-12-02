@@ -1,6 +1,6 @@
 """Репозиторий одноразовых токенов сброса пароля."""
+
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import update
@@ -34,7 +34,7 @@ class PasswordResetRepository:
             .values(used_at=now)
         )
 
-    async def consume(self, token_sha256: str, now: datetime) -> Optional[UUID]:
+    async def consume(self, token_sha256: str, now: datetime) -> UUID | None:
         """Атомарно помечает токен использованным.
 
         Возвращает user_id, если токен существует, не использован и не истёк;

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -10,12 +10,13 @@ from app.schemas.base import SortMixin
 
 class AnswerCreate(BaseModel):
     """Схема для создания ответа."""
-    content: List[Dict[str, Any]] = Field(
-        ..., 
+
+    content: list[dict[str, Any]] = Field(
+        ...,
         description="Блоки контента ответа",
     )
     is_published: bool = Field(
-        False, 
+        False,
         description="Опубликован ли ответ",
     )
 
@@ -25,9 +26,10 @@ class AnswerCreate(BaseModel):
 
 class AnswerUpdate(BaseModel):
     """Схема для обновления ответа."""
-    content: Optional[List[Dict[str, Any]]] = None
+
+    content: list[dict[str, Any]] | None = None
     is_published: bool = Field(
-        False, 
+        False,
         description="Опубликован ли ответ",
     )
 
@@ -37,9 +39,10 @@ class AnswerUpdate(BaseModel):
 
 class AnswerUpdateResponse(BaseModel):
     """Схема для ответа с ответом."""
+
     id: UUID
     question_id: UUID
-    content: List[Dict[str, Any]]
+    content: list[dict[str, Any]]
 
     class Config:
         from_attributes = True
@@ -47,12 +50,13 @@ class AnswerUpdateResponse(BaseModel):
 
 class AnswerResponse(BaseModel):
     """Схема для ответа с ответом."""
+
     id: UUID
     question_id: UUID
-    content: List[Dict[str, Any]]
+    content: list[dict[str, Any]]
     updated_at: datetime
     is_published: bool = Field(
-        False, 
+        False,
         description="Опубликован ли ответ",
     )
 
@@ -61,29 +65,31 @@ class AnswerResponse(BaseModel):
 
 
 # ============== Additional Schemas for Pagination and Sorting and Filtering ==============
-    
+
 
 class AnswerFilterParams(BaseModel):
     """Параметры фильтрации ответов."""
-    is_published: Optional[bool] = None
-    
-    def get_filters(self) -> Dict[str, Any]:
+
+    is_published: bool | None = None
+
+    def get_filters(self) -> dict[str, Any]:
         """Получить словарь фильтров для SQLAlchemy."""
         filters = {}
-        
+
         if self.is_published is not None:
             filters["is_published"] = self.is_published
 
         return filters
-    
+
 
 class AnswerSortParams(SortMixin):
     """Параметры сортировки ответов."""
+
     sort_by: Literal["created_at", "updated_at"] = Field(
-        "created_at", 
+        "created_at",
         description="Поле для сортировки",
     )
-    
+
     @property
     def model(self):
         """Ссылка на модель вопроса."""

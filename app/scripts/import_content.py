@@ -41,7 +41,10 @@ def run_python(content: Content) -> int:
             try:
                 proc = subprocess.run(
                     [sys.executable, str(script)],
-                    capture_output=True, text=True, timeout=PYTHON_TIMEOUT, cwd=tmp,
+                    capture_output=True,
+                    text=True,
+                    timeout=PYTHON_TIMEOUT,
+                    cwd=tmp,
                 )
             except subprocess.TimeoutExpired:
                 print(f"FAIL {where}: таймаут {PYTHON_TIMEOUT} с")
@@ -51,7 +54,9 @@ def run_python(content: Content) -> int:
             print(f"FAIL {where}: код {proc.returncode}\n{proc.stderr.strip()[-800:]}")
             failures += 1
         elif block.expect is not None and proc.stdout.strip() != block.expect.strip():
-            print(f"FAIL {where}: вывод не совпал\n--- ожидалось\n{block.expect.strip()}\n--- получено\n{proc.stdout.strip()}")
+            print(
+                f"FAIL {where}: вывод не совпал\n--- ожидалось\n{block.expect.strip()}\n--- получено\n{proc.stdout.strip()}"
+            )
             failures += 1
     print(f"python: {total - failures}/{total} сниппетов прошли")
     return failures
@@ -63,7 +68,9 @@ def dump_sql(content: Content, out_dir: Path) -> int:
     for q, part, i, block in _runnable(content, "sql"):
         (out_dir / f"{q.slug}__{part}_{i}.sql").write_text(block.code, encoding="utf-8")
         if block.expect is not None:
-            (out_dir / f"{q.slug}__{part}_{i}.expect").write_text(block.expect.strip() + "\n", encoding="utf-8")
+            (out_dir / f"{q.slug}__{part}_{i}.expect").write_text(
+                block.expect.strip() + "\n", encoding="utf-8"
+            )
         count += 1
     print(f"sql: записано {count} сниппетов в {out_dir}")
     return 0
@@ -77,21 +84,37 @@ def print_summary(content: Content) -> None:
         by_cat[q.category] = by_cat.get(q.category, 0) + 1
         links += len(q.companies)
         companies_with_q.update(c.company for c in q.companies)
-    print(f"категорий: {len(content.categories)}, компаний: {len(content.companies)}, "
-          f"вопросов: {len(content.questions)} {by_cat}, роадмапов: {len(content.roadmaps)}")
+    print(
+        f"категорий: {len(content.categories)}, компаний: {len(content.companies)}, "
+        f"вопросов: {len(content.questions)} {by_cat}, роадмапов: {len(content.roadmaps)}"
+    )
     print(f"связей вопрос-компания: {links}, компаний с вопросами: {len(companies_with_q)}")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--content-dir", type=Path, default=CONTENT_DIR)
     parser.add_argument("--check", action="store_true", help="проверить файлы без БД")
-    parser.add_argument("--run-python", action="store_true", help="выполнить python-сниппеты с runnable: true")
-    parser.add_argument("--dump-sql", type=Path, metavar="DIR", help="выгрузить sql-сниппеты с runnable: true")
+    parser.add_argument(
+        "--run-python", action="store_true", help="выполнить python-сниппеты с runnable: true"
+    )
+    parser.add_argument(
+        "--dump-sql", type=Path, metavar="DIR", help="выгрузить sql-сниппеты с runnable: true"
+    )
     parser.add_argument("--apply", action="store_true", help="записать контент в БД")
-    parser.add_argument("--dry-run", action="store_true", help="с --apply: выполнить и откатить транзакцию")
-    parser.add_argument("--delete-legacy", action="store_true", help="с --apply: удалить глобальные вопросы (user_id IS NULL), которых нет в content/; печатает список и число затронутых completions/favorites")
-    parser.add_argument("--yes", action="store_true", help="с --delete-legacy: не спрашивать подтверждение")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="с --apply: выполнить и откатить транзакцию"
+    )
+    parser.add_argument(
+        "--delete-legacy",
+        action="store_true",
+        help="с --apply: удалить глобальные вопросы (user_id IS NULL), которых нет в content/; печатает список и число затронутых completions/favorites",
+    )
+    parser.add_argument(
+        "--yes", action="store_true", help="с --delete-legacy: не спрашивать подтверждение"
+    )
     args = parser.parse_args()
 
     content = load_content(args.content_dir)
@@ -114,7 +137,11 @@ def main() -> int:
 
         kwargs = {"confirm": None} if args.yes else {}
         try:
-            asyncio.run(apply_content(content, dry_run=args.dry_run, delete_legacy=args.delete_legacy, **kwargs))
+            asyncio.run(
+                apply_content(
+                    content, dry_run=args.dry_run, delete_legacy=args.delete_legacy, **kwargs
+                )
+            )
         except LegacyDeleteAborted as exc:
             print(exc)
             return 1

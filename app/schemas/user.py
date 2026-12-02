@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
-from pydantic import BaseModel, EmailStr, Field, field_validator
-from typing import ClassVar, Optional
+from typing import ClassVar
 from uuid import UUID
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.core.configs import settings
 from app.db.models.auth import UserRole
@@ -14,13 +15,13 @@ def normalize_email(value):
 
 def check_password_strength(v: str) -> str:
     if not any(c.islower() for c in v):
-        raise ValueError('Пароль должен содержать хотя бы одну строчную букву')
+        raise ValueError("Пароль должен содержать хотя бы одну строчную букву")
     if not any(c.isupper() for c in v):
-        raise ValueError('Пароль должен содержать хотя бы одну заглавную букву')
+        raise ValueError("Пароль должен содержать хотя бы одну заглавную букву")
     if not any(c.isdigit() for c in v):
-        raise ValueError('Пароль должен содержать хотя бы одну цифру')
+        raise ValueError("Пароль должен содержать хотя бы одну цифру")
     if not any(c in "!@#$%^&*()_+-=[]{}|;:,.<>?" for c in v):
-        raise ValueError('Пароль должен содержать хотя бы один специальный символ')
+        raise ValueError("Пароль должен содержать хотя бы один специальный символ")
     return v
 
 
@@ -30,87 +31,62 @@ class UserBase(BaseModel):
     Базовая схема пользователя
     Ипользуется для общих полей пользователя (for response models).
     """
-    first_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Имя пользователя"
-    )
-    last_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Фамилия пользователя"
-    )
-    email: EmailStr = Field(
-        ...,
-        description="Email пользователя"
-    )
-    avatar_url: Optional[str] = Field(
-        None,
-        max_length=500,
-        description="URL аватарки пользователя"
-    )
+
+    first_name: str = Field(..., min_length=2, max_length=100, description="Имя пользователя")
+    last_name: str = Field(..., min_length=2, max_length=100, description="Фамилия пользователя")
+    email: EmailStr = Field(..., description="Email пользователя")
+    avatar_url: str | None = Field(None, max_length=500, description="URL аватарки пользователя")
 
 
 # ==================== Register Schema ====================
 class UserCreate(UserBase):
     """Схема для создания пользователя."""
-    password: str = Field(
-        ..., 
-        min_length=8,
-        max_length=128,
-        description="Пароль пользователя"
-    )
+
+    password: str = Field(..., min_length=8, max_length=128, description="Пароль пользователя")
 
     disposable_domains: ClassVar[set[str]] = {
-        'tempmail.com', '10minutemail.com', 'guerrillamail.com',
-        'mailinator.com', 'yopmail.com', 'dispostable.com',
-        'trashmail.com', 'sharklasers.com'
+        "tempmail.com",
+        "10minutemail.com",
+        "guerrillamail.com",
+        "mailinator.com",
+        "yopmail.com",
+        "dispostable.com",
+        "trashmail.com",
+        "sharklasers.com",
     }
-    
-    @field_validator('password')
+
+    @field_validator("password")
     @classmethod
     def validate_password(cls, v: str) -> str:
         return check_password_strength(v)
 
-    @field_validator('email', mode='before')
+    @field_validator("email", mode="before")
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
-    
-    @field_validator('email')
+
+    @field_validator("email")
     @classmethod
     def validate_email_domain(cls, v: str) -> str:
-        local_part, domain = v.rsplit('@', 1)
+        local_part, domain = v.rsplit("@", 1)
         domain = domain.lower()
 
         if domain in cls.disposable_domains:
-            raise ValueError('Использование временных email запрещено')
+            raise ValueError("Использование временных email запрещено")
 
         return v
 
 
 # ==================== Login Schema ====================
 class UserLogin(BaseModel):
-    email: EmailStr = Field(
-        ...,
-        min_length=1,
-        max_length=100,
-        description="Email пользователя"
-    )
+    email: EmailStr = Field(..., min_length=1, max_length=100, description="Email пользователя")
 
-    @field_validator('email', mode='before')
+    @field_validator("email", mode="before")
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
 
-    password: str = Field(
-        ...,
-        min_length=1,
-        max_length=128,
-        description="Пароль пользователя"
-    )
+    password: str = Field(..., min_length=1, max_length=128, description="Пароль пользователя")
 
 
 class UserInternal(BaseModel):
@@ -121,12 +97,12 @@ class UserInternal(BaseModel):
     last_name: str
     is_active: bool
     failed_login_attempts: int
-    locked_until: Optional[datetime]
-    last_login: Optional[datetime]
+    locked_until: datetime | None
+    last_login: datetime | None
 
-    @field_validator('locked_until', 'last_login', mode='before')
+    @field_validator("locked_until", "last_login", mode="before")
     @classmethod
-    def ensure_timezone(cls, v: Optional[datetime]) -> Optional[datetime]:
+    def ensure_timezone(cls, v: datetime | None) -> datetime | None:
         if v is None:
             return None
         # Если datetime naive (без часового пояса) - добавляем UTC
@@ -142,46 +118,37 @@ class UserInternal(BaseModel):
 class UserMe(UserBase):
     id: UUID
     role: UserRole = Field(
-        ..., 
+        ...,
         description="Роль пользователя",
     )
     email_verified: bool = Field(
-        ..., 
+        ...,
         description="Подтвержден ли email",
     )
     is_active: bool = Field(
-        ..., 
+        ...,
         description="Активен ли пользователь",
     )
     is_admin: bool = Field(
-        ..., 
+        ...,
         description="Является ли администратором",
     )
-    last_login: Optional[datetime] = Field(None, description="Последний вход")
-    
+    last_login: datetime | None = Field(None, description="Последний вход")
+
     class Config:
         from_attributes = True
 
 
 class UserUpdate(BaseModel):
     """Схема для обновления профиля пользователя"""
-    first_name: Optional[str] = Field(
-        None,
-        min_length=2,
-        max_length=100,
-        description="Имя пользователя"
+
+    first_name: str | None = Field(
+        None, min_length=2, max_length=100, description="Имя пользователя"
     )
-    last_name: Optional[str] = Field(
-        None,
-        min_length=2,
-        max_length=100,
-        description="Фамилия пользователя"
+    last_name: str | None = Field(
+        None, min_length=2, max_length=100, description="Фамилия пользователя"
     )
-    avatar_url: Optional[str] = Field(
-        None,
-        max_length=500,
-        description="URL аватарки пользователя"
-    )
+    avatar_url: str | None = Field(None, max_length=500, description="URL аватарки пользователя")
 
 
 # ==================== Auth Schemas ====================
@@ -192,48 +159,30 @@ class Token(BaseModel):
     expires_in: int = settings.auth.access_token_expire_minutes * 60
 
 
-
 class UserAdminBase(BaseModel):
     id: UUID
-    first_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Имя пользователя"
-    )
-    last_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Фамилия пользователя"
-    )
-    email: EmailStr = Field(
-        ...,
-        description="Email пользователя"
-    )
-    avatar_url: Optional[str] = Field(
-        None,
-        max_length=500,
-        description="URL аватарки пользователя"
-    )
+    first_name: str = Field(..., min_length=2, max_length=100, description="Имя пользователя")
+    last_name: str = Field(..., min_length=2, max_length=100, description="Фамилия пользователя")
+    email: EmailStr = Field(..., description="Email пользователя")
+    avatar_url: str | None = Field(None, max_length=500, description="URL аватарки пользователя")
     is_active: bool = Field(
-        ..., 
+        ...,
         description="Активен ли пользователь",
     )
     is_admin: bool = Field(
-        ..., 
+        ...,
         description="Является ли администратором",
     )
-    last_login: Optional[datetime] = Field(
-        None, 
+    last_login: datetime | None = Field(
+        None,
         description="Последний вход",
     )
     role: UserRole = Field(
-        ..., 
+        ...,
         description="Роль пользователя",
     )
     email_verified: bool = Field(
-        ..., 
+        ...,
         description="Подтвержден ли email",
     )
     created_at: datetime
@@ -241,66 +190,50 @@ class UserAdminBase(BaseModel):
 
 
 class UserUpdateAdminBase(BaseModel):
-    @field_validator('email', mode='before', check_fields=False)
+    @field_validator("email", mode="before", check_fields=False)
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
 
-    first_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Имя пользователя"
-    )
-    last_name: str = Field(
-        ..., 
-        min_length=2, 
-        max_length=100,
-        description="Фамилия пользователя"
-    )
-    email: EmailStr = Field(
-        ...,
-        description="Email пользователя"
-    )
-    avatar_url: Optional[str] = Field(
-        None,
-        max_length=500,
-        description="URL аватарки пользователя"
-    )
+    first_name: str = Field(..., min_length=2, max_length=100, description="Имя пользователя")
+    last_name: str = Field(..., min_length=2, max_length=100, description="Фамилия пользователя")
+    email: EmailStr = Field(..., description="Email пользователя")
+    avatar_url: str | None = Field(None, max_length=500, description="URL аватарки пользователя")
     is_active: bool = Field(
-        ..., 
+        ...,
         description="Активен ли пользователь",
     )
     is_admin: bool = Field(
-        False, 
+        False,
         description="Является ли администратором",
     )
-    last_login: Optional[datetime] = Field(
-        None, 
+    last_login: datetime | None = Field(
+        None,
         description="Последний вход",
     )
     role: UserRole = Field(
-        UserRole.USER, 
+        UserRole.USER,
         description="Роль пользователя",
     )
     email_verified: bool = Field(
-        False, 
+        False,
         description="Подтвержден ли email",
     )
 
 
 class UserPatchAdmin(BaseModel):
     """Частичное обновление пользователя админом (только переданные поля)."""
-    first_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    last_name: Optional[str] = Field(None, min_length=2, max_length=100)
-    email: Optional[EmailStr] = None
-    avatar_url: Optional[str] = Field(None, max_length=500)
-    is_active: Optional[bool] = None
-    is_admin: Optional[bool] = None
-    role: Optional[UserRole] = None
-    email_verified: Optional[bool] = None
 
-    @field_validator('email', mode='before')
+    first_name: str | None = Field(None, min_length=2, max_length=100)
+    last_name: str | None = Field(None, min_length=2, max_length=100)
+    email: EmailStr | None = None
+    avatar_url: str | None = Field(None, max_length=500)
+    is_active: bool | None = None
+    is_admin: bool | None = None
+    role: UserRole | None = None
+    email_verified: bool | None = None
+
+    @field_validator("email", mode="before")
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
@@ -309,12 +242,10 @@ class UserPatchAdmin(BaseModel):
 # ==================== Forgot / Reset Password Schemas ====================
 class ForgotPasswordRequest(BaseModel):
     """Схема для запроса восстановления пароля."""
-    email: EmailStr = Field(
-        ...,
-        description="Email пользователя для восстановления пароля"
-    )
 
-    @field_validator('email', mode='before')
+    email: EmailStr = Field(..., description="Email пользователя для восстановления пароля")
+
+    @field_validator("email", mode="before")
     @classmethod
     def lower_email(cls, v):
         return normalize_email(v)
@@ -322,17 +253,15 @@ class ForgotPasswordRequest(BaseModel):
 
 class ForgotPasswordResponse(BaseModel):
     """Одинаковый ответ независимо от того, существует ли аккаунт."""
-    message: str = Field(
-        ...,
-        description="Сообщение об операции"
-    )
+
+    message: str = Field(..., description="Сообщение об операции")
 
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=20, max_length=200, description="Токен из письма")
     new_password: str = Field(..., min_length=8, max_length=128, description="Новый пароль")
 
-    @field_validator('new_password')
+    @field_validator("new_password")
     @classmethod
     def validate_new_password(cls, v: str) -> str:
         return check_password_strength(v)

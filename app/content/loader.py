@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
@@ -14,7 +14,18 @@ from app.validators import validate_content_structure
 
 CONTENT_DIR = Path(__file__).resolve().parents[2] / "content"
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-CODE_LANGUAGES = {"python", "sql", "bash", "html", "css", "json", "yaml", "markdown", "text", "other"}
+CODE_LANGUAGES = {
+    "python",
+    "sql",
+    "bash",
+    "html",
+    "css",
+    "json",
+    "yaml",
+    "markdown",
+    "text",
+    "other",
+}
 # Короче этого ответ считается заготовкой, а не разбором.
 MIN_ANSWER_CHARS = 600
 
@@ -39,20 +50,22 @@ class CompanyEntry(Strict):
 class Block(Strict):
     """Блок контента в авторском формате: ровно одно из p / h / code / info / warning."""
 
-    p: Optional[str] = None
-    h: Optional[str] = None
-    code: Optional[str] = None
-    info: Optional[str] = None
-    warning: Optional[str] = None
-    lang: Optional[str] = None
+    p: str | None = None
+    h: str | None = None
+    code: str | None = None
+    info: str | None = None
+    warning: str | None = None
+    lang: str | None = None
     runnable: bool = False
-    expect: Optional[str] = None
+    expect: str | None = None
 
     @model_validator(mode="after")
-    def check_kind(self) -> "Block":
+    def check_kind(self) -> Block:
         kinds = [k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None]
         if len(kinds) != 1:
-            raise ValueError(f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}")
+            raise ValueError(
+                f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}"
+            )
         text = getattr(self, kinds[0])
         if not text.strip():
             raise ValueError(f"пустой блок {kinds[0]}")
@@ -69,9 +82,11 @@ class Block(Strict):
 
     @property
     def kind(self) -> str:
-        return next(k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None)
+        return next(
+            k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None
+        )
 
-    def to_api(self) -> Dict[str, Any]:
+    def to_api(self) -> dict[str, Any]:
         if self.p is not None:
             return {"type": "paragraph", "data": {"text": self.p.strip()}}
         if self.h is not None:
@@ -93,16 +108,16 @@ class QuestionEntry(Strict):
     title: str = Field(min_length=5, max_length=500)
     category: str
     difficulty: Literal["easy", "medium", "hard"]
-    companies: List[CompanyLink] = Field(default_factory=list)
-    question: List[Block] = Field(min_length=1)
-    answer: List[Block] = Field(min_length=2)
-    sources: List[HttpUrl] = Field(default_factory=list)
+    companies: list[CompanyLink] = Field(default_factory=list)
+    question: list[Block] = Field(min_length=1)
+    answer: list[Block] = Field(min_length=2)
+    sources: list[HttpUrl] = Field(default_factory=list)
 
 
 class RoadmapStep(Strict):
     title: str = Field(min_length=1, max_length=200)
     category: str
-    questions: List[str] = Field(min_length=1)
+    questions: list[str] = Field(min_length=1)
 
 
 class RoadmapEntry(Strict):
@@ -110,18 +125,18 @@ class RoadmapEntry(Strict):
     title: str = Field(min_length=1, max_length=255)
     profession: str = Field(min_length=1, max_length=100)
     description: str
-    steps: List[RoadmapStep] = Field(min_length=1)
+    steps: list[RoadmapStep] = Field(min_length=1)
 
 
 @dataclass
 class Content:
-    categories: List[CategoryEntry] = field(default_factory=list)
-    companies: List[CompanyEntry] = field(default_factory=list)
-    questions: List[QuestionEntry] = field(default_factory=list)
-    roadmaps: List[RoadmapEntry] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
+    categories: list[CategoryEntry] = field(default_factory=list)
+    companies: list[CompanyEntry] = field(default_factory=list)
+    questions: list[QuestionEntry] = field(default_factory=list)
+    roadmaps: list[RoadmapEntry] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
 
-    def company_names(self) -> Dict[str, str]:
+    def company_names(self) -> dict[str, str]:
         return {c.slug: c.name for c in self.companies}
 
 
@@ -130,7 +145,7 @@ def _load_yaml(path: Path) -> Any:
         return yaml.safe_load(f)
 
 
-def _parse(model, data, where: str, errors: List[str]):
+def _parse(model, data, where: str, errors: list[str]):
     try:
         return model.model_validate(data)
     except ValidationError as e:
@@ -181,7 +196,7 @@ def load_content(root: Path = CONTENT_DIR) -> Content:
     return content
 
 
-def _dupes(values: List[str]) -> List[str]:
+def _dupes(values: list[str]) -> list[str]:
     seen, out = set(), set()
     for v in values:
         (out if v in seen else seen).add(v)
@@ -222,7 +237,9 @@ def _cross_check(content: Content) -> None:
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
         answer_chars = sum(len(getattr(b, b.kind)) for b in q.answer)
         if answer_chars < MIN_ANSWER_CHARS:
-            errors.append(f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)")
+            errors.append(
+                f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)"
+            )
         for part, blocks in (("question", q.question), ("answer", q.answer)):
             try:
                 validate_content_structure([b.to_api() for b in blocks])
@@ -244,10 +261,12 @@ def _cross_check(content: Content) -> None:
                 if not q:
                     errors.append(f"{where}: шаг «{step.title}»: нет вопроса {s}")
                 elif q.category != step.category:
-                    errors.append(f"{where}: шаг «{step.title}»: вопрос {s} из категории {q.category}, а шаг из {step.category}")
+                    errors.append(
+                        f"{where}: шаг «{step.title}»: вопрос {s} из категории {q.category}, а шаг из {step.category}"
+                    )
 
 
-def build_answer_blocks(q: QuestionEntry, company_names: Dict[str, str]) -> List[Dict[str, Any]]:
+def build_answer_blocks(q: QuestionEntry, company_names: dict[str, str]) -> list[dict[str, Any]]:
     """Блоки ответа для API: текст ответа, затем источники по компаниям и общие."""
     blocks = [b.to_api() for b in q.answer]
     lines = [f"- {company_names[c.company]}: {c.source}" for c in q.companies]

@@ -1,6 +1,8 @@
 """Публичная витрина вопросов и компаний."""
+
 from fastapi import APIRouter
 from sqlalchemy import func, select
+
 from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.question import Category, Company, Question, QuestionCompany
@@ -8,31 +10,74 @@ from app.schemas.home import HomeResponse
 
 router = APIRouter(prefix=f"{settings.app.api_prefix}/home", tags=["Home"])
 
+
 @router.get("/", response_model=HomeResponse)
 async def get_home(session: SessionDep):
-    questions_count = await session.scalar(select(func.count()).select_from(Question).where(Question.is_published.is_(True)))
-    companies_count = await session.scalar(select(func.count()).select_from(Company).where(Company.is_active.is_(True)))
+    questions_count = await session.scalar(
+        select(func.count()).select_from(Question).where(Question.is_published.is_(True))
+    )
+    companies_count = await session.scalar(
+        select(func.count()).select_from(Company).where(Company.is_active.is_(True))
+    )
     counts = (
-        select(QuestionCompany.company_id.label("company_id"), func.count(QuestionCompany.question_id).label("questions_count"))
+        select(
+            QuestionCompany.company_id.label("company_id"),
+            func.count(QuestionCompany.question_id).label("questions_count"),
+        )
         .join(Question, Question.id == QuestionCompany.question_id)
         .where(Question.is_published.is_(True))
         .group_by(QuestionCompany.company_id)
         .subquery()
     )
     companies_with_questions_count = await session.scalar(
-        select(func.count()).select_from(Company).join(counts, counts.c.company_id == Company.id).where(Company.is_active.is_(True))
+        select(func.count())
+        .select_from(Company)
+        .join(counts, counts.c.company_id == Company.id)
+        .where(Company.is_active.is_(True))
     )
-    rows = (await session.execute(
-        select(Company.id, Company.slug, Company.name, Company.logo_url, counts.c.questions_count)
-        .join(counts, counts.c.company_id == Company.id).where(Company.is_active.is_(True))
-        .order_by(counts.c.questions_count.desc(), Company.name.asc(), Company.id.asc()).limit(6)
-    )).mappings().all()
-    categories = (await session.execute(
-        select(Category.slug, Category.name, func.count(Question.id).label("questions_count"))
-        .outerjoin(Question, (Question.category_id == Category.id) & Question.is_published.is_(True))
-        .where(Category.is_active.is_(True)).group_by(Category.id, Category.slug, Category.name)
-        .order_by(func.count(Question.id).desc(), Category.name.asc(), Category.id.asc())
-    )).mappings().all()
-    return {"stats": {"questions_count": questions_count, "companies_count": companies_count,
-                      "companies_with_questions_count": companies_with_questions_count},
-            "categories": categories, "companies": rows}
+    rows = (
+        (
+            await session.execute(
+                select(
+                    Company.id,
+                    Company.slug,
+                    Company.name,
+                    Company.logo_url,
+                    counts.c.questions_count,
+                )
+                .join(counts, counts.c.company_id == Company.id)
+                .where(Company.is_active.is_(True))
+                .order_by(counts.c.questions_count.desc(), Company.name.asc(), Company.id.asc())
+                .limit(6)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    categories = (
+        (
+            await session.execute(
+                select(
+                    Category.slug, Category.name, func.count(Question.id).label("questions_count")
+                )
+                .outerjoin(
+                    Question,
+                    (Question.category_id == Category.id) & Question.is_published.is_(True),
+                )
+                .where(Category.is_active.is_(True))
+                .group_by(Category.id, Category.slug, Category.name)
+                .order_by(func.count(Question.id).desc(), Category.name.asc(), Category.id.asc())
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return {
+        "stats": {
+            "questions_count": questions_count,
+            "companies_count": companies_count,
+            "companies_with_questions_count": companies_with_questions_count,
+        },
+        "categories": categories,
+        "companies": rows,
+    }

@@ -1,12 +1,14 @@
 """Утилиты для работы с данными."""
+
 import json
-from uuid import UUID
-from datetime import datetime, date
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
 from enum import Enum
-from slugify import slugify
+from typing import Any
+from uuid import UUID
+
 from fastapi.responses import JSONResponse as FastAPIJSONResponse
+from slugify import slugify
 
 
 def generate_slug(text: str) -> str:
@@ -16,7 +18,7 @@ def generate_slug(text: str) -> str:
 
 class CustomJSONEncoder(json.JSONEncoder):
     """Кастомный JSON encoder для поддержки UUID, datetime и других типов."""
-    
+
     def default(self, obj: Any) -> Any:
         if isinstance(obj, UUID):
             return str(obj)
@@ -28,17 +30,17 @@ class CustomJSONEncoder(json.JSONEncoder):
             return float(obj)
         if isinstance(obj, Enum):
             return obj.value
-        if hasattr(obj, '__dict__'):
-            return {k: v for k, v in obj.__dict__.items() if not k.startswith('_')}
+        if hasattr(obj, "__dict__"):
+            return {k: v for k, v in obj.__dict__.items() if not k.startswith("_")}
         return super().default(obj)
 
 
 class JSONResponse(FastAPIJSONResponse):
     """Кастомный JSON Response с поддержкой UUID."""
-    
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-    
+
     def render(self, content: Any) -> bytes:
         return json.dumps(
             content,

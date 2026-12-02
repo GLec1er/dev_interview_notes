@@ -1,8 +1,8 @@
-import asyncio
-from datetime import datetime, timedelta
 import os
 import shutil
 import sys
+from datetime import datetime, timedelta
+
 from loguru import logger
 
 
@@ -31,7 +31,7 @@ def configure_logger():
         "WARNING": "<yellow>",
         "ERROR": "<red>",
         "CRITICAL": "<bold><red>",
-        "SUCCESS": "<green>"
+        "SUCCESS": "<green>",
     }
 
     for level, color in level_colors.items():
@@ -49,7 +49,6 @@ def configure_logger():
         ),
     )
 
-
     # ERROR file output
     logger.add(
         "logs/errors_{time:YYYY-MM-DD}.log",
@@ -57,7 +56,7 @@ def configure_logger():
         retention="14 days",
         compression="zip",
         level="ERROR",
-        format="{time:YYYY-MM-DD HH:mm:ss} | {level} | {name}:{function}:{line} - {message}"
+        format="{time:YYYY-MM-DD HH:mm:ss} | {level} | {name}:{function}:{line} - {message}",
     )
 
     logger.info("📟 Loger initialized successfully!")

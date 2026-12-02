@@ -8,11 +8,11 @@ as the latest revision. Otherwise apply pending migrations.
 
 import asyncio
 
-from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect
 
 import app.db.models  # noqa: F401  (registers all tables on Base.metadata)
+from alembic import command
 from app.db.database import engine
 from app.db.models.base import Base
 

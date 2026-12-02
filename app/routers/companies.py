@@ -5,24 +5,22 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.configs import settings
+from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.db.models.question import LevelCompanyInterview
+from app.schemas.base import PaginationParams
 from app.schemas.company import (
     CompanyCreate,
     CompanyListResponse,
     CompanyQuestionsResponse,
     CompanyResponse,
     CompanyUpdate,
-    CompanyWithQuestionsResponse,
 )
-from app.schemas.base import PaginationParams
 from app.schemas.question import QuestionResponse
 from app.services.auth import CurrentActiveUser
 from app.services.company import CompanyService
-from app.core.loggers import log
-from app.core.configs import settings
-
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/companies",
@@ -43,13 +41,13 @@ async def create_company(
     session: SessionDep,
 ):
     """Создать новую компанию.
-    
+
     Args:
         data: Данные для создания компании
-        
+
     Returns:
         CompanyResponse с созданной компанией
-        
+
     Raises:
         HTTPException: Если компания с таким слагом уже существует
     """
@@ -87,11 +85,11 @@ async def get_companies(
     include_inactive: bool = False,
 ):
     """Получить список компаний.
-    
+
     Args:
         pagination: Параметры пагинации
         include_inactive: Включать неактивные компании
-        
+
     Returns:
         CompanyListResponse со списком компаний
     """
@@ -130,11 +128,11 @@ async def get_companies_with_questions(
     has_questions: bool | None = None,
 ):
     """Получить список компаний с информацией о количестве вопросов.
-    
+
     Args:
         pagination: Параметры пагинации
         include_inactive: Включать неактивные компании
-        
+
     Returns:
         CompanyListResponse со списком компаний с информацией о вопросах
     """
@@ -142,7 +140,10 @@ async def get_companies_with_questions(
         service = CompanyService.from_session(session)
         normalized_query = (q or "").strip()
         if len(normalized_query) > 200:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="q must be at most 200 characters")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="q must be at most 200 characters",
+            )
         return await service.get_with_questions(
             level=level,
             current_user=current_user,
@@ -177,13 +178,13 @@ async def get_company(
     company_id: UUID,
 ):
     """Получить компанию по ID.
-    
+
     Args:
         company_id: UUID компании
-        
+
     Returns:
         CompanyResponse с информацией о компании
-        
+
     Raises:
         HTTPException: Если компания не найдена
     """
@@ -219,14 +220,14 @@ async def update_company(
     data: CompanyUpdate,
 ):
     """Обновить компанию.
-    
+
     Args:
         company_id: UUID компании
         data: Данные для обновления
-        
+
     Returns:
         CompanyResponse с обновленной компанией
-        
+
     Raises:
         HTTPException: Если компания не найдена или слаг не уникален
     """
@@ -260,10 +261,10 @@ async def delete_company(
     company_id: UUID,
 ):
     """Удалить компанию.
-    
+
     Args:
         company_id: UUID компании
-        
+
     Raises:
         HTTPException: Если компания не найдена
     """
@@ -296,14 +297,14 @@ async def get_company_questions(
     pagination: PaginationParams = Depends(),
 ):
     """Получить вопросы компании.
-    
+
     Args:
         company_id: UUID компании
         pagination: Параметры пагинации
-        
+
     Returns:
         Список вопросов компании
-        
+
     Raises:
         HTTPException: Если компания не найдена
     """

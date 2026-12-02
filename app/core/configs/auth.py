@@ -1,27 +1,28 @@
 """Конфигурация авторизации/аутентификации."""
 
+from functools import lru_cache
+
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings
-from functools import lru_cache
 
 
 class AuthSettings(BaseSettings):
     """Настройки приложения."""
-    
+
     secret_key: SecretStr = Field(
         default=SecretStr("secretkey1234567890"),
         description="Секретный ключ для JWT",
     )
     algorithm: str = Field(
-        default="HS256", 
+        default="HS256",
         description="Алгоритм шифрования",
     )
     access_token_expire_minutes: int = Field(
-        default=30, 
+        default=30,
         description="Время жизни токена в минутах",
     )
     refresh_token_expire_days: int = Field(
-        default=7, 
+        default=7,
         description="Время жизни refresh токена в днях",
     )
     refresh_secret_key: SecretStr = Field(
@@ -34,11 +35,8 @@ class AuthSettings(BaseSettings):
         default=5,
         description="Лимит попыток",
     )
-    lock_duration_minutes: int = Field(
-        default=15,
-        description="Длительность блокировки в минутах"
-    )
-    
+    lock_duration_minutes: int = Field(default=15, description="Длительность блокировки в минутах")
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
@@ -46,7 +44,7 @@ class AuthSettings(BaseSettings):
         extra = "ignore"  # Игнорировать лишние переменные
 
 
-@lru_cache()
+@lru_cache
 def get_auth_settings() -> AuthSettings:
     """Получить кешированные настройки приложения."""
     return AuthSettings()

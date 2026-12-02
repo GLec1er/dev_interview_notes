@@ -5,15 +5,17 @@
 
 from enum import Enum
 from functools import wraps
-from typing import Optional
+
 from fastapi import Depends, HTTPException, status
-from app.db.models.auth import User, UserRole
+
 from app.core.loggers import log
+from app.db.models.auth import User, UserRole
 from app.services.auth import CurrentActiveUser
 
 
 class Permission(str, Enum):
     """Разрешения (permissions)."""
+
     CREATE = "create"
     READ = "read"
     UPDATE = "update"
@@ -23,6 +25,7 @@ class Permission(str, Enum):
 
 class ResourceType(str, Enum):
     """Типы ресурсов."""
+
     USER = "user"
     QUESTION = "question"
     ANSWER = "answer"
@@ -33,27 +36,27 @@ class ResourceType(str, Enum):
 class Authorizer:
     """
     Универсальный валидатор прав доступа для эндпоинтов.
-    
+
     Поддерживает проверку:
     - Ролей (admin, moderator, user)
     - Разрешений (create, read, update, delete)
     - Контекстных правил (владелец ресурса)
-    
+
     Примеры использования:
-    
+
     1. Проверка роли:
         authorizer.check_role(
-            user, 
+            user,
             UserRole.ADMIN,
         )
-    
+
     2. Проверка разрешения:
         authorizer.check_permission(
-            user, 
-            Permission.DELETE, 
+            user,
+            Permission.DELETE,
             ResourceType.QUESTION,
         )
-    
+
     3. Комбинированная проверка:
         authorizer.check_access(
             user=user,
@@ -62,7 +65,7 @@ class Authorizer:
             resource_type=ResourceType.QUESTION
         )
     """
-    
+
     # Матрица разрешений: роль -> ресурс -> разрешения
     ROLE_PERMISSIONS = {
         UserRole.USER: {
@@ -81,7 +84,7 @@ class Authorizer:
             ],
         },
     }
-    
+
     @staticmethod
     def check_role(
         user: User,
@@ -90,32 +93,31 @@ class Authorizer:
     ) -> bool:
         """
         Проверить роль пользователя.
-        
+
         Args:
             user: Объект пользователя
             required_role: Требуемая роль
             raise_exception: Выбросить исключение при отсутствии доступа
-            
+
         Returns:
             True если роль совпадает, False иначе
-            
+
         Raises:
             HTTPException: Если raise_exception=True и доступ запрещен
         """
         has_access = user.role == required_role
-        
+
         if not has_access and raise_exception:
             log.warning(
-                f"🚫 Доступ запрещен: пользователь {user.email} "
-                f"не имеет роль {required_role}"
+                f"🚫 Доступ запрещен: пользователь {user.email} не имеет роль {required_role}"
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Required role: {required_role}",
             )
-        
+
         return has_access
-    
+
     @staticmethod
     def check_permission(
         user: User,
@@ -125,25 +127,25 @@ class Authorizer:
     ) -> bool:
         """
         Проверить разрешение пользователя на ресурс.
-        
+
         Args:
             user: Объект пользователя
             permission: Требуемое разрешение
             resource_type: Тип ресурса
             raise_exception: Выбросить исключение при отсутствии доступа
-            
+
         Returns:
             True если разрешение есть, False иначе
-            
+
         Raises:
             HTTPException: Если raise_exception=True и доступ запрещен
         """
         # Получаем разрешения для роли пользователя
         role_perms = Authorizer.ROLE_PERMISSIONS.get(user.role, {})
         resource_perms = role_perms.get(resource_type, [])
-        
+
         has_access = permission in resource_perms
-        
+
         if not has_access and raise_exception:
             log.warning(
                 f"🚫 Доступ запрещен: пользователь {user.email} "
@@ -153,22 +155,22 @@ class Authorizer:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Permission denied: {permission} on {resource_type}",
             )
-        
+
         return has_access
 
     @staticmethod
     def check_access(
         user: User,
-        required_role: Optional[UserRole],
-        required_permission: Optional[Permission],
-        resource_type: Optional[ResourceType],
+        required_role: UserRole | None,
+        required_permission: Permission | None,
+        resource_type: ResourceType | None,
         raise_exception: bool = True,
     ) -> bool:
         """
         Комбинированная проверка доступа.
-        
+
         Проверяет все указанные условия (AND логика).
-        
+
         Args:
             user: Объект пользователя
             required_role: Требуемая роль
@@ -176,42 +178,38 @@ class Authorizer:
             resource_type: Тип ресурса
 
             raise_exception: Выбросить исключение при отсутствии доступа (опционально)
-            
+
         Returns:
             True если все условия выполнены, False иначе
-            
+
         Raises:
             HTTPException: Если raise_exception=True и доступ запрещен
         """
         try:
             if user.is_admin:
                 return True
-            
+
             # Проверка роли
             if required_role:
                 Authorizer.check_role(
-                    user, 
-                    required_role, 
+                    user,
+                    required_role,
                     raise_exception=True,
                 )
-            
+
             # Проверка разрешения
             if required_permission and resource_type:
                 Authorizer.check_permission(
-                    user, 
-                    required_permission, 
-                    resource_type, 
-                    raise_exception=True
+                    user, required_permission, resource_type, raise_exception=True
                 )
-            
+
             log.debug(f"✅ Доступ разрешен для пользователя {user.email}")
             return True
-            
+
         except HTTPException:
             if raise_exception:
                 raise
             return False
-    
 
     # ================================ Check methods ================================ #
     @staticmethod
@@ -222,27 +220,22 @@ class Authorizer:
     ) -> bool:
         """
         Проверить, может ли пользователь выполнить действие.
-        
+
         Args:
             user: Объект пользователя
             action: Действие (разрешение)
             resource_type: Тип ресурса
-            
+
         Returns:
             True если действие разрешено, False иначе
         """
         try:
             # Проверяем разрешение
-            if not Authorizer.check_permission(
-                user, 
-                action, 
-                resource_type, 
-                raise_exception=False
-            ):
+            if not Authorizer.check_permission(user, action, resource_type, raise_exception=False):
                 return False
-            
+
             return True
-            
+
         except Exception as e:
             log.error(f"❌ Ошибка при проверке доступа: {e}")
             return False
@@ -252,37 +245,36 @@ authorizer = Authorizer()
 
 
 def check_permission(
-    required_role: Optional[UserRole] = None,
-    required_permission: Optional[Permission] = None,
-    resource_type: Optional[ResourceType] = None,
+    required_role: UserRole | None = None,
+    required_permission: Permission | None = None,
+    resource_type: ResourceType | None = None,
 ):
     """
     Декоратор для проверки прав доступа к эндпоинту.
-    
+
     Args:
         required_role: Требуемая роль
         required_permission: Требуемое разрешение
         resource_type: Тип ресурса
         check_ownership: Проверять ли владение (True если ресурс принадлежит пользователю)
     """
+
     def decorator(func):
         @wraps(func)
-        async def wrapper(
-            *args,
-            current_user: User = Depends(CurrentActiveUser),
-            **kwargs
-        ):  
+        async def wrapper(*args, current_user: User = Depends(CurrentActiveUser), **kwargs):
             Authorizer.check_access(
                 user=current_user,
                 required_role=required_role,
                 required_permission=required_permission,
                 resource_type=resource_type,
             )
-            
+
             return await func(
-                *args, 
-                current_user=current_user, 
+                *args,
+                current_user=current_user,
                 **kwargs,
             )
+
         return wrapper
+
     return decorator

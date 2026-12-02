@@ -1,19 +1,20 @@
 # alembic/env.py
 import asyncio
+import sys
 from logging.config import fileConfig
+from pathlib import Path
+
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
+
 from alembic import context
-import sys
-import os
-from pathlib import Path
 
 # Добавляем корень проекта в Python path
 sys.path.append(str(Path(__file__).parent.parent))
 
-from app.db.models.base import Base
 from app.core.configs import settings
+from app.db.models.base import Base
 
 # Загружаем конфигурацию Alembic
 config = context.config
@@ -27,6 +28,7 @@ config.set_main_option("sqlalchemy.url", settings.database.database_url)
 
 # Указываем метаданные
 target_metadata = Base.metadata
+
 
 def run_migrations_offline() -> None:
     """Запуск миграций в офлайн-режиме."""
@@ -42,6 +44,7 @@ def run_migrations_offline() -> None:
 
     with context.begin_transaction():
         context.run_migrations()
+
 
 def do_run_migrations(connection: Connection) -> None:
     """Запуск миграций."""
@@ -61,6 +64,7 @@ def do_run_migrations(connection: Connection) -> None:
     with context.begin_transaction():
         context.run_migrations()
 
+
 async def run_async_migrations() -> None:
     """Асинхронный запуск миграций."""
     connectable = async_engine_from_config(
@@ -74,9 +78,11 @@ async def run_async_migrations() -> None:
 
     await connectable.dispose()
 
+
 def run_migrations_online() -> None:
     """Запуск миграций в онлайн-режиме."""
     asyncio.run(run_async_migrations())
+
 
 if context.is_offline_mode():
     run_migrations_offline()

@@ -2,25 +2,25 @@ import asyncio
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Any
+from typing import Any
 
 from fastapi import BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import SecurityUtils
-from app.schemas.user import UserCreate, UserLogin
 from app.core.configs import settings
+from app.core.loggers import log
 from app.repositories.password_reset import PasswordResetRepository
 from app.repositories.user import UserRepository
+from app.schemas.user import UserCreate, UserLogin
 from app.services.email import EmailService
-from app.core.loggers import log
 
 
 class AuthService:
     """Сервис аутентификации."""
-    
+
     def __init__(
-        self, 
+        self,
         user_repository: UserRepository,
         security: SecurityUtils,
         email_service: EmailService = None,
@@ -28,7 +28,7 @@ class AuthService:
         self.user_repository = user_repository
         self.security = security
         self.email_service = email_service or EmailService()
-    
+
     @classmethod
     def from_session(cls, session: AsyncSession) -> "AuthService":
         """Создать сервис из сессии."""
@@ -36,31 +36,30 @@ class AuthService:
         security = SecurityUtils()
         email_service = EmailService()
         return cls(user_repository, security, email_service)
-    
+
     async def register(
-        self, 
+        self,
         user_data: UserCreate,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Регистрация нового пользователя."""
         try:
             user = await self.user_repository.create(user_data=user_data)
             log.info(f"✅ Пользователь зарегистрирован: {user.email}")
             return user
-            
+
         except ValueError as e:
             log.warning(f"⚠️ Ошибка валидации: {e}")
             raise
         except Exception as e:
             log.error(f"❌ Неожиданная ошибка: {e}")
             raise ValueError("Внутренняя ошибка сервера")
-    
 
     async def login(
-        self, 
+        self,
         login_data: UserLogin,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Аутентификация пользователя"""
-        
+
         current_time = datetime.now(timezone.utc)
 
         try:
@@ -77,7 +76,7 @@ class AuthService:
 
             # 2. Проверяем/разблокируем при необходимости
             await self.user_repository.unlock_user_if_expired(user.id)
-            
+
             # 3. Перечитываем пользователя после возможной разблокировки
             user = await self.user_repository.get(user.id)
             if not user:
@@ -86,23 +85,33 @@ class AuthService:
             # 4. Проверяем, не заблокирован ли он сейчас
             if user.locked_until and user.locked_until > current_time:
                 lock_time_min = (user.locked_until - current_time).total_seconds() // 60
-                log.warning(f"🚫 Заблокированный аккаунт: {user.email}, осталось: {int(lock_time_min)} мин")
-                raise ValueError(f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes")
+                log.warning(
+                    f"🚫 Заблокированный аккаунт: {user.email}, осталось: {int(lock_time_min)} мин"
+                )
+                raise ValueError(
+                    f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes"
+                )
 
             # 5. Проверяем пароль
             # Ошибки бэкенда хеширования не глушим: это 500, а не «неверный пароль»
-            password_valid = await self.security.averify_password(login_data.password, user.password)
+            password_valid = await self.security.averify_password(
+                login_data.password, user.password
+            )
 
             if not password_valid:
                 # 6. 💥 Атомарно обрабатываем неудачную попытку
-                attempts, locked_until = await self.user_repository.increment_failed_login_attempts(user.id)
-                
+                attempts, locked_until = await self.user_repository.increment_failed_login_attempts(
+                    user.id
+                )
+
                 # После увеличения счетчика проверяем, не заблокировался ли пользователь
                 if locked_until and locked_until > current_time:
                     lock_time_min = (locked_until - current_time).total_seconds() // 60
                     log.warning(f"🚫 Аккаунт заблокирован после {attempts} попыток: {user.email}")
-                    raise ValueError(f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes")
-                
+                    raise ValueError(
+                        f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes"
+                    )
+
                 log.warning(f"⚠️ Неверный пароль: {user.email}, попытка #{attempts}")
                 raise ValueError("Invalid credentials")
 
@@ -117,15 +126,14 @@ class AuthService:
                 "user": user,
                 "tokens": self.security.create_tokens(user.id, user.token_version),
             }
-            
+
         except ValueError as e:
             log.warning(f"⚠️ Ошибка входа: {str(e)[:50]}")
             raise
         except Exception as e:
             log.error(f"❌ Неожиданная ошибка при входе: {e}")
             raise
-    
-    
+
     @staticmethod
     def hash_reset_token(token: str) -> str:
         return hashlib.sha256(token.encode()).hexdigest()
@@ -159,10 +167,7 @@ class AuthService:
         await reset_repo.create(user.id, self.hash_reset_token(token), expires_at)
         await self.user_repository.session.commit()
 
-        reset_url = (
-            f"{settings.email.frontend_base_url.rstrip('/')}"
-            f"/reset-password?token={token}"
-        )
+        reset_url = f"{settings.email.frontend_base_url.rstrip('/')}/reset-password?token={token}"
         background_tasks.add_task(
             self.email_service.send_password_reset_email,
             user.email,

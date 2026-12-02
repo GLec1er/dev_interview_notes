@@ -1,5 +1,4 @@
 import unittest
-from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -35,7 +34,11 @@ class PasswordHashingTests(unittest.IsolatedAsyncioTestCase):
 class LoginDoesNotSwallowBackendErrors(unittest.IsolatedAsyncioTestCase):
     async def test_backend_error_is_not_reported_as_invalid_credentials(self):
         user = SimpleNamespace(
-            id=1, email="a@b.com", password="$2b$12$x", locked_until=None, first_name="A",
+            id=1,
+            email="a@b.com",
+            password="$2b$12$x",
+            locked_until=None,
+            first_name="A",
         )
         repo = MagicMock()
         repo.get_by = AsyncMock(return_value=user)

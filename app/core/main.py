@@ -1,29 +1,27 @@
 """Основная точка входа FastAPI приложения."""
 
 from contextlib import asynccontextmanager
-from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.core.configs import settings
-from app.core.middleware import CookieAuthMiddleware
-from app.db.models.base import Base
-from app.db.database import engine
 from app.core.auth import check_password_backend
+from app.core.configs import settings
 from app.core.loggers import log
-from app.routers.home import router as home_router
-from app.routers.questions import router as question_router
+from app.core.middleware import CookieAuthMiddleware
+from app.db.database import engine
 from app.routers.answers import router as answer_router
+from app.routers.auth import router as auth_router
 from app.routers.category import router as category_router
 from app.routers.companies import router as companies_router
-from app.routers.auth import router as auth_router
-from app.routers.users import router as users_router
+from app.routers.home import router as home_router
 from app.routers.question_completion import router as question_completion_router
 from app.routers.question_favorite import router as question_favorite_router
+from app.routers.questions import router as question_router
 from app.routers.roadmap import router as roadmap_router
+from app.routers.users import router as users_router
 
 
 @asynccontextmanager

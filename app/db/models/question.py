@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -13,12 +13,13 @@ from sqlalchemy import (
     Index,
     String,
     func,
+)
+from sqlalchemy import (
     Enum as SQLEnum,
 )
-from sqlalchemy.orm import relationship, Mapped, mapped_column, validates
-from sqlalchemy.ext.associationproxy import association_proxy
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.ext.hybrid import hybrid_property
+from sqlalchemy.ext.associationproxy import association_proxy
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.models.base import Base
 from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
@@ -26,6 +27,7 @@ from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
 
 class DifficultyQuestionLevel(str, Enum):
     """Уровни сложности вопросов."""
+
     EASY = "easy"
     MEDIUM = "medium"
     HARD = "hard"
@@ -33,6 +35,7 @@ class DifficultyQuestionLevel(str, Enum):
 
 class ContentType(str, Enum):
     """Типы блоков контента."""
+
     HEADING = "heading"
     PARAGRAPH = "paragraph"
     CODE = "code"
@@ -43,6 +46,7 @@ class ContentType(str, Enum):
 
 class ProgrammingLanguage(str, Enum):
     """Поддерживаемые языки программирования."""
+
     PYTHON = "python"
     SQL = "sql"
     BASH = "bash"
@@ -57,6 +61,7 @@ class ProgrammingLanguage(str, Enum):
 
 class LevelCompanyInterview(str, Enum):
     """Уровни компаний по сложности интервью."""
+
     JUNIOR = "junior"
     MIDDLE = "middle"
     SENIOR = "senior"
@@ -64,56 +69,36 @@ class LevelCompanyInterview(str, Enum):
 
 class Company(Base):
     """Модель компании."""
-    
+
     __tablename__ = "companies"
-    
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(
-        String(200), 
-        nullable=False, 
-        index=True,
-        comment='Название компании'
+        String(200), nullable=False, index=True, comment="Название компании"
     )
     level: Mapped[LevelCompanyInterview] = mapped_column(
-        SQLEnum(LevelCompanyInterview), 
+        SQLEnum(LevelCompanyInterview),
         nullable=True,
         default=LevelCompanyInterview.JUNIOR.value,
         index=True,
-        comment='Уровень сложности интервью в компании'
+        comment="Уровень сложности интервью в компании",
     )
     slug: Mapped[str] = mapped_column(
-        String(255), 
-        unique=True, 
-        nullable=False, 
-        index=True,
-        comment='Уникальный слаг компании'
+        String(255), unique=True, nullable=False, index=True, comment="Уникальный слаг компании"
     )
-    description: Mapped[Optional[str]] = mapped_column(
-        TEXT,
-        nullable=True,
-        comment='Описание компании'
+    description: Mapped[str | None] = mapped_column(
+        TEXT, nullable=True, comment="Описание компании"
     )
-    logo_url: Mapped[Optional[str]] = mapped_column(
-        String(500),
-        nullable=True,
-        comment='URL логотипа компании'
+    logo_url: Mapped[str | None] = mapped_column(
+        String(500), nullable=True, comment="URL логотипа компании"
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, 
-        default=True, 
-        index=True,
-        comment='Активна ли компания'
+        Boolean, default=True, index=True, comment="Активна ли компания"
     )
-    
+
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -121,30 +106,23 @@ class Company(Base):
         onupdate=func.now(),
         nullable=False,
     )
-    
+
     ############# Relationships #############
-    questions: Mapped[List["Question"]] = relationship(
-        "Question", 
-        back_populates="company",
-        cascade="all, delete-orphan",
-        lazy="dynamic"
+    questions: Mapped[list["Question"]] = relationship(
+        "Question", back_populates="company", cascade="all, delete-orphan", lazy="dynamic"
     )
-    
+
     ############# Validations #############
-    @validates('name')
+    @validates("name")
     def validate_name(self, key, name):
         """Валидация названия компании."""
         if not name or len(name.strip()) == 0:
             raise ValueError("Название компании не может быть пустым")
         return name.strip()
-    
+
     __table_args__ = (
         # Уникальный индекс для slug
-        Index(
-            'idx_companies_slug_active',
-            'slug',
-            'is_active'
-        ),
+        Index("idx_companies_slug_active", "slug", "is_active"),
     )
 
 
@@ -154,48 +132,34 @@ class Question(Base):
     __tablename__ = "questions"
 
     ############# Main fields #############
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(
-        String(500), 
-        nullable=False, 
-        index=True,
-        comment='Заголовок вопроса'
+        String(500), nullable=False, index=True, comment="Заголовок вопроса"
     )
     slug: Mapped[str] = mapped_column(
-        String(255), 
-        unique=True, 
-        nullable=False, 
-        index=True,
-        comment='Уникальный слаг вопроса'
+        String(255), unique=True, nullable=False, index=True, comment="Уникальный слаг вопроса"
     )
-    content: Mapped[List[Dict[str, Any]]] = mapped_column(
-        JSONB,
-        nullable=False,
-        default=list,
-        comment='Блоки контента в структурированном формате'
+    content: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, comment="Блоки контента в структурированном формате"
     )
     difficulty: Mapped[DifficultyQuestionLevel] = mapped_column(
-        SQLEnum(DifficultyQuestionLevel), 
+        SQLEnum(DifficultyQuestionLevel),
         nullable=False,
         index=True,
     )
     is_published: Mapped[bool] = mapped_column(
-        Boolean, 
-        default=False, 
+        Boolean,
+        default=False,
         index=True,
     )
-    
+
     # Связь с компанией
-    company_id: Mapped[Optional[UUID]] = mapped_column(
+    company_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("companies.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
-        comment='ID компании, связанной с вопросом'
+        comment="ID компании, связанной с вопросом",
     )
 
     category_id: Mapped[UUID] = mapped_column(
@@ -203,7 +167,7 @@ class Question(Base):
         ForeignKey("categories.id", ondelete="SET NULL"),
         nullable=False,
         index=True,
-        comment='ID категории вопроса'
+        comment="ID категории вопроса",
     )
 
     user_id: Mapped[UUID] = mapped_column(
@@ -211,14 +175,12 @@ class Question(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
-        comment="ID пользователя"
+        comment="ID пользователя",
     )
 
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -231,28 +193,28 @@ class Question(Base):
     user: Mapped["User"] = relationship(
         "User",
         back_populates="questions",
-        lazy="joined"  # Для быстрой загрузки пользователя
+        lazy="joined",  # Для быстрой загрузки пользователя
     )
 
-    answers: Mapped[List["Answer"]] = relationship(
+    answers: Mapped[list["Answer"]] = relationship(
         "Answer", back_populates="question", cascade="all, delete-orphan"
     )
-    
+
     category: Mapped["Category"] = relationship(
-        "Category", 
+        "Category",
         back_populates="questions",
-        lazy="joined"  # Опционально: загружать категорию вместе с вопросом
+        lazy="joined",  # Опционально: загружать категорию вместе с вопросом
     )
-    
+
     company: Mapped[Optional["Company"]] = relationship(
-        "Company", 
+        "Company",
         back_populates="questions",
-        lazy="joined"  # Опционально: загружать компанию вместе с вопросом
+        lazy="joined",  # Опционально: загружать компанию вместе с вопросом
     )
 
     # Компании, на собеседованиях которых встречался вопрос. Колонка company_id
     # осталась от связи один-ко-многим и больше не заполняется из API.
-    company_links: Mapped[List["QuestionCompany"]] = relationship(
+    company_links: Mapped[list["QuestionCompany"]] = relationship(
         "QuestionCompany",
         back_populates="question",
         cascade="all, delete-orphan",
@@ -260,39 +222,31 @@ class Question(Base):
         order_by="QuestionCompany.created_at",
     )
 
-    completions: Mapped[List[QuestionCompletion]] = relationship(
+    completions: Mapped[list[QuestionCompletion]] = relationship(
         "QuestionCompletion",
         back_populates="question",
         cascade="all, delete-orphan",
-        lazy="dynamic"
+        lazy="dynamic",
     )
 
     favorites: Mapped[list[QuestionFavorite]] = relationship(
-        "QuestionFavorite",
-        back_populates="question",
-        cascade="all, delete-orphan",
-        lazy="dynamic"
-    )
-    
-    # Association proxy для прямого доступа к пользователям
-    completed_by_users = association_proxy(
-        'completions', 
-        'user'
+        "QuestionFavorite", back_populates="question", cascade="all, delete-orphan", lazy="dynamic"
     )
 
     # Association proxy для прямого доступа к пользователям
-    favorited_by_users = association_proxy(
-        'favorites', 
-        'user'
-    )
+    completed_by_users = association_proxy("completions", "user")
+
+    # Association proxy для прямого доступа к пользователям
+    favorited_by_users = association_proxy("favorites", "user")
 
     ############# Validations #############
-    @validates('content')
+    @validates("content")
     def validate_content_blocks(self, key, contents):
         """Валидация блоков контента ответа."""
         from app.validators import validate_content_structure
+
         return validate_content_structure(contents)
-    
+
     # @hybrid_property
     # def has_code(self) -> bool:
     #     """Проверяет, есть ли в вопросе код."""
@@ -300,38 +254,19 @@ class Question(Base):
 
     __table_args__ = (
         # Индекс для поиска по JSON полям
-        Index(
-            'idx_questions_content_gin',
-            'content',
-            postgresql_using='gin'
-        ),
+        Index("idx_questions_content_gin", "content", postgresql_using="gin"),
         # Индекс для сложности и публикации
-        Index(
-            'idx_questions_difficulty_published',
-            'difficulty', 
-            'is_published',
-            'created_at'
-        ),
-        Index(
-            'idx_questions_category',
-            'category_id',
-            'is_published',
-            'created_at'
-        ),
+        Index("idx_questions_difficulty_published", "difficulty", "is_published", "created_at"),
+        Index("idx_questions_category", "category_id", "is_published", "created_at"),
         # Индекс для компании
-        Index(
-            'idx_questions_company',
-            'company_id',
-            'is_published',
-            'created_at'
-        ),
+        Index("idx_questions_company", "company_id", "is_published", "created_at"),
         # Составной индекс для частых запросов по компании и категории
         Index(
-            'idx_questions_company_category',
-            'company_id',
-            'category_id',
-            'is_published',
-            'difficulty'
+            "idx_questions_company_category",
+            "company_id",
+            "category_id",
+            "is_published",
+            "difficulty",
         ),
     )
 
@@ -352,7 +287,7 @@ class QuestionCompany(Base):
         primary_key=True,
         index=True,
     )
-    source_url: Mapped[Optional[str]] = mapped_column(
+    source_url: Mapped[str | None] = mapped_column(
         String(1000),
         nullable=True,
         comment="Публичный источник, где вопрос связан с компанией",
@@ -385,26 +320,19 @@ class Answer(Base):
     __tablename__ = "answers"
 
     ############# Main fields #############
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     question_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("questions.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    content: Mapped[List[Dict[str, Any]]] = mapped_column(
-        JSONB,
-        nullable=False,
-        default=list,
-        comment='Блоки контента в структурированном формате'
+    content: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, comment="Блоки контента в структурированном формате"
     )
     is_published: Mapped[bool] = mapped_column(
-        Boolean, 
-        default=False, 
+        Boolean,
+        default=False,
         index=True,
     )
 
@@ -413,21 +341,19 @@ class Answer(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
-        comment="ID пользователя"
+        comment="ID пользователя",
     )
 
     ############# Relationships #############
     user: Mapped["User"] = relationship(
         "User",
         back_populates="answers",
-        lazy="joined"  # Для быстрой загрузки пользователя
+        lazy="joined",  # Для быстрой загрузки пользователя
     )
 
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -437,10 +363,11 @@ class Answer(Base):
     )
 
     ############# Validations #############
-    @validates('content')
+    @validates("content")
     def validate_content_blocks(self, key, contents):
         """Валидация блоков контента ответа."""
         from app.validators import validate_content_structure
+
         return validate_content_structure(contents)
 
     # Relationships
@@ -453,42 +380,38 @@ class Category(Base):
     __tablename__ = "categories"
 
     ############ Main fields #############
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(
-        String(100), 
-        unique=True, 
-        nullable=False, 
+        String(100),
+        unique=True,
+        nullable=False,
         index=True,
-        comment='Название категории',
+        comment="Название категории",
     )
     description: Mapped[str] = mapped_column(
-        TEXT, 
+        TEXT,
         nullable=True,
-        comment='Описание категории',
+        comment="Описание категории",
     )
     slug: Mapped[str] = mapped_column(
-        String(100), 
-        unique=True, 
-        nullable=False, 
+        String(100),
+        unique=True,
+        nullable=False,
         index=True,
-        comment='Уникальный слаг категории',
+        comment="Уникальный слаг категории",
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean, 
-        default=True, 
+        Boolean,
+        default=True,
         index=True,
-        comment='Активна ли категория',
+        comment="Активна ли категория",
     )
 
-    questions: Mapped[List[Question]] = relationship(
+    questions: Mapped[list[Question]] = relationship(
         "Question",
         back_populates="category",
         cascade="none, delete-orphan",  # Опционально: удалять вопросы при удалении категории
-        lazy="dynamic"
+        lazy="dynamic",
     )
 
 
@@ -531,50 +454,36 @@ class Category(Base):
 
 class Roadmap(Base):
     """Модель дорожной карты профессии."""
-    
+
     __tablename__ = "roadmaps"
-    
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     title: Mapped[str] = mapped_column(
-        String(255),
-        nullable=False,
-        index=True,
-        comment='Название дорожной карты'
+        String(255), nullable=False, index=True, comment="Название дорожной карты"
     )
     slug: Mapped[str] = mapped_column(
         String(255),
         unique=True,
         nullable=False,
         index=True,
-        comment='Уникальный слаг дорожной карты'
+        comment="Уникальный слаг дорожной карты",
     )
     profession: Mapped[str] = mapped_column(
         String(100),
         nullable=False,
         index=True,
-        comment='Профессия/специальность (например: Backend Developer)'
+        comment="Профессия/специальность (например: Backend Developer)",
     )
-    description: Mapped[Optional[str]] = mapped_column(
-        TEXT,
-        nullable=True,
-        comment='Описание дорожной карты'
+    description: Mapped[str | None] = mapped_column(
+        TEXT, nullable=True, comment="Описание дорожной карты"
     )
     is_active: Mapped[bool] = mapped_column(
-        Boolean,
-        default=True,
-        index=True,
-        comment='Активна ли дорожная карта'
+        Boolean, default=True, index=True, comment="Активна ли дорожная карта"
     )
-    
+
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -582,70 +491,56 @@ class Roadmap(Base):
         onupdate=func.now(),
         nullable=False,
     )
-    
+
     ############# Relationships #############
-    roadmap_items: Mapped[List["RoadmapItem"]] = relationship(
+    roadmap_items: Mapped[list["RoadmapItem"]] = relationship(
         "RoadmapItem",
         back_populates="roadmap",
         cascade="all, delete-orphan",
     )
-    
-    __table_args__ = (
-        Index(
-            'idx_roadmaps_profession_active',
-            'profession',
-            'is_active'
-        ),
-    )
+
+    __table_args__ = (Index("idx_roadmaps_profession_active", "profession", "is_active"),)
 
 
 class RoadmapItem(Base):
     """Модель элемента дорожной карты (связь категория-вопросы)."""
-    
+
     __tablename__ = "roadmap_items"
-    
-    id: Mapped[UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid4
-    )
+
+    id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     roadmap_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("roadmaps.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment='ID дорожной карты'
+        comment="ID дорожной карты",
     )
     category_id: Mapped[UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-        comment='ID категории'
+        comment="ID категории",
     )
     # Может содержать выбранные вопросы из категории (JSON array с ID)
-    question_ids: Mapped[Optional[List[str]]] = mapped_column(
+    question_ids: Mapped[list[str] | None] = mapped_column(
         JSONB,
         nullable=True,
         default=list,
-        comment='Список ID вопросов из этой категории (если пусто - все вопросы)'
+        comment="Список ID вопросов из этой категории (если пусто - все вопросы)",
     )
     order: Mapped[int] = mapped_column(
-        nullable=False,
-        default=0,
-        comment='Порядок элемента в дорожной карте'
+        nullable=False, default=0, comment="Порядок элемента в дорожной карте"
     )
-    title: Mapped[Optional[str]] = mapped_column(
+    title: Mapped[str | None] = mapped_column(
         String(200),
         nullable=True,
-        comment='Название шага; если пусто, показывается название категории'
+        comment="Название шага; если пусто, показывается название категории",
     )
-    
+
     ############# Time metadata #############
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        server_default=func.now(),
-        nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -653,18 +548,9 @@ class RoadmapItem(Base):
         onupdate=func.now(),
         nullable=False,
     )
-    
+
     ############# Relationships #############
-    roadmap: Mapped["Roadmap"] = relationship(
-        "Roadmap",
-        back_populates="roadmap_items"
-    )
+    roadmap: Mapped["Roadmap"] = relationship("Roadmap", back_populates="roadmap_items")
     category: Mapped["Category"] = relationship("Category")
-    
-    __table_args__ = (
-        Index(
-            'idx_roadmap_items_roadmap_order',
-            'roadmap_id',
-            'order'
-        ),
-    )
+
+    __table_args__ = (Index("idx_roadmap_items_roadmap_order", "roadmap_id", "order"),)

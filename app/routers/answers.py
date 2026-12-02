@@ -3,31 +3,31 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.authorizer import Permission, ResourceType, check_permission
+from app.core.configs import settings
+from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
-from app.services.auth import CurrentActiveUser
-from app.services.answer import AnswerService
-from app.schemas.base import PaginationParams
 from app.schemas.answer import (
     AnswerCreate,
     AnswerFilterParams,
+    AnswerResponse,
     AnswerSortParams,
     AnswerUpdate,
-    AnswerResponse,
     AnswerUpdateResponse,
 )
-from app.core.loggers import log
-from app.core.configs import settings
-
+from app.schemas.base import PaginationParams
+from app.services.answer import AnswerService
+from app.services.auth import CurrentActiveUser
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
     tags=["Answers"],
 )
 
+
 @router.post(
-    "/{question_id}/answers/", 
-    response_model=AnswerResponse, 
+    "/{question_id}/answers/",
+    response_model=AnswerResponse,
     status_code=status.HTTP_201_CREATED,
     description="Создание нового ответа на вопрос",
 )
@@ -39,22 +39,22 @@ async def create_answer(
     session: SessionDep,
 ):
     """Создать ответ на вопрос.
-    
+
     Args:
         question_id: UUID вопроса
         data: Данные для создания ответа
         session: Сессия БД
-        
+
     Returns:
         AnswerResponse с созданным ответом
-        
+
     Raises:
         HTTPException: Если вопрос не найден
     """
     try:
         service = AnswerService.from_session(session)
         answer = await service.create_answer(
-            question_id, 
+            question_id,
             data,
             current_user,
         )
@@ -74,7 +74,7 @@ async def create_answer(
 
 
 @router.get(
-    "/{question_id}/answers/", 
+    "/{question_id}/answers/",
     response_model=list[AnswerResponse],
     description="Получение всех ответов на вопрос",
 )
@@ -92,17 +92,17 @@ async def get_answers(
     pagination: PaginationParams = Depends(),
 ) -> list[AnswerResponse]:
     """Получить все ответы на вопрос.
-    
+
     Args:
         question_id: UUID вопроса
         session: Сессия БД
         filters: Параметры фильтрации
         sort: Параметры сортировки
         pagination: Параметры пагинации
-        
+
     Returns:
         Список AnswerResponse
-        
+
     Raises:
         HTTPException: Если вопрос не найден
     """
@@ -131,7 +131,7 @@ async def get_answers(
 
 
 @router.get(
-    "/{question_id}/answers/{answer_id}", 
+    "/{question_id}/answers/{answer_id}",
     response_model=AnswerResponse,
     description="Получение ответа по ID",
 )
@@ -147,31 +147,33 @@ async def get_answer(
     session: SessionDep,
 ) -> AnswerResponse:
     """Получить ответ по ID.
-    
+
     Args:
         question_id: UUID вопроса
         answer_id: UUID ответа
         session: Сессия БД
-        
+
     Returns:
         AnswerResponse
-        
+
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
     try:
         service = AnswerService.from_session(session)
         answer = await service.get_answer(
-            answer_id, question_id=question_id, current_user=current_user,
+            answer_id,
+            question_id=question_id,
+            current_user=current_user,
         )
-        
+
         if not answer:
             log.warning(f"⚠️ Ответ не найден: {answer_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Ответ с ID {answer_id} не найден",
             )
-        
+
         # Проверка, что ответ принадлежит вопросу
         if answer.question_id != question_id:
             log.warning(f"⚠️ Ответ {answer_id} не принадлежит вопросу {question_id}")
@@ -179,7 +181,7 @@ async def get_answer(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
             )
-        
+
         return answer
     except HTTPException:
         raise
@@ -192,7 +194,7 @@ async def get_answer(
 
 
 @router.put(
-    "/{question_id}/answers/{answer_id}", 
+    "/{question_id}/answers/{answer_id}",
     response_model=AnswerUpdateResponse,
     description="Обновление ответа по ID",
 )
@@ -205,22 +207,22 @@ async def update_answer(
     session: SessionDep,
 ):
     """Обновить ответ.
-    
+
     Args:
         question_id: UUID вопроса
         answer_id: UUID ответа
         data: Данные для обновления
         session: Сессия БД
-        
+
     Returns:
         AnswerUpdateResponse с обновленным ответом
-        
+
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
     try:
         service = AnswerService.from_session(session)
-        
+
         # Проверка, что ответ принадлежит вопросу
         answer = await service.get_answer(answer_id)
         if not answer or answer.question_id != question_id:
@@ -229,19 +231,19 @@ async def update_answer(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
             )
-        
+
         updated_answer = await service.update_answer(
-            answer_id, 
+            answer_id,
             data,
         )
-        
+
         if not updated_answer:
             log.warning(f"⚠️ Ответ не найден для обновления: {answer_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Ответ с ID {answer_id} не найден",
             )
-        
+
         return updated_answer
     except HTTPException:
         raise
@@ -254,7 +256,7 @@ async def update_answer(
 
 
 @router.delete(
-    "/{question_id}/answers/{answer_id}", 
+    "/{question_id}/answers/{answer_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     description="Удаление ответа по ID",
 )
@@ -266,18 +268,18 @@ async def delete_answer(
     session: SessionDep,
 ) -> None:
     """Удалить ответ.
-    
+
     Args:
         question_id: UUID вопроса
         answer_id: UUID ответа
         session: Сессия БД
-        
+
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
     try:
         service = AnswerService.from_session(session)
-        
+
         # Проверка, что ответ принадлежит вопросу
         answer = await service.get_answer(answer_id)
         if not answer or answer.question_id != question_id:
@@ -286,9 +288,9 @@ async def delete_answer(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Ответ с ID {answer_id} не найден для вопроса {question_id}",
             )
-        
+
         deleted = await service.delete_answer(answer_id)
-        
+
         if not deleted:
             log.warning(f"⚠️ Ответ не найден для удаления: {answer_id}")
             raise HTTPException(

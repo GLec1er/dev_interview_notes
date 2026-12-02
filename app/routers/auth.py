@@ -4,31 +4,30 @@ from slowapi.util import get_remote_address
 
 from app.core.auth import security
 from app.core.authorizer import (
-    Permission, 
-    ResourceType, 
+    Permission,
+    ResourceType,
     check_permission,
 )
+from app.core.configs import settings
+from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.repositories.user import UserRepository
 from app.schemas.user import (
-    UserBase,
-    UserCreate, 
-    UserLogin,
-    UserMe,
-    UserUpdate,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     ResetPasswordRequest,
+    UserBase,
+    UserCreate,
+    UserLogin,
+    UserMe,
+    UserUpdate,
 )
-from app.core.loggers import log
-from app.core.configs import settings
-from app.services.auth import set_cookies, CurrentActiveUser
+from app.services.auth import CurrentActiveUser, set_cookies
 from app.services.user import AuthService
 
-
 router = APIRouter(
-    prefix=f"{settings.app.api_prefix}/auth", 
+    prefix=f"{settings.app.api_prefix}/auth",
     tags=["Authentication"],
 )
 
@@ -55,7 +54,7 @@ async def register(
     try:
         service = AuthService.from_session(session)
         return await service.register(user_data)
-        
+
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при регистрации: {str(e)[:100]}")
         raise HTTPException(
@@ -90,16 +89,16 @@ async def login(
     try:
         service = AuthService.from_session(session)
         result = await service.login(login_data)
-        
+
         # Устанавливаем токены в HTTP-only cookies
         await set_cookies(
             response=response,
             access_token=result["tokens"].access_token,
             refresh_token=result["tokens"].refresh_token,
         )
-        
+
         return result["user"]
-        
+
     except ValueError as e:
         log.warning(f"⚠️ Неудачная попытка входа: {str(e)[:50]}")
         raise HTTPException(
@@ -134,46 +133,46 @@ async def refresh_token(
     try:
         # Получаем refresh token из куки
         refresh_token_value = request.cookies.get("refresh_token")
-        
+
         if not refresh_token_value:
             log.warning("⚠️ Попытка обновления токена без refresh токена")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Ошибка авторизации",
             )
-        
+
         # Верифицируем refresh token
         payload = security.verify_token(
-            refresh_token_value, 
+            refresh_token_value,
             is_refresh=True,
         )
         user_id = payload.get("sub")
-        
+
         if not user_id:
             log.warning("⚠️ Невалидный refresh токен (отсутствует user_id)")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid refresh token",
             )
-        
+
         # Проверяем существование пользователя
         user_repo = UserRepository(session)
         user = await user_repo.get_by(id=user_id)
-        
+
         if not user:
             log.warning(f"⚠️ Пользователь не найден при обновлении токена: {user_id}")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="User not found",
             )
-        
+
         if not user.is_active:
             log.warning(f"⚠️ Попытка обновления токена неактивным пользователем: {user.email}")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="User is inactive",
             )
-        
+
         if payload.get("tv", 0) != user.token_version:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -184,18 +183,14 @@ async def refresh_token(
         access_token = security.create_access_token(
             data={"sub": str(user.id), "tv": user.token_version}
         )
-        
+
         # Обновляем куку с access token
-        await set_cookies(
-            response=response,
-            access_token=access_token,
-            refresh_token=None
-        )
-        
+        await set_cookies(response=response, access_token=access_token, refresh_token=None)
+
         log.info(f"✅ Токен обновлен для пользователя: {user.email}")
-        
+
         return access_token
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -204,7 +199,7 @@ async def refresh_token(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Token refresh failed",
         )
-    
+
 
 @router.post(
     "/logout",
@@ -227,19 +222,19 @@ async def logout(
     """
     # Очищаем все куки аутентификации
     cookies_to_clear = [
-        "access_token", 
-        "refresh_token", 
+        "access_token",
+        "refresh_token",
     ]
-    
+
     for cookie_name in cookies_to_clear:
         response.delete_cookie(
             key=cookie_name,
             path="/",
             domain=None,  # Allow deletion across all domains
         )
-    
+
     log.info(f"✅ Пользователь вышел из системы: {current_user.email}")
-    
+
     return {
         "message": "Successfully logged out",
         "redirect_to": "/login",
@@ -288,24 +283,26 @@ async def update_profile(
     Обновление профиля пользователя.
     """
     try:
-        update_dict = update_data.model_dump(exclude_unset=True,)
-        
+        update_dict = update_data.model_dump(
+            exclude_unset=True,
+        )
+
         if not update_dict:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="No fields provided for update",
             )
-        
+
         user_repo = UserRepository(session)
         updated_user = await user_repo.update(
-            current_user, 
+            current_user,
             update_dict,
         )
         await session.commit()
         log.info(f"✅ Профиль пользователя обновлен: {current_user.email}")
-        
+
         return updated_user
-        
+
     except HTTPException:
         raise
     except ValueError as e:

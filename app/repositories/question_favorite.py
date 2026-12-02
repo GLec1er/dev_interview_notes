@@ -1,43 +1,36 @@
 """Репозиторий для работы с избранными вопросами."""
 
-from typing import Optional, List, Dict, Any
 from uuid import UUID
 
-from sqlalchemy import case, func, select, delete
-from app.db.models.question import DifficultyQuestionLevel, Question
-from sqlalchemy.orm import selectinload
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.db.models.question_utils import QuestionFavorite
 from app.core.loggers import log
+from app.db.models.question import DifficultyQuestionLevel, Question
+from app.db.models.question_utils import QuestionFavorite
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 
 
-class QuestionFavoriteRepository(
-    BaseRepository[
-        QuestionFavorite, 
-        dict, 
-        dict
-    ]
-):
+class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
     """Репозиторий для работы с избранными вопросами в БД."""
 
     def __init__(self, session: AsyncSession):
         super().__init__(QuestionFavorite, session)
-    
+
     async def add_to_favorites(
         self,
         user_id: UUID,
         question_id: UUID,
-    ) -> Optional[QuestionFavorite]:
+    ) -> QuestionFavorite | None:
         """Добавить вопрос в избранное.
-        
+
         Args:
             user_id: UUID пользователя
             question_id: UUID вопроса
-            
+
         Returns:
             Объект QuestionFavorite или None если уже в избранном
         """
@@ -47,7 +40,7 @@ class QuestionFavoriteRepository(
             if existing:
                 log.warning(f"⚠️ Вопрос {question_id} уже в избранном у пользователя {user_id}")
                 return existing
-            
+
             # Создаем новую запись
             favorite = QuestionFavorite(
                 user_id=user_id,
@@ -55,7 +48,7 @@ class QuestionFavoriteRepository(
             )
             self.session.add(favorite)
             await self.session.flush()
-            
+
             log.info(f"✅ Вопрос {question_id} добавлен в избранное для пользователя {user_id}")
             return favorite
         except SQLAlchemyError as e:
@@ -68,21 +61,21 @@ class QuestionFavoriteRepository(
         question_id: UUID,
     ) -> bool:
         """Удалить вопрос из избранного.
-        
+
         Args:
             user_id: UUID пользователя
             question_id: UUID вопроса
-            
+
         Returns:
             True если удалено, False если не было в избранном
         """
         try:
             stmt = delete(QuestionFavorite).where(
-                (QuestionFavorite.user_id == user_id) &
-                (QuestionFavorite.question_id == question_id)
+                (QuestionFavorite.user_id == user_id)
+                & (QuestionFavorite.question_id == question_id)
             )
             result = await self.session.execute(stmt)
-            
+
             if result.rowcount > 0:
                 log.info(f"✅ Вопрос {question_id} удален из избранного пользователя {user_id}")
                 return True
@@ -97,20 +90,20 @@ class QuestionFavoriteRepository(
         self,
         user_id: UUID,
         question_id: UUID,
-    ) -> Optional[QuestionFavorite]:
+    ) -> QuestionFavorite | None:
         """Получить запись избранного вопроса.
-        
+
         Args:
             user_id: UUID пользователя
             question_id: UUID вопроса
-            
+
         Returns:
             Объект QuestionFavorite или None
         """
         try:
             stmt = select(QuestionFavorite).where(
-                (QuestionFavorite.user_id == user_id) &
-                (QuestionFavorite.question_id == question_id)
+                (QuestionFavorite.user_id == user_id)
+                & (QuestionFavorite.question_id == question_id)
             )
             result = await self.session.execute(stmt)
             return result.scalar_one_or_none()
@@ -124,11 +117,11 @@ class QuestionFavoriteRepository(
         question_id: UUID,
     ) -> bool:
         """Проверить, находится ли вопрос в избранном у пользователя.
-        
+
         Args:
             user_id: UUID пользователя
             question_id: UUID вопроса
-            
+
         Returns:
             True если вопрос в избранном, False иначе
         """
@@ -142,12 +135,12 @@ class QuestionFavoriteRepository(
     async def get_user_favorite_questions(
         self,
         user_id: UUID,
-        pagination: Optional[PaginationParams] = None,
-        q: Optional[str] = None,
-        category_id: Optional[UUID] = None,
+        pagination: PaginationParams | None = None,
+        q: str | None = None,
+        category_id: UUID | None = None,
         sort_by: str = "added_at",
         sort_dir: str = "desc",
-    ) -> tuple[List[QuestionFavorite], int]:
+    ) -> tuple[list[QuestionFavorite], int]:
         conditions = [QuestionFavorite.user_id == user_id]
         if q and q.strip():
             literal = q.strip().replace("/", "//").replace("%", "/%").replace("_", "/_")
@@ -160,16 +153,29 @@ class QuestionFavoriteRepository(
             (Question.difficulty == DifficultyQuestionLevel.HARD, 3),
             else_=4,
         )
-        sort_column = {"added_at": QuestionFavorite.added_at, "title": Question.title,
-                       "difficulty": difficulty_order}.get(sort_by, QuestionFavorite.added_at)
+        sort_column = {
+            "added_at": QuestionFavorite.added_at,
+            "title": Question.title,
+            "difficulty": difficulty_order,
+        }.get(sort_by, QuestionFavorite.added_at)
         order = sort_column.asc() if sort_dir == "asc" else sort_column.desc()
-        stmt = (select(QuestionFavorite).join(Question, Question.id == QuestionFavorite.question_id)
-                .where(*conditions).order_by(order, QuestionFavorite.id.asc())
-                .options(selectinload(QuestionFavorite.question).selectinload(Question.category)))
-        count_stmt = (select(func.count()).select_from(QuestionFavorite)
-                      .join(Question, Question.id == QuestionFavorite.question_id).where(*conditions))
+        stmt = (
+            select(QuestionFavorite)
+            .join(Question, Question.id == QuestionFavorite.question_id)
+            .where(*conditions)
+            .order_by(order, QuestionFavorite.id.asc())
+            .options(selectinload(QuestionFavorite.question).selectinload(Question.category))
+        )
+        count_stmt = (
+            select(func.count())
+            .select_from(QuestionFavorite)
+            .join(Question, Question.id == QuestionFavorite.question_id)
+            .where(*conditions)
+        )
         total = (await self.session.execute(count_stmt)).scalar_one()
         if pagination:
-            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(pagination.limit)
+            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(
+                pagination.limit
+            )
         favorites = (await self.session.execute(stmt)).scalars().all()
         return list(favorites), total

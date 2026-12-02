@@ -11,21 +11,35 @@ class AdminPatchUserTests(ApiTestCase):
 
         hashed = await SecurityUtils.aget_password_hash(PASSWORD)
         async with self.session_factory() as s:
-            admin = User(first_name="Ad", last_name="Min", email="admin@x.com",
-                         password=hashed, is_admin=True, role=UserRole.ADMIN)
-            other = User(first_name="Other", last_name="Admin", email="other@x.com",
-                         password=hashed, is_admin=True, role=UserRole.ADMIN)
+            admin = User(
+                first_name="Ad",
+                last_name="Min",
+                email="admin@x.com",
+                password=hashed,
+                is_admin=True,
+                role=UserRole.ADMIN,
+            )
+            other = User(
+                first_name="Other",
+                last_name="Admin",
+                email="other@x.com",
+                password=hashed,
+                is_admin=True,
+                role=UserRole.ADMIN,
+            )
             s.add_all([admin, other])
             await s.commit()
             other_id = other.id
-        login = await self.client.post("/api/v1/auth/login", json={"email": "admin@x.com", "password": PASSWORD})
+        login = await self.client.post(
+            "/api/v1/auth/login", json={"email": "admin@x.com", "password": PASSWORD}
+        )
         self.assertEqual(login.status_code, 200)
 
         r = await self.client.patch(f"/api/v1/users/{other_id}", json={"is_active": False})
         self.assertEqual(r.status_code, 200, r.text)
         body = r.json()
         self.assertFalse(body["is_active"])
-        self.assertTrue(body["is_admin"])          # not reset by a partial update
+        self.assertTrue(body["is_admin"])  # not reset by a partial update
         self.assertEqual(body["role"], "admin")
         self.assertEqual(body["first_name"], "Other")
 

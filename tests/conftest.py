@@ -1,4 +1,5 @@
 """Test defaults so the suite runs without a local .env (CI, clean checkout)."""
+
 import os
 
 for key, value in {

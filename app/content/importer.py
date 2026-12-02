@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Dict, Optional
+from typing import Callable
 
 from sqlalchemy import delete, func, select
 
@@ -33,7 +33,7 @@ async def apply_content(
     content: Content,
     dry_run: bool = False,
     delete_legacy: bool = False,
-    confirm: Optional[Callable[[str], bool]] = ask_confirmation,
+    confirm: Callable[[str], bool] | None = ask_confirmation,
 ) -> None:
     """confirm=None пропускает вопрос (--yes); в dry-run вопрос не задаётся."""
     async with AsyncSessionFactory() as session:
@@ -55,15 +55,26 @@ async def _apply(
     content: Content,
     delete_legacy: bool,
     dry_run: bool = False,
-    confirm: Optional[Callable[[str], bool]] = None,
-) -> Dict[str, int]:
-    stats = {"categories": 0, "companies": 0, "questions": 0, "links": 0, "roadmaps": 0, "deleted": 0}
+    confirm: Callable[[str], bool] | None = None,
+) -> dict[str, int]:
+    stats = {
+        "categories": 0,
+        "companies": 0,
+        "questions": 0,
+        "links": 0,
+        "roadmaps": 0,
+        "deleted": 0,
+    }
 
-    categories: Dict[str, Category] = {}
+    categories: dict[str, Category] = {}
     for c in content.categories:
-        obj = (await session.execute(select(Category).where(Category.slug == c.slug))).scalar_one_or_none()
+        obj = (
+            await session.execute(select(Category).where(Category.slug == c.slug))
+        ).scalar_one_or_none()
         if obj is None:
-            obj = (await session.execute(select(Category).where(Category.name == c.name))).scalar_one_or_none()
+            obj = (
+                await session.execute(select(Category).where(Category.name == c.name))
+            ).scalar_one_or_none()
         if obj is None:
             obj = Category(slug=c.slug, name=c.name, description=c.description, is_active=True)
             session.add(obj)
@@ -73,14 +84,20 @@ async def _apply(
         stats["categories"] += 1
     await session.flush()
 
-    companies: Dict[str, Company] = {}
+    companies: dict[str, Company] = {}
     for c in content.companies:
-        obj = (await session.execute(select(Company).where(Company.slug == c.slug))).scalar_one_or_none()
+        obj = (
+            await session.execute(select(Company).where(Company.slug == c.slug))
+        ).scalar_one_or_none()
         if obj is None:
             # Уровень существующей компании не трогаем, поэтому ищем и по названию.
-            obj = (await session.execute(select(Company).where(Company.name == c.name))).scalar_one_or_none()
+            obj = (
+                await session.execute(select(Company).where(Company.name == c.name))
+            ).scalar_one_or_none()
         if obj is None:
-            obj = Company(slug=c.slug, name=c.name, description=c.description, level=None, is_active=True)
+            obj = Company(
+                slug=c.slug, name=c.name, description=c.description, level=None, is_active=True
+            )
             session.add(obj)
         else:
             obj.slug, obj.name, obj.description, obj.is_active = c.slug, c.name, c.description, True
@@ -89,9 +106,11 @@ async def _apply(
     await session.flush()
 
     names = content.company_names()
-    questions: Dict[str, Question] = {}
+    questions: dict[str, Question] = {}
     for q in content.questions:
-        obj = (await session.execute(select(Question).where(Question.slug == q.slug))).scalar_one_or_none()
+        obj = (
+            await session.execute(select(Question).where(Question.slug == q.slug))
+        ).scalar_one_or_none()
         fields = dict(
             title=q.title,
             content=[b.to_api() for b in q.question],
@@ -111,9 +130,15 @@ async def _apply(
         questions[q.slug] = obj
 
         blocks = build_answer_blocks(q, names)
-        answers = (await session.execute(
-            select(Answer).where(Answer.question_id == obj.id).order_by(Answer.created_at)
-        )).scalars().all()
+        answers = (
+            (
+                await session.execute(
+                    select(Answer).where(Answer.question_id == obj.id).order_by(Answer.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
         if answers:
             answers[0].content, answers[0].is_published = blocks, True
             for extra in answers[1:]:
@@ -123,54 +148,79 @@ async def _apply(
 
         await session.execute(delete(QuestionCompany).where(QuestionCompany.question_id == obj.id))
         for link in q.companies:
-            session.add(QuestionCompany(
-                question_id=obj.id, company_id=companies[link.company].id, source_url=str(link.source)
-            ))
+            session.add(
+                QuestionCompany(
+                    question_id=obj.id,
+                    company_id=companies[link.company].id,
+                    source_url=str(link.source),
+                )
+            )
             stats["links"] += 1
         stats["questions"] += 1
     await session.flush()
 
     for r in content.roadmaps:
-        rm = (await session.execute(select(Roadmap).where(Roadmap.slug == r.slug))).scalar_one_or_none()
+        rm = (
+            await session.execute(select(Roadmap).where(Roadmap.slug == r.slug))
+        ).scalar_one_or_none()
         if rm is None:
-            rm = Roadmap(slug=r.slug, title=r.title, profession=r.profession, description=r.description, is_active=True)
+            rm = Roadmap(
+                slug=r.slug,
+                title=r.title,
+                profession=r.profession,
+                description=r.description,
+                is_active=True,
+            )
             session.add(rm)
         else:
-            rm.title, rm.profession, rm.description, rm.is_active = r.title, r.profession, r.description, True
+            rm.title, rm.profession, rm.description, rm.is_active = (
+                r.title,
+                r.profession,
+                r.description,
+                True,
+            )
         await session.flush()
         await session.execute(delete(RoadmapItem).where(RoadmapItem.roadmap_id == rm.id))
         for order, step in enumerate(r.steps, start=1):
-            session.add(RoadmapItem(
-                roadmap_id=rm.id,
-                category_id=categories[step.category].id,
-                question_ids=[str(questions[s].id) for s in step.questions],
-                order=order,
-                title=step.title,
-            ))
+            session.add(
+                RoadmapItem(
+                    roadmap_id=rm.id,
+                    category_id=categories[step.category].id,
+                    question_ids=[str(questions[s].id) for s in step.questions],
+                    order=order,
+                    title=step.title,
+                )
+            )
         stats["roadmaps"] += 1
     await session.flush()
 
     if delete_legacy:
         keep = [q.slug for q in content.questions]
         # Только «глобальные» вопросы (user_id IS NULL): пользовательские не трогаем.
-        legacy = (await session.execute(
-            select(Question.id, Question.slug)
-            .where(Question.slug.not_in(keep), Question.user_id.is_(None))
-            .order_by(Question.slug)
-        )).all()
+        legacy = (
+            await session.execute(
+                select(Question.id, Question.slug)
+                .where(Question.slug.not_in(keep), Question.user_id.is_(None))
+                .order_by(Question.slug)
+            )
+        ).all()
         legacy_ids = [row.id for row in legacy]
         completions = favorites = 0
         if legacy_ids:
             completions = await session.scalar(
-                select(func.count()).select_from(QuestionCompletion)
+                select(func.count())
+                .select_from(QuestionCompletion)
                 .where(QuestionCompletion.question_id.in_(legacy_ids))
             )
             favorites = await session.scalar(
-                select(func.count()).select_from(QuestionFavorite)
+                select(func.count())
+                .select_from(QuestionFavorite)
                 .where(QuestionFavorite.question_id.in_(legacy_ids))
             )
-        print(f"--delete-legacy: будет удалено вопросов: {len(legacy)}, "
-              f"затронуто completions: {completions}, favorites: {favorites}")
+        print(
+            f"--delete-legacy: будет удалено вопросов: {len(legacy)}, "
+            f"затронуто completions: {completions}, favorites: {favorites}"
+        )
         for row in legacy:
             print(f"  - {row.slug}")
         if legacy_ids and not dry_run and confirm is not None:

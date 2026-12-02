@@ -11,23 +11,24 @@ from app.core.loggers import log
 # ==================== Pagination and Sorting Schemas ====================
 class SortDirection(str, Enum):
     """Направление сортировки."""
+
     ASC = "asc"
     DESC = "desc"
 
 
 class PaginationParams(BaseModel):
     limit: int = Field(
-        default=100, 
-        gt=0, 
+        default=100,
+        gt=0,
         description="Количество записей на странице",
     )
     page_number: int = Field(
-        default=1, 
-        gt=0, 
+        default=1,
+        gt=0,
         description="Номер страницы",
     )
-    
-    @field_validator('limit')
+
+    @field_validator("limit")
     def validate_limit(cls, v):
         if v > 1000:
             log.warning("Лимит запрошен слишком большой, ограничиваем 1000")
@@ -35,14 +36,15 @@ class PaginationParams(BaseModel):
         return v
 
     class Config:
-        extra = "forbid" # Запретить дополнительные поля
+        extra = "forbid"  # Запретить дополнительные поля
 
 
 class SortMixin(BaseModel):
     """Миксин для сортировки."""
+
     sort_by: Literal["created_at", "updated_at"] = "created_at"
     sort_dir: SortDirection = SortDirection.DESC
-    
+
     @property
     def model(self):
         """Модель должна быть определена в дочернем классе."""
