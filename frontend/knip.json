@@ -10,11 +10,11 @@
     "poetry"
   ],
   "ignoreDependencies": [
+    "@fontsource-variable/inter",
+    "@fontsource-variable/jetbrains-mono",
     "@hookform/resolvers",
-    "@tanstack/react-query",
     "date-fns",
-    "react-hook-form",
-    "zod"
+    "react-hook-form"
   ],
   "rules": {
     "exports": "off",

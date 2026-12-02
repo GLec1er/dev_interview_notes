@@ -4,10 +4,12 @@ import { StatusChip } from '../common';
 interface PublishToggleProps {
   published: boolean;
   updating: boolean;
+  /** Записи из content/ управляются импортом: переключатель недоступен. */
+  disabled?: boolean;
   onToggle: () => void;
 }
 
-export const PublishToggle = ({ published, updating, onToggle }: PublishToggleProps) => (
+export const PublishToggle = ({ published, updating, disabled, onToggle }: PublishToggleProps) => (
   <Stack direction="row" spacing={0.5} alignItems="center">
     <Tooltip title={published ? 'Снять с публикации' : 'Опубликовать'} placement="top">
       <Box
@@ -19,6 +21,7 @@ export const PublishToggle = ({ published, updating, onToggle }: PublishTogglePr
         ) : (
           <Switch
             checked={published}
+            disabled={disabled}
             onChange={onToggle}
             slotProps={{ input: { 'aria-label': published ? 'Снять с публикации' : 'Опубликовать' } }}
           />

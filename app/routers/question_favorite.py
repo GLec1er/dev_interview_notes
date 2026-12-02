@@ -60,19 +60,12 @@ async def add_to_favorites(
         HTTPException: Если вопрос не найден или уже в избранном
     """
 
-    # Добавляем вопрос в избранное
-    favorite = await service.add_to_favorites(
+    # Идемпотентно: повторное добавление (двойной клик, параллельные запросы) — тоже 200
+    await service.add_to_favorites(
         user_id=current_user.id,
         question_id=question_id,
         current_user=current_user,
     )
-
-    if not favorite:
-        log.warning(f"⚠️ Не удалось добавить вопрос {question_id} в избранное")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Не удалось добавить вопрос в избранное",
-        )
 
     return FavoriteResponse(
         success=True,
@@ -220,21 +213,7 @@ async def get_user_favorites(
         current_user=current_user,
     )
 
-    items = [
-        FavoriteQuestionInfo(
-            favorite_id=favorite.id,
-            question_id=favorite.question_id,
-            question_title=favorite.question.title,
-            question_difficulty=favorite.question.difficulty,
-            question_category_id=favorite.question.category_id,
-            question_category_name=favorite.question.category.name
-            if favorite.question.category
-            else None,
-            user_id=favorite.user_id,
-            added_at=favorite.added_at,
-        )
-        for favorite in favorites
-    ]
+    items = [FavoriteQuestionInfo.model_validate(row) for row in favorites]
 
     return UserFavoritesListResponse(
         items=items,

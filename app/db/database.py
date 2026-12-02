@@ -3,7 +3,7 @@
 from contextlib import asynccontextmanager
 from typing import Annotated, AsyncIterator
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -21,6 +21,7 @@ engine = create_async_engine(
     pool_timeout=settings.database.db_pool_timeout,
     pool_recycle=settings.database.db_pool_recycle,
     pool_pre_ping=settings.database.db_pool_pre_ping,
+    connect_args=settings.database.connect_args,
 )
 
 
@@ -33,19 +34,26 @@ AsyncSessionFactory = async_sessionmaker(
 )
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     """
     Зависимость для получения сессии базы данных.
     Принцип работы:
     - Создает новую сессию для каждого запроса.
-    - Коммитит транзакцию, если запрос успешен.
+    - Коммитит транзакцию, если запрос успешен; для безопасных методов (GET/HEAD/OPTIONS)
+      коммита нет: транзакция чтения просто завершается.
     - Откатывает транзакцию в случае ошибки.
     - Закрывает сессию после завершения запроса.
     """
     async with AsyncSessionFactory() as session:
         try:
             yield session
-            await session.commit()
+            if request.method in SAFE_METHODS:
+                await session.rollback()
+            else:
+                await session.commit()
         except Exception:
             await session.rollback()
             raise

@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictError, NotFoundError
 from app.core.loggers import log
-from app.db.models.question import Question
 from app.repositories.company import CompanyRepository
 from app.schemas.base import PaginationParams
 from app.schemas.company import (
@@ -16,6 +15,7 @@ from app.schemas.company import (
     CompanyUpdate,
     CompanyWithQuestionsResponse,
 )
+from app.schemas.question import QuestionListItem
 from app.services.content_guard import ensure_editable
 
 
@@ -61,6 +61,7 @@ class CompanyService:
         self,
         pagination: PaginationParams,
         include_inactive: bool = False,
+        q: str | None = None,
     ) -> CompanyListResponse:
         """Получить список компаний с пагинацией.
 
@@ -74,6 +75,7 @@ class CompanyService:
         companies, total = await self.repository.get_many(
             pagination=pagination,
             include_inactive=include_inactive,
+            q=q,
         )
 
         log.debug(f"📖 Получено {len(companies)} из {total} компаний")
@@ -222,7 +224,8 @@ class CompanyService:
         company_id: UUID,
         pagination: PaginationParams | None = None,
         is_admin: bool = False,
-    ) -> tuple[list[Question], int]:
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
         """Получить вопросы компании.
 
         Args:
@@ -240,6 +243,7 @@ class CompanyService:
         questions, total = await self.repository.get_company_questions(
             company_id=company_id,
             pagination=pagination,
+            include_content=include_content,
         )
 
         log.debug(f"📖 Получено {len(questions)} из {total} вопросов для компании {company_id}")

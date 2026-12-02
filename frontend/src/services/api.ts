@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, isAxiosError } from 'axios';
 import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import Cookies from 'js-cookie';
 
@@ -21,6 +21,14 @@ const requestPath = (url?: string): string => {
   return withoutQuery.startsWith(API_BASE_URL) ? withoutQuery.slice(API_BASE_URL.length) : withoutQuery;
 };
 
+type SessionExpiredHandler = () => void;
+let sessionExpiredHandler: SessionExpiredHandler | null = null;
+
+/** AuthProvider регистрирует колбэк: вызывается, когда refresh отклонён сервером (сессия действительно истекла). */
+export const onSessionExpired = (handler: SessionExpiredHandler | null): void => {
+  sessionExpiredHandler = handler;
+};
+
 class ApiClient {
   private client: AxiosInstance;
   private isRefreshing = false;
@@ -30,6 +38,7 @@ class ApiClient {
     this.client = axios.create({
       baseURL: API_BASE_URL,
       withCredentials: true,
+      timeout: 15_000,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -83,6 +92,7 @@ class ApiClient {
               {},
               { 
                 withCredentials: true,
+                timeout: 15_000,
                 headers: {
                   'Content-Type': 'application/json',
                 }
@@ -124,6 +134,11 @@ class ApiClient {
             // Очищаем токены
             Cookies.remove('access_token');
             
+            // Сессия истекла, только если сервер отверг refresh; сетевой сбой не должен разлогинивать
+            if (isAxiosError(refreshError) && refreshError.response?.status === 401) {
+              sessionExpiredHandler?.();
+            }
+
             // Отклоняем исходной ошибкой (с detail бэкенда), а не ошибкой refresh
             return Promise.reject(error);
           } finally {

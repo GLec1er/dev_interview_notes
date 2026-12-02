@@ -43,9 +43,11 @@ export const CompanyLogo = ({ company, size = 44 }: CompanyLogoProps) => {
     >
       {showImage && logoUrl ? (
         <Box
-          component="img"
+          component="img" loading="lazy" decoding="async"
           src={logoUrl}
           alt=""
+          width={inner}
+          height={inner}
           onError={() => {
             if (logoUrl === bundledUrl) setFailedBundledUrl(logoUrl);
             else setFailedUrl(logoUrl);

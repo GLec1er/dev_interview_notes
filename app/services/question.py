@@ -4,14 +4,18 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User
 from app.db.models.question import Question
 from app.repositories.question import QuestionRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    QuestionBySlugResponse,
     QuestionCreate,
+    QuestionFacets,
     QuestionFilterParams,
+    QuestionListItem,
     QuestionResponse,
     QuestionSortParams,
     QuestionUpdate,
@@ -81,28 +85,21 @@ class QuestionService:
         filters: QuestionFilterParams,
         sort: QuestionSortParams,
         pagination: PaginationParams,
-    ) -> tuple[list[Question], int]:
-        """
-        Получить список вопросов с фильтрацией, сортировкой и пагинацией.
-        Args:
-            filters: Параметры фильтрации
-            sort: Параметры сортировки
-            pagination: Параметры пагинации
-        Returns:
-            Словарь с ключами "items" (список вопросов) и "total" (общее количество)
-        """
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
+        """Страница вопросов без content и answers (content — по ``include=content``)."""
         question_list, total = await self.repository.get_questions_list(
             current_user=current_user,
             filters=filters,
             sort=sort,
             pagination=pagination,
+            include_content=include_content,
         )
-
-        # Преобразуем модели в схемы ответа
-        question_list = [QuestionResponse.model_validate(q) for q in question_list]
-
         log.debug(f"📖 Получено {len(question_list)} из {total} вопросов")
         return question_list, total
+
+    async def get_facets(self, current_user: User, filters: QuestionFilterParams) -> QuestionFacets:
+        return await self.repository.get_facets(current_user, filters)
 
     async def get_one(
         self,
@@ -124,6 +121,17 @@ class QuestionService:
             return None
 
         return QuestionResponse.model_validate(question)
+
+    async def get_by_slug(self, slug: str, current_user: User) -> QuestionBySlugResponse:
+        """Карточка вопроса по slug: вопрос, ответы, категория, next/prev. Невидимый — 404."""
+        question = await self.repository.get_by_slug(slug, current_user)
+        if question is None:
+            raise NotFoundError(f"Вопрос {slug} не найден")
+        neighbors = await self.repository.get_neighbors(question, current_user)
+        response = QuestionBySlugResponse.model_validate(question)
+        for key, value in neighbors.items():
+            setattr(response, key, value)
+        return response
 
     async def update_question(
         self,
@@ -181,7 +189,6 @@ class QuestionService:
         Returns:
             True если вопрос удален, False если не найден
         """
-        from app.db.models.question import Question
 
         ensure_editable(await self.repository.session.get(Question, question_id))
         deleted = await self.repository.delete(question_id)

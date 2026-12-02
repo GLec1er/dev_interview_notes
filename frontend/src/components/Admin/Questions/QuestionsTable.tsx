@@ -21,7 +21,7 @@ import { CategoryChip, DifficultyChip, EmptyState } from '../../ui';
 import { radius, useTokens } from '../../../theme/tokens';
 import type { Category, Question } from '../../../types';
 import { PublishToggle } from './PublishToggle';
-import { ITEMS_PER_PAGE } from './utils';
+import { ADMIN_PAGE_SIZES } from '../../../queries/admin';
 
 interface QuestionsTableProps {
   questions: Question[];
@@ -37,6 +37,8 @@ interface QuestionsTableProps {
   total: number;
   page: number;
   onPageChange: (page: number) => void;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
   hasSearch: boolean;
   onClearSearch: () => void;
   onAdd: () => void;
@@ -58,6 +60,8 @@ export const QuestionsTable = ({
   total,
   page,
   onPageChange,
+  pageSize,
+  onPageSizeChange,
   hasSearch,
   onClearSearch,
   onAdd,
@@ -134,6 +138,7 @@ export const QuestionsTable = ({
                     <PublishToggle
                       published={question.is_published}
                       updating={updatingIds.has(question.id)}
+                      disabled={question.source === 'content'}
                       onToggle={() => onTogglePublished(question)}
                     />
                   </TableCell>
@@ -205,8 +210,9 @@ export const QuestionsTable = ({
           count={total}
           page={page - 1}
           onPageChange={(_, newPage) => onPageChange(newPage + 1)}
-          rowsPerPage={ITEMS_PER_PAGE}
-          rowsPerPageOptions={[ITEMS_PER_PAGE]}
+          rowsPerPage={pageSize}
+          onRowsPerPageChange={(e) => onPageSizeChange(Number(e.target.value))}
+          rowsPerPageOptions={ADMIN_PAGE_SIZES}
           labelRowsPerPage="Строк на странице"
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} из ${count}`}
           getItemAriaLabel={(type) => (type === 'next' ? 'Следующая страница' : 'Предыдущая страница')}

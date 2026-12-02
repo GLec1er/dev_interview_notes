@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Box } from '@mui/material';
-import { questionService } from '../../../services/questionService';
-import { categoryService } from '../../../services/categoryService';
-import { companyService } from '../../../services/companyService';
+import { useCategories, useQuestionById, useQuestionList } from '../../../queries/questions';
+import { ADMIN_PAGE_SIZES, useDebouncedValue, useDeleteQuestion, useSaveQuestion } from '../../../queries/admin';
+import { keys } from '../../../queries/keys';
 import { userService } from '../../../services/userService';
-import type { Category, Company, ContentBlock, Question, User } from '../../../types';
+import type { ContentBlock, Question, QuestionCompany, User } from '../../../types';
 import { ConfirmDialog } from '../../ui';
 import { plural } from '../../../utils/difficulty';
 import { SectionHeader } from '../common';
@@ -13,38 +14,37 @@ import { QuestionsTable } from './QuestionsTable';
 import { QuestionFormDialog } from './QuestionFormDialog';
 import {
   EMPTY_QUESTION_FORM,
-  ITEMS_PER_PAGE,
   getErrorDetail,
   normalizeCodeBlocks,
 } from './utils';
 import type { QuestionFormData } from './utils';
 
 export const AdminQuestions: React.FC = () => {
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [filteredQuestions, setFilteredQuestions] = useState<Question[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const queryClient = useQueryClient();
+  const saveQuestion = useSaveQuestion();
+  const deleteQuestion = useDeleteQuestion();
   const [users, setUsers] = useState<User[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingCategories, setIsLoadingCategories] = useState(false);
-  const [isLoadingCompanies, setIsLoadingCompanies] = useState(false);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [openDialog, setOpenDialog] = useState(false);
-  const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const populatedId = useRef<string | null>(null);
   const [contentTab, setContentTab] = useState(0);
   const [formData, setFormData] = useState<QuestionFormData>(EMPTY_QUESTION_FORM);
   const [content, setContent] = useState<ContentBlock[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Question | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
 
+  const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZES[0]);
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [searchForPage, setSearchForPage] = useState(debouncedSearch);
+  if (searchForPage !== debouncedSearch) {
+    setSearchForPage(debouncedSearch);
+    setPage(1);
+  }
 
   const [sortBy, setSortBy] = useState<string>('updated_at');
   const [sortDir, setSortDir] = useState<string>('desc');
@@ -52,64 +52,44 @@ export const AdminQuestions: React.FC = () => {
   const [difficulty, setDifficulty] = useState<string>('');
   const [categoryId, setCategoryId] = useState<string>('');
 
+  const listQuery = useQuestionList({
+    page,
+    limit: pageSize,
+    q: debouncedSearch,
+    difficulty,
+    categoryId,
+    sortBy,
+    sortDir,
+    excludeInactiveCategories: false,
+  });
+  const categoriesQuery = useCategories({ includeInactive: true });
+  const categories = categoriesQuery.data ?? [];
+  const isLoadingCategories = categoriesQuery.isPending;
+  const questions = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? 0;
+  const isLoading = listQuery.isPending;
+  const loadError = listQuery.isError ? 'Не удалось загрузить вопросы. Попробуйте ещё раз.' : null;
+  const saving = saveQuestion.isPending;
+  const deleting = deleteQuestion.isPending;
+
+  const fullQuestionQuery = useQuestionById(editingId ?? undefined);
+  const fullQuestion = fullQuestionQuery.data;
+
+  // Форма заполняется ровно один раз на открытие: повторная загрузка не затирает правки.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  const loadQuestions = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const data = await questionService.getQuestions(
-        page,
-        ITEMS_PER_PAGE,
-        undefined, // is_published
-        difficulty || undefined,
-        sortBy,
-        sortDir,
-        categoryId || undefined,
-        false, // exclude_inactive_categories
-      );
-
-      setQuestions(data.items);
-      setTotal(data.total);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load questions:', err);
-      setError('Не удалось загрузить вопросы. Попробуйте ещё раз.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [page, difficulty, sortBy, sortDir, categoryId]);
-
-  const loadCategories = useCallback(async () => {
-    try {
-      setIsLoadingCategories(true);
-      const data = await categoryService.getCategories(1, 100, true);
-      setCategories(data.items);
-    } catch (err) {
-      console.error('Failed to load categories:', err);
-      setError('Не удалось загрузить категории.');
-    } finally {
-      setIsLoadingCategories(false);
-    }
-  }, []);
-
-  const loadCompanies = useCallback(async () => {
-    try {
-      setIsLoadingCompanies(true);
-      const data = await companyService.getCompanies(1, 100);
-      setCompanies(data.items);
-    } catch (err) {
-      console.error('Failed to load companies:', err);
-      setError('Не удалось загрузить компании.');
-    } finally {
-      setIsLoadingCompanies(false);
-    }
-  }, []);
+    if (!fullQuestion || populatedId.current === fullQuestion.id) return;
+    populatedId.current = fullQuestion.id;
+    setFormData({
+      title: fullQuestion.title,
+      slug: fullQuestion.slug,
+      difficulty: fullQuestion.difficulty,
+      is_published: fullQuestion.is_published,
+      category_id: fullQuestion.category_id || fullQuestion.category?.id || '',
+      user_id: fullQuestion.user_id || '',
+      company_ids: (fullQuestion.companies ?? []).map((c) => c.id),
+    });
+    setContent(normalizeCodeBlocks(fullQuestion.content || []));
+  }, [fullQuestion]);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -125,76 +105,29 @@ export const AdminQuestions: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadQuestions();
-  }, [loadQuestions]);
-
-  useEffect(() => {
-    loadCategories();
-  }, [loadCategories]);
-
-  useEffect(() => {
-    loadCompanies();
-  }, [loadCompanies]);
-
-  useEffect(() => {
     loadUsers();
   }, [loadUsers]);
 
-  useEffect(() => {
-    if (debouncedSearch) {
-      const filtered = questions.filter(
-        (q) =>
-          q.title.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
-          q.slug.toLowerCase().includes(debouncedSearch.toLowerCase()),
-      );
-      setFilteredQuestions(filtered);
-    } else {
-      setFilteredQuestions(questions);
-    }
-  }, [questions, debouncedSearch]);
-
-  const handleOpenDialog = async (question?: Question) => {
+  const handleOpenDialog = (question?: Question) => {
+    populatedId.current = null;
+    setFormData(EMPTY_QUESTION_FORM);
+    setContent([]);
     if (question) {
-      try {
-        const fullQuestion = await questionService.getQuestion(question.id);
-
-        setEditingQuestion(fullQuestion);
-        setFormData({
-          title: fullQuestion.title,
-          slug: fullQuestion.slug,
-          difficulty: fullQuestion.difficulty,
-          is_published: fullQuestion.is_published,
-          category_id: fullQuestion.category_id || question.category_id || '',
-          user_id: fullQuestion.user_id || '',
-          company_ids: (fullQuestion.companies ?? []).map((c) => c.id),
-        });
-        setContent(normalizeCodeBlocks(fullQuestion.content || []));
-      } catch (err) {
-        console.error('Failed to load question details:', err);
-        setEditingQuestion(question);
-        setFormData({
-          title: question.title,
-          slug: question.slug,
-          difficulty: question.difficulty,
-          is_published: question.is_published,
-          category_id: question.category_id || '',
-          user_id: question.user_id || '',
-          company_ids: (question.companies ?? []).map((c) => c.id),
-        });
-        setContent(normalizeCodeBlocks(question.content || []));
-      }
+      // Всегда грузим полный вопрос заново: в списке нет content, фолбэка на него нет.
+      queryClient.removeQueries({ queryKey: keys.questions.byId(question.id) });
+      setEditingId(question.id);
     } else {
-      setEditingQuestion(null);
-      setFormData(EMPTY_QUESTION_FORM);
-      setContent([]);
+      setEditingId(null);
     }
     setContentTab(0);
+    setError(null);
     setOpenDialog(true);
   };
 
   const handleCloseDialog = () => {
     setOpenDialog(false);
-    setEditingQuestion(null);
+    setEditingId(null);
+    populatedId.current = null;
     setContent([]);
     setError(null);
   };
@@ -229,32 +162,21 @@ export const AdminQuestions: React.FC = () => {
         company_ids: formData.company_ids,
       };
 
-      setSaving(true);
-      if (editingQuestion) {
-        await questionService.updateQuestion(editingQuestion.id, questionData);
-      } else {
-        await questionService.createQuestion(questionData);
-      }
+      await saveQuestion.mutateAsync({ id: editingId ?? undefined, data: questionData });
 
       handleCloseDialog();
-      loadQuestions();
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось сохранить вопрос'));
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
     try {
       setError(null);
-      setDeleting(true);
-      await questionService.deleteQuestion(id);
-      loadQuestions();
+      await deleteQuestion.mutateAsync(id);
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось удалить вопрос'));
     } finally {
-      setDeleting(false);
       setDeleteTarget(null);
     }
   };
@@ -264,20 +186,11 @@ export const AdminQuestions: React.FC = () => {
       setUpdatingIds((prev) => new Set(prev).add(question.id));
       setError(null);
 
-      await questionService.updateQuestion(question.id, {
-        title: question.title,
-        slug: question.slug,
-        difficulty: question.difficulty,
-        is_published: !question.is_published,
-        content: question.content,
-        category_id: question.category_id,
-        user_id: question.user_id || undefined,
-        company_ids: (question.companies ?? []).map((c) => c.id),
+      // Только флаг публикации (+ category_id, обязательное поле схемы): content из списка не отправляем.
+      await saveQuestion.mutateAsync({
+        id: question.id,
+        data: { is_published: !question.is_published, category_id: question.category_id ?? question.category?.id },
       });
-
-      setQuestions((prev) =>
-        prev.map((q) => (q.id === question.id ? { ...q, is_published: !q.is_published } : q)),
-      );
     } catch (err) {
       setError(getErrorDetail(err, 'Не удалось изменить статус вопроса'));
     } finally {
@@ -298,7 +211,6 @@ export const AdminQuestions: React.FC = () => {
 
   const handleResetFilters = () => {
     setSearch('');
-    setDebouncedSearch('');
     setDifficulty('');
     setCategoryId('');
     setSortBy('updated_at');
@@ -308,7 +220,6 @@ export const AdminQuestions: React.FC = () => {
 
   const handleClearSearch = () => {
     setSearch('');
-    setDebouncedSearch('');
   };
 
   return (
@@ -335,14 +246,14 @@ export const AdminQuestions: React.FC = () => {
         onAdd={() => handleOpenDialog()}
       />
 
-      {error && !openDialog && (
+      {(error || loadError) && !openDialog && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-          {error}
+          {error ?? loadError}
         </Alert>
       )}
 
       <QuestionsTable
-        questions={filteredQuestions}
+        questions={questions}
         categories={categories}
         isLoading={isLoading}
         sortBy={sortBy}
@@ -355,6 +266,11 @@ export const AdminQuestions: React.FC = () => {
         total={total}
         page={page}
         onPageChange={setPage}
+        pageSize={pageSize}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
         hasSearch={Boolean(debouncedSearch)}
         onClearSearch={handleClearSearch}
         onAdd={() => handleOpenDialog()}
@@ -362,7 +278,10 @@ export const AdminQuestions: React.FC = () => {
 
       <QuestionFormDialog
         open={openDialog}
-        isEditing={Boolean(editingQuestion)}
+        isEditing={Boolean(editingId)}
+        loadingQuestion={Boolean(editingId) && fullQuestionQuery.isPending}
+        loadFailed={Boolean(editingId) && fullQuestionQuery.isError}
+        onRetry={() => void fullQuestionQuery.refetch()}
         formData={formData}
         onFormChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
         content={content}
@@ -370,10 +289,9 @@ export const AdminQuestions: React.FC = () => {
         contentTab={contentTab}
         onContentTabChange={setContentTab}
         categories={categories}
-        companies={companies}
+        linkedCompanies={(fullQuestion?.companies ?? []) as QuestionCompany[]}
         users={users}
         isLoadingCategories={isLoadingCategories}
-        isLoadingCompanies={isLoadingCompanies}
         isLoadingUsers={isLoadingUsers}
         error={error}
         onErrorClose={() => setError(null)}

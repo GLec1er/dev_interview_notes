@@ -59,10 +59,7 @@ class AuthService:
         await asyncio.sleep(0.1)
 
         # 1. Получаем пользователя
-        user = await self.user_repository.get_by(
-            email=login_data.email.lower().strip(),
-            is_active=True,
-        )
+        user = await self.user_repository.get_for_login(login_data.email.lower().strip())
         if not user:
             log.warning(f"⚠️ Попытка входа с несуществующим email: {login_data.email[:10]}...")
             raise ValueError("Invalid credentials")

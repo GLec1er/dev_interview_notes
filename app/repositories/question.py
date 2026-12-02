@@ -3,24 +3,38 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, true
+from sqlalchemy import delete, exists, func, select, true
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, noload, selectinload
 
 from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User
-from app.db.models.question import Answer, Category, Company, Question, QuestionCompany
+from app.db.models.question import (
+    Answer,
+    Category,
+    Company,
+    DifficultyQuestionLevel,
+    Question,
+    QuestionCompany,
+)
 from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
+    DifficultyFacet,
+    QuestionCategoryBrief,
+    QuestionCompanyResponse,
     QuestionCreate,
+    QuestionFacets,
     QuestionFilterParams,
+    QuestionListItem,
+    QuestionListItemWithContent,
     QuestionSortParams,
     QuestionUpdate,
 )
+from app.utils.search import ESCAPE_CHAR, like_pattern
 
 
 class QuestionNotFound(Exception):
@@ -48,9 +62,12 @@ def visible_questions_clause(user: User):
 
 def answers_loader(user: User):
     """Подгрузка ответов: не-админу — только опубликованные."""
+    # Автор ответа (Answer.user) в ответах API не нужен: не тянем users вместе с ответами
     if user.is_admin:
-        return selectinload(Question.answers)
-    return selectinload(Question.answers.and_(Answer.is_published.is_(True)))
+        return selectinload(Question.answers).options(noload(Answer.user))
+    return selectinload(Question.answers.and_(Answer.is_published.is_(True))).options(
+        noload(Answer.user)
+    )
 
 
 def _filters_for(user: User, filters: dict[str, Any] | None) -> dict[str, Any]:
@@ -87,6 +104,16 @@ class QuestionRepository(
                 # Совместимость со старыми клиентами, которые шлют одиночный company_id.
                 company_ids = [legacy_company_id]
             data.update(extra_data)
+            if not data.get("position"):
+                # вручную созданный вопрос встаёт в конец своей категории
+                data["position"] = (
+                    await self.session.scalar(
+                        select(func.coalesce(func.max(Question.position), 0) + 1).where(
+                            Question.category_id == data["category_id"]
+                        )
+                    )
+                    or 1
+                )
 
             db_obj = self.model(**data)
             self.session.add(db_obj)
@@ -132,54 +159,158 @@ class QuestionRepository(
             )
         await self.session.flush()
 
-    async def _apply_filters(
+    def _filter_clauses(
         self,
-        query,
+        current_user: User,
         filters: dict[str, Any],
-        current_user_id: UUID = None,
-    ):
-        """Доменные фильтры вопросов; остальное — как в базовом репозитории."""
-        filters = dict(filters)
-        company_id = filters.pop("company_id", None)
-        if filters.pop("exclude_inactive_categories", None):
-            query = query.join(Category, self.model.category_id == Category.id).where(
-                Category.is_active.is_(True)
-            )
-        is_completed = filters.pop("is_completed", None)
-        if is_completed is not None and current_user_id:
-            done = (
-                select(QuestionCompletion.question_id)
-                .where(QuestionCompletion.user_id == current_user_id)
-                .scalar_subquery()
-            )
-            query = query.where(
-                self.model.id.in_(done) if is_completed else self.model.id.notin_(done)
-            )
-        query = await super()._apply_filters(query, filters, current_user_id)
-        if company_id is not None:
-            query = query.join(QuestionCompany, QuestionCompany.question_id == self.model.id).where(
-                QuestionCompany.company_id == company_id
-            )
-        return query
-
-    async def count_filtered(
-        self,
-        filters: dict[str, Any] | None = None,
-        current_user: User = None,
-    ) -> int:
-        """Посчитать количество отфильтрованных записей."""
-        query = (
-            select(func.count())
-            .select_from(self.model)
-            .where(visible_questions_clause(current_user))
-        )
-
+        skip: tuple[str, ...] = (),
+    ) -> list:
+        """WHERE-условия списка: видимость + фильтры (без JOIN, поэтому строки не дублируются)."""
         filters = _filters_for(current_user, filters)
-        if filters:
-            query = await self._apply_filters(query, filters, current_user.id)
+        clauses: list = [visible_questions_clause(current_user)]
+        if "is_published" not in skip and filters.get("is_published") is not None:
+            clauses.append(Question.is_published == filters["is_published"])
+        if "difficulty" not in skip and filters.get("difficulty") is not None:
+            clauses.append(Question.difficulty == filters["difficulty"])
+        if filters.get("category_id") is not None:
+            clauses.append(Question.category_id == filters["category_id"])
+        if filters.get("q"):
+            clauses.append(Question.title.ilike(like_pattern(filters["q"]), escape=ESCAPE_CHAR))
+        if filters.get("exclude_inactive_categories"):
+            clauses.append(Category.is_active.is_(True))
+        if filters.get("company_id") is not None:
+            clauses.append(
+                exists().where(
+                    QuestionCompany.question_id == Question.id,
+                    QuestionCompany.company_id == filters["company_id"],
+                )
+            )
+        if filters.get("is_completed") is not None:
+            done = exists().where(
+                QuestionCompletion.question_id == Question.id,
+                QuestionCompletion.user_id == current_user.id,
+            )
+            clauses.append(done if filters["is_completed"] else ~done)
+        return clauses
 
-        result = await self.session.execute(query)
-        return result.scalar_one()
+    async def list_page(
+        self,
+        clauses: list,
+        order_by: list,
+        pagination: PaginationParams | None,
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
+        """Страница вопросов лёгкой проекцией: колонки, без ORM-сущностей и связей.
+
+        Запросов: страница вместе с категорией и общим счётчиком (``count(*) OVER()``),
+        затем компании страницы одним запросом.
+        """
+        columns = [
+            Question.id,
+            Question.title,
+            Question.slug,
+            Question.difficulty,
+            Question.is_published,
+            Question.category_id,
+            Question.created_at,
+            Question.updated_at,
+            Question.created_by,
+            Question.source,
+            Category.name.label("category_name"),
+            Category.slug.label("category_slug"),
+            func.count().over().label("total_count"),
+        ]
+        if include_content:
+            columns.append(Question.content)
+        stmt = (
+            select(*columns)
+            .select_from(Question)
+            .join(Category, Category.id == Question.category_id)
+            .where(*clauses)
+            .order_by(*order_by)
+        )
+        offset = 0
+        if pagination:
+            offset = (pagination.page_number - 1) * pagination.limit
+            stmt = stmt.offset(offset).limit(pagination.limit)
+        rows = (await self.session.execute(stmt)).all()
+
+        if rows:
+            total = rows[0].total_count
+        elif offset:
+            # страница за последней: счётчик из пустой страницы недоступен
+            total = (
+                await self.session.scalar(
+                    select(func.count())
+                    .select_from(Question)
+                    .join(Category, Category.id == Question.category_id)
+                    .where(*clauses)
+                )
+                or 0
+            )
+        else:
+            total = 0
+
+        companies = await self._companies_for([r.id for r in rows])
+        item_cls = QuestionListItemWithContent if include_content else QuestionListItem
+        items = []
+        for r in rows:
+            extra = {"content": r.content} if include_content else {}
+            items.append(
+                item_cls(
+                    id=r.id,
+                    title=r.title,
+                    slug=r.slug,
+                    difficulty=r.difficulty,
+                    is_published=r.is_published,
+                    category_id=r.category_id,
+                    created_at=r.created_at,
+                    updated_at=r.updated_at,
+                    user_id=r.created_by,
+                    source=r.source,
+                    category=QuestionCategoryBrief(
+                        id=r.category_id, name=r.category_name, slug=r.category_slug
+                    ),
+                    companies=companies.get(r.id, []),
+                    **extra,
+                )
+            )
+        return items, total
+
+    async def _companies_for(self, question_ids: list[UUID]) -> dict[UUID, list]:
+        if not question_ids:
+            return {}
+        rows = await self.session.execute(
+            select(
+                QuestionCompany.question_id,
+                Company.id,
+                Company.name,
+                Company.slug,
+                QuestionCompany.source_url,
+            )
+            .join(Company, Company.id == QuestionCompany.company_id)
+            .where(QuestionCompany.question_id.in_(question_ids))
+            .order_by(QuestionCompany.created_at, QuestionCompany.company_id)
+        )
+        result: dict[UUID, list] = {}
+        for qid, cid, name, slug, source_url in rows.all():
+            result.setdefault(qid, []).append(
+                QuestionCompanyResponse(id=cid, name=name, slug=slug, source_url=source_url)
+            )
+        return result
+
+    async def get_facets(self, current_user: User, filters: QuestionFilterParams) -> QuestionFacets:
+        """Счётчики по сложности: те же фильтры, что у списка, кроме самой сложности."""
+        clauses = self._filter_clauses(current_user, filters.get_filters(), skip=("difficulty",))
+        rows = await self.session.execute(
+            select(Question.difficulty, func.count())
+            .select_from(Question)
+            .join(Category, Category.id == Question.category_id)
+            .where(*clauses)
+            .group_by(Question.difficulty)
+        )
+        counts = {DifficultyQuestionLevel(d).value: n for d, n in rows.all()}
+        return QuestionFacets(difficulty=DifficultyFacet(**counts))
 
     async def get_questions_list(
         self,
@@ -187,45 +318,16 @@ class QuestionRepository(
         filters: QuestionFilterParams,
         sort: QuestionSortParams,
         pagination: PaginationParams,
-    ) -> tuple[list[Question], int]:
-        """Получить отфильтрованный список вопросов."""
-        query = select(self.model).where(visible_questions_clause(current_user))
-
-        # Применяем фильтры
-        if filters:
-            query = await self._apply_filters(
-                query,
-                _filters_for(current_user, filters.get_filters()),
-                current_user_id=current_user.id,
-            )
-
-        # Применяем сортировку
-        query = await self._apply_sorting(
-            query,
-            sort.sort_by,
-            sort.sort_dir.value,
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
+        """Страница вопросов (без content и answers, если не запрошен include=content)."""
+        clauses = self._filter_clauses(current_user, filters.get_filters())
+        column = getattr(Question, sort.sort_by)
+        direction = column.desc() if sort.sort_dir.value.lower() == "desc" else column.asc()
+        # Уникальный tie-breaker: пагинация стабильна при равных значениях сортировки
+        return await self.list_page(
+            clauses, [direction, Question.id.asc()], pagination, include_content
         )
-        # A unique tie-breaker keeps pagination and the next-question
-        # lookup consistent when multiple questions share a sort value.
-        query = query.order_by(self.model.id.asc())
-
-        # Применяем пагинацию
-        if pagination:
-            query = query.offset((pagination.page_number - 1) * pagination.limit).limit(
-                pagination.limit
-            )
-
-        result = await self.session.execute(
-            query.options(
-                answers_loader(current_user),
-                selectinload(Question.company_links),
-            )
-        )
-        question_list = result.scalars().all()
-
-        total = await self.count_filtered(filters=filters.get_filters(), current_user=current_user)
-
-        return question_list, total
 
     async def get_by_id(
         self,
@@ -247,12 +349,15 @@ class QuestionRepository(
                 visible_questions_clause(current_user),
             )
             .options(
+                joinedload(Question.category),
+                noload(Question.user),
+                noload(Question.company),
                 answers_loader(current_user),
-                selectinload(Question.company_links),
+                selectinload(Question.company_links).joinedload(QuestionCompany.company),
             )
         )
         result = await self.session.execute(stmt)
-        question = result.scalar_one_or_none()
+        question = result.unique().scalar_one_or_none()
 
         if question:
             log.debug(f"📖 Вопрос найден: {question_id}")
@@ -261,91 +366,47 @@ class QuestionRepository(
 
         return question
 
-    async def get_by_slug(
-        self,
-        slug: str,
-    ) -> Question | None:
-        """Получение вопроса по слагу.
+    async def get_by_slug(self, slug: str, current_user: User) -> Question | None:
+        """Вопрос по slug (только видимый пользователю) с ответами, категорией и компаниями.
 
-        Args:
-            slug: Слаг вопроса
-
-        Returns:
-            Объект Question или None
+        Запросов: вопрос с категорией, ответы, компании.
         """
         stmt = (
             select(Question)
-            .where(Question.slug == slug)
+            .where(Question.slug == slug, visible_questions_clause(current_user))
             .options(
-                selectinload(Question.answers),
-                selectinload(Question.company_links),
+                joinedload(Question.category),
+                noload(Question.user),
+                noload(Question.company),
+                answers_loader(current_user),
+                selectinload(Question.company_links).joinedload(QuestionCompany.company),
             )
         )
-        result = await self.session.execute(stmt)
-        question = result.scalar_one_or_none()
+        return (await self.session.execute(stmt)).unique().scalar_one_or_none()
 
-        if question:
-            log.debug(f"📖 Вопрос найден по слагу: {slug}")
-
-        return question
-
-    async def get_by_ids(
-        self,
-        question_ids: list[str],
-    ) -> list[Question]:
-        """Получение вопросов по списку ID.
-
-        Args:
-            question_ids: Список ID вопросов
-
-        Returns:
-            Список объектов Question
-        """
-        if not question_ids:
-            return []
-        # Конвертируем строковые ID в UUID
-        uuid_ids = [UUID(id_str) if isinstance(id_str, str) else id_str for id_str in question_ids]
-
-        stmt = (
-            select(Question)
-            .where(Question.id.in_(uuid_ids))
-            .options(
-                selectinload(Question.answers),
-                selectinload(Question.company_links),
+    async def get_neighbors(self, question: Question, current_user: User) -> dict[str, Any]:
+        """Соседи вопроса в категории по ``(position, id)`` среди видимых пользователю: один запрос."""
+        order = (Question.position, Question.id)
+        ordered = (
+            select(
+                Question.id.label("id"),
+                func.lag(Question.id).over(order_by=order).label("prev_id"),
+                func.lag(Question.slug).over(order_by=order).label("prev_slug"),
+                func.lead(Question.id).over(order_by=order).label("next_id"),
+                func.lead(Question.slug).over(order_by=order).label("next_slug"),
             )
-        )
-        result = await self.session.execute(stmt)
-        questions = result.scalars().all()
-
-        log.debug(f"📖 Найдено {len(questions)} вопросов из {len(question_ids)} запрошенных")
-        return questions
-
-    async def get_by_category_id(
-        self,
-        category_id: UUID,
-    ) -> list[Question]:
-        """Получение вопросов по категории.
-
-        Args:
-            category_id: ID категории
-
-        Returns:
-            Список объектов Question
-        """
-        stmt = (
-            select(Question)
-            .where(Question.category_id == category_id)
-            .order_by(Question.created_at.desc())
-            .options(
-                selectinload(Question.answers),
-                selectinload(Question.company_links),
+            .where(
+                Question.category_id == question.category_id,
+                visible_questions_clause(current_user),
             )
+            .subquery()
         )
-        result = await self.session.execute(stmt)
-        questions = result.scalars().all()
-
-        log.debug(f"📖 Найдено {len(questions)} вопросов для категории {category_id}")
-        return questions
+        row = (
+            await self.session.execute(select(ordered).where(ordered.c.id == question.id))
+        ).one_or_none()
+        if row is None:
+            return {}
+        return {k: getattr(row, k) for k in ("prev_id", "prev_slug", "next_id", "next_slug")}
 
     async def update(self, question_id: UUID, current_user: User, **kwargs) -> Question | None:
         """Обновление вопроса.

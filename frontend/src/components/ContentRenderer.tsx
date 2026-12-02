@@ -129,7 +129,7 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks }) => {
             return (
               <Box key={index} sx={{ mb: 2.5 }}>
                 <Box
-                  component="img"
+                  component="img" loading="lazy" decoding="async"
                   src={data.url}
                   alt={data.alt || 'Изображение'}
                   sx={{

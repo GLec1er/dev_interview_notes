@@ -16,8 +16,8 @@ export const authService = {
     await api.post('/auth/logout');
   },
 
-  async getCurrentUser(): Promise<User> {
-    const response = await api.get('/auth/me');
+  async getCurrentUser(signal?: AbortSignal): Promise<User> {
+    const response = await api.get('/auth/me', { signal });
     return response.data;
   },
 

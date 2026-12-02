@@ -41,7 +41,7 @@ class LoginDoesNotSwallowBackendErrors(unittest.IsolatedAsyncioTestCase):
             first_name="A",
         )
         repo = MagicMock()
-        repo.get_by = AsyncMock(return_value=user)
+        repo.get_for_login = AsyncMock(return_value=user)
         repo.unlock_user_if_expired = AsyncMock()
         repo.session.commit = AsyncMock()
         repo.get = AsyncMock(return_value=user)
@@ -65,7 +65,7 @@ class LoginDoesNotSwallowBackendErrors(unittest.IsolatedAsyncioTestCase):
             first_name="A",
         )
         repo = MagicMock()
-        repo.get_by = AsyncMock(return_value=user)
+        repo.get_for_login = AsyncMock(return_value=user)
         repo.unlock_user_if_expired = AsyncMock()
         repo.get = AsyncMock(return_value=user)
         repo.increment_failed_login_attempts = AsyncMock(return_value=(1, None))

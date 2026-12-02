@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Alert,
   Box,
@@ -25,6 +25,7 @@ import {
 } from '@mui/icons-material';
 import { isAxiosError } from 'axios';
 import { companyService } from '../../../services/companyService';
+import { ADMIN_PAGE_SIZES, useAdminCompanies, useDebouncedValue, useDeleteCompany, useSaveCompany } from '../../../queries/admin';
 import type { Company, CompanyCreate, CompanyUpdate, Question } from '../../../types';
 import { fonts, radius, useTokens } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
@@ -33,7 +34,6 @@ import { SectionHeader, StatusChip } from '../common';
 import { CompanyDialog, type CompanyFormData } from './CompanyDialog';
 import { CompanyQuestionsDialog } from './CompanyQuestionsDialog';
 
-const ITEMS_PER_PAGE = 10;
 const COLUMNS = 5;
 
 const EMPTY_FORM: CompanyFormData = { name: '', slug: '', description: '', logo_url: '', is_active: true };
@@ -63,7 +63,7 @@ const CompanyLogo = ({ src, name }: { src?: string; name: string }) => {
       }}
     >
       {src ? (
-        <Box component="img" src={src} alt="" sx={{ width: '100%', height: '100%', objectFit: 'contain', p: '3px' }} />
+        <Box component="img" loading="lazy" decoding="async" src={src} alt="" sx={{ width: '100%', height: '100%', objectFit: 'contain', p: '3px' }} />
       ) : (
         name.charAt(0).toUpperCase()
       )}
@@ -72,38 +72,35 @@ const CompanyLogo = ({ src, name }: { src?: string; name: string }) => {
 };
 
 export const AdminCompanies: React.FC = () => {
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [formData, setFormData] = useState<CompanyFormData>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZES[0]);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const [searchForPage, setSearchForPage] = useState(debouncedSearch);
+  if (searchForPage !== debouncedSearch) {
+    setSearchForPage(debouncedSearch);
+    setPage(1);
+  }
   const [selectedCompanyQuestions, setSelectedCompanyQuestions] = useState<Question[]>([]);
   const [showQuestionsDialog, setShowQuestionsDialog] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
   const [questionsLoading, setQuestionsLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Company | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
-  const loadCompanies = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const data = await companyService.getCompaniesWithQuestions(page, ITEMS_PER_PAGE, false, '');
-      setCompanies(data.items);
-      setTotal(data.total);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load companies:', err);
-      setError('Не удалось загрузить компании. Попробуйте ещё раз.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [page]);
+  const listQuery = useAdminCompanies({ page, limit: pageSize, q: debouncedSearch });
+  const saveCompany = useSaveCompany();
+  const deleteCompany = useDeleteCompany();
+  const companies = listQuery.data?.items ?? [];
+  const total = listQuery.data?.total ?? 0;
+  const isLoading = listQuery.isPending;
+  const loadError = listQuery.isError ? 'Не удалось загрузить компании. Попробуйте ещё раз.' : null;
+  const saving = saveCompany.isPending;
+  const deleting = deleteCompany.isPending;
 
   const loadCompanyQuestions = useCallback(async (companyId: string) => {
     try {
@@ -117,18 +114,6 @@ export const AdminCompanies: React.FC = () => {
       setQuestionsLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    loadCompanies();
-  }, [loadCompanies]);
-
-  const visibleCompanies = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return companies;
-    return companies.filter(
-      (company) => company.name.toLowerCase().includes(query) || company.slug.toLowerCase().includes(query),
-    );
-  }, [companies, search]);
 
   const handleOpenDialog = (company?: Company) => {
     if (company) {
@@ -164,7 +149,6 @@ export const AdminCompanies: React.FC = () => {
     }
 
     try {
-      setSaving(true);
       setError(null);
       if (editingCompany) {
         const updateData: CompanyUpdate = {};
@@ -174,7 +158,7 @@ export const AdminCompanies: React.FC = () => {
         if (formData.logo_url !== editingCompany.logo_url) updateData.logo_url = formData.logo_url;
         if (formData.is_active !== editingCompany.is_active) updateData.is_active = formData.is_active;
 
-        await companyService.updateCompany(editingCompany.id, updateData);
+        await saveCompany.mutateAsync({ id: editingCompany.id, data: updateData });
         setSuccess('Компания обновлена');
       } else {
         const createData: CompanyCreate = {
@@ -183,34 +167,28 @@ export const AdminCompanies: React.FC = () => {
           description: formData.description || undefined,
           logo_url: formData.logo_url || undefined,
         };
-        await companyService.createCompany(createData);
+        await saveCompany.mutateAsync({ data: createData });
         setSuccess('Компания создана');
       }
 
       handleCloseDialog();
-      loadCompanies();
 
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       setError(apiError(err, 'Не удалось сохранить компанию'));
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      setDeleting(true);
       setError(null);
-      await companyService.deleteCompany(deleteTarget.id);
+      await deleteCompany.mutateAsync(deleteTarget.id);
       setSuccess('Компания удалена');
-      loadCompanies();
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       setError(apiError(err, 'Не удалось удалить компанию'));
     } finally {
-      setDeleting(false);
       setDeleteTarget(null);
     }
   };
@@ -231,21 +209,21 @@ export const AdminCompanies: React.FC = () => {
         </TableRow>
       );
     }
-    if (visibleCompanies.length === 0) {
+    if (companies.length === 0) {
       return (
         <TableRow>
           <TableCell colSpan={COLUMNS} sx={{ p: 2 }}>
             <EmptyState
               compact
               icon={<BusinessIcon />}
-              title={search ? 'Ничего не найдено' : 'Компаний пока нет'}
-              description={search ? 'Попробуйте изменить запрос.' : 'Добавьте первую компанию.'}
+              title={debouncedSearch ? 'Ничего не найдено' : 'Компаний пока нет'}
+              description={debouncedSearch ? 'Попробуйте изменить запрос.' : 'Добавьте первую компанию.'}
             />
           </TableCell>
         </TableRow>
       );
     }
-    return visibleCompanies.map((company) => (
+    return companies.map((company) => (
       <TableRow key={company.id} hover>
         <TableCell>
           <Stack direction="row" spacing={1.5} alignItems="center">
@@ -294,9 +272,9 @@ export const AdminCompanies: React.FC = () => {
         count={isLoading && total === 0 ? undefined : `${total} ${plural(total, ['компания', 'компании', 'компаний'])}`}
       />
 
-      {error && !openDialog && (
+      {(error || loadError) && !openDialog && (
         <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>
-          {error}
+          {error ?? loadError}
         </Alert>
       )}
       {success && (
@@ -306,7 +284,7 @@ export const AdminCompanies: React.FC = () => {
       )}
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-        <SearchInput value={search} onChange={setSearch} placeholder="Поиск по названию или slug" sx={{ flex: 1 }} />
+        <SearchInput value={search} onChange={setSearch} placeholder="Поиск по названию или slug" maxLength={200} sx={{ flex: 1 }} />
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()} sx={{ flexShrink: 0 }}>
           Добавить компанию
         </Button>
@@ -325,14 +303,18 @@ export const AdminCompanies: React.FC = () => {
           </TableHead>
           <TableBody>{renderBody()}</TableBody>
         </Table>
-        {total > ITEMS_PER_PAGE && (
+        {total > 0 && (
           <TablePagination
             component="div"
             count={total}
             page={page - 1}
             onPageChange={(_, newPage) => setPage(newPage + 1)}
-            rowsPerPage={ITEMS_PER_PAGE}
-            rowsPerPageOptions={[ITEMS_PER_PAGE]}
+            rowsPerPage={pageSize}
+            onRowsPerPageChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setPage(1);
+            }}
+            rowsPerPageOptions={ADMIN_PAGE_SIZES}
             labelRowsPerPage="Строк на странице"
             labelDisplayedRows={({ from, to, count }) => `${from}–${to} из ${count}`}
             getItemAriaLabel={(type) => (type === 'previous' ? 'Предыдущая страница' : 'Следующая страница')}

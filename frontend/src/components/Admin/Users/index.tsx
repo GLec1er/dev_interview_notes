@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Avatar,
@@ -12,6 +12,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   Tooltip,
   Typography,
@@ -19,15 +20,21 @@ import {
 import { DeleteOutline as DeleteIcon, EditOutlined as EditIcon, People as PeopleIcon } from '@mui/icons-material';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../../../context/auth-context';
-import { userService } from '../../../services/userService';
+import {
+  ADMIN_PAGE_SIZES,
+  useAdminUsers,
+  useDebouncedValue,
+  useDeleteUser,
+  useToggleUserActive,
+  useUpdateUser,
+} from '../../../queries/admin';
 import type { User, UserUpdate } from '../../../types';
 import { useTokens } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
-import { ConfirmDialog, EmptyState, getInitials } from '../../ui';
+import { ConfirmDialog, EmptyState, SearchInput, getInitials } from '../../ui';
 import { SectionHeader, StatusChip } from '../common';
 import { UserDialog, type UserFormData } from './UserDialog';
 
-const ITEMS_PER_PAGE = 100000;
 const COLUMNS = 6;
 
 /** API отдаёт служебные даты, которых нет в общем типе User. */
@@ -85,35 +92,36 @@ const formatDate = (dateString?: string | null) => {
 
 export const AdminUsers: React.FC = () => {
   const { c } = useTokens();
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [openDialog, setOpenDialog] = useState(false);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [formData, setFormData] = useState<UserFormData>(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
-  const [updatingIds, setUpdatingIds] = useState<Set<string>>(new Set());
-  const [saving, setSaving] = useState(false);
   const { user: currentUser } = useAuth();
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZES[0]);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
+  // Смена запроса сбрасывает страницу сразу, без лишнего запроса со старым page.
+  const [searchForPage, setSearchForPage] = useState(debouncedSearch);
+  if (searchForPage !== debouncedSearch) {
+    setSearchForPage(debouncedSearch);
+    setPage(1);
+  }
 
-  const loadUsers = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      const data = await userService.getUsers(1, ITEMS_PER_PAGE, 'created_at', 'desc');
-      setUsers(data.items);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load users:', err);
-      setError('Не удалось загрузить пользователей. Попробуйте ещё раз.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+  const usersQuery = useAdminUsers({ page, limit: pageSize, q: debouncedSearch });
+  const updateUser = useUpdateUser();
+  const toggleActive = useToggleUserActive();
+  const removeUser = useDeleteUser();
+  const users = (usersQuery.data?.items ?? []) as AdminUser[];
+  const total = usersQuery.data?.total ?? 0;
+  const isLoading = usersQuery.isPending;
+  const loadError = usersQuery.isError ? 'Не удалось загрузить пользователей. Попробуйте ещё раз.' : null;
+  const saving = updateUser.isPending;
+  const deleting = removeUser.isPending;
+  const updatingIds = new Set<string>(
+    toggleActive.isPending && toggleActive.variables ? [toggleActive.variables.id] : [],
+  );
 
   const handleOpenDialog = (user?: AdminUser) => {
     if (user) {
@@ -159,7 +167,6 @@ export const AdminUsers: React.FC = () => {
         return;
       }
 
-      setSaving(true);
       const updateData: AdminUserUpdate = {
         first_name: formData.first_name,
         last_name: formData.last_name,
@@ -176,49 +183,33 @@ export const AdminUsers: React.FC = () => {
       }
 
       if (editingUser) {
-        await userService.updateUser(editingUser.id, updateData);
+        await updateUser.mutateAsync({ id: editingUser.id, data: updateData });
       }
 
       handleCloseDialog();
-      loadUsers();
     } catch (err) {
       setError(apiError(err, 'Не удалось сохранить пользователя'));
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      setDeleting(true);
       setError(null);
-      await userService.deleteUser(deleteTarget.id);
-      loadUsers();
+      await removeUser.mutateAsync(deleteTarget.id);
     } catch (err) {
       setError(apiError(err, 'Не удалось удалить пользователя'));
     } finally {
-      setDeleting(false);
       setDeleteTarget(null);
     }
   };
 
   const handleToggleActive = async (user: AdminUser) => {
     try {
-      setUpdatingIds((prev) => new Set(prev).add(user.id));
       setError(null);
-
-      await userService.toggleUserActive(user.id, !user.is_active);
-
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, is_active: !u.is_active } : u)));
+      await toggleActive.mutateAsync({ id: user.id, isActive: !user.is_active });
     } catch (err) {
       setError(apiError(err, 'Не удалось изменить статус пользователя'));
-    } finally {
-      setUpdatingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(user.id);
-        return next;
-      });
     }
   };
 
@@ -236,12 +227,19 @@ export const AdminUsers: React.FC = () => {
       return (
         <TableRow>
           <TableCell colSpan={COLUMNS} sx={{ p: 2 }}>
-            <EmptyState compact icon={<PeopleIcon />} title="Пользователей пока нет" />
+            <EmptyState
+              compact
+              icon={<PeopleIcon />}
+              title={debouncedSearch ? 'Ничего не найдено' : 'Пользователей пока нет'}
+              description={debouncedSearch ? 'Попробуйте изменить запрос.' : undefined}
+            />
           </TableCell>
         </TableRow>
       );
     }
-    return users.map((user) => (
+    return users.map((user) => {
+      const isSelf = user.id === currentUser?.id;
+      return (
       <TableRow key={user.id} hover>
         <TableCell>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
@@ -275,6 +273,7 @@ export const AdminUsers: React.FC = () => {
         </TableCell>
         <TableCell>
           <Stack direction="row" spacing={1} alignItems="center">
+            {isSelf ? null : (
             <Tooltip title={user.is_active ? 'Заблокировать' : 'Разблокировать'}>
               <Box sx={{ display: 'inline-flex', alignItems: 'center', minWidth: 58, justifyContent: 'center' }}>
                 {updatingIds.has(user.id) ? (
@@ -288,6 +287,7 @@ export const AdminUsers: React.FC = () => {
                 )}
               </Box>
             </Tooltip>
+            )}
             <StatusChip active={user.is_active} activeLabel="Активен" inactiveLabel="Заблокирован" />
           </Stack>
         </TableCell>
@@ -298,36 +298,44 @@ export const AdminUsers: React.FC = () => {
                 <EditIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title={user.id === currentUser?.id ? 'Нельзя удалить самого себя' : 'Удалить'}>
-              <span>
+            {!isSelf && (
+              <Tooltip title="Удалить">
                 <IconButton
                   onClick={() => setDeleteTarget(user)}
                   aria-label="Удалить"
-                  disabled={user.id === currentUser?.id}
                   sx={{ '&:hover': { color: 'error.main' } }}
                 >
                   <DeleteIcon fontSize="small" />
                 </IconButton>
-              </span>
-            </Tooltip>
+              </Tooltip>
+            )}
           </Stack>
         </TableCell>
       </TableRow>
-    ));
+      );
+    });
   };
 
   return (
     <Box>
       <SectionHeader
         title="Пользователи"
-        count={isLoading ? undefined : `${users.length} ${plural(users.length, ['пользователь', 'пользователя', 'пользователей'])}`}
+        count={isLoading ? undefined : `${total} ${plural(total, ['пользователь', 'пользователя', 'пользователей'])}`}
       />
 
-      {error && !openDialog && (
+      {(error || loadError) && !openDialog && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
-          {error}
+          {error ?? loadError}
         </Alert>
       )}
+
+      <SearchInput
+        value={search}
+        onChange={setSearch}
+        placeholder="Поиск по имени или email"
+        maxLength={200}
+        sx={{ mb: 2 }}
+      />
 
       <TableContainer>
         <Table size="small" sx={{ minWidth: 920 }}>
@@ -343,10 +351,28 @@ export const AdminUsers: React.FC = () => {
           </TableHead>
           <TableBody>{renderBody()}</TableBody>
         </Table>
+        {total > 0 && (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page - 1}
+            onPageChange={(_, newPage) => setPage(newPage + 1)}
+            rowsPerPage={pageSize}
+            onRowsPerPageChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setPage(1);
+            }}
+            rowsPerPageOptions={ADMIN_PAGE_SIZES}
+            labelRowsPerPage="Строк на странице"
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} из ${count}`}
+            getItemAriaLabel={(type) => (type === 'previous' ? 'Предыдущая страница' : 'Следующая страница')}
+          />
+        )}
       </TableContainer>
 
       <UserDialog
         open={openDialog}
+        isSelf={editingUser?.id === currentUser?.id}
         meta={
           editingUser
             ? {

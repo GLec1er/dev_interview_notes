@@ -1,6 +1,5 @@
 import {
   Alert,
-  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -19,16 +18,20 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
+import { CompanyPicker } from './CompanyPicker';
 import { ContentEditor } from '../ContentEditor';
 import { radius, useTokens } from '../../../theme/tokens';
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../../utils/difficulty';
 import type { Difficulty } from '../../../utils/difficulty';
-import type { Category, Company, ContentBlock, User } from '../../../types';
+import type { Category, ContentBlock, QuestionCompany, User } from '../../../types';
 import type { QuestionFormData } from './utils';
 
 interface QuestionFormDialogProps {
   open: boolean;
   isEditing: boolean;
+  loadingQuestion?: boolean;
+  loadFailed?: boolean;
+  onRetry?: () => void;
   formData: QuestionFormData;
   onFormChange: (patch: Partial<QuestionFormData>) => void;
   content: ContentBlock[];
@@ -36,10 +39,10 @@ interface QuestionFormDialogProps {
   contentTab: number;
   onContentTabChange: (tab: number) => void;
   categories: Category[];
-  companies: Company[];
+  /** Компании полного вопроса: имена уже привязанных. */
+  linkedCompanies: QuestionCompany[];
   users: User[];
   isLoadingCategories: boolean;
-  isLoadingCompanies: boolean;
   isLoadingUsers: boolean;
   error: string | null;
   onErrorClose: () => void;
@@ -53,6 +56,9 @@ const LOADING_HELPER = 'Загрузка…';
 export const QuestionFormDialog = ({
   open,
   isEditing,
+  loadingQuestion = false,
+  loadFailed = false,
+  onRetry,
   formData,
   onFormChange,
   content,
@@ -60,10 +66,9 @@ export const QuestionFormDialog = ({
   contentTab,
   onContentTabChange,
   categories,
-  companies,
+  linkedCompanies,
   users,
   isLoadingCategories,
-  isLoadingCompanies,
   isLoadingUsers,
   error,
   onErrorClose,
@@ -88,6 +93,24 @@ export const QuestionFormDialog = ({
       <DialogTitle>{isEditing ? 'Редактирование вопроса' : 'Новый вопрос'}</DialogTitle>
 
       <DialogContent dividers>
+        {loadingQuestion && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+            <CircularProgress size={28} aria-label="Загрузка вопроса" />
+          </Box>
+        )}
+        {loadFailed && (
+          <Alert
+            severity="error"
+            action={
+              <Button color="inherit" size="small" onClick={onRetry}>
+                Повторить
+              </Button>
+            }
+          >
+            Не удалось загрузить вопрос.
+          </Alert>
+        )}
+        {!loadingQuestion && !loadFailed && (<>
         {error && (
           <Alert severity="error" onClose={onErrorClose} sx={{ mb: 2 }}>
             {error}
@@ -135,23 +158,10 @@ export const QuestionFormDialog = ({
                 </MenuItem>
               ))}
             </TextField>
-            <Autocomplete
-              multiple
-              fullWidth
-              options={companies}
-              getOptionLabel={(company) => company.name}
-              isOptionEqualToValue={(a, b) => a.id === b.id}
-              value={companies.filter((company) => formData.company_ids.includes(company.id))}
-              onChange={(_, selected) => onFormChange({ company_ids: selected.map((company) => company.id) })}
-              disabled={isLoadingCompanies}
-              noOptionsText="Компании не найдены"
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Компании (необязательно)"
-                  helperText={isLoadingCompanies ? LOADING_HELPER : 'Где встречался вопрос'}
-                />
-              )}
+            <CompanyPicker
+              value={formData.company_ids}
+              onChange={(company_ids) => onFormChange({ company_ids })}
+              linked={linkedCompanies}
             />
             <TextField
               select
@@ -215,6 +225,7 @@ export const QuestionFormDialog = ({
         ) : (
           <ContentEditor content={content} onChange={onContentChange} maxHeight="400px" />
         )}
+        </>)}
       </DialogContent>
 
       <DialogActions>
@@ -224,7 +235,7 @@ export const QuestionFormDialog = ({
         <Button
           variant="contained"
           onClick={onSave}
-          disabled={!canSave || saving}
+          disabled={!canSave || saving || loadingQuestion || loadFailed}
           startIcon={saving ? <CircularProgress size={14} color="inherit" /> : undefined}
         >
           Сохранить

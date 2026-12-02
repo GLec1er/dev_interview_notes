@@ -180,8 +180,8 @@ async def make_user(session) -> Callable:
     async def _make(admin: bool = False, **kw) -> SimpleNamespace:
         email = kw.pop("email", f"{uuid4().hex[:10]}@example.com")
         user = User(
-            first_name="Test",
-            last_name="User",
+            first_name=kw.pop("first_name", "Test"),
+            last_name=kw.pop("last_name", "User"),
             email=email,
             password=hashed,
             is_admin=admin,

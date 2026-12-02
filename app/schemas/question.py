@@ -107,9 +107,56 @@ class QuestionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
+class QuestionListItem(BaseModel):
+    """Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса)."""
+
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
+    id: UUID
+    title: str
+    slug: str
+    difficulty: DifficultyQuestionLevel
+    is_published: bool
+    category_id: UUID
+    created_at: datetime | None = None
+    updated_at: datetime
+    user_id: UUID | None = Field(None, description="Кто создал вопрос (только для аудита)")
+    company_id: UUID | None = None
+    companies: list[QuestionCompanyResponse] = Field(default_factory=list)
+    category: QuestionCategoryBrief | None = None
+
+    @model_validator(mode="after")
+    def _first_company_as_company_id(self):
+        # Старые клиенты читают одиночный company_id.
+        if self.companies:
+            self.company_id = self.companies[0].id
+        return self
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class QuestionListItemWithContent(QuestionListItem):
+    """Элемент списка с блоками вопроса (``?include=content``, режим интервью)."""
+
+    content: list[dict[str, Any]]
+
+
+class DifficultyFacet(BaseModel):
+    """Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности."""
+
+    easy: int = 0
+    medium: int = 0
+    hard: int = 0
+
+
+class QuestionFacets(BaseModel):
+    difficulty: DifficultyFacet
+
+
 class QuestionListResponse(BaseModel):
-    items: list[QuestionResponse]
+    # Точный тип первым не нужен: pydantic выбирает член объединения по типу экземпляра
+    items: list[QuestionListItemWithContent | QuestionListItem]
     total: int
+    facets: QuestionFacets
 
 
 class QuestionUpdate(BaseModel):
@@ -153,6 +200,16 @@ class QuestionDetailResponse(QuestionResponse):
     answers: list[AnswerResponse] = []
 
 
+class QuestionBySlugResponse(QuestionResponse):
+    """Карточка вопроса: вопрос, ответы, категория и соседи по порядку внутри категории."""
+
+    answers: list[AnswerResponse] = Field(default_factory=list)
+    next_id: UUID | None = Field(None, description="Следующий вопрос категории (position, id)")
+    next_slug: str | None = None
+    prev_id: UUID | None = Field(None, description="Предыдущий вопрос категории (position, id)")
+    prev_slug: str | None = None
+
+
 # ============== Additional Schemas for Pagination and Sorting and Filtering ==============
 
 
@@ -163,6 +220,9 @@ class QuestionFilterParams(BaseModel):
     difficulty: DifficultyQuestionLevel | None = None
     category_id: UUID | None = None
     company_id: UUID | None = None
+    q: str | None = Field(
+        None, max_length=200, description="Поиск по подстроке в заголовке (без учёта регистра)"
+    )
 
     # доп.фильтры
     is_completed: bool | None = None
@@ -183,6 +243,9 @@ class QuestionFilterParams(BaseModel):
 
         if self.company_id is not None:
             filters["company_id"] = self.company_id
+
+        if self.q is not None and self.q.strip():
+            filters["q"] = self.q
 
         if self.is_completed is not None:
             filters["is_completed"] = self.is_completed

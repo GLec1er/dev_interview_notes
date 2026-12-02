@@ -7,9 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
 from app.core.loggers import log
-from app.db.models.question_utils import QuestionCompletion
 from app.repositories.question_completion import QuestionCompletionRepository
-from app.schemas.base import PaginationParams
 
 
 class QuestionCompletionService:
@@ -32,32 +30,11 @@ class QuestionCompletionService:
         repository = QuestionCompletionRepository(session)
         return cls(repository)
 
-    async def mark_question_complete(
-        self,
-        user_id: UUID,
-        question_id: UUID,
-        current_user,
-    ) -> QuestionCompletion | None:
-        """Отметить вопрос как выполненный.
-
-        Args:
-            user_id: UUID пользователя
-            question_id: UUID вопроса
-
-        Returns:
-            QuestionCompletion или None
-
-        Raises:
-            ValueError: Если пользователь или вопрос не найдены
-        """
+    async def mark_question_complete(self, user_id: UUID, question_id: UUID, current_user) -> bool:
+        """Отметить вопрос выполненным (идемпотентно). Невидимый вопрос — 404."""
         if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
-        completion = await self.repository.mark_question_complete(user_id, question_id)
-
-        if completion:
-            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
-
-        return completion
+        return await self.repository.mark_question_complete(user_id, question_id)
 
     async def unmark_question_complete(
         self,
@@ -103,75 +80,10 @@ class QuestionCompletionService:
         is_completed = await self.repository.is_question_completed(user_id, question_id)
         return is_completed
 
-    async def get_user_completed_questions(
-        self,
-        user_id: UUID,
-        pagination: PaginationParams | None = None,
-    ) -> tuple[list[QuestionCompletion], int]:
-        """Получить список выполненных вопросов пользователя.
+    async def get_user_completion_stats(self, user) -> dict[str, Any]:
+        """Статистика выполнения вопросов пользователем (один запрос)."""
+        return await self.repository.get_user_completion_stats(user)
 
-        Args:
-            user_id: UUID пользователя
-            pagination: Параметры пагинации
-
-        Returns:
-            Кортеж (список выполненных вопросов, общее количество)
-        """
-        completions, total = await self.repository.get_user_completed_questions(
-            user_id,
-            pagination,
-        )
-
-        log.debug(f"📖 Получено {len(completions)} выполненных вопросов для пользователя {user_id}")
-        return completions, total
-
-    async def get_user_completion_stats(
-        self,
-        user_id: UUID,
-    ) -> dict[str, Any]:
-        """Получить статистику выполнения вопросов пользователем.
-
-        Args:
-            user_id: UUID пользователя
-
-        Returns:
-            Словарь со статистикой
-        """
-        stats = await self.repository.get_user_completion_stats(user_id)
-
-        log.debug(f"📊 Получена статистика выполнения для пользователя {user_id}")
-        return stats
-
-    async def get_user_completion_stats_by_category(
-        self,
-        user_id: UUID,
-    ) -> list[dict[str, Any]]:
-        """Получить статистику выполнения вопросов по категориям.
-
-        Args:
-            user_id: UUID пользователя
-
-        Returns:
-            Список словарей со статистикой по категориям
-        """
-        stats = await self.repository.get_user_completion_stats_by_category(user_id)
-
-        log.debug(f"📊 Получена статистика по категориям для пользователя {user_id}")
-        return stats
-
-    async def get_overall_completion_percentage(
-        self,
-        user_id: UUID,
-    ) -> float:
-        """Получить общий процент выполнения вопросов.
-
-        Args:
-            user_id: UUID пользователя
-
-        Returns:
-            Процент выполнения (0-100)
-        """
-        percentage = await self.repository.get_overall_completion_percentage(user_id)
-
-        log.debug(f"📊 Общий процент выполнения для пользователя {user_id}: {percentage:.2f}%")
-        return percentage
+    async def get_user_completion_stats_by_category(self, user) -> list[dict[str, Any]]:
+        """Статистика выполнения вопросов по категориям (один запрос)."""
+        return await self.repository.get_user_completion_stats_by_category(user)

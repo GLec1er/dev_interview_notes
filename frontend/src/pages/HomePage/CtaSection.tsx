@@ -31,6 +31,7 @@ export const CtaSection = ({ isAuthenticated }: CtaSectionProps) => (
       src={bit}
       alt=""
       loading="lazy"
+      decoding="async"
       sx={{
         gridColumn: { xs: 2, md: 1 }, gridRow: 1, width: { xs: 58, sm: 82, md: 105 },
         aspectRatio: '1 / 1', objectFit: 'contain', filter: 'drop-shadow(0 8px 10px #1a100abb)',

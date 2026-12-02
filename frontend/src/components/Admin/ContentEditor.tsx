@@ -284,6 +284,8 @@ export const ContentEditor: React.FC<ContentEditorProps> = ({
               <Box sx={{ mt: 1, textAlign: 'center' }}>
                 <img
                   src={block.data.url}
+                  loading="lazy"
+                  decoding="async"
                   alt={block.data.alt || 'Предпросмотр'}
                   style={{
                     maxWidth: '100%',

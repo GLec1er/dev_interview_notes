@@ -24,6 +24,7 @@ export const favoriteService = {
     sortDir: string = 'desc',
     q: string = '',
     categoryId: string = '',
+    signal?: AbortSignal,
   ): Promise<FavoritesResponse> {
     const response = await api.get('/questions/favorites/list', {
       params: {
@@ -34,6 +35,7 @@ export const favoriteService = {
         q: q || undefined,
         category_id: categoryId || undefined,
       },
+      signal,
     });
     return response.data;
   },

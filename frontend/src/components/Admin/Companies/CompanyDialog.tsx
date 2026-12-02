@@ -104,7 +104,7 @@ export const CompanyDialog = ({
             >
               {formData.logo_url && (
                 <Box
-                  component="img"
+                  component="img" loading="lazy" decoding="async"
                   src={formData.logo_url}
                   alt=""
                   sx={{ width: '100%', height: '100%', objectFit: 'contain', p: 0.5 }}

@@ -20,6 +20,14 @@ export const companyService = {
     return response.data;
   },
 
+  /** Серверный поиск для автокомплита: `GET /companies/?q=…&limit=…`. */
+  async searchCompanies(q: string, limit: number = 20, signal?: AbortSignal): Promise<Company[]> {
+    const params: Record<string, string | number> = { page_number: 1, limit, sort_by: 'name', sort_dir: 'asc' };
+    if (q.trim()) params.q = q.trim();
+    const response = await api.get('/companies/', { params, signal });
+    return response.data.items;
+  },
+
   async getCompaniesWithQuestions(
     pageNumber: number = 1,
     limit: number = 10,
@@ -58,17 +66,6 @@ export const companyService = {
 
   async deleteCompany(companyId: string): Promise<void> {
     await api.delete(`/companies/${companyId}`);
-  },
-
-  async getAllCompanyQuestions(companyId: string): Promise<QuestionListResponse> {
-    const first = await this.getCompanyQuestions(companyId, 1, 1000);
-    const items = [...first.items];
-    for (let page = 2; items.length < first.total; page++) {
-      const next = await this.getCompanyQuestions(companyId, page, 1000);
-      if (!next.items.length) break;
-      items.push(...next.items);
-    }
-    return { items, total: first.total };
   },
 
   async getCompanyQuestions(

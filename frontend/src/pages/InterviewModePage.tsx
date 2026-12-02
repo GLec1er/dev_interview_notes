@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -27,7 +27,8 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { CategoryChip, DifficultyChip, EmptyState } from '../components/ui';
 import { ContentRenderer } from '../components/ContentRenderer';
-import { companyService } from '../services/companyService';
+import { useCompanyQuestionsWithContent, useInterviewCard, usePrefetchQuestion } from '../queries/interview';
+import { useProgress } from '../queries/progress';
 import { radius, useTokens } from '../theme/tokens';
 import type { Question } from '../types';
 
@@ -85,14 +86,18 @@ const ElapsedTimer = () => {
 
 interface QuestionViewProps {
   question: Question;
+  /** Полный вопрос с ответами: приходит лениво, пока null — показываем загрузку. */
+  full: Question | undefined;
+  answersLoading: boolean;
+  answersFailed: boolean;
 }
 
 /** Состояние «ответ открыт» живёт внутри и сбрасывается при смене вопроса через `key`. */
-const QuestionView = ({ question }: QuestionViewProps) => {
+const QuestionView = ({ question, full, answersLoading, answersFailed }: QuestionViewProps) => {
   const { c } = useTokens();
   const [showAnswer, setShowAnswer] = useState(false);
   const [isAnswered, setIsAnswered] = useState(false);
-  const answerBlocks = question.answers?.[0]?.content;
+  const answerBlocks = full?.answers?.[0]?.content;
 
   const handleToggleAnswer = () => {
     setShowAnswer((prev) => !prev);
@@ -153,7 +158,13 @@ const QuestionView = ({ question }: QuestionViewProps) => {
             Рекомендуемый ответ
           </Typography>
           <Box sx={{ color: c.text }}>
-            {answerBlocks && answerBlocks.length > 0 ? (
+            {answersLoading ? (
+              <CircularProgress size={20} aria-label="Загрузка ответа" />
+            ) : answersFailed ? (
+              <Typography variant="body2" color="error">
+                Не удалось загрузить ответ. Закройте и откройте его ещё раз.
+              </Typography>
+            ) : answerBlocks && answerBlocks.length > 0 ? (
               <ContentRenderer blocks={answerBlocks} />
             ) : (
               <Typography variant="body2" color="text.secondary">
@@ -167,17 +178,11 @@ const QuestionView = ({ question }: QuestionViewProps) => {
   );
 };
 
-interface LoadedQuestions {
-  key: string;
-  questions: Question[];
-}
-
 export const InterviewModePage = () => {
   const navigate = useNavigate();
   const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
   const { c } = useTokens();
 
-  const [loaded, setLoaded] = useState<LoadedQuestions | null>(null);
   const [ratingDialogOpen, setRatingDialogOpen] = useState(false);
   const [userRating, setUserRating] = useState<number | null>(null);
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
@@ -192,30 +197,24 @@ export const InterviewModePage = () => {
 
   useEffect(() => clearRatingTimer, []);
 
-  const isLoading = !loaded || loaded.key !== companyId;
-  const questions = isLoading ? [] : loaded.questions;
-  const currentIndex = parseInt(questionIndex || '0', 10);
+  const questionsQuery = useCompanyQuestionsWithContent(companyId);
+  const { completed } = useProgress();
+  const prefetchQuestion = usePrefetchQuestion();
+  const isLoading = questionsQuery.isPending;
+  const questions = useMemo(() => questionsQuery.data ?? [], [questionsQuery.data]);
+  const parsedIndex = parseInt(questionIndex ?? '', 10);
+  // Нечисловой индекс (например `start`) означает «продолжить с первого непройденного».
+  const resumeIndex = Math.max(0, questions.findIndex((q) => !completed.has(q.id)));
+  const currentIndex = Number.isNaN(parsedIndex) ? resumeIndex : parsedIndex;
   const currentQuestion = questions[currentIndex];
   const isLast = currentIndex === questions.length - 1;
   const questionsUrl = `/companies/${companyId}/questions`;
+  const card = useInterviewCard(currentQuestion?.id);
+  const nextId = questions[currentIndex + 1]?.id;
 
   useEffect(() => {
-    if (!companyId) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const questionsData = await companyService.getAllCompanyQuestions(companyId);
-        if (!cancelled) setLoaded({ key: companyId, questions: questionsData.items || [] });
-      } catch (error) {
-        console.error('Failed to load data:', error);
-        if (!cancelled) setLoaded({ key: companyId, questions: [] });
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [companyId]);
+    prefetchQuestion(nextId);
+  }, [nextId, prefetchQuestion]);
 
   const handleNextQuestion = () => {
     if (currentIndex < questions.length - 1) {
@@ -313,7 +312,13 @@ export const InterviewModePage = () => {
         />
       </Box>
 
-      <QuestionView key={currentIndex} question={currentQuestion} />
+      <QuestionView
+        key={currentIndex}
+        question={currentQuestion}
+        full={card.data}
+        answersLoading={card.isPending}
+        answersFailed={card.isError}
+      />
 
       <Stack direction="row" spacing={1.5} justifyContent="space-between" sx={{ mt: 3 }}>
         <Button

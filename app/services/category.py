@@ -79,11 +79,10 @@ class CategoryService:
             current_user_id=current_user_id,
         )
 
-        # Получаем количество вопросов для каждой категории
+        # Количество вопросов всех категорий страницы — одним запросом
+        counts = await self.repository.get_question_counts([c.id for c in categories])
         for category in categories:
-            category.question_count = await self.repository.get_question_count(
-                category.id, current_user_id
-            )
+            category.question_count = counts.get(category.id, 0)
 
         log.debug(f"📖 Получено {len(categories)} из {total} категорий")
         return CategoryListResponse(items=categories, total=total)

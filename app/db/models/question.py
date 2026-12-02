@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     ForeignKey,
     Index,
+    Integer,
     String,
     func,
 )
@@ -109,7 +110,10 @@ class Company(ContentManagedMixin, Base):
 
     ############# Relationships #############
     questions: Mapped[list["Question"]] = relationship(
-        "Question", back_populates="company", cascade="all, delete-orphan", lazy="dynamic"
+        "Question",
+        back_populates="company",
+        cascade="all, delete-orphan",
+        lazy="raise",
     )
 
     ############# Validations #############
@@ -151,6 +155,13 @@ class Question(ContentManagedMixin, Base):
         Boolean,
         default=False,
         index=True,
+    )
+    position: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="Порядок вопроса внутри категории (стабильный «следующий вопрос»)",
     )
 
     # Связь с компанией
@@ -194,23 +205,23 @@ class Question(ContentManagedMixin, Base):
         "User",
         back_populates="questions",
         foreign_keys="Question.created_by",
-        lazy="joined",  # Для быстрой загрузки пользователя
+        lazy="raise",
     )
 
     answers: Mapped[list["Answer"]] = relationship(
-        "Answer", back_populates="question", cascade="all, delete-orphan"
+        "Answer", back_populates="question", cascade="all, delete-orphan", lazy="raise"
     )
 
     category: Mapped["Category"] = relationship(
         "Category",
         back_populates="questions",
-        lazy="joined",  # Опционально: загружать категорию вместе с вопросом
+        lazy="raise",
     )
 
     company: Mapped[Optional["Company"]] = relationship(
         "Company",
         back_populates="questions",
-        lazy="joined",  # Опционально: загружать компанию вместе с вопросом
+        lazy="raise",
     )
 
     # Компании, на собеседованиях которых встречался вопрос. Колонка company_id
@@ -219,7 +230,7 @@ class Question(ContentManagedMixin, Base):
         "QuestionCompany",
         back_populates="question",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy="raise",
         order_by="QuestionCompany.created_at",
     )
 
@@ -227,11 +238,14 @@ class Question(ContentManagedMixin, Base):
         "QuestionCompletion",
         back_populates="question",
         cascade="all, delete-orphan",
-        lazy="dynamic",
+        lazy="raise",
     )
 
     favorites: Mapped[list[QuestionFavorite]] = relationship(
-        "QuestionFavorite", back_populates="question", cascade="all, delete-orphan", lazy="dynamic"
+        "QuestionFavorite",
+        back_populates="question",
+        cascade="all, delete-orphan",
+        lazy="raise",
     )
 
     # Association proxy для прямого доступа к пользователям
@@ -259,6 +273,8 @@ class Question(ContentManagedMixin, Base):
         # Индекс для сложности и публикации
         Index("idx_questions_difficulty_published", "difficulty", "is_published", "created_at"),
         Index("idx_questions_category", "category_id", "is_published", "created_at"),
+        # Соседи в категории: «следующий/предыдущий вопрос» по (position, id)
+        Index("idx_questions_category_position", "category_id", "position", "id"),
         # Индекс для компании
         Index("idx_questions_company", "company_id", "is_published", "created_at"),
         # Составной индекс для частых запросов по компании и категории
@@ -299,8 +315,13 @@ class QuestionCompany(Base):
         nullable=False,
     )
 
-    question: Mapped["Question"] = relationship("Question", back_populates="company_links")
-    company: Mapped["Company"] = relationship("Company", lazy="joined")
+    question: Mapped["Question"] = relationship(
+        "Question", back_populates="company_links", lazy="raise"
+    )
+    company: Mapped["Company"] = relationship(
+        "Company",
+        lazy="raise",
+    )
 
     @property
     def id(self) -> UUID:
@@ -350,7 +371,7 @@ class Answer(ContentManagedMixin, Base):
         "User",
         back_populates="answers",
         foreign_keys="Answer.created_by",
-        lazy="joined",  # Для быстрой загрузки пользователя
+        lazy="raise",
     )
 
     ############# Time metadata #############
@@ -373,7 +394,7 @@ class Answer(ContentManagedMixin, Base):
         return validate_content_structure(contents)
 
     # Relationships
-    question: Mapped["Question"] = relationship("Question", back_populates="answers")
+    question: Mapped["Question"] = relationship("Question", back_populates="answers", lazy="raise")
 
 
 class Category(ContentManagedMixin, Base):
@@ -413,7 +434,7 @@ class Category(ContentManagedMixin, Base):
         "Question",
         back_populates="category",
         cascade="none, delete-orphan",  # Опционально: удалять вопросы при удалении категории
-        lazy="dynamic",
+        lazy="raise",
     )
 
 
@@ -496,9 +517,7 @@ class Roadmap(ContentManagedMixin, Base):
 
     ############# Relationships #############
     roadmap_items: Mapped[list["RoadmapItem"]] = relationship(
-        "RoadmapItem",
-        back_populates="roadmap",
-        cascade="all, delete-orphan",
+        "RoadmapItem", back_populates="roadmap", cascade="all, delete-orphan", lazy="raise"
     )
 
     __table_args__ = (Index("idx_roadmaps_profession_active", "profession", "is_active"),)
@@ -552,8 +571,10 @@ class RoadmapItem(ContentManagedMixin, Base):
     )
 
     ############# Relationships #############
-    roadmap: Mapped["Roadmap"] = relationship("Roadmap", back_populates="roadmap_items")
-    category: Mapped["Category"] = relationship("Category")
+    roadmap: Mapped["Roadmap"] = relationship(
+        "Roadmap", back_populates="roadmap_items", lazy="raise"
+    )
+    category: Mapped["Category"] = relationship("Category", lazy="raise")
 
     __table_args__ = (Index("idx_roadmap_items_roadmap_order", "roadmap_id", "order"),)
 

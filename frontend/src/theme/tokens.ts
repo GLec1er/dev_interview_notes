@@ -7,6 +7,11 @@ export interface Palette {
   surface: string;
   surface2: string;
   surfaceHover: string;
+  /** Тёплая панель списков (вопросы, компании) и её шапка с заголовками колонок. */
+  panel: string;
+  panelHead: string;
+  /** Фон незаполненной части индикатора прогресса на тёплой панели. */
+  track: string;
   border: string;
   borderStrong: string;
   text: string;
@@ -39,6 +44,9 @@ const dark: Palette = {
   surface: '#111113',
   surface2: '#18181B',
   surfaceHover: '#1F1F23',
+  panel: '#24201D',
+  panelHead: '#2D2521',
+  track: '#45372F',
   border: '#27272A',
   borderStrong: '#3F3F46',
   text: '#EDEDEF',
@@ -70,6 +78,9 @@ const light: Palette = {
   surface: '#FFFFFF',
   surface2: '#F4F4F5',
   surfaceHover: '#F4F4F5',
+  panel: '#FFFDFA',
+  panelHead: '#F7F1E9',
+  track: '#E2D9CF',
   border: '#E4E4E7',
   borderStrong: '#D4D4D8',
   text: '#09090B',
@@ -115,8 +126,8 @@ export const difficultyPalette: Record<ThemeMode, Record<Difficulty, { fg: strin
 };
 
 export const fonts = {
-  sans: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  sans: '"Inter", "Inter Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  mono: '"JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
 };
 
 /** Радиусы в px. В `sx` передавать как строку `${radius.md}px` — число MUI умножит на shape.borderRadius. */

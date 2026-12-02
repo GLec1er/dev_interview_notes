@@ -1,4 +1,4 @@
-import { Accordion, AccordionDetails, AccordionSummary, Box, Button, Stack, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, Alert, AccordionSummary, Box, Button, Stack, Typography } from '@mui/material';
 import {
   Add as AddIcon,
   DeleteOutline as DeleteIcon,
@@ -15,6 +15,9 @@ import { formatDate } from './utils';
 
 interface AnswersSectionProps {
   answers: Answer[];
+  /** Запрос ответов завершился ошибкой: показываем её вместо «Пока нет ответов» */
+  loadFailed?: boolean;
+  onRetry?: () => void;
   expanded: number[];
   onToggle: (index: number) => void;
   isAdmin: boolean;
@@ -23,7 +26,7 @@ interface AnswersSectionProps {
   onDelete: (answerId: string) => void;
 }
 
-export const AnswersSection = ({ answers, expanded, onToggle, isAdmin, onAdd, onEdit, onDelete }: AnswersSectionProps) => {
+export const AnswersSection = ({ answers, loadFailed, onRetry, expanded, onToggle, isAdmin, onAdd, onEdit, onDelete }: AnswersSectionProps) => {
   const { c } = useTokens();
   const total = answers.length;
 
@@ -40,7 +43,20 @@ export const AnswersSection = ({ answers, expanded, onToggle, isAdmin, onAdd, on
         )}
       </Stack>
 
-      {total === 0 ? (
+      {loadFailed ? (
+        <Alert
+          severity="error"
+          action={
+            onRetry && (
+              <Button color="inherit" size="small" onClick={onRetry}>
+                Повторить
+              </Button>
+            )
+          }
+        >
+          Не удалось загрузить ответы. Проверьте соединение и попробуйте ещё раз.
+        </Alert>
+      ) : total === 0 ? (
         <EmptyState
           compact
           icon={<LightbulbIcon />}

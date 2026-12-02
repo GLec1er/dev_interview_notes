@@ -23,24 +23,24 @@ const EMPTY_FORM: QuestionFormData = {
 };
 
 interface Params {
-  questionId?: string;
   question: Question | null;
   isAdmin: boolean;
-  reload: () => void;
-  removeAnswer: (answerId: string) => void;
   notify: Notify;
+  /** Вопрос сохранён; slug мог измениться */
+  onQuestionSaved: (slug: string) => void;
   onQuestionDeleted: () => void;
+  onAnswersChanged: () => void;
 }
 
 export const useQuestionAdmin = ({
-  questionId,
   question,
   isAdmin,
-  reload,
-  removeAnswer,
   notify,
+  onQuestionSaved,
   onQuestionDeleted,
+  onAnswersChanged,
 }: Params) => {
+  const questionId = question?.id;
   const [questionDialogOpen, setQuestionDialogOpen] = useState(false);
   const [questionForm, setQuestionForm] = useState<QuestionFormData>(EMPTY_FORM);
   const [questionContent, setQuestionContent] = useState<ContentBlock[]>([]);
@@ -105,7 +105,7 @@ export const useQuestionAdmin = ({
     try {
       setIsSavingQuestion(true);
       setQuestionError(null);
-      await questionService.updateQuestion(questionId, {
+      const saved = await questionService.updateQuestion(questionId, {
         title: questionForm.title,
         slug: questionForm.slug,
         difficulty: questionForm.difficulty,
@@ -114,7 +114,7 @@ export const useQuestionAdmin = ({
         category_id: questionForm.category_id,
       });
       closeQuestionEdit();
-      reload();
+      onQuestionSaved(saved?.slug || questionForm.slug);
       notify('Вопрос успешно обновлен');
     } catch (err) {
       setQuestionError(getErrorDetail(err, 'Не удалось сохранить вопрос'));
@@ -184,7 +184,7 @@ export const useQuestionAdmin = ({
         notify('Ответ успешно добавлен');
       }
       closeAnswerDialog();
-      reload();
+      onAnswersChanged();
     } catch (err) {
       setAnswerError(getErrorDetail(err, 'Не удалось сохранить ответ'));
       console.error('Failed to save answer:', err);
@@ -203,7 +203,7 @@ export const useQuestionAdmin = ({
     try {
       setIsDeletingAnswer(true);
       await answerService.deleteAnswer(questionId, answerToDelete);
-      removeAnswer(answerToDelete);
+      onAnswersChanged();
       notify('Ответ успешно удален');
     } catch (err) {
       console.error('Failed to delete answer:', err);
