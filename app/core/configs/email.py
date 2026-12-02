@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings
 from functools import lru_cache
@@ -20,6 +22,12 @@ class EmailSettings(BaseSettings):
         alias="SMTP_PASSWORD"
     )
     
+    # starttls (по умолчанию, порт 587), tls (порт 465) или none (только dev, например Mailpit)
+    smtp_security: Literal["starttls", "tls", "none"] = Field(
+        default="starttls",
+        alias="SMTP_SECURITY",
+    )
+
     # От кого отправлять письма
     sender_email: str = Field(
         alias="SENDER_EMAIL"

@@ -90,3 +90,27 @@ class SortValidationTests(ApiTestCase):
         self.assertEqual(bad.status_code, 422)
         ok = await self.client.get("/api/v1/questions/", params={"sort_by": "title"})
         self.assertEqual(ok.status_code, 200, ok.text)
+
+
+class SmtpSecurityTests(unittest.TestCase):
+    def kwargs(self, security, port=587):
+        from app.services.smtp import smtp_client_kwargs
+
+        return smtp_client_kwargs(SimpleNamespace(smtp_security=security, smtp_server="h", smtp_port=port))
+
+    def test_starttls_is_mandatory_by_default(self):
+        k = self.kwargs("starttls")
+        self.assertTrue(k["start_tls"] is True and k["use_tls"] is False)
+        self.assertEqual(k["tls_context"].verify_mode.name, "CERT_REQUIRED")
+        self.assertTrue(k["tls_context"].check_hostname)
+
+    def test_implicit_tls(self):
+        k = self.kwargs("tls", 465)
+        self.assertTrue(k["use_tls"] is True and k["start_tls"] is False)
+
+    def test_default_setting_is_starttls_and_none_forbidden_in_production(self):
+        from app.core.configs.email import EmailSettings
+
+        self.assertEqual(EmailSettings.model_fields["smtp_security"].default, "starttls")
+        problems = production_config_problems(*cfg(), SimpleNamespace(smtp_security="none"))
+        self.assertTrue(any("SMTP_SECURITY" in p for p in problems))

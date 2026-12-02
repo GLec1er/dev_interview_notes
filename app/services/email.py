@@ -2,13 +2,13 @@
 
 from datetime import datetime
 from html import escape
-import ssl
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import aiosmtplib
 
 from app.core.configs import settings
 from app.core.loggers import log
+from app.services.smtp import smtp_client_kwargs
 
 
 class EmailService:
@@ -130,16 +130,8 @@ class EmailService:
             part = MIMEText(html_content, "html")
             message.attach(part)
 
-            # Контекст с проверкой сертификата и имени хоста
-            ssl_context = ssl.create_default_context()
-            
-            # Отправляем письмо
-            async with aiosmtplib.SMTP(
-                hostname=self.email_settings.smtp_server,
-                port=self.email_settings.smtp_port,
-                tls_context=ssl_context,
-                timeout=30,
-            ) as smtp:
+            # TLS обязателен (см. app/services/smtp.py)
+            async with aiosmtplib.SMTP(**smtp_client_kwargs(self.email_settings)) as smtp:
                 await smtp.login(
                     self.email_settings.smtp_user,
                     self.email_settings.smtp_password,
