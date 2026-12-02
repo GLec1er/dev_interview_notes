@@ -1,0 +1,41 @@
+slug: lld-editor-undo-coalescing-groups
+title: Отмена с слиянием набора текста и групповыми операциями
+category: low-level-design
+difficulty: hard
+companies: []
+question:
+- p: 'Продолжение задачи про отмену в редакторе: отмена по одному символу неудобна. Нужно, чтобы подряд набранный текст отменялся одним шагом, а сложные операции вроде «заменить всё» — тоже одним.'
+- p: '- `Editor(clock, window=1.0)`; `edit(pos, remove_len, ins)`; `undo()`, `redo()`; `with ed.group(): ...`; поле `text`.
+
+    - Набор текста — вставка без удаления. Подряд идущие наборы сливаются в один шаг отмены, если каждый начинается ровно там, где закончился предыдущий, и между ними прошло не более `window` секунд (от последнего символа).
+
+    - Не сливаются: удаление, вставка в другое место, пауза дольше окна, ввод после `undo`/`redo`, ввод после группы.
+
+    - Блок `group()` собирает все правки внутри в один шаг отмены. Если внутри блока выброшено исключение, все его правки откатываются, шаг не записывается, исключение пробрасывается.
+
+    - Любая новая правка очищает стек повтора. Время берётся из внедрённых часов `clock()`.
+
+    - Пример: символы `h e l l o` в моменты 0, 0.2, ..., затем пауза 2 с и ` w` -> два шага отмены: `hello`, ` w`.'
+answer:
+- p: Запись истории — список операций «заменить `removed` на `inserted` в позиции». Шаг отмены — список таких операций; слияние набора просто дописывает вставку к хвостовой операции последнего шага. Условие слияния хранится в `last = (время, позиция конца, был_ли_набор)`. Группа накапливает операции в отдельный список и кладёт его одним шагом.
+- h: Состояние и инварианты
+- p: 'Кроме стеков отмены и повтора есть `last` (контекст последнего набора) и `_grp` (текущая группа или `None`). Инварианты: `last` описывает последнюю правку только если она была набором и лежит на вершине стека отмены; поэтому `undo`, `redo` и закрытие группы сбрасывают `last`. Окно измеряется скользящим образом — от последнего символа, а не от начала слова, иначе длинный непрерывный набор развалится на куски по секунде.'
+- h: Группы и атомарность
+- p: 'Группа — транзакция над текстом: либо все правки в ней становятся одним шагом, либо при исключении откатываются в обратном порядке, и история остаётся как была. Для отката годится та же инверсия операций, что и для отмены, поэтому отдельной логики не нужно. Правки внутри группы не сливаются между собой (результат шага всё равно список), а повтор очищается при первой же правке.'
+- h: Типичные ошибки
+- p: 'Слияние по времени без проверки позиции: ввод в другом месте попадает в чужой шаг. Окно от начала слова вместо последнего символа. Забытый сброс `last` после отмены: символ, набранный после `undo`, приклеивается к уже отменённому шагу. Оставленная частичная группа при исключении: текст изменён, а отменить его одним шагом нельзя. Вложенные группы — вариация: достаточно счётчика глубины и записи шага при выходе из внешней.'
+- h: Тесты
+- p: Слияние пяти символов; разрыв по паузе; удаление между наборами; ввод в другую позицию; отмена и повтор слитого шага целиком; группа с несколькими заменами; откат группы при исключении; ввод после `undo` не сливается.
+- h: Реализация и тесты
+- code: "from contextlib import contextmanager\nclass Editor:\n    def __init__(self, clock, window=1.0):\n        self.text, self.undo_s, self.redo_s = \"\", [], []\n        self.clock, self.window, self.last, self._grp = clock, window, None, None\n    def _apply(self, pos, rem, ins):\n        assert self.text[pos:pos + len(rem)] == rem\n        self.text = self.text[:pos] + ins + self.text[pos + len(rem):]\n    def edit(self, pos, rem_len, ins):\n        if not 0 <= pos <= len(self.text) - rem_len: raise IndexError(pos)\n        rem = self.text[pos:pos + rem_len]\n        self._apply(pos, rem, ins); self.redo_s.clear()\n        op, now = (pos, rem, ins), self.clock()\n        if self._grp is not None: self._grp.append(op); return\n        typing = rem == \"\" and ins != \"\"\n        if typing and self.last and self.last[2] and pos == self.last[1] and now - self.last[0] <= self.window:\n            p0, _, s0 = self.undo_s[-1][0]; self.undo_s[-1][0] = (p0, \"\", s0 + ins)\n        else:\
+    \ self.undo_s.append([op])\n        self.last = (now, pos + len(ins), typing)\n    @contextmanager\n    def group(self):\n        self._grp = []\n        try: yield\n        except BaseException:\n            for p, r, i in reversed(self._grp): self._apply(p, i, r)\n            self._grp = None; raise\n        ops, self._grp = self._grp, None\n        if ops: self.undo_s.append(ops)\n        self.last = None\n    def undo(self):\n        if not self.undo_s: return False\n        ops = self.undo_s.pop()\n        for p, r, i in reversed(ops): self._apply(p, i, r)\n        self.redo_s.append(ops); self.last = None; return True\n    def redo(self):\n        if not self.redo_s: return False\n        ops = self.redo_s.pop()\n        for p, r, i in ops: self._apply(p, r, i)\n        self.undo_s.append(ops); self.last = None; return True\nt = [0.0]; ed = Editor(lambda: t[0])\nfor ch in \"hello\": ed.edit(len(ed.text), 0, ch); t[0] += 0.4\nt[0] += 2\nfor ch in \" w\": ed.edit(len(ed.text), 0,\
+    \ ch); t[0] += 0.1\nassert ed.text == \"hello w\" and len(ed.undo_s) == 2\ned.undo(); assert ed.text == \"hello\"\ned.edit(5, 0, \"!\"); assert len(ed.undo_s) == 2 and not ed.redo()\ned.undo(); ed.undo(); assert ed.text == \"\" and ed.redo() and ed.text == \"hello\"\ned.edit(1, 1, \"\"); t[0] += 0.1; ed.edit(1, 0, \"E\")\nassert ed.text == \"hEllo\" and len(ed.undo_s) == 3\ned.edit(0, 0, \">\"); assert len(ed.undo_s) == 4\nwith ed.group():\n    ed.edit(0, 1, \"\"); ed.edit(len(ed.text), 0, \"?\"); ed.edit(0, 1, \"H\")\nassert ed.text == \"HEllo?\" and len(ed.undo_s) == 5\ned.undo(); assert ed.text == \">hEllo\"\ned.redo(); assert ed.text == \"HEllo?\"\nbefore, n = ed.text, len(ed.undo_s)\ntry:\n    with ed.group():\n        ed.edit(0, 2, \"XX\"); raise RuntimeError(\"fail\")\nexcept RuntimeError: pass\nassert ed.text == before and len(ed.undo_s) == n\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: Не сливайте набор по времени без проверки позиции и не измеряйте окно от начала слова. Забытый сброс контекста после `undo` приклеивает новый символ к отменённому шагу. Группа без отката при исключении оставляет текст изменённым и без шага для отмены.
+sources:
+- https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager
+- https://docs.python.org/3/reference/compound_stmts.html#the-with-statement

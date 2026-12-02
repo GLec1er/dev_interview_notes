@@ -1,0 +1,40 @@
+slug: lld-json-validator-error-paths
+title: Валидатор JSON по упрощённой схеме со всеми ошибками и путями
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Сервис принимает JSON-конфигурации и должен проверять их по схеме, отдавая пользователю сразу все найденные ошибки с путями, а не только первую.
+- p: '- `validate(value, schema) -> list[(path, message)]`; пустой список — документ корректен.
+
+    - Поддерживаемые ключевые слова: `type` (`string`, `integer`, `number`, `boolean`, `array`, `object`, `null`), `enum`, `minLength`, `pattern`, `minimum`, `maximum`, `required`, `properties`, `additionalProperties: false`, `items`, `minItems`.
+
+    - Путь вида `$.users[1].email`. `bool` не считается ни `integer`, ни `number` (в Python `True` — это `int`).
+
+    - При несовпадении `type` другие ключевые слова этого узла не проверяются (ошибка про тип уже сказана), но соседние узлы проверяются.
+
+    - Результат детерминирован: ошибки в порядке обхода документа; схема — обычный словарь, не изменяется.'
+answer:
+- p: 'Проверка — рекурсивный обход документа вместе со схемой. Функция возвращает список ошибок и не бросает исключений на невалидных данных: сначала проверяется тип узла, затем применимые к нему ключевые слова, затем дети с расширенным путём. Время O(размер документа + размер схемы), ошибки копятся в одном списке.'
+- h: Состояние и контракт
+- p: 'У валидатора нет состояния: чистая функция `validate(value, schema, path)`. Ошибка — пара «путь, сообщение»; пути строятся при спуске (`path + ''.'' + key`, `path + ''[i]''`), поэтому для каждого узла путь известен в момент проверки и не восстанавливается постфактум. Схема считается доверенной (ошибки в самой схеме — отдельная задача), документ — недоверенным.'
+- h: Решения, которые стоит проговорить
+- p: 'Короткое замыкание по типу: если значение не того типа, дальше проверять нечего, иначе `minLength` на числе упадёт с `TypeError`. `bool` нужно исключать явно. `required` проверяется до `properties`, а отсутствующее поле отдаёт путь поля, а не объекта — так пользователь сразу видит, куда добавлять. `additionalProperties: false` отдаёт ошибку на каждый лишний ключ: опечатки в именах ловятся именно этим. Числа вида `3.0` для `integer` здесь отвергаются; в полном JSON Schema они допустимы, это стоит оговорить.'
+- h: Расширения и вариации
+- p: Ссылки `$ref` и циклические схемы (нужен словарь определений и защита от бесконечной рекурсии), `oneOf/anyOf` (ошибки веток надо уметь объяснять), форматы строк, значения по умолчанию, компиляция схемы в замыкания для скорости. Для больших документов — обход итеративно, чтобы не упереться в лимит рекурсии.
+- h: Тесты
+- p: Корректный документ даёт пустой список; документ с тремя независимыми ошибками даёт три записи в ожидаемом порядке; `True` не проходит как `integer`; ошибка типа не порождает вторичных ошибок; путь внутри массива объектов содержит индекс.
+- h: Реализация и тесты
+- code: "import re\nTYPES = {\"string\": str, \"integer\": int, \"number\": (int, float), \"boolean\": bool,\n         \"array\": list, \"object\": dict, \"null\": type(None)}\ndef validate(v, sc, path=\"$\"):\n    t = sc.get(\"type\")\n    if t:\n        ok = isinstance(v, TYPES[t]) and not (t in (\"integer\", \"number\") and isinstance(v, bool))\n        if t == \"integer\" and isinstance(v, float): ok = False\n        if not ok: return [(path, f\"expected {t}\")]\n    errs = []\n    if \"enum\" in sc and v not in sc[\"enum\"]: errs.append((path, \"not in enum\"))\n    if isinstance(v, str):\n        if len(v) < sc.get(\"minLength\", 0): errs.append((path, \"too short\"))\n        if \"pattern\" in sc and not re.search(sc[\"pattern\"], v): errs.append((path, \"pattern mismatch\"))\n    if isinstance(v, (int, float)) and not isinstance(v, bool):\n        if \"minimum\" in sc and v < sc[\"minimum\"]: errs.append((path, \"below minimum\"))\n        if \"maximum\" in sc and v > sc[\"maximum\"\
+    ]: errs.append((path, \"above maximum\"))\n    if isinstance(v, dict):\n        errs += [(f\"{path}.{k}\", \"required\") for k in sc.get(\"required\", []) if k not in v]\n        props = sc.get(\"properties\", {})\n        for k, x in v.items():\n            if k in props: errs += validate(x, props[k], f\"{path}.{k}\")\n            elif sc.get(\"additionalProperties\") is False: errs.append((f\"{path}.{k}\", \"unexpected property\"))\n    if isinstance(v, list):\n        if len(v) < sc.get(\"minItems\", 0): errs.append((path, \"too few items\"))\n        if \"items\" in sc:\n            for i, x in enumerate(v): errs += validate(x, sc[\"items\"], f\"{path}[{i}]\")\n    return errs\nschema = {\"type\": \"object\", \"required\": [\"name\", \"users\"], \"additionalProperties\": False,\n          \"properties\": {\"name\": {\"type\": \"string\", \"minLength\": 2},\n                         \"users\": {\"type\": \"array\", \"minItems\": 1, \"items\": {\n                             \"type\"\
+    : \"object\", \"required\": [\"email\"],\n                             \"properties\": {\"email\": {\"type\": \"string\", \"pattern\": r\"^[^@\\s]+@[^@\\s]+$\"},\n                                            \"age\": {\"type\": \"integer\", \"minimum\": 0, \"maximum\": 150}}}}}}\nassert validate({\"name\": \"ab\", \"users\": [{\"email\": \"a@b.c\", \"age\": 30}]}, schema) == []\nbad = {\"name\": \"x\", \"users\": [{\"email\": \"a@b.c\"}, {\"email\": \"oops\", \"age\": -1}], \"extra\": 1}\nassert validate(bad, schema) == [(\"$.name\", \"too short\"), (\"$.users[1].email\", \"pattern mismatch\"),\n                                 (\"$.users[1].age\", \"below minimum\"), (\"$.extra\", \"unexpected property\")]\nassert validate({\"name\": \"ab\", \"users\": []}, schema) == [(\"$.users\", \"too few items\")]\nassert validate({\"users\": 5}, schema) == [(\"$.name\", \"required\"), (\"$.users\", \"expected array\")]\nassert validate({\"name\": \"ab\", \"users\": [{\"email\": \"a@b.c\", \"age\"\
+    : True}]}, schema) == [(\"$.users[0].age\", \"expected integer\")]\nassert validate({\"name\": \"ab\", \"users\": [{\"age\": 1.5}]}, schema) == [(\"$.users[0].email\", \"required\"), (\"$.users[0].age\", \"expected integer\")]\nassert validate(\"red\", {\"enum\": [\"red\", \"green\"]}) == [] and validate(\"blue\", {\"enum\": [\"red\"]}) == [(\"$\", \"not in enum\")]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не останавливайтесь на первой ошибке и не вызывайте `minLength` и `minimum` до проверки типа: валидатор, падающий `TypeError` на плохом вводе, хуже отсутствия валидатора. Не забывайте, что `isinstance(True, int)` истинно. Не склеивайте путь строкой неаккуратно: `$.users[1].email` должен однозначно указывать узел.'
+sources:
+- https://docs.python.org/3/library/re.html#re.search
+- https://docs.python.org/3/library/functions.html#isinstance

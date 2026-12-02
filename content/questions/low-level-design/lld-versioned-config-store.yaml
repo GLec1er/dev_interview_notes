@@ -1,0 +1,41 @@
+slug: lld-versioned-config-store
+title: 'Версионированный конфиг: фиксация, откат и оптимистичная конкуренция'
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Сервис хранит настройки, которые меняют несколько администраторов. Каждое изменение должно создавать новую версию, чтобы можно было посмотреть историю, сравнить версии и откатиться.
+- p: '- `Config()`: версия 0 — пустой конфиг. `commit(changes, base=None) -> int`; `get(key, version=None)`; `rollback(to) -> int`; `diff(a, b)`; свойство `head`.
+
+    - `commit` применяет словарь изменений (значение `DELETE` удаляет ключ) и создаёт следующую версию. Если изменений нет (результат равен текущему), версия не создаётся, возвращается `head`.
+
+    - Оптимистичная блокировка: если передан `base` и он не равен `head`, `commit` бросает `Conflict`, ничего не меняя.
+
+    - История только растёт: `rollback(to)` создаёт новую версию с содержимым версии `to`, а не удаляет более поздние. Неизвестная версия — `KeyError`.
+
+    - `diff(a, b)` возвращает словарь `{ключ: (значение_в_a, значение_в_b)}` только для отличающихся ключей (`None`, если ключа нет).
+
+    - Изменение объекта, переданного в `commit`, после фиксации не затрагивает сохранённые версии.'
+answer:
+- p: Версия — неизменяемый снимок словаря; `commit` копирует текущий снимок, применяет изменения и дописывает в список. Версия — индекс в списке, поэтому доступ O(1). Откат — это обычная фиксация старого снимка, благодаря чему история остаётся линейной и аудируемой, а параллельные клиенты видят его как новую версию.
+- h: Состояние и инварианты
+- p: 'Список снимков никогда не уменьшается и не изменяется: `v[i]` неизменяем после записи. Номер версии равен индексу; `head = len(v) - 1`. Значения копируются глубоко при фиксации (иначе вызывающий мог бы изменить вложенный список в уже сохранённой версии). Инвариант отката: содержимое `head` после `rollback(k)` равно содержимому `k`, а версий стало на одну больше.'
+- h: Конкуренция
+- p: 'Типичный сценарий: двое администраторов читают версию 5 и фиксируют каждый свои изменения. Без `base` второй затрёт первого (потерянное обновление). С `base=5` второй получит `Conflict` и должен перечитать конфиг и объединить правки. Это тот же оптимистичный подход, что `UPDATE ... WHERE version = 5` в базе и `If-Match` с ETag в HTTP. Откат тоже может принимать `base`, иначе он затрёт чужую правку.'
+- h: Хранение
+- p: 'Полные копии — самый простой вариант и годится для небольших конфигов. Для больших используют цепочку дельт с периодическими снимками (быстрый `get` и компактность) либо персистентные структуры с разделением частей. Отдельный выбор — как представлять удаление: специальный маркер (`DELETE`), а не `None`, чтобы `None` оставался допустимым значением.'
+- h: Типичные ошибки
+- p: 'Откат через удаление поздних версий: история пропадает, а чужие ссылки на версии ломаются. Фиксация пустого изменения, создающая шум в истории. Разделяемые между версиями изменяемые значения. Проверка `base` вне блокировки: два конкурентных `commit` оба проходят проверку. В многопоточном коде `commit` должен быть атомарным.'
+- h: Реализация и тесты
+- code: "import copy\nDELETE = object()\nclass Conflict(Exception): pass\nclass Config:\n    def __init__(self): self.v = [{}]\n    @property\n    def head(self): return len(self.v) - 1\n    def _at(self, version):\n        version = self.head if version is None else version\n        if not 0 <= version <= self.head: raise KeyError(f\"no version {version}\")\n        return self.v[version]\n    def commit(self, changes, base=None):\n        if base is not None and base != self.head: raise Conflict(f\"head is {self.head}, base {base}\")\n        snap = dict(self.v[-1])\n        for k, val in changes.items():\n            if val is DELETE: snap.pop(k, None)\n            else: snap[k] = copy.deepcopy(val)\n        if snap != self.v[-1]: self.v.append(snap)\n        return self.head\n    def get(self, key, version=None, default=None): return copy.deepcopy(self._at(version).get(key, default))\n    def rollback(self, to, base=None):\n        snap = copy.deepcopy(self._at(to))\n        if base\
+    \ is not None and base != self.head: raise Conflict(f\"head is {self.head}, base {base}\")\n        if snap != self.v[-1]: self.v.append(snap)\n        return self.head\n    def diff(self, a, b):\n        A, B = self._at(a), self._at(b)\n        return {k: (A.get(k), B.get(k)) for k in sorted(A.keys() | B.keys()) if A.get(k) != B.get(k)}\nc = Config(); assert c.head == 0\nassert c.commit({\"timeout\": 5, \"mode\": \"fast\"}) == 1 and c.commit({\"timeout\": 10}) == 2\nassert c.commit({\"timeout\": 10}) == 2 and c.commit({\"mode\": DELETE, \"retries\": 3}) == 3\nassert (c.get(\"timeout\"), c.get(\"timeout\", 1), c.get(\"mode\"), c.get(\"mode\", 1), c.get(\"retries\", 1)) == (10, 5, None, \"fast\", None)\nassert c.diff(1, 3) == {\"mode\": (\"fast\", None), \"retries\": (None, 3), \"timeout\": (5, 10)} and c.diff(2, 2) == {}\ntry: c.commit({\"a\": 1}, base=2); assert False\nexcept Conflict: pass\nassert c.head == 3 and c.get(\"a\") is None and c.commit({\"a\": 1}, base=3) == 4\nassert c.rollback(1)\
+    \ == 5 and c.get(\"timeout\") == 5 and c.get(\"mode\") == \"fast\" and c.get(\"a\") is None\nassert c.get(\"timeout\", 4) == 10 and len(c.v) == 6\nassert c.rollback(5) == 5\ntry: c.rollback(1, base=2); assert False\nexcept Conflict: pass\nfor v in (7, -1):\n    try: c.get(\"x\", v); assert False\n    except KeyError: pass\nlst = [1, 2]; c.commit({\"list\": lst}); lst.append(3); assert c.get(\"list\") == [1, 2]\nc.get(\"list\").append(9); assert c.get(\"list\") == [1, 2]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не удаляйте поздние версии при откате: история должна быть линейной и только растущей. Без `base` два администратора молча затирают правки друг друга. Копируйте значения и при чтении, как в `get`, иначе вызывающий изменит хранимую версию через возвращённую ссылку.'
+sources:
+- https://docs.python.org/3/library/copy.html
+- https://docs.python.org/3/library/stdtypes.html#dict.keys

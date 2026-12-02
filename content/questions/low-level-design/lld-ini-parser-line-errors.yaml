@@ -1,0 +1,38 @@
+slug: lld-ini-parser-line-errors
+title: Парсер INI-файла с продолжением строк и номерами ошибок
+category: low-level-design
+difficulty: easy
+companies: []
+question:
+- p: Нужно разобрать простой конфигурационный файл в формате INI и при ошибке сообщить, на какой строке она случилась.
+- p: '- `parse_ini(text) -> dict[section][key] = value` (значения — строки без внешних пробелов).
+
+    - Секция `[name]`; ключи `key = value`. Пустые строки и строки, начинающиеся с `#` или `;`, пропускаются.
+
+    - Строка, начинающаяся с пробела или табуляции, продолжает значение предыдущего ключа (склеивается через пробел).
+
+    - Ошибки — `IniError(line, message)`: ключ вне секции, повторная секция, повторный ключ в секции, строка без `=`, пустое имя секции или ключа, продолжение без ключа.
+
+    - Пример: `[db]\nhost = a\nurl = x\n  y` -> `{''db'': {''host'': ''a'', ''url'': ''x y''}}`.'
+answer:
+- p: 'Построчный проход с двумя переменными состояния — текущая секция и последний ключ. Каждая строка классифицируется по первому символу: комментарий, продолжение, заголовок секции, пара ключ-значение. Время O(длина текста), память O(результат); номер строки берётся из `enumerate(..., 1)`.'
+- h: Состояние и инварианты
+- p: '`sec` — имя текущей секции или `None` до первой секции, `last` — последний ключ текущей секции, к которому может присоединиться продолжение. Заголовок секции сбрасывает `last`, чтобы продолжение не прилипло к ключу прошлой секции. Инвариант: каждое значение в результате принадлежит ровно одной секции и ключу, а ошибка всегда содержит номер строки в исходном тексте, а не в очищенном от комментариев.'
+- h: Краевые случаи
+- p: 'Значение с `=` внутри (`a = b=c`): делите по первому `=` через `partition`. Пустое значение (`key =`) допустимо. Строка из одних пробелов — пустая. Файл без завершающего перевода строки и с `\r\n` (`splitlines` справляется). Комментарии в середине многострочного значения не должны рвать продолжение. Регистр ключей — решение, которое нужно проговорить (здесь сохраняется как есть).'
+- h: Типичные ошибки
+- p: 'Номера строк считаются после фильтрации пустых — сообщение указывает не туда. Дубликат ключа молча перетирает значение: в конфигурации это скрытая ошибка. `split(''='')` ломает значения со знаком равенства. Продолжение определяется по `strip()` вместо первого символа, и отступ перестаёт быть признаком.'
+- h: Вариации
+- p: 'Встроенные комментарии `key = v  # note`, кавычки и экранирование, интерполяция `%(name)s`, секции по умолчанию, режим сбора всех ошибок вместо первой. Для настоящих задач есть `configparser`, но в интервью проверяют именно умение аккуратно вести состояние.'
+- h: Реализация и тесты
+- code: "class IniError(Exception):\n    def __init__(self, line, msg): super().__init__(f\"line {line}: {msg}\"); self.line = line\ndef parse_ini(text):\n    data, sec, last = {}, None, None\n    for n, raw in enumerate(text.splitlines(), 1):\n        if not raw.strip() or raw.lstrip()[0] in \"#;\": continue\n        if raw[0] in \" \\t\":\n            if last is None: raise IniError(n, \"continuation without key\")\n            data[sec][last] += \" \" + raw.strip(); continue\n        line = raw.strip()\n        if line.startswith(\"[\"):\n            name = line[1:-1].strip() if line.endswith(\"]\") else \"\"\n            if not name: raise IniError(n, \"bad section header\")\n            if name in data: raise IniError(n, \"duplicate section\")\n            sec, last = name, None; data[sec] = {}; continue\n        if sec is None: raise IniError(n, \"key outside section\")\n        k, eq, v = line.partition(\"=\")\n        k = k.strip()\n        if not eq or not k: raise IniError(n, \"\
+    expected key = value\")\n        if k in data[sec]: raise IniError(n, f\"duplicate key {k}\")\n        data[sec][k] = v.strip(); last = k\n    return data\nsrc = \"# top\\n[db]\\nhost = a\\nurl = x\\n  y\\n\\n; c\\n[app]\\nname = my=app\\nempty =\\n\"\nassert parse_ini(src) == {\"db\": {\"host\": \"a\", \"url\": \"x y\"}, \"app\": {\"name\": \"my=app\", \"empty\": \"\"}}\nassert parse_ini(\"\") == {} and parse_ini(\"[a]\\r\\nk=v\\r\\n\") == {\"a\": {\"k\": \"v\"}}\nfor text, line in [(\"k = v\", 1), (\"[a]\\n[a]\", 2), (\"[a]\\nk=1\\nk=2\", 3), (\"[a]\\nnovalue\", 2),\n                   (\"[]\", 1), (\"[a\", 1), (\"[a]\\n= v\", 2), (\"  cont\", 1), (\"[a]\\nk=1\\n[b]\\n  cont\", 4), (\"[a]\\n\\n# c\\n\\nbad\", 5)]:\n    try: parse_ini(text); assert False, text\n    except IniError as e: assert e.line == line, (text, e.line)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не считайте номера строк после удаления пустых и комментариев, не разбивайте по `=` без ограничения числа делений и не позволяйте повторному ключу молча затирать прежний. Отдельная ловушка — продолжение значения после заголовка новой секции: `last` обязан сбрасываться.'
+sources:
+- https://docs.python.org/3/library/configparser.html
+- https://docs.python.org/3/library/stdtypes.html#str.partition

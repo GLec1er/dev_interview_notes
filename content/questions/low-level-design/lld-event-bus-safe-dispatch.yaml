@@ -1,0 +1,38 @@
+slug: lld-event-bus-safe-dispatch
+title: 'Шина событий: отписка во время рассылки и изоляция ошибок'
+category: low-level-design
+difficulty: medium
+companies: []
+question:
+- p: Внутренний модуль публикует события (`order.created`, `order.paid`), на них подписываются независимые компоненты. Нужна шина, которая не ломается, когда обработчики отписываются, подписываются или падают прямо во время рассылки.
+- p: '- `subscribe(pattern, fn) -> unsubscribe`; `publish(topic, payload) -> list[Exception]`.
+
+    - `pattern` — точное имя темы или префикс вида `order.*` (совпадает с `order.paid`, но не с `order` и не с `orders.x`).
+
+    - Обработчики вызываются в порядке подписки. Исключение одного обработчика не мешает остальным; `publish` возвращает собранные исключения.
+
+    - Обработчик, отписавшийся (или отписанный другим) до своей очереди в текущей рассылке, не вызывается; обработчик, подписанный во время рассылки, получит только следующие события.
+
+    - `unsubscribe()` идемпотентна. Вложенный `publish` из обработчика допустим.'
+answer:
+- p: 'Подписка — объект со флагом `active`. Рассылка идёт по снимку списка подписок, но перед каждым вызовом проверяет флаг: так отписка во время рассылки учитывается, а новые подписки её не видят. Исключения перехватываются по одному и возвращаются списком, поэтому один сбойный обработчик не отключает остальных.'
+- h: Состояние и инварианты
+- p: 'Список подписок `[pattern, fn, active]`. `unsubscribe` лишь гасит флаг (O(1)); физическая очистка выполняется при следующем `publish` вне цикла итерации. Изменение списка во время `for` по оригиналу привело бы к пропуску элементов, поэтому цикл идёт по копии. Инвариант: каждый обработчик вызывается не более одного раза на событие и только если был активен в момент своей очереди.'
+- h: Семантика, которую нужно озвучить
+- p: 'Моментальный снимок или живой список — выбор политики. Снимок даёт предсказуемость: событие обрабатывается тем набором, что был на момент публикации, плюс проверка активности для отписок. Порядок вызова — порядок подписки. Ошибки не должны исчезать молча: список возвращается вызывающему, который решает, логировать, повторять или падать. Синхронная шина подходит для внутренних уведомлений; если обработчики медленные или ненадёжные, нужна очередь с повторами.'
+- h: Типичные ошибки
+- p: 'Удаление элемента из списка во время итерации, из-за чего соседний обработчик пропускается. Шина, останавливающаяся на первом исключении, при которой подписчик метрик ломает бизнес-логику. Утечки: подписка без отписки удерживает объект обработчика. Рекурсивная публикация из обработчика без ограничения глубины даёт бесконечный цикл.'
+- h: Тесты
+- p: Отписка самого себя во время рассылки; отписка соседа, который ещё не вызывался; подписка во время рассылки; изоляция ошибок; шаблон `order.*` и его границы; повторная отписка.
+- h: Реализация и тесты
+- code: "class Bus:\n    def __init__(self): self._subs = []\n    def subscribe(self, pattern, fn):\n        s = [pattern, fn, True]; self._subs.append(s)\n        def off(): s[2] = False\n        return off\n    @staticmethod\n    def _match(p, topic): return p == topic or (p.endswith(\".*\") and topic.startswith(p[:-1]))\n    def publish(self, topic, payload):\n        self._subs = [s for s in self._subs if s[2]]\n        errors = []\n        for s in list(self._subs):\n            if s[2] and self._match(s[0], topic):\n                try: s[1](payload)\n                except Exception as e: errors.append(e)\n        return errors\nbus, log = Bus(), []\noffs = {}\ndef once(p):\n    log.append((\"once\", p)); offs[\"once\"]()\noffs[\"once\"] = bus.subscribe(\"order.paid\", once)\ndef killer(p):\n    log.append((\"killer\", p)); offs[\"victim\"]()\nbus.subscribe(\"order.paid\", killer)\noffs[\"victim\"] = bus.subscribe(\"order.paid\", lambda p: log.append((\"victim\", p)))\ndef spawner(p):\n\
+    \    log.append((\"spawner\", p)); bus.subscribe(\"order.paid\", lambda q: log.append((\"late\", q)))\nbus.subscribe(\"order.paid\", spawner)\nassert bus.publish(\"order.paid\", 1) == []\nassert log == [(\"once\", 1), (\"killer\", 1), (\"spawner\", 1)]\nlog.clear(); bus.publish(\"order.paid\", 2)\nassert [x[0] for x in log] == [\"killer\", \"spawner\", \"late\"]\noffs[\"once\"]()\nb2, got = Bus(), []\nb2.subscribe(\"order.*\", lambda p: got.append((\"star\", p)))\ndef boom(p): raise RuntimeError(\"bad handler\")\nb2.subscribe(\"order.paid\", boom)\nb2.subscribe(\"order.paid\", lambda p: got.append((\"last\", p)))\nerrs = b2.publish(\"order.paid\", 7)\nassert len(errs) == 1 and isinstance(errs[0], RuntimeError) and got == [(\"star\", 7), (\"last\", 7)]\ngot.clear(); b2.publish(\"order\", 1); b2.publish(\"orders.x\", 1); b2.publish(\"order.created\", 3)\nassert got == [(\"star\", 3)]\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- warning: 'Не итерируйте по самому списку подписок, который обработчики могут менять: получите пропущенные вызовы. Не позволяйте одному упавшему обработчику срывать рассылку остальным и не проглатывайте его ошибку без следа. Не забывайте отписку: подписка удерживает обработчик в памяти.'
+sources:
+- https://docs.python.org/3/library/exceptions.html#Exception
+- https://docs.python.org/3/tutorial/errors.html
