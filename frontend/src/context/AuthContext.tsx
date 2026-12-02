@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
@@ -48,7 +48,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     checkAuth();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     try {
       setError(null);
       const userData = await authService.login({ email, password });
@@ -58,9 +58,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  };
+  }, []);
 
-  const register = async (email: string, password: string, firstName: string, lastName: string) => {
+  const register = useCallback(async (email: string, password: string, firstName: string, lastName: string) => {
     try {
       setError(null);
       // Register the user
@@ -79,9 +79,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     setError(null);
     try {
       await authService.logout();
@@ -92,9 +92,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       Cookies.remove('access_token');
       setUser(null);
     }
-  };
+  }, []);
 
-  const updateProfile = async (firstName?: string, lastName?: string, avatarUrl?: string) => {
+  const updateProfile = useCallback(async (firstName?: string, lastName?: string, avatarUrl?: string | null) => {
     try {
       setError(null);
       const updatedUser = await authService.updateProfile({
@@ -108,21 +108,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setError(errorMessage);
       throw err;
     }
-  };
+  }, []);
 
-  const clearError = () => setError(null);
+  const clearError = useCallback(() => setError(null), []);
 
-  const value: AuthContextType = {
-    user,
-    isLoading,
-    isAuthenticated: !!user,
-    login,
-    register,
-    logout,
-    updateProfile,
-    error,
-    clearError,
-  };
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user,
+      isLoading,
+      isAuthenticated: !!user,
+      login,
+      register,
+      logout,
+      updateProfile,
+      error,
+      clearError,
+    }),
+    [user, isLoading, error, login, register, logout, updateProfile, clearError],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

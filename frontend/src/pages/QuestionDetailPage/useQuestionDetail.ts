@@ -9,6 +9,8 @@ interface DetailState {
   answers: Answer[];
   categories: Category[];
   error: string | null;
+  /** Загрузка ответов не удалась (это не то же самое, что «ответов нет») */
+  answersError: boolean;
 }
 
 export const useQuestionDetail = (questionId: string | undefined) => {
@@ -26,7 +28,7 @@ export const useQuestionDetail = (questionId: string | undefined) => {
       } catch (err) {
         console.error('Failed to load question:', err);
         if (!cancelled) {
-          setState({ question: null, answers: [], categories: [], error: 'Не удалось загрузить вопрос' });
+          setState({ question: null, answers: [], categories: [], error: 'Не удалось загрузить вопрос', answersError: false });
         }
         return;
       }
@@ -49,6 +51,7 @@ export const useQuestionDetail = (questionId: string | undefined) => {
         categories: categoriesRes.status === 'fulfilled' ? categoriesRes.value.items : prev?.categories ?? [],
         answers: answersRes.status === 'fulfilled' ? answersRes.value : [],
         error: null,
+        answersError: answersRes.status === 'rejected',
       }));
     })();
 
@@ -73,6 +76,7 @@ export const useQuestionDetail = (questionId: string | undefined) => {
     error: questionId ? state?.error ?? null : 'Вопрос не найден',
     question,
     answers: state?.answers ?? [],
+    answersError: state?.answersError ?? false,
     categories,
     category,
     reload,

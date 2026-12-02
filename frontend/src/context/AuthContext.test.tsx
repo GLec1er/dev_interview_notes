@@ -12,12 +12,13 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 const Probe = () => {
-  const { user, logout, isLoading } = useAuth();
+  const { user, logout, updateProfile, isLoading } = useAuth();
   if (isLoading) return <p>loading</p>;
   return (
     <>
       <p>{user ? `user:${user.email}` : 'anonymous'}</p>
       <button onClick={() => void logout()}>logout</button>
+      <button onClick={() => void updateProfile('A', 'B', null)}>clear-avatar</button>
     </>
   );
 };
@@ -36,5 +37,25 @@ describe('AuthProvider.logout', () => {
     expect(await screen.findByText('user:a@b.c')).toBeInTheDocument();
     fireEvent.click(screen.getByText('logout'));
     await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
+  });
+
+  it('sends avatar_url: null when the avatar is cleared', async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${BASE}/auth/me`, () => HttpResponse.json({ id: '1', email: 'a@b.c', avatar_url: 'https://x/y.png' })),
+      http.put(`${BASE}/auth/me`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: '1', email: 'a@b.c', avatar_url: null });
+      }),
+    );
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await screen.findByText('user:a@b.c');
+    fireEvent.click(screen.getByText('clear-avatar'));
+    await waitFor(() => expect(body).not.toBeNull());
+    expect(body).toHaveProperty('avatar_url', null);
   });
 });
