@@ -2,11 +2,11 @@
 
 from uuid import UUID
 
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
 from app.core.loggers import log
-from app.db.models.question_utils import QuestionFavorite
 from app.repositories.question_favorite import QuestionFavoriteRepository
 from app.schemas.base import PaginationParams
 
@@ -86,7 +86,7 @@ class QuestionFavoriteService:
         sort_by: str = "added_at",
         sort_dir: str = "desc",
         current_user=None,
-    ) -> tuple[list[QuestionFavorite], int]:
+    ) -> tuple[list[Row], int]:
         """Получить список избранных вопросов пользователя.
 
         Args:

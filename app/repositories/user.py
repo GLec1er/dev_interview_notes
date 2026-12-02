@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import func, or_, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.core.auth import SecurityUtils
 from app.core.configs import settings
@@ -46,6 +47,15 @@ class UserRepository(
             log.error(f"❌ Ошибка БД при создании пользователя: {e}")
             await self.session.rollback()
             raise
+
+    async def get_for_login(self, email: str) -> User | None:
+        """Активный пользователь по email вместе с хешем пароля (единственный запрос с ним)."""
+        result = await self.session.execute(
+            select(User)
+            .where(User.email == email, User.is_active.is_(True))
+            .options(undefer(User.password))
+        )
+        return result.scalar_one_or_none()
 
     async def increment_failed_login_attempts(self, user_id: UUID) -> tuple[int, datetime | None]:
         """

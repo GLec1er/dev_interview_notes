@@ -50,9 +50,11 @@ class User(Base):
     )
 
     ############# Security #############
+    # deferred: хеш пароля не попадает ни в один SELECT users, кроме входа (undefer в login)
     password: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+        deferred=True,
     )
     email_verified: Mapped[bool] = mapped_column(
         Boolean,
@@ -132,7 +134,7 @@ class User(Base):
         back_populates="user",
         foreign_keys="Question.created_by",
         passive_deletes=True,
-        lazy="dynamic",
+        lazy="raise",
     )
 
     answers: Mapped[list["Answer"]] = relationship(
@@ -140,21 +142,21 @@ class User(Base):
         back_populates="user",
         foreign_keys="Answer.created_by",
         passive_deletes=True,
-        lazy="dynamic",
+        lazy="raise",
     )
 
     completed_questions: Mapped[list["QuestionCompletion"]] = relationship(
         "QuestionCompletion",
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="dynamic",  # Для пагинации
+        lazy="raise",
     )
 
     favorite_questions: Mapped[list["QuestionFavorite"]] = relationship(
         "QuestionFavorite",
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="dynamic",  # Для пагинации
+        lazy="raise",
     )
 
     # Association proxy для прямого доступа к вопросам

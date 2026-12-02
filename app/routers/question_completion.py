@@ -192,23 +192,8 @@ async def get_completion_stats(
         CompletionStatsResponse
     """
 
-    # Получаем статистику
-    stats = await service.get_user_completion_stats(current_user.id)
-
-    # Получаем общий процент
-    overall_percentage = await service.get_overall_completion_percentage(current_user.id)
-
-    return CompletionStatsResponse(
-        total=stats["total"],
-        total_completed=stats["total_completed"],
-        total_easy=stats["total_easy"],
-        easy_completed=stats["easy_completed"],
-        total_medium=stats["total_medium"],
-        medium_completed=stats["medium_completed"],
-        total_hard=stats["total_hard"],
-        hard_completed=stats["hard_completed"],
-        overall_percentage=overall_percentage,
-    )
+    stats = await service.get_user_completion_stats(current_user)
+    return CompletionStatsResponse(**stats)
 
 
 @router.get(
@@ -237,7 +222,7 @@ async def get_completion_stats_by_category(
     """
 
     # Получаем статистику по категориям
-    stats = await service.get_user_completion_stats_by_category(current_user.id)
+    stats = await service.get_user_completion_stats_by_category(current_user)
 
     # Преобразуем в объекты CategoryCompletionStats
     items = [

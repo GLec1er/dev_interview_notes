@@ -18,6 +18,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/home/` | Public | get_home |
 | `POST` | `/questions/` | Admin | Создание нового вопроса - таблица Question |
 | `GET` | `/questions/` | Authenticated | Получение списка вопросов с фильтрацией, сортировкой и пагинацией |
+| `GET` | `/questions/by-slug/{slug}` | Authenticated | Карточка вопроса по slug: вопрос, опубликованные ответы, категория, next/prev |
 | `GET` | `/questions/{question_id}` | Authenticated | Получение вопроса по ID |
 | `PUT` | `/questions/{question_id}` | Admin | Обновление вопроса по ID |
 | `DELETE` | `/questions/{question_id}` | Admin | Удаление вопроса по ID |
@@ -47,6 +48,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `DELETE` | `/questions/{question_id}/favorite` | Authenticated | Удалить вопрос из избранного |
 | `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
 | `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
+| `GET` | `/me/progress` | Authenticated | Выполненные и избранные вопросы текущего пользователя (только видимые ему) |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |

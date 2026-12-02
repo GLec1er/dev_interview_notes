@@ -54,12 +54,12 @@ class QuestionCompletion(Base):
     user: Mapped["User"] = relationship(
         "User",
         back_populates="completed_questions",
-        lazy="joined",  # Для быстрой загрузки пользователя
+        lazy="raise",
     )
     question: Mapped["Question"] = relationship(
         "Question",
         back_populates="completions",
-        lazy="joined",  # Для быстрой загрузки вопроса
+        lazy="raise",
     )
 
     __table_args__ = (
@@ -116,9 +116,15 @@ class QuestionFavorite(Base):
     )
 
     ############# Relationships #############
-    user: Mapped["User"] = relationship("User", back_populates="favorite_questions", lazy="joined")
+    user: Mapped["User"] = relationship(
+        "User",
+        back_populates="favorite_questions",
+        lazy="raise",
+    )
     question: Mapped["Question"] = relationship(
-        "Question", back_populates="favorites", lazy="joined"
+        "Question",
+        back_populates="favorites",
+        lazy="raise",
     )
 
     __table_args__ = (

@@ -292,9 +292,9 @@ async def test_login_rehashes_legacy_bcrypt_hash_without_revoking_tokens(
     r = await client.post(f"{API}/login", json={"email": u.email, "password": PASSWORD})
     assert r.status_code == 200
     session.expire_all()
-    row = (await session.execute(select(User).where(User.id == u.id))).scalar_one()
-    assert row.password.startswith("$argon2id$")
-    assert row.token_version == 0
+    stored = await session.scalar(select(User.password).where(User.id == u.id))
+    assert stored.startswith("$argon2id$")
+    assert await session.scalar(select(User.token_version).where(User.id == u.id)) == 0
     again = await client.post(f"{API}/login", json={"email": u.email, "password": PASSWORD})
     assert again.status_code == 200
 

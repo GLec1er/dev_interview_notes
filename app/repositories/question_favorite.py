@@ -2,13 +2,12 @@
 
 from uuid import UUID
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import Row, case, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.core.loggers import log
-from app.db.models.question import DifficultyQuestionLevel, Question
+from app.db.models.question import Category, DifficultyQuestionLevel, Question
 from app.db.models.question_utils import QuestionFavorite
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
@@ -122,7 +121,8 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         sort_by: str = "added_at",
         sort_dir: str = "desc",
         current_user=None,
-    ) -> tuple[list[QuestionFavorite], int]:
+    ) -> tuple[list[Row], int]:
+        """Избранное одной проекцией с ``count(*) OVER()``: без ORM-сущностей и связей."""
         conditions = [QuestionFavorite.user_id == user_id]
         if current_user is not None:
             from app.repositories.question import visible_questions_clause
@@ -145,22 +145,42 @@ class QuestionFavoriteRepository(BaseRepository[QuestionFavorite, dict, dict]):
         }.get(sort_by, QuestionFavorite.added_at)
         order = sort_column.asc() if sort_dir == "asc" else sort_column.desc()
         stmt = (
-            select(QuestionFavorite)
-            .join(Question, Question.id == QuestionFavorite.question_id)
-            .where(*conditions)
-            .order_by(order, QuestionFavorite.id.asc())
-            .options(selectinload(QuestionFavorite.question).selectinload(Question.category))
-        )
-        count_stmt = (
-            select(func.count())
+            select(
+                QuestionFavorite.id.label("favorite_id"),
+                QuestionFavorite.question_id,
+                QuestionFavorite.user_id,
+                QuestionFavorite.added_at,
+                Question.title.label("question_title"),
+                Question.difficulty.label("question_difficulty"),
+                Question.category_id.label("question_category_id"),
+                Category.name.label("question_category_name"),
+                func.count().over().label("total_count"),
+            )
             .select_from(QuestionFavorite)
             .join(Question, Question.id == QuestionFavorite.question_id)
+            .join(Category, Category.id == Question.category_id)
             .where(*conditions)
+            .order_by(order, QuestionFavorite.id.asc())
         )
-        total = (await self.session.execute(count_stmt)).scalar_one()
+        offset = 0
         if pagination:
-            stmt = stmt.offset((pagination.page_number - 1) * pagination.limit).limit(
-                pagination.limit
+            offset = (pagination.page_number - 1) * pagination.limit
+            stmt = stmt.offset(offset).limit(pagination.limit)
+        rows = (await self.session.execute(stmt)).all()
+        if rows:
+            total = rows[0].total_count
+        elif offset:
+            # страница за последней: счётчик из пустой страницы недоступен
+            total = (
+                await self.session.scalar(
+                    select(func.count())
+                    .select_from(QuestionFavorite)
+                    .join(Question, Question.id == QuestionFavorite.question_id)
+                    .join(Category, Category.id == Question.category_id)
+                    .where(*conditions)
+                )
+                or 0
             )
-        favorites = (await self.session.execute(stmt)).scalars().all()
-        return list(favorites), total
+        else:
+            total = 0
+        return list(rows), total

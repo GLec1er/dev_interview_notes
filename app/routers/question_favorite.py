@@ -213,21 +213,7 @@ async def get_user_favorites(
         current_user=current_user,
     )
 
-    items = [
-        FavoriteQuestionInfo(
-            favorite_id=favorite.id,
-            question_id=favorite.question_id,
-            question_title=favorite.question.title,
-            question_difficulty=favorite.question.difficulty,
-            question_category_id=favorite.question.category_id,
-            question_category_name=favorite.question.category.name
-            if favorite.question.category
-            else None,
-            user_id=favorite.user_id,
-            added_at=favorite.added_at,
-        )
-        for favorite in favorites
-    ]
+    items = [FavoriteQuestionInfo.model_validate(row) for row in favorites]
 
     return UserFavoritesListResponse(
         items=items,

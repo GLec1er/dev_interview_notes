@@ -349,12 +349,15 @@ class QuestionRepository(
                 visible_questions_clause(current_user),
             )
             .options(
+                joinedload(Question.category),
+                noload(Question.user),
+                noload(Question.company),
                 answers_loader(current_user),
-                selectinload(Question.company_links),
+                selectinload(Question.company_links).joinedload(QuestionCompany.company),
             )
         )
         result = await self.session.execute(stmt)
-        question = result.scalar_one_or_none()
+        question = result.unique().scalar_one_or_none()
 
         if question:
             log.debug(f"📖 Вопрос найден: {question_id}")
@@ -376,7 +379,7 @@ class QuestionRepository(
                 noload(Question.user),
                 noload(Question.company),
                 answers_loader(current_user),
-                selectinload(Question.company_links),
+                selectinload(Question.company_links).joinedload(QuestionCompany.company),
             )
         )
         return (await self.session.execute(stmt)).unique().scalar_one_or_none()
@@ -404,64 +407,6 @@ class QuestionRepository(
         if row is None:
             return {}
         return {k: getattr(row, k) for k in ("prev_id", "prev_slug", "next_id", "next_slug")}
-
-    async def get_by_ids(
-        self,
-        question_ids: list[str],
-    ) -> list[Question]:
-        """Получение вопросов по списку ID.
-
-        Args:
-            question_ids: Список ID вопросов
-
-        Returns:
-            Список объектов Question
-        """
-        if not question_ids:
-            return []
-        # Конвертируем строковые ID в UUID
-        uuid_ids = [UUID(id_str) if isinstance(id_str, str) else id_str for id_str in question_ids]
-
-        stmt = (
-            select(Question)
-            .where(Question.id.in_(uuid_ids))
-            .options(
-                selectinload(Question.answers),
-                selectinload(Question.company_links),
-            )
-        )
-        result = await self.session.execute(stmt)
-        questions = result.scalars().all()
-
-        log.debug(f"📖 Найдено {len(questions)} вопросов из {len(question_ids)} запрошенных")
-        return questions
-
-    async def get_by_category_id(
-        self,
-        category_id: UUID,
-    ) -> list[Question]:
-        """Получение вопросов по категории.
-
-        Args:
-            category_id: ID категории
-
-        Returns:
-            Список объектов Question
-        """
-        stmt = (
-            select(Question)
-            .where(Question.category_id == category_id)
-            .order_by(Question.created_at.desc())
-            .options(
-                selectinload(Question.answers),
-                selectinload(Question.company_links),
-            )
-        )
-        result = await self.session.execute(stmt)
-        questions = result.scalars().all()
-
-        log.debug(f"📖 Найдено {len(questions)} вопросов для категории {category_id}")
-        return questions
 
     async def update(self, question_id: UUID, current_user: User, **kwargs) -> Question | None:
         """Обновление вопроса.
