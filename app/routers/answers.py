@@ -16,8 +16,8 @@ from app.schemas.answer import (
     AnswerUpdateResponse,
 )
 from app.schemas.base import PaginationParams
-from app.services.answer import AnswerService
 from app.services.auth import CurrentActiveUser
+from app.services.deps import AnswerServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -37,6 +37,7 @@ async def create_answer(
     question_id: UUID,
     data: AnswerCreate,
     session: SessionDep,
+    service: AnswerServiceDep,
 ):
     """Создать ответ на вопрос.
 
@@ -52,7 +53,6 @@ async def create_answer(
         HTTPException: Если вопрос не найден
     """
     try:
-        service = AnswerService.from_session(session)
         answer = await service.create_answer(
             question_id,
             data,
@@ -81,6 +81,7 @@ async def get_answers(
     current_user: CurrentActiveUser,
     session: SessionDep,
     question_id: UUID,
+    service: AnswerServiceDep,
     filters: AnswerFilterParams = Depends(),
     sort: AnswerSortParams = Depends(),
     pagination: PaginationParams = Depends(),
@@ -101,7 +102,6 @@ async def get_answers(
         HTTPException: Если вопрос не найден
     """
     try:
-        service = AnswerService.from_session(session)
         answers = await service.get_answers_by_question(
             question_id=question_id,
             current_user=current_user,
@@ -133,6 +133,7 @@ async def get_answer(
     question_id: UUID,
     answer_id: UUID,
     session: SessionDep,
+    service: AnswerServiceDep,
 ) -> AnswerResponse:
     """Получить ответ по ID.
 
@@ -147,7 +148,6 @@ async def get_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    service = AnswerService.from_session(session)
     answer = await service.get_answer(
         answer_id,
         question_id=question_id,
@@ -184,6 +184,7 @@ async def update_answer(
     answer_id: UUID,
     data: AnswerUpdate,
     session: SessionDep,
+    service: AnswerServiceDep,
 ):
     """Обновить ответ.
 
@@ -199,7 +200,6 @@ async def update_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    service = AnswerService.from_session(session)
 
     # Проверка, что ответ принадлежит вопросу
     answer = await service.get_answer(answer_id)
@@ -236,6 +236,7 @@ async def delete_answer(
     question_id: UUID,
     answer_id: UUID,
     session: SessionDep,
+    service: AnswerServiceDep,
 ) -> None:
     """Удалить ответ.
 
@@ -247,7 +248,6 @@ async def delete_answer(
     Raises:
         HTTPException: Если ответ не найден или не принадлежит вопросу
     """
-    service = AnswerService.from_session(session)
 
     # Проверка, что ответ принадлежит вопросу
     answer = await service.get_answer(answer_id)

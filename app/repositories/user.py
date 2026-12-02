@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import SecurityUtils
 from app.core.configs import settings
+from app.core.errors import ConflictError
 from app.core.loggers import log
 from app.db.models.auth import User
 from app.repositories.base import BaseRepository
@@ -40,7 +41,7 @@ class UserRepository(
         except IntegrityError as e:
             log.error(f"❌ Ошибка уникальности при создании пользователя: {e}")
             await self.session.rollback()
-            raise ValueError("Email уже существует")
+            raise ConflictError("Email уже существует")
         except SQLAlchemyError as e:
             log.error(f"❌ Ошибка БД при создании пользователя: {e}")
             await self.session.rollback()
@@ -65,7 +66,7 @@ class UserRepository(
             )
             result = await self.session.execute(stmt)
             await self.session.flush()  # ← Важно: сохраняем изменения
-            await self.session.commit()
+            await self.session.flush()
 
             row = result.fetchone()
 
@@ -92,7 +93,7 @@ class UserRepository(
                 )
                 lock_result = await self.session.execute(lock_stmt)
                 await self.session.flush()  # ← Важно: сохраняем изменения
-                await self.session.commit()
+                await self.session.flush()
 
                 lock_row = lock_result.fetchone()
                 if lock_row:
@@ -115,7 +116,7 @@ class UserRepository(
             )
             await self.session.execute(stmt)
             await self.session.flush()
-            await self.session.commit()
+            await self.session.flush()
             log.debug(f"🔄 Счётчик попыток сброшен для пользователя: {user_id}")
         except SQLAlchemyError as e:
             await self.session.rollback()
@@ -150,7 +151,7 @@ class UserRepository(
         stmt = update(User).where(User.id == user_id).values(last_login=func.now())
         await self.session.execute(stmt)
         await self.session.flush()
-        await self.session.commit()
+        await self.session.flush()
         log.debug(f"🔄 Время входа обновлено для пользователя: {user_id}")
 
     async def rehash_password(self, user_id: UUID, hashed_password: str) -> None:
@@ -197,7 +198,7 @@ class UserRepository(
             )
             await self.session.execute(stmt)
             await self.session.flush()
-            await self.session.commit()
+            await self.session.flush()
             log.info(f"✅ Пароль обновлен для пользователя: {user_id}")
 
         except SQLAlchemyError as e:

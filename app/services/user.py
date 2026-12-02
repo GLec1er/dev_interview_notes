@@ -66,6 +66,7 @@ class AuthService:
 
         # 2. Проверяем/разблокируем при необходимости
         await self.user_repository.unlock_user_if_expired(user.id)
+        await self.user_repository.session.commit()
 
         # 3. Перечитываем пользователя после возможной разблокировки
         user = await self.user_repository.get(user.id)
@@ -93,6 +94,8 @@ class AuthService:
             attempts, locked_until = await self.user_repository.increment_failed_login_attempts(
                 user.id
             )
+            # Счётчик должен сохраниться, хотя дальше будет исключение (транзакция откатится)
+            await self.user_repository.session.commit()
 
             # После увеличения счетчика проверяем, не заблокировался ли пользователь
             if locked_until and locked_until > current_time:
@@ -114,6 +117,7 @@ class AuthService:
 
         # 8. Обновляем last_login
         await self.user_repository.update_last_login(user.id)
+        await self.user_repository.session.commit()
 
         log.info(f"✅ Успешный вход: {user.email}")
         return {

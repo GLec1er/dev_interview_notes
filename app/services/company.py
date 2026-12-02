@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ConflictError, NotFoundError
 from app.core.loggers import log
 from app.db.models.question import Question
 from app.repositories.company import CompanyRepository
@@ -49,7 +50,7 @@ class CompanyService:
         # Проверяем уникальность слага
         is_unique = await self.repository.is_slug_unique(data.slug)
         if not is_unique:
-            raise ValueError(f"Компания с слагом '{data.slug}' уже существует")
+            raise ConflictError(f"Компания с слагом '{data.slug}' уже существует")
 
         company = await self.repository.create(data)
         log.info(f"✅ Компания успешно создана: {company.id}")
@@ -171,13 +172,13 @@ class CompanyService:
         # Проверяем существование компании
         company = await self.repository.get_by_id(company_id)
         if not company:
-            raise ValueError(f"Компания с ID {company_id} не найдена")
+            raise NotFoundError(f"Компания с ID {company_id} не найдена")
 
         # Проверяем уникальность нового слага (если был изменен)
         if data.slug and data.slug != company.slug:
             is_unique = await self.repository.is_slug_unique(data.slug, exclude_id=company_id)
             if not is_unique:
-                raise ValueError(f"Компания с слагом '{data.slug}' уже существует")
+                raise ConflictError(f"Компания с слагом '{data.slug}' уже существует")
 
         # Преобразуем Pydantic модель в словарь, исключая неустановленные значения
         update_data = data.model_dump(exclude_unset=True)
@@ -186,7 +187,7 @@ class CompanyService:
         updated_company = await self.repository.update_company(company_id, **update_data)
 
         if not updated_company:
-            raise ValueError(f"Не удалось обновить компанию с ID {company_id}")
+            raise NotFoundError(f"Не удалось обновить компанию с ID {company_id}")
 
         log.info(f"✅ Компания успешно обновлена: {company_id}")
         return CompanyResponse.model_validate(updated_company)
@@ -205,7 +206,7 @@ class CompanyService:
         """
         company = await self.repository.get_by_id(company_id)
         if not company:
-            raise ValueError(f"Компания с ID {company_id} не найдена")
+            raise NotFoundError(f"Компания с ID {company_id} не найдена")
 
         result = await self.repository.delete_company(company_id)
         if result:
@@ -230,7 +231,7 @@ class CompanyService:
         # Проверяем существование компании
         company = await self.repository.get_by_id(company_id)
         if not company or not (company.is_active or is_admin):
-            raise ValueError(f"Компания с ID {company_id} не найдена")
+            raise NotFoundError(f"Компания с ID {company_id} не найдена")
 
         questions, total = await self.repository.get_company_questions(
             company_id=company_id,

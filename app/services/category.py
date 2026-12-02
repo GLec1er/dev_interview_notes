@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import ConflictError
 from app.core.loggers import log
 from app.repositories.category import CategoryRepository
 from app.schemas.base import PaginationParams
@@ -212,9 +213,9 @@ class CategoryService:
         # Проверка по имени
         existing_by_name = await self.repository.get_by_name(name)
         if existing_by_name and (exclude_id is None or existing_by_name.id != exclude_id):
-            raise ValueError(f"Категория с названием '{name}' уже существует")
+            raise ConflictError(f"Категория с названием '{name}' уже существует")
 
         # Проверка по слагу
         existing_by_slug = await self.repository.get_by_slug(slug)
         if existing_by_slug and (exclude_id is None or existing_by_slug.id != exclude_id):
-            raise ValueError(f"Категория со слагом '{slug}' уже существует")
+            raise ConflictError(f"Категория со слагом '{slug}' уже существует")

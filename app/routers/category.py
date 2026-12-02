@@ -15,7 +15,8 @@ from app.schemas.category import (
     CategoryUpdate,
 )
 from app.services.auth import CurrentActiveUser
-from app.services.category import CategoryInUseError, CategoryService
+from app.services.category import CategoryInUseError
+from app.services.deps import CategoryServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -34,6 +35,7 @@ async def create_category(
     current_user: CurrentActiveUser,
     data: CategoryCreate,
     session: SessionDep,
+    service: CategoryServiceDep,
 ):
     """Создать новую категорию.
 
@@ -47,7 +49,6 @@ async def create_category(
         HTTPException: Если категория с таким именем или слагом уже существует
     """
     try:
-        service = CategoryService.from_session(session)
         return await service.create_category(data)
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при создании категории: {str(e)}")
@@ -70,6 +71,7 @@ async def create_category(
 async def get_categories(
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: CategoryServiceDep,
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
 ):
@@ -82,7 +84,6 @@ async def get_categories(
     Returns:
         CategoryListResponse
     """
-    service = CategoryService.from_session(session)
     return await service.get_many(
         pagination,
         include_inactive and current_user.is_admin,
@@ -104,6 +105,7 @@ async def get_category(
     current_user: CurrentActiveUser,
     category_id: UUID,
     session: SessionDep,
+    service: CategoryServiceDep,
 ):
     """Получить категорию по ID.
 
@@ -116,7 +118,6 @@ async def get_category(
     Raises:
         HTTPException: Если категория не найдена
     """
-    service = CategoryService.from_session(session)
     category = await service.get_one(category_id)
 
     if not category:
@@ -140,6 +141,7 @@ async def update_category(
     category_id: UUID,
     data: CategoryUpdate,
     session: SessionDep,
+    service: CategoryServiceDep,
 ):
     """Обновить категорию.
 
@@ -154,7 +156,6 @@ async def update_category(
         HTTPException: Если категория не найдена
     """
     try:
-        service = CategoryService.from_session(session)
         category = await service.update_category(category_id, data)
 
         if not category:
@@ -183,6 +184,7 @@ async def delete_category(
     current_user: CurrentActiveUser,
     category_id: UUID,
     session: SessionDep,
+    service: CategoryServiceDep,
 ) -> None:
     """Удалить категорию.
 
@@ -194,7 +196,6 @@ async def delete_category(
         HTTPException: Если категория не найдена или содержит вопросы
     """
     try:
-        service = CategoryService.from_session(session)
         deleted = await service.delete_category(category_id)
 
         if not deleted:

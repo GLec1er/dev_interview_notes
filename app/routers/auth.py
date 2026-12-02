@@ -24,7 +24,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.auth import CurrentActiveUser, set_cookies
-from app.services.user import AuthService
+from app.services.deps import AuthServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/auth",
@@ -44,15 +44,12 @@ limiter = Limiter(key_func=get_remote_address)
 )
 @limiter.limit("5/minute")  # 5 попыток в минуту
 async def register(
-    user_data: UserCreate,
-    session: SessionDep,
-    request: Request,
+    user_data: UserCreate, session: SessionDep, request: Request, service: AuthServiceDep
 ):
     """
     Регистрация нового пользователя.
     """
     try:
-        service = AuthService.from_session(session)
         return await service.register(user_data)
 
     except ValueError as e:
@@ -76,12 +73,12 @@ async def login(
     session: SessionDep,
     request: Request,
     response: Response,
+    service: AuthServiceDep,
 ):
     """
     Аутентификация пользователя
     """
     try:
-        service = AuthService.from_session(session)
         result = await service.login(login_data)
 
         # Устанавливаем токены в HTTP-only cookies
@@ -276,7 +273,6 @@ async def update_profile(
             current_user,
             update_dict,
         )
-        await session.commit()
         log.info(f"✅ Профиль пользователя обновлен: {current_user.email}")
 
         return updated_user
@@ -306,8 +302,8 @@ async def forgot_password(
     session: SessionDep,
     request: Request,
     background_tasks: BackgroundTasks,
+    service: AuthServiceDep,
 ):
-    service = AuthService.from_session(session)
     await service.request_password_reset(forgot_data.email, background_tasks)
     return ForgotPasswordResponse(message=FORGOT_PASSWORD_MESSAGE)
 
@@ -320,12 +316,9 @@ async def forgot_password(
 )
 @limiter.limit("10/minute")
 async def reset_password(
-    reset_data: ResetPasswordRequest,
-    session: SessionDep,
-    request: Request,
+    reset_data: ResetPasswordRequest, session: SessionDep, request: Request, service: AuthServiceDep
 ):
     try:
-        service = AuthService.from_session(session)
         await service.reset_password(reset_data.token, reset_data.new_password)
     except ValueError as e:
         raise HTTPException(

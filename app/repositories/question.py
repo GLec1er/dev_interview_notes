@@ -8,9 +8,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.auth import User
-from app.db.models.question import Answer, Company, Question, QuestionCompany
+from app.db.models.question import Answer, Category, Company, Question, QuestionCompany
+from app.db.models.question_utils import QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
@@ -103,7 +105,7 @@ class QuestionRepository(
             found = {row[0] for row in result.all()}
             missing = [str(cid) for cid in unique_ids if cid not in found]
             if missing:
-                raise ValueError(f"Компании не найдены: {', '.join(missing)}")
+                raise NotFoundError(f"Компании не найдены: {', '.join(missing)}")
 
         existing = await self.session.execute(
             select(QuestionCompany).where(QuestionCompany.question_id == question.id)
@@ -128,9 +130,23 @@ class QuestionRepository(
         filters: dict[str, Any],
         current_user_id: UUID = None,
     ):
-        """Фильтр по компании идет через question_companies, остальное — как в базовом."""
+        """Доменные фильтры вопросов; остальное — как в базовом репозитории."""
         filters = dict(filters)
         company_id = filters.pop("company_id", None)
+        if filters.pop("exclude_inactive_categories", None):
+            query = query.join(Category, self.model.category_id == Category.id).where(
+                Category.is_active.is_(True)
+            )
+        is_completed = filters.pop("is_completed", None)
+        if is_completed is not None and current_user_id:
+            done = (
+                select(QuestionCompletion.question_id)
+                .where(QuestionCompletion.user_id == current_user_id)
+                .scalar_subquery()
+            )
+            query = query.where(
+                self.model.id.in_(done) if is_completed else self.model.id.notin_(done)
+            )
         query = await super()._apply_filters(query, filters, current_user_id)
         if company_id is not None:
             query = query.join(QuestionCompany, QuestionCompany.question_id == self.model.id).where(

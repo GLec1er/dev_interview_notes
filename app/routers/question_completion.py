@@ -16,7 +16,7 @@ from app.schemas.question_completion import (
     CompletionStatsResponse,
 )
 from app.services.auth import CurrentActiveUser
-from app.services.question_completion import QuestionCompletionService
+from app.services.deps import CompletionServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -39,6 +39,7 @@ async def mark_question_complete(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: CompletionServiceDep,
 ):
     """Отметить вопрос как выполненный.
 
@@ -52,7 +53,6 @@ async def mark_question_complete(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    service = QuestionCompletionService.from_session(session)
 
     # Отмечаем вопрос как выполненный
     completion = await service.mark_question_complete(
@@ -66,9 +66,6 @@ async def mark_question_complete(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Не удалось отметить вопрос как выполненный",
         )
-
-    # Сохраняем изменения
-    await session.commit()
 
     return CompletionResponse(
         success=True,
@@ -93,6 +90,7 @@ async def unmark_question_complete(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: CompletionServiceDep,
 ):
     """Снять отметку выполнения с вопроса.
 
@@ -106,7 +104,6 @@ async def unmark_question_complete(
     Raises:
         HTTPException: Если отметка не найдена
     """
-    service = QuestionCompletionService.from_session(session)
 
     # Снимаем отметку выполнения
     deleted = await service.unmark_question_complete(
@@ -120,9 +117,6 @@ async def unmark_question_complete(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Отметка выполнения не найдена",
         )
-
-    # Сохраняем изменения
-    await session.commit()
 
     return CompletionResponse(
         success=True,
@@ -147,6 +141,7 @@ async def is_question_completed(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: CompletionServiceDep,
 ):
     """Проверить, выполнен ли вопрос пользователем.
 
@@ -157,7 +152,6 @@ async def is_question_completed(
     Returns:
         Словарь с информацией о выполнении
     """
-    service = QuestionCompletionService.from_session(session)
 
     is_completed = await service.is_question_completed(
         user_id=current_user.id,
@@ -185,8 +179,7 @@ async def is_question_completed(
     resource_type=ResourceType.QUESTION,
 )
 async def get_completion_stats(
-    current_user: CurrentActiveUser,
-    session: SessionDep,
+    current_user: CurrentActiveUser, session: SessionDep, service: CompletionServiceDep
 ):
     """Получить статистику выполнения вопросов пользователем.
 
@@ -196,7 +189,6 @@ async def get_completion_stats(
     Returns:
         CompletionStatsResponse
     """
-    service = QuestionCompletionService.from_session(session)
 
     # Получаем статистику
     stats = await service.get_user_completion_stats(current_user.id)
@@ -229,8 +221,7 @@ async def get_completion_stats(
     resource_type=ResourceType.QUESTION,
 )
 async def get_completion_stats_by_category(
-    current_user: CurrentActiveUser,
-    session: SessionDep,
+    current_user: CurrentActiveUser, session: SessionDep, service: CompletionServiceDep
 ):
     """Получить статистику выполнения вопросов по категориям.
 
@@ -240,7 +231,6 @@ async def get_completion_stats_by_category(
     Returns:
         CategoryCompletionStatsListResponse
     """
-    service = QuestionCompletionService.from_session(session)
 
     # Получаем статистику по категориям
     stats = await service.get_user_completion_stats_by_category(current_user.id)

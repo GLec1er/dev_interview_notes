@@ -7,8 +7,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.loggers import log
-from app.db.models.question import Category
-from app.db.models.question_utils import QuestionCompletion
 
 ModelType = TypeVar("ModelType")
 CreateSchemaType = TypeVar("CreateSchemaType", bound=BaseModel)
@@ -125,28 +123,6 @@ class BaseRepository(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         """Применить фильтры к запросу."""
         for key, value in filters.items():
             if value is not None:
-                # Обработка специального фильтра для неактивных категорий
-                if key == "exclude_inactive_categories" and value:
-                    # Используем join для фильтрации по активным категориям
-                    query = query.join(Category, self.model.category_id == Category.id).where(
-                        Category.is_active == True
-                    )
-                    continue
-
-                # Создаем подзапрос для поиска выполненных вопросов пользователем
-                if key == "is_completed" and current_user_id:
-                    subquery = (
-                        select(QuestionCompletion.question_id)
-                        .where(QuestionCompletion.user_id == current_user_id)
-                        .subquery()
-                    )
-
-                    if value:  # Если нужны выполненные вопросы
-                        query = query.where(self.model.id.in_(subquery))
-                    else:  # Если нужны НЕ выполненные вопросы
-                        query = query.where(self.model.id.notin_(subquery))
-                    continue
-
                 column = getattr(self.model, key, None)
                 if column is not None:
                     query = query.where(column == value)

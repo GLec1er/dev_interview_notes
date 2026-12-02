@@ -144,7 +144,6 @@ async def update_user(
 
         # Обновляем пользователя
         updated_user = await user_repo.update(user, data)
-        await session.commit()
 
         log.info(f"✅ Пользователь обновлен: {user_id}")
         return UserAdminBase.model_validate(updated_user.__dict__)
@@ -183,7 +182,6 @@ async def patch_user(
             detail=f"Пользователь с ID {user_id} не найден",
         )
     updated_user = await user_repo.update(user, update_data)
-    await session.commit()
     log.info(f"✅ Пользователь частично обновлен: {user_id}")
     return UserAdminBase.model_validate(updated_user.__dict__)
 
@@ -218,7 +216,6 @@ async def delete_user(
             detail=f"Пользователь с ID {user_id} не найден",
         )
 
-    await session.commit()
     log.info(f"✅ Пользователь удален: {user_id}")
 
 

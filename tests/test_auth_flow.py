@@ -24,7 +24,7 @@ async def test_register_creates_user_without_leaking_password(client):
 async def test_register_duplicate_email_rejected_case_insensitively(client):
     await client.post(f"{API}/register", json=reg_payload("dup@example.com"))
     r = await client.post(f"{API}/register", json=reg_payload("DUP@example.com"))
-    assert r.status_code in (400, 409)
+    assert r.status_code == 409
 
 
 @pytest.mark.parametrize(

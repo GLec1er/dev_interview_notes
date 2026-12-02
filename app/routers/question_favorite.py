@@ -18,7 +18,7 @@ from app.schemas.question_favorite import (
     UserFavoritesListResponse,
 )
 from app.services.auth import CurrentActiveUser
-from app.services.question_favorite import QuestionFavoriteService
+from app.services.deps import FavoriteServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -43,6 +43,7 @@ async def add_to_favorites(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: FavoriteServiceDep,
 ):
     """Добавить вопрос в избранное.
 
@@ -56,7 +57,6 @@ async def add_to_favorites(
     Raises:
         HTTPException: Если вопрос не найден или уже в избранном
     """
-    service = QuestionFavoriteService.from_session(session)
 
     # Добавляем вопрос в избранное
     favorite = await service.add_to_favorites(
@@ -70,9 +70,6 @@ async def add_to_favorites(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Не удалось добавить вопрос в избранное",
         )
-
-    # Сохраняем изменения
-    await session.commit()
 
     return FavoriteResponse(
         success=True,
@@ -97,6 +94,7 @@ async def remove_from_favorites(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: FavoriteServiceDep,
 ):
     """Удалить вопрос из избранного.
 
@@ -110,7 +108,6 @@ async def remove_from_favorites(
     Raises:
         HTTPException: Если вопрос не был в избранном
     """
-    service = QuestionFavoriteService.from_session(session)
 
     # Удаляем вопрос из избранного
     deleted = await service.remove_from_favorites(
@@ -124,9 +121,6 @@ async def remove_from_favorites(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Вопрос не найден в избранном",
         )
-
-    # Сохраняем изменения
-    await session.commit()
 
     return FavoriteResponse(
         success=True,
@@ -151,6 +145,7 @@ async def is_question_favorited(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: FavoriteServiceDep,
 ):
     """Проверить, находится ли вопрос в избранном пользователя.
 
@@ -161,7 +156,6 @@ async def is_question_favorited(
     Returns:
         IsFavoritedResponse с информацией о статусе
     """
-    service = QuestionFavoriteService.from_session(session)
 
     is_favorited = await service.is_question_favorited(
         user_id=current_user.id,
@@ -191,6 +185,7 @@ async def is_question_favorited(
 async def get_user_favorites(
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: FavoriteServiceDep,
     pagination: PaginationParams = Depends(),
     q: str | None = None,
     category_id: UUID | None = None,
@@ -206,7 +201,6 @@ async def get_user_favorites(
     Returns:
         UserFavoritesListResponse со списком избранных вопросов
     """
-    service = QuestionFavoriteService.from_session(session)
     favorites, total = await service.get_user_favorite_questions(
         user_id=current_user.id,
         pagination=pagination,

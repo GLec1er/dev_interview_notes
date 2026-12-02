@@ -278,7 +278,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
         """
         stmt = delete(Company).where(Company.id == company_id)
         result = await self.session.execute(stmt)
-        await self.session.commit()
+        await self.session.flush()
 
         return result.rowcount > 0
 

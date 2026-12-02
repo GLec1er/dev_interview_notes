@@ -18,7 +18,7 @@ from app.schemas.roadmap import (
     RoadmapUpdate,
 )
 from app.services.auth import CurrentActiveUser
-from app.services.roadmap import RoadmapService
+from app.services.deps import RoadmapServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/roadmaps",
@@ -34,20 +34,14 @@ router = APIRouter(
     response_model=list[RoadmapListResponse],
     description="Получить список всех активных дорожных карт",
 )
-async def get_all_roadmaps(
-    session: SessionDep,
-):
+async def get_all_roadmaps(session: SessionDep, service: RoadmapServiceDep):
     """Получить список всех активных дорожных карт."""
-    service = RoadmapService.from_session(session)
     return await service.get_all_roadmaps(is_active=True)
 
 
 @router.get("/professions", response_model=list[str], description="Получить список всех профессий")
-async def get_professions(
-    session: SessionDep,
-):
+async def get_professions(session: SessionDep, service: RoadmapServiceDep):
     """Получить список всех профессий."""
-    service = RoadmapService.from_session(session)
     return await service.get_professions()
 
 
@@ -57,12 +51,10 @@ async def get_professions(
     description="Получить дорожные карты по профессии",
 )
 async def get_roadmaps_by_profession(
-    profession: str,
-    session: SessionDep,
+    profession: str, session: SessionDep, service: RoadmapServiceDep
 ):
     """Получить дорожные карты по профессии."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.get_roadmaps_by_profession(profession)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -71,13 +63,9 @@ async def get_roadmaps_by_profession(
 @router.get(
     "/{roadmap_slug}", response_model=RoadmapResponse, description="Получить дорожную карту по slug"
 )
-async def get_roadmap_by_slug(
-    roadmap_slug: str,
-    session: SessionDep,
-):
+async def get_roadmap_by_slug(roadmap_slug: str, session: SessionDep, service: RoadmapServiceDep):
     """Получить дорожную карту с элементами по slug."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.get_roadmap_by_slug(roadmap_slug)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -89,12 +77,10 @@ async def get_roadmap_by_slug(
     description="Получить детали дорожной карты с вопросами по slug",
 )
 async def get_roadmap_detail_by_slug(
-    roadmap_slug: str,
-    session: SessionDep,
+    roadmap_slug: str, session: SessionDep, service: RoadmapServiceDep
 ):
     """Получить дорожную карту с деталями вопросов по slug."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.get_roadmap_detail_by_slug(roadmap_slug)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -113,10 +99,10 @@ async def create_roadmap(
     current_user: CurrentActiveUser,
     data: RoadmapCreate,
     session: SessionDep,
+    service: RoadmapServiceDep,
 ):
     """Создать новую дорожную карту."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.create_roadmap(data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -133,10 +119,10 @@ async def update_roadmap(
     current_user: CurrentActiveUser,
     data: RoadmapUpdate,
     session: SessionDep,
+    service: RoadmapServiceDep,
 ):
     """Обновить дорожную карту."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.update_roadmap(roadmap_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -152,9 +138,9 @@ async def delete_roadmap(
     roadmap_id: UUID,
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: RoadmapServiceDep,
 ):
     """Удалить дорожную карту."""
-    service = RoadmapService.from_session(session)
     if await service.delete_roadmap(roadmap_id):
         return {"message": "Дорожная карта успешно удалена"}
     else:
@@ -177,10 +163,10 @@ async def add_roadmap_item(
     current_user: CurrentActiveUser,
     item_data: RoadmapItemCreate,
     session: SessionDep,
+    service: RoadmapServiceDep,
 ):
     """Добавить элемент в дорожную карту."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.add_roadmap_item(roadmap_id, item_data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -197,10 +183,10 @@ async def update_roadmap_item(
     current_user: CurrentActiveUser,
     data: dict,
     session: SessionDep,
+    service: RoadmapServiceDep,
 ):
     """Обновить элемент дорожной карты."""
     try:
-        service = RoadmapService.from_session(session)
         return await service.update_roadmap_item(item_id, data)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
@@ -213,12 +199,9 @@ async def update_roadmap_item(
 )
 @check_permission(required_role=UserRole.ADMIN)
 async def delete_roadmap_item(
-    item_id: UUID,
-    current_user: CurrentActiveUser,
-    session: SessionDep,
+    item_id: UUID, current_user: CurrentActiveUser, session: SessionDep, service: RoadmapServiceDep
 ):
     """Удалить элемент дорожной карты."""
-    service = RoadmapService.from_session(session)
     if await service.delete_roadmap_item(item_id):
         return {"message": "Элемент успешно удален"}
     else:

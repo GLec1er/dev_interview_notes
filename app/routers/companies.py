@@ -20,7 +20,7 @@ from app.schemas.company import (
 )
 from app.schemas.question import QuestionResponse
 from app.services.auth import CurrentActiveUser
-from app.services.company import CompanyService
+from app.services.deps import CompanyServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/companies",
@@ -39,6 +39,7 @@ async def create_company(
     current_user: CurrentActiveUser,
     data: CompanyCreate,
     session: SessionDep,
+    service: CompanyServiceDep,
 ):
     """Создать новую компанию.
 
@@ -52,7 +53,6 @@ async def create_company(
         HTTPException: Если компания с таким слагом уже существует
     """
     try:
-        service = CompanyService.from_session(session)
         return await service.create_company(data)
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при создании компании: {str(e)}")
@@ -75,6 +75,7 @@ async def create_company(
 async def get_companies(
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
 ):
@@ -87,7 +88,6 @@ async def get_companies(
     Returns:
         CompanyListResponse со списком компаний
     """
-    service = CompanyService.from_session(session)
     return await service.get_many(
         pagination=pagination,
         include_inactive=include_inactive and current_user.is_admin,
@@ -107,6 +107,7 @@ async def get_companies(
 async def get_companies_with_questions(
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
     include_inactive: bool = False,
     level: LevelCompanyInterview = None,
@@ -122,7 +123,6 @@ async def get_companies_with_questions(
     Returns:
         CompanyListResponse со списком компаний с информацией о вопросах
     """
-    service = CompanyService.from_session(session)
     normalized_query = (q or "").strip()
     if len(normalized_query) > 200:
         raise HTTPException(
@@ -153,6 +153,7 @@ async def get_company(
     current_user: CurrentActiveUser,
     session: SessionDep,
     company_id: UUID,
+    service: CompanyServiceDep,
 ):
     """Получить компанию по ID.
 
@@ -165,7 +166,6 @@ async def get_company(
     Raises:
         HTTPException: Если компания не найдена
     """
-    service = CompanyService.from_session(session)
     company = await service.get_one(company_id, is_admin=current_user.is_admin)
     if not company:
         raise HTTPException(
@@ -186,6 +186,7 @@ async def update_company(
     session: SessionDep,
     company_id: UUID,
     data: CompanyUpdate,
+    service: CompanyServiceDep,
 ):
     """Обновить компанию.
 
@@ -200,7 +201,6 @@ async def update_company(
         HTTPException: Если компания не найдена или слаг не уникален
     """
     try:
-        service = CompanyService.from_session(session)
         return await service.update_company(company_id, data)
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при обновлении компании: {str(e)}")
@@ -220,6 +220,7 @@ async def delete_company(
     current_user: CurrentActiveUser,
     session: SessionDep,
     company_id: UUID,
+    service: CompanyServiceDep,
 ):
     """Удалить компанию.
 
@@ -230,7 +231,6 @@ async def delete_company(
         HTTPException: Если компания не найдена
     """
     try:
-        service = CompanyService.from_session(session)
         await service.delete_company(company_id)
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при удалении компании: {str(e)}")
@@ -249,6 +249,7 @@ async def get_company_questions(
     current_user: CurrentActiveUser,
     session: SessionDep,
     company_id: UUID,
+    service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
 ):
     """Получить вопросы компании.
@@ -264,7 +265,6 @@ async def get_company_questions(
         HTTPException: Если компания не найдена
     """
     try:
-        service = CompanyService.from_session(session)
         questions, total = await service.get_company_questions(
             company_id=company_id,
             pagination=pagination,

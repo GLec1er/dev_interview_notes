@@ -139,7 +139,7 @@ class EmailCaseTests(ApiTestCase):
         dup = await self.client.post(
             "/api/v1/auth/register", json={**payload, "email": "IVAN@mail.ru"}
         )
-        self.assertEqual(dup.status_code, 400)
+        self.assertEqual(dup.status_code, 409)
 
     async def test_db_enforces_case_insensitive_uniqueness(self):
         from sqlalchemy.exc import IntegrityError

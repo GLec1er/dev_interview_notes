@@ -53,7 +53,9 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 # Тип для аннотации зависимостей сессии в FastAPI
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+# scope="function": коммит выполняется ДО отправки ответа, поэтому сбой commit
+# превращается в 5xx, а не прячется за уже отправленным 2xx (ARC-6/DB-5).
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
 # ---------------------------------------------------------------- #

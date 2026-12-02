@@ -18,7 +18,7 @@ from app.schemas.question import (
     QuestionUpdateResponse,
 )
 from app.services.auth import CurrentActiveUser
-from app.services.question import QuestionService
+from app.services.deps import QuestionServiceDep
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/questions",
@@ -39,6 +39,7 @@ async def create_question(
     current_user: CurrentActiveUser,
     data: QuestionCreate,
     session: SessionDep,
+    service: QuestionServiceDep,
 ):
     """Создание нового вопроса.
 
@@ -53,7 +54,6 @@ async def create_question(
         HTTPException: Если вопрос с таким слагом уже существует
     """
     try:
-        service = QuestionService.from_session(session)
         return await service.create_question(data, current_user)
 
     except ValueError as e:
@@ -77,12 +77,12 @@ async def create_question(
 async def get_questions(
     current_user: CurrentActiveUser,
     session: SessionDep,
+    service: QuestionServiceDep,
     filters: QuestionFilterParams = Depends(),
     sort: QuestionSortParams = Depends(),
     pagination: PaginationParams = Depends(),
 ):
     """Получить список вопросов с фильтрацией, сортировкой и пагинацией."""
-    service = QuestionService.from_session(session)
     question_list, total = await service.get_many(
         current_user=current_user,
         filters=filters,
@@ -109,6 +109,7 @@ async def get_question(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: QuestionServiceDep,
 ):
     """Получить вопрос по ID.
 
@@ -122,7 +123,6 @@ async def get_question(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    service = QuestionService.from_session(session)
     question = await service.get_one(question_id, current_user)
 
     if not question:
@@ -146,6 +146,7 @@ async def update_question(
     question_id: UUID,
     data: QuestionUpdate,
     session: SessionDep,
+    service: QuestionServiceDep,
 ):
     """Обновить вопрос.
 
@@ -161,7 +162,6 @@ async def update_question(
         HTTPException: Если вопрос не найден или ошибка валидации
     """
     try:
-        service = QuestionService.from_session(session)
         question = await service.update_question(
             question_id,
             data,
@@ -194,6 +194,7 @@ async def delete_question(
     current_user: CurrentActiveUser,
     question_id: UUID,
     session: SessionDep,
+    service: QuestionServiceDep,
 ) -> None:
     """Удалить вопрос.
 
@@ -204,7 +205,6 @@ async def delete_question(
     Raises:
         HTTPException: Если вопрос не найден
     """
-    service = QuestionService.from_session(session)
     deleted = await service.delete_question(question_id)
 
     if not deleted:

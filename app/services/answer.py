@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.db.models.question import Answer
 from app.repositories.answer import AnswerRepository
@@ -67,7 +68,7 @@ class AnswerService:
         question = await self.question_repository.get_by_id(question_id, current_user)
         if not question:
             log.warning(f"⚠️ Вопрос не найден: {question_id}")
-            raise ValueError(f"Вопрос с ID {question_id} не существует")
+            raise NotFoundError(f"Вопрос с ID {question_id} не существует")
 
         user_id = None
         if not current_user.is_admin:
@@ -145,7 +146,7 @@ class AnswerService:
         question = await self.question_repository.get_by_id(question_id, current_user)
         if not question:
             log.warning(f"⚠️ Вопрос не найден: {question_id}")
-            raise ValueError(f"Вопрос с ID {question_id} не существует")
+            raise NotFoundError(f"Вопрос с ID {question_id} не существует")
 
         if not current_user.is_admin:
             # is_published из query учитывается только для админа

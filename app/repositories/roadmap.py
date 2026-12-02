@@ -85,7 +85,7 @@ class RoadmapRepository(BaseRepository[Roadmap, RoadmapCreate, RoadmapUpdate]):
             result = await self.session.execute(
                 delete(self.model).where(self.model.id == roadmap_id)
             )
-            await self.session.commit()
+            await self.session.flush()
             return result.rowcount > 0
         except SQLAlchemyError as e:
             await self.session.rollback()
@@ -133,7 +133,7 @@ class RoadmapItemRepository(BaseRepository[RoadmapItem, dict, dict]):
         """Удалить элемент roadmap по ID элемента."""
         try:
             result = await self.session.execute(delete(self.model).where(self.model.id == item_id))
-            await self.session.commit()
+            await self.session.flush()
             return result.rowcount > 0
         except SQLAlchemyError as e:
             await self.session.rollback()
@@ -146,7 +146,7 @@ class RoadmapItemRepository(BaseRepository[RoadmapItem, dict, dict]):
             result = await self.session.execute(
                 delete(self.model).where(self.model.roadmap_id == roadmap_id)
             )
-            await self.session.commit()
+            await self.session.flush()
             return result.rowcount
         except SQLAlchemyError as e:
             await self.session.rollback()

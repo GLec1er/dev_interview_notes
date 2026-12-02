@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import NotFoundError
 from app.db.models.question import Category, Question, Roadmap, RoadmapItem
 from app.repositories.category import CategoryRepository
 from app.repositories.question import QuestionRepository
@@ -87,7 +88,7 @@ class RoadmapService:
                 # Проверяем, что категория существует
                 category = await self.category_repo.get_by_id(item_data.category_id)
                 if not category:
-                    raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
+                    raise NotFoundError(f"Категория с ID {item_data.category_id} не найдена")
 
                 roadmap_item = RoadmapItem(
                     roadmap_id=roadmap.id,
@@ -114,7 +115,7 @@ class RoadmapService:
         """
         roadmap = await self.roadmap_repo.get_by_id_with_items(roadmap_id)
         if not roadmap:
-            raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
+            raise NotFoundError(f"Roadmap с ID {roadmap_id} не найден")
 
         return self._roadmap_to_response(roadmap)
 
@@ -129,7 +130,7 @@ class RoadmapService:
         """
         roadmap = await self.roadmap_repo.get_by_slug(slug, only_active=True)
         if not roadmap:
-            raise ValueError(f"Roadmap с slug {slug} не найден")
+            raise NotFoundError(f"Roadmap с slug {slug} не найден")
 
         return self._roadmap_to_response(roadmap)
 
@@ -144,7 +145,7 @@ class RoadmapService:
         """
         roadmap = await self.roadmap_repo.get_by_slug(slug, only_active=True)
         if not roadmap:
-            raise ValueError(f"Roadmap с slug {slug} не найден")
+            raise NotFoundError(f"Roadmap с slug {slug} не найден")
 
         return (await self._build_roadmap_details([roadmap]))[roadmap.id]
 
@@ -284,7 +285,7 @@ class RoadmapService:
         """
         roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
         if not roadmap:
-            raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
+            raise NotFoundError(f"Roadmap с ID {roadmap_id} не найден")
 
         # Обновляем поля
         if data.title:
@@ -327,13 +328,13 @@ class RoadmapService:
         # Проверяем, что roadmap существует
         roadmap = await self.roadmap_repo.get_by_id(roadmap_id)
         if not roadmap:
-            raise ValueError(f"Roadmap с ID {roadmap_id} не найден")
+            raise NotFoundError(f"Roadmap с ID {roadmap_id} не найден")
 
         # Проверяем категорию только если она указана
         if item_data.category_id:
             category = await self.category_repo.get_by_id(item_data.category_id)
             if not category:
-                raise ValueError(f"Категория с ID {item_data.category_id} не найдена")
+                raise NotFoundError(f"Категория с ID {item_data.category_id} не найдена")
 
         # Получаем максимальный order
         items = await self.roadmap_item_repo.get_by_roadmap_id(roadmap_id)
@@ -365,13 +366,13 @@ class RoadmapService:
         # Используем правильный метод для получения одного элемента
         item = await self.roadmap_item_repo.get_by_item_id(item_id)
         if not item:
-            raise ValueError(f"Элемент с ID {item_id} не найден")
+            raise NotFoundError(f"Элемент с ID {item_id} не найден")
 
         # Обновляем поля
         if "category_id" in data and data["category_id"]:
             category = await self.category_repo.get_by_id(data["category_id"])
             if not category:
-                raise ValueError(f"Категория с ID {data['category_id']} не найдена")
+                raise NotFoundError(f"Категория с ID {data['category_id']} не найдена")
             item.category_id = data["category_id"]
         elif "category_id" in data and data["category_id"] is None:
             # Если передан None, сбрасываем категорию

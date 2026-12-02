@@ -119,7 +119,7 @@ class VisibilityTests(ApiTestCase):
         )
         self.assertEqual(r.status_code, 404)
         self.assertEqual(
-            (await self.client.get(f"/api/v1/questions/{self.draft_id}/answers/")).status_code, 400
+            (await self.client.get(f"/api/v1/questions/{self.draft_id}/answers/")).status_code, 404
         )
 
     async def test_unpublished_answer_hidden_from_user_but_visible_to_admin(self):
