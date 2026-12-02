@@ -78,25 +78,7 @@ services:
       - interview_network
     volumes:
       - .:/app
-    command: |
-      sh -c "
-        # Ждем готовности базы
-        until pg_isready -h db -p 5432; do
-          echo 'Waiting for database...'
-          sleep 2
-        done
-        
-        # Создаем таблицу alembic_version если её нет
-        PGPASSWORD=${DB_PASSWORD:-postgres} psql -h db -U ${DB_USER:-postgres} -d ${DB_NAME:-interview_notes} -c \"
-          CREATE TABLE IF NOT EXISTS alembic_version (
-            version_num VARCHAR(32) NOT NULL,
-            CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
-          );
-        \" || true
-        
-        # Запускаем миграции
-        alembic upgrade head
-      "
+    command: alembic upgrade head
 
   nginx:
     image: nginx:alpine

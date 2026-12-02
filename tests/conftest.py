@@ -66,19 +66,11 @@ def pytest_sessionfinish(session, exitstatus):
 
 
 def build_schema() -> None:
-    """Строит схему из моделей (после T1.3 заменяется на ``alembic upgrade head``)."""
-    import asyncio
+    """Строит схему тем же путём, что и прод: ``alembic upgrade head``."""
+    from alembic import command
+    from alembic.config import Config
 
-    import app.db.models  # noqa: F401
-    from app.db.models.base import Base
-
-    async def _create():
-        eng = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
-        async with eng.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        await eng.dispose()
-
-    asyncio.run(_create())
+    command.upgrade(Config("alembic.ini"), "head")
 
 
 _schema_ready = False
