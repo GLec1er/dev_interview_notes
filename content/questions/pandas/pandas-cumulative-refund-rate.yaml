@@ -1,0 +1,18 @@
+slug: pandas-cumulative-refund-rate
+title: Накопительная доля возвратов по магазинам
+category: pandas
+difficulty: medium
+companies: []
+question:
+- p: 'Дана таблица daily с колонками store (string), day (datetime64[ns]), orders (Int64) и refunds (Int64), по одной строке на магазин и день, строки не обязательно отсортированы. Для каждой строки вычислите cum_rate — накопительную долю возвратов магазина на конец этого дня: сумма refunds за все дни до текущего включительно, делённая на сумму orders за те же дни. Если накопленных заказов нет (сумма 0), результат NA, не inf и не ошибка. Тип Float64, порядок строк исходной таблицы сохраните. Пример: магазин S: (день 1: orders 0, refunds 0), (день 2: orders 10, refunds 1), (день 3: orders 10, refunds 3) → NA, 0.1, 0.2.'
+answer:
+- p: Отсортируйте по (store, day) для расчёта, возьмите groupby("store").cumsum() для заказов и возвратов, разделите, а нули в знаменателе замените на NA. Затем выровняйте результат по исходному индексу, чтобы не менять порядок строк.
+- h: Ход решения
+- p: 'Накопительная доля — не среднее дневных долей: она равна отношению накопленных сумм, поэтому дни с большим числом заказов весят больше. cumsum внутри группы после сортировки по дате даёт «все дни до текущего включительно». Деление на ноль в nullable-типах: cum_orders.replace(0, pd.NA) делает знаменатель NA, и результат тоже NA. Сортируем копию, а присваиваем результат по индексу исходной таблицы (pandas выравнивает по метке), так что исходный порядок строк сохраняется без reindex.'
+- p: 'Ошибки: считать cumsum от дневной доли (получится сумма долей, может быть больше 1); сортировать только по day, а не по (store, day); терять NA: если refunds или orders имеет NA, cumsum по умолчанию пропускает NA (skipna=True) и считает их нулём — для строгой семантики сначала решите, что значит пропуск, и зафиксируйте это в условии. Здесь предполагается, что NA в входных данных нет. Для окна последних 7 дней нужен rolling, а не cumsum.'
+- h: Код
+- code: "import pandas as pd\n\ndaily = pd.DataFrame({\n    \"store\": pd.Series([\"S\", \"T\", \"S\", \"S\", \"T\"], dtype=\"string\"),\n    \"day\": pd.to_datetime([\"2024-01-03\", \"2024-01-01\", \"2024-01-01\", \"2024-01-02\", \"2024-01-02\"]),\n    \"orders\": pd.Series([10, 5, 0, 10, 5], dtype=\"Int64\"),\n    \"refunds\": pd.Series([3, 1, 0, 1, 0], dtype=\"Int64\"),\n})\n\n\ndef cum_rate(df):\n    srt = df.sort_values([\"store\", \"day\"])\n    g = srt.groupby(\"store\")\n    co = g[\"orders\"].cumsum()\n    cr = g[\"refunds\"].cumsum()\n    rate = (cr / co.replace(0, pd.NA)).astype(\"Float64\")\n    out = df.copy()\n    out[\"cum_rate\"] = rate\n    return out\n\n\nres = cum_rate(daily)\nassert res[\"store\"].tolist() == [\"S\", \"T\", \"S\", \"S\", \"T\"]\nassert res[\"cum_rate\"].tolist() == [0.2, 0.2, pd.NA, 0.1, 0.1]\nassert str(res[\"cum_rate\"].dtype) == \"Float64\"\nprint(\"ok\")\n"
+  lang: python
+- warning: 'Нельзя считать накопительную долю как cumsum дневных долей и нельзя делить на нулевой накопленный знаменатель: заменяйте 0 на NA до деления.'
+sources:
+- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.core.groupby.DataFrameGroupBy.cumsum.html

@@ -1,0 +1,25 @@
+slug: algo-longest-substring-each-char-at-least-k
+title: Самая длинная подстрока, где каждый символ встречается не менее k раз
+category: algorithms
+difficulty: hard
+companies: []
+question:
+- p: 'Дана строка s из строчных латинских букв (длина до 10^4) и целое k ≥ 1. Найдите длину самой длинной подстроки, в которой каждый присутствующий в ней символ встречается не менее k раз. Если такой нет — 0. Пример: s = "aaabb", k = 3 → 3 ("aaa"); "ababbc", k = 2 → 5 ("ababb"); "weitong", k = 2 → 0; "aabbcc", k = 1 → 6. Придумайте решение за O(26·n).'
+answer:
+- p: Переберите целевое число различных символов t от 1 до 26 и для каждого t запустите скользящее окно, в котором ровно t разных символов. Для окна следим, сколько символов уже встретились не менее k раз; если их ровно t, окно подходит. Монотонность дают именно фиксированное t, это и делает окно корректным. Время O(26·n), память O(26).
+- h: Идея и инвариант
+- p: 'Прямое окно «все ≥ k» не монотонно: расширение иногда исправляет окно, иногда нет. Фиксация t = ровно t различных символов восстанавливает монотонность: при превышении t левый указатель двигаем вправо, пока различных снова не станет t. Для окна поддерживаем cnt[c], число различных unique и число символов с cnt ≥ k (enough). Окно допустимо при unique == t == enough: все присутствующие символы встречаются не менее k раз. Ответ — максимум длины по всем t. Эталонная альтернатива — разделяй и властвуй: если в строке есть символ с частотой < k, он ни в какую подходящую подстроку не входит, так что делим по нему и решаем части рекурсивно; худший случай O(26·n).'
+- p: 'Типичные ошибки: обновлять enough до сдвига левого указателя или в неправильном порядке (счётчик «достигли k» нужно уменьшать при переходе cnt с k на k−1, а увеличивать при переходе k−1 → k), и считать ответом окна, где unique < t. Для k = 1 ответ n. Если алфавит больше 26, t перебирается до числа различных символов строки, и сложность становится O(σ·n). Рекурсивный вариант проще писать, но глубина рекурсии может достичь σ.'
+- h: Код
+- code: "def longest(s, k):\n    best = 0\n    distinct_total = len(set(s))\n    for t in range(1, distinct_total + 1):\n        cnt = {}\n        unique = enough = left = 0\n        for right, ch in enumerate(s):\n            cnt[ch] = cnt.get(ch, 0) + 1\n            if cnt[ch] == 1:\n                unique += 1\n            if cnt[ch] == k:\n                enough += 1\n            while unique > t:\n                c = s[left]\n                if cnt[c] == k:\n                    enough -= 1\n                cnt[c] -= 1\n                if cnt[c] == 0:\n                    unique -= 1\n                left += 1\n            if unique == t == enough:\n                best = max(best, right - left + 1)\n    return best\n\n\ndef brute(s, k):\n    best = 0\n    for i in range(len(s)):\n        for j in range(i + 1, len(s) + 1):\n            t = s[i:j]\n            if all(t.count(c) >= k for c in set(t)):\n                best = max(best, j - i)\n    return best\n\n\nimport random\nassert\
+    \ longest(\"aaabb\", 3) == 3\nassert longest(\"ababbc\", 2) == 5\nassert longest(\"weitong\", 2) == 0 and longest(\"aabbcc\", 1) == 6\nrandom.seed(12)\nfor _ in range(500):\n    s = \"\".join(random.choice(\"abcd\") for _ in range(random.randint(1, 14)))\n    k = random.randint(1, 4)\n    assert longest(s, k) == brute(s, k), (s, k)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(σ·n) = O(26·n), память O(σ).
+- warning: 'Нельзя убирать условие unique == t: окно из 2 символов при t = 3 не обязано быть допустимым, и без этого условия ответ завышается. Следите за порядком обновления enough при сдвиге левой границы.'
+sources:
+- https://docs.python.org/3/library/stdtypes.html#dict

@@ -1,0 +1,25 @@
+slug: algo-sort-characters-by-frequency
+title: Сортировка символов по частоте
+category: algorithms
+difficulty: easy
+companies: []
+question:
+- p: 'Дана строка s (любые символы, длина до 10^5). Верните строку, в которой символы переставлены так, что чаще встречающиеся идут раньше, а одинаковые символы стоят подряд. Если частоты равны, порядок определяется кодом символа по возрастанию. Пример: "tree" → "eert"; "cccaaab" → "aaacccb"; "Aabb" → "bbAa"; "" → "". Время O(n + k log k), где k — число различных символов.'
+answer:
+- p: Посчитайте частоты счётчиком, отсортируйте различные символы по ключу (−частота, символ) и соберите строку повторением каждого символа его частоту раз. Сортируется только k различных символов, поэтому время O(n + k log k), память O(n).
+- h: Идея и инвариант
+- p: 'Нельзя сортировать саму строку по частоте как по ключу и надеяться, что одинаковые символы окажутся рядом: при равных частотах разные символы перемешаются, и требование «одинаковые подряд» нарушится. Поэтому сначала сворачиваем строку в пары (символ, частота), сортируем пары и разворачиваем обратно. Ключ (−частота, символ) даёт полный порядок, значит результат детерминирован, а тест можно сравнить с ожидаемой строкой.'
+- p: 'Для небольшого алфавита (ASCII) сортировку по k можно заменить корзинами частот: bucket[f] = список символов с частотой f, затем идти от n к 1; это O(n + k) при условии, что порядок внутри корзины фиксируют заранее. Регистр различается: ''A'' и ''a'' — разные символы. Строки из Юникода считаются по кодовым точкам Python, а не по графемам, поэтому составные эмодзи могут разделиться. Сложность памяти O(n) нужна для результата.'
+- h: Код
+- code: "from collections import Counter\n\n\ndef by_frequency(s):\n    cnt = Counter(s)\n    return \"\".join(ch * c for ch, c in sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0])))\n\n\ndef brute(s):\n    return \"\".join(sorted(s, key=lambda ch: (-s.count(ch), ch)))\n\n\nimport random\nassert by_frequency(\"tree\") == \"eert\"\nassert by_frequency(\"cccaaab\") == \"aaacccb\"\nassert by_frequency(\"Aabb\") == \"bbAa\" and by_frequency(\"\") == \"\"\nrandom.seed(11)\nfor _ in range(500):\n    s = \"\".join(random.choice(\"abcAB\") for _ in range(random.randint(0, 15)))\n    assert by_frequency(s) == brute(s), s\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Сложность
+- p: Время O(n + k log k), память O(n).
+- warning: 'Устойчивость сортировки не помогает: без явного второго ключа результат зависит от порядка первого появления символа, и тест на «Aabb» или «cccaaab» это покажет.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.Counter
+- https://docs.python.org/3/library/functions.html#sorted
