@@ -1,0 +1,50 @@
+slug: ai-patch-hallucinated-counter-top
+title: Патч вызывает несуществующий Counter.top и прячет его за ранним return
+category: ai-coding
+difficulty: easy
+companies: []
+question:
+- p: '`top_tags(tags, n)` возвращает n самых частых тегов; при равной частоте — по алфавиту; для пустого входа — `[]`. Вы просите ИИ переписать функцию через `collections.Counter`.'
+- p: 'Код до правки:'
+- code: "def top_tags(tags, n):\n    counts = {}\n    for t in tags:\n        counts[t] = counts.get(t, 0) + 1\n    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))\n    return [t for t, _ in ranked[:n]]\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "from collections import Counter\n\n\ndef top_tags(tags, n):\n    if not tags:\n        return []\n    return [t for t, _ in Counter(tags).top(n)]\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_empty_input():\n    assert top_tags([], 3) == []\n\n\ndef test_empty_input_zero_n():\n    assert top_tags([], 0) == []\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'В `Counter` нет метода `top`: правильный называется `most_common`. Патч выглядит убедительно и проходит видимые тесты, потому что они покрывают только пустой вход, где вызов до `top` не доходит. Это галлюцинация API; ловится любым тестом на непустом входе или простым открытием документации.'
+- h: Почему патч не годится
+- p: 'Модели генерируют правдоподобные имена методов: `top`, `most_common_n`, `get_or_default`, `Path.read_json`. Ошибка проявляется только на ветке выполнения, где метод реально вызывается, поэтому «зелёные» тесты с покрытием 100% по строкам могут её пропустить, если ветка не запускалась. Даже исправив имя на `most_common(n)`, вы бы нарушили контракт: порядок при равных частотах у `most_common` — порядок первого появления, а не алфавитный. То есть правильное решение требует и проверки документации, и тесты на ничьи.'
+- h: Тест, который это показывает
+- p: 'Два теста: первый заставляет выполниться вызов на непустом входе (AttributeError превращается в красный тест), второй фиксирует правило ничьих, которое исправление «просто переименовать в most_common» нарушило бы.'
+- code: "def test_most_common():\n    assert top_tags([\"b\", \"a\", \"b\"], 1) == [\"b\"]\n\n\ndef test_ties_sorted_alphabetically():\n    assert top_tags([\"b\", \"a\"], 2) == [\"a\", \"b\"]\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: 'Строим `Counter`, но сортируем явным ключом `(-count, tag)`: детерминированный порядок по контракту. Раннего return не нужно — пустой вход обрабатывается естественно. Время O(k log k) по числу различных тегов.'
+- code: "from collections import Counter\n\n\ndef top_tags(tags, n):\n    counts = Counter(tags)\n    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))\n    return [t for t, _ in ranked[:n]]\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef top_tags_before(tags, n):\n    counts = {}\n    for t in tags:\n        counts[t] = counts.get(t, 0) + 1\n    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))\n    return [t for t, _ in ranked[:n]]\n\nfrom collections import Counter\n\n\ndef top_tags_ai(tags, n):\n    if not tags:\n        return []\n    return [t for t, _ in Counter(tags).top(n)]\n\nfrom collections import Counter\n\n\ndef top_tags_fixed(tags, n):\n    counts = Counter(tags)\n    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))\n    return [t for t, _ in ranked[:n]]\n\ndef test_empty_input(impl):\n    assert impl([], 3) == []\n\n\ndef test_empty_input_zero_n(impl):\n    assert impl([], 0) == []\n\ndef test_most_common(impl):\n    assert impl([\"\
+    b\", \"a\", \"b\"], 1) == [\"b\"]\n\n\ndef test_ties_sorted_alphabetically(impl):\n    assert impl([\"b\", \"a\"], 2) == [\"a\", \"b\"]\n\nVIS = [test_empty_input, test_empty_input_zero_n]\nHID = [test_most_common, test_ties_sorted_alphabetically]\n# исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, top_tags_before) for t in VIS) is True\nassert all(passes(t, top_tags_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, top_tags_ai) for t in VIS)\nassert not all(passes(t, top_tags_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, top_tags_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Любой незнакомый метод или функцию в патче проверьте в документации или в REPL (`hasattr`, `help`).
+
+    - Запускайте ветки патча: покрытие по строкам с `--cov-branch`, или тест, который идёт по каждому `if`.
+
+    - Проверьте версию: API из новых версий Python (например `itertools.batched`, 3.12) в старом окружении тоже дают AttributeError.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: доверять имени метода, потому что оно звучит правильно. Ранний return для «граничного случая» может скрывать, что основная ветка вообще не исполнялась в тестах.'
+sources:
+- https://docs.python.org/3/library/collections.html#collections.Counter.most_common
+- https://docs.python.org/3/library/functions.html#sorted

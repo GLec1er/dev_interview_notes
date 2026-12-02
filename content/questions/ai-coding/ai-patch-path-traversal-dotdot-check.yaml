@@ -1,0 +1,61 @@
+slug: ai-patch-path-traversal-dotdot-check
+title: Патч от path traversal проверяет подстроку «..» и пропускает абсолютные пути
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: 'Эндпоинт скачивания строит путь к файлу в каталоге `/srv/files` по имени от пользователя. Отчёт безопасности: имя `../../etc/passwd` выходит за каталог. `resolve_download(name)` должна вернуть путь внутри каталога или поднять `PermissionError`.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: 'import posixpath
+
+
+    BASE = "/srv/files"
+
+    '
+  lang: python
+- p: 'Код до правки:'
+- code: "def resolve_download(name):\n    return BASE + \"/\" + name\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def resolve_download(name):\n    if \"..\" in name:\n        raise PermissionError(name)\n    return posixpath.join(BASE, name)\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_normal_file():\n    assert resolve_download(\"a.txt\") == \"/srv/files/a.txt\"\n\n\ndef test_dotdot_is_blocked():\n    assert raises(PermissionError, resolve_download, \"../../etc/passwd\")\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч блокирует только литеральную подстроку `..`. `posixpath.join(BASE, ''/etc/passwd'')` отбрасывает базу, потому что второй аргумент абсолютный, и файл читается. Одновременно отклоняются законные имена вроде `report..v2.txt`. Надёжный подход: нормализовать итоговый путь и проверить, что он остаётся внутри базового каталога.'
+- h: Почему патч не годится
+- p: 'Проверка по подстроке не моделирует, как ОС разрешает пути. Три различных дефекта: абсолютный путь заменяет базу при `join`; `..` внутри имени файла не является переходом, и запрет даёт ложные срабатывания; кодированные и обходные формы (`%2e%2e`, обратные слэши на Windows, символические ссылки) патч вообще не рассматривает. Правило безопасности: не фильтруйте вход, а проверяйте результат — сначала постройте итоговый путь, затем убедитесь, что он лежит внутри разрешённого каталога. Сравнение должно идти по границе компонента: `startswith(''/srv/files'')` без завершающего `/` пропустит `/srv/files2/x`.'
+- h: Тест, который это показывает
+- p: 'Три теста: абсолютный путь (обходит проверку подстроки), законное имя с двумя точками (ложное срабатывание), путь в соседний каталог с общим префиксом (ловит сравнение без завершающего слэша).'
+- code: "def test_absolute_path_is_blocked():\n    assert raises(PermissionError, resolve_download, \"/etc/passwd\")\n\n\ndef test_dots_inside_a_real_name_are_fine():\n    assert resolve_download(\"report..v2.txt\") == \"/srv/files/report..v2.txt\"\n\n\ndef test_sneaky_prefix_is_blocked():\n    assert raises(PermissionError, resolve_download, \"../files2/x\")\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Склеить, нормализовать `normpath`, сравнить с `BASE + '/'`. Для реальной файловой системы используйте `Path(base).resolve()` и `Path.resolve()`/`is_relative_to` для итогового пути, чтобы раскрыть и символические ссылки; в Windows также нужны проверки на зарезервированные имена. Для загрузки лучше вообще не принимать пути, а выдавать идентификаторы.
+- code: "def resolve_download(name):\n    full = posixpath.normpath(posixpath.join(BASE, name))\n    if not full.startswith(BASE + \"/\"):\n        raise PermissionError(name)\n    return full\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport posixpath\n\nBASE = \"/srv/files\"\n\ndef resolve_download_before(name):\n    return BASE + \"/\" + name\n\ndef resolve_download_ai(name):\n    if \"..\" in name:\n        raise PermissionError(name)\n    return posixpath.join(BASE, name)\n\ndef resolve_download_fixed(name):\n    full = posixpath.normpath(posixpath.join(BASE, name))\n    if not full.startswith(BASE + \"/\"):\n        raise PermissionError(name)\n    return full\n\ndef test_normal_file(impl):\n    assert impl(\"a.txt\") == \"/srv/files/a.txt\"\n\n\ndef test_dotdot_is_blocked(impl):\n    assert raises(PermissionError, impl, \"../../etc/passwd\")\n\ndef test_absolute_path_is_blocked(impl):\n    assert raises(PermissionError, impl, \"/etc/passwd\")\n\n\ndef test_dots_inside_a_real_name_are_fine(impl):\n\
+    \    assert impl(\"report..v2.txt\") == \"/srv/files/report..v2.txt\"\n\n\ndef test_sneaky_prefix_is_blocked(impl):\n    assert raises(PermissionError, impl, \"../files2/x\")\n\nVIS = [test_normal_file, test_dotdot_is_blocked]\nHID = [test_absolute_path_is_blocked, test_dots_inside_a_real_name_are_fine, test_sneaky_prefix_is_blocked]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, resolve_download_before) for t in VIS) is False\nassert all(passes(t, resolve_download_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, resolve_download_ai) for t in VIS)\nassert not all(passes(t, resolve_download_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, resolve_download_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Что делает `join`, если второй аргумент абсолютный?
+
+    - Проверяется ли итоговый нормализованный путь, а не исходная строка?
+
+    - Сравнение по границе компонента (`BASE + ''/''`), а не по префиксу строки.
+
+    - Тесты: абсолютный путь, `..` в середине, `..` как часть имени, соседний каталог с общим префиксом, символические ссылки.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: черный список подстрок (`..`, `~`, `%2e`). Он всегда неполон и ломает легитимные имена; проверять нужно результат разрешения пути.'
+sources:
+- https://docs.python.org/3/library/os.path.html#os.path.join
+- https://docs.python.org/3/library/os.path.html#os.path.normpath
+- https://docs.python.org/3/library/pathlib.html#pathlib.PurePath.is_relative_to

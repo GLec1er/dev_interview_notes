@@ -1,0 +1,54 @@
+slug: ai-patch-config-swallow-exception
+title: Патч «чинит» падение на пустом конфиге, проглатывая любые ошибки
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`load_config(text)` разбирает JSON-конфиг и должен возвращать словарь. Баг: на пустой строке падает с `ConfigError`, а пустой конфиг допустим и означает `{}`. Любой другой некорректный ввод должен по-прежнему давать `ConfigError`.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: "import json\n\n\nclass ConfigError(Exception):\n    pass\n"
+  lang: python
+- p: 'Код до правки:'
+- code: "def load_config(text):\n    try:\n        data = json.loads(text)\n    except json.JSONDecodeError as e:\n        raise ConfigError(f\"bad json at {e.pos}\") from e\n    if not isinstance(data, dict):\n        raise ConfigError(\"top level must be an object\")\n    return data\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def load_config(text):\n    try:\n        data = json.loads(text)\n    except Exception:\n        return {}\n    return data\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_empty_is_empty_config():\n    assert load_config(\"\") == {}\n    assert load_config(\"  \\n\") == {}\n\n\ndef test_valid_object():\n    assert load_config('{\"a\": 1}') == {\"a\": 1}\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Патч делает видимые тесты зелёными, обернув всё в `except Exception: return {}`. Теперь опечатка в конфиге даёт пустые настройки: сервис стартует с дефолтами и молча игнорирует конфигурацию. Исключение нужно было убрать только для одного случая — пустого текста.'
+- h: Почему патч не годится
+- p: 'Это самая распространённая форма «исправления» от ИИ: вместо точечного условия подавляется целый класс ошибок. Последствия двойные. Первое — потеря диагностики: никакого лога, никакой позиции ошибки. Второе — расширение контракта: теперь корректным считается и невалидный JSON, и JSON-массив (`[1, 2]` вернётся как есть, нарушив ещё и тип результата). Проблему легко пропустить, потому что тест на «пустой конфиг» зелёный. Правило ревью: каждый `except` в патче должен называть конкретное исключение, а его тело — делать что-то осмысленное (логировать, оборачивать, повторять), а не `pass` или `return default`.'
+- h: Тест, который это показывает
+- p: 'Нужны тесты на отрицательные пути, которые патч должен оставить нетронутыми: сломанный JSON и значение не-объект. Они были верны до патча и должны остаться верными после.'
+- code: "def test_broken_json_still_fails():\n    assert raises(ConfigError, load_config, '{\"a\": ')\n\n\ndef test_non_object_still_fails():\n    assert raises(ConfigError, load_config, \"[1, 2]\")\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Обработать пустой вход явным условием в начале, остальную логику не трогать. Так изменение ограничено ровно тем случаем, который описан в тикете, а ветка с `ConfigError` сохранена вместе с цепочкой `from e`.
+- code: "def load_config(text):\n    if not text.strip():\n        return {}\n    try:\n        data = json.loads(text)\n    except json.JSONDecodeError as e:\n        raise ConfigError(f\"bad json at {e.pos}\") from e\n    if not isinstance(data, dict):\n        raise ConfigError(\"top level must be an object\")\n    return data\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport json\n\n\nclass ConfigError(Exception):\n    pass\n\ndef load_config_before(text):\n    try:\n        data = json.loads(text)\n    except json.JSONDecodeError as e:\n        raise ConfigError(f\"bad json at {e.pos}\") from e\n    if not isinstance(data, dict):\n        raise ConfigError(\"top level must be an object\")\n    return data\n\ndef load_config_ai(text):\n    try:\n        data = json.loads(text)\n    except Exception:\n        return {}\n    return data\n\ndef load_config_fixed(text):\n    if not text.strip():\n        return {}\n    try:\n        data = json.loads(text)\n    except json.JSONDecodeError as e:\n        raise ConfigError(f\"bad json at {e.pos}\") from e\n    if not isinstance(data, dict):\n        raise ConfigError(\"\
+    top level must be an object\")\n    return data\n\ndef test_empty_is_empty_config(impl):\n    assert impl(\"\") == {}\n    assert impl(\"  \\n\") == {}\n\n\ndef test_valid_object(impl):\n    assert impl('{\"a\": 1}') == {\"a\": 1}\n\ndef test_broken_json_still_fails(impl):\n    assert raises(ConfigError, impl, '{\"a\": ')\n\n\ndef test_non_object_still_fails(impl):\n    assert raises(ConfigError, impl, \"[1, 2]\")\n\nVIS = [test_empty_is_empty_config, test_valid_object]\nHID = [test_broken_json_still_fails, test_non_object_still_fails]\n# исходный код: видимые тесты падают, скрытые проходят\nassert all(passes(t, load_config_before) for t in VIS) is False\nassert all(passes(t, load_config_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, load_config_ai) for t in VIS)\nassert not all(passes(t, load_config_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, load_config_fixed) for t in VIS + HID)\nprint(\"\
+    ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- В diff ищите `except Exception`, `except:`, `pass`, `return default` внутри `except`.
+
+    - Если баг про один вход, правка должна быть условием на этот вход, а не подавлением ошибки.
+
+    - Для каждого пути с исключением должен быть тест, который падает при его удалении.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: принять, что отсутствие исключения — это исправление. Тест «не падает» без проверки результата и без негативных тестов ничего не гарантирует.'
+sources:
+- https://docs.python.org/3/tutorial/errors.html#handling-exceptions
+- https://docs.python.org/3/library/json.html#json.JSONDecodeError

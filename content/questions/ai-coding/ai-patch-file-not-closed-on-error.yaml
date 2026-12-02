@@ -1,0 +1,54 @@
+slug: ai-patch-file-not-closed-on-error
+title: Патч добавляет понятную ошибку, но не закрывает файл при исключении
+category: ai-coding
+difficulty: medium
+companies: []
+question:
+- p: '`read_numbers(opener, path)` читает числа, разделённые пробелами. Нужно, чтобы при неверном числе поднималось `ValueError` с путём к файлу в сообщении. Файл при этом всегда должен закрываться.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: "class FakeFile:\n    def __init__(self, text):\n        self.text, self.closed = text, False\n\n    def read(self):\n        return self.text\n\n    def close(self):\n        self.closed = True\n\n    def __enter__(self):\n        return self\n\n    def __exit__(self, *exc):\n        self.close()\n\n\ndef make_opener(text):\n    files = []\n\n    def opener(path):\n        f = FakeFile(text)\n        files.append(f)\n        return f\n\n    return opener, files\n"
+  lang: python
+- p: 'Код до правки:'
+- code: "def read_numbers(opener, path):\n    with opener(path) as f:\n        return [int(x) for x in f.read().split()]\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def read_numbers(opener, path):\n    f = opener(path)\n    text = f.read()\n    try:\n        nums = [int(x) for x in text.split()]\n    except ValueError:\n        raise ValueError(f\"bad number in {path}\")\n    f.close()\n    return nums\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_valid_numbers():\n    opener, _ = make_opener(\"1 2 3\")\n    assert read_numbers(opener, \"n.txt\") == [1, 2, 3]\n\n\ndef test_error_mentions_path():\n    opener, _ = make_opener(\"1 x\")\n    try:\n        read_numbers(opener, \"n.txt\")\n    except ValueError as e:\n        assert \"n.txt\" in str(e)\n    else:\n        raise AssertionError(\"no error\")\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: Патч заменил `with` на ручной `close()` после успешного пути. Если парсинг падает, исключение выходит до `f.close()`, и файловый дескриптор утекает. Сообщение об ошибке правильное, видимые тесты зелёные; утечка видна только в тесте, который проверяет состояние ресурса после ошибки.
+- h: Почему патч не годится
+- p: 'Менеджер контекста нужен именно для пути с исключением; на успешном пути `close()` ничем не хуже. Когда ИИ добавляет обработку ошибок вокруг уже работающего кода, он часто реструктурирует код так, что освобождение ресурса остаётся только на «счастливой» ветке. Утечка файловых дескрипторов не падает сразу: сервис работает недели, а потом отказывает с `Too many open files`. Дополнительные дефекты патча: потеряна цепочка исключений (`from e`), поэтому в логе нет исходной причины.'
+- h: Тест, который это показывает
+- p: 'Тест использует фейковый файл с флагом `closed` и проверяет флаг после исключения. Это единственный способ увидеть утечку без реальной ОС: проверяется состояние ресурса, а не результат функции.'
+- code: "def test_file_closed_after_error():\n    opener, files = make_opener(\"1 x\")\n    assert raises(ValueError, read_numbers, opener, \"n.txt\")\n    assert files[0].closed\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Читать содержимое внутри `with` и сразу выйти из него; разбор и преобразование ошибки делать после. Файл закрыт до любого исключения парсинга, а `raise ... from e` сохраняет причину.
+- code: "def read_numbers(opener, path):\n    with opener(path) as f:\n        text = f.read()\n    try:\n        return [int(x) for x in text.split()]\n    except ValueError as e:\n        raise ValueError(f\"bad number in {path}\") from e\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nclass FakeFile:\n    def __init__(self, text):\n        self.text, self.closed = text, False\n\n    def read(self):\n        return self.text\n\n    def close(self):\n        self.closed = True\n\n    def __enter__(self):\n        return self\n\n    def __exit__(self, *exc):\n        self.close()\n\n\ndef make_opener(text):\n    files = []\n\n    def opener(path):\n        f = FakeFile(text)\n        files.append(f)\n        return f\n\n    return opener, files\n\ndef read_numbers_before(opener, path):\n    with opener(path) as f:\n        return [int(x) for x in f.read().split()]\n\ndef read_numbers_ai(opener, path):\n    f = opener(path)\n    text = f.read()\n    try:\n        nums = [int(x) for x in text.split()]\n    except ValueError:\n\
+    \        raise ValueError(f\"bad number in {path}\")\n    f.close()\n    return nums\n\ndef read_numbers_fixed(opener, path):\n    with opener(path) as f:\n        text = f.read()\n    try:\n        return [int(x) for x in text.split()]\n    except ValueError as e:\n        raise ValueError(f\"bad number in {path}\") from e\n\ndef test_valid_numbers(impl):\n    opener, _ = make_opener(\"1 2 3\")\n    assert impl(opener, \"n.txt\") == [1, 2, 3]\n\n\ndef test_error_mentions_path(impl):\n    opener, _ = make_opener(\"1 x\")\n    try:\n        impl(opener, \"n.txt\")\n    except ValueError as e:\n        assert \"n.txt\" in str(e)\n    else:\n        raise AssertionError(\"no error\")\n\ndef test_file_closed_after_error(impl):\n    opener, files = make_opener(\"1 x\")\n    assert raises(ValueError, impl, opener, \"n.txt\")\n    assert files[0].closed\n\nVIS = [test_valid_numbers, test_error_mentions_path]\nHID = [test_file_closed_after_error]\n# исходный код: видимые тесты падают, скрытые\
+    \ проходят\nassert all(passes(t, read_numbers_before) for t in VIS) is False\nassert all(passes(t, read_numbers_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, read_numbers_ai) for t in VIS)\nassert not all(passes(t, read_numbers_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, read_numbers_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Каждое открытие ресурса (файл, сокет, курсор, блокировка) должно быть в `with` или `try/finally`.
+
+    - Тест на ошибку проверяет и состояние ресурса, а не только тип исключения.
+
+    - При перехвате и повторном возбуждении используйте `from e`.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: тестировать только результат функции. Ресурсы, блокировки и транзакции требуют проверки состояния после сбоя, иначе баг уезжает в продакшен незамеченным.'
+sources:
+- https://docs.python.org/3/reference/compound_stmts.html#the-with-statement
+- https://docs.python.org/3/tutorial/errors.html#raising-exceptions

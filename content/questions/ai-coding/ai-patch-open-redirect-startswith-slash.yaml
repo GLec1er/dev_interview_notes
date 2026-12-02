@@ -1,0 +1,58 @@
+slug: ai-patch-open-redirect-startswith-slash
+title: Патч от open redirect проверяет только начало на слэш
+category: ai-coding
+difficulty: hard
+companies: []
+question:
+- p: 'После входа пользователь перенаправляется на параметр `next`. Отчёт безопасности: `?next=https://evil.com` уводит на внешний сайт. `safe_next_url(next_url)` должна вернуть `next_url`, если это путь внутри сайта, иначе `/`.'
+- p: 'Окружение (тестовый фейк и общие определения):'
+- code: 'from urllib.parse import urlsplit
+
+    '
+  lang: python
+- p: 'Код до правки:'
+- code: "def safe_next_url(next_url):\n    return next_url or \"/\"\n"
+  lang: python
+- p: 'Патч, который предложил ИИ-помощник (он заменяет функцию целиком):'
+- code: "def safe_next_url(next_url):\n    if next_url and next_url.startswith(\"/\"):\n        return next_url\n    return \"/\"\n"
+  lang: python
+- p: 'Тесты, которые ИИ запустил и сообщил, что всё зелёное (`raises(exc, fn, *args)` — короткий аналог `pytest.raises`):'
+- code: "def test_internal_path_kept():\n    assert safe_next_url(\"/profile?tab=1\") == \"/profile?tab=1\"\n\n\ndef test_external_url_rejected():\n    assert safe_next_url(\"https://evil.com\") == \"/\"\n\n\ndef test_missing_next():\n    assert safe_next_url(None) == \"/\"\n    assert safe_next_url(\"\") == \"/\"\n"
+  lang: python
+- p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
+answer:
+- p: 'Проверка «начинается с `/`» принимает `//evil.com`: браузер трактует это как адрес с тем же протоколом и внешним хостом. Так же опасны `/\evil.com` (браузеры считают обратный слэш прямым) и `/\t/evil.com` (табуляции и переводы строк вырезаются при разборе URL). Нужна разборка URL и явный запрет на хост, схему и подозрительные символы.'
+- h: Почему патч не годится
+- p: 'Open redirect защищают от обхода разбором, а не поиском префикса. Три класса обхода: протокол-относительная ссылка `//host`; нормализация браузера, при которой `\` превращается в `/`, а символы табуляции и перевода строки удаляются до разбора; схемы вроде `javascript:` и `data:`, которые отсекаются условием «начинается с `/`», но легко возвращаются при расширении проверки. Парсер Python `urlsplit` может видеть `/\evil.com` как путь без `netloc`, поэтому одной проверки `netloc` недостаточно: код браузера и код сервера интерпретируют строку по-разному. Безопаснее всего белый список маршрутов или подписанный токен вместо произвольного `next`.'
+- h: Тест, который это показывает
+- p: 'Четыре теста: три обхода (`//`, обратный слэш, управляющие символы) и один позитивный, чтобы ужесточение не сломало обычный путь с `//` внутри параметра.'
+- code: "def test_protocol_relative_is_external():\n    assert safe_next_url(\"//evil.com\") == \"/\"\n\n\ndef test_backslash_trick():\n    assert safe_next_url(\"/\\\\evil.com\") == \"/\"\n\n\ndef test_control_characters_stripped_by_browsers():\n    assert safe_next_url(\"/\\t/evil.com\") == \"/\"\n\n\ndef test_double_slash_later_in_path_is_fine():\n    assert safe_next_url(\"/search?q=a//b\") == \"/search?q=a//b\"\n"
+  lang: python
+- h: Минимальный правильный патч
+- p: Требовать начало `/`, не `//`, отсекать обратный слэш и управляющие символы, затем проверить через `urlsplit`, что нет схемы и хоста. Оставлять остальной путь неизменным. Если сценариев немного, лучше сопоставлять `next` с именованными маршрутами.
+- code: "def safe_next_url(next_url):\n    if not next_url or not next_url.startswith(\"/\") or next_url.startswith(\"//\"):\n        return \"/\"\n    if \"\\\\\" in next_url or any(ord(c) < 32 for c in next_url):\n        return \"/\"\n    parts = urlsplit(next_url)\n    if parts.scheme or parts.netloc:\n        return \"/\"\n    return next_url\n"
+  lang: python
+- h: Проверка прогоном
+- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
+- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nfrom urllib.parse import urlsplit\n\ndef safe_next_url_before(next_url):\n    return next_url or \"/\"\n\ndef safe_next_url_ai(next_url):\n    if next_url and next_url.startswith(\"/\"):\n        return next_url\n    return \"/\"\n\ndef safe_next_url_fixed(next_url):\n    if not next_url or not next_url.startswith(\"/\") or next_url.startswith(\"//\"):\n        return \"/\"\n    if \"\\\\\" in next_url or any(ord(c) < 32 for c in next_url):\n        return \"/\"\n    parts = urlsplit(next_url)\n    if parts.scheme or parts.netloc:\n        return \"/\"\n    return next_url\n\ndef test_internal_path_kept(impl):\n    assert impl(\"/profile?tab=1\") == \"/profile?tab=1\"\n\n\ndef test_external_url_rejected(impl):\n    assert impl(\"https://evil.com\"\
+    ) == \"/\"\n\n\ndef test_missing_next(impl):\n    assert impl(None) == \"/\"\n    assert impl(\"\") == \"/\"\n\ndef test_protocol_relative_is_external(impl):\n    assert impl(\"//evil.com\") == \"/\"\n\n\ndef test_backslash_trick(impl):\n    assert impl(\"/\\\\evil.com\") == \"/\"\n\n\ndef test_control_characters_stripped_by_browsers(impl):\n    assert impl(\"/\\t/evil.com\") == \"/\"\n\n\ndef test_double_slash_later_in_path_is_fine(impl):\n    assert impl(\"/search?q=a//b\") == \"/search?q=a//b\"\n\nVIS = [test_internal_path_kept, test_external_url_rejected, test_missing_next]\nHID = [test_protocol_relative_is_external, test_backslash_trick, test_control_characters_stripped_by_browsers, test_double_slash_later_in_path_is_fine]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, safe_next_url_before) for t in VIS) is False\nassert all(passes(t, safe_next_url_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t,\
+    \ safe_next_url_ai) for t in VIS)\nassert not all(passes(t, safe_next_url_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, safe_next_url_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+  lang: python
+  runnable: true
+  expect: 'ok
+
+    '
+- h: Чек-лист ревью
+- p: '- Парсит ли код URL так же, как его потом разберёт браузер?
+
+    - Есть ли тесты на `//host`, `/\host`, управляющие символы, `javascript:`.
+
+    - Не отвергает ли новая проверка легитимные пути с `//` в параметрах.
+
+    - Рассмотрите белый список внутренних маршрутов.
+
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
+- warning: 'Типичная ошибка: проверять пользовательский URL проверкой подстроки или префикса. Защита от open redirect должна опираться на разбор и на то, как URL интерпретируют браузеры, а не на строковое сравнение.'
+sources:
+- https://docs.python.org/3/library/urllib.parse.html#urllib.parse.urlsplit
+- https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
