@@ -500,7 +500,14 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/QuestionResponse"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QuestionListItemWithContent"
+                },
+                {
+                  "$ref": "#/components/schemas/QuestionListItem"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -1357,11 +1364,239 @@
         "title": "QuestionCreate",
         "type": "object"
       },
+      "QuestionListItem": {
+        "description": "Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCategoryBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompanyResponse"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_published": {
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто создал вопрос (только для аудита)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "difficulty",
+          "is_published",
+          "category_id",
+          "updated_at"
+        ],
+        "title": "QuestionListItem",
+        "type": "object"
+      },
+      "QuestionListItemWithContent": {
+        "description": "Элемент списка с блоками вопроса (``?include=content``, режим интервью).",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionCategoryBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionCompanyResponse"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Id"
+          },
+          "content": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Content",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_published": {
+            "title": "Is Published",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Кто создал вопрос (только для аудита)",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "slug",
+          "difficulty",
+          "is_published",
+          "category_id",
+          "updated_at",
+          "content"
+        ],
+        "title": "QuestionListItemWithContent",
+        "type": "object"
+      },
       "QuestionListResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/QuestionResponse"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/QuestionListItemWithContent"
+                },
+                {
+                  "$ref": "#/components/schemas/QuestionListItem"
+                }
+              ]
             },
             "title": "Items",
             "type": "array"
@@ -3362,6 +3597,25 @@
             }
           },
           {
+            "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "content",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+              "title": "Include"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -3444,6 +3698,25 @@
         "description": "Получение списка вопросов с фильтрацией, сортировкой и пагинацией",
         "operationId": "get_questions_api_v1_questions__get",
         "parameters": [
+          {
+            "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "content",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "content — добавить блоки вопроса в элементы (режим интервью)",
+              "title": "Include"
+            }
+          },
           {
             "in": "query",
             "name": "is_published",

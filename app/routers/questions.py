@@ -1,6 +1,7 @@
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
@@ -83,13 +84,18 @@ async def get_questions(
     filters: QuestionFilterParams = Depends(),
     sort: QuestionSortParams = Depends(),
     pagination: PaginationParams = Depends(),
+    include: Annotated[
+        Literal["content"] | None,
+        Query(description="content — добавить блоки вопроса в элементы (режим интервью)"),
+    ] = None,
 ):
-    """Получить список вопросов с фильтрацией, сортировкой и пагинацией."""
+    """Получить страницу вопросов: лёгкие элементы без content и answers."""
     question_list, total = await service.get_many(
         current_user=current_user,
         filters=filters,
         sort=sort,
         pagination=pagination,
+        include_content=include == "content",
     )
     return QuestionListResponse(
         items=question_list,

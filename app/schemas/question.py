@@ -107,8 +107,42 @@ class QuestionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 
+class QuestionListItem(BaseModel):
+    """Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса)."""
+
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
+    id: UUID
+    title: str
+    slug: str
+    difficulty: DifficultyQuestionLevel
+    is_published: bool
+    category_id: UUID
+    created_at: datetime | None = None
+    updated_at: datetime
+    user_id: UUID | None = Field(None, description="Кто создал вопрос (только для аудита)")
+    company_id: UUID | None = None
+    companies: list[QuestionCompanyResponse] = Field(default_factory=list)
+    category: QuestionCategoryBrief | None = None
+
+    @model_validator(mode="after")
+    def _first_company_as_company_id(self):
+        # Старые клиенты читают одиночный company_id.
+        if self.companies:
+            self.company_id = self.companies[0].id
+        return self
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class QuestionListItemWithContent(QuestionListItem):
+    """Элемент списка с блоками вопроса (``?include=content``, режим интервью)."""
+
+    content: list[dict[str, Any]]
+
+
 class QuestionListResponse(BaseModel):
-    items: list[QuestionResponse]
+    # Точный тип первым не нужен: pydantic выбирает член объединения по типу экземпляра
+    items: list[QuestionListItemWithContent | QuestionListItem]
     total: int
 
 

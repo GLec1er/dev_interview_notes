@@ -1,8 +1,9 @@
 """Router для работы с компаниями."""
 
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
@@ -18,7 +19,6 @@ from app.schemas.company import (
     CompanyResponse,
     CompanyUpdate,
 )
-from app.schemas.question import QuestionResponse
 from app.services.auth import CurrentActiveUser
 from app.services.deps import CompanyServiceDep
 
@@ -257,8 +257,12 @@ async def get_company_questions(
     company_id: UUID,
     service: CompanyServiceDep,
     pagination: PaginationParams = Depends(),
+    include: Annotated[
+        Literal["content"] | None,
+        Query(description="content — добавить блоки вопроса в элементы (режим интервью)"),
+    ] = None,
 ):
-    """Получить вопросы компании.
+    """Получить вопросы компании (лёгкие элементы без content и answers).
 
     Args:
         company_id: UUID компании
@@ -275,9 +279,10 @@ async def get_company_questions(
             company_id=company_id,
             pagination=pagination,
             is_admin=current_user.is_admin,
+            include_content=include == "content",
         )
         return CompanyQuestionsResponse(
-            items=[QuestionResponse.model_validate(q) for q in questions],
+            items=questions,
             total=total,
             page=pagination.page_number,
             page_size=pagination.limit,

@@ -1156,7 +1156,7 @@ export interface components {
          */
         CompanyQuestionsResponse: {
             /** Items */
-            items: components["schemas"]["QuestionResponse"][];
+            items: (components["schemas"]["QuestionListItemWithContent"] | components["schemas"]["QuestionListItem"])[];
             /** Page */
             page: number;
             /** Page Size */
@@ -1595,10 +1595,106 @@ export interface components {
              */
             title: string;
         };
+        /**
+         * QuestionListItem
+         * @description Лёгкий элемент списка: без content и answers (они приходят из карточки вопроса).
+         */
+        QuestionListItem: {
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
+        };
+        /**
+         * QuestionListItemWithContent
+         * @description Элемент списка с блоками вопроса (``?include=content``, режим интервью).
+         */
+        QuestionListItemWithContent: {
+            category?: components["schemas"]["QuestionCategoryBrief"] | null;
+            /**
+             * Category Id
+             * Format: uuid
+             */
+            category_id: string;
+            /** Companies */
+            companies?: components["schemas"]["QuestionCompanyResponse"][];
+            /** Company Id */
+            company_id?: string | null;
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            }[];
+            /** Created At */
+            created_at?: string | null;
+            difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Published */
+            is_published: boolean;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * User Id
+             * @description Кто создал вопрос (только для аудита)
+             */
+            user_id?: string | null;
+        };
         /** QuestionListResponse */
         QuestionListResponse: {
             /** Items */
-            items: components["schemas"]["QuestionResponse"][];
+            items: (components["schemas"]["QuestionListItemWithContent"] | components["schemas"]["QuestionListItem"])[];
             /** Total */
             total: number;
         };
@@ -2674,6 +2770,8 @@ export interface operations {
     get_company_questions_api_v1_companies__company_id__questions_get: {
         parameters: {
             query?: {
+                /** @description content — добавить блоки вопроса в элементы (режим интервью) */
+                include?: "content" | null;
                 limit?: number;
                 page_number?: number;
             };
@@ -2728,6 +2826,8 @@ export interface operations {
     get_questions_api_v1_questions__get: {
         parameters: {
             query?: {
+                /** @description content — добавить блоки вопроса в элементы (режим интервью) */
+                include?: "content" | null;
                 is_published?: boolean | null;
                 difficulty?: components["schemas"]["DifficultyQuestionLevel"] | null;
                 category_id?: string | null;

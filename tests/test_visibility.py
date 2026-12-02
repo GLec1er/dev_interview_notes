@@ -94,8 +94,9 @@ class VisibilityTests(ApiTestCase):
         body = r.json()
         self.assertFalse(SENSITIVE_KEYS & set(walk_keys(body)))
         self.assertEqual([q["slug"] for q in body["items"]], ["pub"])
-        answers = body["items"][0]["answers"]
-        self.assertEqual(len(answers), 1)
+        # списки лёгкие: ни ответов, ни блоков вопроса (карточка вопроса отдаёт их отдельно)
+        self.assertNotIn("answers", body["items"][0])
+        self.assertNotIn("content", body["items"][0])
 
     async def test_non_admin_cannot_request_drafts_via_query(self):
         await self.login("user@x.com")

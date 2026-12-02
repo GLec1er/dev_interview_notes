@@ -12,6 +12,7 @@ from app.schemas.base import PaginationParams
 from app.schemas.question import (
     QuestionCreate,
     QuestionFilterParams,
+    QuestionListItem,
     QuestionResponse,
     QuestionSortParams,
     QuestionUpdate,
@@ -81,26 +82,16 @@ class QuestionService:
         filters: QuestionFilterParams,
         sort: QuestionSortParams,
         pagination: PaginationParams,
-    ) -> tuple[list[Question], int]:
-        """
-        Получить список вопросов с фильтрацией, сортировкой и пагинацией.
-        Args:
-            filters: Параметры фильтрации
-            sort: Параметры сортировки
-            pagination: Параметры пагинации
-        Returns:
-            Словарь с ключами "items" (список вопросов) и "total" (общее количество)
-        """
+        include_content: bool = False,
+    ) -> tuple[list[QuestionListItem], int]:
+        """Страница вопросов без content и answers (content — по ``include=content``)."""
         question_list, total = await self.repository.get_questions_list(
             current_user=current_user,
             filters=filters,
             sort=sort,
             pagination=pagination,
+            include_content=include_content,
         )
-
-        # Преобразуем модели в схемы ответа
-        question_list = [QuestionResponse.model_validate(q) for q in question_list]
-
         log.debug(f"📖 Получено {len(question_list)} из {total} вопросов")
         return question_list, total
 
@@ -181,7 +172,6 @@ class QuestionService:
         Returns:
             True если вопрос удален, False если не найден
         """
-        from app.db.models.question import Question
 
         ensure_editable(await self.repository.session.get(Question, question_id))
         deleted = await self.repository.delete(question_id)
