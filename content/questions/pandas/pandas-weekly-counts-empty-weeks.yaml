@@ -6,14 +6,79 @@ companies: []
 question:
 - p: 'Дан DataFrame events с колонкой ts (datetime64[ns], без часового пояса) — моменты событий. Верните Series с количеством событий по неделям, где неделя начинается в понедельник в 00:00 и заканчивается в следующий понедельник (не включая). Индекс — понедельник начала недели (datetime64), тип значений Int64. Недели без событий между первой и последней неделей должны присутствовать с нулём. Пример: события 2024-01-03, 2024-01-07 23:59, 2024-01-22 → недели 2024-01-01: 2, 2024-01-08: 0, 2024-01-15: 0, 2024-01-22: 1.'
 answer:
-- p: 'Используйте resample("W-MON", closed="left", label="left") поверх индекса времени и .size() для подсчёта. Параметры closed и label делают границы нужными: бин [понедельник, следующий понедельник) с меткой начала. Пустые недели появляются автоматически с нулём.'
-- h: Ход решения
-- p: 'Правило W-MON по умолчанию закрывает бин справа и подписывает его правым концом, что подходит для недели, оканчивающейся в понедельник, но не для недели, которая с понедельника начинается: событие ровно в полночь понедельника ушло бы в предыдущую неделю. closed="left" включает левую границу, label="left" подписывает бин началом. resample заполняет все бины между минимумом и максимумом, так что пустые недели имеют size() == 0, а не отсутствуют, в отличие от groupby по значению недели, где пустые периоды теряются.'
-- p: 'Альтернатива — to_period("W-SUN") и groupby, но тогда придётся отдельно восстанавливать пропущенные недели через reindex по date_range. Тип счётчика после resample.size() — int64, приводим к Int64 для единообразия. Если данные содержат часовой пояс, границы недель считаются в локальном времени индекса, и летнее время может сдвинуть полночь, поэтому при необходимости сначала приведите к нужной зоне. Пустой вход нужно обработать: resample на пустом индексе не создаёт бинов.'
-- h: Код
-- code: "import pandas as pd\n\nevents = pd.DataFrame({\"ts\": pd.to_datetime([\n    \"2024-01-03 10:00\", \"2024-01-07 23:59\", \"2024-01-22 00:00\", \"2024-01-01 00:00\",\n])})\n\n\ndef weekly(events):\n    s = pd.Series(1, index=pd.DatetimeIndex(events[\"ts\"]).sort_values())\n    out = s.resample(\"W-MON\", closed=\"left\", label=\"left\").size()\n    return out.astype(\"Int64\")\n\n\nres = weekly(events)\nassert [str(d.date()) for d in res.index] == [\"2024-01-01\", \"2024-01-08\", \"2024-01-15\", \"2024-01-22\"]\nassert res.tolist() == [3, 0, 0, 1]\nassert str(res.dtype) == \"Int64\" and all(d.weekday() == 0 for d in res.index)\nmid = weekly(pd.DataFrame({\"ts\": pd.to_datetime([\"2024-01-07 23:59\", \"2024-01-08 00:00\"])}))\nassert mid.tolist() == [1, 1] and str(mid.index[1].date()) == \"2024-01-08\"\nprint(\"ok\")\n"
+- p: |-
+    Поставьте ts в индекс и вызовите `resample("W-MON", closed="left", label="left").size()`: бины получаются [понедельник 00:00, следующий понедельник), подпись — понедельник начала, а недели без событий между первой и последней создаются автоматически с нулём. Без `closed` и `label` правило W-MON даёт совсем другую неделю — со вторника по понедельник, подписанную концом.
+- h: Почему нужны closed и label
+- p: |-
+    Якорь `W-MON` ставит границы бинов на понедельники. Для недельных и более длинных частот pandas по умолчанию использует `closed="right"` и `label="right"` и вдобавок растягивает правую границу до конца дня. Поэтому по умолчанию **весь понедельник** (не только полночь) попадает в неделю, которая заканчивается этим понедельником: бин «вторник–понедельник» с подписью понедельником конца. `closed="left"` делает левую границу включающей, `label="left"` подписывает бин его началом.
+- p: |-
+    В какую неделю (подпись) попадает событие:
+
+    | событие | по умолчанию | left / left |
+    |---|---|---|
+    | вс 07.01 23:59 | 08.01 | 01.01 |
+    | пн 08.01 00:00 | 08.01 | 08.01 |
+    | пн 08.01 10:00 | 08.01 | 08.01 |
+    | вс 14.01 23:59 | 15.01 | 08.01 |
+    | пн 15.01 00:00 | 15.01 | 15.01 |
+
+    По умолчанию воскресенье 07.01 и понедельник 08.01 оказываются в одном бине — это неделя вт 02.01 – пн 08.01.
+- p: |-
+    `resample` строит все бины от первого до последнего события, поэтому пустые недели получают `size() == 0`, а не пропадают, как при `groupby` по ключу недели. Сортировать индекс заранее не нужно: resample сам раскладывает строки по бинам. `size()` возвращает int64, приводим к Int64 по контракту.
+- code: |
+    import pandas as pd
+
+
+    def weekly(events):
+        s = pd.Series(1, index=pd.DatetimeIndex(events["ts"]))
+        out = s.resample("W-MON", closed="left", label="left").size()
+        return out.astype("Int64")
+
+
+    def weekly_via_period(events):
+        # период W (= W-SUN) — неделя пн–вс; start_time даёт понедельник 00:00
+        week = events["ts"].dt.to_period("W").dt.start_time
+        counts = week.value_counts()
+        full = pd.date_range(counts.index.min(), counts.index.max(), freq="7D")
+        return counts.reindex(full, fill_value=0).astype("Int64")
+
+
+    # пример из условия плюс событие ровно в пн 01.01 00:00 (граница недели)
+    events = pd.DataFrame({"ts": pd.to_datetime([
+        "2024-01-22 00:00", "2024-01-03 10:00", "2024-01-07 23:59", "2024-01-01 00:00",
+    ])})
+    res = weekly(events)
+    for day, n in res.items():
+        print(f"{day:%Y-%m-%d} {n}")
+    print(res.dtype, weekly_via_period(events).tolist() == res.tolist())
+
+    edge = pd.DataFrame({"ts": pd.to_datetime(
+        ["2024-01-07 23:59", "2024-01-08 00:00", "2024-01-08 10:00"])})
+    print(weekly(edge).tolist())
+    s = pd.Series(1, index=pd.DatetimeIndex(edge["ts"]))
+    print(s.resample("W-MON").size().tolist())  # по умолчанию: вт–пн
+    print(len(weekly(events.iloc[:0])))
   lang: python
-- warning: 'Без closed="left" событие ровно в понедельник 00:00 попадёт в предыдущую неделю. И не забудьте sort_values для индекса: resample требует монотонного индекса.'
+  runnable: true
+  expect: |-
+    2024-01-01 3
+    2024-01-08 0
+    2024-01-15 0
+    2024-01-22 1
+    Int64 True
+    [1, 2]
+    [3]
+    0
+- p: |-
+    Вариант через Period удобен, когда нужен фиксированный отчётный диапазон, а не «от первой до последней недели»: тогда `full` строят от заданного понедельника до заданного конца и делают тот же `reindex(..., fill_value=0)`. Для недели с воскресенья по субботу аналогично: `resample("W-SUN", closed="left", label="left")` или период `W-SAT`.
+- warning: |-
+    Пустой вход проверяйте отдельно: на Series с пустым DatetimeIndex resample вернёт пустой результат, но `events.resample(..., on="ts")` на пустом DataFrame в pandas 3 падает, а вариант с Period споткнётся о `date_range(NaT, NaT)`. Для меток с часовым поясом границы недель считаются по местному времени индекса: сначала `tz_convert` в нужную зону, иначе неделя начнётся в полночь UTC.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Нужны нули и для недель до первого события в отчётном периоде? `reindex` по `date_range(start, end, freq="W-MON")`.
+    - Как получить номер ISO-недели? `ts.dt.isocalendar()` даёт year и week; на стыке лет ISO-год может отличаться от календарного (29.12.2025 — неделя 1 2026 года).
+    - Как считать не события, а уникальных пользователей за неделю? `resample(...)["user"].nunique()` вместо `size()`.
 sources:
-- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.DataFrame.resample.html
-- https://pandas.pydata.org/pandas-docs/version/2.3.3/user_guide/timeseries.html#anchored-offsets
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.resample.html
+- https://pandas.pydata.org/docs/user_guide/timeseries.html#anchored-offsets
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.to_period.html

@@ -6,14 +6,52 @@ companies: []
 question:
   - p: "Что такое NULL? Почему `col = NULL` не работает и как NULL ведёт себя в сравнениях и агрегатах?"
 answer:
-  - p: "NULL означает «значение неизвестно или отсутствует», а не ноль и не пустую строку. Любое сравнение с NULL даёт не true и не false, а UNKNOWN, поэтому `col = NULL` никогда не истинно. Проверять нужно `IS NULL` и `IS NOT NULL`, а для равенства с учётом NULL использовать `IS NOT DISTINCT FROM`."
+  - p: "NULL означает «значение неизвестно или отсутствует», а не ноль и не пустую строку. Любое сравнение с NULL даёт не true и не false, а третье значение UNKNOWN, поэтому `col = NULL` никогда не истинно (даже `NULL = NULL`). Проверять нужно `IS NULL` и `IS NOT NULL`, а для равенства с учётом NULL использовать `IS NOT DISTINCT FROM`."
+  - h: "Трёхзначная логика"
+  - p: "Логические операторы работают с тремя значениями: TRUE, FALSE и UNKNOWN (U). Правило простое: если результат можно определить независимо от неизвестного операнда, он определён (`FALSE AND U = FALSE`, `TRUE OR U = TRUE`), иначе получается UNKNOWN. `NOT U` тоже UNKNOWN."
+  - p: |-
+      | a | b | a AND b | a OR b | NOT a |
+      |---|---|---|---|---|
+      | TRUE | U | U | TRUE | FALSE |
+      | FALSE | U | FALSE | U | TRUE |
+      | U | U | U | U | U |
+  - p: "Важно, кто и как трактует UNKNOWN. `WHERE`, `ON` и `HAVING` оставляют только строки, где условие TRUE, так что UNKNOWN равносилен отказу. А `CHECK`-ограничение отклоняет строку только при FALSE: при UNKNOWN строка проходит. Поэтому `CHECK (price > 0)` спокойно пропустит `price = NULL`, если столбец не объявлен `NOT NULL`."
+  - diagram: |
+      flowchart TB
+        A["Условие для строки"] -->|TRUE| B["WHERE: остаётся<br/>CHECK: проходит"]
+        A -->|FALSE| C["WHERE: отброшена<br/>CHECK: ошибка"]
+        A -->|UNKNOWN| D["WHERE: отброшена<br/>CHECK: проходит"]
+    caption: "UNKNOWN в фильтре ведёт себя как FALSE, а в ограничении — как TRUE."
   - h: "Примеры поведения"
-  - code: "SELECT (NULL = NULL) IS NULL AS eq_unknown,\n       (1 IS NOT DISTINCT FROM NULL) AS nd,\n       coalesce(NULL, 5) AS c,\n       count(*) AS all_rows,\n       count(x) AS non_null\nFROM (VALUES (1), (NULL), (3)) t(x);\n"
+  - code: |
+      SELECT (NULL = NULL) IS NULL AS eq_unknown,
+             (1 IS NOT DISTINCT FROM NULL) AS nd,
+             coalesce(NULL, 5) AS c,
+             count(*) AS all_rows,
+             count(x) AS non_null
+      FROM (VALUES (1), (NULL), (3)) t(x);
     lang: sql
     runnable: true
     expect: "t|f|5|3|2\n"
-  - p: "Следствия: `WHERE` оставляет только строки, где условие true, поэтому `x <> 5` не вернёт строки с NULL. `NOT IN (subquery)` вернёт пусто, если подзапрос содержит NULL (используйте `NOT EXISTS`). Агрегаты (кроме `count(*)`) игнорируют NULL. `UNIQUE` в PostgreSQL допускает несколько NULL. NULL при сортировке идёт в конец для ASC."
-  - warning: "`NOT IN` с NULL в подзапросе — классическая ловушка: условие становится UNKNOWN для всех строк, и результат пуст. Заменяйте на `NOT EXISTS` или фильтруйте NULL."
+  - p: "Следствия, которые проверяют на собеседовании:\n- `WHERE x <> 5` не вернёт строки, где `x` равен NULL. Если они нужны, пишите `x IS DISTINCT FROM 5`.\n- Обычные агрегаты, кроме `count(*)`, игнорируют NULL (исключения — `array_agg` и `json_agg`, они кладут NULL в результат): `avg` делит на число непустых значений, а `sum` по пустому набору или только по NULL возвращает NULL, а не 0 (лечится `coalesce(sum(x), 0)`).\n- Арифметика и конкатенация с NULL дают NULL: `1 + NULL`, `'a' || NULL`. Функция `concat()` NULL пропускает.\n- `UNIQUE` в PostgreSQL по умолчанию допускает несколько NULL; с версии 15 это меняется опцией `UNIQUE NULLS NOT DISTINCT`.\n- `GROUP BY`, `DISTINCT` и `UNION` считают все NULL одной группой — здесь NULL «равны».\n- При сортировке PostgreSQL ставит NULL в конец для `ASC` и в начало для `DESC`; порядок меняется через `NULLS FIRST` / `NULLS LAST`."
+  - h: "Ловушка NOT IN"
+  - p: "`x NOT IN (1, NULL)` раскрывается в `x <> 1 AND x <> NULL`. Второе условие всегда UNKNOWN, значит всё выражение в лучшем случае UNKNOWN, и ни одна строка не проходит. `NOT EXISTS` сравнивает построчно и такой проблемы не имеет:"
+  - code: |
+      WITH a(id) AS (VALUES (1), (2), (3)),
+           b(id) AS (VALUES (1), (NULL::int))
+      SELECT
+        (SELECT count(*) FROM a WHERE id NOT IN (SELECT id FROM b)) AS not_in,
+        (SELECT count(*) FROM a
+          WHERE NOT EXISTS (SELECT 1 FROM b WHERE b.id = a.id)) AS not_exists,
+        (NULL AND false) AS and_false,
+        (NULL OR true) AS or_true,
+        (SELECT sum(x) FROM (VALUES (NULL::int)) v(x)) IS NULL AS sum_is_null;
+    lang: sql
+    runnable: true
+    expect: "0|2|f|t|t\n"
+  - warning: "`NOT IN` с NULL в подзапросе — классическая ловушка: условие становится UNKNOWN для всех строк, и результат пуст. Заменяйте на `NOT EXISTS` или явно фильтруйте `WHERE id IS NOT NULL` в подзапросе. Аналогично `LEFT JOIN ... WHERE b.col = 'x'` превращает внешнее соединение во внутреннее: у строк без пары `b.col` равен NULL, и условие отбрасывает их."
+  - info: "Уточняющие вопросы: чем `count(*)` отличается от `count(col)`; что вернёт `avg` по столбцу `(10, NULL, 20)` (15, а не 10); как найти строки, где значение изменилось, с учётом NULL (`old IS DISTINCT FROM new`); почему индекс по `col` может использоваться для `col IS NULL` (B-tree в PostgreSQL хранит NULL)."
 sources:
   - https://www.postgresql.org/docs/15/functions-comparison.html
+  - https://www.postgresql.org/docs/15/functions-logical.html
   - https://www.postgresql.org/docs/15/queries-table-expressions.html

@@ -6,11 +6,73 @@ companies: []
 question:
 - p: 'Даны readings(sensor типа string, day типа datetime64[ns], value типа Float64), даты без времени, sensor и day заполнены, пара уникальна. Для каждого имеющегося датчика создайте строки на все дни включительно от его первой до последней даты. Для добавленных дней value=NA. Верните sensor, day, value с сортировкой по sensor и day и новым индексом. Пример A: 1 января→2, 3 января→4 даёт также 2 января→NA; B с одним днём остаётся одной строкой. Пустой вход даёт пустой результат.'
 answer:
-- p: Для каждого датчика создайте диапазон дат от минимума до максимума, объедините полученный календарь с исходными измерениями через left merge с проверкой one_to_one.
+- p: 'Постройте «календарь»: для каждого датчика возьмите его минимальную и максимальную дату и сгенерируйте все дни между ними через `pd.date_range(freq="D")`. Затем сделайте левый merge календаря с исходными измерениями по (sensor, day): совпавшие дни получат своё value, добавленные — NA.'
 - h: Ход решения
-- p: 'Диапазон строится отдельно для каждого датчика: глобальные границы добавили бы дни вне периода его наблюдений. Входные даты нормализованы и уникальны в пределах датчика, поэтому у календаря и исходной таблицы по одному ряду на ключ; validate=''one_to_one'' обнаружит нарушение контракта. Левое соединение сохраняет синтетические даты с NA в value и не заполняет пропуски нулём. Один день порождает диапазон из одной даты. Для пустого входа возвращаем пустую копию с теми же типами. Размер результата зависит от длин диапазонов, которые могут быть существенно больше числа входных строк.'
-- code: "import pandas as pd\n\ndef complete_days(df):\n    if df.empty:\n        return df[['sensor','day','value']].copy().reset_index(drop=True)\n    ranges = [pd.DataFrame({'sensor': pd.Series([sensor]*len(days), dtype='string'), 'day': days})\n              for sensor, group in df.groupby('sensor', sort=True)\n              for days in [pd.date_range(group['day'].min(),group['day'].max(),freq='D')]]\n    calendar = pd.concat(ranges,ignore_index=True)\n    return calendar.merge(df[['sensor','day','value']],on=['sensor','day'],how='left',validate='one_to_one').sort_values(['sensor','day']).reset_index(drop=True)\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','B'], dtype='string'), 'day': pd.to_datetime(['2026-01-01','2026-01-03','2026-01-02']), 'value': pd.Series([2,4,8], dtype='Float64')})\nout = complete_days(df)\nassert out['sensor'].tolist() == ['A','A','A','B']\nassert pd.isna(out.loc[1,'value']) and out.loc[3,'value'] == 8\nassert complete_days(df.iloc[:0]).empty\nprint('ok')"
+- diagram: |
+    flowchart TB
+      A["readings"] --> B["groupby sensor:<br/>min и max day"]
+      B --> C["date_range на каждый датчик"]
+      C --> D["concat: календарь sensor × day"]
+      D --> E["left merge с readings<br/>validate=one_to_one"]
+      E --> F["sort sensor, day<br/>reset_index"]
+  caption: 'Календарь задаёт строки результата, исходные данные только заполняют value.'
+- p: |-
+    Границы берутся **по каждому датчику отдельно**: общий календарь от глобального минимума до глобального максимума добавил бы датчику B дни, когда он ещё не работал. Левый merge сохраняет все строки календаря, а пропуски остаются NA, а не нулём: «нет измерения» и «измерено 0» — разные факты. Пара (sensor, day) по условию уникальна, поэтому `validate="one_to_one"` ничего не стоит, но сразу поймает дубль во входе.
+
+    | sensor | day | value |
+    |---|---|---|
+    | A | 01-01 | 2 |
+    | A | 01-02 | NA, добавлен |
+    | A | 01-03 | 4 |
+    | B | 01-02 | 8 |
+- p: 'Датчик с одним днём даёт диапазон из одной даты и остаётся одной строкой. Для пустого входа возвращаем пустую копию с теми же типами: `pd.concat([])` на пустом списке упал бы. После concat колонки календаря приводятся к типам входа: иначе в pandas 3 sensor из Python-строк станет типом `str` (NaN вместо NA) вместо `string`, и результат молча поменяет типы относительно контракта. Приведение day — страховка: `date_range` берёт разрешение границ, но при смешанных источниках оно может разойтись с `[ns]`. Размер результата равен сумме длин диапазонов, а не числу входных строк: датчик с двумя измерениями за год даст 365 строк.'
+- code: |
+    import pandas as pd
+
+
+    def complete_days(df):
+        cols = ["sensor", "day", "value"]
+        if df.empty:
+            return df[cols].copy().reset_index(drop=True)
+        bounds = df.groupby("sensor")["day"].agg(["min", "max"])
+        parts = []
+        for sensor, row in bounds.iterrows():
+            days = pd.date_range(row["min"], row["max"], freq="D")
+            parts.append(pd.DataFrame({"sensor": sensor, "day": days}))
+        calendar = pd.concat(parts, ignore_index=True)
+        calendar["sensor"] = calendar["sensor"].astype(df["sensor"].dtype)
+        calendar["day"] = calendar["day"].astype(df["day"].dtype)
+        out = calendar.merge(
+            df[cols], on=["sensor", "day"], how="left", validate="one_to_one"
+        )
+        return out.sort_values(["sensor", "day"]).reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "sensor": pd.Series(["A", "A", "B"], dtype="string"),
+        "day": pd.to_datetime(["2026-01-01", "2026-01-03", "2026-01-02"])
+        .astype("datetime64[ns]"),
+        "value": pd.Series([2, 4, 8], dtype="Float64"),
+    })
+    out = complete_days(df)
+    for row in out.itertuples(index=False):
+        print(row.sensor, row.day.date(), row.value)
+    print(complete_days(df.iloc[:0]).empty, out.dtypes.astype(str).tolist())
   lang: python
-- warning: Если даты содержат время, сначала согласуйте нормализацию и обработку дубликатов; здесь даты уже без времени.
+  runnable: true
+  expect: |-
+    A 2026-01-01 2.0
+    A 2026-01-02 <NA>
+    A 2026-01-03 4.0
+    B 2026-01-02 8.0
+    True ['string', 'datetime64[ns]', 'Float64']
+- h: Подводные камни
+- warning: 'Если day содержит время, сначала договоритесь о нормализации (`dt.normalize()` или `dt.floor("D")`) и о том, что делать с несколькими измерениями в один день: после нормализации пара (sensor, day) может стать неуникальной, и `validate` упадёт. Для дат с часовым поясом решите, в каком поясе считается «день».'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Можно без merge?» — да: `set_index("day")` по группе и `asfreq("D")` или `reindex(date_range)`; результат тот же, но код с groupby.apply обычно медленнее на тысячах датчиков.
+    - «Нужно заполнить пропуски?» — после сетки: `ffill` в пределах датчика (`groupby("sensor")["value"].ffill()`) или интерполяция; это отдельное решение, а не часть задачи.
+    - «Общий календарь для всех датчиков?» — тогда границы глобальные и сетка — декартово произведение `MultiIndex.from_product([sensors, days])`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.date_range.html

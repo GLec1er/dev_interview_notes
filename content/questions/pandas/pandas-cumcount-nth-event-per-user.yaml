@@ -6,34 +6,63 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонками user_id (int64), ts (datetime64[ns]) и kind (string). Для каждого пользователя найдите время третьего события по порядку ts; при равных ts порядок задаёт исходная позиция строки. Пользователи с менее чем тремя событиями в результат не входят. Верните user_id и third_ts, сортировка по user_id. Пример: события пользователя в 10:00, 10:05, 10:05 и 11:00 дают третьим вторую запись с 10:05.'
 answer:
-- p: Отсортируйте строки по (user_id, ts) устойчивой сортировкой, пронумеруйте внутри пользователя через groupby(...).cumcount() и оставьте строки с номером 2 (счёт с нуля). Устойчивая сортировка сохраняет исходный порядок равных ts.
+- p: |-
+    Задайте однозначный порядок — `(user_id, ts, исходная позиция)`, — пронумеруйте строки внутри пользователя через `groupby("user_id").cumcount()` и оставьте строки с номером 2 (счёт с нуля). Пользователи с менее чем тремя событиями отпадают сами: у них нет строки с таким номером.
 - h: Ход решения
-- p: cumcount возвращает порядковый номер строки внутри группы в текущем порядке данных, поэтому порядок нужно задать заранее. Устойчивая сортировка (kind="stable") сохраняет исходный порядок строк с равным ts, что и требует условие; по умолчанию quicksort для нескольких ключей этого не гарантирует. Фильтр cumcount == 2 автоматически исключает пользователей с менее чем тремя событиями, потому что у них такого номера нет. Тип времени остаётся datetime64, а user_id — int64. Тот же приём даёт первое, последнее (cumcount(ascending=False)) и любое n-е событие без самосоединений и без apply.
+- p: |-
+    `cumcount` нумерует строки группы в **текущем** порядке данных, поэтому порядок нужно задать заранее и без неоднозначностей. Трассировка пользователя 1 (pos — исходная позиция строки):
+
+    | pos | ts | kind | cumcount |
+    |---|---|---|---|
+    | 2 | 10:00 | c | 0 |
+    | 1 | 10:05 | b | 1 |
+    | 3 | 10:05 | d | 2 — третье |
+    | 0 | 11:00 | a | 3 |
+- p: |-
+    - **Тай-брейк явно**: при равных `ts` порядок задаёт исходная позиция, поэтому добавляем столбец `_pos = np.arange(len(df))` третьим ключом сортировки. Параметр `kind="stable"` у `sort_values` по документации применяется только при сортировке по одному столбцу, так что для нескольких ключей надёжнее явный ключ, чем расчёт на устойчивость.
+    - **Альтернатива**: после той же сортировки `groupby("user_id").nth(2)`. Начиная с pandas 2.0 `nth` работает как фильтр: возвращает исходные строки с их индексом и пропускает группы, где строки нет.
+    - Тот же приём даёт первое (`cumcount() == 0`), последнее (`cumcount(ascending=False) == 0`) и любое n-е событие без самосоединений и `apply`. Сложность — O(n log n) на сортировку.
+    - Тип `ts` остаётся `datetime64`, `user_id` — `int64`: фильтр по маске не меняет типы.
+- h: Код
 - code: |
+    import numpy as np
     import pandas as pd
 
 
-    def third_event(df):
-        ordered = df.sort_values(["user_id", "ts"], kind="stable")
-        ordered["n"] = ordered.groupby("user_id").cumcount()
-        out = ordered[ordered["n"] == 2][["user_id", "ts"]].rename(columns={"ts": "third_ts"})
+    def nth_event(df: pd.DataFrame, n: int) -> pd.DataFrame:
+        ordered = (
+            df.assign(_pos=np.arange(len(df)))             # явный тай-брейк по позиции
+            .sort_values(["user_id", "ts", "_pos"])
+        )
+        k = ordered.groupby("user_id").cumcount()          # 0, 1, 2, ... внутри user
+        return ordered[k == n - 1].drop(columns="_pos")
+
+
+    def third_event(df: pd.DataFrame) -> pd.DataFrame:
+        out = nth_event(df, 3)[["user_id", "ts"]].rename(columns={"ts": "third_ts"})
         return out.sort_values("user_id").reset_index(drop=True)
 
 
     df = pd.DataFrame({
         "user_id": pd.Series([1, 1, 1, 1, 2, 2], dtype="int64"),
-        "ts": pd.to_datetime(["2026-01-01 11:00", "2026-01-01 10:05", "2026-01-01 10:00", "2026-01-01 10:05",
+        "ts": pd.to_datetime(["2026-01-01 11:00", "2026-01-01 10:05",
+                              "2026-01-01 10:00", "2026-01-01 10:05",
                               "2026-01-01 09:00", "2026-01-01 09:30"]),
-        "kind": pd.Series(["a", "b", "c", "d", "e", "f"], dtype="string"),
+        "kind": pd.Series(list("abcdef"), dtype="string"),
     })
-    res = third_event(df)
-    assert res["user_id"].tolist() == [1]
-    assert res["third_ts"].iloc[0] == pd.Timestamp("2026-01-01 10:05")
-    assert str(res["user_id"].dtype) == "int64"
-    assert third_event(df.iloc[:0]).empty
-    print("ok")
+    print(nth_event(df, 3)["kind"].tolist())   # вторая запись с 10:05
+    print(third_event(df).to_string(index=False))
+    print(len(third_event(df.iloc[:0])))
   lang: python
-- warning: Без явной сортировки cumcount считает по текущему порядку строк. Неустойчивая сортировка может перемешать равные ts.
+  runnable: true
+  expect: "['d']\n user_id            third_ts\n       1 2026-01-01 10:05:00\n0"
+- warning: |-
+    Без явной сортировки `cumcount` считает по порядку строк в файле. Номер с нуля — частая ошибка на единицу: третье событие — это `cumcount() == 2`. Проверка только по `ts` не ловит ошибку тай-брейка: у обеих записей 10:05 одинаковое время, поэтому тест смотрит на `kind`.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Время от первого до третьего события: `pivot` номеров 0 и 2 по пользователю и разность столбцов.
+    - Эквивалент через ранг: `groupby("user_id")["ts"].rank(method="first")` — ничьи разбиваются по порядку появления, нужен ранг 3.
+    - В SQL — `ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY ts, id) = 3`.
 sources:
-- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.cumcount.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.DataFrameGroupBy.cumcount.html
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.sort_values.html

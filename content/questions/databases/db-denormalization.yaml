@@ -6,13 +6,84 @@ companies: []
 question:
   - p: "Зачем намеренно нарушать нормальные формы и чем это грозит?"
 answer:
-  - p: "Денормализация — осознанное дублирование данных ради скорости чтения: меньше JOIN, готовые агрегаты, плоские документы. Она оправдана, когда чтений намного больше записей, JOIN доказанно стали узким местом, а рассинхрон можно контролировать. Цена — сложная запись и риск несогласованности."
+  - p: "Денормализация — осознанное дублирование данных ради скорости чтения: меньше JOIN, готовые агрегаты, плоские документы. Она оправдана, когда чтений намного больше записей, JOIN или агрегаты доказанно стали узким местом, а рассинхрон можно контролировать. Цена — более сложная и медленная запись и риск несогласованных копий."
+  - h: "Пример: где в схеме живут копии"
+  - diagram: |
+      erDiagram
+        POSTS ||--o{ COMMENTS : has
+        ORDERS ||--|{ ORDER_ITEMS : contains
+        PRODUCTS ||--o{ ORDER_ITEMS : sold_as
+        POSTS {
+          int id PK
+          int comments_count "копия count(*)"
+        }
+        COMMENTS {
+          int id PK
+          int post_id FK
+        }
+        ORDER_ITEMS {
+          int order_id FK
+          int product_id FK
+          numeric price "цена на момент покупки"
+          text title "название на момент покупки"
+        }
+        PRODUCTS {
+          int id PK
+          numeric price
+          text title
+        }
+    caption: "Счётчик в posts избавляет ленту от подсчёта комментариев, а копия цены и названия в позиции заказа фиксирует историю."
   - h: "Приёмы"
-  - p: "- Хранение вычисляемого значения (`orders.total`, счётчики комментариев).\n- Копия справочных данных (название товара в позиции заказа: цена и название на момент покупки должны быть именно историческими).\n- Материализованные представления и витрины для отчётов.\n- JSONB-столбец с вложенными данными."
-  - code: "CREATE MATERIALIZED VIEW daily_sales AS\nSELECT date_trunc('day', created_at) AS day, sum(total) AS revenue\nFROM orders GROUP BY 1;\n\nREFRESH MATERIALIZED VIEW CONCURRENTLY daily_sales; -- нужен уникальный индекс\n"
+  - p: |-
+      | Приём | Что ускоряет | Цена |
+      |---|---|---|
+      | Счётчик, сумма (`orders.total`) | агрегаты без `count(*)` | обновлять при каждой записи |
+      | Копия поля из справочника | чтение без JOIN | синхронизация копий |
+      | Материализованное представление | тяжёлые отчёты | данные устаревают до `REFRESH` |
+      | JSONB с вложенными данными | один запрос вместо JOIN | сложнее менять и проверять |
+  - p: "Важное различие: не всякая копия — денормализация. Цена и название товара в позиции заказа должны быть историческими: если товар подорожает, старый заказ не должен измениться. Это отдельный факт «по какой цене продали», и его хранение — правильная модель, а не оптимизация."
+  - h: "Как держать копии в согласии"
+  - p: "Копию обновляют в той же транзакции, триггером или пересчитывают по расписанию; выбор зависит от допустимой задержки. Пример ниже поддерживает счётчик комментариев триггером: вставки и удаления в `comments` сразу меняют `posts.comments_count`."
+  - code: |
+      CREATE TABLE posts (id int PRIMARY KEY, comments_count int NOT NULL DEFAULT 0);
+      CREATE TABLE comments (id serial PRIMARY KEY, post_id int NOT NULL REFERENCES posts);
+
+      CREATE FUNCTION bump_comments() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF TG_OP = 'INSERT' THEN
+          UPDATE posts SET comments_count = comments_count + 1 WHERE id = NEW.post_id;
+        ELSE
+          UPDATE posts SET comments_count = comments_count - 1 WHERE id = OLD.post_id;
+        END IF;
+        RETURN NULL;
+      END $$;
+      CREATE TRIGGER comments_count AFTER INSERT OR DELETE ON comments
+        FOR EACH ROW EXECUTE FUNCTION bump_comments();
+
+      INSERT INTO posts VALUES (1);
+      INSERT INTO comments (post_id) VALUES (1), (1), (1);
+      DELETE FROM comments WHERE id = 2;
+      SELECT comments_count FROM posts WHERE id = 1;
     lang: sql
-  - p: "Чтобы копии не расходились, обновляют их в той же транзакции, триггером либо пересчитывают по расписанию. Выбор зависит от допустимой задержки."
-  - warning: "Сначала нормализуйте и измерьте, потом денормализуйте. Преждевременная денормализация усложняет код, а настоящий выигрыш часто даёт правильный индекс или кеш."
+    runnable: true
+    expect: "2\n"
+  - code: |
+      CREATE MATERIALIZED VIEW daily_sales AS
+      SELECT date_trunc('day', created_at) AS day, sum(total) AS revenue
+      FROM orders GROUP BY 1;
+      CREATE UNIQUE INDEX ON daily_sales (day);
+
+      -- CONCURRENTLY не блокирует чтение, но требует уникального индекса
+      REFRESH MATERIALIZED VIEW CONCURRENTLY daily_sales;
+    lang: sql
+  - warning: "Счётчик в одной строке становится точкой конкуренции: каждая вставка комментария блокирует строку поста до конца транзакции, и при вирусном посте записи выстраиваются в очередь. Решения: копить дельты в отдельной таблице и сворачивать их периодически или считать приблизительно."
+  - warning: "Сначала нормализуйте и измерьте, потом денормализуйте. Преждевременная денормализация усложняет код и порождает рассинхрон, а настоящий выигрыш часто даёт правильный индекс, покрывающий индекс или кеш."
+  - p: |-
+      Уточняющие вопросы:
+      - Как найти и исправить расхождение копий? Периодическая сверка с пересчётом из источника истины.
+      - Чем денормализация в OLTP отличается от витрин в OLAP? В хранилищах (схема «звезда») она норма, данные там в основном только читаются.
+      - Что делать, если триггер не учитывает перенос комментария в другой пост? Обрабатывать и `UPDATE OF post_id`, иначе счётчики разойдутся.
 sources:
   - https://en.wikipedia.org/wiki/Denormalization
   - https://www.postgresql.org/docs/15/rules-materializedviews.html
+  - https://www.postgresql.org/docs/15/sql-refreshmaterializedview.html

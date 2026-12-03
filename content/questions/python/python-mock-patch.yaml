@@ -32,10 +32,61 @@ answer:
       ok
       /fake
       True
+  - p: "Первая часть примера — внедрение зависимости: функция получает `client` параметром, и `patch` не нужен вовсе, достаточно передать `Mock`. Вторая — подмена глобального имени: `patch` на время блока `with` записывает заглушку в атрибут `os.getcwd` и после выхода возвращает оригинал, даже если внутри было исключение. Работает и как декоратор теста: `@mock.patch(\"pkg.mod.name\")` передаёт заглушку аргументом."
+  - h: "Куда патчить"
+  - p: "`patch(\"a.b.name\")` подменяет атрибут `name` в объекте модуля `a.b`, и больше ничего. Если другой модуль сделал `from a.b import name`, у него своя ссылка на исходный объект, и она остаётся прежней."
+  - diagram: |
+      flowchart TB
+        subgraph CLOCK["модуль clock"]
+          CN["clock.now"]
+        end
+        subgraph SVC["модуль svc: from clock import now"]
+          SN["svc.now"]
+        end
+        R["настоящая функция now"]
+        M["Mock(return_value='fake')"]
+        CN -->|внутри with| M
+        CN -.->|до и после with| R
+        SN -->|всегда| R
+    caption: "patch меняет одну ссылку в одном модуле; svc.stamp() ищет имя now в своём модуле и видит оригинал."
+  - code: |
+      import sys
+      import types
+      from unittest import mock
+
+      clock = types.ModuleType("clock")
+      clock.now = lambda: "real"
+      sys.modules["clock"] = clock
+
+      svc = types.ModuleType("svc")  # как файл svc.py с from clock import now
+      exec("from clock import now\ndef stamp():\n    return now()", svc.__dict__)
+      sys.modules["svc"] = svc
+
+      with mock.patch("clock.now", return_value="fake"):
+          print(svc.stamp())  # патч мимо: у svc своя ссылка
+      with mock.patch("svc.now", return_value="fake"):
+          print(svc.stamp())  # патч там, где имя ищется
+
+      api = mock.Mock(side_effect=[{"id": 1}, TimeoutError("slow")])
+      print(api())
+      try:
+          api()
+      except TimeoutError as e:
+          print("TimeoutError:", e)
+      print(api.call_count)
+    lang: python
+    runnable: true
+    expect: |
+      real
+      fake
+      {'id': 1}
+      TimeoutError: slow
+      2
   - h: "Что полезно знать"
-  - p: "- `return_value` задаёт результат, `side_effect` позволяет бросить исключение или вернуть разные значения по очереди.\n- `assert_called_with`, `call_count`, `call_args_list` проверяют, как заглушку вызывали.\n- `autospec=True` (или `create_autospec`) копирует сигнатуру настоящего объекта, и неверный вызов упадёт в тесте.\n- `patch.object(Class, \"method\")` и `patch.dict(os.environ, {...})` для частых случаев; `AsyncMock` для корутин."
-  - warning: "Если модуль делает `from os import getcwd`, патч `os.getcwd` уже не подействует: имя скопировано в пространство имён модуля, патчить нужно `mymodule.getcwd`. Без `autospec` простой `Mock` принимает любые атрибуты и вызовы, поэтому опечатка в имени метода не ловится."
-  - info: "Слишком много моков делают тест хрупким и привязанным к реализации. Для границ системы (HTTP, время, БД) мок оправдан, а внутреннюю логику лучше тестировать на настоящих объектах или через fake-реализации."
+  - p: "- `return_value` задаёт результат, `side_effect` позволяет бросить исключение или вернуть разные значения по очереди.\n- `assert_called_with`, `call_count`, `call_args_list` проверяют, как заглушку вызывали.\n- `autospec=True` (или `create_autospec`) копирует сигнатуру настоящего объекта, и неверный вызов упадёт в тесте.\n- `patch.object(Class, \"method\")` и `patch.dict(os.environ, {...})` для частых случаев; `AsyncMock` для корутин (с 3.8 `patch` сам создаёт `AsyncMock`, если подменяемый объект — async-функция).\n- По умолчанию `patch` создаёт `MagicMock`: он поддерживает магические методы (`len()`, `with`, итерацию), а обычный `Mock` — нет."
+  - warning: "Если модуль делает `from os import getcwd`, патч `os.getcwd` уже не подействует: имя скопировано в пространство имён модуля, патчить нужно `mymodule.getcwd`. Без `autospec` простой `Mock` принимает любые атрибуты и вызовы, поэтому опечатка в имени метода зависимости (`client.gett(...)`) не ловится, и тест проходит зелёным. От опечаток в самих проверках `Mock` частично защищён: атрибуты с префиксами вроде `assret`/`asert` и (с 3.12) имена вроде `called_once` без `assert_` вызывают `AttributeError`."
+  - warning: "При нескольких декораторах `@patch` аргументы приходят снизу вверх: нижний декоратор даёт первый аргумент функции теста. Перепутанный порядок — частая причина «мок не срабатывает»."
+  - info: "Слишком много моков делают тест хрупким и привязанным к реализации. Для границ системы (HTTP, время, БД) мок оправдан, а внутреннюю логику лучше тестировать на настоящих объектах или через fake-реализации. Уточняющие вопросы интервьюера: чем `Mock` отличается от `MagicMock`; как замокать `datetime.now` (встроенный тип патчить нельзя, патчат имя `datetime` в тестируемом модуле); чем `patch` отличается от `monkeypatch` в pytest."
 sources:
   - https://docs.python.org/3/library/unittest.mock.html
   - https://docs.python.org/3/library/unittest.mock.html#where-to-patch

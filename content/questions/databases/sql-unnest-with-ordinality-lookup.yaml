@@ -6,11 +6,36 @@ companies: []
 question:
 - p: 'В playlists(id, name, track_ids int[]) порядок элементов массива — порядок воспроизведения; tracks(id, title) — справочник. Выведите для каждого плейлиста все элементы с позицией (начиная с 1) и названием трека; идентификатор, которого нет в справочнике, показывайте как <missing>. Повторяющиеся идентификаторы должны выводиться повторно, пустой плейлист в результат не попадает. Пример: массив {3, 1, 3, 4} даёт четыре строки, трек 3 встречается дважды.'
 answer:
-- p: Разверните массив через CROSS JOIN LATERAL unnest(track_ids) WITH ORDINALITY AS u(track_id, pos) и присоедините справочник LEFT JOIN. WITH ORDINALITY добавляет номер элемента, который и задаёт порядок.
-- h: Ход решения
-- p: 'unnest превращает массив в набор строк, а WITH ORDINALITY добавляет столбец с номером элемента, считая с единицы; без него порядок массива после соединений не сохранить. LATERAL позволяет ссылаться на столбец p.track_ids из предыдущей таблицы списка FROM. CROSS JOIN LATERAL для пустого массива не даёт ни одной строки, поэтому пустой плейлист пропадает; чтобы сохранить его с NULL-позицией, нужен LEFT JOIN LATERAL … ON true. LEFT JOIN со справочником оставляет идентификаторы без трека, а coalesce подставляет метку. Дубликаты в массиве сохраняются, потому что unnest возвращает каждый элемент. Хранение связей в массиве удобно для порядка, но лишает ссылочной целостности: внешние ключи на элементы массива не задать, поэтому для постоянных связей лучше отдельная таблица с позицией.'
+- p: 'Разверните массив через `CROSS JOIN LATERAL unnest(track_ids) WITH ORDINALITY AS u(track_id, pos)` и присоедините справочник через `LEFT JOIN`. `WITH ORDINALITY` добавляет к каждому элементу его номер с единицы — он и задаёт порядок воспроизведения, а `LEFT JOIN` с `coalesce` превращает отсутствующий трек в метку `<missing>`.'
+- h: Как это работает
+- p: |
+    - **unnest** превращает массив в набор строк: по строке на элемент, дубликаты сохраняются.
+    - **WITH ORDINALITY** добавляет к результату табличной функции столбец bigint с порядковым номером, считая с 1 (независимо от нижней границы массива). Без него порядок элементов после соединений теряется: SQL не гарантирует порядок строк без `ORDER BY`.
+    - **LATERAL** разрешает функции во `FROM` ссылаться на столбец `p.track_ids` таблицы, стоящей левее. Для функций в `FROM` слово `LATERAL` можно опустить, но явная запись читается лучше.
+    - **CROSS JOIN LATERAL** для пустого массива (и для NULL) не даёт ни одной строки, поэтому пустой плейлист исчезает — ровно как требует условие.
+    - **LEFT JOIN tracks** оставляет идентификатор без пары в справочнике, `coalesce` подставляет метку.
+- p: |
+    Ход на данных: плейлист Mix с массивом {3,1,3,4} и Solo с {2,99}.
+
+    | name | pos | track_id | title |
+    |---|---|---|---|
+    | Mix | 1 | 3 | Chorus |
+    | Mix | 2 | 1 | Intro |
+    | Mix | 3 | 3 | Chorus |
+    | Mix | 4 | 4 | Outro |
+    | Solo | 1 | 2 | Verse |
+    | Solo | 2 | 99 | `<missing>` |
+- diagram: |
+    flowchart TB
+      A["playlists: Mix, track_ids = {3,1,3,4}"] --> B["unnest WITH ORDINALITY<br/>(3,1) (1,2) (3,3) (4,4)"]
+      B --> C["LEFT JOIN tracks ON id = track_id"]
+      C --> D["coalesce: нет трека → missing"]
+      D --> E["ORDER BY p.id, pos"]
+  caption: "Массив разворачивается в строки с номером позиции, затем строки обогащаются справочником."
+- h: Запрос
 - code: |
-    CREATE TEMP TABLE playlists(id int PRIMARY KEY, name text NOT NULL, track_ids int[] NOT NULL);
+    CREATE TEMP TABLE playlists(id int PRIMARY KEY, name text NOT NULL,
+                                track_ids int[] NOT NULL);
     CREATE TEMP TABLE tracks(id int PRIMARY KEY, title text NOT NULL);
     INSERT INTO tracks VALUES (1,'Intro'),(2,'Verse'),(3,'Chorus'),(4,'Outro');
     INSERT INTO playlists VALUES (1,'Mix','{3,1,3,4}'),(2,'Empty','{}'),(3,'Solo','{2,99}');
@@ -28,7 +53,21 @@ answer:
     Mix|4|Outro
     Solo|1|Verse
     Solo|2|<missing>
-- warning: Не полагайтесь на порядок результата unnest без WITH ORDINALITY и ORDER BY. Для сохранения пустых массивов нужен LEFT JOIN LATERAL … ON true, а не CROSS JOIN.
+- p: 'Если пустые плейлисты всё же нужно показать (одной строкой с NULL-позицией), замените `CROSS JOIN LATERAL` на `LEFT JOIN LATERAL … ON true`. А чтобы собрать названия обратно в массив в исходном порядке, агрегируйте с сортировкой: `array_agg(title ORDER BY pos)`.'
+- code: |
+    SELECT p.name, u.pos, t.title
+    FROM playlists p
+    LEFT JOIN LATERAL unnest(p.track_ids) WITH ORDINALITY AS u(track_id, pos) ON true
+    LEFT JOIN tracks t ON t.id = u.track_id
+    ORDER BY p.id, u.pos;
+    -- Empty появится строкой: Empty | NULL | NULL
+  lang: sql
+- warning: |
+    - Не полагайтесь на «естественный» порядок строк после unnest и соединений: без `WITH ORDINALITY` и `ORDER BY` порядок не гарантирован, хеш-соединение легко его перемешает.
+    - `WHERE t.id IS NOT NULL` или условие по `t.title` в `WHERE` превращает `LEFT JOIN` во внутреннее соединение, и строки `<missing>` пропадут.
+    - Многомерный массив unnest разворачивает целиком в один плоский ряд.
+    - Массив идентификаторов лишает ссылочной целостности: внешний ключ на элементы массива не задать. Для постоянных связей лучше таблица playlist_tracks(playlist_id, pos, track_id) с первичным ключом (playlist_id, pos).
+- info: 'Уточняющие вопросы интервьюера: как показать пустые плейлисты; как собрать массив обратно в исходном порядке; чем хранение в массиве хуже связующей таблицы; как найти плейлисты, содержащие трек (оператор `@>` и GIN-индекс по массиву).'
 sources:
 - https://www.postgresql.org/docs/15/functions-array.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-TABLEFUNCTIONS

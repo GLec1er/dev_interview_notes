@@ -6,9 +6,24 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонками id (int64) и name (string): имена содержат лишние пробелы, разный регистр и акценты ("  José  Álvarez", "jose alvarez", "JOSE ALVAREZ"), возможны NA. Нормализуйте имя: обрезать края, свернуть повторные пробелы в один, привести к нижнему регистру через casefold, убрать диакритику. Для каждого нормализованного имени верните наименьший id и число строк; строки с NA и пустыми после нормализации именами исключите. Верните key (string), first_id (int64) и rows (int64), сортировка по key. Пример: три записи José Álvarez в разных написаниях → key "jose alvarez", first_id минимальный, rows 3.'
 answer:
-- p: 'Нормализацию выполняйте векторно через str-методы: strip, replace с регулярным выражением для пробелов, casefold и преобразование Unicode NFKD с удалением комбинирующих символов. Затем отбросьте пустые ключи и сгруппируйте по ключу, взяв min(id) и size.'
-- h: Ход решения
-- p: 'Строковые методы работают над массивом без Python-циклов, но для удаления диакритики нужен модуль unicodedata: разложение NFKD отделяет базовую букву от акцента, после чего акценты (категория Mn) отбрасываются. Это делает функцию применимой через Series.map, что допустимо для строкового шага, а остальное остаётся векторным. casefold агрессивнее lower и корректнее обрабатывает, например, немецкое ß. Пустые строки после нормализации и NA исключаем до группировки, иначе они образуют ложный «дубликат» с пустым ключом. Агрегирование по строковому ключу даёт min(id) как каноническую запись и size как число вариантов. Исходный столбец name не изменяем, чтобы сохранить оригинальное написание для ручного разбора, а нормализованный ключ вычисляем отдельно.'
+- p: 'Постройте отдельный ключ сравнения, не трогая исходное имя: `casefold` → разложение Unicode NFKD с удалением комбинирующих знаков (акцентов) → свёртка пробельных последовательностей в один пробел и `strip`. Строки, где ключ NA или пустой, отбросьте, затем `groupby(key)` с агрегатами `min(id)` и `size`.'
+- h: Как нормализуется имя
+- p: |-
+    Шаги для строки «··José···Álvarez» (точка — пробел):
+
+    | шаг | результат |
+    |---|---|
+    | исходное | ··José···Álvarez |
+    | casefold | ··josé···álvarez |
+    | NFKD | e и a + знак ударения отдельно |
+    | без знаков | ··jose···alvarez |
+    | пробелы + strip | jose alvarez |
+- p: |-
+    - **casefold** сильнее `lower`: он предназначен для сравнения без учёта регистра и, например, превращает «ß» в «ss».
+    - **NFKD** раскладывает «é» на базовую «e» и комбинирующий знак U+0301; `unicodedata.combining(ch)` ненулевой у таких знаков, их и выбрасываем. Отдельной векторной операции для этого в pandas нет, поэтому шаг идёт через `Series.map` с `na_action="ignore"` — это Python-цикл, но остальные шаги векторные (`.str`).
+    - **Пробелы** сворачиваем последними: удаление знаков может оставить рядом два пробела (отдельно стоящее ударение между ними), а `\s+` в Python и так ловит неразрывный и другие Unicode-пробелы, так что после этого шага лишних пробелов не остаётся.
+
+    Пустые после очистки строки и NA исключаем до группировки, иначе они образуют ложную группу «одинаковых» имён. `min(id)` выбирает каноническую запись, `size` — число вариантов написания. Сложность O(n · L), где L — длина имени.
 - code: |
     import unicodedata
 
@@ -20,34 +35,52 @@ answer:
         return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+    def name_key(names):
+        folded = names.str.casefold()
+        no_marks = folded.map(strip_accents, na_action="ignore").astype("string")
+        return no_marks.str.replace(r"\s+", " ", regex=True).str.strip()
+
+
     def duplicate_keys(df):
-        key = (
-            df["name"].str.strip()
-            .str.replace(r"\s+", " ", regex=True)
-            .str.casefold()
-            .map(lambda s: strip_accents(s) if isinstance(s, str) else s)
-            .astype("string")
+        work = pd.DataFrame({"id": df["id"], "key": name_key(df["name"])})
+        work = work[work["key"].notna() & work["key"].ne("")]
+        out = work.groupby("key", as_index=False).agg(
+            first_id=("id", "min"),
+            rows=("id", "size"),
         )
-        work = pd.DataFrame({"id": df["id"], "key": key})
-        work = work[work["key"].notna() & (work["key"] != "")]
-        out = work.groupby("key", as_index=False).agg(first_id=("id", "min"), rows=("id", "size"))
-        out["first_id"] = out["first_id"].astype("int64")
-        out["rows"] = out["rows"].astype("int64")
+        out = out.astype({"first_id": "int64", "rows": "int64"})
         return out.sort_values("key").reset_index(drop=True)
 
 
+    names = ["  José   Álvarez", "jose alvarez", "JOSE ALVAREZ", "Ann", None, "   "]
     df = pd.DataFrame({
         "id": pd.Series([5, 2, 9, 4, 7, 8], dtype="int64"),
-        "name": pd.Series(["  José   Álvarez", "jose alvarez", "JOSE ALVAREZ", "Ann", None, "   "], dtype="string"),
+        "name": pd.Series(names, dtype="string"),
     })
     res = duplicate_keys(df)
-    assert res["key"].tolist() == ["ann", "jose alvarez"]
-    assert res["first_id"].tolist() == [4, 2] and res["rows"].tolist() == [1, 3]
-    assert str(res["key"].dtype) == "string" and str(res["rows"].dtype) == "int64"
-    assert duplicate_keys(df.iloc[:0]).empty
-    print("ok")
+    print(res.values.tolist())
+    print(res.dtypes.astype(str).tolist(), duplicate_keys(df.iloc[:0]).empty)
+    print(name_key(pd.Series(["Straße", "Йод", "Øre"], dtype="string")).tolist())
   lang: python
-- warning: 'Простое lower без удаления акцентов не объединит "José" и "Jose". Пустые строки после очистки и NA нельзя группировать: они дадут ложную группу. Автоматически удалять «дубликаты» по имени опасно, так как однофамильцы — разные люди; используйте результат как кандидатов на проверку.'
+  runnable: true
+  expect: |-
+    [['ann', 4, 1], ['jose alvarez', 2, 3]]
+    ['string', 'int64', 'int64'] True
+    ['strasse', 'иод', 'øre']
+- h: Подводные камни
+- warning: |-
+    Последняя строка вывода показывает пределы метода:
+
+    - удаление знаков портит кириллицу: «й» раскладывается на «и» + бреве и превращается в «и», «ё» — в «е». Для русских имён снимайте знаки только с латиницы или сравнивайте без этого шага;
+    - «ø», «ł», «đ» не раскладываются в NFKD и остаются как есть — нужна явная таблица замен (транслитерация, например библиотека Unidecode);
+    - NFKD меняет и «совместимые» символы: лигатура «ﬁ» → «fi», «①» → «1». Для имён это обычно нужно, для идентификаторов — нет.
+- warning: 'Совпадение нормализованных имён — это кандидаты в дубликаты, а не дубликаты: однофамильцы — разные люди. Автоматически удалять строки по такому ключу нельзя, результат идёт на ручную проверку или в связке с другими полями (email, дата рождения).'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Почему не `lower`?» — `lower` оставляет «ß» как есть, а casefold сделан именно для сравнения без учёта регистра; правила конкретного языка (турецкая i без точки) не учитывает ни тот, ни другой.
+    - «А опечатки: Alvares и Alvarez?» — это уже нечёткое сравнение: расстояние Левенштейна, фонетические ключи, блокировка по первым буквам, чтобы не сравнивать всех со всеми за O(n²).
+    - «Почему исходный name не перезаписываем?» — оригинал нужен для отображения и ручного разбора; ключ — производная колонка.
 sources:
 - https://pandas.pydata.org/docs/user_guide/text.html
 - https://docs.python.org/3/library/unicodedata.html

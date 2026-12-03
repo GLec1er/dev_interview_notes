@@ -10,25 +10,42 @@ question:
     orders(id, customer_id, amount, created_at)
   lang: text
 answer:
-- p: 'EXISTS и IN выполняют полусоединение: клиент попадает в результат один раз независимо от числа подходящих заказов. Обычный JOIN размножит строки.'
+- p: "EXISTS и IN выполняют полусоединение (semi join): клиент попадает в результат один раз, сколько бы подходящих заказов у него ни было. Обычный JOIN размножит клиента по числу заказов, и придётся добавлять DISTINCT. Для положительной проверки EXISTS и IN в PostgreSQL дают одинаковый план, а настоящая разница проявляется в отрицании: NOT IN ломается на NULL, NOT EXISTS — нет."
 - h: Разбор
-- p: 'Современный планировщик PostgreSQL превращает IN и EXISTS в один и тот же semi join, так что различие в основном в безопасности: NOT IN опасен из-за NULL, а EXISTS нет. JOIN подходит, если нужны данные из обеих таблиц, но тогда придётся убирать дубли через DISTINCT.'
+- p: |
+    Сравнение способов:
+
+    | Способ | Дубли клиента | NULL в подзапросе | План в PostgreSQL |
+    |---|---|---|---|
+    | EXISTS | нет | безопасно | semi join |
+    | IN | нет | безопасно | semi join |
+    | JOIN | да, нужен DISTINCT | — | join |
+    | NOT EXISTS | нет | безопасно | anti join |
+    | NOT IN | нет | пустой результат | hashed SubPlan |
+- p: "Планировщик PostgreSQL разворачивает и `EXISTS (коррелированный подзапрос)`, и `IN (подзапрос)` в полусоединение и выбирает для него Hash, Merge или Nested Loop по стоимости. Поэтому старый совет «EXISTS всегда быстрее IN» к PostgreSQL не относится; он родом из СУБД, которые выполняли IN буквально. JOIN нужен, когда в результате требуются поля заказа; если нужен только клиент, полусоединение честнее выражает смысл и не требует DISTINCT."
+- p: "Обратите внимание на данные: у Ивана есть заказ ровно на 500, но условие строгое (`> 500`), поэтому в результат попадает только Ольга."
 - code: |
     WITH customers(id, name, city) AS (
-      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'),
+             (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
     ),
     orders(id, customer_id, amount, created_at) AS (
-      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
-             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'),
+             (3, 2, 700, '2024-02-03'), (4, 3, 100, '2024-02-15'),
+             (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
     )
     SELECT 'exists' AS m, c.name FROM customers c
-    WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.amount > 500)
+    WHERE EXISTS (
+      SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.amount > 500
+    )
     UNION ALL
     SELECT 'in', c.name FROM customers c
     WHERE c.id IN (SELECT customer_id FROM orders WHERE amount > 500)
     UNION ALL
     SELECT 'join_distinct', name FROM (
-      SELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id WHERE o.amount > 500
+      SELECT DISTINCT c.name
+      FROM customers c JOIN orders o ON o.customer_id = c.id
+      WHERE o.amount > 500
     ) j
     ORDER BY 1, 2;
   lang: sql
@@ -37,6 +54,31 @@ answer:
     exists|Ольга
     in|Ольга
     join_distinct|Ольга
-- info: Без DISTINCT вариант с JOIN вернул бы клиента столько раз, сколько у него подходящих заказов.
+- h: Ловушка NOT IN
+- p: "`x NOT IN (подзапрос)` раскрывается в `x <> v1 AND x <> v2 AND …`. Если среди значений есть NULL, сравнение с ним даёт NULL, и всё условие не может стать истинным: запрос вернёт пустоту. NOT EXISTS проверяет наличие строки и NULL не замечает. Кроме того, NOT IN PostgreSQL не превращает в anti join: при большом подзапросе, не помещающемся в `work_mem`, получается очень медленный построчный SubPlan."
+- code: |
+    WITH customers(id, name) AS (
+      VALUES (1, 'Иван'), (2, 'Ольга'), (3, 'Пётр'), (4, 'Света')
+    ),
+    orders(id, customer_id, amount) AS (
+      VALUES (1, 1, 500), (3, 2, 700), (4, 3, 100),
+             (7, NULL, 900)  -- заказ без клиента
+    )
+    SELECT 'not_exists' AS m, string_agg(c.name, ',' ORDER BY c.id)
+    FROM customers c
+    WHERE NOT EXISTS (
+      SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.amount > 500
+    )
+    UNION ALL
+    SELECT 'not_in', coalesce(string_agg(c.name, ',' ORDER BY c.id), '(пусто)')
+    FROM customers c
+    WHERE c.id NOT IN (SELECT customer_id FROM orders WHERE amount > 500);
+  lang: sql
+  runnable: true
+  expect: |
+    not_exists|Иван,Пётр,Света
+    not_in|(пусто)
+- warning: "Для «клиентов без крупных заказов» используйте NOT EXISTS или LEFT JOIN … WHERE o.id IS NULL. NOT IN допустим только по столбцу с NOT NULL или с явным `WHERE customer_id IS NOT NULL` в подзапросе. Вариант с JOIN без DISTINCT вернул бы клиента столько раз, сколько у него подходящих заказов."
+- info: "Уточняющие вопросы интервьюера: что вернёт NOT IN, если в подзапросе есть NULL (ничего); как проверить, что EXISTS и IN дали одинаковый план (`EXPLAIN`: узлы Semi Join или Hash Join с уникализацией подзапроса); какой индекс ускорит EXISTS (`orders(customer_id)`, лучше с `amount` для условия)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html

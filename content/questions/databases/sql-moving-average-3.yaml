@@ -9,12 +9,28 @@ question:
     sales(day, amount)
   lang: text
 answer:
-- p: Рамка ROWS BETWEEN 2 PRECEDING AND CURRENT ROW берёт текущую строку и две предыдущие. В начале ряда окно просто короче.
-- h: Разбор
-- p: Скользящие метрики строятся через avg или sum с явной рамкой. Если нужна «настоящая» тройка, то есть среднее только при наличии трёх значений, добавляют count(*) OVER (та же рамка) и показывают результат только при count = 3. ROWS считает строки, а RANGE работает по значениям ключа, и для пропусков в днях они дают разные результаты.
+- p: |
+    Используем оконную функцию `avg(amount)` с явной рамкой `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` при `ORDER BY day`: в окно попадают текущая строка и две предыдущие. В начале ряда предыдущих строк меньше, и окно просто короче, поэтому первые дни считаются по доступным данным.
+- h: Как сдвигается рамка
+- p: |
+    Рамка «едет» вместе с текущей строкой. Для продаж 10, 20, 60, 30, 90:
+
+    | день | amount | в окне | ma3 |
+    |---|---|---|---|
+    | 01.01 | 10 | 10 | 10.00 |
+    | 02.01 | 20 | 10, 20 | 15.00 |
+    | 03.01 | 60 | 10, 20, 60 | 30.00 |
+    | 04.01 | 30 | 20, 60, 30 | 36.67 |
+    | 05.01 | 90 | 60, 30, 90 | 60.00 |
+- p: |
+    Именованное окно `WINDOW w AS (...)` позволяет переиспользовать одну рамку для нескольких функций. `count(*) OVER w` показывает, сколько точек реально вошло в окно: если нужна «честная» тройка, выводят `CASE WHEN count(*) OVER w = 3 THEN avg(amount) OVER w END`. Вычисление идёт за одну сортировку, без самосоединений.
+
+    Без явной рамки при `ORDER BY` действует рамка по умолчанию `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, то есть нарастающее среднее с начала ряда, а не скользящее.
+- h: Запрос
 - code: |
     WITH sales(day, amount) AS (
-      VALUES (DATE '2024-01-01', 10), ('2024-01-02', 20), ('2024-01-03', 60), ('2024-01-04', 30), ('2024-01-05', 90)
+      VALUES (DATE '2024-01-01', 10), ('2024-01-02', 20), ('2024-01-03', 60),
+             ('2024-01-04', 30), ('2024-01-05', 90)
     )
     SELECT day, amount,
            round(avg(amount) OVER w, 2) AS ma3,
@@ -30,6 +46,32 @@ answer:
     2024-01-03|60|30.00|3
     2024-01-04|30|36.67|3
     2024-01-05|90|60.00|3
-- info: 'Рамку по календарным дням задают так: RANGE BETWEEN INTERVAL ''2 days'' PRECEDING AND CURRENT ROW. Она корректнее при пропущенных днях.'
+- h: ROWS или RANGE при пропущенных днях
+- p: |
+    `ROWS` считает строки, а не календарные дни. Если 3 и 4 января продаж не было, для 5 января «две предыдущие строки» — это 1 и 2 января, и среднее смешает данные за пять дней. Рамка `RANGE BETWEEN INTERVAL '2 days' PRECEDING AND CURRENT ROW` (PostgreSQL 11+) берёт строки, у которых `day` попадает в последние три календарных дня:
+- code: |
+    WITH sales(day, amount) AS (
+      VALUES (DATE '2024-01-01', 10), ('2024-01-02', 20), ('2024-01-05', 90)
+    )
+    SELECT day, amount,
+           round(avg(amount) OVER w_rows, 2) AS by_rows,
+           round(avg(amount) OVER w_range, 2) AS by_range
+    FROM sales
+    WINDOW w_rows AS (ORDER BY day ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),
+           w_range AS (ORDER BY day
+                       RANGE BETWEEN INTERVAL '2 days' PRECEDING AND CURRENT ROW)
+    ORDER BY day;
+  lang: sql
+  runnable: true
+  expect: |
+    2024-01-01|10|10.00|10.00
+    2024-01-02|20|15.00|15.00
+    2024-01-05|90|40.00|90.00
+- warning: |
+    Если в таблице несколько строк на день (например, отдельные заказы), сначала агрегируйте `sum(amount)` по дню, иначе `ROWS` будет считать заказы, а не дни. И решите, как трактовать день без продаж: `RANGE` его просто пропускает (среднее по имеющимся дням), а если пустой день должен считаться нулём, достройте календарь через `generate_series` и `LEFT JOIN` с `coalesce(amount, 0)`.
+- info: |
+    Уточняющие вопросы: чем `avg` с рамкой отличается от `sum / 3` (знаменатель — фактическое число точек); как считать скользящее среднее отдельно по каждому магазину (`PARTITION BY store_id`); что делает `GROUPS BETWEEN 2 PRECEDING AND CURRENT ROW` (считает группы равных значений `ORDER BY`).
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+- https://www.postgresql.org/docs/15/functions-window.html

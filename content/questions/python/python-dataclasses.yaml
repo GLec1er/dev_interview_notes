@@ -6,18 +6,85 @@ companies: []
 question:
   - p: "Что генерирует @dataclass? Как работают field, frozen, order, default_factory, __post_init__?"
 answer:
-  - p: "`@dataclass` по аннотациям полей генерирует `__init__`, `__repr__`, `__eq__` и (по запросу) `__lt__`, `__hash__`, `__slots__`. Он убирает шаблонный код для классов-контейнеров данных. Изменяемые значения по умолчанию задаются через `field(default_factory=...)`, иначе будет ошибка."
-  - code: "from dataclasses import dataclass, field\n\n@dataclass(order=True)\nclass Task:\n    priority: int\n    title: str = field(compare=False)\n    tags: list = field(default_factory=list)\n\na = Task(2, \"write\")\nb = Task(1, \"read\", [\"x\"])\nprint(a)\nprint(b < a, a == Task(2, \"other\"))\nprint(a.tags is b.tags)\n"
+  - p: "`@dataclass` читает аннотации полей класса и генерирует шаблонные методы: по умолчанию `__init__`, `__repr__`, `__eq__`, а по флагам — методы сравнения, `__hash__`, `__slots__`. Это обычный класс без магии в рантайме: декоратор один раз пишет код методов при определении. Изменяемые значения по умолчанию задаются только через `field(default_factory=...)`."
+  - h: "Что генерируется"
+  - p: "| Параметр | По умолчанию | Что даёт |\n|---|---|---|\n| `init`, `repr`, `eq` | `True` | `__init__`, `__repr__`, `__eq__` |\n| `order` | `False` | `__lt__`, `__le__`, `__gt__`, `__ge__` |\n| `frozen` | `False` | запрет присваивания, `__hash__` |\n| `unsafe_hash` | `False` | `__hash__` и без frozen |\n| `slots` | `False` | `__slots__` (3.10+) |\n| `kw_only` | `False` | поля только по имени (3.10+) |"
+  - p: "Сравнение и хеш строятся по кортежу полей в порядке объявления, причём учитываются только поля с `compare=True`. Из этого следует правило для хеша: при `eq=True` и `frozen=False` (по умолчанию) dataclass ставит `__hash__ = None` — изменяемый объект с равенством по значению нельзя класть в set и делать ключом dict. С `frozen=True` хеш генерируется из полей."
+  - code: |
+      from dataclasses import dataclass, field
+
+      @dataclass(order=True)
+      class Task:
+          priority: int
+          title: str = field(compare=False)
+          tags: list = field(default_factory=list)
+
+      a = Task(2, "write")
+      b = Task(1, "read", ["x"])
+      print(a)
+      print(b < a, a == Task(2, "other"))
+      print(a.tags is b.tags)
     lang: python
     runnable: true
-    expect: "Task(priority=2, title='write', tags=[])\nTrue True\nFalse"
-  - h: "frozen и __post_init__"
-  - code: "from dataclasses import dataclass, replace, FrozenInstanceError\n\n@dataclass(frozen=True)\nclass Point:\n    x: float\n    y: float\n    norm: float = 0.0\n\n    def __post_init__(self):\n        object.__setattr__(self, \"norm\", (self.x**2 + self.y**2) ** 0.5)\n\np = Point(3, 4)\nprint(p.norm)\ntry:\n    p.x = 1\nexcept FrozenInstanceError:\n    print(\"frozen\")\nprint(replace(p, x=0).x, hash(p) == hash(Point(3, 4)))\n"
+    expect: |
+      Task(priority=2, title='write', tags=[])
+      True True
+      False
+  - p: "`title` исключён из сравнения, поэтому `Task(2, \"write\") == Task(2, \"other\")`: сравниваются кортежи `(priority, tags)`. `default_factory=list` вызывается при каждом создании объекта, и у каждой задачи свой список. Такой класс удобно класть в `heapq`: порядок задаётся первым полем."
+  - h: "frozen, __post_init__ и вычисляемые поля"
+  - code: |
+      from dataclasses import dataclass, field, replace, FrozenInstanceError
+
+      @dataclass(frozen=True)
+      class Point:
+          x: float
+          y: float
+          norm: float = field(init=False, repr=False)
+
+          def __post_init__(self):
+              object.__setattr__(self, "norm", (self.x**2 + self.y**2) ** 0.5)
+
+      p = Point(3, 4)
+      print(p, p.norm)
+      try:
+          p.x = 1
+      except FrozenInstanceError:
+          print("frozen")
+      q = replace(p, x=0)
+      print(q, q.norm, hash(p) == hash(Point(3, 4)))
+
+      @dataclass
+      class Mutable:
+          v: int
+
+      print(Mutable.__hash__)
+
+      try:
+          @dataclass
+          class Bad:
+              tags: list = []
+      except ValueError as e:
+          print("ValueError")
+
+      @dataclass(kw_only=True, slots=True)
+      class Cfg:
+          debug: bool = False
+          name: str
+
+      print(Cfg(name="x"))
     lang: python
     runnable: true
-    expect: "5.0\nfrozen\n0 True"
-  - warning: "Поле с изменяемым значением по умолчанию (`tags: list = []`) вызывает `ValueError`, чтобы не получить общий список на всех. Порядок полей: без значения по умолчанию нельзя после поля со значением (решение: `kw_only=True` в 3.10+). `eq=True` без `frozen` ставит `__hash__ = None`."
-  - info: "Сравнение с `NamedTuple`: dataclass изменяем (если не frozen), не является кортежем и поддерживает наследование; `NamedTuple` легче и распаковывается. Для валидации данных на входе рассматривайте pydantic."
+    expect: |
+      Point(x=3, y=4) 5.0
+      frozen
+      Point(x=0, y=4) 4.0 True
+      None
+      ValueError
+      Cfg(debug=False, name='x')
+  - p: "`__post_init__` вызывается в конце сгенерированного `__init__` — место для валидации и вычисляемых полей. Поле `norm` объявлено с `init=False`: его нельзя передать в конструктор, и `replace` пересчитает его заново через `__post_init__`. В frozen-классе обычное присваивание запрещено даже в `__post_init__`, поэтому используется `object.__setattr__`. `kw_only=True` снимает ограничение на порядок полей: обязательное `name` идёт после поля со значением по умолчанию."
+  - warning: "Поле с изменяемым значением по умолчанию (`tags: list = []`) даёт `ValueError` при определении класса; с 3.11 проверка ловит любое нехешируемое значение, а не только list/dict/set. Без `kw_only` поле без значения по умолчанию нельзя объявить после поля со значением (`TypeError`), это часто всплывает при наследовании. `frozen` защищает только от присваивания атрибутов: список внутри frozen-объекта по-прежнему можно мутировать."
+  - info: "Сравнение с альтернативами: `NamedTuple` неизменяем, является кортежем (распаковка, индекс) и легче; dataclass изменяем по умолчанию и поддерживает обычное наследование и методы; `attrs` — более старая и богатая библиотека, которой dataclasses вдохновлены; pydantic добавляет валидацию и приведение типов на входе (dataclass аннотации не проверяет). `asdict`/`astuple` рекурсивно превращают объект в dict/tuple."
+  - p: "Уточняющие вопросы интервьюера: почему dataclass по умолчанию нехешируемый; как сделать поле, которое не попадает в `__init__` и `repr`; что даёт `slots=True` (память, скорость, запрет новых атрибутов) и почему с ним декоратор возвращает новый класс, а не тот же; проверяет ли dataclass типы (нет)."
 sources:
   - https://docs.python.org/3/library/dataclasses.html
   - https://peps.python.org/pep-0557/

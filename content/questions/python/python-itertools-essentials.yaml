@@ -6,18 +6,41 @@ companies: []
 question:
   - p: "Расскажите про основные инструменты itertools: chain, islice, groupby, product, combinations, accumulate."
 answer:
-  - p: "`itertools` содержит ленивые строительные блоки для итераторов, реализованные на C. Самое полезное: `chain` (склейка), `islice` (срез итератора), `groupby` (группировка соседних равных ключей), `product`/`permutations`/`combinations` (комбинаторика), `accumulate` (накопление), `zip_longest`, `count`, `cycle`, `batched` (3.12+)."
+  - p: "`itertools` содержит ленивые строительные блоки для итераторов, реализованные на C: они принимают любые iterable и возвращают итераторы, которые выдают значения по запросу. Самое полезное: `chain` (склейка), `islice` (срез итератора), `groupby` (группировка соседних равных ключей), `product`/`permutations`/`combinations` (комбинаторика), `accumulate` (накопление), а также `zip_longest`, `count`, `cycle`, `pairwise` (3.10+) и `batched` (3.12+)."
+  - h: "Шпаргалка"
+  - p: "| Функция | Вход | Результат |\n|---|---|---|\n| `chain` | `[1, 2], 'ab'` | 1 2 a b |\n| `islice` | `count(10, 5), 4` | 10 15 20 25 |\n| `accumulate` | `[1, 2, 3, 4]` | 1 3 6 10 |\n| `groupby` | `'aabba'` | a:aa b:bb a:a |\n| `product` | `'ab', repeat=2` | aa ab ba bb |\n| `permutations` | `'abc', 2` | ab ac ba bc ca cb |\n| `combinations` | `'abc', 2` | ab ac bc |\n| `pairwise` | `[1, 2, 3]` | (1,2) (2,3) |\n| `batched` | `range(5), 2` | (0,1) (2,3) (4,) |"
   - h: "Примеры"
   - code: "from itertools import chain, islice, count, accumulate, product, combinations\n\nprint(list(chain([1, 2], (3,), \"ab\")))\nprint(list(islice(count(10, 5), 4)))\nprint(list(accumulate([1, 2, 3, 4])))\nprint(list(product(\"ab\", [0, 1])))\nprint(list(combinations(\"abc\", 2)))\n"
     lang: python
     runnable: true
     expect: "[1, 2, 3, 'a', 'b']\n[10, 15, 20, 25]\n[1, 3, 6, 10]\n[('a', 0), ('a', 1), ('b', 0), ('b', 1)]\n[('a', 'b'), ('a', 'c'), ('b', 'c')]"
-  - h: "groupby и сортировка"
-  - p: "`groupby` группирует только подряд идущие элементы с одинаковым ключом, как `uniq` в Unix. Для группировки по всему набору данные нужно предварительно отсортировать по тому же ключу."
-  - code: "from itertools import groupby\n\nwords = [\"apple\", \"avocado\", \"banana\", \"blueberry\", \"cherry\", \"apricot\"]\nfor letter, grp in groupby(words, key=lambda w: w[0]):\n    print(letter, list(grp))\n"
+  - p: "Детали, которые спрашивают:\n- `chain.from_iterable(lists)` склеивает итерируемое итерируемых и заменяет вложенный цикл для «расплющивания» на один уровень.\n- `islice(it, start, stop, step)` работает с любым итератором, но без отрицательных индексов, и пропущенные элементы всё равно читаются из источника.\n- `accumulate` принимает функцию и `initial`: `accumulate(xs, max)` даёт текущий максимум, `accumulate(xs, operator.mul)` — префиксные произведения.\n- `combinations` не учитывает порядок (C(n, k) штук), `permutations` учитывает (n!/(n−k)! штук), `product` — декартово произведение с повторами."
+  - code: |
+      import operator
+      from itertools import accumulate, batched, chain, pairwise
+
+      print(list(chain.from_iterable([[1, 2], [3], []])))
+      print(list(accumulate([3, 1, 4, 1, 5], max)))
+      print(list(accumulate([1, 2, 3], operator.mul, initial=10)))
+      prices = [100, 104, 101, 110]
+      print([b - a for a, b in pairwise(prices)])
+      print([sum(chunk) for chunk in batched(range(7), 3)])
     lang: python
     runnable: true
-    expect: "a ['apple', 'avocado']\nb ['banana', 'blueberry']\nc ['cherry']\na ['apricot']"
-  - warning: "Группы из `groupby` являются общими итераторами над одним источником: если перейти к следующей группе, предыдущая становится недоступной. Превращайте её в список сразу. Также `cycle` и `count` бесконечны, оборачивайте их в `islice`."
+    expect: |
+      [1, 2, 3]
+      [3, 3, 4, 4, 5]
+      [10, 10, 20, 60]
+      [4, -3, 9]
+      [3, 12, 6]
+  - h: "groupby и сортировка"
+  - p: "`groupby` группирует только подряд идущие элементы с одинаковым ключом, как `uniq` в Unix. Для группировки по всему набору данные нужно предварительно отсортировать по тому же ключу (это O(n log n)); если порядок не важен и данные помещаются в память, проще `defaultdict(list)` за O(n)."
+  - code: "from itertools import groupby\n\nwords = [\"apple\", \"avocado\", \"banana\", \"blueberry\", \"cherry\", \"apricot\"]\nfor letter, grp in groupby(words, key=lambda w: w[0]):\n    print(letter, list(grp))\n\nfirst = lambda w: w[0]\nprint({k: len(list(g)) for k, g in groupby(sorted(words, key=first), first)})\n"
+    lang: python
+    runnable: true
+    expect: "a ['apple', 'avocado']\nb ['banana', 'blueberry']\nc ['cherry']\na ['apricot']\n{'a': 3, 'b': 2, 'c': 1}"
+  - warning: "Группы из `groupby` являются общими итераторами над одним источником: если перейти к следующей группе, предыдущая становится пустой. Превращайте её в список сразу, внутри цикла. Также `cycle` и `count` бесконечны: `list(count())` повесит программу, оборачивайте их в `islice` или `zip` с конечной последовательностью."
+  - info: "В документации itertools есть раздел «Itertools Recipes» с готовыми рецептами (`sliding_window`, `roundrobin`, `unique_everseen` и др.); многие из них доступны в пакете `more-itertools`."
+  - p: "Что могут спросить дальше:\n- Как реализовать `pairwise` или `batched` вручную для старых версий Python?\n- Сколько элементов выдаст `permutations(range(5), 3)`? (5·4·3 = 60.)\n- Чем `zip_longest` отличается от `zip` и от `zip(..., strict=True)`?"
 sources:
   - https://docs.python.org/3/library/itertools.html

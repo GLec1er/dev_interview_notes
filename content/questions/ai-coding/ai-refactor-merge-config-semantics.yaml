@@ -20,47 +20,159 @@ question:
   lang: python
 - p: Сделайте рефакторинг на меньшие функции и объясните, какие два теста мгновенно краснеют на `{**base, **override}`.
 answer:
-- p: '`{**base, **override}` — самое популярное «упрощение» слияния, и оно устроено иначе: слияние поверхностное, `None` затирает значение. Это не рефакторинг, а смена семантики. Характеризационные тесты нужны именно здесь: они описывают три скрытых правила (глубина, `None`, неизменяемость), которые легко потерять.'
+- p: '`{**base, **override}` — самое популярное «упрощение» слияния, но устроено оно иначе: слияние поверхностное, а `None` из `override` затирает значение. Это не рефакторинг, а смена семантики. Характеризационные тесты нужны именно здесь: они описывают скрытые правила текущей функции (глубина, `None`, порядок ключей, неизменяемость входа), которые легко потерять при «очевидной» замене.'
+- h: Чем однострочник отличается
+- p: |-
+    Сравнение по каждому наблюдаемому свойству; ✗ — тест на свойство краснеет:
+
+    | Свойство | merge_config | `{**b, **o}` |
+    |---|---|---|
+    | Вложенные dict | сливаются | заменяются ✗ |
+    | `None` в override | пропуск | затирает ✗ |
+    | dict ↔ скаляр | override | override |
+    | Порядок ключей | base, затем новые | так же |
+    | Входы не меняются | да | да |
+- diagram: |
+    flowchart TB
+      K["ключ, значение из override"] --> N["значение None?"]
+      N -->|да| S["пропустить,<br/>оставить базовое"]
+      N -->|нет| D["оба значения dict?"]
+      D -->|да| R["рекурсивно merge_config"]
+      D -->|нет| O["взять значение override"]
+  caption: Решение для одного ключа; именно его удобно вынести в отдельную функцию `_merge_value`.
 - h: Контракт вместо расплывчатой фразы
-- p: '- Глубина: слияние рекурсивное для пар «словарь + словарь»; в остальных случаях побеждает `override`.
-
-    - `None` в `override` — «не задано»: базовое значение остаётся. Если нужен явный сброс в `None`, это другой API.
-
-    - Вход не изменяется: возвращается новый внешний словарь; в вложенных словарях слияние создаёт новые.
-
+- p: |-
+    - Глубина: слияние рекурсивное для пар «словарь + словарь»; в остальных случаях побеждает `override`.
+    - `None` в `override` — «не задано»: базовое значение остаётся. Если нужен явный сброс в `None`, это другой API (например, отдельный маркер `DELETE`).
+    - Вход не изменяется: возвращается новый внешний словарь, а там, где сливаются вложенные словари, создаются новые.
     - Порядок ключей: базовые в исходном порядке, новые — в конце; это наблюдаемо при сериализации в YAML/JSON.
-
-    - Рефакторинг не меняет ни один из этих пунктов.'
-- h: Сначала падающий тест
-- p: 'Тесты зелёные на исходнике; полезность проверяйте мутацией. Подставьте `{**base, **override}`: краснеют `test_deep_merge` (вложенный `db` будет затёрт целиком) и `test_none_keeps_base`. Тест на смену типа и тест на порядок ключей остаются зелёными, они нужны против других мутаций.'
+    - Рефакторинг не меняет ни один из этих пунктов.
+- h: Как проверить, что тесты полезны
+- p: 'Все тесты зелёные на исходнике, «красного» шага для исходного кода нет. Полезность проверяйте мутацией. Подставьте `{**base, **override}`: краснеют `test_deep_merge` (вложенный `db` затирается целиком, `host` пропадает) и `test_none_keeps_base`. Тест на смену типа и тест на порядок ключей остаются зелёными: они нужны против других мутаций, например если кто-то начнёт сливать dict со скаляром или собирать результат через `set` ключей.'
 - h: Минимальный патч
-- p: Минимальный безопасный рефакторинг — вынести решение «сливать или перекрывать» в `_merge_value` и применить одним `update`. Дополнительно ничего не меняется, включая рекурсию через публичную функцию.
-- code: "def _merge_value(old, new):\n    if isinstance(new, dict) and isinstance(old, dict):\n        return merge_config(old, new)\n    return new\n\n\ndef merge_config(base, override):\n    out = dict(base)\n    out.update({k: _merge_value(out.get(k), v) for k, v in override.items() if v is not None})\n    return out\n"
+- p: 'Решение «сливать или перекрывать» выносится в `_merge_value`, пропуск `None` остаётся в цикле. Рекурсия идёт через публичную `merge_config`, порядок ключей обеспечивает `dict(base)` плюс присваивание. Вариант с `out.update({...})` из генератора словаря тоже корректен, но длиннее читается.'
+- code: |
+    def _merge_value(old, new):
+        if isinstance(new, dict) and isinstance(old, dict):
+            return merge_config(old, new)
+        return new
+
+
+    def merge_config(base, override):
+        out = dict(base)
+        for key, value in override.items():
+            if value is not None:
+                out[key] = _merge_value(out.get(key), value)
+        return out
   lang: python
 - h: Типичный неверный патч ассистента
-- p: 'Однострочный патч проходит тест «ключи добавляются» и тест неизменяемости, поэтому выглядит безопасным. Но `{"db": {"host": "h", "port": 1}}` с переопределением `{"db": {"port": 2}}` потеряет `host`, а `None` из пользовательского файла сотрёт значение по умолчанию. В проде такой баг проявляется как «пропала настройка», а не как исключение.'
-- code: "def merge_config(base, override):\n    return {**base, **override}\n"
+- p: 'Однострочный патч проходит тест «новые ключи в конце» и тест неизменяемости, поэтому выглядит безопасным. Но `{"db": {"host": "h", "port": 1}}` с переопределением `{"db": {"port": 2}}` потеряет `host`, а `None` из пользовательского файла сотрёт значение по умолчанию. В проде такой баг проявляется как «пропала настройка», а не как исключение. Оператор `base | override` (Python 3.9+) ведёт себя так же поверхностно.'
+- code: |
+    def merge_config(base, override):
+        return {**base, **override}
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef merge_config(base, override):\n    out = dict(base)\n    for key, value in override.items():\n        if value is None:\n            continue\n        if isinstance(value, dict) and isinstance(out.get(key), dict):\n            out[key] = merge_config(out[key], value)\n        else:\n            out[key] = value\n    return out\n'''\n\n# --- верный патч\nGOOD = r'''\ndef _merge_value(old, new):\n    if isinstance(new, dict) and isinstance(old, dict):\n        return merge_config(old, new)\n    return new\n\n\ndef merge_config(base, override):\n    out = dict(base)\n    out.update({k:\
-    \ _merge_value(out.get(k), v) for k, v in override.items() if v is not None})\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef merge_config(base, override):\n    return {**base, **override}\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef test_deep_merge():\n    base = {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False}\n    over = {\"db\": {\"port\": 2}}\n    assert merge_config(base, over) == {\"db\": {\"host\": \"h\", \"port\": 2}, \"debug\": False}\n\n\ndef test_none_keeps_base():\n    assert merge_config({\"a\": 1}, {\"a\": None}) == {\"a\": 1}\n\n\ndef test_scalar_replaces_dict_and_back():\n    assert merge_config({\"a\": {\"x\": 1}}, {\"a\": 5}) == {\"a\": 5}\n    assert merge_config({\"a\": 5}, {\"a\": {\"x\": 1}}) == {\"a\": {\"x\": 1}}\n\n\ndef test_new_keys_after_base_keys():\n    out = merge_config({\"a\": 1}, {\"b\": 2})\n    assert list(out) == [\"a\", \"b\"]\n\n\ndef test_inputs_not_mutated():\n    base = {\"db\": {\"host\"\
-    : \"h\"}}\n    over = {\"db\": {\"port\": 2}}\n    merge_config(base, over)\n    assert base == {\"db\": {\"host\": \"h\"}}\n    assert over == {\"db\": {\"port\": 2}}\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_deep_merge', 'test_none_keeps_base'}\nprint(\"ok\")\n"
+- p: 'Скрипт загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник и верный патч проходят всё, однострочник падает ровно на двух названных тестах.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+
+    ORIG = r'''
+    def merge_config(base, override):
+        out = dict(base)
+        for key, value in override.items():
+            if value is None:
+                continue
+            if isinstance(value, dict) and isinstance(out.get(key), dict):
+                out[key] = merge_config(out[key], value)
+            else:
+                out[key] = value
+        return out
+    '''
+
+    GOOD = r'''
+    def _merge_value(old, new):
+        if isinstance(new, dict) and isinstance(old, dict):
+            return merge_config(old, new)
+        return new
+
+
+    def merge_config(base, override):
+        out = dict(base)
+        for key, value in override.items():
+            if value is not None:
+                out[key] = _merge_value(out.get(key), value)
+        return out
+    '''
+
+    BAD = r'''
+    def merge_config(base, override):
+        return {**base, **override}
+    '''
+
+    TESTS = r'''
+    def test_deep_merge():
+        base = {"db": {"host": "h", "port": 1}, "debug": False}
+        over = {"db": {"port": 2}}
+        want = {"db": {"host": "h", "port": 2}, "debug": False}
+        assert merge_config(base, over) == want
+
+
+    def test_none_keeps_base():
+        assert merge_config({"a": 1}, {"a": None}) == {"a": 1}
+
+
+    def test_scalar_replaces_dict_and_back():
+        assert merge_config({"a": {"x": 1}}, {"a": 5}) == {"a": 5}
+        assert merge_config({"a": 5}, {"a": {"x": 1}}) == {"a": {"x": 1}}
+
+
+    def test_new_keys_after_base_keys():
+        out = merge_config({"a": 1}, {"b": 2})
+        assert list(out) == ["a", "b"]
+
+
+    def test_inputs_not_mutated():
+        base = {"db": {"host": "h"}}
+        over = {"db": {"port": 2}}
+        merge_config(base, over)
+        assert base == {"db": {"host": "h"}}
+        assert over == {"db": {"port": 2}}
+    '''
+
+    assert failed(ORIG, TESTS) == set()
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == {"test_deep_merge", "test_none_keeps_base"}
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Чек-лист ревью патча от ассистента
-- p: '- Перечислите наблюдаемые свойства функции (глубина, None, порядок, мутации) и найдите тест на каждое.
-
-    - Есть ли в диффе встроенная конструкция, которая «выглядит как то же самое»: `{**a, **b}`, `dict.update`, `copy`? Проверьте её семантику.
-
+- p: |-
+    - Перечислите наблюдаемые свойства функции (глубина, `None`, порядок, мутации) и найдите тест на каждое.
+    - Есть ли в диффе встроенная конструкция, которая «выглядит как то же самое»: `{**a, **b}`, `a | b`, `dict.update`, `copy`? Проверьте её семантику.
     - Мутационная проверка: заменить реализацию на однострочник — минимум один тест краснеет.
-
-    - В тестах есть вложенность не менее двух уровней и `None` на разных позициях.'
-- info: 'Промпт после уточнения: «Отрефактори merge_config на небольшие функции. Слияние глубокое для dict+dict, None в override означает «оставить базовое», входы не мутируются. Не заменяй на {**base, **override}. Приложены characterization-тесты; все должны пройти без правок».'
-- warning: Типичная ошибка — принимать однострочную замену, потому что тест «добавились новые ключи» зелёный. Тесты поверхностного поведения не защищают от смены семантики вложенности и `None`.
+    - В тестах есть вложенность не менее двух уровней и `None` на разных позициях.
+- info: 'Промпт после уточнения: «Отрефактори merge_config на небольшие функции. Слияние глубокое для dict+dict, None в override означает «оставить базовое», входы не мутируются, порядок ключей прежний. Не заменяй на {**base, **override}. Приложены characterization-тесты; все должны пройти без правок».'
+- warning: 'Уточняющий вопрос интервьюера: «результат независим от входов?» Нет. Вложенные словари, которых `override` не касался, результат делит с `base`, а словарь из `override` под новым ключом — с `override`. Например, после `merge_config({"db": {"host": "h"}}, {"debug": True})` изменение `result["db"]["host"]` изменит и `base`; новые объекты создаются только там, где два словаря реально сливались. Это свойство исходника, и рефакторинг его сохраняет; добавить `copy.deepcopy` «заодно» — уже смена поведения, которую обсуждают отдельно.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#dict.update
 - https://docs.python.org/3/reference/expressions.html#dictionary-displays
+- https://peps.python.org/pep-0584/

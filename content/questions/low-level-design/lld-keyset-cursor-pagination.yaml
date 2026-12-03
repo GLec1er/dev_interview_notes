@@ -19,27 +19,178 @@ question:
 
     - Поиск позиции — `O(log n)` двоичным поиском по отсортированным ключам.'
 answer:
-- p: 'Страница ищется по ключу, а не по смещению: двоичный поиск находит первую позицию после ключа курсора, срез из `limit` элементов формирует страницу, а ключ её последнего элемента кодируется в новый курсор. Подпись HMAC защищает от подмены курсора. Поскольку позиция определяется значением ключа, вставки и удаления не сдвигают уже увиденные элементы.'
+- p: |-
+    Страница ищется по значению ключа сортировки, а не по смещению: курсор хранит ключ `(ts, id)` последнего выданного элемента, двоичный поиск находит первую позицию строго после него, и срез из `limit` элементов становится страницей. Поскольку позиция определяется значением, вставки и удаления не сдвигают уже увиденное: нет ни дубликатов, ни пропусков. Подпись HMAC делает курсор непрозрачным и неподделываемым.
+- h: Почему offset ломается
+- p: |-
+    Лента из элементов 1–6, размер страницы 2, первая страница уже выдана: 1, 2. Что вернёт вторая страница после изменений:
+
+    | Событие после стр. 1 | offset = 2 | после ключа 2 |
+    |---|---|---|
+    | ничего | 3, 4 | 3, 4 |
+    | удалили 2 | 4, 5 — пропуск 3 | 3, 4 |
+    | вставили 0 в начало | 2, 3 — дубль 2 | 3, 4 |
+- p: |-
+    Кроме того, `OFFSET n` в базе стоит O(n): строки приходится прочитать и выбросить. Keyset-запрос `WHERE (ts, id) > (:ts, :id) ORDER BY ts, id LIMIT :n` по составному индексу `(ts, id)` стоит O(log n + limit) на любой глубине. Цена: нельзя сразу прыгнуть на страницу N, не пролистав предыдущие, поэтому для интерфейсов с номерами страниц keyset не подходит (общее число элементов при этом считается отдельным `COUNT`).
+- h: Поток запросов
+- diagram: |
+    sequenceDiagram
+      participant C as Клиент
+      participant A as API
+      participant D as Хранилище
+      C->>A: GET /feed?limit=2
+      A->>D: первые 2 по (ts, id)
+      A-->>C: items, cursor = b64(ключ).hmac
+      C->>A: GET /feed?cursor=...
+      Note over A: проверить подпись,<br/>иначе 400 BadCursor
+      A->>D: (ts, id) > ключ, LIMIT 2
+      A-->>C: items, next_cursor или null
+  caption: Курсор — подписанное значение ключа последнего элемента; сервер не хранит состояние сессии листания.
 - h: Состояние и инварианты
-- p: 'Ключи хранятся в отсортированном списке, тела — в словаре по ключу. Инвариант: курсор — это значение ключа, а не номер позиции, поэтому он остаётся корректным при любых изменениях набора. Объединение страниц при неизменном наборе равно всему списку без повторов и пропусков; при вставках позади курсора элемент просто не попадёт в текущий проход, но появится при новом проходе с начала.'
+- p: |-
+    Ключи лежат в отсортированном списке, тела — в словаре по ключу. Инварианты:
+
+    - ключ `(ts, id)` уникален: `id` разрешает равные `ts`, иначе на границе страницы элементы с одинаковым `ts` теряются или повторяются;
+    - курсор — значение ключа, а не номер позиции, поэтому он корректен при любых изменениях набора, даже если сам элемент курсора уже удалён;
+    - при неизменном наборе объединение страниц равно всему списку без повторов; элемент, вставленный позади курсора, в текущий проход не попадёт, а вставленный впереди — попадёт;
+    - `next_cursor` равен `None`, если после страницы элементов нет, в том числе когда их число кратно `limit` — иначе клиент делает лишний пустой запрос.
 - h: Курсор и безопасность
-- p: 'Курсор непрозрачен для клиента: формат можно менять без поломки клиентов. Подпись нужна потому, что курсор, разобранный без проверки, превращается во внешний ввод: клиент может подставить чужой ключ (в мультиарендной системе — ключ, ведущий в чужие данные) или некорректные значения. Сравнение подписей — `hmac.compare_digest`, постоянное по времени. Курсор имеет смысл снабдить сроком жизни и идентификатором арендатора в подписанных данных.'
-- h: Сравнение с offset
-- p: '`offset` стоит O(offset) в базе данных (приходится пропускать строки) и нестабилен при изменениях. В SQL аналог — `WHERE (ts, id) > (:ts, :id) ORDER BY ts, id LIMIT :n` с составным индексом по `(ts, id)`. Недостаток курсорной пагинации — нет прыжков на страницу N и общего числа страниц; для интерфейсов с номерами страниц она не подходит.'
-- h: Типичные ошибки
-- p: 'Ключ без уникализирующего `id`: при равных `ts` на границе страницы теряются записи. Кодирование позиции вместо ключа. Курсор без подписи. `next_cursor`, возвращаемый всегда, из-за чего последняя страница порождает лишний пустой запрос. Некорректный `base64` не обработан и даёт `500` вместо `400`.'
-- h: Тесты
-- p: Обход без изменений; вставка и удаление между страницами; кратное число элементов; подделка курсора; чужой секрет; мусорные строки; границы `limit`.
+- p: |-
+    Курсор непрозрачен для клиента, поэтому формат можно менять без поломки клиентов. Без подписи курсор — это внешний ввод: клиент подставит произвольный ключ, а в мультиарендной системе — ключ, ведущий к чужим данным. Подпись — HMAC-SHA256 от содержимого, сравнение — `hmac.compare_digest` (постоянное по времени). Любой мусор (битый base64, не тот JSON, чужой секрет) превращается в `BadCursor`, то есть в ответ 400, а не 500. В подписанные данные полезно добавить срок жизни, идентификатор арендатора и параметры запроса (фильтры, направление сортировки), чтобы курсор нельзя было применить к другому запросу.
 - h: Реализация и тесты
-- code: "import base64, bisect, hashlib, hmac, json\nclass BadCursor(Exception): pass\nclass Feed:\n    def __init__(self, secret): self.secret, self.keys, self.body = secret, [], {}\n    def add(self, ts, id_, body):\n        k = (ts, id_)\n        if k in self.body: raise ValueError(f\"duplicate key {k}\")\n        bisect.insort(self.keys, k); self.body[k] = body\n    def remove(self, ts, id_): self.keys.remove((ts, id_)); del self.body[(ts, id_)]\n    def _sig(self, raw): return hmac.new(self.secret, raw, hashlib.sha256).hexdigest()[:16]\n    def _enc(self, k):\n        raw = json.dumps(list(k)).encode()\n        return base64.urlsafe_b64encode(raw).decode() + \".\" + self._sig(raw)\n    def _dec(self, cursor):\n        try:\n            b, sig = cursor.split(\".\")\n            raw = base64.urlsafe_b64decode(b)\n            if not hmac.compare_digest(sig, self._sig(raw)): raise ValueError\n            ts, id_ = json.loads(raw)\n            return (ts, id_)\n        except (ValueError,\
-    \ TypeError, AttributeError): raise BadCursor(cursor) from None\n    def page(self, cursor=None, limit=2):\n        if limit < 1: raise ValueError(limit)\n        i = 0 if cursor is None else bisect.bisect_right(self.keys, self._dec(cursor))\n        ks = self.keys[i:i + limit]\n        nxt = self._enc(ks[-1]) if ks and i + limit < len(self.keys) else None\n        return [(k, self.body[k]) for k in ks], nxt\ndef walk(feed, limit, hook=None):\n    out, cur, n = [], None, 0\n    while True:\n        items, cur = feed.page(cur, limit); out += items; n += 1\n        if hook: hook(n)\n        if cur is None: return out\nf = Feed(b\"s3cret\")\nfor i in range(1, 8): f.add(100 + i // 2, i, f\"e{i}\")\nallk = [(100 + i // 2, i) for i in range(1, 8)]\nassert [k for k, _ in walk(f, 3)] == allk and [k for k, _ in walk(f, 7)] == allk and [k for k, _ in walk(f, 1)] == allk\nitems, cur = f.page(limit=7); assert cur is None\ndef mutate(n):\n    if n == 1: f.add(50, 99, \"old\"); f.remove(*allk[3]);\
-    \ f.add(200, 1, \"new\")\nseen = [k for k, _ in walk(f, 2, mutate)]\nassert len(seen) == len(set(seen)) and seen == sorted(seen) and (50, 99) not in seen and (200, 1) in seen and allk[3] not in seen\nassert allk[0] in seen and allk[1] in seen and allk[2] in seen and allk[4] in seen\n_, cur = f.page(limit=2); a, b = cur.split(\".\")\nfor bad in [a + \".0000000000000000\", \"garbage\", \"\", a, cur + \"x\", 5, Feed(b\"other\")._enc((1, 1))]:\n    try: f.page(bad); assert False, bad\n    except BadCursor: pass\ntry: f.page(limit=0); assert False\nexcept ValueError: pass\nprint(\"ok\")\n"
+- code: |
+    import base64
+    import bisect
+    import hashlib
+    import hmac
+    import json
+
+
+    class BadCursor(Exception):
+        pass
+
+
+    class Feed:
+        def __init__(self, secret):
+            self.secret, self.keys, self.body = secret, [], {}
+
+        def add(self, ts, id_, body):
+            k = (ts, id_)
+            if k in self.body:
+                raise ValueError(f"duplicate key {k}")
+            bisect.insort(self.keys, k)  # O(n) в списке; в БД это B-дерево индекса
+            self.body[k] = body
+
+        def remove(self, ts, id_):
+            self.keys.remove((ts, id_))
+            del self.body[(ts, id_)]
+
+        def _sig(self, raw):
+            return hmac.new(self.secret, raw, hashlib.sha256).hexdigest()[:32]
+
+        def _enc(self, k):
+            raw = json.dumps(list(k)).encode()
+            return base64.urlsafe_b64encode(raw).decode() + "." + self._sig(raw)
+
+        def _dec(self, cursor):
+            try:
+                b64, sig = cursor.split(".")
+                raw = base64.urlsafe_b64decode(b64)
+                if not hmac.compare_digest(sig, self._sig(raw)):
+                    raise ValueError("bad signature")
+                ts, id_ = json.loads(raw)
+                return (ts, id_)
+            except (ValueError, TypeError, AttributeError):
+                raise BadCursor(cursor) from None
+
+        def page(self, cursor=None, limit=2):
+            if limit < 1:
+                raise ValueError(limit)
+            start = 0
+            if cursor is not None:  # первая позиция строго после ключа курсора
+                start = bisect.bisect_right(self.keys, self._dec(cursor))
+            ks = self.keys[start:start + limit]
+            more = start + limit < len(self.keys)
+            nxt = self._enc(ks[-1]) if ks and more else None
+            return [(k, self.body[k]) for k in ks], nxt
+
+
+    def walk(feed, limit, hook=None):
+        out, cur, n = [], None, 0
+        while True:
+            items, cur = feed.page(cur, limit)
+            out += [k for k, _ in items]
+            n += 1
+            if hook:
+                hook(n)
+            if cur is None:
+                return out
+
+
+    f = Feed(b"s3cret")
+    for i in range(1, 8):
+        f.add(100 + i // 2, i, f"e{i}")  # равные ts: (101, 2) и (101, 3)
+    allk = [(100 + i // 2, i) for i in range(1, 8)]
+    assert walk(f, 3) == walk(f, 7) == walk(f, 1) == allk
+    assert f.page(limit=7)[1] is None  # 7 элементов при limit 7: курсора нет
+
+
+    def mutate(n):  # после 1-й страницы: вставка позади, удаление, вставка впереди
+        if n == 1:
+            f.add(50, 99, "old")
+            f.remove(*allk[3])
+            f.add(200, 1, "new")
+
+
+    seen = walk(f, 2, mutate)
+    assert len(seen) == len(set(seen)) and seen == sorted(seen)
+    assert (50, 99) not in seen and (200, 1) in seen and allk[3] not in seen
+    assert set(allk) - {allk[3]} <= set(seen)
+
+    _, cur = f.page(limit=2)
+    b64, _ = cur.split(".")
+    forged = [b64 + "." + "0" * 32, "garbage", "", b64, cur + "x", 5,
+              Feed(b"other")._enc((1, 1))]
+    for bad in forged:
+        try:
+            f.page(bad)
+            raise AssertionError(bad)
+        except BadCursor:
+            pass
+    try:
+        f.page(limit=0)
+        raise AssertionError("limit 0")
+    except ValueError:
+        pass
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: 'Не кодируйте в курсоре номер позиции: любая вставка сдвинет всё и вернёт дубликаты. Ключ сортировки должен быть уникальным (добавляйте `id`), иначе на границе страниц теряются записи с равным `ts`. Не принимайте неподписанный курсор и не возвращайте `next_cursor`, когда данных больше нет.'
+  expect: |
+    ok
+- p: 'То же в SQL: сравнение кортежей `(ts, id) > (101, 2)` в PostgreSQL использует составной индекс и корректно обрабатывает равные `ts`.'
+- code: |
+    WITH feed(ts, id) AS (
+      VALUES (100, 1), (101, 2), (101, 3), (102, 4), (102, 5), (103, 6)
+    )
+    SELECT ts || ':' || id
+    FROM feed
+    WHERE (ts, id) > (101, 2)  -- ключ из курсора
+    ORDER BY ts, id
+    LIMIT 2;
+  lang: sql
+  runnable: true
+  expect: |-
+    101:3
+    102:4
+- warning: |-
+    Не кодируйте в курсоре номер позиции: любая вставка сдвинет всё и вернёт дубликаты. Ключ сортировки обязан быть уникальным (добавляйте `id`). Сравнивайте ключ кортежем, а не только по `ts`: `WHERE ts > :ts` теряет соседей с тем же `ts`. Не принимайте неподписанный курсор, не возвращайте `next_cursor`, когда данных больше нет, и не отдавайте 500 на битый base64.
+- h: Вопросы интервьюера
+- p: |-
+    - Как листать назад: курсор `prev`, обратная сортировка и разворот страницы.
+    - Как быть с сортировкой по изменяемому полю (рейтинг): ключ меняется во время листания, элементы прыгают между страницами.
+    - Нужен ли срок жизни курсора и как ротировать секрет (идентификатор ключа в курсоре).
+    - Обратный порядок: для `ts DESC, id DESC` хватает обратного скана индекса `(ts, id)` и условия `(ts, id) < (:ts, :id)`; а смешанный `ts DESC, id ASC` ломает сравнение кортежей и требует индекса `(ts DESC, id)` и условия через `OR`.
 sources:
 - https://docs.python.org/3/library/hmac.html
 - https://docs.python.org/3/library/bisect.html
+- https://www.postgresql.org/docs/15/functions-comparisons.html

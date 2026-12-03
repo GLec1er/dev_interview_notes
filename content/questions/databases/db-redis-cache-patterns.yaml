@@ -6,12 +6,141 @@ companies: []
 question:
   - p: "Опишите паттерн cache-aside, проблемы инвалидации и защиту от cache stampede."
 answer:
-  - p: "В cache-aside приложение сначала смотрит в Redis; при промахе читает из БД, кладёт результат в кеш с TTL и возвращает. Запись идёт в БД, а запись в кеше удаляется (invalidation). Это самый распространённый подход: кеш можно потерять без последствий, но данные могут быть устаревшими."
-  - h: "Основные проблемы"
-  - p: "- **Инвалидация**: после обновления ключ нужно удалить, а не обновлять: так меньше гонок. Даже удаление уязвимо к гонке «читатель положил старое значение после удаления», поэтому ставят TTL.\n- **Cache stampede**: популярный ключ истекает, и сотни запросов одновременно идут в БД. Защита: мьютекс на пересборку (`SET NX`), случайный разброс TTL (jitter), досрочное обновление (probabilistic early expiration).\n- **Penetration**: запросы несуществующих ключей всегда бьют в БД. Кешируйте и отрицательные ответы или используйте фильтр Блума.\n- **Вытеснение**: настройте `maxmemory-policy` (`allkeys-lru`)."
-  - code: "def get_user(uid):\n    key = f'user:{uid}'\n    cached = redis.get(key)\n    if cached:\n        return json.loads(cached)\n    user = db.fetch_user(uid)\n    redis.set(key, json.dumps(user), ex=300 + random.randint(0, 60))\n    return user\n"
+  - p: "В **cache-aside** (lazy loading) кешем управляет само приложение: при чтении сначала смотрит в Redis, при промахе читает из БД, кладёт результат в Redis с TTL и отдаёт. При записи меняет БД и **удаляет** ключ из кеша, чтобы следующее чтение подтянуло свежие данные. Кеш здесь — необязательная копия: его можно потерять без потери данных, но между записью и инвалидацией возможно окно, когда читатели видят устаревшее значение, поэтому TTL ставят всегда."
+  - h: "Как устроен cache-aside"
+  - diagram: |
+      sequenceDiagram
+        participant App as Приложение
+        participant R as Redis
+        participant DB as БД
+        App->>R: GET user:1
+        R-->>App: nil (промах)
+        App->>DB: SELECT ... WHERE id = 1
+        DB-->>App: строка
+        App->>R: SET user:1 ... EX 300
+        Note over App,DB: запись
+        App->>DB: UPDATE users ...
+        App->>R: DEL user:1
+    caption: "Чтение заполняет кеш лениво, запись только инвалидирует ключ."
+  - p: |-
+      Cache-aside — не единственный вариант; остальные отличаются тем, кто и когда пишет в кеш:
+
+      | Паттерн | Кто пишет в кеш | Плюс | Минус |
+      |---|---|---|---|
+      | Cache-aside | приложение при промахе | просто, кеш не критичен | первый запрос медленный |
+      | Read-through | кеш-слой сам из БД | код проще | нужна библиотека/прокси |
+      | Write-through | при каждой записи | кеш всегда свежий | запись медленнее |
+      | Write-behind | кеш, в БД потом | быстрая запись | потеря при сбое |
+  - h: "Инвалидация: почему DEL, а не SET"
+  - p: "Если при записи класть новое значение в кеш, две параллельные записи могут завершиться в разном порядке в БД и в Redis — и в кеше навсегда (до TTL) останется проигравшая версия. Удаление идемпотентно и такую гонку убирает, но остаётся другая, более редкая:"
+  - diagram: |
+      sequenceDiagram
+        participant Rd as Читатель
+        participant W as Писатель
+        participant R as Redis
+        participant DB as БД
+        Rd->>R: GET (промах)
+        Rd->>DB: SELECT: старое значение
+        W->>DB: UPDATE: новое значение
+        W->>R: DEL
+        Rd->>R: SET старое значение
+        Note over Rd,DB: кеш устарел до истечения TTL
+    caption: "Медленный читатель кладёт в кеш значение, прочитанное до записи."
+  - p: "Поэтому TTL — обязательная страховка, а не опция. Дополнительно применяют повторное удаление с задержкой (delayed double delete), версию в значении или инвалидацию из потока изменений БД (CDC, например Debezium), чтобы не зависеть от того, что каждое место записи в коде не забыло про `DEL`."
+  - h: "Cache stampede и другие проблемы"
+  - p: "- **Stampede (dog-pile)**: горячий ключ истёк, и сотни запросов одновременно идут в БД за одним и тем же. Защита: замок на пересборку (`SET lock NX EX`) — в БД идёт один, остальные ждут; досрочное обновление незадолго до истечения (probabilistic early expiration) или отдача устаревшего значения, пока фон пересобирает (stale-while-revalidate).\n- **Лавина (avalanche)**: много ключей, положенных одновременно, истекают в одну секунду. Лечится случайной добавкой к TTL (jitter).\n- **Penetration**: запросы несуществующих id каждый раз доходят до БД. Кешируйте отрицательный ответ на короткий TTL или отсекайте фильтром Блума.\n- **Вытеснение**: по умолчанию `maxmemory-policy noeviction` — когда память упирается в лимит `maxmemory`, записи падают с ошибкой. Для чистого кеша ставят `allkeys-lru` или `allkeys-lfu`."
+  - h: "Пример: cache-aside с защитой от stampede"
+  - p: "50 потоков одновременно запрашивают пользователя при пустом кеше. Замок через `SET NX` пропускает в БД только один поток; остальные ждут и читают готовое значение. Чтобы пример запускался без сервера, Redis заменён классом с тем же API, что у `redis-py`:"
+  - code: |
+      import json
+      import random
+      import threading
+      import time
+
+
+      class FakeRedis:
+          """Минимум API redis-py в памяти: get, set(nx, ex), delete."""
+
+          def __init__(self):
+              self.data, self.mu = {}, threading.Lock()
+
+          def _alive(self, key):
+              item = self.data.get(key)
+              return item if item and item[1] > time.monotonic() else None
+
+          def get(self, key):
+              with self.mu:
+                  item = self._alive(key)
+                  return item[0] if item else None
+
+          def set(self, key, value, nx=False, ex=3600):
+              with self.mu:
+                  if nx and self._alive(key):
+                      return None
+                  self.data[key] = (value, time.monotonic() + ex)
+                  return True
+
+          def delete(self, key):
+              with self.mu:
+                  self.data.pop(key, None)
+
+
+      r = FakeRedis()
+      DB = {1: {"id": 1, "name": "Ann"}}
+      db_calls = 0
+
+
+      def load_user(uid):
+          global db_calls
+          db_calls += 1
+          time.sleep(0.05)  # медленный запрос в БД
+          return dict(DB[uid])
+
+
+      def get_user(uid):
+          key = f"user:{uid}"
+          while True:
+              cached = r.get(key)
+              if cached is not None:  # не `if cached:` — пустое значение тоже ответ
+                  return json.loads(cached)
+              # промах: пересобирает только тот, кто взял замок
+              if r.set(f"lock:{key}", "1", nx=True, ex=10):
+                  try:
+                      cached = r.get(key)  # пока ждали, могли уже положить
+                      if cached is not None:
+                          return json.loads(cached)
+                      user = load_user(uid)
+                      ttl = 300 + random.randint(0, 60)  # jitter против лавины
+                      r.set(key, json.dumps(user), ex=ttl)
+                      return user
+                  finally:
+                      r.delete(f"lock:{key}")
+              time.sleep(0.01)  # остальные ждут готовое значение, а не идут в БД
+
+
+      def update_user(uid, name):
+          DB[uid]["name"] = name  # 1) пишем в источник истины
+          r.delete(f"user:{uid}")  # 2) удаляем, а не обновляем ключ
+
+
+      results = []
+      threads = [threading.Thread(target=lambda: results.append(get_user(1)))
+                 for _ in range(50)]
+      for t in threads:
+          t.start()
+      for t in threads:
+          t.join()
+      print("requests:", len(results), "db calls:", db_calls)
+
+      update_user(1, "Bob")
+      print(get_user(1)["name"], "db calls:", db_calls)
     lang: python
-  - warning: "Кеширование без чёткой политики устаревания приводит к трудноуловимым багам. Определите допустимую рассинхронизацию для каждого вида данных и не кешируйте то, что должно быть строго актуальным (баланс)."
+    runnable: true
+    expect: "requests: 50 db calls: 1\nBob db calls: 2\n"
+  - warning: "Замок из примера упрощён. В реальном Redis снимайте замок только если он ваш: кладите в значение случайный токен и удаляйте Lua-скриптом «сравнить и удалить», иначе поток, чья загрузка дольше TTL замка, удалит чужой замок. TTL замка обязателен — иначе упавший процесс заблокирует ключ навсегда. И не кешируйте данные, которые должны быть строго актуальными (баланс, остатки при списании): определите для каждого вида данных допустимое время рассинхронизации."
+  - info: "Уточняющие вопросы: почему при записи удаляют ключ, а не обновляют его; что будет с БД, если Redis перезапустится с пустой памятью (холодный кеш — тот же stampede, прогревают заранее или ограничивают конкурентность); как инвалидировать списки и агрегаты, зависящие от многих объектов (версия в имени ключа, теги); чем `allkeys-lru` отличается от `volatile-lru`."
 sources:
-  - https://redis.io/docs/latest/develop/use/client-side-caching/
   - https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside
+  - https://redis.io/docs/latest/develop/reference/eviction/
+  - https://redis.io/docs/latest/commands/set/
+  - https://redis.io/docs/latest/develop/use/client-side-caching/

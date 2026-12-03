@@ -6,11 +6,62 @@ companies: []
 question:
 - p: 'Дан DataFrame user типа string, order_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; order_id уникален. Для каждого пользователя верните все строки с минимальным ts, включая совпадающие времена, в порядке user и order_id. Пример A: (1,10:00),(2,10:00),(3,11:00) → ID 1 и 2; B: одна строка → она же. Пустой вход даёт пустой результат.'
 answer:
-- p: Вычислите минимальное время по группе через transform('min'), сравните каждую строку с ним и отсортируйте оставшиеся строки.
+- p: |-
+    Вычислите минимальное время в группе через `groupby('user')['ts'].transform('min')`, оставьте строки, у которых ts равен этому минимуму, и отсортируйте по user и order_id. Так в ответ попадают все строки с совпадающим минимальным временем, а не один произвольный «победитель».
 - h: Ход решения
-- p: Transform возвращает минимальное значение в том же индексе, что и исходная таблица, поэтому маска отбирает все строки с минимальным временем, а не одного произвольного победителя. При одинаковых временах несколько заказов остаются разными благодаря order_id. Сортировка результата по user и order_id задаёт стабильный контракт выдачи независимо от исходного порядка. Пустая таблица остаётся пустой. Поскольку по условию ts заполнен, не возникает вопроса, должны ли строки с NaT участвовать в сравнении; при изменении схемы это нужно определить отдельно.
-- code: "import pandas as pd\n\ndef earliest(df):\n    first=df.groupby('user')['ts'].transform('min')\n    return df.loc[df['ts'].eq(first)].sort_values(['user','order_id']).reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'order_id':pd.Series([1,2,3,4],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 12:00Z'],utc=True)})\nassert earliest(df)['order_id'].tolist()==[1,2,4]\nassert earliest(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    - `transform('min')` возвращает Series с тем же индексом, что и исходная таблица: каждой строке сопоставлен минимум её группы. Поэтому сравнение `df['ts'].eq(first)` — обычная построчная маска.
+    - Маска сохраняет все совпадения с минимумом: несколько заказов в одно время остаются разными строками благодаря order_id.
+    - Сортировка по user и order_id задаёт стабильный контракт выдачи, не зависящий от исходного порядка строк.
+
+    Сложность O(n) на transform и O(m log m) на сортировку результата. Пустая таблица остаётся пустой.
+- p: |-
+    Пример: колонка first — результат transform.
+
+    | user | order_id | ts | first | в ответе |
+    |---|---|---|---|---|
+    | A | 1 | 10:00 | 10:00 | да |
+    | A | 2 | 10:00 | 10:00 | да |
+    | A | 3 | 11:00 | 10:00 | нет |
+    | B | 4 | 12:00 | 12:00 | да |
+- code: |
+    import pandas as pd
+
+
+    def earliest(df):
+        first = df.groupby("user")["ts"].transform("min")
+        out = df.loc[df["ts"].eq(first)]
+        return out.sort_values(["user", "order_id"]).reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "B", "A", "A"], dtype="string"),
+        "order_id": pd.Series([3, 4, 2, 1], dtype="Int64"),
+        "ts": pd.to_datetime(
+            ["2026-01-01 11:00Z", "2026-01-01 12:00Z",
+             "2026-01-01 10:00Z", "2026-01-01 10:00Z"], utc=True),
+    })
+    assert earliest(df)["order_id"].tolist() == [1, 2, 4]
+    assert earliest(df.iloc[:0]).empty
+
+    # эквивалент через rank: всем строкам с минимумом достаётся ранг 1
+    rank = df.groupby("user")["ts"].rank(method="min")
+    alt = df.loc[rank.eq(1)].sort_values(["user", "order_id"])
+    assert alt["order_id"].tolist() == [1, 2, 4]
+    print("ok")
   lang: python
-- warning: drop_duplicates(keep='first') оставил бы только одну из строк с одинаковым минимальным временем и нарушил условие.
+- h: Альтернативы
+- p: |-
+    - `rank(method='min') == 1` — то же самое и легко обобщается до «строки с двумя самыми ранними моментами» (`rank(method='dense') <= 2`).
+    - Слияние с таблицей минимумов: `df.merge(df.groupby('user', as_index=False)['ts'].min())` — тоже верно, но теряет исходный индекс и делает лишнее соединение.
+    - `idxmin()`, `drop_duplicates('user')` и `nsmallest(1)` по группе возвращают одну строку и ничьи теряют; у `nsmallest` ничьи сохраняет только `keep='all'`.
+- warning: |-
+    `drop_duplicates(keep='first')` или `idxmin()` оставят одну из строк с одинаковым минимальным временем и нарушат условие. Если в будущем ts сможет быть NaT: `transform('min')` пропускает NaT, строки с NaT не равны минимуму и отбросятся, а группа целиком из NaT исчезнет из ответа — это поведение нужно согласовать явно.
+- info: |-
+    Уточняющие вопросы:
+    - Почему не `sort_values('ts').groupby('user').head(1)`? Возвращает ровно одну строку и выбирает её по порядку сортировки, то есть произвольно при ничьей.
+    - Что если ts из разных источников отличаются на миллисекунды? Решить, сравнивать ли с точностью до секунды (`dt.floor('s')`).
+    - Как сделать то же в SQL? В подзапросе `RANK() OVER (PARTITION BY user_id ORDER BY ts) AS r`, снаружи `WHERE r = 1`: оконную функцию нельзя фильтровать прямо в WHERE.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html

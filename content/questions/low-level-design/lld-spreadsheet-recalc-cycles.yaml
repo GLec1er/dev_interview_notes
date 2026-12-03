@@ -15,28 +15,146 @@ question:
 
     - Некорректный текст, не являющийся числом или формулой, — `ValueError` до изменения состояния.
 
-    - Пример: `A1=2`, `B1==A1*3`, `C1==B1+A1` -> `C1 = 8`; после `A1=3` -> `B1 = 9`, `C1 = 12`.'
+    - Пример: `set(A1, 2)`, `set(B1, =A1*3)`, `set(C1, =B1+A1)` → `C1 = 8`; после `set(A1, 3)` → `B1 = 9`, `C1 = 12`.'
 answer:
-- p: Таблица хранит исходный текст, вычисленное значение, зависимости ячейки и обратные зависимости. При `set` сначала проверяется цикл (достижима ли редактируемая ячейка из новых ссылок), затем обновляются графы, затем затронутые ячейки вычисляются в топологическом порядке — обратном постпорядку обхода по обратным зависимостям от изменённой ячейки.
+- p: 'Таблица хранит для каждой ячейки исходный текст, вычисленное значение, прямые зависимости (`deps`) и обратные (`rdeps`). `set` сначала проверяет цикл (достижима ли редактируемая ячейка из её новых ссылок), только потом меняет граф, а затем пересчитывает затронутые ячейки в топологическом порядке — обратном постпорядку DFS по `rdeps` от изменённой ячейки. Так каждая зависимая ячейка вычисляется ровно один раз и после всех своих зависимостей.'
+- h: Ход set по шагам
+- diagram: |
+    flowchart TB
+      A["set(cell, text)"] --> B["разбор: число, формула<br/>или ValueError"]
+      B --> C["DFS по deps от новых ссылок"]
+      C -->|"дошли до cell"| X["CycleError,<br/>состояние не тронуто"]
+      C -->|"цикла нет"| D["переподключить deps и rdeps"]
+      D --> E["DFS по rdeps от cell:<br/>постпорядок"]
+      E --> F["вычислить в обратном<br/>постпорядке"]
+  caption: 'Все проверки, которые могут бросить исключение, идут до первой записи в состояние — отсюда атомарность set.'
 - h: Состояние и инварианты
-- p: 'Граф зависимостей хранится в двух словарях: `deps[c]` — что читает `c`, `rdeps[x]` — кто читает `x`. Инвариант: они зеркальны. Значение каждой ячейки согласовано со значениями её зависимостей после каждого `set`. Порядок пересчёта — топологический: ячейка вычисляется после всех своих зависимостей, которые попали в затронутое множество; обратный постпорядок DFS по `rdeps` даёт именно такой порядок, а число вычислений равно размеру затронутого множества.'
+- p: 'Граф зависимостей хранится в двух словарях: `deps[c]` — что читает `c`, `rdeps[x]` — кто читает `x`. Инвариант: они зеркальны, и в графе нет циклов. Значение каждой ячейки согласовано со значениями её зависимостей после каждого `set`. Обратный постпорядок DFS по `rdeps` — топологический порядок затронутого подграфа: ячейка попадает в постпорядок только после всех, кто от неё зависит, значит в обратном порядке она идёт раньше них.'
+- p: |-
+    Граф после того, как заданы четыре ячейки:
+
+    | Ячейка | Формула | deps | rdeps |
+    |---|---|---|---|
+    | A1 | 1 | — | B1, C1 |
+    | B1 | =A1*3 | A1 | C1, E1 |
+    | C1 | =B1+A1 | A1, B1 | E1 |
+    | E1 | =C1+B1 | B1, C1 | — |
+- p: 'Изменили `A1`: постпорядок DFS по `rdeps` из `A1` — `E1, C1, B1, A1`, обратный — `A1, B1, C1, E1`. Ромб `A1 → B1 → C1` и `A1 → C1` не приводит к двойному вычислению `C1`: DFS помечает посещённые ячейки, поэтому `evals == 4`. Стоимость `set` — O(V + E) по затронутому подграфу плюс проверка цикла по подграфу, который читает новая формула.'
 - h: Атомарность и циклы
-- p: 'Проверка цикла делается до записи: из новых ссылок идём по `deps`; если достигли редактируемую ячейку — цикл. Самоссылка `A1 = A1+1` ловится тем же правилом. Благодаря этому состояние никогда не содержит цикла, а значит, обход по `rdeps` завершается. Ошибки вычисления — это значения, а не исключения: таблица обязана оставаться рабочей, когда одна формула сломана.'
+- p: 'Проверка цикла делается до записи: из новых ссылок идём по `deps`; если дошли до редактируемой ячейки — цикл. Самоссылка `A1 = A1+1` ловится тем же правилом. Поэтому граф никогда не содержит цикла, и обход по `rdeps` всегда завершается. Ошибки вычисления — это значения (`#DIV/0!`, `#ERR!`), а не исключения: таблица обязана оставаться рабочей, когда одна формула сломана, а ошибка зависимости наследуется по цепочке.'
 - h: Безопасность вычисления
-- p: 'Здесь формула вычисляется подстановкой чисел и `eval` с пустыми builtins, но только после проверки по белому списку символов; возведение в степень запрещено (`**` в `eval` позволяет вычислить `9**9**9**9` и повесить процесс). В боевой реализации используйте собственный разбор выражений: он безопаснее и даёт места ошибок. Диапазоны `SUM(A1:A9)`, множество зависимостей по диапазону и ленивый пересчёт — естественные расширения.'
-- h: Тесты
-- p: Цепочка зависимостей, пересчёт после изменения; ромбовидная зависимость вычисляется один раз; цикл отвергается без изменений; ошибка деления распространяется; очистка ячейки и перенаправление зависимостей; счётчик вычислений.
+- p: 'Здесь формула вычисляется подстановкой чисел и `eval` с пустыми builtins, но только после проверки по белому списку символов; `**` запрещено (`9**9**9**9` повесит процесс). Белый список не спасает от всего: `=e` даёт `NameError`, `=()` — кортеж вместо числа, поэтому ловим любое исключение и проверяем тип результата, иначе ошибка вылетела бы из `set` уже после изменения графа. В боевой реализации пишут собственный разбор выражений (рекурсивный спуск): он безопаснее и сам выдаёт список ссылок.'
 - h: Реализация и тесты
-- code: "import re\nREF = re.compile(r\"[A-Z]+[0-9]+\")\nOK = re.compile(r\"[0-9\\s.+\\-*/()e]*\")\nclass CycleError(Exception): pass\nclass Sheet:\n    def __init__(self): self.src, self.val, self.deps, self.rdeps, self.evals = {}, {}, {}, {}, 0\n    def get(self, cell): return self.val.get(cell, 0)\n    def _eval(self, c):\n        self.evals += 1\n        t = self.src.get(c, \"\")\n        if not t.startswith(\"=\"): self.val[c] = float(t) if t else 0; return\n        vals = [self.get(r) for r in self.deps[c]]\n        errs = [v for v in vals if isinstance(v, str)]\n        if errs: self.val[c] = errs[0]; return\n        expr = REF.sub(lambda m: repr(float(self.get(m.group()))), t[1:])\n        try:\n            if \"**\" in expr or not OK.fullmatch(expr): raise SyntaxError\n            self.val[c] = eval(expr, {\"__builtins__\": {}})\n        except ZeroDivisionError: self.val[c] = \"#DIV/0!\"\n        except (SyntaxError, ArithmeticError): self.val[c] = \"#ERR!\"\n    def set(self,\
-    \ cell, text):\n        new = set(REF.findall(text)) if text.startswith(\"=\") else set()\n        if not text.startswith(\"=\") and text:\n            float(text)\n        stack, seen = list(new), set()\n        while stack:\n            x = stack.pop()\n            if x == cell: raise CycleError(cell)\n            if x not in seen: seen.add(x); stack.extend(self.deps.get(x, ()))\n        for d in self.deps.get(cell, ()): self.rdeps[d].discard(cell)\n        self.deps[cell] = new\n        for d in new: self.rdeps.setdefault(d, set()).add(cell)\n        if text: self.src[cell] = text\n        else: self.src.pop(cell, None)\n        order, mark = [], set()\n        def dfs(c):\n            mark.add(c)\n            for r in sorted(self.rdeps.get(c, ())):\n                if r not in mark: dfs(r)\n            order.append(c)\n        dfs(cell)\n        for c in reversed(order): self._eval(c)\ns = Sheet(); s.set(\"A1\", \"2\"); s.set(\"B1\", \"=A1*3\"); s.set(\"C1\", \"=B1+A1\")\nassert\
-    \ (s.get(\"B1\"), s.get(\"C1\")) == (6, 8)\ns.evals = 0; s.set(\"D1\", \"7\"); assert s.evals == 1\ns.evals = 0; s.set(\"A1\", \"3\"); assert (s.get(\"B1\"), s.get(\"C1\")) == (9, 12) and s.evals == 3\ns.set(\"E1\", \"=C1+B1\"); s.evals = 0; s.set(\"A1\", \"1\"); assert s.evals == 4 and s.get(\"E1\") == 3 + 4\nbefore = dict(s.val)\nfor c, f in [(\"A1\", \"=C1\"), (\"B1\", \"=E1*2\"), (\"A1\", \"=A1+1\")]:\n    try: s.set(c, f); assert False\n    except CycleError: pass\nassert s.val == before and s.src[\"A1\"] == \"1\" and \"E1\" not in s.deps[\"B1\"] and s.deps[\"A1\"] == set()\ns.set(\"F1\", \"=A1/(A1-1)\"); assert s.get(\"F1\") == \"#DIV/0!\"\ns.set(\"G1\", \"=F1+1\"); assert s.get(\"G1\") == \"#DIV/0!\"\ns.set(\"A1\", \"5\"); assert s.get(\"F1\") == 1.25 and s.get(\"G1\") == 2.25\ns.set(\"H1\", \"=A1+\"); assert s.get(\"H1\") == \"#ERR!\"\ns.set(\"H1\", \"=9**9**9**9\"); assert s.get(\"H1\") == \"#ERR!\"\ns.set(\"B1\", \"\"); assert s.get(\"B1\") == 0 and s.get(\"C1\") == 5\ntry:\
-    \ s.set(\"Z9\", \"abc\"); assert False\nexcept ValueError: pass\nassert \"Z9\" not in s.src\nprint(\"ok\")\n"
+- p: 'Тесты: цепочка зависимостей и пересчёт; ромб вычисляется один раз; три вида цикла отвергаются без изменений; деление на ноль распространяется и исчезает после исправления; неправильные формулы дают `#ERR!`; очистка ячейки; некорректный текст — `ValueError` без записи.'
+- code: |
+    import re
+
+    REF = re.compile(r"[A-Z]+[0-9]+")
+    SAFE = re.compile(r"[0-9\s.+\-*/()e]*")  # 'e' — для repr(1e+20)
+
+
+    class CycleError(Exception):
+        pass
+
+
+    class Sheet:
+        def __init__(self):
+            self.src, self.val, self.deps, self.rdeps = {}, {}, {}, {}
+            self.evals = 0
+
+        def get(self, cell):
+            return self.val.get(cell, 0)
+
+        def _eval(self, c):
+            self.evals += 1
+            t = self.src.get(c, "")
+            if not t.startswith("="):
+                self.val[c] = float(t) if t else 0
+                return
+            errs = [v for r in sorted(self.deps[c]) if isinstance(v := self.get(r), str)]
+            if errs:  # ошибка зависимости наследуется
+                self.val[c] = errs[0]
+                return
+            expr = REF.sub(lambda m: repr(float(self.get(m.group()))), t[1:])
+            try:
+                if "**" in expr or not SAFE.fullmatch(expr):
+                    raise SyntaxError(expr)
+                v = eval(expr, {"__builtins__": {}})
+                if type(v) not in (int, float):  # например, '=()' даёт кортеж
+                    raise TypeError(v)
+                self.val[c] = v
+            except ZeroDivisionError:
+                self.val[c] = "#DIV/0!"
+            except Exception:  # SyntaxError, NameError ('=e'), TypeError, ...
+                self.val[c] = "#ERR!"
+
+        def set(self, cell, text):
+            is_formula = text.startswith("=")
+            if text and not is_formula:
+                float(text)  # ValueError до любых изменений
+            new = set(REF.findall(text)) if is_formula else set()
+            stack, seen = list(new), set()  # цикл: достижима ли cell из новых ссылок
+            while stack:
+                x = stack.pop()
+                if x == cell:
+                    raise CycleError(cell)
+                if x not in seen:
+                    seen.add(x)
+                    stack.extend(self.deps.get(x, ()))
+            for d in self.deps.get(cell, ()):  # переподключаем граф
+                self.rdeps[d].discard(cell)
+            self.deps[cell] = new
+            for d in new:
+                self.rdeps.setdefault(d, set()).add(cell)
+            if text:
+                self.src[cell] = text
+            else:
+                self.src.pop(cell, None)
+            order, mark = [], set()  # постпорядок DFS по rdeps
+
+            def dfs(c):
+                mark.add(c)
+                for r in sorted(self.rdeps.get(c, ())):
+                    if r not in mark:
+                        dfs(r)
+                order.append(c)
+
+            dfs(cell)
+            for c in reversed(order):  # обратный постпорядок = топологический
+                self._eval(c)
+
+
+    s = Sheet()
+    s.set("A1", "2"); s.set("B1", "=A1*3"); s.set("C1", "=B1+A1")
+    assert (s.get("B1"), s.get("C1")) == (6, 8)
+    s.evals = 0; s.set("D1", "7"); assert s.evals == 1
+    s.evals = 0; s.set("A1", "3")
+    assert (s.get("B1"), s.get("C1")) == (9, 12) and s.evals == 3
+    s.set("E1", "=C1+B1"); s.evals = 0; s.set("A1", "1")
+    assert s.evals == 4 and s.get("E1") == 3 + 4   # ромб: каждая ячейка один раз
+    before = dict(s.val)
+    for c, f in [("A1", "=C1"), ("B1", "=E1*2"), ("A1", "=A1+1")]:
+        try: s.set(c, f); assert False
+        except CycleError: pass
+    assert s.val == before and s.src["A1"] == "1"
+    assert "E1" not in s.deps["B1"] and s.deps["A1"] == set()
+    s.set("F1", "=A1/(A1-1)"); assert s.get("F1") == "#DIV/0!"
+    s.set("G1", "=F1+1"); assert s.get("G1") == "#DIV/0!"
+    s.set("A1", "5"); assert s.get("F1") == 1.25 and s.get("G1") == 2.25
+    for bad in ("=A1+", "=9**9**9**9", "=e", "=()", "=__import__"):
+        s.set("H1", bad); assert s.get("H1") == "#ERR!", bad
+    s.set("B1", ""); assert s.get("B1") == 0 and s.get("C1") == 5
+    try: s.set("Z9", "abc"); assert False
+    except ValueError: pass
+    assert "Z9" not in s.src
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не вычисляйте всю таблицу целиком после каждого `set` и не вычисляйте ячейку до её зависимостей: получите устаревшие значения. Проверку цикла нужно делать до записи в граф, иначе таблица остаётся в состоянии с циклом, на котором зависает любой пересчёт. Не вызывайте `eval` без белого списка символов: степень и произвольные имена превращают формулу в инструмент для зависания.'
+- warning: 'Не пересчитывайте всю таблицу после каждого `set` и не вычисляйте ячейку до её зависимостей: получите лишнюю работу или устаревшие значения. Проверку цикла делайте до записи в граф, иначе таблица останется с циклом, на котором зависает любой пересчёт. Рекурсивный DFS упадёт с `RecursionError` на цепочке длиннее ~1000 ячеек — в продакшене обход делают итеративным.'
+- info: 'Уточняющие вопросы интервьюера: как добавить диапазоны `SUM(A1:A100)` (зависимость от диапазона, а не от каждой ячейки); как сделать ленивый пересчёт (помечать грязными и вычислять при `get`); как отменять изменения (undo-стек из пар «ячейка, старый текст»); что делать с волатильными функциями вроде `NOW()`. В стандартной библиотеке есть `graphlib.TopologicalSorter` — он выдаёт топологический порядок и сам находит циклы.'
 sources:
 - https://docs.python.org/3/library/re.html#re.Pattern.fullmatch
 - https://docs.python.org/3/library/graphlib.html

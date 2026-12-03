@@ -6,11 +6,74 @@ companies: []
 question:
 - p: 'Даны customers с id типа Int64 и orders с order_id и customer_id типа Int64. ID клиентов и заказов заполнены и уникальны в своих таблицах, customer_id может быть NA или отсутствовать в customers. Верните таблицу order_count и customers_count: сколько существующих клиентов имеют каждое число заказов, включая ноль. Лишние заказы игнорируйте. Пример три клиента, у первого два заказа, у второго один → (0,1),(1,1),(2,1).'
 answer:
-- p: Посчитайте заказы по customer_id, присоедините счётчики к customers слева, заполните отсутствующий счётчик нулём и сгруппируйте клиентов по полученному числу.
-- h: Ход решения
-- p: Агрегирование заказов до соединения создаёт не более одной строки на ключ и предотвращает размножение клиентов. Левое соединение сохраняет клиентов без заказов, для которых отсутствующий счётчик означает именно ноль. Заказы с неизвестным клиентом не находят строку слева и не влияют на распределение. После соединения на каждого клиента приходится одна строка, поэтому размер группы order_count равен числу клиентов. Пустая таблица клиентов даёт пустой результат; при пустых заказах все клиенты попадают в группу 0. Типы счётчиков приводятся к Int64.
-- code: "import pandas as pd\n\ndef distribution(customers,orders):\n    counts=orders.groupby('customer_id').size().rename('order_count').reset_index()\n    x=customers.merge(counts,left_on='id',right_on='customer_id',how='left',validate='one_to_one')\n    x['order_count']=x['order_count'].fillna(0).astype('Int64')\n    out=x.groupby('order_count',as_index=False).size().rename(columns={'size':'customers_count'})\n    out['customers_count']=out['customers_count'].astype('Int64')\n    return out.sort_values('order_count').reset_index(drop=True)\n\ncustomers=pd.DataFrame({'id':pd.Series([1,2,3],dtype='Int64')})\norders=pd.DataFrame({'order_id':pd.Series([1,2,3,4],dtype='Int64'),'customer_id':pd.Series([1,1,2,9],dtype='Int64')})\nassert distribution(customers,orders).values.tolist()==[[0,1],[1,1],[2,1]]\nassert distribution(customers,orders.iloc[:0]).values.tolist()==[[0,3]]\nassert distribution(customers.iloc[:0],orders).empty\nprint('ok')"
+- p: |-
+    Сначала сверните заказы до счётчика на клиента (`groupby('customer_id').size()`), затем присоедините его к customers **левым** соединением, заполните пропуск нулём и посчитайте, сколько клиентов приходится на каждое значение счётчика. Левое соединение от таблицы клиентов даёт группу «0 заказов» и само отбрасывает заказы без существующего клиента.
+- h: Цепочка операций
+- diagram: |
+    flowchart TB
+      O["orders"] --> C["groupby customer_id → size<br/>одна строка на клиента"]
+      K["customers"] --> M["left merge по id"]
+      C --> M
+      M --> F["fillna(0): нет заказов → 0"]
+      F --> G["groupby order_count → size"]
+      G --> R["order_count, customers_count"]
+  caption: Агрегация до соединения гарантирует ровно одну строку на клиента после merge.
+- p: |-
+    Почему именно в таком порядке:
+    - **Агрегация до merge.** После неё у каждого customer_id ровно одна строка; `validate='one_to_one'` это проверяет и упадёт с MergeError, если в customers окажутся дубли id. Клиенты не размножаются.
+    - **Левое соединение от customers.** Клиент без заказов остаётся строкой с NA в счётчике — это и есть ноль. Заказ с customer_id = NA (groupby по умолчанию отбрасывает NA-ключи) или с id, которого нет в customers, не находит пары и в распределение не попадает.
+    - **Вторая группировка.** После merge одна строка — один клиент, поэтому размер группы order_count равен числу клиентов.
+
+    Пустая таблица клиентов даёт пустой результат; при пустых заказах все клиенты попадают в группу 0.
+- p: |-
+    Пример: клиенты 1, 2, 3; заказы клиентов 1, 1, 2, «сирота» 9 и заказ без клиента (NA). Промежуточная таблица после merge и fillna:
+
+    | id | order_count |
+    |---|---|
+    | 1 | 2 |
+    | 2 | 1 |
+    | 3 | 0 (было NA) |
+
+    Распределение: (0, 1), (1, 1), (2, 1). Заказы клиента 9 и с NA в ответ не попали.
+- code: |
+    import pandas as pd
+
+
+    def distribution(customers, orders):
+        counts = (orders.groupby("customer_id").size()
+                  .rename("order_count").reset_index())
+        x = customers.merge(counts, left_on="id", right_on="customer_id",
+                            how="left", validate="one_to_one")
+        x["order_count"] = x["order_count"].fillna(0).astype("Int64")
+        out = x.groupby("order_count", as_index=False).size()
+        out = out.rename(columns={"size": "customers_count"})
+        out["customers_count"] = out["customers_count"].astype("Int64")
+        return out.sort_values("order_count").reset_index(drop=True)
+
+
+    customers = pd.DataFrame({"id": pd.Series([1, 2, 3], dtype="Int64")})
+    orders = pd.DataFrame({
+        "order_id": pd.Series([1, 2, 3, 4, 5], dtype="Int64"),
+        "customer_id": pd.Series([1, 1, 2, 9, None], dtype="Int64"),
+    })
+    res = distribution(customers, orders)
+    assert res.values.tolist() == [[0, 1], [1, 1], [2, 1]]
+    assert distribution(customers, orders.iloc[:0]).values.tolist() == [[0, 3]]
+    assert distribution(customers.iloc[:0], orders).empty
+
+    # короче через map: индекс value_counts работает как левое соединение
+    per_customer = customers["id"].map(orders["customer_id"].value_counts())
+    alt = per_customer.fillna(0).astype("Int64").value_counts().sort_index()
+    assert alt.tolist() == res["customers_count"].tolist()
+    print("ok")
   lang: python
-- warning: Подсчёт строк после прямого left merge требует аккуратно отличать искусственную строку без заказа. Здесь заказы агрегируются заранее.
+- warning: |-
+    Частая ошибка — сделать `customers.merge(orders, how='left')` и посчитать `size()` по клиенту: клиент без заказов даст строку из NA и получит счётчик 1 вместо 0. Если считать после такого merge, нужен `count()` по order_id (он не считает NA). Вторая ошибка — начать с orders: тогда клиенты с нулём заказов исчезнут из распределения.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Нужны ли в выдаче значения счётчика, у которых 0 клиентов (например, ни у кого нет ровно 3 заказов)? Тогда `reindex(range(max_count + 1), fill_value=0)`.
+    - Что, если в customers есть дубли id? `validate` упадёт — и это правильно: данные надо чистить, а не молча удваивать.
+    - Как то же сделать в SQL? LEFT JOIN подзапроса с COUNT по customer_id, COALESCE(cnt, 0) и внешний GROUP BY.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.map.html

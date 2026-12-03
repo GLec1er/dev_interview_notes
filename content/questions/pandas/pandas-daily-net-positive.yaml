@@ -6,11 +6,60 @@ companies: []
 question:
 - p: Даны account типа string, day типа datetime64[ns] без времени и amount типа Float64; account и day заполнены, amount может быть NA. Для каждой пары счёт-день верните сумму известных amount и их количество, только если сумма строго положительна. Группа только из NA не выводится. Пример 5,−2,NA → сумма 3 и count 2; 5,−5 → нет строки. Сортировка по account и day.
 answer:
-- p: Сгруппируйте по account,day, вычислите sum(min_count=1) и count, затем отберите положительную сумму.
+- p: |-
+    Сгруппируйте по паре (account, day), посчитайте по amount `sum(min_count=1)` и `count()` и оставьте строки со строго положительной суммой. NA не участвует ни в сумме, ни в количестве, а группа только из NA получает сумму NA и отсекается фильтром.
 - h: Ход решения
-- p: Sum с min_count=1 возвращает NA, когда известных значений нет, и такая группа не проходит фильтр. Count игнорирует NA, но считает известный ноль. Положительные и отрицательные значения суммируются со знаком, а строгая граница исключает нулевой итог. Группировка по двум ключам не смешивает дни и счета. Пустой вход даёт пустой результат. Неизвестные значения по условию исключаются из суммы; если они означают неучтённые движения, бизнес-семантика может требовать отдельного статуса.
-- code: "import pandas as pd\n\ndef positive_days(df):\n    g=df.groupby(['account','day'])['amount']\n    out=pd.DataFrame({'total':g.sum(min_count=1),'count':g.count()}).reset_index()\n    out['count']=out['count'].astype('Int64')\n    return out.loc[out['total'].gt(0).fillna(False)].sort_values(['account','day']).reset_index(drop=True)\n\ndf=pd.DataFrame({'account':pd.Series(['A','A','A','A','A','B'],dtype='string'),'day':pd.to_datetime(['2026-01-01']*3+['2026-01-02']*2+['2026-01-01']),'amount':pd.Series([5,-2,None,5,-5,None],dtype='Float64')})\nout=positive_days(df)\nassert len(out)==1 and out.loc[0,'total']==3 and out.loc[0,'count']==2\nassert positive_days(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    - **Ключ из двух колонок.** Один счёт в разные дни и разные счета в один день — разные группы.
+    - **sum(min_count=1).** Пропуски игнорируются; если известных значений нет, результат NA, а не 0. Сравнение NA > 0 даёт NA, и `fillna(False)` превращает его в «не брать».
+    - **count().** Считает только известные значения, включая известный ноль; `size()` посчитал бы и NA.
+    - **Строгое > 0.** Нулевая сумма (5 и −5) исключается.
+
+    Пустой вход даёт пустой результат. Сложность — O(n) на группировку.
+- p: |-
+    Пример: что получает каждая группа и попадает ли она в ответ.
+
+    | группа | amount | total | count | в ответе |
+    |---|---|---|---|---|
+    | A, 1 янв | 5, −2, NA | 3 | 2 | да |
+    | A, 2 янв | 5, −5 | 0 | 2 | нет |
+    | B, 1 янв | NA | NA | 0 | нет |
+- code: |
+    import pandas as pd
+
+
+    def positive_days(df):
+        g = df.groupby(["account", "day"])["amount"]
+        out = pd.DataFrame({"total": g.sum(min_count=1), "count": g.count()})
+        out = out.reset_index()
+        out["count"] = out["count"].astype("Int64")
+        keep = out["total"].gt(0).fillna(False)
+        return (out.loc[keep].sort_values(["account", "day"])
+                .reset_index(drop=True))
+
+
+    df = pd.DataFrame({
+        "account": pd.Series(["A", "A", "A", "A", "A", "B"], dtype="string"),
+        "day": pd.to_datetime(["2026-01-01"] * 3 + ["2026-01-02"] * 2
+                              + ["2026-01-01"]),
+        "amount": pd.Series([5, -2, None, 5, -5, None], dtype="Float64"),
+    })
+    out = positive_days(df)
+    assert len(out) == 1
+    assert out.loc[0, "total"] == 3 and out.loc[0, "count"] == 2
+    assert positive_days(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: Не заполняйте пропуски нулями до подсчёта известных значений. День с нулевой суммой исключается строгим сравнением.
+- h: Зачем min_count, если фильтр строгий
+- p: |-
+    При условии `> 0` версия с обычным `sum()` дала бы тот же ответ: группа из одних NA получит 0 и тоже отсечётся. Но стоит поменять условие на `>= 0` или «вывести все дни», и пустые группы превратятся в фиктивные нули. `min_count=1` делает семантику явной: «нет данных» не равно «сумма 0», и решение не ломается при изменении фильтра.
+- warning: |-
+    Не делайте `fillna(0)` до агрегации: сумма не изменится, но count начнёт считать пропуски известными значениями (для A, 1 янв получится 3 вместо 2). И не фильтруйте строки по `amount > 0` до группировки: условие относится к сумме дня, а не к отдельным движениям.
+- info: |-
+    Уточняющие вопросы:
+    - Что если day содержит время? Нормализовать через `dt.normalize()` и заранее договориться о часовом поясе, в котором считаются сутки.
+    - Можно ли через именованный `agg`? Да, но min_count придётся передать лямбдой (`lambda s: s.sum(min_count=1)`), а она медленнее встроенного агрегата.
+    - Если NA означает неучтённые движения, корректно ли вообще выводить сумму? Возможно, нужен отдельный статус «неполный день».
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.sum.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.count.html

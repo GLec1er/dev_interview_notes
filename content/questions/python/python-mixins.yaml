@@ -6,7 +6,8 @@ companies: []
 question:
   - p: "Что такое mixin-класс? Как правильно проектировать миксины, учитывая MRO?"
 answer:
-  - p: "Миксин это небольшой класс, который не предназначен для самостоятельного использования и добавляет одну возможность через множественное наследование (сериализация, логирование, сравнение). Он не хранит собственного состояния инициализации, не вызывает `__init__` родителей напрямую и использует `super()`, чтобы корректно работать в цепочке MRO."
+  - p: "Миксин это небольшой класс, который не предназначен для самостоятельного использования и добавляет одну возможность через множественное наследование (сериализация, логирование, сравнение). Хороший миксин узкий, обычно не имеет своего `__init__` (а если имеет, то кооперативный, с `**kwargs`), не вызывает методы родителей по имени класса и использует `super()`, чтобы корректно работать в цепочке MRO."
+  - p: "Примеры из стандартной библиотеки и фреймворков: `socketserver.ThreadingMixIn` (обработка запросов в потоках), `collections.abc.Mapping` как источник готовых методов, `LoginRequiredMixin` в Django. Название с суффиксом `Mixin` сразу говорит читателю: класс сам по себе не используется."
   - code: "import json\n\nclass JsonMixin:\n    def to_json(self):\n        return json.dumps(self.__dict__, sort_keys=True)\n\nclass ReprMixin:\n    def __repr__(self):\n        args = \", \".join(f\"{k}={v!r}\" for k, v in sorted(self.__dict__.items()))\n        return f\"{type(self).__name__}({args})\"\n\nclass User(JsonMixin, ReprMixin):\n    def __init__(self, name, age):\n        self.name = name\n        self.age = age\n\nu = User(\"ann\", 30)\nprint(u.to_json())\nprint(u)\n"
     lang: python
     runnable: true
@@ -17,7 +18,41 @@ answer:
     lang: python
     runnable: true
     expect: "BASE!\n['Service', 'Upper', 'Exclaim', 'Base', 'object']"
-  - warning: "Миксины скрыто зависят от того, что есть в классе-хозяине (например, `__dict__` или метод `get_id`). Документируйте требования или проверяйте в `__init_subclass__`. Если миксинов много и они связаны, лучше композиция."
+  - diagram: |
+      sequenceDiagram
+        participant U as Upper
+        participant E as Exclaim
+        participant B as Base
+        Note over U: Service().process()
+        U->>E: super().process()
+        E->>B: super().process()
+        B-->>E: вернул base
+        E-->>U: вернул base!
+        Note over U: итог BASE!
+    caption: "super() в Upper ведёт не к его родителю object, а к следующему классу в MRO экземпляра Service — к Exclaim."
+  - p: "Ключевой момент: `super()` означает «следующий класс в MRO объекта», а не «мой родитель». У `Upper` нет явных баз, но в составе `Service` его `super()` попадает в `Exclaim`. Поэтому порядок баз в объявлении задаёт порядок слоёв-обёрток: левый миксин оборачивает всё, что правее. Если хотя бы один слой забудет вызвать `super()`, цепочка на нём оборвётся, и классы правее (включая `Base`) не выполнятся."
+  - h: "Кооперативный __init__"
+  - code: |
+      class TimestampMixin:
+          def __init__(self, *args, created="2026-01-01", **kwargs):
+              super().__init__(*args, **kwargs)
+              self.created = created
+
+      class Model:
+          def __init__(self, name):
+              self.name = name
+
+      class Doc(TimestampMixin, Model):
+          pass
+
+      d = Doc("readme", created="2026-12-03")
+      print(d.name, d.created)
+    lang: python
+    runnable: true
+    expect: "readme 2026-12-03"
+  - p: "Миксин забирает из аргументов только своё (`created`), а остальное передаёт дальше по MRO через `super().__init__`. Если бы он вызвал `Model.__init__(self, ...)` напрямую, при добавлении ещё одного миксина часть цепочки молча пропускалась бы."
+  - warning: "Миксины скрыто зависят от того, что есть в классе-хозяине (например, `__dict__` или метод `get_id`): `JsonMixin` выше сломается на классе со `__slots__`. Документируйте требования или проверяйте в `__init_subclass__`. Если миксин поставить правее основного класса, его методы окажутся в MRO позже и ничего не переопределят. Если миксинов много и они связаны, лучше композиция."
+  - info: "Уточняющие вопросы интервьюера: чем миксин отличается от абстрактного базового класса (ABC задаёт контракт, миксин даёт готовую реализацию); что будет, если два миксина определяют один метод без `super()` (сработает только левый); почему миксин не стоит наследовать от основного базового класса."
 sources:
   - https://docs.python.org/3/tutorial/classes.html#multiple-inheritance
   - https://docs.python.org/3/library/functions.html#super

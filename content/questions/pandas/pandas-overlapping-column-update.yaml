@@ -6,11 +6,78 @@ companies: []
 question:
 - p: Есть исходная таблица items с id типа Int64, name типа string и price типа Float64 и таблица corrections с id типа Int64 и price типа Float64. ID в каждой таблице заполнены и уникальны. Для совпавших ID замените цену на цену исправления, включая явный NA; остальные цены сохраните. Лишние ID исправлений игнорируйте. Порядок и индекс items сохраните. Пример items (1,5),(2,8), corrections (1,NA),(3,4) → цены NA,8. Пустые corrections ничего не меняют.
 answer:
-- p: Соедините таблицы слева с indicator и validate='one_to_one', затем используйте признак совпавшей строки для выбора исправленной цены, даже если она NA.
-- h: Ход решения
-- p: 'Нельзя просто вызвать fillna или combine_first: они трактуют NA в исправлении как отсутствие исправления, хотя по условию это явная новая цена. Индикатор соединения различает отсутствие строки и найденную строку с NA. Левое соединение исключает лишние идентификаторы исправлений и сохраняет все исходные элементы. Временная позиция позволяет вернуть порядок и исходный индекс, даже если он повторяется. validate обнаружит дубли ID прежде, чем они размножат строки. Служебные имена _pos и price_fix зарезервированы и отсутствуют во входе.'
-- code: "import pandas as pd\n\ndef apply_corrections(items,corrections):\n    x = items.assign(_pos=range(len(items))).merge(corrections.rename(columns={'price':'price_fix'}),on='id',how='left',indicator=True,validate='one_to_one',sort=False)\n    x['price'] = x['price'].where(x['_merge'].eq('left_only'),x['price_fix']).astype('Float64')\n    out = x.sort_values('_pos').drop(columns=['_pos','price_fix','_merge'])\n    out.index = items.index\n    return out\n\nitems = pd.DataFrame({'id': pd.Series([1,2],dtype='Int64'),'name': pd.Series(['a','b'],dtype='string'),'price': pd.Series([5,8],dtype='Float64')})\nfix = pd.DataFrame({'id': pd.Series([1,3],dtype='Int64'),'price': pd.Series([None,4],dtype='Float64')})\nout=apply_corrections(items,fix)\nassert pd.isna(out.loc[0,'price']) and out.loc[1,'price']==8\nassert apply_corrections(items,fix.iloc[:0])['price'].tolist()==[5,8]\nprint('ok')"
+- p: 'Главное здесь — отличить «исправления нет» от «исправление есть и равно NA». Сделайте левый merge items с corrections с `indicator=True` и `validate="one_to_one"` и берите цену исправления там, где `_merge == "both"`, даже если она NA. Порядок и индекс items восстановите по временной позиции. Встроенные `update`, `combine_first` и `fillna` здесь не подходят: все они считают NA отсутствием значения.'
+- h: Почему не update и не combine_first
+- p: |-
+    На примере items (1, 5), (2, 8) и corrections (1, NA), (3, 4):
+
+    | способ | цена id 1 | цена id 2 | id 3 |
+    |---|---|---|---|
+    | нужно | NA | 8 | игнор |
+    | merge + indicator | NA | 8 | игнор |
+    | DataFrame.update | 5 | 8 | игнор |
+    | combine_first | 5 | 8 | добавлен |
+- p: |-
+    `DataFrame.update` по документации не переносит NA из другой таблицы, а `combine_first` в любом порядке заполняет пропуск значением из второй таблицы и вдобавок объединяет индексы, добавляя лишний id 3. Индикатор соединения различает две ситуации, которые в колонке price_fix выглядят одинаково (NA):
+
+    - `left_only` — строки исправления нет, цена остаётся прежней;
+    - `both` — строка есть, цена берётся из исправления, в том числе NA.
+
+    Левое соединение отбрасывает лишние id исправлений и сохраняет все товары. `validate="one_to_one"` проверяет уникальность id с обеих сторон: дубль в corrections иначе размножил бы товар. Короткая альтернатива без merge — `isin` + `map` по индексу исправлений: `map` тоже упадёт на неуникальном индексе.
+- code: |
+    import pandas as pd
+
+
+    def apply_corrections(items, corrections):
+        fix = corrections.rename(columns={"price": "price_fix"})
+        x = items.assign(_pos=range(len(items))).merge(
+            fix, on="id", how="left", indicator=True, validate="one_to_one"
+        )
+        matched = x["_merge"].eq("both")
+        x["price"] = x["price"].mask(matched, x["price_fix"]).astype("Float64")
+        out = x.sort_values("_pos").drop(columns=["_pos", "price_fix", "_merge"])
+        out.index = items.index
+        return out
+
+
+    def apply_corrections_map(items, corrections):
+        fix = corrections.set_index("id")["price"]
+        hit = items["id"].isin(fix.index)
+        return items.assign(price=items["price"].mask(hit, items["id"].map(fix)))
+
+
+    items = pd.DataFrame({
+        "id": pd.Series([1, 2], dtype="Int64"),
+        "name": pd.Series(["a", "b"], dtype="string"),
+        "price": pd.Series([5, 8], dtype="Float64"),
+    })
+    fix = pd.DataFrame({
+        "id": pd.Series([1, 3], dtype="Int64"),
+        "price": pd.Series([None, 4], dtype="Float64"),
+    })
+    out = apply_corrections(items, fix)
+    print(out["price"].tolist())
+    assert out.equals(apply_corrections_map(items, fix))
+    print(apply_corrections(items, fix.iloc[:0])["price"].tolist())
+
+    wrong = items.set_index("id")
+    wrong.update(fix.set_index("id"))
+    print(wrong["price"].tolist())
   lang: python
-- warning: В реальном интерфейсе поправки различайте «поле не передано» и «передан NULL». Здесь наличие строки означает намеренное исправление.
+  runnable: true
+  expect: |-
+    [<NA>, 8.0]
+    [5.0, 8.0]
+    [5.0, 8.0]
+- p: 'Последняя строка вывода — результат `DataFrame.update`: явный NA для id 1 проигнорирован, и старая цена 5 осталась.'
+- h: Подводные камни
+- warning: 'Служебные имена `_pos` и `price_fix` должны быть свободны во входе. Если в corrections появятся другие колонки, перечислите нужные явно, иначе merge добавит их в результат или создаст суффиксы `_x`/`_y`. Пустые corrections допустимы: все строки получат `left_only`, цены не изменятся.'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Как это выглядит в API?» — то же различие между «поле не передано» и «передан null» в PATCH-запросе (JSON Merge Patch, RFC 7396): null там означает «удалить значение».
+    - «Исправлений несколько колонок, и в каждой своё NA?» — нужна маска на уровне ячейки (например, отдельная колонка-флаг или сентинел), одной строки уже мало.
+    - «Нужно применить последнее из нескольких исправлений?» — сначала `sort_values(ts).drop_duplicates("id", keep="last")`, потом та же схема.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.update.html

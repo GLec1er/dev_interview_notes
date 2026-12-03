@@ -17,6 +17,23 @@ question:
 - p: Как проверить, что лимит не нарушается под нагрузкой и что разрешения не «утекают» при исключениях?
 answer:
 - p: 'Основа — `BoundedSemaphore.acquire(blocking=False)`: он атомарно либо выдаёт разрешение, либо сразу отказывает. Контекстный менеджер возвращает разрешение в `finally`. Ограниченный семафор дополнительно ловит ошибку лишнего `release`.'
+- h: Как это выглядит
+- diagram: |
+    sequenceDiagram
+        participant R1 as Запрос 1
+        participant R3 as Запрос 3
+        participant B as Bulkhead max=2
+        participant S as Тяжёлый ресурс
+        R1->>B: guard()
+        B->>S: разрешение 1 из 2
+        Note over B: запрос 2 взял разрешение 2 из 2
+        R3->>B: guard()
+        B--xR3: Rejected сразу, без ожидания
+        S-->>B: запрос 1 вышел из with
+        Note over B: finally вернул разрешение
+        R3->>B: повтор guard()
+        B->>S: разрешение получено
+  caption: Лишний запрос не ждёт в очереди и не занимает поток сервера, а сразу получает отказ.
 - h: Интерфейс и состояние
 - p: 'Состояние: семафор и два счётчика под отдельным lock. Счётчики нужны только для наблюдаемости; корректность лимита обеспечивает семафор, а не счётчики. Не опирайтесь на `in_flight` для принятия решения о допуске: он может устареть между чтением и действием.'
 - h: Инварианты и контракт ошибок
@@ -25,16 +42,88 @@ answer:
 - p: 'Разделение «допуск» и «учёт» важно: семафор потокобезопасен сам по себе, а отдельный `Lock` защищает лишь счётчики. Не держите `Lock` счётчиков во время выполнения тела. Для разных ресурсов (база, внешний API) заводите отдельные bulkhead, чтобы один не исчерпал разрешения другого.'
 - h: Тесты
 - p: 'Вложенные `with` до лимита и отказ при `max_concurrent=2` на третьем; после выхода из внутреннего блока — снова можно. Исключение в теле: следующий вход проходит, значит разрешение вернулось. Нагрузочный тест: 10 потоков по 200 попыток при `max_concurrent=3`; максимум одновременных держателей не больше 3, а `accepted + rejected` равно 2000.'
-- code: "import threading\nfrom contextlib import contextmanager\n\n\nclass Rejected(Exception):\n    pass\n\n\nclass Bulkhead:\n    \"\"\"Не больше max_concurrent одновременных вызовов; лишние отклоняются сразу, без очереди.\"\"\"\n\n    def __init__(self, max_concurrent):\n        if max_concurrent < 1:\n            raise ValueError(\"max_concurrent >= 1\")\n        self._sem = threading.BoundedSemaphore(max_concurrent)\n        self._lock = threading.Lock()\n        self.in_flight = self.rejected = 0\n\n    @contextmanager\n    def guard(self):\n        if not self._sem.acquire(blocking=False):\n            with self._lock:\n                self.rejected += 1\n            raise Rejected(\"bulkhead full\")\n        with self._lock:\n            self.in_flight += 1\n        try:\n            yield\n        finally:  # разрешение возвращается и при исключении тела\n            with self._lock:\n                self.in_flight -= 1\n            self._sem.release()\n\n\nb = Bulkhead(2)\nwith\
-    \ b.guard():\n    with b.guard():\n        assert b.in_flight == 2\n        try:\n            with b.guard():\n                raise SystemExit(\"must be rejected\")\n        except Rejected:\n            pass\n        assert b.rejected == 1 and b.in_flight == 2\nassert b.in_flight == 0\n\ntry:\n    with b.guard():\n        raise KeyError(\"body failed\")\nexcept KeyError:\n    pass\nwith b.guard(), b.guard():          # разрешения вернулись, утечки нет\n    pass\n\npeak, lk, ok_count = [0], threading.Lock(), [0]\nb2 = Bulkhead(3)\ndef worker():\n    for _ in range(200):\n        try:\n            with b2.guard():\n                with lk:\n                    peak[0] = max(peak[0], b2.in_flight)\n                    ok_count[0] += 1\n        except Rejected:\n            pass\nts = [threading.Thread(target=worker) for _ in range(10)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert peak[0] <= 3 and b2.in_flight == 0\nassert ok_count[0] + b2.rejected == 2000\ntry:\n    Bulkhead(0);\
-    \ raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+- code: |
+    import threading
+    from contextlib import contextmanager
+
+
+    class Rejected(Exception):
+        pass
+
+
+    class Bulkhead:
+        """Не больше max_concurrent вызовов сразу; лишние отклоняются без очереди."""
+
+        def __init__(self, max_concurrent):
+            if max_concurrent < 1:
+                raise ValueError("max_concurrent >= 1")
+            self._sem = threading.BoundedSemaphore(max_concurrent)
+            self._lock = threading.Lock()
+            self.in_flight = self.rejected = 0
+
+        @contextmanager
+        def guard(self):
+            if not self._sem.acquire(blocking=False):
+                with self._lock:
+                    self.rejected += 1
+                raise Rejected("bulkhead full")
+            with self._lock:
+                self.in_flight += 1
+            try:
+                yield
+            finally:  # разрешение возвращается и при исключении тела
+                with self._lock:
+                    self.in_flight -= 1
+                self._sem.release()
+
+
+    b = Bulkhead(2)
+    with b.guard():
+        with b.guard():
+            assert b.in_flight == 2
+            try:
+                with b.guard():
+                    raise SystemExit("must be rejected")
+            except Rejected:
+                pass
+            assert b.rejected == 1 and b.in_flight == 2
+    assert b.in_flight == 0
+
+    try:
+        with b.guard():
+            raise KeyError("body failed")
+    except KeyError:
+        pass
+    with b.guard(), b.guard():          # разрешения вернулись, утечки нет
+        pass
+
+    peak, lk, ok_count = [0], threading.Lock(), [0]
+    b2 = Bulkhead(3)
+    def worker():
+        for _ in range(200):
+            try:
+                with b2.guard():
+                    with lk:
+                        peak[0] = max(peak[0], b2.in_flight)
+                        ok_count[0] += 1
+            except Rejected:
+                pass
+    ts = [threading.Thread(target=worker) for _ in range(10)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert peak[0] <= 3 and b2.in_flight == 0
+    assert ok_count[0] + b2.rejected == 2000
+    try:
+        Bulkhead(0); raise SystemExit("no error")
+    except ValueError:
+        pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - h: Варианты и вопросы интервьюера
-- p: 'Вопросы: чем bulkhead отличается от rate limiter (ограничивает одновременность, а не частоту)? Как выбрать размер (закон Литтла: параллелизм = частота × время обработки)? Как сделать вариант с короткой очередью и таймаутом ожидания? Как сочетать с circuit breaker и таймаутами?'
+- p: 'Вопросы: чем bulkhead отличается от rate limiter (ограничивает одновременность, а не частоту)? Как выбрать размер (закон Литтла: параллелизм = частота × время обработки)? Как сделать вариант с короткой очередью и таймаутом ожидания (`acquire(timeout=0.05)` вместо `blocking=False`)? Как сочетать с circuit breaker и таймаутами?'
 - warning: 'Типичная ошибка: брать разрешение без `finally`. Одно необработанное исключение навсегда уменьшает ёмкость; через несколько сбоев сервис отвергает все запросы, хотя нагрузки нет.'
 sources:
 - https://docs.python.org/3/library/threading.html#semaphore-objects

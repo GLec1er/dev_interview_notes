@@ -6,21 +6,62 @@ companies: []
 question:
 - p: 'В orders(id, payload jsonb) позиции заказа лежат в payload->''lines'' как массив объектов {sku, qty, price}. У некоторых заказов массив пуст или ключа нет. Посчитайте по каждому sku число проданных единиц и выручку, а также число заказов без позиций. Пример: заказ 1 — a×2 по 3.5 и b×1 по 10, заказ 2 — a×1 по 3.5; итог a: 3 шт., 10.5; b: 1 шт., 10; без позиций — 2 заказа.'
 answer:
-- p: 'Разверните массив функцией jsonb_array_elements в CROSS JOIN LATERAL: каждый элемент становится строкой, значения достаются оператором ->> с приведением типов. Отсутствующий ключ заменяйте на пустой массив через coalesce: у NULL функция вернёт ноль строк, а у не-массива — ошибку.'
-- h: Ход решения
-- p: 'jsonb_array_elements — функция, возвращающая множество, и в LATERAL-соединении она видит столбцы своей строки. Оператор -> возвращает jsonb, ->> текст, поэтому числа приводим явно: (l->>''qty'')::int. Заказ без позиций исчезает из развёрнутого результата; чтобы его посчитать, считаем отдельно по jsonb_array_length(coalesce(payload->''lines'', ''[]'')) = 0. Если поле иногда содержит не массив, а объект, функция упадёт; проверяйте jsonb_typeof(...) = ''array'' в WHERE подзапроса. Развёртка размножает строки, поэтому агрегаты по самому заказу после неё нужно считать до соединения. Для частых запросов лучше нормализовать позиции в отдельную таблицу, а jsonb оставить для редких полей.'
+- p: "Разверните массив функцией `jsonb_array_elements` в `CROSS JOIN LATERAL`: каждый элемент становится отдельной строкой, поля достаются оператором `->>` (текст) с явным приведением типа, после чего работает обычный `GROUP BY sku`. Заказы без позиций при развёртке исчезают, поэтому их считают отдельно — через `LEFT JOIN LATERAL ... ON true` или по длине массива."
+- h: Как массив превращается в строки
+- p: |
+    Каждый элемент массива — отдельная строка, а заказы без элементов из результата `CROSS JOIN` пропадают:
+
+    | заказ | элемент l | sku | qty × price |
+    |---|---|---|---|
+    | 1 | {a, 2, 3.5} | a | 7.0 |
+    | 1 | {b, 1, 10} | b | 10 |
+    | 2 | {a, 1, 3.5} | a | 3.5 |
+    | 3 | пустой массив | — | — |
+    | 4 | ключа нет | — | — |
+- p: "`jsonb_array_elements` — функция, возвращающая множество строк. В `FROM` она стоит справа от `orders` и благодаря `LATERAL` видит столбец `payload` текущего заказа. Оператор `->` возвращает `jsonb`, `->>` — `text`, поэтому числа приводятся явно: `(l->>'qty')::int`, `(l->>'price')::numeric`. Приведение к `numeric` сохраняет 3.5 точно, без ошибки двоичной дроби."
+- p: |
+    Как ведут себя функции на разных значениях `payload->'lines'`:
+
+    | значение | array_elements | array_length |
+    |---|---|---|
+    | массив из n | n строк | n |
+    | [] | 0 строк | 0 |
+    | NULL (нет ключа) | 0 строк | NULL |
+    | объект или число | ошибка | ошибка |
 - h: Запрос
-- code: "CREATE TEMP TABLE orders(id int, payload jsonb);\nINSERT INTO orders VALUES\n (1,'{\"lines\":[{\"sku\":\"a\",\"qty\":2,\"price\":3.5},{\"sku\":\"b\",\"qty\":1,\"price\":10}]}'),\n (2,'{\"lines\":[{\"sku\":\"a\",\"qty\":1,\"price\":3.5}]}'),\n (3,'{\"lines\":[]}'),\n (4,'{}');\nSELECT line FROM (\n  SELECT 1 AS k, l->>'sku' AS sku,\n         (l->>'sku') || '|' || sum((l->>'qty')::int) || '|' || sum((l->>'qty')::int * (l->>'price')::numeric) AS line\n  FROM orders o CROSS JOIN LATERAL jsonb_array_elements(coalesce(o.payload->'lines', '[]'::jsonb)) AS l\n  GROUP BY l->>'sku'\n  UNION ALL\n  SELECT 2, '', 'empty_orders|' || count(*) FROM orders WHERE jsonb_array_length(coalesce(payload->'lines', '[]'::jsonb)) = 0\n) t ORDER BY k, sku;\n"
+- code: |
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, payload jsonb);
+    INSERT INTO orders VALUES
+      (1, '{"lines": [{"sku": "a", "qty": 2, "price": 3.5},
+                      {"sku": "b", "qty": 1, "price": 10}]}'),
+      (2, '{"lines": [{"sku": "a", "qty": 1, "price": 3.5}]}'),
+      (3, '{"lines": []}'),
+      (4, '{}');
+
+    -- Продажи по sku: одна строка на элемент массива
+    SELECT l->>'sku' AS sku,
+           sum((l->>'qty')::int) AS units,
+           sum((l->>'qty')::int * (l->>'price')::numeric) AS revenue
+    FROM orders o
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(o.payload->'lines', '[]')) AS l
+    GROUP BY l->>'sku'
+    ORDER BY sku;
+
+    -- Заказы без позиций: LEFT JOIN оставляет их строкой с l = NULL
+    SELECT 'empty_orders', count(*)
+    FROM orders o
+    LEFT JOIN LATERAL jsonb_array_elements(o.payload->'lines') AS l ON true
+    WHERE l IS NULL;
   lang: sql
   runnable: true
-  expect: 'a|3|10.5
-
+  expect: |
+    a|3|10.5
     b|1|10
-
     empty_orders|2
-
-    '
-- warning: jsonb_array_elements падает на не-массиве и не возвращает строк для NULL. Числа из ->> нужно приводить явно, иначе арифметика недоступна.
+- p: "Второй запрос использует `LEFT JOIN LATERAL ... ON true`: если функция не вернула ни одной строки (пустой массив или NULL), заказ всё равно остаётся — с `l = NULL`. Это же приём для отчёта «все заказы, включая пустые». Эквивалент без соединения: `WHERE jsonb_array_length(coalesce(payload->'lines', '[]')) = 0` — здесь `coalesce` обязателен, иначе для заказа без ключа длина будет NULL и условие не сработает."
+- warning: "Если в `lines` иногда лежит не массив (объект или строка), обе функции падают с ошибкой на весь запрос. Защита — подставлять пустой массив прямо в аргумент: `CASE WHEN jsonb_typeof(payload->'lines') = 'array' THEN payload->'lines' ELSE '[]' END`. Условие в WHERE надёжно защищает не всегда: порядок вычисления условий и функции в FROM не гарантирован."
+- warning: "Развёртка размножает строки заказа: поля уровня заказа (стоимость доставки, скидка на чек) после неё повторяются на каждой позиции, и `sum` по ним завысится. Такие метрики считайте до развёртки или отдельным запросом."
+- info: "`WITH ORDINALITY` добавляет номер элемента: `jsonb_array_elements(...) WITH ORDINALITY AS t(l, pos)`. Если поля известны заранее, удобнее `jsonb_to_recordset` с типизированными столбцами. Поиск заказов с нужным sku без развёртки — `payload @> '{\"lines\": [{\"sku\": \"a\"}]}'` с GIN-индексом. Если позиции постоянно агрегируют, их стоит нормализовать в отдельную таблицу. Уточняющие вопросы: чем `->` отличается от `->>`; почему заказ 4 пропал без LEFT JOIN; что будет, если `qty` придёт строкой \"2\"."
 sources:
 - https://www.postgresql.org/docs/15/functions-json.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL

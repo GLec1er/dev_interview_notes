@@ -6,11 +6,66 @@ companies: []
 question:
 - p: Дан DataFrame key и value типа string; key заполнен, value может быть NA. Верните отсортированный Series ключей, у которых встречается более одного различного известного value. Повтор одного значения не создаёт конфликт; NA не считается значением. Пример (A,x),(A,x),(A,y),(B,NA),(B,x) → ['A']; (C,NA) → пустой результат.
 answer:
-- p: Сгруппируйте по key и вычислите nunique(dropna=True); оставьте ключи со значением больше единицы.
+- p: |-
+    Сгруппируйте по key и посчитайте `nunique` по value (NA по умолчанию не учитывается): ключи с результатом больше 1 нарушают однозначность «ключ → значение». Повтор одной пары не увеличивает счётчик, а ключ, у которого известных значений нет вовсе, конфликтом не считается.
 - h: Ход решения
-- p: 'Nunique учитывает разные значения внутри каждой группы, поэтому повтор одинакового значения не увеличивает показатель. dropna=True исключает неизвестные значения из числа вариантов: группа с одним известным value и любым количеством NA не конфликтует по заданному контракту. Группа только с NA имеет ноль известных значений и тоже не возвращается. Отбор по >1 обнаруживает несовместимую однозначность ключа; он не определяет, какое значение является правильным. Сортировка фиксирует порядок результата, а пустая таблица даёт пустой Series.'
-- code: "import pandas as pd\n\ndef conflicting_keys(df):\n    counts=df.groupby('key')['value'].nunique(dropna=True)\n    return counts[counts>1].index.to_series(index=None).astype('string').sort_values().reset_index(drop=True)\n\ndf=pd.DataFrame({'key':pd.Series(['A','A','A','B','B','C'],dtype='string'),'value':pd.Series(['x','x','y',None,'x',None],dtype='string')})\nassert conflicting_keys(df).tolist()==['A']\nassert conflicting_keys(df.iloc[5:]).empty\nassert conflicting_keys(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Счётчик по группам для примера из условия:
+
+    | key | строки | различные известные | конфликт |
+    |---|---|---|---|
+    | A | x, x, y | 2 (x, y) | да |
+    | B | NA, x | 1 (x) | нет |
+    | C | NA | 0 | нет |
+
+    `nunique(dropna=True)` отвечает ровно на вопрос задачи: сколько разных известных значений у ключа. Ключ с одним значением и любым числом NA не конфликтует, ключ только с NA — тоже. Результат показывает, что ключ неоднозначен, но не говорит, какое из значений правильное: это решают по бизнес-правилу (последнее по времени, источник с приоритетом). Сложность O(n), пустая таблица даёт пустой Series.
+- code: |
+    import pandas as pd
+
+
+    def conflicting_keys(df):
+        counts = df.groupby("key")["value"].nunique()  # NA не считается
+        keys = counts.index[counts.gt(1)]
+        return pd.Series(keys, dtype="string").sort_values().reset_index(drop=True)
+
+
+    def is_one_to_one(df):
+        pairs = df.dropna(subset=["value"]).drop_duplicates(["key", "value"])
+        return pairs["key"].is_unique and pairs["value"].is_unique
+
+
+    df = pd.DataFrame({
+        "key": pd.Series(["A", "A", "A", "B", "B", "C"], dtype="string"),
+        "value": pd.Series(["x", "x", "y", None, "x", None], dtype="string"),
+    })
+    print(conflicting_keys(df).tolist())
+    print(len(conflicting_keys(df.iloc[5:])), len(conflicting_keys(df.iloc[:0])))
+    # обратное направление: одно значение у нескольких ключей
+    by_value = df.dropna(subset=["value"]).groupby("value")["key"].nunique()
+    print(by_value[by_value.gt(1)].index.tolist())
+    print(is_one_to_one(df), is_one_to_one(df.iloc[[0, 1, 5]]))
   lang: python
-- warning: Если NA означает самостоятельное допустимое значение, его исключение неверно; здесь это неизвестное значение по условию.
+  runnable: true
+  expect: |-
+    ['A']
+    0 0
+    ['x']
+    False True
+- h: Полная проверка «один к одному»
+- p: |-
+    Задача проверяет только одну сторону — что ключ определяет значение (многие-к-одному). Настоящее соответствие один-к-одному требует ещё обратного: у каждого значения один ключ. Достаточно оставить уникальные известные пары и проверить, что и `key`, и `value` в них уникальны (`is_one_to_one` выше). В примере нарушены обе стороны:
+- diagram: |
+    flowchart LR
+      A["key A"] --> X["value x"]
+      A --> Y["value y"]
+      B["key B"] --> X
+  caption: "A → x и y: ключ неоднозначен. x ← A и B: значение неоднозначно."
+- info: |-
+    При соединении со справочником ту же проверку делает `merge(..., validate=...)`: `validate='many_to_one'` бросит `MergeError`, если в правой таблице ключ повторяется, а `'one_to_one'` проверяет уникальность ключей соединения с обеих сторон. Это защищает от тихого размножения строк, но проверяет только ключи соединения, а не пары key → value.
+- warning: |-
+    Если NA — самостоятельное допустимое значение, нужен `nunique(dropna=False)`, и тогда B станет конфликтным. Перед подсчётом нормализуйте строки (`str.strip().str.lower()`), иначе `'x'` и `'x '` дадут ложный конфликт. И не проверяйте `df['key'].is_unique` по сырым строкам: повтор одной и той же пары (A, x) — не конфликт.
+- p: |-
+    **Уточняющие вопросы интервьюера.** Как вывести сами конфликтные строки? `df[df['key'].isin(keys)]` или маска через `groupby('key')['value'].transform('nunique') > 1`. Как показать варианты значений по ключу? `agg(lambda s: sorted(s.dropna().unique()))`. Как выбрать одно значение? Самое частое — `value_counts` в группе и `idxmax`; при равенстве нужен явный тай-брейк.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.nunique.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html

@@ -7,6 +7,14 @@ question:
   - p: "Проверяет ли Python аннотации типов во время выполнения? Зачем нужен mypy и как записывать Optional, Union, обобщённые типы?"
 answer:
   - p: "Аннотации типов в Python это подсказки: интерпретатор их не проверяет и не применяет. Их читают статические анализаторы (mypy, pyright), IDE и библиотеки вроде pydantic. Они ловят ошибки до запуска, улучшают автодополнение и служат документацией, не меняя поведение программы."
+  - h: "Кто читает аннотации"
+  - p: "Python динамически и строго типизирован: тип есть у объекта, а не у переменной, и проверяется в момент операции. Аннотация лишь сохраняется в `__annotations__` функции или класса. Дальше её используют разные инструменты, каждый по-своему:"
+  - diagram: |
+      flowchart TB
+        SRC["def double(x: int) -> int"] --> RT["Интерпретатор: сохраняет<br/>в __annotations__, не проверяет"]
+        SRC --> ST["mypy, pyright: проверяют<br/>до запуска, в CI и IDE"]
+        RT --> LIB["pydantic, FastAPI: читают<br/>аннотации и валидируют данные"]
+    caption: "Аннотация ничего не делает сама: проверку выполняют внешний анализатор или библиотека, которая её прочитала."
   - code: |
       def double(x: int) -> int:
           return x * 2
@@ -18,11 +26,52 @@ answer:
     expect: |
       abab
       {'x': <class 'int'>, 'return': <class 'int'>}
+  - p: "Вызов `double(\"ab\")` спокойно выполнился, а вот mypy сообщит об ошибке ещё до запуска:"
+  - code: |
+      $ mypy app.py
+      app.py:4: error: Argument 1 to "double" has incompatible type "str";
+          expected "int"  [arg-type]
+    lang: text
   - h: "Современный синтаксис"
-  - p: "- `list[int]`, `dict[str, int]` напрямую (3.9+), без `typing.List`.\n- `int | None` вместо `Optional[int]` и `int | str` вместо `Union` (3.10+).\n- `Any` отключает проверку, `object` нет; есть `Literal`, `Final`, `TypedDict`, `Callable[[int], str]`, абстрактные `Iterable` и `Mapping` из `collections.abc`.\n- `Optional[X]` означает «X или None», а не «необязательный аргумент»."
-  - p: "Типы можно вводить постепенно (gradual typing): непомеченный код анализатор считает `Any`. Анализатор запускают в CI как линтер, например `mypy --strict` на новых модулях."
-  - warning: "Аннотации вычисляются при определении функции, поэтому ссылка на ещё не объявленный класс даёт `NameError`. Решения: строки (`\"Node\"`), `from __future__ import annotations` или Python 3.14 с отложенными аннотациями."
-  - info: "Тип `int` в аннотации принимает и `bool` (подкласс int), а `float` по соглашению PEP 484 принимает `int`; интервьюеры любят спрашивать о таких неожиданностях."
+  - p: |
+      | Было | Стало | С версии |
+      |---|---|---|
+      | `List[int]` | `list[int]` | 3.9 |
+      | `Optional[int]` | `int \| None` | 3.10 |
+      | `Union[int, str]` | `int \| str` | 3.10 |
+      | `T = TypeVar("T")` | `def f[T](x: T)` | 3.12 |
+      | `X: TypeAlias = ...` | `type X = ...` | 3.12 |
+  - p: "- `Any` отключает проверку, `object` нет: с `object` можно делать только то, что умеет любой объект.\n- Есть `Literal`, `Final`, `TypedDict`, `Callable[[int], str]`, абстрактные `Iterable` и `Mapping` из `collections.abc` (принимайте самый общий тип, возвращайте конкретный).\n- `Protocol` описывает структурный тип («утиная типизация»): подходит любой класс с нужными методами, наследоваться не обязательно.\n- `Optional[X]` означает «X или None», а не «необязательный аргумент»."
+  - code: |
+      from typing import Protocol
+
+
+      def first[T](items: list[T]) -> T:
+          return items[0]
+
+
+      class Sized(Protocol):
+          def __len__(self) -> int: ...
+
+
+      def size(obj: Sized) -> int:
+          return len(obj)
+
+
+      print(first([3, 1]), size("abc"))
+      try:
+          isinstance([1], list[int])
+      except TypeError as e:
+          print(e)
+    lang: python
+    runnable: true
+    expect: |
+      3 3
+      isinstance() argument 2 cannot be a parameterized generic
+  - p: "Параметры обобщённых типов стираются во время выполнения: `list[int]` нельзя проверить через `isinstance`, потому что интерпретатор не знает типы элементов. Типы можно вводить постепенно (gradual typing): неаннотированный код анализатор считает `Any`. Анализатор запускают в CI как линтер, например `mypy --strict` на новых модулях."
+  - warning: "До 3.14 аннотации вычисляются при определении функции, поэтому ссылка на ещё не объявленный класс даёт `NameError`. Решения: строки (`\"Node\"`), `from __future__ import annotations` (все аннотации хранятся строками) или Python 3.14, где аннотации вычисляются лениво (PEP 649). Библиотеки, которые читают аннотации, должны использовать `typing.get_type_hints`, а не сырой `__annotations__`."
+  - info: "Тип `int` в аннотации принимает и `bool` (подкласс int), а `float` по соглашению PEP 484 принимает `int`; интервьюеры любят спрашивать о таких неожиданностях. Ещё один частый вопрос: чем `list[object]` отличается от `list[Any]` и почему `list[int]` нельзя передать туда, где ждут `list[float]` (список изменяем, поэтому инвариантен; для чтения используйте `Sequence[float]`)."
 sources:
   - https://docs.python.org/3/library/typing.html
   - https://peps.python.org/pep-0484/
+  - https://mypy.readthedocs.io/en/stable/

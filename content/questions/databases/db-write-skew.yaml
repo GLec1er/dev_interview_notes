@@ -6,13 +6,52 @@ companies: []
 question:
   - p: "Объясните аномалию write skew на примере и способы защиты от неё."
 answer:
-  - p: "Write skew — аномалия снимочной изоляции: две транзакции читают пересекающиеся данные, затем каждая обновляет разные строки, и каждая по отдельности сохраняет инвариант, но вместе нарушают его. Пример: на дежурстве должно быть не менее одного врача; двое одновременно видят «дежурят двое» и оба уходят."
+  - p: "Write skew — аномалия снимочной изоляции (snapshot isolation): две транзакции читают пересекающийся набор данных, проверяют по нему инвариант и обновляют **разные** строки. Каждая по отдельности инвариант сохраняет, а вместе нарушают. Классический пример: на смене должен остаться хотя бы один дежурный врач; двое одновременно видят «дежурят двое» и оба снимаются с дежурства."
   - h: "Как возникает"
-  - p: "Обе транзакции читают `count(*) WHERE on_call = true` = 2, затем каждая ставит `on_call = false` для себя. Строки разные, поэтому конфликта записи нет, а REPEATABLE READ не замечает проблему. Итог: ноль дежурных."
-  - code: "BEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT count(*) FROM doctors WHERE on_call; -- 2\nUPDATE doctors SET on_call = false WHERE name = 'alice';\nCOMMIT;\n"
+  - p: "В PostgreSQL уровень `REPEATABLE READ` — это snapshot isolation: каждая транзакция видит снимок на момент первого запроса. Обе транзакции читают `count(*) ... WHERE on_call` = 2, затем каждая ставит `on_call = false` **только себе**. Конфликт записи ловится лишь при изменении одной и той же строки, а здесь строки разные — обе фиксируются, дежурных ноль. Это отличает write skew от lost update: там две транзакции пишут одну строку, и `REPEATABLE READ` такое ловит."
+  - diagram: |
+      sequenceDiagram
+        participant A as T1 (alice)
+        participant DB as doctors
+        participant B as T2 (bob)
+        A->>DB: count on_call
+        DB-->>A: 2
+        B->>DB: count on_call
+        DB-->>B: 2
+        A->>DB: alice off
+        B->>DB: bob off
+        A->>DB: COMMIT ok
+        B->>DB: COMMIT ok
+        Note over DB: on_call = 0
+    caption: "Обе транзакции проверили инвариант по своему снимку и изменили разные строки: конфликта записи нет, инвариант нарушен."
+  - code: |
+      -- обе сессии выполняют одно и то же, каждая для себя
+      BEGIN ISOLATION LEVEL REPEATABLE READ;
+      SELECT count(*) FROM doctors WHERE shift_id = 1 AND on_call;  -- 2
+      -- приложение: 2 > 1, значит можно уйти
+      UPDATE doctors SET on_call = false WHERE shift_id = 1 AND name = 'alice';
+      COMMIT;  -- успешно в обеих сессиях
     lang: sql
-  - p: "Способы защиты: использовать `SERIALIZABLE` и повторять при ошибке; заблокировать читаемые строки через `SELECT ... FOR UPDATE` (блокируйте все строки, определяющие инвариант); завести одну строку-«мьютекс» или счётчик, которая будет конфликтовать; перенести инвариант в ограничение (exclusion constraint, уникальный индекс)."
-  - warning: "`FOR UPDATE` не защищает от фантомов: если инвариант зависит от отсутствия строк, блокировать нечего. Тут нужны SERIALIZABLE, advisory lock или уникальное ограничение."
+  - h: "Способы защиты"
+  - p: |
+      | Способ | Как работает | Цена |
+      |---|---|---|
+      | SERIALIZABLE | SSI откатывает одну (40001) | нужен retry |
+      | FOR UPDATE | блокирует прочитанные строки | ожидание, дедлоки |
+      | Строка-мьютекс | все блокируют общую строку | очередь |
+      | Ограничение | инвариант проверяет БД | не всё выразимо |
+  - p: "- **SERIALIZABLE** в PostgreSQL (Serializable Snapshot Isolation) отслеживает зависимости чтение→запись между транзакциями и при опасной структуре откатывает одну из них с SQLSTATE `40001`. Приложение обязано повторять транзакцию целиком.\n- **`SELECT ... FOR UPDATE`** по всем строкам, определяющим инвариант. С агрегатом `FOR UPDATE` нельзя, поэтому выбирают сами строки: вторая транзакция ждёт первую, а после её коммита в `READ COMMITTED` перепроверяет условие и видит только одного дежурного (в `REPEATABLE READ` получит ошибку сериализации).\n- **Материализация конфликта**: заводят строку-«мьютекс» (запись смены, счётчик дежурных) и блокируют или обновляют её в каждой транзакции — тогда конфликт становится обычным конфликтом записи.\n- **Ограничение в БД**: уникальный или exclusion constraint, если инвариант на него ложится (например, «бронирования комнаты не пересекаются»)."
+  - code: |
+      BEGIN;  -- READ COMMITTED
+      SELECT id FROM doctors
+      WHERE shift_id = 1 AND on_call
+      FOR UPDATE;              -- T2 ждёт здесь, пока T1 не завершится
+      -- приложение: строк больше одной? тогда уходим
+      UPDATE doctors SET on_call = false WHERE shift_id = 1 AND name = 'alice';
+      COMMIT;
+    lang: sql
+  - warning: "`FOR UPDATE` не защищает от фантомов: если инвариант зависит от **отсутствия** строк («в этом интервале нет брони»), блокировать нечего, и обе транзакции вставят пересекающиеся записи. Тут нужны SERIALIZABLE, строка-мьютекс, advisory lock (`pg_advisory_xact_lock`) или ограничение (exclusion constraint)."
+  - info: "Уточняющие вопросы интервьюера: чем write skew отличается от lost update и phantom read; почему `REPEATABLE READ` в PostgreSQL его не ловит, а `SERIALIZABLE` ловит; что делать с ошибкой `40001` (повторять всю транзакцию, включая чтения). В Oracle уровень SERIALIZABLE на деле — snapshot isolation и write skew допускает; в MySQL InnoDB обычный `SELECT` в REPEATABLE READ тоже читает снимок, защита — `SELECT ... FOR UPDATE`."
 sources:
   - https://www.postgresql.org/docs/15/transaction-iso.html
   - https://www.postgresql.org/docs/15/explicit-locking.html

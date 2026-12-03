@@ -17,25 +17,125 @@ question:
 
     - Пример: defaults `{''db'': {''host'': ''h'', ''port'': 1}, ''debug'': False}`, файл `{''db'': {''port'': 2}}`, env `APP_DEBUG=yes` -> `db.port = 2 (file)`, `db.host = ''h'' (defaults)`, `debug = True (env)`.'
 answer:
-- p: 'Слои превращаются в плоские пути, после чего слияние — обычное «последний выигрывает» по ключу пути с одним уточнением: запись пути стирает конфликтующие потомки и предков. Источник записывается рядом со значением. Время — O(число путей × число путей) в простейшем варианте; префиксное дерево уменьшает конфликтную проверку.'
+- p: |-
+    Каждый слой разворачивается в плоские пути (`db.port`), после чего слияние — это «последний слой выигрывает» по ключу пути с одним уточнением: запись пути стирает конфликтующих предков и потомков из прежних слоёв. Рядом со значением сохраняется имя слоя, который его дал, поэтому вопрос «откуда это значение?» решается поиском в словаре за O(1).
+- h: Как сливаются слои
+- p: |-
+    Пример из условия плюс `db.host` из окружения и список `tags`:
+
+    | Путь | defaults | file | env | Итог |
+    |---|---|---|---|---|
+    | db.host | h | — | prod | prod (env) |
+    | db.port | 1 | 2 | — | 2 (file) |
+    | debug | False | — | True | True (env) |
+    | tags | [a, b] | [c] | — | [c] (file) |
+- p: |-
+    Каждая строка таблицы независима: `db.host` и `db.port` лежат в одном вложенном словаре, но получают значения из разных слоёв. Поверхностное `dict.update` так не умеет — `{"db": {"port": 2}}` из файла целиком затёр бы `db.host`.
 - h: Состояние и инварианты
-- p: 'Плоский словарь путей не содержит пары ключей, в которой один — префикс другого (`db` и `db.host`): это инвариант структуры, ради которого запись пути удаляет конфликтующие ключи. Благодаря ему развёртывание обратно в дерево однозначно. Источник хранится для каждого пути отдельно, поэтому вопрос «откуда `db.host`?» отвечает за O(1), даже когда `db.port` пришёл из другого слоя.'
+- p: |-
+    Итог — два плоских словаря: `values[path]` и `sources[path]` с одинаковым набором ключей. Главный инвариант: в `values` нет двух путей, один из которых — префикс другого (`db` и `db.host`). Ради него запись пути удаляет конфликтующие ключи: если слой заменил словарь `db` строкой `'sqlite'`, старые `db.host` и `db.port` исчезают, и наоборот. Благодаря инварианту плоский словарь однозначно разворачивается обратно в дерево.
+- h: Переменные окружения
+- diagram: |
+    flowchart TB
+      A["APP_DB__PORT=6543"] --> B["снять префикс APP_<br/>и привести к нижнему регистру"]
+      B --> C["__ превращается в точку:<br/>db.port"]
+      C --> D["тип из defaults: int"]
+      D --> E["db.port = 6543 (env)"]
+  caption: Двойное подчёркивание отделяет уровни вложенности, тип значения берётся из значения по умолчанию.
+- p: |-
+    - Разделитель `__`, а не `_`: одиночное подчёркивание встречается в именах настроек (`max_conn`).
+    - Тип берётся из значения по умолчанию: оно фиксирует схему. Без этого `'false'` из окружения останется непустой строкой, а `bool('false')` в Python истинно.
+    - `bool` проверяется раньше `int`, потому что `bool` — подкласс `int`.
+    - Путь, которого нет в defaults, остаётся строкой; чужие переменные (без префикса) игнорируются.
 - h: Решения
-- p: 'Списки заменяются, а не склеиваются: слияние списков делает поведение слоя непредсказуемым (как убрать элемент из списка по умолчанию?). Приведение типа берётся из значений по умолчанию: оно фиксирует схему и защищает от строки `''false''`, которая в Python истинна. Переменные с двойным подчёркиванием как разделитель вложенности — распространённое соглашение, потому что одиночное подчёркивание встречается в именах настроек.'
-- h: Типичные ошибки
-- p: 'Поверхностное слияние `dict.update`, затирающее соседние вложенные ключи. Приведение `bool(''false'')`. Мутация слоёв по умолчанию, из-за чего разные запуски влияют друг на друга. Потеря источника значений, после чего диагностика «почему включён режим отладки» превращается в поиск. Вариации: валидация обязательных ключей, секреты и их маскирование при выводе, перезагрузка при изменении файла, режим «показать эффективную конфигурацию» с источниками.'
-- h: Тесты
-- p: Слияние вложенных ключей; замена списков; замена словаря скаляром и обратно; источники; приведение типов окружения; игнорирование чужих переменных; неизменность входных слоёв.
+- p: |-
+    Списки заменяются целиком, а не склеиваются: при поэлементном слиянии непонятно, как слою убрать элемент из списка по умолчанию. Входные слои не мутируются — иначе один запуск влияет на следующий (особенно в тестах). Сложность простой версии — O(P × V), где P — число путей во всех слоях, V — размер текущего результата: для каждого пути ищутся конфликтующие префиксы. Префиксное дерево сводит проверку к O(глубина пути).
 - h: Реализация и тесты
-- code: "def flatten(d, prefix=\"\"):\n    for k, v in d.items():\n        p = f\"{prefix}{k}\"\n        if isinstance(v, dict) and v: yield from flatten(v, p + \".\")\n        else: yield p, v\ndef merge(layers):\n    val, src = {}, {}\n    for name, d in layers:\n        for p, v in flatten(d):\n            for k in [k for k in val if k.startswith(p + \".\") or p.startswith(k + \".\")]:\n                del val[k], src[k]\n            val[p], src[p] = v, name\n    return val, src\ndef coerce(raw, like):\n    if isinstance(like, bool): return raw.lower() in (\"true\", \"1\", \"yes\")\n    if isinstance(like, (int, float)): return type(like)(raw)\n    return raw\ndef env_layer(environ, prefix, defaults):\n    flat, out = dict(flatten(defaults)), {}\n    for k, raw in environ.items():\n        if not k.startswith(prefix): continue\n        path = k[len(prefix):].lower().replace(\"__\", \".\")\n        node = out\n        *head, last = path.split(\".\")\n        for h in head: node = node.setdefault(h,\
-    \ {})\n        node[last] = coerce(raw, flat.get(path, \"\"))\n    return out\ndefaults = {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False, \"tags\": [\"a\", \"b\"], \"ratio\": 0.5}\nfile_ = {\"db\": {\"port\": 2}, \"tags\": [\"c\"]}\nenv = env_layer({\"APP_DEBUG\": \"yes\", \"APP_DB__HOST\": \"prod\", \"APP_RATIO\": \"0.75\", \"OTHER\": \"x\", \"APP_NEW__KEY\": \"v\"}, \"APP_\", defaults)\nassert env == {\"debug\": True, \"db\": {\"host\": \"prod\"}, \"ratio\": 0.75, \"new\": {\"key\": \"v\"}}\nval, src = merge([(\"defaults\", defaults), (\"file\", file_), (\"env\", env)])\nassert val == {\"db.host\": \"prod\", \"db.port\": 2, \"debug\": True, \"tags\": [\"c\"], \"ratio\": 0.75, \"new.key\": \"v\"}\nassert src[\"db.port\"] == \"file\" and src[\"db.host\"] == \"env\" and src[\"debug\"] == \"env\" and src[\"tags\"] == \"file\"\nval, src = merge([(\"d\", defaults), (\"f\", {\"db\": \"sqlite\"})])\nassert val[\"db\"] == \"sqlite\" and \"db.host\" not in val and src[\"db\"] == \"\
-    f\" and src[\"debug\"] == \"d\"\nval, src = merge([(\"d\", {\"db\": \"sqlite\"}), (\"f\", {\"db\": {\"host\": \"x\"}})])\nassert val == {\"db.host\": \"x\"} and src == {\"db.host\": \"f\"}\nassert defaults == {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False, \"tags\": [\"a\", \"b\"], \"ratio\": 0.5}\nassert env_layer({\"APP_DEBUG\": \"false\", \"APP_N\": \"3\"}, \"APP_\", {\"debug\": True, \"n\": 1}) == {\"debug\": False, \"n\": 3}\nprint(\"ok\")\n"
+- code: |
+    def flatten(d, prefix=""):
+        for k, v in d.items():
+            p = f"{prefix}{k}"
+            if isinstance(v, dict) and v:
+                yield from flatten(v, p + ".")
+            else:
+                yield p, v  # скаляр, список или пустой словарь — лист
+
+
+    def merge(layers):
+        val, src = {}, {}
+        for name, layer in layers:  # от низшего приоритета к высшему
+            for p, v in flatten(layer):
+                # запись пути стирает потомков (db.*) и предков (db) из прошлых слоёв
+                stale = [k for k in val
+                         if k.startswith(p + ".") or p.startswith(k + ".")]
+                for k in stale:
+                    del val[k], src[k]
+                val[p], src[p] = v, name
+        return val, src
+
+
+    def coerce(raw, like):
+        if isinstance(like, bool):  # раньше int: bool — подкласс int
+            return raw.strip().lower() in ("true", "1", "yes")
+        if isinstance(like, (int, float)):
+            return type(like)(raw)
+        return raw
+
+
+    def env_layer(environ, prefix, defaults):
+        flat, out = dict(flatten(defaults)), {}
+        for k, raw in environ.items():
+            if not k.startswith(prefix):
+                continue
+            path = k[len(prefix):].lower().replace("__", ".")
+            *head, last = path.split(".")
+            node = out
+            for h in head:
+                node = node.setdefault(h, {})
+            node[last] = coerce(raw, flat.get(path, ""))
+        return out
+
+
+    defaults = {"db": {"host": "h", "port": 1}, "debug": False,
+                "tags": ["a", "b"], "ratio": 0.5}
+    file_ = {"db": {"port": 2}, "tags": ["c"]}
+    environ = {"APP_DEBUG": "yes", "APP_DB__HOST": "prod", "APP_RATIO": "0.75",
+               "OTHER": "x", "APP_NEW__KEY": "v"}
+    env = env_layer(environ, "APP_", defaults)
+    assert env == {"debug": True, "db": {"host": "prod"}, "ratio": 0.75,
+                   "new": {"key": "v"}}
+
+    val, src = merge([("defaults", defaults), ("file", file_), ("env", env)])
+    assert val == {"db.host": "prod", "db.port": 2, "debug": True, "tags": ["c"],
+                   "ratio": 0.75, "new.key": "v"}
+    assert src["db.port"] == "file" and src["db.host"] == "env"
+    assert src["debug"] == "env" and src["tags"] == "file"
+
+    val, src = merge([("d", defaults), ("f", {"db": "sqlite"})])  # словарь -> скаляр
+    assert val["db"] == "sqlite" and "db.host" not in val
+    assert src["db"] == "f" and src["debug"] == "d"
+    val, src = merge([("d", {"db": "sqlite"}), ("f", {"db": {"host": "x"}})])
+    assert val == {"db.host": "x"} and src == {"db.host": "f"}  # скаляр -> словарь
+
+    assert defaults["db"] == {"host": "h", "port": 1}  # входные слои не изменены
+    env2 = env_layer({"APP_DEBUG": "false", "APP_N": "3"}, "APP_",
+                     {"debug": True, "n": 1})
+    assert env2 == {"debug": False, "n": 3}
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: 'Не используйте `dict.update` для вложенных настроек: он затирает соседние вложенные ключи. `bool(''false'')` истинно, поэтому булевы значения окружения требуют явного разбора. Не теряйте источник значения: без него вопрос «почему включён режим отладки» превращается в раскопки.'
+  expect: |
+    ok
+- p: |-
+    Тесты: слияние вложенных ключей из разных слоёв; замена списка целиком; замена словаря скаляром и обратно; источник каждого пути; приведение `yes`, `false`, `0.75`, `3` по типу значения по умолчанию; чужая переменная `OTHER` проигнорирована; входные слои после слияния не изменились.
+- warning: |-
+    Не сливайте вложенные настройки через `dict.update`: он затирает соседние вложенные ключи. Не приводите булевы значения через `bool(raw)`. Нераспознанное значение (`APP_N=abc` при int по умолчанию) должно падать при старте с понятным сообщением, где назван путь, а не всплывать позже. И не теряйте источник: без него вопрос «почему включён режим отладки» превращается в раскопки.
+- h: Вопросы интервьюера
+- p: |-
+    - Как вывести «эффективную конфигурацию» с источниками и замаскировать секреты (`password`, `token`).
+    - Как проверить обязательные ключи и типы после слияния (схема, а не только defaults).
+    - Как перечитать файл при изменении и атомарно подменить конфигурацию для работающего кода.
+    - Что делать, если в окружении одновременно есть `APP_DB=x` и `APP_DB__HOST=y` (конфликт внутри одного слоя — явная ошибка).
 sources:
 - https://docs.python.org/3/library/stdtypes.html#dict.update
 - https://docs.python.org/3/library/os.html#os.environ

@@ -6,28 +6,62 @@ companies: []
 question:
 - p: 'Таблицы price_target(id, price, note) и price_staging(id, price, note) с одинаковым ключом. Нужно обновить цель значениями из staging только для действительно изменившихся строк (чтобы не плодить мёртвые версии строк и не будить триггеры) и вернуть список обновлённых id. Значения могут быть NULL: переход NULL в значение и обратно тоже изменение. Покажите, сколько строк обновил бы наивный фильтр `t.price <> s.price OR t.note <> s.note`. Данные: id 1 не изменился; в id 2 note стал ''new'' (был NULL); в id 3 price стал 30 (был NULL); в id 4 price стал NULL (был 40); id 5 — NULL и NULL в обоих, без изменений.'
 answer:
-- p: 'Условие `<>` с NULL даёт NULL, и строка не проходит фильтр: наивный вариант обновит 0 строк и пропустит все три реальных изменения. Оператор IS DISTINCT FROM сравнивает так, словно NULL — обычное значение: NULL и NULL равны, NULL и 30 различны. С ним обновляются строки 2, 3 и 4, а 1 и 5 остаются нетронутыми.'
-- h: Разбор
-- p: 'В PostgreSQL каждая UPDATE создаёт новую версию строки, даже если значения те же. Лишние версии раздувают таблицу, нагружают autovacuum и срабатывают как изменения для триггеров и репликации. Поэтому в синхронизациях добавляют условие «изменилось»: оно ограничивает обновление реально отличающимися строками.
+- p: 'Сравнение `<>` с NULL даёт NULL, а WHERE пропускает только true: наивный фильтр обновит 0 строк и потеряет все три реальных изменения. Оператор `IS DISTINCT FROM` сравнивает так, будто NULL — обычное значение (NULL и NULL равны, NULL и 30 различны), и всегда возвращает true или false. С ним обновляются строки 2, 3 и 4, а 1 и 5 остаются нетронутыми.'
+- h: Почему наивный фильтр ломается
+- p: |
+    Сравним операторы на парах «было → стало»:
 
-
-    Ошибка, из-за которой такой фильтр не работает: `old <> new`. Любое сравнение с NULL возвращает NULL, а WHERE пропускает только истину. Для пары (40, NULL), (NULL, 30) и (NULL, ''new'') результат всегда NULL, и изменение теряется. Отрицание равенства `NOT (old = new)` тоже даёт NULL при любом NULL, так что обойти проблему инверсией не получится.
-
-
-    IS DISTINCT FROM трёхзначную логику превращает в двузначную: результат всегда true или false. Поэтому условие нужно писать для каждой сравниваемой колонки и соединять OR. Для таблиц с триггером есть и встроенная функция suppress_redundant_updates_trigger, но она сравнивает строку целиком и бинарно, а явное условие в запросе проще читать и позволяет не обрабатывать лишнее ещё до записи.
-
-
-    RETURNING внутри WITH возвращает только обновлённые строки, и это удобно для логирования или проверки. Порядок гарантирует ORDER BY в агрегате: string_agg(id::text, '','' ORDER BY id).'
+    | было | стало | `<>` | IS DISTINCT FROM |
+    |---|---|---|---|
+    | 10 | 10 | false | false |
+    | 40 | NULL | NULL | true |
+    | NULL | 30 | NULL | true |
+    | NULL | NULL | NULL | false |
+- p: |
+    Для строки 2 наивное условие вычисляется как `false OR NULL` = NULL, для 3 и 4 — `NULL OR false` = NULL. Ни одна строка не проходит. Инверсия `NOT (old = new)` не помогает: отрицание NULL тоже NULL. Ручной обход `(a <> b OR (a IS NULL) <> (b IS NULL))` работает, но громоздок и легко ошибиться — `IS DISTINCT FROM` делает то же самое одним оператором.
+- diagram: |
+    flowchart TB
+      A["пара строк target / staging"] --> B["price IS DISTINCT FROM<br/>OR note IS DISTINCT FROM"]
+      B -->|true| C["UPDATE: новая версия строки,<br/>триггеры, WAL"]
+      B -->|false| D["строка не трогается"]
+      C --> E["RETURNING id"]
+  caption: "Условие «изменилось» отсекает строки до записи, а RETURNING показывает, что реально обновлено."
+- h: Зачем вообще фильтровать
+- p: 'В PostgreSQL каждый UPDATE создаёт новую версию строки, даже если значения те же: растёт таблица, работы прибавляется у autovacuum, срабатывают триггеры, пишется WAL и уходят изменения в логическую репликацию. Поэтому в синхронизациях условие «изменилось» пишут для каждой колонки и соединяют через OR. Альтернатива — встроенный триггер `suppress_redundant_updates_trigger()`, но он сравнивает строку целиком побайтово: numeric 10 и 10.0 для него разные, а для `IS DISTINCT FROM` равны. Явное условие в запросе нагляднее и отсекает строки ещё до записи.'
 - h: Запрос
-- code: "CREATE TEMP TABLE price_target (id int PRIMARY KEY, price numeric, note text);\nCREATE TEMP TABLE price_staging (id int PRIMARY KEY, price numeric, note text);\nINSERT INTO price_target VALUES (1, 10, 'a'), (2, 20, NULL), (3, NULL, 'c'), (4, 40, 'd'), (5, NULL, NULL);\nINSERT INTO price_staging VALUES (1, 10, 'a'), (2, 20, 'new'), (3, 30, 'c'), (4, NULL, 'd'), (5, NULL, NULL);\n\nSELECT 'naive_would_update' AS what, count(*)::text AS ids\nFROM price_target t JOIN price_staging s USING (id)\nWHERE t.price <> s.price OR t.note <> s.note;\n\nWITH upd AS (\n  UPDATE price_target t\n  SET price = s.price, note = s.note\n  FROM price_staging s\n  WHERE s.id = t.id\n    AND (t.price IS DISTINCT FROM s.price OR t.note IS DISTINCT FROM s.note)\n  RETURNING t.id\n)\nSELECT 'updated_ids', string_agg(id::text, ',' ORDER BY id) FROM upd;\n"
+- code: |
+    CREATE TEMP TABLE price_target (id int PRIMARY KEY, price numeric, note text);
+    CREATE TEMP TABLE price_staging (id int PRIMARY KEY, price numeric, note text);
+    INSERT INTO price_target VALUES
+      (1, 10, 'a'), (2, 20, NULL), (3, NULL, 'c'), (4, 40, 'd'), (5, NULL, NULL);
+    INSERT INTO price_staging VALUES
+      (1, 10, 'a'), (2, 20, 'new'), (3, 30, 'c'), (4, NULL, 'd'), (5, NULL, NULL);
+
+    SELECT 'naive_would_update' AS what, count(*)::text AS ids
+    FROM price_target t JOIN price_staging s USING (id)
+    WHERE t.price <> s.price OR t.note <> s.note;
+
+    WITH upd AS (
+      UPDATE price_target t
+      SET price = s.price, note = s.note
+      FROM price_staging s
+      WHERE s.id = t.id
+        AND (t.price IS DISTINCT FROM s.price OR t.note IS DISTINCT FROM s.note)
+      RETURNING t.id
+    )
+    SELECT 'updated_ids', string_agg(id::text, ',' ORDER BY id) FROM upd;
   lang: sql
   runnable: true
-  expect: 'naive_would_update|0
-
+  expect: |
+    naive_would_update|0
     updated_ids|2,3,4
-
-    '
-- warning: 'Если сравнивается много колонок, ошибка в одной из них (пропущена или написан `<>`) приводит к пропуску изменений без единого сообщения. Для строковых сравнений через ROW: `(t.price, t.note) IS DISTINCT FROM (s.price, s.note)` — компактная запись, она тоже null-безопасна, и её удобно использовать.'
+- p: 'Компактная запись для многих колонок — сравнение row-конструкторов, оно тоже null-безопасно: `(t.price, t.note) IS DISTINCT FROM (s.price, s.note)`. Порядок в списке id гарантирует `ORDER BY` внутри агрегата: порядок строк RETURNING не определён.'
+- warning: |
+    - Если колонок много, одна пропущенная колонка или случайный `<>` приводит к тихой потере изменений — ошибок не будет. Row-сравнение снижает этот риск.
+    - `IS DISTINCT FROM` не использует индекс так, как `=`: условие здесь фильтрует пары после соединения по ключу, это нормально, но не пишите его как основной критерий поиска.
+    - `NOT DISTINCT FROM` — null-безопасное равенство; оно же пригодится в соединениях по колонкам, где NULL должен совпадать с NULL.
+- info: 'Уточняющие вопросы интервьюера: почему `NOT (a = b)` не спасает; чем `IS DISTINCT FROM` отличается от `suppress_redundant_updates_trigger`; как вместе с обновлением вставить новые и удалить пропавшие строки (`MERGE` или `INSERT … ON CONFLICT` плюс `DELETE`).'
 sources:
 - https://www.postgresql.org/docs/15/functions-comparison.html
 - https://www.postgresql.org/docs/15/sql-update.html
+- https://www.postgresql.org/docs/15/functions-trigger.html

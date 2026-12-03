@@ -6,19 +6,39 @@ companies: []
 question:
   - p: "В каком порядке выполняются блоки try/except/else/finally? Когда нужен else?"
 answer:
-  - p: "Код из `try` выполняется первым. Если возникло исключение, ищется подходящий `except`; если не возникло, выполняется `else`; `finally` выполняется всегда, даже при `return`, `break` или необработанном исключении. Блок `else` нужен, чтобы отделить код, который должен выполняться только при успехе, от того, чьи ошибки мы ловим."
+  - p: "Код из `try` выполняется первым. Если возникло исключение, ищется первый подходящий `except`; если исключения не было, выполняется `else`; `finally` выполняется всегда — при успехе, при ошибке, при `return`, `break` или необработанном исключении. Блок `else` нужен, чтобы код «только при успехе» не попадал под защиту `except`: его ошибки не будут случайно перехвачены."
+  - h: "Порядок выполнения"
+  - diagram: |
+      flowchart TB
+        T["try"] -->|"без исключения"| E["else"]
+        T -->|исключение| M["ищем подходящий except"]
+        M -->|нашёлся| X["тело except"]
+        M -->|нет| P["finally, затем исключение<br/>летит выше"]
+        E --> F["finally"]
+        X --> F
+        F --> N["код после try"]
+    caption: "Исключение, возникшее в else или в except, тоже сначала проходит через finally и только потом летит выше."
   - code: "def run(x):\n    try:\n        r = 10 / x\n    except ZeroDivisionError:\n        print(\"zero\")\n        return \"err\"\n    else:\n        print(\"ok\")\n        return r\n    finally:\n        print(\"finally\")\n\nprint(run(2))\nprint(run(0))\n"
     lang: python
     runnable: true
     expect: "ok\nfinally\n5.0\nzero\nfinally\nerr"
+  - p: "`return` в `else` или `except` не завершает функцию сразу: значение запоминается, выполняется `finally`, и только потом происходит возврат. Поэтому `finally` печатается раньше, чем результат вызова."
+  - h: "Зачем else и что делает finally"
+  - code: "def parse(raw):\n    try:\n        n = int(raw)\n    except ValueError:\n        return \"not a number\"\n    else:\n        return 100 // n\n\nprint(parse(\"x\"), parse(\"4\"))\ntry:\n    parse(\"0\")\nexcept ZeroDivisionError:\n    print(\"ZeroDivisionError из else\")\n\nfor i in range(3):\n    try:\n        if i == 1:\n            break\n    finally:\n        print(\"finally\", i)\n\ndef h():\n    try:\n        raise KeyError(\"a\")\n    finally:\n        raise ValueError(\"b\")\n\ntry:\n    h()\nexcept Exception as e:\n    print(repr(e), repr(e.__context__))\n"
+    lang: python
+    runnable: true
+    expect: "not a number 25\nZeroDivisionError из else\nfinally 0\nfinally 1\nValueError('b') KeyError('a')"
+  - p: "- В `try` держите только строку, чьи ошибки умеете обработать (`int(raw)`). Деление вынесено в `else`, и `ZeroDivisionError` не маскируется под «не число».\n- `finally` срабатывает и при `break`: цикл прервался на `i == 1`, но очистка выполнилась.\n- Исключение внутри `finally` заменяет исходное; исходное остаётся только в `__context__`."
   - h: "Тонкости"
-  - p: "Порядок `except` важен: срабатывает первый подходящий, поэтому частные классы нужно ставить раньше общих. Ловите конкретные исключения; голый `except:` перехватывает ещё и `KeyboardInterrupt` и `SystemExit`. `except Exception` их не ловит."
+  - p: "Порядок `except` важен: срабатывает первый подходящий, поэтому частные классы ставят раньше общих (`FileNotFoundError` до `OSError`). Несколько типов ловят кортежем: `except (KeyError, IndexError)`. Ловите конкретные исключения: голый `except:` равен `except BaseException:` и перехватывает ещё `KeyboardInterrupt` и `SystemExit`, а `except Exception` их пропускает."
   - code: "def f():\n    try:\n        return \"try\"\n    finally:\n        print(\"cleanup\")\n\nprint(f())\n\ndef g():\n    try:\n        return \"try\"\n    finally:\n        return \"finally\"\n\nprint(g())\n"
     lang: python
     runnable: true
     expect: "cleanup\ntry\nfinally"
-  - warning: "`return` внутри `finally` перекрывает возвращаемое значение и подавляет исключение. Начиная с 3.14 такое даёт предупреждение (PEP 765). Не используйте это."
-  - info: "Идиома EAFP («проще попросить прощения») предпочитает `try/except` предварительным проверкам `if`, и обычно устойчивее к гонкам, например при работе с файлами."
+  - warning: "`return`, `break` или `continue` внутри `finally` перекрывают возвращаемое значение и молча подавляют летящее исключение. Начиная с Python 3.14 компилятор выдаёт на это `SyntaxWarning` (PEP 765). Не используйте такой код."
+  - warning: "Для освобождения ресурсов вместо ручного `try/finally` обычно используют `with`: менеджер контекста сам вызовет `__exit__` при любом исходе. Переменная `except ... as e` удаляется в конце блока `except`; если она нужна дальше, сохраните её в другое имя."
+  - info: "Идиома EAFP («проще попросить прощения, чем разрешения») предпочитает `try/except` предварительным проверкам `if` и устойчивее к гонкам, например при работе с файлами. Уточняющие вопросы интервьюера: выполнится ли `finally` при `sys.exit()` (да, это исключение `SystemExit`) и при `os._exit()` (нет); что вернёт функция с `return` и в `try`, и в `finally`; чем `else` лучше кода в конце `try`."
 sources:
   - https://docs.python.org/3/tutorial/errors.html
   - https://docs.python.org/3/reference/compound_stmts.html#the-try-statement
+  - https://peps.python.org/pep-0765/

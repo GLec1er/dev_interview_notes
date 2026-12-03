@@ -6,13 +6,106 @@ companies: []
 question:
 - p: Дано неориентированное дерево с n вершинами 0…n−1 и список запросов (a,b). Для каждого запроса верните число рёбер на единственном пути между вершинами. Рассчитайте ответ для каждого запроса независимо. Пример n=4, рёбра [(0,1),(1,2),(1,3)], запросы [(2,3),(0,2)] → [2,2]; запрос (1,1) → 0. n ≥ 1, вход — корректное дерево.
 answer:
-- p: Постройте список соседей и выполняйте BFS от a для каждого запроса до нахождения b. В дереве найденный BFS путь единственный и потому кратчайший.
-- h: Инвариант и сложность
-- p: Очередь BFS содержит вершины в порядке расстояния от начала. Соседа добавляем один раз и записываем расстояние родителя плюс один. Первая встреча цели даёт минимальное число рёбер; в дереве любой простой путь между двумя вершинами единственный. Особый случай a=b даёт расстояние ноль без переходов. Построение графа O(n), каждый запрос в худшем случае O(n), память O(n) плюс результат. При большом числе запросов можно предварительно вычислить глубины и двоичные подъёмы для LCA, тогда каждый запрос будет O(log n) после O(n log n) подготовки; простой BFS оправдан, когда запросов немного.
-- code: "from collections import deque\n\ndef distances(n,edges,queries):\n    graph = [[] for _ in range(n)]\n    for a,b in edges:\n        graph[a].append(b)\n        graph[b].append(a)\n    result = []\n    for start,target in queries:\n        dist = [-1]*n\n        dist[start] = 0\n        q = deque([start])\n        while q and dist[target] == -1:\n            u = q.popleft()\n            for v in graph[u]:\n                if dist[v] == -1:\n                    dist[v] = dist[u]+1\n                    q.append(v)\n        result.append(dist[target])\n    return result\n\nassert distances(4,[(0,1),(1,2),(1,3)],[(2,3),(0,2)]) == [2,2]\nassert distances(1,[],[(0,0)]) == [0]\nassert distances(1,[],[]) == []\nprint('ok')"
+- p: 'Если запросов мало, достаточно BFS от a до встречи b: в дереве путь между вершинами единственный, и BFS находит его длину за O(n) на запрос. Если запросов много, подвесим дерево за корень, посчитаем глубины и используем наименьшего общего предка (LCA): dist(a, b) = depth[a] + depth[b] − 2·depth[lca(a, b)]. С двоичными подъёмами это O(n log n) на подготовку и O(log n) на запрос.'
+- h: Почему формула верна
+- p: 'Единственный путь из a в b поднимается от a к их общему предку c = lca(a, b) и спускается к b. Подъём от a к c занимает depth[a] − depth[c] рёбер, спуск к b — depth[b] − depth[c]; сумма и даёт формулу. Если a = b, то c = a и ответ 0; если a — предок b, то c = a и ответ depth[b] − depth[a].'
+- diagram: |
+    flowchart TB
+      N0["0 · глубина 0"] --> N1["1 · глубина 1"]
+      N0 --> N4["4 · глубина 1"]
+      N1 --> N2["2 · глубина 2"]
+      N1 --> N3["3 · глубина 2"]
+      N4 --> N5["5 · глубина 2"]
+  caption: 'dist(2, 3): lca = 1, 2 + 2 − 2·1 = 2. dist(2, 5): lca = 0, 2 + 2 − 0 = 4.'
+- h: Двоичные подъёмы
+- p: 'Таблица up[k][v] — предок v на 2^k уровней выше (у корня предок — он сам, поэтому прыжки не выходят за корень). up[0] — обычный родитель, up[k][v] = up[k−1][up[k−1][v]]. Чтобы найти LCA, сначала поднимаем более глубокую вершину на разность глубин, раскладывая её по степеням двойки. Если вершины совпали — это и есть LCA. Иначе идём от больших k к меньшим и прыгаем обеими вершинами, пока их предки на 2^k различаются; в конце LCA — родитель любой из них.'
+- p: |-
+    | Подход | Подготовка | Запрос |
+    |---|---|---|
+    | BFS на запрос | O(n) | O(n) |
+    | Двоичные подъёмы | O(n log n) | O(log n) |
+    | Эйлеров обход + RMQ | O(n log n) | O(1) |
+    | Tarjan, офлайн | O((n + q)·α(n)) | все сразу |
+- h: Код
+- code: |
+    import random
+    from collections import deque
+
+
+    def build(n, edges, root=0):
+        graph = [[] for _ in range(n)]
+        for a, b in edges:
+            graph[a].append(b)
+            graph[b].append(a)
+        depth = [-1] * n
+        parent = [root] * n
+        depth[root] = 0
+        q = deque([root])
+        while q:  # итеративный обход: без лимита рекурсии
+            u = q.popleft()
+            for v in graph[u]:
+                if depth[v] == -1:
+                    depth[v] = depth[u] + 1
+                    parent[v] = u
+                    q.append(v)
+        up = [parent]
+        for _ in range(n.bit_length()):
+            prev = up[-1]
+            up.append([prev[prev[v]] for v in range(n)])
+        return graph, depth, up
+
+
+    def lca(depth, up, a, b):
+        if depth[a] < depth[b]:
+            a, b = b, a
+        diff = depth[a] - depth[b]
+        for k in range(len(up)):
+            if diff >> k & 1:
+                a = up[k][a]
+        if a == b:
+            return a
+        for k in range(len(up) - 1, -1, -1):
+            if up[k][a] != up[k][b]:
+                a, b = up[k][a], up[k][b]
+        return up[0][a]
+
+
+    def distances(n, edges, queries):
+        _, depth, up = build(n, edges)
+        return [depth[a] + depth[b] - 2 * depth[lca(depth, up, a, b)]
+                for a, b in queries]
+
+
+    def bfs_dist(graph, a, b):
+        dist = {a: 0}
+        q = deque([a])
+        while b not in dist:
+            u = q.popleft()
+            for v in graph[u]:
+                if v not in dist:
+                    dist[v] = dist[u] + 1
+                    q.append(v)
+        return dist[b]
+
+
+    assert distances(4, [(0, 1), (1, 2), (1, 3)], [(2, 3), (0, 2), (1, 1)]) == [2, 2, 0]
+    assert distances(1, [], [(0, 0)]) == [0]
+    random.seed(2)
+    for _ in range(200):
+        n = random.randint(1, 30)
+        edges = [(random.randrange(i), i) for i in range(1, n)]
+        graph = build(n, edges)[0]
+        qs = [(random.randrange(n), random.randrange(n)) for _ in range(10)]
+        assert distances(n, edges, qs) == [bfs_dist(graph, a, b) for a, b in qs]
+    print("ok")
   lang: python
   runnable: true
-  expect: ok
-- warning: 'Не путайте число вершин на пути и число рёбер: для одинаковых вершин ответ 0. Вход по условию — дерево, поэтому недостижимых целей нет.'
+  expect: |
+    ok
+- h: Сложность
+- p: 'BFS на запрос: O(n) на каждый из q запросов, итого O(n·q), память O(n). Двоичные подъёмы: подготовка O(n log n) времени и памяти, запрос O(log n). Простой BFS оправдан, когда запросов единицы; при q порядка n он даёт O(n²).'
+- warning: 'Не путайте число вершин на пути и число рёбер: для a = b ответ 0, для соседей 1. Рекурсивный DFS на дереве-цепочке из 10^5 вершин упрётся в лимит рекурсии Python — обходите итеративно. Таблице подъёмов нужно не меньше log₂(n) + 1 уровней, иначе подъём на большую разность глубин окажется неполным.'
+- info: 'Уточняющие вопросы: взвешенные рёбра (та же формула с суммой весов от корня вместо глубины); диаметр дерева (два BFS); сумма расстояний от каждой вершины до всех остальных (перерасчёт корня, rerooting DP за O(n)).'
 sources:
 - https://docs.python.org/3/library/collections.html#collections.deque
+- https://cp-algorithms.com/graph/lca_binary_lifting.html

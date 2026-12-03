@@ -6,11 +6,33 @@ companies: []
 question:
 - p: 'Дан отсортированный по неубыванию массив целых чисел и число target. Верните индексы первого и последнего вхождения target в виде [first, last]; если значения нет, верните [-1, -1]. Решение должно работать за O(log n). Пример: [5, 7, 7, 8, 8, 10], target=8 → [3, 4]; target=6 → [-1, -1]; [] → [-1, -1]; [2, 2, 2], target=2 → [0, 2].'
 answer:
-- p: Напишите один бинарный поиск lower_bound — первую позицию, где значение не меньше x. Первое вхождение — lower_bound(target), последнее — lower_bound(target + 1) − 1 (для целых). Если по найденному индексу нет target, возвращайте [-1, -1]. Время O(log n).
+- p: 'Нужен один аккуратный бинарный поиск lower_bound(x) — первая позиция, где значение не меньше x. Первое вхождение — lower_bound(target), последнее — upper_bound(target) − 1, где upper_bound — первая позиция со значением строго больше target. Если на позиции first стоит не target (или first = n), ответ [−1, −1]. Два поиска по O(log n), память O(1).'
 - h: Идея и инвариант
-- p: 'lower_bound(x) возвращает наименьший индекс i, для которого a[i] ≥ x, или длину массива, если такого нет. Инвариант цикла: все элементы левее lo меньше x, а все элементы начиная с hi не меньше x; поэтому при a[mid] < x сдвигаем lo = mid + 1, иначе hi = mid. Первое вхождение target стоит ровно в lower_bound(target), если там действительно target. Первый элемент больше target — lower_bound(target + 1), и тогда последнее вхождение стоит на индекс левее. Два однотипных поиска проще и надёжнее, чем отдельные версии для левой и правой границы с «подкрутками» условий. Для нецелых ключей используйте upper_bound (первую позицию со значением больше x), реализуемую заменой условия на a[mid] ≤ x.'
+- p: |
+    lower_bound(x) возвращает наименьший индекс i с a[i] ≥ x или n, если такого нет. Ищем на полуинтервале [lo, hi) с инвариантом: **все элементы левее lo меньше x, все элементы с индекса hi и дальше не меньше x**. При a[mid] < x ответ правее mid, поэтому lo = mid + 1; иначе mid сам может быть ответом, поэтому hi = mid. Когда lo = hi, это и есть граница.
+
+    upper_bound получается заменой условия на a[mid] ≤ x. Для целых чисел upper_bound(target) совпадает с lower_bound(target + 1), так что достаточно одной функции; для float или строк так нельзя.
+
+    Почему не «найти target обычным поиском и расходиться в стороны»: на массиве из n одинаковых элементов это O(n). Почему не две функции «левая» и «правая» с разными подкрутками: в них легко ошибиться на ±1, а один шаблон с полуинтервалом проверяется один раз.
+- p: |
+    Трассировка на a = [5, 7, 7, 8, 8, 10], target = 8:
+
+    | поиск | lo, hi | mid, a[mid] | шаг |
+    |---|---|---|---|
+    | lower(8) | 0, 6 | 3, 8 ≥ 8 | hi = 3 |
+    | lower(8) | 0, 3 | 1, 7 < 8 | lo = 2 |
+    | lower(8) | 2, 3 | 2, 7 < 8 | lo = 3 → 3 |
+    | upper(8) | 0, 6 | 3, 8 ≤ 8 | lo = 4 |
+    | upper(8) | 4, 6 | 5, 10 > 8 | hi = 5 |
+    | upper(8) | 4, 5 | 4, 8 ≤ 8 | lo = 5 → 5 |
+
+    first = 3, last = 5 − 1 = 4, ответ [3, 4]. Для target = 6 lower_bound вернёт 1, там 7 ≠ 6, ответ [−1, −1].
 - h: Код
 - code: |
+    import bisect
+    import random
+
+
     def lower_bound(a, x):
         lo, hi = 0, len(a)
         while lo < hi:
@@ -22,25 +44,44 @@ answer:
         return lo
 
 
+    def upper_bound(a, x):
+        lo, hi = 0, len(a)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if a[mid] <= x:
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo
+
+
     def search_range(a, target):
         first = lower_bound(a, target)
         if first == len(a) or a[first] != target:
             return [-1, -1]
-        return [first, lower_bound(a, target + 1) - 1]
+        return [first, upper_bound(a, target) - 1]
 
 
     assert search_range([5, 7, 7, 8, 8, 10], 8) == [3, 4]
     assert search_range([5, 7, 7, 8, 8, 10], 6) == [-1, -1]
     assert search_range([], 1) == [-1, -1]
     assert search_range([2, 2, 2], 2) == [0, 2]
+    for _ in range(2000):
+        a = sorted(random.randint(0, 6) for _ in range(random.randint(0, 8)))
+        x = random.randint(-1, 7)
+        assert lower_bound(a, x) == bisect.bisect_left(a, x)
+        assert upper_bound(a, x) == bisect.bisect_right(a, x)
+        idx = [i for i, v in enumerate(a) if v == x]
+        assert search_range(a, x) == ([idx[0], idx[-1]] if idx else [-1, -1])
     print("ok")
   lang: python
   runnable: true
   expect: |
     ok
 - h: Сложность
-- p: Время O(log n) — два бинарных поиска; память O(1).
-- warning: 'Проверяйте a[first] != target и выход за границу: lower_bound может вернуть len(a). Формула target + 1 верна только для целых; иначе пишите upper_bound.'
+- p: 'Время O(log n): два бинарных поиска. Память O(1). Число вхождений получается бесплатно: upper_bound − lower_bound. В Python в проде пишут bisect.bisect_left и bisect.bisect_right — это ровно lower_bound и upper_bound, реализованные на C.'
+- warning: 'Проверяйте выход за границу: lower_bound может вернуть len(a), и a[first] тогда упадёт с IndexError. Не смешивайте шаблоны: с полуинтервалом [lo, hi) пишут hi = len(a), while lo < hi и hi = mid; с отрезком [lo, hi] — hi = len(a) − 1, while lo <= hi и hi = mid − 1. Смесь даёт бесконечный цикл или пропуск элемента. Трюк target + 1 работает только для целых.'
+- info: 'Уточняющие вопросы: «А если массив отсортирован по убыванию?» — меняем знаки сравнений. «Сколько раз встречается значение?» — разность upper_bound и lower_bound. «Найти позицию вставки, сохраняющую порядок?» — это и есть lower_bound (или upper_bound, если новый элемент должен встать после равных).'
 sources:
 - https://docs.python.org/3/library/bisect.html
 - https://leetcode.com/problems/find-first-and-last-position-of-element-in-sorted-array/

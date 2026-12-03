@@ -6,11 +6,55 @@ companies: []
 question:
 - p: 'Даны user типа string и device типа string; user заполнен, device может быть NA, повторы допустимы. Верните отсортированный Series пользователей ровно с двумя различными известными устройствами. Пример A: phone,phone,web,NA → A; B: phone,NA → не подходит; C: a,b,c → не подходит.'
 answer:
-- p: Группируйте по user и примените nunique(dropna=True), затем оставьте значения, равные двум.
+- p: |-
+    `df.groupby('user')['device'].nunique()` считает различные известные устройства пользователя (NA по умолчанию не учитывается, `dropna=True`); остаётся отобрать группы со значением 2. Число строк (`size`) или непустых значений (`count`) не подходит: они считают сессии, а не устройства.
 - h: Ход решения
-- p: Nunique считает каждый известный device один раз, независимо от количества сессий; dropna=True исключает неизвестный device. Поэтому пользователь с одним известным устройством и несколькими NA не получает ложное второе устройство. Пустая таблица даёт пустой Series. Пользователь без строк не представлен, но всё равно не мог бы удовлетворять условию о двух устройствах. Если NA означает отдельную реальную категорию устройства, потребуется другая семантика.
-- code: "import pandas as pd\n\ndef users_two_devices(df):\n    counts=df.groupby('user')['device'].nunique(dropna=True)\n    return counts[counts.eq(2)].index.to_series(index=None).astype('string').sort_values().reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B','B','C','C','C'],dtype='string'),'device':pd.Series(['phone','phone','web',None,'phone',None,'a','b','c'],dtype='string')})\nassert users_two_devices(df).tolist()==['A']\nassert users_two_devices(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Три агрегата отвечают на разные вопросы, и на собеседовании их часто путают:
+
+    | user | size | count | nunique | ответ |
+    |---|---|---|---|---|
+    | A | 4 | 3 | 2 | да |
+    | B | 2 | 1 | 1 | нет |
+    | C | 3 | 3 | 3 | нет |
+
+    `size` считает все строки вместе с NA, `count` — непустые строки с повторами, и только `nunique` — различные известные значения. У A две сессии с phone, одна с web и одна с NA: устройств ровно два.
+- p: |-
+    После агрегации берём индекс групп с `nunique == 2` и собираем из него Series типа string. Индекс groupby уже отсортирован (`sort=True` по умолчанию), но явная сортировка фиксирует контракт. Пустая таблица даёт пустой Series. Пользователи без строк во входе не представлены, но и не могли бы иметь два устройства. Сложность O(n): хеширование пар (user, device).
+- code: |
+    import pandas as pd
+
+
+    def users_two_devices(df):
+        counts = df.groupby("user")["device"].nunique()  # dropna=True по умолчанию
+        users = counts.index[counts.eq(2)]
+        return pd.Series(users, dtype="string").sort_values().reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(list("AAAABBCCC"), dtype="string"),
+        "device": pd.Series(["phone", "phone", "web", None, "phone", None,
+                             "a", "b", "c"], dtype="string"),
+    })
+    stats = df.groupby("user")["device"].agg(["size", "count", "nunique"])
+    print(stats.reset_index().values.tolist())  # [user, size, count, nunique]
+    print(users_two_devices(df).tolist())
+    print(len(users_two_devices(df.iloc[:0])))
   lang: python
-- warning: Количество строк сессий не равно количеству разных устройств. NA не считается устройством.
+  runnable: true
+  expect: |-
+    [['A', 4, 3, 2], ['B', 2, 1, 1], ['C', 3, 3, 3]]
+    ['A']
+    0
+- p: |-
+    Эквивалент без `nunique`: `df.dropna(subset=['device']).drop_duplicates(['user', 'device'])['user'].value_counts()` — сначала одна строка на пару, затем подсчёт пар на пользователя. Это то же самое, что `COUNT(DISTINCT device) = 2` в SQL: там NULL тоже не считается.
+- warning: |-
+    Если NA означает реальную категорию («неизвестное устройство» как отдельный девайс), нужен `nunique(dropna=False)` — тогда у B станет 2 и он попадёт в ответ. Нормализуйте значения перед подсчётом: `'Phone'`, `'phone '` и `'phone'` — три разных устройства для `nunique`, поэтому сначала `str.strip().str.lower()`. И уточните «ровно два» против «не меньше двух» (`eq(2)` против `ge(2)`).
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Нужны пользователи именно с парой {phone, web}? Собрать множество устройств: `agg(lambda s: frozenset(s.dropna()))` и сравнить с `frozenset({'phone', 'web'})`.
+    - Только за последние 30 дней? Отфильтровать по времени до группировки.
+    - Вернуть и список устройств? `agg(lambda s: sorted(s.dropna().unique()))` для отобранных пользователей.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.nunique.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html

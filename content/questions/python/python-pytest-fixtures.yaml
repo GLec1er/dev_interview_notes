@@ -6,31 +6,84 @@ companies: []
 question:
   - p: "Что такое фикстуры в pytest? Как работают scope, yield-фикстуры и parametrize?"
 answer:
-  - p: "Фикстура в pytest это функция с `@pytest.fixture`, которую тест запрашивает по имени аргумента. Фреймворк сам создаёт зависимость, передаёт тесту и убирает за ним. Scope (`function`, `class`, `module`, `session`) определяет, как часто она пересоздаётся, а `yield` в фикстуре разделяет подготовку и очистку."
+  - p: "Фикстура в pytest — это функция с `@pytest.fixture`, которую тест запрашивает по имени аргумента. Фреймворк сам создаёт зависимость, передаёт тесту и убирает за ним (dependency injection). Scope (`function`, `class`, `module`, `package`, `session`) определяет, как часто она пересоздаётся, `yield` разделяет подготовку и очистку, а `parametrize` запускает один тест на нескольких наборах данных."
+  - h: "Как pytest вызывает фикстуры"
+  - p: "Перед тестом pytest читает имена его параметров, находит одноимённые фикстуры (в том же модуле, в `conftest.py` выше по дереву каталогов или во встроенных), строит граф зависимостей и вызывает фикстуры в нужном порядке. Код до `yield` — setup, значение после `yield` получает тест, код после `yield` — teardown. Фикстура с широким scope создаётся один раз и кэшируется, пока её область не закончится; teardown идёт в обратном порядке создания."
+  - diagram: |
+      sequenceDiagram
+        participant P as pytest
+        participant DB as db (session)
+        participant U as user (function)
+        participant T as тест
+        P->>DB: setup один раз
+        loop каждый тест, где нужен user
+          P->>U: setup до yield
+          P->>T: test_user(user, db)
+          P->>U: teardown после yield
+        end
+        P->>DB: teardown в конце сессии
+    caption: "Фикстура function-scope пересоздаётся для каждого теста, session-scope живёт всю сессию. Очистка идёт в обратном порядке."
   - code: |
       import pytest
 
+
+      @pytest.fixture(scope="session")
+      def db():
+          conn = {"users": []}  # дорогой ресурс: один на всю сессию
+          yield conn
+          conn.clear()  # teardown после последнего теста
+
+
       @pytest.fixture
-      def numbers():
-          data = [1, 2, 3]
-          yield data
-          data.clear()
+      def user(db):  # фикстура запрашивает другую фикстуру
+          db["users"].append("alice")
+          yield "alice"
+          db["users"].remove("alice")  # откат общего состояния
 
-      def test_sum(numbers):
-          assert sum(numbers) == 6
 
-      @pytest.mark.parametrize("a, b, expected", [(1, 2, 3), (0, 0, 0), (-1, 1, 0)])
+      @pytest.fixture(params=["sqlite", "postgres"])
+      def backend(request):
+          return request.param  # каждый тест с backend пойдёт 2 раза
+
+
+      def test_user(user, db):
+          assert db["users"] == ["alice"]
+
+
+      def test_backend(backend, db):
+          assert db["users"] == []  # user уже убрал за собой
+          assert backend in {"sqlite", "postgres"}
+
+
+      @pytest.mark.parametrize(
+          "a, b, expected",
+          [(1, 2, 3), (0, 0, 0), pytest.param(-1, 1, 0, id="neg")],
+      )
       def test_add(a, b, expected):
           assert a + b == expected
+
 
       def test_error():
           with pytest.raises(ZeroDivisionError):
               1 / 0
     lang: python
+  - p: "`pytest -v` покажет 7 тестов: `test_user`, `test_backend[sqlite]`, `test_backend[postgres]`, `test_add[1-2-3]`, `test_add[0-0-0]`, `test_add[neg]`, `test_error`. Упавший набор виден по id в квадратных скобках, его можно перезапустить отдельно."
+  - h: "Scope: как часто пересоздаётся"
+  - p: |
+      Чем шире scope, тем дешевле прогон и тем выше риск, что тесты повлияют друг на друга:
+
+      | scope | Создаётся | Типичный пример |
+      |---|---|---|
+      | `function` | на каждый тест | данные, моки |
+      | `class` | на тестовый класс | общий клиент класса |
+      | `module` | на файл | тяжёлая загрузка |
+      | `package` | на пакет тестов | сервис пакета |
+      | `session` | один раз | контейнер БД |
   - h: "Важные детали"
-  - p: "- Фикстуры можно класть в `conftest.py`: они доступны всем тестам каталога без импорта.\n- Фикстуры могут зависеть друг от друга; pytest строит граф и создаёт в нужном порядке.\n- `autouse=True` подключает фикстуру ко всем тестам без явного аргумента.\n- Встроенные: `tmp_path` (временный каталог), `monkeypatch` (подмена атрибутов и переменных окружения), `capsys` (перехват вывода).\n- `parametrize` порождает отдельный тест на каждый набор данных, и упавший случай виден по id."
-  - warning: "Фикстура с широким scope (`session`) возвращает один и тот же изменяемый объект всем тестам, и тесты начинают влиять друг на друга. Для изменяемого состояния оставляйте `function` или сбрасывайте его в teardown."
-  - info: "Простой assert вместо `self.assertEqual`: pytest переписывает assert и показывает значения обеих сторон при падении."
+  - p: "- Фикстуры из `conftest.py` доступны всем тестам каталога и подкаталогов без импорта; одноимённая фикстура ниже по дереву переопределяет верхнюю.\n- Фикстура может зависеть только от фикстур с таким же или более широким scope: session-фикстура, запросившая function-фикстуру, даёт ошибку `ScopeMismatch`.\n- `autouse=True` подключает фикстуру ко всем тестам области без явного аргумента.\n- Встроенные: `tmp_path` (временный каталог), `monkeypatch` (подмена атрибутов и переменных окружения), `capsys` (перехват вывода), `request` (данные о текущем тесте и параметре).\n- Два декоратора `parametrize` на одном тесте дают декартово произведение наборов; `indirect=True` передаёт значение не в тест, а в одноимённую фикстуру.\n- Фабрика-фикстура возвращает функцию, если тесту нужно несколько объектов с разными параметрами."
+  - warning: "Фикстура с широким scope (`session`) отдаёт один и тот же изменяемый объект всем тестам, и тесты начинают зависеть от порядка запуска. Для изменяемого состояния оставляйте `function` или откатывайте изменения в teardown (как `user` выше). Ещё ловушка: если код до `yield` упал, код после `yield` не выполнится, поэтому захват нескольких ресурсов разбивайте на отдельные фикстуры."
+  - info: "Простой `assert` вместо `self.assertEqual`: pytest переписывает assert при импорте тестов и при падении показывает значения обеих сторон. Уточняющие вопросы: чем фикстура лучше `setUp`/`tearDown` (композиция, выбор scope, переиспользование через conftest); как сделать фикстуру с параметрами (`params=` и `request.param`); как отключить сеть во всех тестах сразу (autouse-фикстура с `monkeypatch`)."
 sources:
   - https://docs.pytest.org/en/stable/how-to/fixtures.html
   - https://docs.pytest.org/en/stable/how-to/parametrize.html
+  - https://docs.pytest.org/en/stable/reference/fixtures.html

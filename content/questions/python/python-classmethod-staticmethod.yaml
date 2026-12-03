@@ -7,18 +7,70 @@ question:
   - p: "Объясните разницу между методом экземпляра, classmethod и staticmethod. Когда использовать каждый?"
 answer:
   - p: "Обычный метод получает экземпляр (`self`), `@classmethod` получает класс (`cls`), `@staticmethod` не получает ничего неявно и является просто функцией внутри пространства имён класса. `classmethod` применяют для альтернативных конструкторов и операций над классом; `staticmethod` для вспомогательных функций, логически относящихся к классу."
-  - code: "from datetime import date\n\nclass Person:\n    species = \"human\"\n\n    def __init__(self, name, born):\n        self.name = name\n        self.born = born\n\n    @classmethod\n    def from_string(cls, s):\n        name, year = s.split(\",\")\n        return cls(name, int(year))\n\n    @staticmethod\n    def is_adult(age):\n        return age >= 18\n\n    def age(self, today_year):\n        return today_year - self.born\n\np = Person.from_string(\"ann,2000\")\nprint(p.name, p.age(2024), Person.is_adult(p.age(2024)))\n"
+  - p: |
+      Сравнение трёх форм:
+
+      | | метод | classmethod | staticmethod |
+      |---|---|---|---|
+      | Первый аргумент | `self` | `cls` | нет |
+      | Доступ к экземпляру | да | нет | нет |
+      | Доступ к классу | `type(self)` | да | нет |
+      | Типичное применение | поведение объекта | фабрики | утилиты |
+  - code: "class Person:\n    species = \"human\"\n\n    def __init__(self, name, born):\n        self.name = name\n        self.born = born\n\n    @classmethod\n    def from_string(cls, s):\n        name, year = s.split(\",\")\n        return cls(name, int(year))\n\n    @staticmethod\n    def is_adult(age):\n        return age >= 18\n\n    def age(self, today_year):\n        return today_year - self.born\n\np = Person.from_string(\"ann,2000\")\nprint(p.name, p.age(2024), Person.is_adult(p.age(2024)))\n"
     lang: python
     runnable: true
     expect: "ann 24 True"
   - h: "Наследование и cls"
-  - p: "Главное преимущество `classmethod` перед `staticmethod` или функцией модуля: он знает фактический класс вызова, поэтому альтернативный конструктор в подклассе вернёт подкласс."
+  - p: "Главное преимущество `classmethod` перед `staticmethod` или функцией модуля: он знает фактический класс вызова, поэтому альтернативный конструктор в подклассе вернёт подкласс. Так устроены `dict.fromkeys`, `datetime.fromisoformat` и `int.from_bytes`."
   - code: "class A:\n    @classmethod\n    def make(cls):\n        return cls()\n\nclass B(A):\n    pass\n\nprint(type(A.make()).__name__, type(B.make()).__name__)\n"
     lang: python
     runnable: true
     expect: "A B"
-  - warning: "Если внутри `staticmethod` вы жёстко пишете имя класса, он ломается при наследовании и переименовании. Если ему нужен класс, делайте `classmethod`. Если ему ничего не нужно из класса, часто лучше обычная функция модуля."
-  - info: "Все три формы реализованы через дескрипторы: функция привязывает `self`, `classmethod` привязывает класс, `staticmethod` возвращает функцию как есть."
+  - h: "Как это работает: дескрипторы"
+  - p: "В словаре класса лежат не готовые методы, а объекты: обычная функция, `classmethod` или `staticmethod`. При обращении через точку срабатывает их `__get__`: функция привязывает экземпляр, `classmethod` привязывает класс (даже если вызвать через экземпляр), `staticmethod` отдаёт исходную функцию без привязки."
+  - diagram: |
+      flowchart TB
+        A["p.greet"] --> B["function.__get__(p, Person)"]
+        B --> C["метод, __self__ = p"]
+        D["p.anon или Person.anon"] --> E["classmethod.__get__"]
+        E --> F["метод, __self__ = Person"]
+        G["p.norm или Person.norm"] --> H["staticmethod.__get__"]
+        H --> I["исходная функция"]
+    caption: "Разница между тремя формами в том, что подставляется первым аргументом при обращении через точку."
+  - code: |
+      class Person:
+          def __init__(self, name):
+              self.name = name
+
+          def greet(self):
+              return f"hi, {self.name}"
+
+          @classmethod
+          def anon(cls):
+              return cls("anon")
+
+          @staticmethod
+          def norm(s):
+              return s.strip().lower()
+
+      raw = Person.__dict__
+      print(type(raw["greet"]).__name__, type(raw["anon"]).__name__,
+            type(raw["norm"]).__name__)
+      p = Person("ann")
+      print(p.greet.__self__ is p, Person.anon.__self__ is Person)
+      print(p.norm is Person.norm is raw["norm"].__func__)
+      print(p.anon().name, Person.norm("  ANN "))
+    lang: python
+    runnable: true
+    expect: |
+      function classmethod staticmethod
+      True True
+      True
+      anon ann
+  - warning: "Если внутри `staticmethod` вы жёстко пишете имя класса, он ломается при наследовании и переименовании. Если ему нужен класс, делайте `classmethod`. Если ему ничего не нужно из класса, часто лучше обычная функция модуля. Цепочки вида `@classmethod` поверх `@property` устарели в 3.11 и удалены в 3.13, «свойство класса» так не сделать."
+  - info: "Вызов обычного метода через класс тоже работает, если передать экземпляр явно: `Person.greet(p)`. С Python 3.10 объект `staticmethod` сам вызываемый, поэтому его можно вызвать прямо в теле класса."
+  - p: "Уточняющие вопросы: что вернёт `B.make()` при `staticmethod` с `return A()` (объект `A`, а не `B`); можно ли вызвать classmethod через экземпляр (да, `cls` всё равно будет классом); как сделать альтернативный конструктор, который корректно работает с подклассами."
 sources:
   - https://docs.python.org/3/library/functions.html#classmethod
   - https://docs.python.org/3/library/functions.html#staticmethod
+  - https://docs.python.org/3/howto/descriptor.html

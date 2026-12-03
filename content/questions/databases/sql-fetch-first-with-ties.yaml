@@ -6,47 +6,83 @@ companies: []
 question:
 - p: 'В scores(player, pts) нужно вывести двух лучших игроков по очкам, но если на втором месте несколько игроков с одинаковым результатом, показать их всех. Сравните LIMIT 2, FETCH FIRST 2 ROWS WITH TIES и фильтр rank() <= 2. Пример: ann 90, bob/cy/dee по 85, eve 70 → LIMIT с тайбрейком по имени даёт ann, bob; WITH TIES даёт ann, bob, cy, dee.'
 answer:
-- p: FETCH FIRST n ROWS WITH TIES (PostgreSQL 13+) возвращает первые n строк по ORDER BY и все следующие строки, равные последней по ключам сортировки. Результат совпадает с rank() <= n, но записывается без оконной функции.
-- h: Ход решения
-- p: 'LIMIT режет ровно n строк, и при ничьей в хвосте набор зависит от дополнительной сортировки: без тайбрейка порядок равных строк не определён. WITH TIES требует ORDER BY, потому что «равенство» определяется именно его столбцами; в сортировку нельзя добавлять уникальный тайбрейк, иначе ничьих не останется. Эквивалент через rank() <= 2 нужен, когда помимо фильтра нужен сам ранг или нужно ограничение внутри групп. Для топа в каждой группе применяют LATERAL или rank() с PARTITION BY. Строк может оказаться больше n, и клиентский код не должен предполагать фиксированный размер страницы. Для постраничного вывода ничьи неудобны; используйте уникальный ключ.'
+- p: '`FETCH FIRST n ROWS WITH TIES` (PostgreSQL 13+) возвращает первые n строк по ORDER BY и вдобавок все следующие строки, равные n-й по ключам сортировки. Результат совпадает с фильтром `rank() <= n`, но не требует окна и подзапроса. `LIMIT n` режет ровно n строк, и при ничьей в хвосте попадание строки решает тайбрейк или случайный порядок.'
+- h: Сравнение на примере
+- p: |-
+    Очки: ann 90, bob, cy и dee по 85, eve 70, fay 60. Нужен «топ-2».
+
+    | Способ | Топ-2 | Строк |
+    |---|---|---|
+    | LIMIT 2 | ann, bob | 2 |
+    | row_number() <= 2 | ann, bob | 2 |
+    | FETCH … WITH TIES | ann, bob, cy, dee | 4 |
+    | rank() <= 2 | ann, bob, cy, dee | 4 |
+- diagram: |
+    flowchart TB
+      A["Отсортировать по ORDER BY"] --> B["Взять первые n строк"]
+      B --> C["Запомнить ключ n-й строки"]
+      C --> D["Добавлять следующие строки,<br/>пока ключ совпадает"]
+      D --> E["Остановиться на первом<br/>отличающемся ключе"]
+  caption: 'Как исполняется WITH TIES: после n-й строки выдача продолжается, пока ключ сортировки равен ключу n-й строки.'
+- h: Как и почему
+- p: |-
+    - **ORDER BY обязателен.** «Равенство» строк определяется именно ключами сортировки, поэтому без ORDER BY PostgreSQL отвергает WITH TIES с ошибкой.
+    - **Уникальный тайбрейк убивает ничьи.** Если написать `ORDER BY pts DESC, player`, равных ключей больше нет, и WITH TIES ведёт себя как LIMIT.
+    - **Почему это то же, что rank() <= n.** У n-й строки ранг r ≤ n. Все равные ей строки получают тот же ранг, а следующая группа с другим значением получает ранг больше n. Значит, оба способа оставляют одно и то же множество.
+    - **dense_rank — другое.** Он считает уровни значений, а не строки: при ann 90, bob 90, cy 85 `dense_rank() <= 2` вернёт троих, а WITH TIES и `rank()` только ann и bob.
+    - **Когда нужно окно.** WITH TIES ограничивает весь результат целиком. Если нужен сам ранг в выводе или топ внутри каждой группы, используют `rank() OVER (PARTITION BY …)` либо LATERAL-подзапрос с FETCH FIRST на каждую группу.
+
+    С индексом по pts план выглядит как Limit над Index Scan: читается n строк и ещё столько, сколько занимают ничьи.
 - h: Запрос
-- code: 'CREATE TEMP TABLE scores(player text, pts int);
-
-    INSERT INTO scores VALUES (''ann'',90),(''bob'',85),(''cy'',85),(''dee'',85),(''eve'',70),(''fay'',60);
-
+- code: |
+    CREATE TEMP TABLE scores(player text, pts int);
+    INSERT INTO scores VALUES
+      ('ann', 90), ('bob', 85), ('cy', 85), ('dee', 85), ('eve', 70), ('fay', 60);
     CREATE TEMP TABLE log(n serial, step text, names text);
-
     INSERT INTO log(step, names)
-
-    SELECT ''limit'', string_agg(player, '','' ORDER BY pts DESC, player)
-
+    SELECT 'limit', string_agg(player, ',' ORDER BY pts DESC, player)
     FROM (SELECT * FROM scores ORDER BY pts DESC, player LIMIT 2) t;
-
     INSERT INTO log(step, names)
-
-    SELECT ''with_ties'', string_agg(player, '','' ORDER BY pts DESC, player)
-
+    SELECT 'with_ties', string_agg(player, ',' ORDER BY pts DESC, player)
     FROM (SELECT * FROM scores ORDER BY pts DESC FETCH FIRST 2 ROWS WITH TIES) t;
-
     INSERT INTO log(step, names)
-
-    SELECT ''rank'', string_agg(player, '','' ORDER BY pts DESC, player)
-
-    FROM (SELECT player, pts, rank() OVER (ORDER BY pts DESC) AS r FROM scores) t WHERE r <= 2;
-
-    SELECT step || ''|'' || names FROM log ORDER BY n;
-
-    '
+    SELECT 'rank', string_agg(player, ',' ORDER BY pts DESC, player)
+    FROM (SELECT player, pts, rank() OVER (ORDER BY pts DESC) AS r FROM scores) t
+    WHERE r <= 2;
+    SELECT step || '|' || names FROM log ORDER BY n;
   lang: sql
   runnable: true
-  expect: 'limit|ann,bob
-
+  expect: |
+    limit|ann,bob
     with_ties|ann,bob,cy,dee
-
     rank|ann,bob,cy,dee
-
-    '
-- warning: WITH TIES без ORDER BY недопустим. Добавление уникального тайбрейка в ORDER BY уничтожает ничьи. Размер результата может превысить N.
+- p: 'Топ-2 с ничьими в каждой команде: LATERAL выполняет подзапрос с WITH TIES отдельно для каждой команды.'
+- code: |
+    WITH scores(team, player, pts) AS (
+      VALUES ('red', 'ann', 90), ('red', 'bob', 85), ('red', 'cy', 85),
+             ('blue', 'dee', 70), ('blue', 'eve', 60), ('blue', 'fay', 50)
+    )
+    SELECT t.team, string_agg(s.player, ',' ORDER BY s.pts DESC, s.player) AS top
+    FROM (SELECT DISTINCT team FROM scores) t
+    CROSS JOIN LATERAL (
+      SELECT x.player, x.pts
+      FROM scores x
+      WHERE x.team = t.team
+      ORDER BY x.pts DESC
+      FETCH FIRST 2 ROWS WITH TIES
+    ) s
+    GROUP BY t.team
+    ORDER BY t.team;
+  lang: sql
+  runnable: true
+  expect: |
+    blue|dee,eve
+    red|ann,bob,cy
+- warning: |-
+    - Размер результата может превысить n: клиентский код не должен рассчитывать на фиксированное число строк.
+    - Для постраничного вывода ничьи не годятся: при `OFFSET 2 FETCH FIRST 2 ROWS WITH TIES` вторая страница снова покажет игроков с 85 очками, уже попавших на первую. Пагинацию строят по уникальному ключу (keyset).
+    - Синтаксис не переносим: в MySQL WITH TIES нет, в SQL Server это `TOP (n) WITH TIES`, в Oracle 12c+ тот же FETCH FIRST. В PostgreSQL до 13 остаётся rank().
+- info: 'Уточняющие вопросы интервьюера: чем отличаются rank и dense_rank на этих данных; как получить топ-N в каждой группе; что вернёт запрос, если все игроки набрали одинаково (всех); как сделать результат детерминированным для пагинации.'
 sources:
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
 - https://www.postgresql.org/docs/15/functions-window.html

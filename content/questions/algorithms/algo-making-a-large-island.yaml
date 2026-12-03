@@ -6,24 +6,117 @@ companies: []
 question:
 - p: 'Дана квадратная сетка n x n из 0 и 1. Остров - максимальная по включению группа клеток 1, соединённых по сторонам (вверх, вниз, влево, вправо). Разрешено заменить не более одной клетки 0 на 1. Верните наибольший возможный размер острова. Ограничения: 1 <= n <= 500. Примеры: [[1,0],[0,1]] -> 3; [[1,1],[1,0]] -> 4; [[1,1],[1,1]] -> 4; [[0,0],[0,0]] -> 1; [[1,0,1],[0,0,0],[1,0,1]] -> 3.'
 answer:
-- p: Сначала помечаем острова номерами и считаем размеры за один обход. Затем для каждого нуля складываем размеры различных соседних островов и прибавляем 1 за саму клетку. Максимум по всем нулям и всем исходным островам - ответ.
+- p: 'Два прохода. Первый помечает каждый остров номером и запоминает его размер (итеративная заливка). Второй для каждого нуля собирает множество различных номеров соседних островов и считает 1 + сумма их размеров. Ответ — максимум по всем нулям и по размеру крупнейшего исходного острова (на случай сетки без нулей). Время и память O(n²).'
 - h: 'Идея: метки островов и суммирование соседей'
-- p: 'Наивное решение для каждого нуля делает заливку всей сетки: O(n^4) для n x n. Улучшение основано на том, что остров после замены нуля - это сама клетка плюс объединение соседних островов. Поэтому достаточно знать id острова у каждой клетки и размер по id. У нуля берём до четырёх соседей и собираем множество различных id: один и тот же остров может касаться нуля с двух сторон, и его размер нельзя считать дважды.
+- p: 'Наивное решение перекрашивает каждый ноль и заново заливает сетку: O(n²) нулей × O(n²) на заливку = O(n⁴), для n = 500 это ~6·10¹⁰ операций. Но остров после замены нуля — это сама клетка плюс объединение островов, касающихся её по сторонам. Поэтому достаточно один раз знать номер острова каждой клетки и размер по номеру; ответ для нуля считается за O(1) по четырём соседям. Номера собираем в множество: один остров может касаться нуля с двух сторон, и его размер нельзя прибавить дважды.'
+- p: |
+    Пример: после первого прохода острова A и B, оба размера 3; ноль в центре касается каждого дважды.
 
+    | | c0 | c1 | c2 |
+    |---|---|---|---|
+    | r0 | A | A | 0 |
+    | r1 | A | **0** | B |
+    | r2 | 0 | B | B |
 
-    Краевые случаи: сетка без нулей (замена невозможна, ответ - размер крупнейшего острова, который уже учтён стартовым значением best), сетка без единиц (ответ 1, множество соседей пустое), несколько островов вокруг нуля. Заливку делаем итеративно, чтобы не упереться в глубину рекурсии на сетке 500 x 500. Код сверен с полным перебором всех замен и повторной заливкой на случайных сетках до 5 x 5.'
-- p: 'Вариации: можно заменить k нулей (сложнее, нужна динамика или жадность по цепочкам), заменить 1 на 0 так, чтобы остров разделился, или считать наибольший остров с диагональной связностью (восемь соседей). Приём «предобработать компоненты, потом отвечать локально по соседям» применяют и в задачах о стенах и воротах, и в задачах о добавлении клеток.'
+    Для центральной клетки соседи A, A, B, B → множество {A, B} → 1 + 3 + 3 = 7. Без множества получилось бы 1 + 3·4 = 13 — больше всей сетки 3 × 3.
+- p: 'Краевые случаи: сетка без нулей (замены нет, ответ — n², он уже учтён стартовым best); сетка без единиц (у любого нуля пустое множество соседей, ответ 1); ноль у края сетки (проверяем границы при обходе соседей). Заливку делаем стеком, а не рекурсией: остров-змейка на сетке 500 × 500 содержит до 125 000 клеток, глубина рекурсии упрётся в лимит Python.'
 - h: Код
-- code: "import random\n\n\ndef largest_island(grid):\n    n = len(grid)\n    label = [[0] * n for _ in range(n)]\n    sizes = {}\n    cur = 0\n    for r in range(n):\n        for c in range(n):\n            if grid[r][c] == 1 and not label[r][c]:\n                cur += 1\n                label[r][c] = cur\n                stack = [(r, c)]\n                cnt = 0\n                while stack:\n                    x, y = stack.pop()\n                    cnt += 1\n                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):\n                        if 0 <= nx < n and 0 <= ny < n and grid[nx][ny] == 1 and not label[nx][ny]:\n                            label[nx][ny] = cur\n                            stack.append((nx, ny))\n                sizes[cur] = cnt\n    best = max(sizes.values(), default=0)\n    for r in range(n):\n        for c in range(n):\n            if grid[r][c] == 0:\n                near = set()\n                for nx, ny in ((r + 1, c), (r - 1, c),\
-    \ (r, c + 1), (r, c - 1)):\n                    if 0 <= nx < n and 0 <= ny < n and label[nx][ny]:\n                        near.add(label[nx][ny])\n                best = max(best, 1 + sum(sizes[i] for i in near))\n    return best\n\n\ndef biggest(grid):\n    n = len(grid)\n    seen = set()\n    best = 0\n    for r in range(n):\n        for c in range(n):\n            if grid[r][c] and (r, c) not in seen:\n                seen.add((r, c))\n                stack = [(r, c)]\n                cnt = 0\n                while stack:\n                    x, y = stack.pop()\n                    cnt += 1\n                    for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):\n                        if 0 <= nx < n and 0 <= ny < n and grid[nx][ny] and (nx, ny) not in seen:\n                            seen.add((nx, ny))\n                            stack.append((nx, ny))\n                best = max(best, cnt)\n    return best\n\n\ndef brute(grid):\n    n = len(grid)\n    best = biggest(grid)\n\
-    \    for r in range(n):\n        for c in range(n):\n            if grid[r][c] == 0:\n                grid[r][c] = 1\n                best = max(best, biggest(grid))\n                grid[r][c] = 0\n    return best\n\n\nassert largest_island([[1, 0], [0, 1]]) == 3\nassert largest_island([[1, 1], [1, 0]]) == 4\nassert largest_island([[1, 1], [1, 1]]) == 4\nassert largest_island([[0, 0], [0, 0]]) == 1\nassert largest_island([[1, 0, 1], [0, 0, 0], [1, 0, 1]]) == 3\nrandom.seed(11)\nfor _ in range(600):\n    n = random.randint(1, 5)\n    g = [[random.randint(0, 1) for _ in range(n)] for _ in range(n)]\n    assert largest_island(g) == brute(g)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+    DIRS = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+
+    def neighbors(r, c, n):
+        for dr, dc in DIRS:
+            nr, nc = r + dr, c + dc
+            if 0 <= nr < n and 0 <= nc < n:
+                yield nr, nc
+
+
+    def largest_island(grid):
+        n = len(grid)
+        label = [[0] * n for _ in range(n)]
+        sizes = {}
+        cur = 0
+        for r in range(n):
+            for c in range(n):
+                if grid[r][c] == 1 and not label[r][c]:
+                    cur += 1
+                    label[r][c] = cur
+                    stack, cnt = [(r, c)], 0
+                    while stack:
+                        x, y = stack.pop()
+                        cnt += 1
+                        for nx, ny in neighbors(x, y, n):
+                            if grid[nx][ny] == 1 and not label[nx][ny]:
+                                label[nx][ny] = cur
+                                stack.append((nx, ny))
+                    sizes[cur] = cnt
+        best = max(sizes.values(), default=0)
+        for r in range(n):
+            for c in range(n):
+                if grid[r][c] == 0:
+                    near = {label[x][y] for x, y in neighbors(r, c, n) if label[x][y]}
+                    best = max(best, 1 + sum(sizes[i] for i in near))
+        return best
+
+
+    def biggest(grid):
+        n = len(grid)
+        seen, best = set(), 0
+        for r in range(n):
+            for c in range(n):
+                if grid[r][c] and (r, c) not in seen:
+                    seen.add((r, c))
+                    stack, cnt = [(r, c)], 0
+                    while stack:
+                        x, y = stack.pop()
+                        cnt += 1
+                        for nx, ny in neighbors(x, y, n):
+                            if grid[nx][ny] and (nx, ny) not in seen:
+                                seen.add((nx, ny))
+                                stack.append((nx, ny))
+                    best = max(best, cnt)
+        return best
+
+
+    def brute(grid):
+        n = len(grid)
+        best = biggest(grid)
+        for r in range(n):
+            for c in range(n):
+                if grid[r][c] == 0:
+                    grid[r][c] = 1
+                    best = max(best, biggest(grid))
+                    grid[r][c] = 0
+        return best
+
+
+    assert largest_island([[1, 0], [0, 1]]) == 3
+    assert largest_island([[1, 1], [1, 0]]) == 4
+    assert largest_island([[1, 1], [1, 1]]) == 4
+    assert largest_island([[0, 0], [0, 0]]) == 1
+    assert largest_island([[1, 0, 1], [0, 0, 0], [1, 0, 1]]) == 3
+    assert largest_island([[1, 1, 0], [1, 0, 1], [0, 1, 1]]) == 7
+    random.seed(11)
+    for _ in range(600):
+        n = random.randint(1, 5)
+        g = [[random.randint(0, 1) for _ in range(n)] for _ in range(n)]
+        assert largest_island(g) == brute(g)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n^2), память O(n^2).
-- warning: 'Главная ошибка - прибавлять размер одного и того же острова несколько раз, если он соседствует с нулём по двум сторонам; множество id решает это. Вторая - вернуть 1 + сумма даже когда нулей нет, или не учесть ответ без замены. Третья - заливать заново для каждого нуля, что даёт таймаут. Альтернатива: DSU с размерами, вместо явной разметки; сложность та же.'
+- p: |
+    | Подход | Время | Память |
+    |---|---|---|
+    | Заливка после каждой замены | O(n⁴) | O(n²) |
+    | Метки островов + соседи | O(n²) | O(n²) |
+    | DSU с размерами | O(n² · α(n²)) | O(n²) |
+- warning: 'Главная ошибка — прибавить размер одного острова несколько раз, если он касается нуля с двух сторон; множество номеров решает это. Вторая — вернуть 1 + сумма, когда нулей нет вовсе, и потерять ответ без замены (стартовое значение best). Третья — заливать сетку заново для каждого нуля и получить таймаут. Если менять исходную сетку нельзя, метки держите в отдельном массиве, как в коде.'
+- info: 'Уточняющие вопросы: диагональная связность (восемь соседей и в заливке, и при сборе множества); клетки добавляются по одной и после каждой нужен размер крупнейшего острова (DSU, как в Number of Islands II); замена k > 1 нулей — локального приёма уже нет, задача заметно сложнее, и на интервью обычно ограничиваются k = 1.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset

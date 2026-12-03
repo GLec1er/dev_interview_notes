@@ -6,11 +6,59 @@ companies: []
 question:
 - p: 'Дан DataFrame sensor типа string, seq типа Int64, value типа Float64. sensor и seq заполнены, пара уникальна. Для каждого sensor найдите последнее известное value минус первое известное по seq; если известных значений меньше двух, верните NA. При двух одинаковых значениях разница равна 0. Пример A: (1,3),(2,NA),(3,8) → 5; B: (1,4) → NA. Верните sensor и delta, сортировка по sensor.'
 answer:
-- p: Отсортируйте известные измерения, для каждого sensor возьмите первую и последнюю строки и число известных строк; присоедините результат к полному списку датчиков.
-- h: Ход решения
-- p: Фильтр NA выполняется до выбора крайних известных значений, но список датчиков берётся до фильтрации, чтобы не потерять группы только с NA. Сортировка по seq определяет порядок; groupby.first и last здесь применяются к одному столбцу уже отфильтрованных строк, поэтому не смешивают поля разных записей. COUNT показывает, достаточно ли двух наблюдений, даже если первое и последнее значения совпадают. Левое соединение возвращает NA для датчика без подходящих значений; маска count≥2 исключает одиночное наблюдение. Результат приводится к nullable Float64.
-- code: "import pandas as pd\n\ndef first_last_delta(df):\n    sensors=df[['sensor']].drop_duplicates()\n    known=df.loc[df['value'].notna()].sort_values(['sensor','seq'])\n    agg=known.groupby('sensor',as_index=False)['value'].agg(['first','last','count']).reset_index()\n    agg['delta']=(agg['last']-agg['first']).where(agg['count']>=2).astype('Float64')\n    return sensors.merge(agg[['sensor','delta']],on='sensor',how='left',validate='one_to_one').sort_values('sensor').reset_index(drop=True)\n\ndf=pd.DataFrame({'sensor':pd.Series(['A','A','A','B','C'],dtype='string'),'seq':pd.Series([1,2,3,1,1],dtype='Int64'),'value':pd.Series([3,None,8,4,None],dtype='Float64')})\nout=first_last_delta(df)\nassert out.loc[0,'delta']==5 and out['delta'].iloc[1:].isna().all()\nassert first_last_delta(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Отсортируйте по (sensor, seq) и за одну группировку возьмите по value три агрегата: first, last и count. GroupBy.first и last пропускают NA, то есть возвращают первое и последнее известное значение, а count считает только известные. delta = last − first там, где count ≥ 2, иначе NA.'
+- h: Как это работает
+- p: 'Сортировка задаёт порядок измерений, а группировка не теряет датчики, у которых все value пустые: для них first и last равны NA, count = 0. Поэтому не нужно отдельно фильтровать NA и потом присоединять результат к полному списку датчиков. Проверка count ≥ 2 отличает «одно измерение» от «двух одинаковых»: в первом случае first = last, но разницы по условию нет, во втором delta честно равна 0. Сложность O(n log n) из-за сортировки.'
+- p: |
+    Промежуточные агрегаты (датчик D: два измерения 6):
+
+    | sensor | first | last | count | delta |
+    |---|---|---|---|---|
+    | A | 3 | 8 | 2 | 5 |
+    | B | 4 | 4 | 1 | NA |
+    | C | NA | NA | 0 | NA |
+    | D | 6 | 6 | 2 | 0 |
+- diagram: |
+    flowchart TB
+      A["sort_values: sensor, seq"] --> B["groupby sensor, value"]
+      B --> C["agg: first, last, count<br/>first и last пропускают NA"]
+      C --> D["delta = last − first"]
+      D --> E["where count ≥ 2, иначе NA"]
+  caption: Один проход группировки вместо фильтра и merge.
+- p: 'Эквивалентный путь — сначала отфильтровать известные значения (dropna), посчитать first/last на них, а затем через merge(how="left") вернуть датчики, у которых ничего не осталось. Он нагляднее показывает намерение, но длиннее и требует не забыть левое соединение. Важно, что first и last применяются к одному столбцу: на нескольких столбцах groupby.first берёт первое непустое значение отдельно в каждом, и они могут оказаться из разных строк.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def first_last_delta(df):
+        x = df.sort_values(["sensor", "seq"])
+        # first/last пропускают NA, count считает только известные
+        agg = x.groupby("sensor")["value"].agg(
+            first="first", last="last", n="count")
+        delta = (agg["last"] - agg["first"]).where(agg["n"] >= 2)
+        out = delta.astype("Float64").rename("delta").reset_index()
+        return out.sort_values("sensor").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "sensor": pd.Series(["A", "A", "A", "B", "C", "D", "D"], dtype="string"),
+        "seq": pd.Series([1, 2, 3, 1, 1, 2, 1], dtype="Int64"),
+        "value": pd.Series([3, None, 8, 4, None, 6, 6], dtype="Float64"),
+    })
+    out = first_last_delta(df)
+    print(out.to_string(index=False))
+    assert out["sensor"].tolist() == ["A", "B", "C", "D"]
+    assert out.loc[0, "delta"] == 5 and out.loc[3, "delta"] == 0
+    assert out["delta"].iloc[1:3].isna().all()
+    assert str(out["delta"].dtype) == "Float64"
+    assert first_last_delta(df.iloc[:0]).empty
   lang: python
-- warning: 'Нельзя считать одиночное измерение нулевой разницей: условие требует два известных значения. Все sensor заполнены.'
+- warning: 'Не путайте first/last с nth(0)/nth(-1): nth берёт значение первой и последней строки как есть, и при NA в краях вернёт NA вместо первого известного. И не считайте одиночное измерение нулевой разницей: условие требует двух известных значений.'
+- h: Что спросит интервьюер
+- p: |
+    - **Нужна разница по seq (или ts) между этими измерениями?** Взять столбец seq.where(value.notna()) и в той же группировке посчитать по нему first и last: они тоже пропустят NA и дадут позиции первого и последнего известного значения.
+    - **Относительное изменение?** last / first − 1, но с защитой от first = 0.
+    - **Пустой вход?** Группировка пустой таблицы даёт пустой результат с теми же колонками.
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html

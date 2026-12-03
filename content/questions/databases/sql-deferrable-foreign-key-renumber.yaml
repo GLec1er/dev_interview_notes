@@ -6,26 +6,108 @@ companies: []
 question:
 - p: 'Есть parent(id) и две таблицы-потомка: child_strict с обычным внешним ключом и child_deferred с ключом DEFERRABLE INITIALLY DEFERRED. Нужно сменить id родителя вместе с ссылками потомка в одной операции. Покажите, что для child_strict перенумерация отвергается, а для child_deferred проходит. Пример: родитель 2 с потомком становится 20, родитель 1 с обычным ключом остаётся 1.'
 answer:
-- p: 'Обычный внешний ключ проверяется в конце каждого оператора, поэтому после первого UPDATE (родитель уже переименован, потомок ещё ссылается на старое значение) возникает нарушение. DEFERRABLE INITIALLY DEFERRED переносит проверку на конец транзакции: между операторами данные могут быть временно несогласованы.'
-- h: Ход решения
-- p: Ограничения PostgreSQL бывают NOT DEFERRABLE (по умолчанию), DEFERRABLE INITIALLY IMMEDIATE и DEFERRABLE INITIALLY DEFERRED. Только отложенные проверяются при COMMIT или после SET CONSTRAINTS … IMMEDIATE. Это позволяет менять ключи в цикле, переставлять значения местами и загружать взаимно ссылающиеся строки в одной транзакции. Данные всё равно должны стать согласованными к COMMIT, иначе транзакция откатывается целиком, и ошибка приходит поздно, уже при фиксации. Отложить можно внешние ключи, UNIQUE и EXCLUDE, но не CHECK и NOT NULL. Отложенный unique-индекс не используется для ON CONFLICT. Решение через ON UPDATE CASCADE тоже работает, но каскад скрыт в схеме и не годится, если потомков много.
-- h: Запрос
-- code: "CREATE TEMP TABLE parent(id int PRIMARY KEY);\nCREATE TEMP TABLE child_strict(id int PRIMARY KEY, parent_id int REFERENCES parent(id));\nCREATE TEMP TABLE child_deferred(id int PRIMARY KEY, parent_id int REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);\nINSERT INTO parent VALUES (1),(2);\nINSERT INTO child_strict VALUES (1,1);\nINSERT INTO child_deferred VALUES (1,2);\nCREATE TEMP TABLE log(n serial, step text, result text);\nDO $$\nBEGIN\n  BEGIN\n    UPDATE parent SET id = 10 WHERE id = 1;\n    UPDATE child_strict SET parent_id = 10 WHERE parent_id = 1;\n    INSERT INTO log(step, result) VALUES ('strict update', 'ok');\n  EXCEPTION WHEN foreign_key_violation THEN\n    INSERT INTO log(step, result) VALUES ('strict update', 'rejected');\n  END;\n  UPDATE parent SET id = 20 WHERE id = 2;\n  UPDATE child_deferred SET parent_id = 20 WHERE parent_id = 2;\n  INSERT INTO log(step, result) VALUES ('deferred update', 'ok');\nEND $$;\nINSERT INTO log(step, result) SELECT 'parents',\
-    \ string_agg(id::text, ',' ORDER BY id) FROM parent;\nINSERT INTO log(step, result) SELECT 'strict child parent', parent_id::text FROM child_strict;\nINSERT INTO log(step, result) SELECT 'deferred child parent', parent_id::text FROM child_deferred;\nSELECT step || '|' || result FROM log ORDER BY n;\n"
+- p: "Обычный (`NOT DEFERRABLE`) внешний ключ проверяется сразу после каждого оператора: после `UPDATE parent` строка-потомок ссылается на уже несуществующий id, и оператор падает, не дойдя до обновления потомка. `DEFERRABLE INITIALLY DEFERRED` переносит проверку на `COMMIT`: между операторами транзакции ссылки могут быть временно «висячими», важно лишь, чтобы к фиксации всё сошлось."
+- h: Режимы проверки
+- p: |
+    Ограничение объявляется в одном из трёх режимов:
+
+    | режим | когда проверяется | SET CONSTRAINTS |
+    |---|---|---|
+    | NOT DEFERRABLE (по умолч.) | после оператора | не действует |
+    | DEFERRABLE INITIALLY IMMEDIATE | после оператора | можно отложить |
+    | DEFERRABLE INITIALLY DEFERRED | при COMMIT | можно сделать IMMEDIATE |
+- p: "`SET CONSTRAINTS имя | ALL DEFERRED` внутри транзакции откладывает проверку ограничения, объявленного `DEFERRABLE`; `SET CONSTRAINTS ... IMMEDIATE` проверяет накопленное сразу, и это удобный способ узнать об ошибке до `COMMIT`. Откладывать можно `FOREIGN KEY`, `UNIQUE`, `PRIMARY KEY` и `EXCLUDE`; `CHECK` и `NOT NULL` проверяются всегда немедленно."
+- h: Ход перенумерации
+- diagram: |
+    sequenceDiagram
+      participant A as Приложение
+      participant D as PostgreSQL
+      A->>D: BEGIN
+      A->>D: UPDATE parent: id 2 → 20
+      Note over D: потомок ссылается на 2,<br/>проверка FK отложена
+      A->>D: UPDATE child: parent_id 2 → 20
+      A->>D: COMMIT
+      Note over D: проверка FK: 20 есть в parent
+      D-->>A: COMMIT OK
+  caption: "С отложенным ключом временная несогласованность живёт только внутри транзакции."
+- p: "В демонстрации обе попытки идут в одном `DO`-блоке. Вложенный `BEGIN ... EXCEPTION` работает как точка сохранения: ошибка строгого ключа откатывает только этот блок, а не всю транзакцию. Конец `DO` — это `COMMIT` (psql выполняет каждую команду в своей транзакции), и к этому моменту отложенный ключ уже согласован."
+- code: |
+    CREATE TEMP TABLE parent(id int PRIMARY KEY);
+    CREATE TEMP TABLE child_strict(
+      id int PRIMARY KEY,
+      parent_id int REFERENCES parent(id)                -- NOT DEFERRABLE
+    );
+    CREATE TEMP TABLE child_deferred(
+      id int PRIMARY KEY,
+      parent_id int REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED
+    );
+    INSERT INTO parent VALUES (1), (2);
+    INSERT INTO child_strict VALUES (1, 1);
+    INSERT INTO child_deferred VALUES (1, 2);
+    CREATE TEMP TABLE log(n serial, step text, result text);
+
+    DO $$
+    BEGIN
+      BEGIN  -- блок с EXCEPTION = точка сохранения: ошибка откатит только его
+        UPDATE parent SET id = 10 WHERE id = 1;      -- падает сразу здесь
+        UPDATE child_strict SET parent_id = 10 WHERE parent_id = 1;
+        INSERT INTO log(step, result) VALUES ('strict update', 'ok');
+      EXCEPTION WHEN foreign_key_violation THEN
+        INSERT INTO log(step, result) VALUES ('strict update', 'rejected');
+      END;
+      UPDATE parent SET id = 20 WHERE id = 2;        -- проверка отложена
+      UPDATE child_deferred SET parent_id = 20 WHERE parent_id = 2;
+      INSERT INTO log(step, result) VALUES ('deferred update', 'ok');
+    END $$;                                          -- COMMIT: ссылки уже согласованы
+
+    INSERT INTO log(step, result)
+      SELECT 'parents', string_agg(id::text, ',' ORDER BY id) FROM parent;
+    INSERT INTO log(step, result)
+      SELECT 'strict child parent', parent_id::text FROM child_strict;
+    INSERT INTO log(step, result)
+      SELECT 'deferred child parent', parent_id::text FROM child_deferred;
+    SELECT step || '|' || result FROM log ORDER BY n;
   lang: sql
   runnable: true
-  expect: 'strict update|rejected
-
+  expect: |
+    strict update|rejected
     deferred update|ok
-
     parents|1,20
-
     strict child parent|1
-
     deferred child parent|20
+- p: "**Та же история с UNIQUE.** Неотложенный `UNIQUE` или `PRIMARY KEY` в PostgreSQL проверяется даже не в конце оператора, а **на каждой строке**. Поэтому классическая перенумерация `UPDATE t SET pos = pos + 1` падает: первая строка 1 → 2 сталкивается с ещё не обновлённой 2. Стандарт SQL требует проверки в конце оператора, и чтобы получить такое поведение, ограничение объявляют `DEFERRABLE INITIALLY IMMEDIATE`."
+- code: |
+    CREATE TEMP TABLE pos_strict(pos int UNIQUE);
+    CREATE TEMP TABLE pos_std(pos int UNIQUE DEFERRABLE INITIALLY IMMEDIATE);
+    INSERT INTO pos_strict VALUES (1), (2), (3);
+    INSERT INTO pos_std VALUES (1), (2), (3);
+    CREATE TEMP TABLE log(n serial, step text, result text);
 
-    '
-- warning: 'Отложенная проверка откладывает и ошибку: нарушение обнаруживается только при COMMIT, поэтому код приложения должен обрабатывать отказ фиксации. Не делайте все ограничения отложенными по умолчанию: это усложняет диагностику.'
+    DO $$
+    BEGIN
+      BEGIN
+        UPDATE pos_strict SET pos = pos + 1;   -- 1 -> 2 сталкивается с ещё живой 2
+        INSERT INTO log(step, result) VALUES ('not deferrable', 'ok');
+      EXCEPTION WHEN unique_violation THEN
+        INSERT INTO log(step, result) VALUES ('not deferrable', 'rejected');
+      END;
+      UPDATE pos_std SET pos = pos + 1;        -- проверка в конце оператора
+      INSERT INTO log(step, result) VALUES ('deferrable immediate', 'ok');
+    END $$;
+
+    INSERT INTO log(step, result)
+      SELECT 'pos_std', string_agg(pos::text, ',' ORDER BY pos) FROM pos_std;
+    SELECT step || '|' || result FROM log ORDER BY n;
+  lang: sql
+  runnable: true
+  expect: |
+    not deferrable|rejected
+    deferrable immediate|ok
+    pos_std|2,3,4
+- p: "**Альтернатива — ON UPDATE CASCADE.** Каскад сам переписывает ссылки потомков при смене ключа родителя, и отложенная проверка не нужна. Минус в том, что каскад срабатывает при любом изменении ключа, неявно трогает и блокирует строки во всех дочерних таблицах, а поведение спрятано в схеме. Отложенный ключ оставляет перенумерацию явной: приложение само обновляет потомков, а база лишь проверяет итог."
+- warning: "Отложенная проверка откладывает и ошибку: нарушение обнаружится только на `COMMIT`, и откатится вся транзакция — приложение должно обрабатывать отказ фиксации (или звать `SET CONSTRAINTS ALL IMMEDIATE` перед коммитом). Действие `ON UPDATE RESTRICT` проверяется немедленно даже у `DEFERRABLE` ключа — откладывается только `NO ACTION` (действие по умолчанию). Отложенный `UNIQUE` не может служить арбитром для `INSERT ... ON CONFLICT`."
+- info: "Уточняющие вопросы: как поменять местами ключи двух строк (1 ↔ 2) — нужен отложенный `UNIQUE`/`PRIMARY KEY`; зачем отложенные ключи при загрузке взаимно ссылающихся строк (циклические ссылки); почему не стоит делать все ограничения отложенными по умолчанию (ошибки приходят поздно, диагностика сложнее)."
 sources:
 - https://www.postgresql.org/docs/15/sql-createtable.html#SQL-CREATETABLE-DEFERRABLE
 - https://www.postgresql.org/docs/15/sql-set-constraints.html
+- https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-FK

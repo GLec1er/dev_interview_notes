@@ -6,12 +6,76 @@ companies: []
 question:
 - p: 'Даны events с event_id типа Int64 и ts типа datetime64[ns, UTC], и rates с start, end того же типа и rate типа Float64. Интервалы [start,end) непустые, не пересекаются; значения не пропущены, start уникален. Для каждого события верните rate интервала, содержащего его время, либо NA. Сохраните исходные порядок и индекс событий. Пример тарифы [10:00,11:00)→2 и [12:00,13:00)→3: события 10:30,11:00,12:00 → 2,NA,3.'
 answer:
-- p: Отсортируйте интервалы по start и события по ts. Через merge_asof найдите последний start ≤ ts, затем занулите совпадение, если ts ≥ end; восстановите порядок событий.
-- h: Ход решения
-- p: При непересекающихся интервалах единственный возможный тариф для события — интервал с самым поздним началом не позже события. Если это событие не раньше end найденного интервала, оно находится в промежутке между тарифами или после последнего и должно получить NA. Правая граница исключена, поэтому сравнение строгое ts < end. merge_asof не проверяет end самостоятельно и требует сортировки ключей. Временная позиция восстанавливает исходный порядок и повторяющиеся индексы. Если таблица тарифов пуста, сразу возвращаем nullable NA. Входные имена _pos и rate в events зарезервированы.
-- code: "import pandas as pd\n\ndef assign_rate(events,rates):\n    if rates.empty:\n        return events.assign(rate=pd.array([pd.NA]*len(events),dtype='Float64'))\n    x=events.assign(_pos=range(len(events))).sort_values('ts')\n    out=pd.merge_asof(x,rates.sort_values('start'),left_on='ts',right_on='start',direction='backward')\n    out['rate']=out['rate'].where(out['ts']<out['end']).astype('Float64')\n    out=out.sort_values('_pos').drop(columns=['_pos','start','end']);out.index=events.index\n    return out\n\nevents=pd.DataFrame({'event_id':pd.Series([1,2,3],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:30Z','2026-01-01 11:00Z','2026-01-01 12:00Z'],utc=True)})\nrates=pd.DataFrame({'start':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 12:00Z'],utc=True),'end':pd.to_datetime(['2026-01-01 11:00Z','2026-01-01 13:00Z'],utc=True),'rate':pd.Series([2,3],dtype='Float64')})\nout=assign_rate(events,rates)\nassert out['rate'].iloc[0]==2 and pd.isna(out['rate'].iloc[1]) and out['rate'].iloc[2]==3\n\
-    assert assign_rate(events,rates.iloc[:0])['rate'].isna().all()\nprint('ok')"
+- p: 'Это interval join, и при непересекающихся интервалах он сводится к asof-соединению: `pd.merge_asof(direction="backward")` находит для события интервал с последним `start ≤ ts`, а затем совпадение обнуляется, если `ts ≥ end`. Обе таблицы перед соединением сортируются, а исходный порядок и индекс событий восстанавливаются по сохранённой позиции строки `_pos`.'
+- h: Почему хватает одного кандидата
+- p: 'Интервалы не пересекаются, значит, если событие вообще попадает в какой-то интервал, то только в тот, что начался последним не позже события: любой более ранний интервал уже закончился до начала следующего. merge_asof ищет именно этот кандидат бинарным поиском, но про `end` ничего не знает, поэтому второй шаг обязателен. Правая граница исключена, поэтому условие строгое: `ts < end`. Событие ровно в 11:00 получает кандидата [10:00, 11:00), но не проходит проверку и остаётся с NA.'
+- p: |
+    Ход решения на примере из условия:
+
+    | Событие | Кандидат | ts < end? | rate |
+    |---|---|---|---|
+    | 10:30 | [10:00, 11:00) | да | 2 |
+    | 11:00 | [10:00, 11:00) | нет | NA |
+    | 12:00 | [12:00, 13:00) | да | 3 |
+- p: |
+    - merge_asof требует, чтобы ключи `ts` и `start` были отсортированы по возрастанию и имели одинаковый тип (оба tz-aware UTC). Иначе будет `ValueError`.
+    - После сортировки порядок событий теряется, а merge_asof возвращает новый RangeIndex. Поэтому добавляем `_pos = range(n)`, сортируем по нему обратно и присваиваем исходный индекс: он может быть неуникальным, и выравнивание по нему ненадёжно.
+    - Для события без кандидата (раньше первого тарифа) `end` равен NaT, сравнение `ts < NaT` даёт False, и rate становится NA автоматически.
+    - Сложность O((n + m) log(n + m)) на сортировки, само соединение линейное. Наивный cross join с фильтром `start ≤ ts < end` стоит O(n·m) памяти и времени.
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def assign_rate(events, rates):
+        if rates.empty:
+            na = pd.array([pd.NA] * len(events), dtype="Float64")
+            return events.assign(rate=na)
+        x = events.assign(_pos=range(len(events))).sort_values("ts")
+        r = rates.sort_values("start")
+        out = pd.merge_asof(
+            x, r, left_on="ts", right_on="start", direction="backward"
+        )
+        # кандидат найден, но событие может лежать правее его end
+        out["rate"] = out["rate"].where(out["ts"] < out["end"]).astype("Float64")
+        out = out.sort_values("_pos").drop(columns=["_pos", "start", "end"])
+        out.index = events.index
+        return out
+
+
+    def assign_rate_iv(events, rates):
+        iv = pd.IntervalIndex.from_arrays(rates["start"], rates["end"], closed="left")
+        pos = iv.get_indexer(events["ts"])  # -1, если интервала нет
+        return events.assign(rate=rates["rate"].array.take(pos, allow_fill=True))
+
+
+    def utc(*times):
+        return pd.to_datetime([f"2026-01-01 {t}" for t in times], utc=True)
+
+
+    events = pd.DataFrame(
+        {"event_id": pd.array([1, 2, 3], dtype="Int64"),
+         "ts": utc("12:00", "10:30", "11:00")},
+        index=[7, 7, 3],  # неуникальный индекс и не по времени
+    )
+    rates = pd.DataFrame({
+        "start": utc("12:00", "10:00"),
+        "end": utc("13:00", "11:00"),
+        "rate": pd.array([3, 2], dtype="Float64"),
+    })
+    out = assign_rate(events, rates)
+    print(out["rate"].tolist(), out.index.tolist())
+    print(assign_rate_iv(events, rates)["rate"].tolist())
+    print(assign_rate(events, rates.iloc[:0])["rate"].tolist())
   lang: python
-- warning: 'При перекрывающихся интервалах правило выбора тарифа нужно определить отдельно: алгоритм опирается на их непересечение.'
+  runnable: true
+  expect: |-
+    [3.0, 2.0, <NA>] [7, 7, 3]
+    [3.0, 2.0, <NA>]
+    [<NA>, <NA>, <NA>]
+- info: 'Альтернатива без сортировок: `IntervalIndex.from_arrays(start, end, closed="left").get_indexer(ts)` возвращает позицию интервала или −1, а `take(..., allow_fill=True)` превращает −1 в NA. Это короче, но работает только для непересекающихся интервалов: при перекрытии get_indexer бросает `InvalidIndexError`.'
+- warning: 'Частые ошибки: забыть проверку `ts < end` (событие в «дыре» между тарифами получит предыдущий тариф), взять `≤ end` вместо `<` (событие ровно в 11:00 получит тариф уже закрытого интервала, а в cross join со смежными интервалами попадёт сразу в два) и не отсортировать ключи перед merge_asof. Имена `_pos` и `rate` во входных events зарезервированы.'
+- p: '**Уточняющие вопросы интервьюера.** Что делать, если интервалы перекрываются? (Нужно правило выбора: последний по start, максимальный тариф и т.п.; тогда подходит cross join в пределах окна или сортировка с drop_duplicates.) Как добавить разбивку по клиенту? (`by="client"` в merge_asof, а сортировка по-прежнему глобальная по времени.) Что изменится, если интервалы заданы в локальном времени с DST? (Сначала привести всё к UTC.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html
+- https://pandas.pydata.org/docs/reference/api/pandas.IntervalIndex.html

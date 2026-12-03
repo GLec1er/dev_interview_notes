@@ -6,15 +6,73 @@ companies: []
 question:
 - p: 'Таблица orders(user_id int, order_id int primary key, paid_at timestamptz not null, status text not null). Найдите user_id и время второй оплаченной покупки пользователей, у которых она произошла не позднее 14 суток после первой. Учитывайте только status=''paid'', сортируйте по paid_at и order_id. Граница включена. Все времена UTC. Если у пользователя только одна оплата, его нет в результате. Пример: оплаты 1 и 15 января включаются; 1 января и 15 января плюс секунда — нет. Две оплаты в одно время также включаются.'
 answer:
-- p: Отфильтруйте оплаченные строки до нумерации, присвойте ROW_NUMBER внутри пользователя и соедините строки с номерами 1 и 2. Сравните время второй оплаты с первой плюс interval '14 days'.
+- p: 'Отфильтруйте оплаченные заказы до нумерации, пронумеруйте их row_number() внутри пользователя по (paid_at, order_id) и соедините строку №1 со строкой №2 того же пользователя. Остаётся сравнить: вторая оплата не позже первой плюс interval ''14 days''. Пользователь с одной оплатой не имеет строки №2 и выпадает при внутреннем соединении.'
+- h: Разбор на примере
+- p: |
+    | user | 1-я оплата | 2-я оплата | Разница | В ответе |
+    |---|---|---|---|---|
+    | 1 | 01.01 00:00 | 15.01 00:00 | ровно 14 сут | да |
+    | 2 | 01.01 00:00 | 15.01 00:00:01 | 14 сут + 1 с | нет |
+    | 3 | 01.01 00:00 | 01.01 00:00 | 0 | да |
+    | 4 | 01.01 00:00 | — (cancelled) | — | нет |
+
+    У пользователя 4 вторая строка отменена: фильтр status = 'paid' стоит в WHERE того же подзапроса, а WHERE выполняется до оконных функций, поэтому отмена не получает номер 2. У пользователя 3 два заказа в одно время; уникальный order_id во втором ключе сортировки делает нумерацию детерминированной.
 - h: Ход решения
-- p: 'Нумерация по времени и уникальному order_id задаёт определённый порядок даже при совпадающем paid_at. Фильтр статуса должен применяться до оконной функции: отмена не должна занимать первое или второе место. Соединение двух номеров даёт не более одной строки на пользователя; отсутствие второй оплаты исключает пользователя. Поскольку сортировка не убывает по времени, отдельная проверка нижней границы не требуется. Для timestamptz интервал ''14 days'' может зависеть от часового пояса сеанса при переходе летнего времени, поэтому запрос явно задаёт UTC; при ином контракте для ровно 336 часов используйте interval ''336 hours''.'
-- code: "SET TIME ZONE 'UTC';\nCREATE TEMP TABLE orders(user_id int, order_id int primary key, paid_at timestamptz not null, status text not null);\nINSERT INTO orders VALUES\n(1,1,'2026-01-01 00:00+00','paid'),(1,2,'2026-01-15 00:00+00','paid'),\n(2,3,'2026-01-01 00:00+00','paid'),(2,4,'2026-01-15 00:00:01+00','paid'),\n(3,5,'2026-01-01 00:00+00','paid'),(3,6,'2026-01-01 00:00+00','paid'),\n(4,7,'2026-01-01 00:00+00','paid'),(4,8,'2026-01-02 00:00+00','cancelled');\nWITH ranked AS (\n SELECT *, row_number() OVER (PARTITION BY user_id ORDER BY paid_at, order_id) AS rn\n FROM orders WHERE status='paid'\n)\nSELECT a.user_id, to_char(b.paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')\nFROM ranked a JOIN ranked b ON a.user_id=b.user_id AND a.rn=1 AND b.rn=2\nWHERE b.paid_at <= a.paid_at + interval '14 days'\nORDER BY a.user_id;"
+- diagram: |
+    flowchart TB
+      A["orders"] --> B["WHERE status = 'paid'"]
+      B --> C["row_number() по user_id<br/>ORDER BY paid_at, order_id"]
+      C --> D["rn = 1 JOIN rn = 2"]
+      D --> E["b.paid_at ≤ a.paid_at + 14 days"]
+  caption: 'Фильтр по статусу до нумерации: иначе отменённый заказ займёт первое или второе место.'
+- p: 'Соединение по rn = 1 и rn = 2 даёт не больше одной строки на пользователя. Нижнюю границу проверять не нужно: порядок нумерации не убывает по времени, значит вторая оплата никогда не раньше первой. Граница включена, поэтому сравнение ≤, а не <.'
+- code: |
+    SET TIME ZONE 'UTC';
+    CREATE TEMP TABLE orders(
+      user_id int, order_id int PRIMARY KEY,
+      paid_at timestamptz NOT NULL, status text NOT NULL
+    );
+    INSERT INTO orders VALUES
+    (1,1,'2026-01-01 00:00+00','paid'),(1,2,'2026-01-15 00:00+00','paid'),
+    (2,3,'2026-01-01 00:00+00','paid'),(2,4,'2026-01-15 00:00:01+00','paid'),
+    (3,5,'2026-01-01 00:00+00','paid'),(3,6,'2026-01-01 00:00+00','paid'),
+    (4,7,'2026-01-01 00:00+00','paid'),(4,8,'2026-01-02 00:00+00','cancelled');
+    WITH ranked AS (
+      SELECT *,
+             row_number() OVER (PARTITION BY user_id ORDER BY paid_at, order_id) AS rn
+      FROM orders
+      WHERE status = 'paid'
+    )
+    SELECT a.user_id, to_char(b.paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    FROM ranked a
+    JOIN ranked b ON a.user_id = b.user_id AND a.rn = 1 AND b.rn = 2
+    WHERE b.paid_at <= a.paid_at + interval '14 days'
+    ORDER BY a.user_id;
   lang: sql
   runnable: true
-  expect: '1|2026-01-15 00:00:00
-
-    3|2026-01-01 00:00:00'
-- warning: Фильтрация статуса после row_number ошибочно учитывает отменённые заказы. paid_at объявлен NOT NULL; если в настоящей схеме он допускает NULL, его обработку нужно определить отдельно.
+  expect: |
+    1|2026-01-15 00:00:00
+    3|2026-01-01 00:00:00
+- h: Вариант без самосоединения
+- p: 'lead() достаёт время следующей оплаты в той же строке, поэтому хватает одного прохода по отсортированным данным. Окно объявлено один раз в WINDOW, и обе функции используют одну сортировку. Тот же приём обобщается: lead(paid_at, k - 1) для k-й покупки.'
+- code: |
+    SELECT user_id, to_char(next_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')
+    FROM (
+      SELECT user_id, paid_at,
+             lead(paid_at) OVER w AS next_at,
+             row_number() OVER w AS rn
+      FROM orders
+      WHERE status = 'paid'
+      WINDOW w AS (PARTITION BY user_id ORDER BY paid_at, order_id)
+    ) t
+    WHERE rn = 1 AND next_at <= paid_at + interval '14 days'
+    ORDER BY user_id;
+  lang: sql
+- warning: 'Фильтрация статуса после row_number (во внешнем запросе) ошибочно учитывает отменённые заказы при нумерации. Для timestamptz прибавление interval ''14 days'' считается в календарных днях часового пояса сеанса: в зоне Europe/Berlin через переход на летнее время 29.03.2026 это 335 часов, а не 336. Поэтому запрос задаёт UTC явно; если в контракте «ровно 336 часов», пишите interval ''336 hours''. paid_at объявлен NOT NULL; если в реальной схеме он допускает NULL, правило для таких строк нужно определить отдельно.'
+- h: Уточняющие вопросы интервьюера
+- p: |
+    - Почему не min(paid_at) и второй min через подзапрос? Получится громоздко и легко ошибиться при совпадающих временах; нумерация решает это одним ключом сортировки.
+    - Что изменится, если считать «вторую покупку в течение 14 дней после любой предыдущей»? Тогда сравнивают каждую оплату со следующей через lead() без условия rn = 1.
+    - Как ускорить запрос на большой таблице? Частичный индекс по (user_id, paid_at, order_id) WHERE status = 'paid' отдаёт строки уже в порядке окна.
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html

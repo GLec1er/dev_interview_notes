@@ -6,42 +6,69 @@ companies: []
 question:
 - p: 'В users(id, email) есть адреса, различающиеся только регистром. Сделайте адрес уникальным без учёта регистра на уровне базы. Покажите порядок: найти существующие дубли, убедиться, что индекс при дублях не создаётся, удалить более поздние дубли, создать уникальный индекс по lower(email), проверить, что вставка адреса в другом регистре отвергается, и что поиск по lower(email) находит запись. Пример: Ann@Example.com и ann@example.com — один адрес.'
 answer:
-- p: Создайте уникальный индекс по выражению CREATE UNIQUE INDEX … ON users (lower(email)) и всегда сравнивайте по lower(email), чтобы индекс использовался. Старые дубли нужно устранить до создания индекса.
+- p: 'Создайте уникальный индекс по выражению: `CREATE UNIQUE INDEX ... ON users (lower(email))`. Он хранит адрес в нижнем регистре, поэтому `Ann@Example.com` и `ann@example.com` конфликтуют. Существующие дубли нужно устранить до создания индекса, а искать — тем же выражением `lower(email) = lower($1)`, иначе индекс не используется.'
 - h: Ход решения
-- p: 'Индекс по выражению хранит значения lower(email), поэтому уникальность проверяется без учёта регистра, а запрос с тем же выражением может воспользоваться индексом. Если дубли уже есть, создание индекса завершится ошибкой, потому что уникальность нарушена. Поэтому порядок такой: найти группы через оконный count по lower(email), удалить более поздние записи (самосоединение по lower(email) и сравнение id), затем создать индекс. Альтернативы: тип citext из расширения и коллации без учёта регистра. Нормализацию лучше делать и в приложении, но защита на уровне базы остаётся последней линией против гонок параллельных регистраций.'
+- diagram: |
+    flowchart TB
+      A["Найти дубли:<br/>GROUP BY lower(email)"] --> B["Слить или удалить<br/>лишние записи"]
+      B --> C["CREATE UNIQUE INDEX CONCURRENTLY<br/>ON users (lower(email))"]
+      C --> D["Вставка в другом регистре:<br/>unique_violation"]
+      C --> E["Поиск WHERE lower(email) = …<br/>идёт по индексу"]
+  caption: "Пока дубли не устранены, уникальный индекс не создастся: проверка идёт по всем существующим строкам."
+- p: 'Обычный `UNIQUE (email)` сравнивает строки побайтно с учётом регистра и пропустит оба адреса. Индекс по выражению хранит значения `lower(email)`, поэтому уникальность проверяется без учёта регистра, а запрос с тем же выражением в `WHERE` может этот индекс использовать. Если дубли уже есть, `CREATE UNIQUE INDEX` упадёт с `unique_violation` — значит, сначала находим группы через `GROUP BY lower(email) HAVING count(*) > 1` и решаем, какую запись оставить (в примере — с меньшим id). На живой таблице индекс строят `CONCURRENTLY`, чтобы не блокировать запись; если за время построения проскочил новый дубль, индекс останется `INVALID`, и его пересоздают.
+
+
+    Проверка в базе — не замена нормализации в приложении, а последняя линия защиты: две параллельные регистрации одного адреса проходят проверку «такого email нет» одновременно, и только уникальный индекс не даст создать вторую запись.'
 - code: |
     CREATE TEMP TABLE users(id serial PRIMARY KEY, email text NOT NULL);
     CREATE TEMP TABLE log(id serial, step text, result text);
-    INSERT INTO users(email) VALUES ('Ann@Example.com'), ('bob@example.com'), ('ann@example.com');
+    INSERT INTO users(email) VALUES
+      ('Ann@Example.com'), ('bob@example.com'), ('ann@example.com');
     INSERT INTO log(step, result)
-    SELECT 'duplicates before index', string_agg(lower(email) || ' x' || n, ',' ORDER BY lower(email))
-    FROM (SELECT email, count(*) OVER (PARTITION BY lower(email)) AS n FROM users) t WHERE n > 1;
+    SELECT 'duplicates before index', string_agg(e || ' x' || n, ',' ORDER BY e)
+    FROM (
+      SELECT lower(email) AS e, count(*) AS n
+      FROM users GROUP BY lower(email) HAVING count(*) > 1
+    ) t;
     DO $$
     BEGIN
-      BEGIN
-        CREATE UNIQUE INDEX users_email_lower ON users (lower(email));
-        INSERT INTO log(step, result) VALUES ('create index with duplicates', 'created');
-      EXCEPTION WHEN unique_violation THEN INSERT INTO log(step, result) VALUES ('create index with duplicates', 'failed'); END;
+      CREATE UNIQUE INDEX users_email_lower ON users (lower(email));
+      INSERT INTO log(step, result) VALUES ('create index with duplicates', 'created');
+    EXCEPTION WHEN unique_violation THEN
+      INSERT INTO log(step, result) VALUES ('create index with duplicates', 'failed');
     END $$;
-    DELETE FROM users u USING users v WHERE lower(u.email) = lower(v.email) AND u.id > v.id;
+    -- оставляем запись с наименьшим id в каждой группе
+    DELETE FROM users u USING users v
+    WHERE lower(u.email) = lower(v.email) AND u.id > v.id;
     CREATE UNIQUE INDEX users_email_lower ON users (lower(email));
     DO $$
     BEGIN
-      BEGIN
-        INSERT INTO users(email) VALUES ('BOB@example.com');
-        INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'inserted');
-      EXCEPTION WHEN unique_violation THEN INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'rejected'); END;
+      INSERT INTO users(email) VALUES ('BOB@example.com');
+      INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'inserted');
+    EXCEPTION WHEN unique_violation THEN
+      INSERT INTO log(step, result) VALUES ('insert BOB@example.com', 'rejected');
     END $$;
-    INSERT INTO log(step, result) SELECT 'lookup by lower', count(*)::text FROM users WHERE lower(email) = lower('ANN@example.COM');
+    INSERT INTO log(step, result)
+    SELECT 'lookup by lower', count(*)::text
+    FROM users WHERE lower(email) = lower('ANN@example.COM');
     SELECT step, result FROM log ORDER BY id;
   lang: sql
   runnable: true
   expect: |
-    duplicates before index|ann@example.com x2,ann@example.com x2
+    duplicates before index|ann@example.com x2
     create index with duplicates|failed
     insert BOB@example.com|rejected
     lookup by lower|1
-- warning: Обычный UNIQUE по email различает регистр. Запрос по email без lower() не использует индекс по выражению.
+- h: Альтернативы
+- p: |
+    | Способ | Как | Минусы |
+    |---|---|---|
+    | lower(email) | индекс по выражению | везде писать lower() |
+    | citext | тип из расширения | расширение, свои операторы |
+    | ICU-коллация | deterministic = false | нет LIKE до PG 18 |
+- warning: 'Запрос `WHERE email = ''ann@example.com''` без `lower()` не использует индекс по выражению и не находит `Ann@Example.com`. В реальной системе дубли обычно не удаляют, а сливают: на записи ссылаются заказы, сессии и другие таблицы по внешним ключам. `lower()` зависит от правил регистра базы: для не-ASCII символов результат определяется локалью (коллацией), поэтому для международных адресов уточните, какой регистр считать одинаковым.'
+- info: 'Уточняющие вопросы интервьюера: почему проверка «SELECT, потом INSERT» в приложении не защищает от дублей (гонка); как построить такой индекс на большой таблице без простоя (`CONCURRENTLY`, проверка на `INVALID`); чем `citext` удобнее и чем хуже индекса по `lower`; нужно ли учитывать точки и `+` в Gmail-адресах (это уже бизнес-правило, а не регистр).'
 sources:
 - https://www.postgresql.org/docs/15/indexes-expressional.html
 - https://www.postgresql.org/docs/15/citext.html
+- https://www.postgresql.org/docs/15/collation.html

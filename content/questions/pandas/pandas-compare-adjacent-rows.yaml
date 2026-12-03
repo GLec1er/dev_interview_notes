@@ -6,11 +6,60 @@ companies: []
 question:
 - p: 'Дан DataFrame user типа string, seq типа Int64 и state типа string. user и seq заполнены, пара уникальна; state может быть NA. Для каждой строки добавьте changed: True, если state отличается от предыдущей строки пользователя по seq. Два NA считаются равными, NA и известное значение различаются; первая строка False. Верните исходные порядок и индекс. Пример A: ''x'',NA,NA,''y'' → False,True,False,True; B с одним состоянием → False.'
 answer:
-- p: Отсортируйте по user и seq, получите предыдущее состояние groupby.shift и отдельный признак первой строки. Сравните с явной обработкой пары NA и исключите первую строку из изменений.
-- h: Ход решения
-- p: Shift возвращает NA как для первой строки, так и для предыдущего отсутствующего состояния, поэтому нужен отдельный признак первой строки, например cumcount()==0. Для остальных строк равенство означает либо оба значения NA, либо оба известны и равны; nullable-сравнение заполняем False перед объединением условий. Отрицание этого равенства даёт признак изменения, кроме первой строки. Порядок восстанавливается по временной позиции, а индекс исходной таблицы возвращается отдельно. При пустом входе результат пустой. Сортировка занимает O(n log n), память O(n).
-- code: "import pandas as pd\n\ndef changes(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','seq'])\n    g=x.groupby('user');prior=g['state'].shift();first=g.cumcount().eq(0)\n    same=(x['state'].isna() & prior.isna()) | x['state'].eq(prior).fillna(False)\n    x['changed']=~same & ~first\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1],dtype='Int64'),'state':pd.Series(['x',None,None,'y','z'],dtype='string')})\nassert changes(df)['changed'].tolist()==[False,True,False,True,False]\nassert changes(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Отсортируйте по `user` и `seq`, возьмите предыдущее состояние через `groupby("user")["state"].shift()` и отдельно пометьте первую строку пользователя через `cumcount() == 0`. «Не изменилось» — это «оба NA» или «оба известны и равны»; `changed` — отрицание этого, кроме первой строки. Затем верните результат в исходный порядок строк.
+- h: Почему нельзя просто state != prev
+- p: |-
+    В nullable-типах сравнение с NA даёт NA, а не True/False, поэтому `ne()` не отвечает на вопрос ни для одного случая с пропуском. К тому же у первой строки `prev` тоже NA, и её не отличить от «предыдущее состояние неизвестно». Трассировка пользователя A:
+
+    | seq | state | prev | ne(prev) | changed |
+    |---|---|---|---|---|
+    | 1 | x | NA (первая) | NA | False |
+    | 2 | NA | x | NA | True |
+    | 3 | NA | NA | NA | False |
+    | 4 | y | NA | NA | True |
+- p: |-
+    Отсюда правило:
+    - `both_na = state.isna() & prev.isna()` — два пропуска считаются равными;
+    - `eq = state.eq(prev).fillna(False)` — неопределённое сравнение означает «не равны»;
+    - `same = both_na | eq`, `changed = ~same & ~first`.
+
+    `shift` внутри groupby не переносит значения между пользователями: первая строка каждого пользователя получает NA, а не последнее состояние предыдущего. Для возврата порядка сортируем копию с позиционным индексом (`reset_index(drop=True)`), а после расчёта делаем `sort_index()` — это работает даже при неуникальном исходном индексе. Сложность — O(n log n) на сортировку, память O(n).
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def mark_changes(df: pd.DataFrame) -> pd.DataFrame:
+        x = df.reset_index(drop=True).sort_values(["user", "seq"])  # индекс = позиция
+        prev = x.groupby("user")["state"].shift()
+        first = x.groupby("user").cumcount().eq(0)
+        both_na = x["state"].isna() & prev.isna()
+        same = both_na | x["state"].eq(prev).fillna(False)
+        changed = (~same & ~first).astype(bool)
+        out = df.copy()
+        out["changed"] = changed.sort_index().to_numpy()  # назад в исходный порядок
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "B", "A", "A"], dtype="string"),
+        "seq": pd.Series([3, 1, 1, 4, 2], dtype="Int64"),
+        "state": pd.Series([None, "x", "z", "y", None], dtype="string"),
+    }).set_axis(["r1", "r2", "r3", "r4", "r5"])  # строки не по порядку seq
+    res = mark_changes(df)
+    print(res["changed"].to_dict())
+    print(len(mark_changes(df.iloc[:0])))
   lang: python
-- warning: Первая строка и предыдущий NA внешне одинаковы после shift; без отдельного признака первой строки результат неверен.
+  runnable: true
+  expect: "{'r1': False, 'r2': False, 'r3': False, 'r4': True, 'r5': True}\n0"
+- warning: |-
+    Признак `prev.isna()` вместо `cumcount() == 0` ломает ответ: строка после пропуска (seq 4) не отличается от первой. Заменять NA «заглушкой» вроде `fillna("__NA__")` рискованно: такое значение может встретиться в данных. И `shift()` без groupby сравнит первую строку пользователя с последней строкой предыдущего.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Номер серии одинаковых состояний: `changed.groupby(user).cumsum()` — классический приём gaps-and-islands.
+    - Для чисел вместо сравнения часто берут `groupby().diff()`, но с тем же вопросом про NA.
+    - Почему не `apply` по группам: он вызывает Python-функцию на каждую группу и на миллионах пользователей в разы медленнее векторных `shift`/`cumcount`.
 sources:
-- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.shift.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.SeriesGroupBy.shift.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.DataFrameGroupBy.cumcount.html

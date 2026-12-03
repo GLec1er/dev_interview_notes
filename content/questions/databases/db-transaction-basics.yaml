@@ -6,15 +6,53 @@ companies: []
 question:
   - p: "Что такое транзакция? Как работают BEGIN, COMMIT, ROLLBACK и SAVEPOINT?"
 answer:
-  - p: "Транзакция — группа операций, которая выполняется как единое целое: либо все изменения фиксируются (`COMMIT`), либо все отменяются (`ROLLBACK`). Без явного `BEGIN` каждый отдельный оператор выполняется в собственной неявной транзакции (autocommit)."
-  - h: "Savepoint и ошибки"
-  - p: "В PostgreSQL ошибка внутри транзакции переводит её в состояние aborted: до `ROLLBACK` любые команды отклоняются. `SAVEPOINT` позволяет откатить только часть работы и продолжить. Драйверы и ORM используют savepoint для вложенных транзакций."
-  - code: "CREATE TABLE t (id int PRIMARY KEY);\nBEGIN;\nINSERT INTO t VALUES (1);\nSAVEPOINT sp;\nINSERT INTO t VALUES (2);\nROLLBACK TO sp;\nINSERT INTO t VALUES (3);\nCOMMIT;\nSELECT id FROM t ORDER BY id;\n"
+  - p: "Транзакция — группа операций, которая выполняется как единое целое: либо все изменения фиксируются (`COMMIT`), либо все отменяются (`ROLLBACK`), и другие сессии не видят промежуточного состояния. Без явного `BEGIN` каждый оператор выполняется в собственной неявной транзакции (autocommit). Классический пример — перевод денег: списание и зачисление должны пройти вместе или не пройти вовсе."
+  - h: "Команды"
+  - p: "| Команда | Что делает |\n|---|---|\n| `BEGIN` | открывает транзакцию |\n| `COMMIT` | фиксирует все изменения |\n| `ROLLBACK` | отменяет все изменения |\n| `SAVEPOINT sp` | ставит точку внутри транзакции |\n| `ROLLBACK TO sp` | откатывает до точки, транзакция продолжается |\n| `RELEASE sp` | убирает точку, изменения остаются |"
+  - code: |
+      CREATE TABLE t (id int PRIMARY KEY);
+      BEGIN;
+      INSERT INTO t VALUES (1);
+      SAVEPOINT sp;
+      INSERT INTO t VALUES (2);
+      ROLLBACK TO sp;      -- отменена только вставка 2
+      INSERT INTO t VALUES (3);
+      COMMIT;
+      SELECT id FROM t ORDER BY id;
     lang: sql
     runnable: true
     expect: "1\n3\n"
-  - warning: "Долгие транзакции вредны: они держат блокировки, не дают VACUUM удалять мёртвые строки и раздувают таблицы. Отслеживайте их через `pg_stat_activity` (`xact_start`, состояние `idle in transaction`) и ставьте `idle_in_transaction_session_timeout`."
-  - info: "В MySQL DDL неявно завершает транзакцию, а в PostgreSQL большинство DDL транзакционно и откатывается."
+  - h: "Ошибка внутри транзакции"
+  - p: "В PostgreSQL любая ошибка внутри транзакции переводит её в состояние aborted: все следующие команды отклоняются с ошибкой «current transaction is aborted, commands ignored until end of transaction block», пока не будет `ROLLBACK`. Даже `COMMIT` в этом состоянии фактически выполняет откат. Продолжить работу после ошибки можно, только если до неё стоял `SAVEPOINT`: `ROLLBACK TO sp` возвращает транзакцию в рабочее состояние."
+  - diagram: |
+      stateDiagram-v2
+        state "Активна" as Active
+        state "Прервана (aborted)" as Aborted
+        state "Зафиксирована" as Committed
+        state "Откачена" as RolledBack
+        [*] --> Active: BEGIN
+        Active --> Aborted: ошибка
+        Aborted --> Active: ROLLBACK TO sp
+        Active --> Committed: COMMIT
+        Active --> RolledBack: ROLLBACK
+        Aborted --> RolledBack: ROLLBACK или COMMIT
+        Committed --> [*]
+        RolledBack --> [*]
+    caption: "Из состояния aborted есть только два выхода: откат до savepoint или откат всей транзакции."
+  - p: "Драйверы и ORM используют savepoint для вложенных транзакций: в SQLAlchemy это `begin_nested()`, в Django — вложенный `atomic()`. Важная деталь драйверов Python: по стандарту DB-API они не работают в autocommit, а сами открывают транзакцию на первой команде. Если забыть `commit()`, изменения пропадут, а соединение повиснет в состоянии `idle in transaction`."
+  - code: |
+      import psycopg
+
+      with psycopg.connect(DSN) as conn:  # выход без ошибки = COMMIT
+          with conn.transaction():         # явный BEGIN ... COMMIT/ROLLBACK
+              conn.execute("UPDATE accounts SET balance = balance - 100 WHERE id = 1")
+              conn.execute("UPDATE accounts SET balance = balance + 100 WHERE id = 2")
+          # исключение внутри блока откатит оба UPDATE
+    lang: python
+  - warning: "Долгие транзакции вредны: они держат блокировки, не дают VACUUM удалять мёртвые версии строк и раздувают таблицы. Отслеживайте их через `pg_stat_activity` (`xact_start`, состояние `idle in transaction`) и ставьте `idle_in_transaction_session_timeout`. Внутри транзакции не ходите во внешние сервисы и не ждите пользователя."
+  - info: "В MySQL DDL неявно фиксирует текущую транзакцию, а в PostgreSQL большинство DDL транзакционно: `CREATE TABLE` или `ALTER TABLE` можно откатить. Исключения — команды, которые нельзя выполнять в блоке транзакции: `CREATE INDEX CONCURRENTLY`, `CREATE DATABASE`, `VACUUM`."
+  - p: "Что ещё спросят на собеседовании:\n- Что означают буквы ACID и какая из них про `ROLLBACK`?\n- Чем `ROLLBACK TO sp` отличается от `RELEASE sp`?\n- Что видит другая сессия, пока транзакция не зафиксирована? (зависит от уровня изоляции; грязного чтения в PostgreSQL нет)"
 sources:
   - https://www.postgresql.org/docs/15/tutorial-transactions.html
   - https://www.postgresql.org/docs/15/sql-savepoint.html
+  - https://www.psycopg.org/psycopg3/docs/basic/transactions.html

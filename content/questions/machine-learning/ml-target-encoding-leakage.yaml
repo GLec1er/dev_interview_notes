@@ -12,77 +12,78 @@ question:
 
     - Укажите, чем `fit_transform` отличается от `fit().transform` у `TargetEncoder`.'
 answer:
-- p: 'Если для строки среднее по категории включает её собственную метку, признак содержит ответ. При редких категориях это почти идентичность: категория из одной строки кодируется её же меткой. Лекарство: cross-fitting (кодируем строку средним, посчитанным на других фолдах), сглаживание к глобальному среднему и применение внутри пайплайна. В sklearn `TargetEncoder.fit_transform` делает cross-fitting автоматически, а `transform` применяет энкодер, обученный на всех данных.'
-- h: Механизм
-- p: 'Для категории с `n` строками среднее равно `sum(y)/n`. Строка вносит вклад `y_i/n` в собственный признак. При `n=1` признак равен метке, при `n=2` корреляция уже велика. Дерево или линейная модель быстро находят эту связь, а на новых данных её нет, отсюда разрыв train и test. Сглаживание `(n*mean + m*global)/(n+m)` уменьшает эффект, но не убирает: нужно именно исключать собственную метку.'
+- p: 'Если среднее по категории для строки включает её собственную метку, признак частично содержит ответ. При редких категориях это почти тождество: категория из одной строки кодируется своей же меткой. Лечится cross-fitting (строку train кодируют средним, посчитанным на других фолдах), сглаживанием к глобальному среднему и обучением энкодера внутри пайплайна. В sklearn `TargetEncoder.fit_transform` делает cross-fitting сам, а `fit(...).transform(...)` на тех же данных — нет.'
+- h: Механизм утечки
+- p: 'Для категории из n строк среднее равно sum(y)/n, и строка вносит в собственный признак вклад y_i/n. При n = 1 признак равен метке, при n = 2 он равен 0, 0.5 или 1 и у позитивов систематически выше. У нас 1000 возможных значений на 1000 строк train: встречается около 630 из них, в среднем 1.6 строки на категорию, а у трети строк категория вообще уникальна. Модель видит почти готовую метку, отсюда AUC 0.93 на train. На тесте эта связь исчезает (метки теста в среднем не участвовали), и AUC падает до 0.51.'
+- p: 'Сглаживание (n·mean + m·global)/(n + m) тянет редкие категории к глобальному среднему и ослабляет эффект, но не убирает его: собственная метка всё ещё в формуле. Leave-one-out (исключить только свою строку) тоже не решение: внутри категории у позитивов кодировка получается ниже, чем у негативов, и модель, которая видит категорию или её частоту, восстанавливает метку. Надёжный способ — кодировать строку статистикой, к которой она не имела отношения.'
+- h: Cross-fitting
+- diagram: |
+    flowchart TB
+      A["Train разбит на 5 фолдов"] --> B["Фолд k: средние по категориям<br/>считаются на 4 других фолдах"]
+      B --> C["Строки фолда k кодируются этими<br/>средними со сглаживанием"]
+      C --> D["Train-матрица: каждая строка<br/>закодирована без своей метки"]
+      A --> E["Отдельно: энкодер на всём train"]
+      E --> F["Им кодируются test и прод"]
+      D --> G["Обучение модели"]
+  caption: 'fit_transform возвращает левую ветку (out-of-fold кодировки), а сохранённый энкодер — правую: на новых данных метки и так неизвестны.'
+- p: |-
+    Результаты эксперимента ниже (метка — чистый шум, честный AUC ≈ 0.5):
+
+    | Кодирование | Где считаем AUC | AUC |
+    |---|---|---|
+    | Среднее по категории | train | 0.93 |
+    | fit_transform (cross-fitting) | train | 0.49 |
+    | Энкодер на train | test | 0.51 |
+    | Pipeline в cross_val_score | 5 фолдов | 0.49 |
 - h: Эксперимент
-- code: 'import numpy as np
-
+- code: |
+    import numpy as np
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import cross_val_score, train_test_split
-
+    from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import TargetEncoder
 
-    from sklearn.linear_model import LogisticRegression
-
-    from sklearn.pipeline import make_pipeline
-
-    from sklearn.metrics import roc_auc_score
-
-
     rng = np.random.default_rng(0)
-
     n = 2000
-
-    ids = rng.integers(0, 1000, size=n)          # почти уникальный признак, шум
-
-    y = rng.integers(0, 2, size=n)               # метка не зависит от признака
-
+    ids = rng.integers(0, 1000, size=n)       # ~1000 categories: almost unique noise
+    y = rng.integers(0, 2, size=n)            # the label does not depend on the feature
     X = ids.reshape(-1, 1)
-
     Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0)
 
+    # naive: category mean on train, applied to the same train rows
+    c = Xtr[:, 0]
+    s, k = np.bincount(c, ytr, minlength=1000), np.bincount(c, minlength=1000)
+    auc_naive = roc_auc_score(ytr, s[c] / k[c])
 
-    # наивное среднее по категории, посчитанное на train и применённое к train
-
-    means = {c: ytr[Xtr[:, 0] == c].mean() for c in np.unique(Xtr)}
-
-    naive_tr = np.array([means[c] for c in Xtr[:, 0]])
-
-    auc_train_naive = roc_auc_score(ytr, naive_tr)
-
-
-    enc = TargetEncoder(random_state=0).fit(Xtr, ytr)
-
-    cf_tr = enc.transform(Xtr)                    # transform != fit_transform
-
-    cf_tr2 = TargetEncoder(random_state=0).fit_transform(Xtr, ytr)  # cross-fitting
-
-    auc_fit_transform = roc_auc_score(ytr, cf_tr2.ravel())
-
+    enc = TargetEncoder(random_state=0)
+    cf_tr = enc.fit_transform(Xtr, ytr).ravel()     # cross-fitting
+    auc_cf = roc_auc_score(ytr, cf_tr)
     auc_test = roc_auc_score(yte, enc.transform(Xte).ravel())
+    assert not np.allclose(enc.transform(Xtr).ravel(), cf_tr)  # transform != fit_transform
 
-    print(round(auc_train_naive, 2), round(auc_fit_transform, 2), round(auc_test, 2))
-
-    assert auc_train_naive > 0.8          # train-метрика сильно завышена
-
-    assert auc_fit_transform < 0.6        # cross-fitting убирает утечку
-
-    assert abs(auc_test - 0.5) < 0.08     # честная оценка: признака нет
-
-    print("ok")
-
-    '
+    pipe = make_pipeline(TargetEncoder(random_state=0), LogisticRegression())
+    auc_cv = cross_val_score(pipe, X, y, cv=5, scoring="roc_auc").mean()
+    print(*(round(a, 2) for a in (auc_naive, auc_cf, auc_test, auc_cv)))
+    assert auc_naive > 0.8                    # the train metric is inflated
+    assert auc_cf < 0.6 and abs(auc_test - 0.5) < 0.08 and auc_cv < 0.6
   lang: python
-- p: 'Наивный AUC на train около 0.93, при cross-fitting около 0.49, на test около 0.51. Обратите внимание: `enc.transform(Xtr)` после `fit` даёт «наивное» кодирование train, поэтому для обучающей матрицы нужен именно `fit_transform`.'
+- p: 'Вывод: `0.93 0.49 0.51 0.49`. Обратите внимание: `enc.transform(Xtr)` после `fit` даёт по сути наивное кодирование train (энкодер обучен на этих же метках), поэтому обучающую матрицу получают только через `fit_transform`, а `transform` применяют к валидации, тесту и проду.'
 - h: Практика
-- p: '- Внутри `Pipeline` кросс-валидация вызывает `fit_transform` на train-части фолда, а на валидации — `transform`; всё корректно.
+- p: '- Внутри `Pipeline` кросс-валидация вызывает `fit_transform` на train-части фолда и `transform` на валидационной — получается вложенный cross-fitting, всё корректно. Ручное кодирование до `cross_val_score` снова течёт.
 
-    - Для временных данных cross-fitting по случайным фолдам даёт утечку из будущего; параметр `cv` у `TargetEncoder` принимает только число фолдов, поэтому для временных данных кодирование считают собственной схемой по прошлым периодам.
+    - `smooth="auto"` подбирает силу сглаживания эмпирическим байесом; новые категории получают глобальное среднее (`target_mean_`).
 
-    - Для новых категорий энкодер возвращает глобальное среднее (`target_mean_`).
+    - Временные данные: случайные фолды cross-fitting дают утечку из будущего. Параметр `cv` долго принимал только число фолдов; в sklearn 1.9 можно передать сплиттер (а `shuffle` и `random_state` объявлены устаревшими: перемешивание задают через `cv=KFold(..., shuffle=True)`), но каждая строка должна попасть в валидацию ровно один раз, поэтому `TimeSeriesSplit` не подходит. Обычно считают расширяющееся среднее по прошлым периодам вручную.
 
-    - Альтернативы: счётчики частот, CatBoost-кодирование (упорядоченные статистики), хеширование.'
-- warning: 'Одна частая ошибка: посчитать target encoding на всём датафрейме, потом разбить и обучить. Тест при этом загрязнён метками теста, а оценка качества получается завышенной и необъяснимо высокой на редких категориях.'
+    - Альтернативы: частотное кодирование, ordered target statistics в CatBoost (строка кодируется только «предыдущими» строками случайной перестановки), хеширование, эмбеддинги.'
+- h: Что спросит интервьюер
+- p: '- Почему на тесте нет утечки, если энкодер обучен на всём train? Потому что метки теста в статистиках не участвуют: для теста это обычный признак, посчитанный по прошлому.
+
+    - Сколько фолдов нужно? Обычно 5. При 2 фолдах статистики для train считаются по половине данных, а для теста — по всему train, и распределения признака в train и test заметно различаются; больше 5–10 фолдов — дороже без выигрыша.
+
+    - Чем target encoding лучше one-hot для 1000 категорий? Один плотный столбец вместо тысячи разреженных, а для деревьев — естественный порядок категорий по риску.'
+- warning: 'Частая ошибка: посчитать target encoding на всём датафрейме, потом разбить на train и test. Тест загрязнён своими же метками, оценка качества завышена, особенно на редких категориях. Энкодер — часть модели и обучается только на train.'
 sources:
 - https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.TargetEncoder.html
 - https://scikit-learn.org/stable/auto_examples/preprocessing/plot_target_encoder_cross_val.html

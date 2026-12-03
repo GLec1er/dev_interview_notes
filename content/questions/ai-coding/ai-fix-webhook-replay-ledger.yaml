@@ -13,77 +13,198 @@ question:
   lang: python
 - p: 'Критерии: повтор того же события не меняет баланс и возвращает прежний результат; разные события с одинаковой суммой применяются оба; тот же `event_id` с другим содержимым считается конфликтом (`ValueError`).'
 answer:
-- p: '**Кратко (20 секунд).** Идемпотентность обеспечивает таблица обработанных `event_id`, в которой хранится не только факт обработки, но и результат с исходным содержимым. Повтор возвращает сохранённый результат, а тот же ключ с другим содержимым считается ошибкой клиента.'
-- h: Почему это ломается
-- p: 'Провайдеры доставляют «как минимум один раз»: повтор после таймаута нормальная ситуация, а не сбой. Исходный код применяет любую операцию безусловно, поэтому каждая повторная доставка начисляет сумму заново. Пока в тестах вебхук приходил один раз, проблем не было.'
-- h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_replay_does_not_double_apply`, `test_replay_returns_first_result`, `test_same_id_different_payload_conflicts`. Первый тест падает на балансе 200 вместо 100, второй показывает, что повтор должен вернуть результат первого применения, а не текущий баланс. Третий защищает от слишком грубой дедупликации по сумме, четвёртый определяет, что делать при нарушении контракта ключа.'
-- h: Минимальный патч
-- code: '-         self.balances = {}
-
-    +         self.balances = {}
-
+- p: "**Кратко (20 секунд).** Идемпотентность обеспечивает таблица обработанных `event_id`, где хранится не только факт обработки, но и исходное содержимое с первым результатом. Повтор того же события возвращает сохранённый результат и не трогает баланс, а тот же ключ с другим содержимым считается ошибкой клиента (`ValueError`, в HTTP — 409/422). Дедупликация по сумме и счёту вместо идентификатора неверна: она сливает разные законные платежи."
+- h: "Почему это ломается"
+- p: "Провайдеры доставляют вебхуки «как минимум один раз»: если наш ответ не дошёл (таймаут, обрыв соединения), событие придёт снова, иногда через минуты и параллельно с первой попыткой. Исходный `apply` применяет операцию безусловно, поэтому каждая повторная доставка начисляет сумму заново. Пока вебхук в тестах приходил один раз, дефект был невидим."
+- diagram: |
+    sequenceDiagram
+      participant P as Провайдер
+      participant H as Обработчик
+      participant DB as Журнал
+      P->>H: e1, счёт a, +100
+      H->>DB: записать e1 и начислить
+      DB-->>H: баланс 100
+      H--xP: ответ потерян (таймаут)
+      P->>H: повтор e1, +100
+      H->>DB: e1 уже есть?
+      DB-->>H: да, результат 100
+      H-->>P: 200 OK, баланс 100
+  caption: "Повтор — штатный сценарий доставки. Обработчик узнаёт событие по event_id и отдаёт первый результат, не начисляя второй раз."
+- h: "Воспроизведение: тесты до патча"
+- p: "На исходном модуле красные три теста из четырёх. `test_replay_does_not_double_apply` видит баланс 200 вместо 100. `test_replay_returns_first_result` требует, чтобы повтор `e1` после `e2` вернул 100 (ответ первого применения), а не текущие 150. `test_same_id_different_payload_conflicts` требует отказа на `e1` с суммой 999. Зелёный `test_distinct_ids_same_payload_both_apply` — страховка от будущего: он ловит слишком грубую дедупликацию по содержимому."
+- h: "Минимальный патч"
+- code: |2
+              self.balances = {}
     +         self.processed = {}
 
-
     -         self.balances[account] = self.balances.get(account, 0) + amount
-
     -         return self.balances[account]
-
     +         payload = (account, amount)
-
     +         if event_id in self.processed:
-
     +             seen_payload, result = self.processed[event_id]
-
     +             if seen_payload != payload:
-
     +                 raise ValueError("event_id reused with different payload")
-
     +             return result
-
     +         self.balances[account] = self.balances.get(account, 0) + amount
-
     +         result = self.balances[account]
-
     +         self.processed[event_id] = (payload, result)
-
     +         return result
+  lang: "text"
+- p: "Инвариант: для каждого `event_id` побочный эффект выполняется не более одного раза, а ответ на повтор совпадает с первым. Храним пару `(payload, result)`: payload отличает честный повтор от ошибки клиента, result делает ответ на повтор детерминированным. В памяти процесса это работает только для демонстрации: после рестарта словарь пуст, а у нескольких реплик он свой."
+- h: "Что предлагает ассистент и почему это хуже"
+- p: "Чаще всего ассистент присылает множество `seen` с ранним возвратом текущего баланса. Двойное начисление исчезает, но повтор отдаёт уже изменившийся баланс, а `e1` с суммой 999 молча проглатывается: реальное расхождение данных теряется без следа. Ещё хуже дедупликация по `(account, amount)`: два законных платежа на одну сумму становятся одним."
+- p: |-
+    Как ведут себя варианты на четырёх тестах:
 
-    '
-  lang: text
-- p: 'Инвариант: для каждого `event_id` побочный эффект выполняется не более одного раза, а ответ на повтор совпадает с первым. Храним `(payload, result)`: payload нужен, чтобы отличить честный повтор от ошибки клиента. В реальной системе таблица обработанных ключей лежит в той же транзакции БД, что и баланс (уникальный индекс на `event_id`), иначе при падении между шагами эффект и пометка разойдутся.'
-- h: Типичный неверный патч от AI
-- p: 'Минимальный патч ассистента: множество `seen` и ранний возврат текущего баланса. Двойное начисление исчезает, но повтор возвращает уже изменившийся баланс (после `e2` это 150, а не 100), и ключ с другим содержимым молча игнорируется, то есть реальное начисление `999` теряется без следа. Падают `test_replay_returns_first_result` и `test_same_id_different_payload_conflicts`. Хуже всего вариант дедупликации по `(account, amount)`: два законных платежа на одну сумму станут одним.'
-- code: "SRC = r'''class Ledger:\n    def __init__(self):\n        self.balances = {}\n\n    def apply(self, event_id, account, amount):\n        self.balances[account] = self.balances.get(account, 0) + amount\n        return self.balances[account]\n'''\ndef raises(exc, f, *args):\n    try:\n        f(*args)\n    except exc:\n        return True\n    return False\n\n\ndef test_replay_does_not_double_apply(ns):\n    led = ns[\"Ledger\"]()\n    led.apply(\"e1\", \"a\", 100)\n    led.apply(\"e1\", \"a\", 100)\n    assert led.balances == {\"a\": 100}\n\n\ndef test_replay_returns_first_result(ns):\n    led = ns[\"Ledger\"]()\n    assert led.apply(\"e1\", \"a\", 100) == 100\n    assert led.apply(\"e2\", \"a\", 50) == 150\n    assert led.apply(\"e1\", \"a\", 100) == 100\n    assert led.balances[\"a\"] == 150\n\n\ndef test_distinct_ids_same_payload_both_apply(ns):\n    led = ns[\"Ledger\"]()\n    led.apply(\"e1\", \"a\", 100)\n    led.apply(\"e2\", \"a\", 100)\n    assert led.balances[\"a\"] ==\
-    \ 200\n\n\ndef test_same_id_different_payload_conflicts(ns):\n    led = ns[\"Ledger\"]()\n    led.apply(\"e1\", \"a\", 100)\n    assert raises(ValueError, led.apply, \"e1\", \"a\", 999)\n    assert led.balances[\"a\"] == 100\n\n\nALL = [test_replay_does_not_double_apply, test_replay_returns_first_result, test_distinct_ids_same_payload_both_apply, test_same_id_different_payload_conflicts]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''        self.balances = {}''', r'''        self.balances = {}\n        self.processed = {}'''),\n    (r'''        self.balances[account] = self.balances.get(account, 0) + amount\n        return self.balances[account]''', r'''        payload\
-    \ = (account, amount)\n        if event_id in self.processed:\n            seen_payload, result = self.processed[event_id]\n            if seen_payload != payload:\n                raise ValueError(\"event_id reused with different payload\")\n            return result\n        self.balances[account] = self.balances.get(account, 0) + amount\n        result = self.balances[account]\n        self.processed[event_id] = (payload, result)\n        return result'''),\n]\nBAD = [\n    (r'''        self.balances = {}''', r'''        self.balances = {}\n        self.seen = set()'''),\n    (r'''        self.balances[account] = self.balances.get(account, 0) + amount\n        return self.balances[account]''', r'''        if event_id in self.seen:\n            return self.balances[account]\n        self.seen.add(event_id)\n        self.balances[account] = self.balances.get(account, 0) + amount\n        return self.balances[account]'''),\n]\nassert failing(SRC) == {'test_replay_does_not_double_apply',\
-    \ 'test_replay_returns_first_result', 'test_same_id_different_payload_conflicts'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_replay_returns_first_result', 'test_same_id_different_payload_conflicts'}\nprint(\"ok\")\n"
-  lang: python
+    | Вариант | Повтор e1 | e2 той же суммы | e1 с 999 |
+    |---|---|---|---|
+    | Исходный | +100 снова | применён | +999 |
+    | Множество `seen` | текущий баланс | применён | молча проигнорирован |
+    | Ключ `(account, amount)` | прежний ответ | **потерян** | +999 |
+    | `(payload, result)` | прежний ответ | применён | `ValueError` |
+- code: |
+    class LedgerBefore:
+        def __init__(self):
+            self.balances = {}
+
+        def apply(self, event_id, account, amount):
+            self.balances[account] = self.balances.get(account, 0) + amount
+            return self.balances[account]
+
+
+    class LedgerSeenSet:                 # typical AI patch: set of ids + current balance
+        def __init__(self):
+            self.balances, self.seen = {}, set()
+
+        def apply(self, event_id, account, amount):
+            if event_id in self.seen:
+                return self.balances[account]
+            self.seen.add(event_id)
+            self.balances[account] = self.balances.get(account, 0) + amount
+            return self.balances[account]
+
+
+    class LedgerByPayload:               # worse: dedupe by content instead of id
+        def __init__(self):
+            self.balances, self.done = {}, {}
+
+        def apply(self, event_id, account, amount):
+            key = (account, amount)
+            if key in self.done:
+                return self.done[key]
+            self.balances[account] = self.balances.get(account, 0) + amount
+            self.done[key] = self.balances[account]
+            return self.done[key]
+
+
+    class LedgerFixed:                   # event_id -> (payload, first result)
+        def __init__(self):
+            self.balances, self.processed = {}, {}
+
+        def apply(self, event_id, account, amount):
+            payload = (account, amount)
+            if event_id in self.processed:
+                seen_payload, result = self.processed[event_id]
+                if seen_payload != payload:
+                    raise ValueError("event_id reused with different payload")
+                return result
+            self.balances[account] = self.balances.get(account, 0) + amount
+            result = self.balances[account]
+            self.processed[event_id] = (payload, result)
+            return result
+
+
+    def raises(exc, f, *args):
+        try:
+            f(*args)
+        except exc:
+            return True
+        return False
+
+
+    def test_replay_does_not_double_apply(cls):
+        led = cls()
+        led.apply("e1", "a", 100)
+        led.apply("e1", "a", 100)
+        assert led.balances == {"a": 100}
+
+
+    def test_replay_returns_first_result(cls):
+        led = cls()
+        assert led.apply("e1", "a", 100) == 100
+        assert led.apply("e2", "a", 50) == 150
+        assert led.apply("e1", "a", 100) == 100
+        assert led.balances["a"] == 150
+
+
+    def test_distinct_ids_same_payload_both_apply(cls):
+        led = cls()
+        led.apply("e1", "a", 100)
+        led.apply("e2", "a", 100)
+        assert led.balances["a"] == 200
+
+
+    def test_same_id_different_payload_conflicts(cls):
+        led = cls()
+        led.apply("e1", "a", 100)
+        assert raises(ValueError, led.apply, "e1", "a", 999)
+        assert led.balances["a"] == 100
+
+
+    TESTS = {"double": test_replay_does_not_double_apply,
+             "first_result": test_replay_returns_first_result,
+             "distinct_ids": test_distinct_ids_same_payload_both_apply,
+             "conflict": test_same_id_different_payload_conflicts}
+
+    for cls in (LedgerBefore, LedgerSeenSet, LedgerByPayload, LedgerFixed):
+        red = []
+        for name, test in TESTS.items():
+            try:
+                test(cls)
+            except AssertionError:
+                red.append(name)
+        print(f"{cls.__name__:16} red: {', '.join(red) or '-'}")
+  lang: "python"
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_replay_does_not_double_apply`, `test_replay_returns_first_result`, `test_same_id_different_payload_conflicts`; патч проходит все тесты; неверный патч не проходит `test_replay_returns_first_result`, `test_same_id_different_payload_conflicts`.'
-- h: Крайние случаи и варианты
-- p: '- Параллельные доставки одного события: нужен замок или уникальный индекс, а не проверка «if not in».
-
-    - Срок хранения ключей: бесконечно хранить дорого, но слишком короткий TTL вернёт дубли.
-
-    - Порядок событий и идемпотентность это разные свойства.
-
-    - Идемпотентность исходящих запросов: передавать ключ провайдеру.'
-- h: Чеклист ревью AI-патча
-- p: '- Что именно считается ключом дедупликации и кто его генерирует.
-
+  expect: |
+    LedgerBefore     red: double, first_result, conflict
+    LedgerSeenSet    red: first_result, conflict
+    LedgerByPayload  red: distinct_ids, conflict
+    LedgerFixed      red: -
+- p: "Скрипт гоняет одни и те же тесты на четырёх реализациях: исходник красный на трёх, оба «быстрых» патча ассистента проваливают разные тесты, патч с `(payload, result)` проходит всё."
+- h: "Как это выглядит с базой данных"
+- p: "В проде таблица обработанных ключей живёт в той же транзакции, что и изменение баланса, а уникальный индекс на `event_id` решает гонку параллельных доставок: второй `INSERT` с тем же ключом в PostgreSQL ждёт завершения первой транзакции и после её коммита ничего не вставляет (если первая откатилась, вставка второй проходит). Проверка «если нет в таблице, то применить» двумя отдельными запросами гонку не закрывает."
+- code: |
+    BEGIN;
+    INSERT INTO processed_events (event_id, payload_hash)
+    VALUES (:event_id, :payload_hash)
+    ON CONFLICT (event_id) DO NOTHING
+    RETURNING event_id;
+    -- строка вернулась: событие новое, начисляем в той же транзакции
+    UPDATE accounts SET balance = balance + :amount
+    WHERE id = :account
+    RETURNING balance;
+    UPDATE processed_events SET result = :balance WHERE event_id = :event_id;
+    COMMIT;
+    -- строки нет: это повтор. Читаем payload_hash и result из processed_events:
+    -- хеш совпал -> отдаём сохранённый result, не совпал -> 409 Conflict
+  lang: "sql"
+- h: "Крайние случаи и уточняющие вопросы"
+- p: |-
+    - Чей это ключ: `event_id` уникален в пределах провайдера, поэтому индекс обычно составной `(provider, event_id)`.
+    - Срок хранения ключей: хранить вечно дорого, но TTL короче окна повторов провайдера вернёт дубли.
+    - Порядок и идемпотентность — разные свойства: `refund` может прийти раньше `payment`, это решается отдельно.
+    - Подпись вебхука проверяется до записи ключа, иначе злоумышленник «займёт» чужой `event_id`.
+    - Исходящие вызовы к провайдеру тоже идемпотентны: передавайте ему свой ключ (`Idempotency-Key`).
+- h: "Чеклист ревью AI-патча"
+- p: |-
+    - Что именно ключ дедупликации и кто его генерирует.
     - Что возвращается при повторе и что при конфликте содержимого.
-
     - Атомарность проверки и применения при параллельных запросах.
-
-    - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
-- warning: Дедупликация по содержимому (сумма, счёт) вместо идентификатора события сливает разные законные операции. Ключ должен идентифицировать намерение, а не данные.
+    - Тест, который падал до патча, снова краснеет при откате патча, иначе он ничего не проверяет.
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- warning: "Дедупликация по содержимому (сумма, счёт) вместо идентификатора события сливает разные законные операции. Ключ должен идентифицировать намерение, а не данные. Обратная ошибка — молча игнорировать тот же ключ с другим содержимым: это потеря данных без единой строчки в логе."
 sources:
 - https://docs.python.org/3/library/stdtypes.html#dict
 - https://docs.python.org/3/library/threading.html#lock-objects
+- https://www.postgresql.org/docs/current/sql-insert.html

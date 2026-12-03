@@ -6,11 +6,53 @@ companies: []
 question:
 - p: 'Дан DataFrame item типа string, revision типа Int64, deleted типа nullable boolean и value типа string. item, revision и deleted заполнены, revision уникален внутри item. Верните последние по revision строки только тех item, чья последняя версия не удалена; value может быть NA. Сортировка по item. Пример A: (1,False,''x''),(2,True,NA) → A исключён; B: (1,True,NA),(2,False,''y'') → B с ''y''.'
 answer:
-- p: Отсортируйте по item и revision, оставьте последнюю строку каждого item, затем исключите строки с deleted=True.
-- h: Ход решения
-- p: 'Порядок действий принципиален: если сначала убрать удалённые версии, у A останется старая запись и объект ошибочно воскреснет. Последняя revision однозначна благодаря уникальности внутри item. После выбора последней строки фильтр deleted оставляет только действующие версии; пропущенное value такой версии сохраняется, поскольку удаление обозначается отдельным полем. Сортировка результата по item делает порядок определённым. Пустой вход даёт пустой результат. Если revision может повторяться, необходимо задать дополнительный ключ порядка.'
-- code: "import pandas as pd\n\ndef current(df):\n    latest=df.sort_values(['item','revision']).drop_duplicates('item',keep='last')\n    return latest.loc[~latest['deleted']].sort_values('item').reset_index(drop=True)\n\ndf=pd.DataFrame({'item':pd.Series(['A','A','B','B'],dtype='string'),'revision':pd.Series([1,2,1,2],dtype='Int64'),'deleted':pd.Series([False,True,True,False],dtype='boolean'),'value':pd.Series(['x',None,None,'y'],dtype='string')})\nout=current(df)\nassert out[['item','value']].values.tolist()==[['B','y']]\nassert current(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Сначала выберите последнюю версию каждого item (сортировка по `item, revision` и `drop_duplicates("item", keep="last")`), и только потом отбросьте строки с `deleted=True`. Порядок шагов и есть суть задачи: удалённая последняя версия (tombstone) должна «закрывать» объект, а не исчезать сама.'
+- h: Почему порядок важен
+- p: 'Tombstone — это не отсутствие данных, а версия с пометкой «объект удалён». Если сначала отфильтровать удалённые строки, у A пропадёт ревизия 2, последней станет ревизия 1 со значением x, и удалённый объект «воскреснет». Правильный конвейер: последняя версия → проверка флага. Последняя ревизия однозначна, потому что revision уникален внутри item. Пропущенный value у живой версии сохраняется: удаление обозначается отдельным полем, а не пустым значением.'
+- p: |
+    Последние версии и итог (C добавлен для случая value = NA):
+
+    | item | последняя rev | deleted | итог |
+    |---|---|---|---|
+    | A | 2 | True | исключён |
+    | B | 2 | False | value = y |
+    | C | 1 | False | value = NA |
+
+    При обратном порядке шагов A вернулся бы с ревизией 1 и value = x.
+- p: 'Сложность O(n log n) на сортировку, drop_duplicates линейный. Альтернатива без полной сортировки — `df.loc[df.groupby("item")["revision"].idxmax()]`: тоже возвращает целые строки, но idxmax возвращает метки индекса, поэтому индекс df должен быть уникальным. `groupby("item").last()` здесь не подходит: он берёт последнее **непустое** значение каждого столбца отдельно, и живому объекту, у которого в последней ревизии value = NA, подставит value из более старой ревизии.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def current(df):
+        latest = df.sort_values(["item", "revision"]).drop_duplicates("item", keep="last")
+        alive = latest.loc[~latest["deleted"]]
+        return alive.sort_values("item").reset_index(drop=True)
+
+
+    def wrong(df):  # сначала фильтр, потом последняя версия
+        alive = df.loc[~df["deleted"]]
+        return alive.sort_values(["item", "revision"]).drop_duplicates("item", keep="last")
+
+
+    df = pd.DataFrame({
+        "item": pd.array(["B", "A", "A", "B", "C"], dtype="string"),
+        "revision": pd.array([2, 1, 2, 1, 1], dtype="Int64"),
+        "deleted": pd.array([False, False, True, True, False], dtype="boolean"),
+        "value": pd.array(["y", "x", None, None, None], dtype="string"),
+    })
+    print(current(df)[["item", "revision", "value"]].values.tolist())
+    print(wrong(df)["item"].tolist())  # A воскрес
+    print(len(current(df.iloc[:0])))
   lang: python
-- warning: Фильтрация deleted до выбора последней версии восстанавливает устаревшие удалённые записи. Здесь deleted не содержит NA.
+  runnable: true
+  expect: |-
+    [['B', 2, 'y'], ['C', 1, <NA>]]
+    ['A', 'B', 'C']
+    0
+- warning: 'Фильтрация deleted до выбора последней версии воскрешает удалённые объекты; на тестах без удалений ошибка не видна. Если бы deleted мог содержать NA, `~deleted` дал бы NA, и `.loc` молча отбросил бы такую строку: заранее решите, что означает неизвестный флаг, и заполните его через `fillna`.'
+- p: '**Уточняющие вопросы интервьюера.** Что делать, если revision может повторяться? (Нужен дополнительный ключ порядка, например время записи, иначе «последняя» не определена.) Как то же самое сделать в SQL? (`ROW_NUMBER() OVER (PARTITION BY item ORDER BY revision DESC) = 1`, затем `NOT deleted`.) Когда tombstone можно физически удалить? (Когда все потребители гарантированно увидели удаление, например после компакции.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.idxmax.html

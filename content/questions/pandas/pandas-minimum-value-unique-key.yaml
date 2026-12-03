@@ -6,11 +6,54 @@ companies: []
 question:
 - p: 'Даны group типа string, item_id типа Int64 и value типа Float64. group и item_id заполнены, item_id уникален, value может быть NA. Верните group, item_id и value для групп, где минимальное известное value встречается ровно у одной строки. Ничья и группа только с NA исключаются. Пример A: (1,5),(2,7) → (A,1,5); B: (3,2),(4,2) → нет. Сортировка по group.'
 answer:
-- p: Найдите групповой минимум через transform, оставьте равные ему известные строки и затем оставьте только группы с одной такой строкой.
+- p: 'Посчитайте групповой минимум через `groupby(...).transform("min")` — он растягивается на каждую строку, — и отметьте строки, где value равно минимуму. Затем ещё раз сгруппируйте отмеченные строки и оставьте группы, где такая строка ровно одна. Ничьи отсеются по счётчику, а группы только из NA не дадут ни одной отмеченной строки.'
 - h: Ход решения
-- p: Transform вычисляет минимум, не сворачивая исходные строки. Маска notna и сравнение с минимумом выбирают все строки с минимальным известным значением. Групповой размер выбранных строк показывает, уникален ли минимум; он не зависит от того, сколько более дорогих строк было в исходной группе. Группа только с NA не имеет выбранных строк. Уникальность item_id позволяет вернуть однозначный ID, но число победителей определяется строками, а не различными ID после агрегации. Пустой вход даёт пустой результат.
-- code: "import pandas as pd\n\ndef unique_min(df):\n    minimum=df.groupby('group')['value'].transform('min')\n    x=df.loc[df['value'].notna() & df['value'].eq(minimum).fillna(False)].copy()\n    count=x.groupby('group')['item_id'].transform('size')\n    return x.loc[count.eq(1)].sort_values('group').reset_index(drop=True)\n\ndf=pd.DataFrame({'group':pd.Series(['A','A','B','B','C'],dtype='string'),'item_id':pd.Series([1,2,3,4,5],dtype='Int64'),'value':pd.Series([5,7,2,2,None],dtype='Float64')})\nassert unique_min(df)[['group','item_id']].values.tolist()==[['A',1]]\nassert unique_min(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    `transform` возвращает Series той же длины и с тем же индексом, что и вход, поэтому минимум группы можно сравнить с value построчно, ничего не соединяя. `min` пропускает NA, а сравнение NA с минимумом даёт NA, которое `fillna(False)` превращает в «не минимум». Второй `transform("size")` считает победителей в группе: важно число строк на минимуме, а не размер исходной группы и не число различных значений.
+
+    | group | item_id | value | min | на минимуме |
+    |---|---|---|---|---|
+    | A | 1 | 5 | 5 | да |
+    | A | 2 | 7 | 5 | нет |
+    | B | 3 | 2 | 2 | да |
+    | B | 4 | 2 | 2 | да |
+    | C | 5 | NA | NA | нет |
+    | D | 6 | NA | 3 | нет |
+    | D | 7 | 3 | 3 | да |
+- p: 'Строк на минимуме: A — 1, B — 2 (ничья), C — 0, D — 1. В ответ попадают (A, 1, 5) и (D, 7, 3). Сравнение чисел с плавающей точкой через `eq` здесь безопасно: минимум — это точная копия одного из значений группы, а не результат вычислений. Сложность O(n): два хеш-группирования и маски.'
+- code: |
+    import pandas as pd
+
+
+    def unique_min(df):
+        minimum = df.groupby("group")["value"].transform("min")
+        is_min = df["value"].eq(minimum).fillna(False)
+        winners = df.loc[is_min]
+        per_group = winners.groupby("group")["item_id"].transform("size")
+        out = winners.loc[per_group.eq(1), ["group", "item_id", "value"]]
+        return out.sort_values("group").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "group": pd.Series(["A", "A", "B", "B", "C", "D", "D"], dtype="string"),
+        "item_id": pd.Series([1, 2, 3, 4, 5, 6, 7], dtype="Int64"),
+        "value": pd.Series([5, 7, 2, 2, None, None, 3], dtype="Float64"),
+    })
+    out = unique_min(df)
+    print(out.values.tolist())
+    print(unique_min(df.iloc[:0]).empty)
   lang: python
-- warning: idxmin выберет одну строку даже при ничьей, хотя такие группы должны быть исключены.
+  runnable: true
+  expect: |-
+    [['A', 1, 5.0], ['D', 7, 3.0]]
+    True
+- h: Подводные камни
+- warning: '`idxmin` или `sort_values().drop_duplicates("group")` всегда выбирают одну строку, даже при ничьей, и группа B ошибочно попадёт в ответ. Сравнение `value == min` без `fillna(False)` оставит NA в маске: `.loc` трактует такой NA как False, но инверсия `~mask` тоже даст NA, и «не минимум» молча потеряет строки, поэтому маску лучше сразу делать чисто булевой. Фильтрация `dropna()` до groupby допустима, но тогда группа C исчезнет раньше — результат тот же, просто стоит это проговорить.'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «При ничьей вернуть наименьший item_id?» — тогда ничьи не исключают: отбрасывают NA в value, сортируют по (group, value, item_id) и берут первую строку группы.
+    - «Без двух transform?» — `rank(method="min")` по группе даёт 1 всем строкам минимума; дальше та же проверка счётчиком.
+    - «Как в SQL?» — оконные `MIN(value) OVER (PARTITION BY grp)` и `COUNT(*) FILTER (WHERE value = mn)` по группе.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html

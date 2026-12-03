@@ -6,21 +6,70 @@ companies: []
 question:
 - p: 'Таблица revisions(item_id int not null, id int primary key, ts int not null, deleted boolean not null, value text) хранит версии. Для каждого item_id верните value последней версии по (ts,id), только если последняя версия не удалена. NULL value действующей версии допустим. Пример item 1: версия A, затем удаление → не выводится; item 2: удаление, затем B → B. Сортировка по item_id.'
 answer:
-- p: Пронумеруйте все версии в обратном порядке внутри item_id, затем отберите номер 1 и deleted=false.
+- p: |
+    Сначала для каждого item_id выбираем **последнюю** версию по паре (ts, id), например `row_number()` по убыванию `ts, id` или `DISTINCT ON`, и только потом смотрим на флаг `deleted`. Если последняя версия — удаление, объект не выводится; иначе выводим её `value`, даже если он NULL.
 - h: Ход решения
-- p: 'Фильтровать удалённые версии до нумерации нельзя: тогда старое значение удалённого объекта ошибочно воскреснет. ROW_NUMBER с порядком ts DESC,id DESC выбирает однозначно последнюю запись, включая совпадающие времена. Только после выбора проверяем флаг deleted. NULL value действующей версии остаётся значением результата, а не трактуется как удаление; признак удаления задан отдельным полем. Объект, у которого все версии удалены, не выводится. Пустая таблица даёт пустой результат.'
-- code: 'CREATE TEMP TABLE revisions(item_id int not null,id int primary key,ts int not null,deleted boolean not null,value text);
+- p: |
+    Главное здесь — порядок операций. Если отфильтровать `deleted = false` до выбора последней версии, запись об удалении пропадёт, и «последней» станет предыдущая живая версия: удалённый объект воскреснет со старым значением. Поэтому сначала нумеруем **все** версии внутри item_id (`ORDER BY ts DESC, id DESC`), берём `rn = 1` и лишь затем отбрасываем удалённые.
 
-    INSERT INTO revisions VALUES (1,1,1,false,''A''),(1,2,2,true,NULL),(2,3,1,true,NULL),(2,4,2,false,''B''),(3,5,1,false,NULL);
+    Второй ключ сортировки `id` нужен для совпадающих `ts`: без него при равном времени `row_number()` выберет любую из строк, и результат будет плавать между запусками. NULL в `value` действующей версии — это значение, а не признак удаления: удаление кодируется отдельным столбцом. Объект, у которого все или только последняя версия удалены, не выводится; пустая таблица даёт пустой результат.
+- p: |
+    Разбор на данных из примера (ts: событие, в скобках id):
 
-    WITH ranked AS (SELECT *,row_number() OVER (PARTITION BY item_id ORDER BY ts DESC,id DESC) rn FROM revisions)
+    | item | версии | последняя | вывод |
+    |---|---|---|---|
+    | 1 | 1: A, 2: удаление | удаление | — |
+    | 2 | 1: удаление, 2: B | B | B |
+    | 3 | 1: NULL | NULL | NULL |
+    | 4 | 1: X (6), 1: удаление (7) | удаление | — |
+- code: |
+    CREATE TEMP TABLE revisions(
+      item_id int NOT NULL, id int PRIMARY KEY, ts int NOT NULL,
+      deleted boolean NOT NULL, value text
+    );
+    INSERT INTO revisions VALUES
+      (1, 1, 1, false, 'A'), (1, 2, 2, true, NULL),
+      (2, 3, 1, true, NULL), (2, 4, 2, false, 'B'),
+      (3, 5, 1, false, NULL),
+      (4, 6, 1, false, 'X'), (4, 7, 1, true, NULL);
 
-    SELECT item_id,coalesce(value,''<NULL>'') FROM ranked WHERE rn=1 AND NOT deleted ORDER BY item_id;'
+    WITH ranked AS (
+      SELECT *,
+             row_number() OVER (PARTITION BY item_id ORDER BY ts DESC, id DESC) AS rn
+      FROM revisions
+    )
+    SELECT item_id, coalesce(value, '<NULL>') AS value
+    FROM ranked
+    WHERE rn = 1 AND NOT deleted
+    ORDER BY item_id;
   lang: sql
   runnable: true
-  expect: '2|B
-
-    3|<NULL>'
-- warning: Фильтрация deleted=false до выбора последней версии возвращает старые данные после удаления.
+  expect: |
+    2|B
+    3|<NULL>
+- p: |
+    `coalesce` здесь только делает NULL видимым в выводе psql; в реальном запросе возвращайте `value` как есть. В PostgreSQL то же самое короче записывается через `DISTINCT ON`: он оставляет первую строку каждой группы в порядке ORDER BY, а проверка `deleted` остаётся снаружи по той же причине.
+- code: |
+    SELECT item_id, value
+    FROM (
+      SELECT DISTINCT ON (item_id) item_id, deleted, value
+      FROM revisions
+      ORDER BY item_id, ts DESC, id DESC
+    ) AS last_version
+    WHERE NOT deleted
+    ORDER BY item_id;
+  lang: sql
+- info: "Индекс (item_id, ts DESC, id DESC) позволяет найти последнюю версию одного объекта за один спуск по B-tree (ORDER BY ... LIMIT 1). Для всей таблицы планировщик обычно выбирает полное сканирование с сортировкой; если объектов мало, а версий много, быстрее LATERAL-подзапрос с LIMIT 1 на каждый item_id."
+- warning: |
+    Типичные ошибки:
+    - `WHERE NOT deleted` внутри CTE с нумерацией: удалённый объект возвращается со старым значением.
+    - Сортировка только по `ts`: при совпадении времени выбор последней версии случаен.
+    - `value IS NOT NULL` вместо проверки флага: пустое значение путается с удалением.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вывести удалённые объекты с моментом удаления? (`rn = 1 AND deleted`)
+    - Как получить состояние на момент T? (условие `ts <= T` до нумерации)
+    - Как поддерживать актуальное состояние без пересчёта истории? (отдельная таблица текущих значений, которую обновляет тот же код, что пишет версии)
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT

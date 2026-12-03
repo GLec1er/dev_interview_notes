@@ -6,14 +6,52 @@ companies: []
 question:
 - p: 'Дан DataFrame df с колонками team (string), member (string) и points (Int64, могут быть NA). Для каждой строки вычислите gap — на сколько очков участник отстаёт от лучшего в своей команде (максимум по команде минус его points), и is_leader — равны ли его очки максимуму команды. Если points у участника NA, gap и is_leader равны NA; если вся команда без данных, максимум NA, и результат NA для всех её строк. Порядок строк и индекс сохраните, gap должен иметь тип Int64, is_leader — boolean. Пример: A: 10, 7, NA → gap 0, 3, NA; B: NA, NA → NA, NA.'
 answer:
-- p: 'Вычислите максимум команды через groupby(...)["points"].transform("max"): он возвращает Series, выровненную с исходным индексом. Затем gap = max − points и is_leader = points == max — обе операции в nullable-типах сами распространяют NA, ручная обработка не нужна.'
-- h: Ход решения
-- p: 'transform возвращает результат той же длины и с тем же индексом, поэтому присваивание новых колонок не требует merge и не меняет порядок строк. Для группы, где все значения NA, max пропускает NA и даёт NA (для Int64 — pd.NA), значит и gap, и сравнение для всех её строк будут NA. Сравнение == с pd.NA в nullable-типах даёт NA, а не False, и колонка получает dtype boolean. Это согласуется с условием: «неизвестно» не превращается в «не лидер».'
-- p: 'Если points объявлен как float64 с NaN, transform("max") тоже сработает, но сравнение NaN == NaN даст False, а не NA, и разница в семантике незаметно изменит ответ. Поэтому тип данных — часть решения: сначала приведите колонку к Int64. Альтернативы вроде groupby.apply с лямбдой дают тот же результат, но медленнее и легко ломают индекс. Если нужен лидер по строгому максимуму без ничьих, добавьте проверку count совпадений через второй transform.'
+- p: 'Вычислите максимум команды через groupby("team")["points"].transform("max"): он возвращает Series той же длины и с тем же индексом, что и df. Затем gap = max − points и is_leader = points == max; в nullable-типах Int64 и boolean обе операции сами распространяют NA, ручная обработка пропусков не нужна.'
+- h: Как это работает
+- p: 'transform «размножает» агрегат группы на каждую её строку, поэтому новые колонки присваиваются без merge и без изменения порядка строк. max пропускает NA: в команде A максимум 10, несмотря на участника без очков. Если в группе нет ни одного значения, max для Int64 даёт pd.NA, и тогда gap и сравнение для всех её строк тоже NA. Сравнение с pd.NA в nullable-типах возвращает NA, а не False, поэтому «неизвестно» не превращается в «не лидер», как и требует условие.'
+- p: |
+    Пример: промежуточный max и результат.
+
+    | team | points | max | gap | is_leader |
+    |---|---|---|---|---|
+    | A | 10 | 10 | 0 | True |
+    | A | 7 | 10 | 3 | False |
+    | A | NA | 10 | NA | NA |
+    | B | NA | NA | NA | NA |
+    | C | 4 | 4 | 0 | True |
+- p: 'Тип данных — часть решения. Если points хранится как float64 с NaN, transform("max") тоже сработает, но сравнение NaN == 10 даёт False, а не NA: участник без данных молча станет «не лидером», а gap получится float. Поэтому сначала приведите колонку к Int64. Вариант через groupby.apply с лямбдой даёт тот же ответ, но медленнее и легко ломает индекс; агрегат + merge обратно работает, но требует аккуратно сохранить порядок строк.'
 - h: Код
-- code: "import pandas as pd\n\ndf = pd.DataFrame({\n    \"team\": pd.Series([\"A\", \"A\", \"A\", \"B\", \"B\", \"C\"], dtype=\"string\"),\n    \"member\": pd.Series([\"x\", \"y\", \"z\", \"p\", \"q\", \"r\"], dtype=\"string\"),\n    \"points\": pd.Series([10, 7, pd.NA, pd.NA, pd.NA, 4], dtype=\"Int64\"),\n})\n\n\ndef add_gap(df):\n    top = df.groupby(\"team\")[\"points\"].transform(\"max\")\n    out = df.copy()\n    out[\"gap\"] = (top - out[\"points\"]).astype(\"Int64\")\n    out[\"is_leader\"] = (out[\"points\"] == top).astype(\"boolean\")\n    return out\n\n\nres = add_gap(df)\nassert res[\"gap\"].tolist() == [0, 3, pd.NA, pd.NA, pd.NA, 0]\nassert res[\"is_leader\"].tolist() == [True, False, pd.NA, pd.NA, pd.NA, True]\nassert str(res[\"gap\"].dtype) == \"Int64\" and str(res[\"is_leader\"].dtype) == \"boolean\"\nassert res.index.equals(df.index) and list(res[\"member\"]) == list(df[\"member\"])\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+
+    def add_gap(df):
+        top = df.groupby("team")["points"].transform("max")
+        out = df.copy()
+        out["gap"] = (top - out["points"]).astype("Int64")
+        out["is_leader"] = (out["points"] == top).astype("boolean")
+        return out
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "B", "B", "C"], dtype="string"),
+        "member": pd.Series(["x", "y", "z", "p", "q", "r"], dtype="string"),
+        "points": pd.Series([10, 7, pd.NA, pd.NA, pd.NA, 4], dtype="Int64"),
+    })
+    res = add_gap(df)
+    print(res.to_string())
+    assert res["gap"].tolist() == [0, 3, pd.NA, pd.NA, pd.NA, 0]
+    assert res["is_leader"].tolist() == [True, False, pd.NA, pd.NA, pd.NA, True]
+    assert str(res["gap"].dtype) == "Int64"
+    assert str(res["is_leader"].dtype) == "boolean"
+    assert res.index.equals(df.index)
   lang: python
-- warning: 'Не заменяйте NA нулём перед вычитанием: участник без данных получит gap = максимуму команды, будто он набрал 0 очков. И не используйте float-колонку: NaN == NaN даёт False, а не NA.'
+- warning: 'Не заменяйте NA нулём перед вычитанием: участник без данных получит gap, равный максимуму команды, будто он набрал 0 очков. И проверьте ключ: groupby по умолчанию (dropna=True) не включает строки с team = NA ни в одну группу, transform вернёт для них NA. Если такие строки должны образовать свою команду, передайте dropna=False.'
+- h: Что спросит интервьюер
+- p: |
+    - **Несколько лидеров с равными очками?** Все получат is_leader = True; число лидеров — сумма is_leader через transform("sum").
+    - **Место в команде?** groupby("team")["points"].rank(method="min", ascending=False) — NA останется без ранга.
+    - **Отставание от следующего выше, а не от лидера?** Отсортировать по очкам внутри команды и взять diff внутри группы.
 sources:
 - https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.core.groupby.DataFrameGroupBy.transform.html
 - https://pandas.pydata.org/pandas-docs/version/2.3.3/user_guide/boolean.html

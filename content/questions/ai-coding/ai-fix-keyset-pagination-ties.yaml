@@ -13,59 +13,163 @@ question:
   lang: python
 - p: 'Критерии: порядок `(ts, id)`; курсор однозначно указывает позицию даже при равных `ts`; полный обход любым `limit` отдаёт все записи по одному разу; курсор `None` только когда страница короче лимита.'
 answer:
-- p: '**Кратко (20 секунд).** Метка времени не уникальна, поэтому курсор по одному `ts` не определяет позицию: строгое `>` теряет соседей с тем же значением, а `>=` повторяет их. Курсор должен быть уникальным ключом порядка: пара `(ts, id)`, сравниваемая как кортеж.'
+- p: |
+    **Кратко (20 секунд).** Метка времени не уникальна, поэтому курсор из одного `ts` не определяет позицию в ленте: строгое `>` теряет записи с тем же `ts`, а `>=` повторяет их и может зациклиться. Курсор должен совпадать с **полным** (уникальным) ключом сортировки: пара `(ts, id)`, сравниваемая как кортеж.
 - h: Почему это ломается
-- p: 'Страница заканчивается на записи с `ts=2`, а в данных таких записей три. Следующий запрос «всё, что строго после 2» перепрыгивает оставшиеся записи с `ts=2`. Дефект зависит от размера страницы и от данных: на малом объёме с уникальными метками всё работает, а в проде при пакетной вставке с одинаковой секундой записи пропадают без ошибок.'
+- p: |
+    Страница заканчивается на записи с `ts=2`, а таких записей в данных три. Следующий запрос «всё, что строго после 2» перепрыгивает оставшиеся записи этой группы. Дефект зависит от размера страницы и от данных: на тестовом наборе с уникальными метками всё работает, а в проде пакетная вставка в одну секунду теряет записи без единой ошибки.
+- p: |
+    Обход `ROWS` (id: ts = 1:1, 2:2, 3:2, 4:2, 5:3) с `limit=2`:
+
+    | Стр. | Исходник, курсор `ts` | AI: `ts >= курсор` | Патч, курсор `(ts, id)` |
+    |---|---|---|---|
+    | 1 | 1, 2 → 2 | 1, 2 → 2 | 1, 2 → (2, 2) |
+    | 2 | 5 → конец | 2, 3 → 2 | 3, 4 → (2, 4) |
+    | 3 | — | 2, 3 → 2 … | 5 → конец |
+    | Итог | 3 и 4 потеряны | дубли, цикл | все по разу |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_every_row_exactly_once`, `test_order_is_ts_then_id`. Тест обходит ленту всеми размерами страницы от 1 до 6, чтобы каждая граница страницы побывала внутри группы равных `ts`. Обход ограничен 50 итерациями: в случае зацикливания тест падает с понятным сообщением, а не зависает. Тест порядка красный отдельно: без `id` в ключе сортировки равные `ts` идут в порядке входа, а не по `id`. Тест окончания обхода проходит.'
-- h: Минимальный патч
-- code: '-     ordered = sorted(rows, key=lambda r: r["ts"])
+- p: |
+    На исходном модуле падают `test_every_row_exactly_once` и `test_order_is_ts_then_id`. Первый обходит ленту всеми размерами страницы от 1 до 6, чтобы граница страницы хотя бы раз попала внутрь группы равных `ts`; обход ограничен 50 итерациями, чтобы зацикливание давало понятное падение, а не зависание. Второй красный отдельно: без `id` в ключе равные `ts` идут в порядке входа. `test_short_page_ends_iteration` проходит и сторожит правило окончания обхода.
+- h: Исправление
+- code: |
+    def sort_key(r):
+        return (r["ts"], r["id"])
 
-    -     page = [r for r in ordered if after_ts is None or r["ts"] > after_ts][:limit]
 
-    -     cursor = page[-1]["ts"] if len(page) == limit else None
-
-    +     ordered = sorted(rows, key=lambda r: (r["ts"], r["id"]))
-
-    +     page = [r for r in ordered if after_ts is None or (r["ts"], r["id"]) > after_ts][:limit]
-
-    +     cursor = (page[-1]["ts"], page[-1]["id"]) if len(page) == limit else None
-
-    '
-  lang: text
-- p: 'Инвариант: порядок сортировки `(ts, id)` полный (нет двух равных ключей), а курсор равен ключу последней записи; следующая страница берёт строго большие ключи. Сравнение кортежей в Python лексикографическое, в SQL эквивалент `WHERE (ts, id) > (%s, %s) ORDER BY ts, id`. Индекс по `(ts, id)` делает запрос эффективным, в отличие от `OFFSET`, который растёт линейно.'
+    def fetch_page(rows, after_ts, limit):
+        """after_ts: None или курсор (ts, id) последней записи прошлой страницы."""
+        ordered = sorted(rows, key=sort_key)
+        page = [r for r in ordered if after_ts is None or sort_key(r) > after_ts]
+        page = page[:limit]
+        cursor = sort_key(page[-1]) if len(page) == limit else None
+        return page, cursor
+  lang: python
+- p: |
+    Инвариант: порядок `(ts, id)` полный (двух равных ключей не бывает), курсор равен ключу последней записи, следующая страница берёт строго большие ключи. Кортежи в Python сравниваются лексикографически, в PostgreSQL то же делает сравнение строк-кортежей `(ts, id) > (:ts, :id)`. С индексом по `(ts, id)` запрос читает ровно `limit` строк с нужного места, тогда как `OFFSET` каждый раз пропускает все предыдущие строки.
+- code: |
+    WITH feed(id, ts) AS (
+        VALUES (1, 1), (2, 2), (3, 2), (4, 2), (5, 3)
+    )
+    SELECT id
+    FROM feed
+    WHERE (ts, id) > (2, 2)  -- курсор после первой страницы
+    ORDER BY ts, id
+    LIMIT 2;
+  lang: sql
+  runnable: true
+  expect: |
+    3
+    4
 - h: Типичный неверный патч от AI
-- p: 'Ассистент замечает потерю и заменяет `>` на `>=`, чтобы «не пропускать». Теперь граничная запись возвращается снова на следующей странице: дубли в выдаче, а при `limit=1` на группе равных меток курсор не двигается и обход зацикливается (ограничение итераций в тесте спасает от зависания). `test_every_row_exactly_once` падает. Любая попытка починить граничное условие, оставив неполный ключ порядка, обречена.'
-- code: "SRC = r'''def fetch_page(rows, after_ts, limit):\n    \"\"\"rows: [{'id', 'ts'}]. Возвращает (страница, курсор следующей или None).\"\"\"\n    ordered = sorted(rows, key=lambda r: r[\"ts\"])\n    page = [r for r in ordered if after_ts is None or r[\"ts\"] > after_ts][:limit]\n    cursor = page[-1][\"ts\"] if len(page) == limit else None\n    return page, cursor\n'''\nROWS = [{\"id\": 1, \"ts\": 1}, {\"id\": 2, \"ts\": 2}, {\"id\": 3, \"ts\": 2},\n        {\"id\": 4, \"ts\": 2}, {\"id\": 5, \"ts\": 3}]\n\n\ndef drain(fetch_page, limit):\n    out, cursor = [], None\n    for _ in range(50):\n        page, cursor = fetch_page(ROWS, cursor, limit)\n        out += [r[\"id\"] for r in page]\n        if cursor is None:\n            return out\n    raise AssertionError(\"cursor never ends\")\n\n\ndef test_every_row_exactly_once(ns):\n    for limit in range(1, 7):\n        assert drain(ns[\"fetch_page\"], limit) == [1, 2, 3, 4, 5], limit\n\n\ndef test_short_page_ends_iteration(ns):\n    page,\
-    \ cursor = ns[\"fetch_page\"](ROWS, None, 10)\n    assert [r[\"id\"] for r in page] == [1, 2, 3, 4, 5] and cursor is None\n\n\ndef test_order_is_ts_then_id(ns):\n    shuffled = [ROWS[3], ROWS[0], ROWS[2], ROWS[4], ROWS[1]]\n    page, _ = ns[\"fetch_page\"](shuffled, None, 10)\n    assert [r[\"id\"] for r in page] == [1, 2, 3, 4, 5]\n\n\nALL = [test_every_row_exactly_once, test_short_page_ends_iteration, test_order_is_ts_then_id]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''    ordered = sorted(rows, key=lambda r: r[\"ts\"])\n    page = [r for r in ordered if after_ts is None or r[\"ts\"] > after_ts][:limit]\n    cursor = page[-1][\"ts\"] if len(page) == limit else None''',\
-    \ r'''    ordered = sorted(rows, key=lambda r: (r[\"ts\"], r[\"id\"]))\n    page = [r for r in ordered if after_ts is None or (r[\"ts\"], r[\"id\"]) > after_ts][:limit]\n    cursor = (page[-1][\"ts\"], page[-1][\"id\"]) if len(page) == limit else None'''),\n]\nBAD = [\n    (r'''lambda r: r[\"ts\"])''', r'''lambda r: (r[\"ts\"], r[\"id\"]))'''),\n    (r'''r[\"ts\"] > after_ts''', r'''r[\"ts\"] >= after_ts'''),\n]\nassert failing(SRC) == {'test_every_row_exactly_once', 'test_order_is_ts_then_id'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_every_row_exactly_once'}\nprint(\"ok\")\n"
+- p: |
+    Ассистент видит потерю и заменяет `>` на `>=`, «чтобы не пропускать» (`id` в сортировку он добавил, а в курсор нет). Теперь граничная запись приходит повторно, а если вся страница состоит из записей с одним `ts`, курсор не сдвигается и обход зацикливается. Падает `test_every_row_exactly_once`. Любая правка граничного условия при неполном ключе порядка обречена: пропуски меняются на дубли, но не исчезают.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    def buggy(rows, after_ts, limit):
+        ordered = sorted(rows, key=lambda r: r["ts"])
+        page = [r for r in ordered if after_ts is None or r["ts"] > after_ts][:limit]
+        cursor = page[-1]["ts"] if len(page) == limit else None
+        return page, cursor
+
+
+    def sort_key(r):
+        return (r["ts"], r["id"])
+
+
+    def fixed(rows, after, limit):
+        ordered = sorted(rows, key=sort_key)
+        page = [r for r in ordered if after is None or sort_key(r) > after][:limit]
+        cursor = sort_key(page[-1]) if len(page) == limit else None
+        return page, cursor
+
+
+    def ai_patch(rows, after_ts, limit):  # id в сортировке, но курсор ts и >=
+        ordered = sorted(rows, key=sort_key)
+        page = [r for r in ordered if after_ts is None or r["ts"] >= after_ts][:limit]
+        cursor = page[-1]["ts"] if len(page) == limit else None
+        return page, cursor
+
+
+    ROWS = [{"id": 1, "ts": 1}, {"id": 2, "ts": 2}, {"id": 3, "ts": 2},
+            {"id": 4, "ts": 2}, {"id": 5, "ts": 3}]
+
+
+    def drain(fetch_page, limit):
+        out, cursor = [], None
+        for _ in range(50):
+            page, cursor = fetch_page(ROWS, cursor, limit)
+            out += [r["id"] for r in page]
+            if cursor is None:
+                return out
+        raise AssertionError("cursor never ends")
+
+
+    def test_every_row_exactly_once(ns):
+        for limit in range(1, 7):
+            assert drain(ns["fetch_page"], limit) == [1, 2, 3, 4, 5], limit
+
+
+    def test_short_page_ends_iteration(ns):
+        page, cursor = ns["fetch_page"](ROWS, None, 10)
+        assert [r["id"] for r in page] == [1, 2, 3, 4, 5] and cursor is None
+
+
+    def test_order_is_ts_then_id(ns):
+        shuffled = [ROWS[3], ROWS[0], ROWS[2], ROWS[4], ROWS[1]]
+        page, _ = ns["fetch_page"](shuffled, None, 10)
+        assert [r["id"] for r in page] == [1, 2, 3, 4, 5]
+
+
+    TESTS = [
+        test_every_row_exactly_once,
+        test_short_page_ends_iteration,
+        test_order_is_ts_then_id,
+    ]
+
+
+    def failing(impl):
+        bad = []
+        for test in TESTS:
+            try:
+                test({"fetch_page": impl})
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for impl in (buggy, fixed, ai_patch):
+        print(f"{impl.__name__}: {failing(impl)}")
+    print("баг, limit=2:", drain(buggy, 2))
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_every_row_exactly_once`, `test_order_is_ts_then_id`; патч проходит все тесты; неверный патч не проходит `test_every_row_exactly_once`.'
+  expect: |
+    buggy: test_every_row_exactly_once, test_order_is_ts_then_id
+    fixed: все тесты зелёные
+    ai_patch: test_every_row_exactly_once
+    баг, limit=2: [1, 2, 5]
+- p: |
+    Последняя строка показывает потерю на реальном обходе: при `limit=2` клиент получает записи 1, 2 и 5.
 - h: Крайние случаи и варианты
-- p: '- Курсор нужно сериализовать (base64 пары), а не отдавать наружу как есть.
-
-    - Вставка новых записей между запросами: в keyset-схеме они не сдвигают уже отданные страницы, в отличие от `OFFSET`.
-
-    - Убывающий порядок: знак сравнения меняется на противоположный.
-
-    - Если `id` не монотонен, порядок всё равно корректен: нужна лишь уникальность.
-
-    - Удалённая запись, на которой стоит курсор, не мешает: сравнивается ключ, а не строка.'
+- p: |
+    - Курсор наружу отдают непрозрачным (например, base64 от JSON-пары), чтобы клиент не собирал его сам.
+    - Новые записи между запросами не сдвигают уже отданные страницы, в отличие от `OFFSET`.
+    - Для убывающего порядка знак сравнения меняется: `(ts, id) < (:ts, :id)` и `ORDER BY ts DESC, id DESC`.
+    - `id` не обязан быть монотонным: для полного порядка нужна только уникальность.
+    - Удаление записи, на которой стоит курсор, не мешает: сравнивается ключ, а не сама строка.
 - h: Чеклист ревью AI-патча
-- p: '- Полный ли порядок у сортировки: есть ли уникальный тай-брейк.
-
+- p: |
+    - Полный ли порядок сортировки: есть ли уникальный тай-брейк.
     - Совпадает ли курсор с ключом сортировки по составу и направлению.
-
     - Проверен ли обход всеми размерами страницы, включая 1.
-
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
-- warning: 'Менять `>` на `>=` при потере строк на границе страницы нельзя: вы заменяете пропуски дублями и рискуете получить бесконечный цикл. Нужен уникальный ключ порядка.'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Какой индекс нужен? Составной `(ts, id)` в том же порядке и направлении, что и `ORDER BY`.
+    - Как сделать смешанный порядок (`ts DESC, id ASC`)? Сравнение кортежей уже не подходит, нужно `ts < :ts OR (ts = :ts AND id > :id)`.
+    - Как дать «назад»? Отдельный курсор начала страницы и обратный порядок с последующим разворотом.
+- warning: 'Менять `>` на `>=` при потере строк на границе страницы нельзя: пропуски превращаются в дубли и риск бесконечного цикла. Нужен уникальный ключ порядка.'
 sources:
 - https://docs.python.org/3/tutorial/datastructures.html#comparing-sequences-and-other-types
 - https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON
+- https://www.postgresql.org/docs/15/queries-limit.html

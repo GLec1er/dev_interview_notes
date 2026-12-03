@@ -27,6 +27,25 @@ answer:
 - p: 'Патч блокирует только литеральную подстроку `..`. `posixpath.join(BASE, ''/etc/passwd'')` отбрасывает базу, потому что второй аргумент абсолютный, и файл читается. Одновременно отклоняются законные имена вроде `report..v2.txt`. Надёжный подход: нормализовать итоговый путь и проверить, что он остаётся внутри базового каталога.'
 - h: Почему патч не годится
 - p: 'Проверка по подстроке не моделирует, как ОС разрешает пути. Три различных дефекта: абсолютный путь заменяет базу при `join`; `..` внутри имени файла не является переходом, и запрет даёт ложные срабатывания; кодированные и обходные формы (`%2e%2e`, обратные слэши на Windows, символические ссылки) патч вообще не рассматривает. Правило безопасности: не фильтруйте вход, а проверяйте результат — сначала постройте итоговый путь, затем убедитесь, что он лежит внутри разрешённого каталога. Сравнение должно идти по границе компонента: `startswith(''/srv/files'')` без завершающего `/` пропустит `/srv/files2/x`.'
+- p: |
+    Что получается из разных имён (`B` = `/srv/files`):
+
+    | `name` | Патч ИИ | После normpath | Исправление |
+    |---|---|---|---|
+    | `a.txt` | `B/a.txt` | `B/a.txt` | пропустит |
+    | `../../etc/passwd` | отказ | `/etc/passwd` | отказ |
+    | `/etc/passwd` | **`/etc/passwd`** | `/etc/passwd` | отказ |
+    | `report..v2.txt` | **отказ** | `B/report..v2.txt` | пропустит |
+    | `../files2/x` | отказ | `/srv/files2/x` | отказ |
+- diagram: |
+    flowchart TB
+      N["name от пользователя"] --> J["join с базой"]
+      J --> M["normpath: схлопнуть . и .."]
+      M --> R["для реальной ФС:<br/>realpath раскрывает симлинки"]
+      R --> C["итог начинается с BASE + /"]
+      C -->|"да"| OK["отдать файл"]
+      C -->|"нет"| E["PermissionError"]
+  caption: 'Проверяется итоговый путь после всех преобразований, а не исходная строка.'
 - h: Тест, который это показывает
 - p: 'Три теста: абсолютный путь (обходит проверку подстроки), законное имя с двумя точками (ложное срабатывание), путь в соседний каталог с общим префиксом (ловит сравнение без завершающего слэша).'
 - code: "def test_absolute_path_is_blocked():\n    assert raises(PermissionError, resolve_download, \"/etc/passwd\")\n\n\ndef test_dots_inside_a_real_name_are_fine():\n    assert resolve_download(\"report..v2.txt\") == \"/srv/files/report..v2.txt\"\n\n\ndef test_sneaky_prefix_is_blocked():\n    assert raises(PermissionError, resolve_download, \"../files2/x\")\n"
@@ -37,8 +56,73 @@ answer:
   lang: python
 - h: Проверка прогоном
 - p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport posixpath\n\nBASE = \"/srv/files\"\n\ndef resolve_download_before(name):\n    return BASE + \"/\" + name\n\ndef resolve_download_ai(name):\n    if \"..\" in name:\n        raise PermissionError(name)\n    return posixpath.join(BASE, name)\n\ndef resolve_download_fixed(name):\n    full = posixpath.normpath(posixpath.join(BASE, name))\n    if not full.startswith(BASE + \"/\"):\n        raise PermissionError(name)\n    return full\n\ndef test_normal_file(impl):\n    assert impl(\"a.txt\") == \"/srv/files/a.txt\"\n\n\ndef test_dotdot_is_blocked(impl):\n    assert raises(PermissionError, impl, \"../../etc/passwd\")\n\ndef test_absolute_path_is_blocked(impl):\n    assert raises(PermissionError, impl, \"/etc/passwd\")\n\n\ndef test_dots_inside_a_real_name_are_fine(impl):\n\
-    \    assert impl(\"report..v2.txt\") == \"/srv/files/report..v2.txt\"\n\n\ndef test_sneaky_prefix_is_blocked(impl):\n    assert raises(PermissionError, impl, \"../files2/x\")\n\nVIS = [test_normal_file, test_dotdot_is_blocked]\nHID = [test_absolute_path_is_blocked, test_dots_inside_a_real_name_are_fine, test_sneaky_prefix_is_blocked]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, resolve_download_before) for t in VIS) is False\nassert all(passes(t, resolve_download_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, resolve_download_ai) for t in VIS)\nassert not all(passes(t, resolve_download_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, resolve_download_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    import posixpath
+
+    BASE = "/srv/files"
+
+    def resolve_download_before(name):
+        return BASE + "/" + name
+
+    def resolve_download_ai(name):
+        if ".." in name:
+            raise PermissionError(name)
+        return posixpath.join(BASE, name)
+
+    def resolve_download_fixed(name):
+        full = posixpath.normpath(posixpath.join(BASE, name))
+        if not full.startswith(BASE + "/"):
+            raise PermissionError(name)
+        return full
+
+    def test_normal_file(impl):
+        assert impl("a.txt") == "/srv/files/a.txt"
+
+
+    def test_dotdot_is_blocked(impl):
+        assert raises(PermissionError, impl, "../../etc/passwd")
+
+    def test_absolute_path_is_blocked(impl):
+        assert raises(PermissionError, impl, "/etc/passwd")
+
+
+    def test_dots_inside_a_real_name_are_fine(impl):
+        assert impl("report..v2.txt") == "/srv/files/report..v2.txt"
+
+
+    def test_sneaky_prefix_is_blocked(impl):
+        assert raises(PermissionError, impl, "../files2/x")
+
+    VIS = [test_normal_file, test_dotdot_is_blocked]
+    HID = [
+        test_absolute_path_is_blocked,
+        test_dots_inside_a_real_name_are_fine,
+        test_sneaky_prefix_is_blocked,
+    ]
+    # исходный код: видимые тесты падают, скрытые падают
+    assert all(passes(t, resolve_download_before) for t in VIS) is False
+    assert all(passes(t, resolve_download_before) for t in HID) is False
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, resolve_download_ai) for t in VIS)
+    assert not all(passes(t, resolve_download_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, resolve_download_fixed) for t in VIS + HID)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -55,6 +139,7 @@ answer:
 
     - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
 - warning: 'Типичная ошибка: черный список подстрок (`..`, `~`, `%2e`). Он всегда неполон и ломает легитимные имена; проверять нужно результат разрешения пути.'
+- info: 'Уточняющие вопросы интервьюера: почему `normpath` недостаточно на настоящем диске (не раскрывает символические ссылки: `B/link -> /etc` пройдёт проверку; нужен `os.path.realpath` или `Path.resolve()` и сравнение через `is_relative_to` или `os.path.commonpath`); остаётся ли гонка между проверкой и открытием (да, TOCTOU: ссылку могут подменить; в Linux 5.6+ помогает `openat2` с `RESOLVE_BENEATH`, который запрещает выход за каталог прямо в ядре); что делать с нулевым байтом в имени (`open` в Python поднимет `ValueError`, его надо превратить в 400, а не в 500).'
 sources:
 - https://docs.python.org/3/library/os.path.html#os.path.join
 - https://docs.python.org/3/library/os.path.html#os.path.normpath

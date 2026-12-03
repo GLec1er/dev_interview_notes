@@ -6,36 +6,54 @@ companies: []
 question:
 - p: 'В таблице events(id, user_id, created_at, payload) 50 000 строк, у каждого из 50 пользователей по 1000 событий. Лента пользователя: WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5. Сначала есть только индекс по user_id. Покажите план (EXPLAIN (COSTS OFF)), затем создайте составной индекс, который позволит вообще обойтись без сортировки, и покажите новый план и результат.'
 answer:
-- p: С индексом только по user_id планировщик находит тысячу строк пользователя и сортирует их (Sort под Limit). Индекс (user_id, created_at DESC) хранит строки пользователя уже в нужном порядке, поэтому Index Scan читает первые 5 записей и останавливается.
-- h: Ход решения
-- p: 'B-дерево упорядочено по ключу целиком: сначала по user_id, внутри равных user_id по created_at. Для условия на равенство user_id индекс отдаёт строки одного пользователя в порядке created_at, и планировщик знает, что порядок совпадает с ORDER BY (убывающий порядок читается обратным обходом, а DESC в индексе делает прямой обход тоже допустимым). Поэтому узел Sort исчезает, а Limit останавливает чтение через 5 строк: стоимость почти не зависит от размера группы. Без такого индекса приходится выбрать все строки пользователя и сортировать top-N. План, выведенный ниже, получен реальным запуском на этих данных после ANALYZE. Порядок столбцов в индексе критичен: равенство идёт первым, затем столбец сортировки; индекс (created_at, user_id) здесь бесполезен для фильтра.'
-- p: 'Практические замечания. Планировщик может предпочесть другой план при иной статистике: на очень маленьких таблицах последовательное сканирование выигрывает, а на пользователе, у которого очень много строк, Bitmap Heap Scan с сортировкой становится дороже индексного обхода ещё сильнее. Для ORDER BY … DESC достаточно и индекса с обычным порядком (user_id, created_at): B-дерево можно читать назад; явный DESC нужен для смешанных направлений вроде ORDER BY user_id, created_at DESC при разных направлениях сортировки. Для ленты с постраничной выдачей лучше keyset-пагинация по (created_at, id) вместо OFFSET: тот же индекс обслуживает условие «created_at меньше последнего». Если нужны только id, можно добавить INCLUDE (id) и получить index-only scan, но тогда индекс шире и дороже при записи.'
+- p: 'С индексом только по user_id планировщик находит тысячу строк пользователя и сортирует их: в плане Sort под Limit. Составной индекс (user_id, created_at DESC) хранит строки одного пользователя уже в нужном порядке, поэтому Index Scan читает первые 5 записей и останавливается — без сортировки и почти независимо от размера ленты.'
+- h: Почему исчезает Sort
+- p: 'B-дерево упорядочено по ключу целиком: сначала по user_id, внутри равных user_id — по created_at. Если первый столбец зафиксирован равенством (`user_id = 7`), то все строки пользователя лежат в индексе подряд и уже отсортированы по второму столбцу. Планировщик видит, что этот порядок совпадает с ORDER BY, убирает узел Sort, а Limit прекращает чтение после пятой строки. Без такого индекса нужно достать все 1000 строк пользователя (Bitmap Heap Scan), отсортировать их (top-N heapsort) и только потом взять пять.'
+- diagram: |
+    flowchart TB
+      subgraph before["Индекс (user_id)"]
+        A1["Bitmap Index Scan:<br/>1000 строк user_id = 7"] --> A2["Bitmap Heap Scan:<br/>чтение строк из таблицы"]
+        A2 --> A3["Sort по created_at DESC"] --> A4["Limit 5"]
+      end
+      subgraph after["Индекс (user_id, created_at DESC)"]
+        B1["Index Scan: спуск к user_id = 7,<br/>строки уже по created_at DESC"] --> B2["Limit 5: стоп<br/>после 5 строк"]
+      end
+  caption: 'Слева читается и сортируется вся группа пользователя, справа — только пять записей из начала диапазона в индексе.'
+- p: |
+    Какой индекс что даёт для `WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5` (планы проверены на этих данных):
+
+    | Индекс | План | Читает |
+    |---|---|---|
+    | (user_id) | Bitmap + Sort | все 1000 строк |
+    | (user_id, created_at DESC) | Index Scan | 5 строк |
+    | (user_id, created_at) | Index Scan Backward | 5 строк |
+    | (created_at, user_id) | Index Scan Backward | пока не найдёт 5 |
+- p: |
+    - **Направление.** Для однонаправленной сортировки DESC в индексе не обязателен: B-дерево читается и в обратную сторону (Index Scan Backward). Явное DESC нужно при смешанных направлениях, например `ORDER BY a, b DESC` требует индекса (a, b DESC) или (a DESC, b).
+    - **Порядок столбцов.** Равенство идёт первым, столбец сортировки — за ним. Индекс (created_at, user_id) тоже даёт порядок без Sort, но обходит ленту всех пользователей от новых к старым и отбрасывает чужие записи (user_id не ведущий столбец, поэтому его Index Cond не сужает диапазон, а проверяется на каждой записи индекса). Здесь пользователи перемешаны равномерно и пять строк находятся быстро, а для редкого пользователя придётся пройти почти весь индекс.
+    - **Пагинация.** Для следующих страниц ленты берут keyset: `WHERE user_id = 7 AND (created_at, id) < ($1, $2) ORDER BY created_at DESC, id DESC`. Тот же принцип: индекс (user_id, created_at, id) и никакого OFFSET.
+    - **Index-only scan.** Если нужен только id, можно добавить `INCLUDE (id)`: строки не читаются из таблицы, пока страницы помечены в visibility map как полностью видимые. Цена — более широкий индекс и дороже запись.
 - h: Запрос
-- code: 'CREATE TEMP TABLE events(id serial PRIMARY KEY, user_id int NOT NULL, created_at int NOT NULL, payload text);
-
+- code: |
+    CREATE TEMP TABLE events(id serial PRIMARY KEY, user_id int NOT NULL,
+                             created_at int NOT NULL, payload text);
     INSERT INTO events(user_id, created_at, payload)
-
-    SELECT g % 50 + 1, g, ''x'' FROM generate_series(1, 50000) g;
-
+    SELECT g % 50 + 1, g, 'x' FROM generate_series(1, 50000) g;
     CREATE INDEX events_user_idx ON events(user_id);
-
     ANALYZE events;
-
-    EXPLAIN (COSTS OFF) SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
-
-    CREATE INDEX events_user_created_idx ON events(user_id, created_at DESC);
-
-    ANALYZE events;
-
-    EXPLAIN (COSTS OFF) SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
-
+    EXPLAIN (COSTS OFF)
     SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
-
-    '
+    CREATE INDEX events_user_created_idx ON events(user_id, created_at DESC);
+    ANALYZE events;
+    EXPLAIN (COSTS OFF)
+    SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
+    SELECT id FROM events WHERE user_id = 7 ORDER BY created_at DESC LIMIT 5;
   lang: sql
   runnable: true
   expect: "Limit\n  ->  Sort\n        Sort Key: created_at DESC\n        ->  Bitmap Heap Scan on events\n              Recheck Cond: (user_id = 7)\n              ->  Bitmap Index Scan on events_user_idx\n                    Index Cond: (user_id = 7)\nLimit\n  ->  Index Scan using events_user_created_idx on events\n        Index Cond: (user_id = 7)\n49956\n49906\n49856\n49806\n49756\n"
-- warning: 'Индекс помогает, только если ORDER BY совпадает с порядком ключа после столбцов, заданных равенством: сортировка по другому выражению (например, по created_at::date или по двум направлениям вразнобой) вернёт узел Sort. Каждый лишний индекс замедляет вставки и обновления, поэтому не создавайте его без измеренной нужды.'
+- warning: 'Индекс убирает Sort, только если ORDER BY совпадает с порядком ключа после столбцов, зафиксированных равенством. Сортировка по выражению (`created_at::date`), смешанные направления без подходящего индекса или условие `user_id IN (7, 8)` (несколько диапазонов) вернут узел Sort. Каждый лишний индекс замедляет INSERT/UPDATE, поэтому старый (user_id) обычно удаляют: составной индекс с тем же первым столбцом его заменяет.'
+- info: 'Что спросят дальше: почему на крошечной таблице план всё равно Seq Scan (дешевле прочитать пару страниц, чем ходить по индексу); как проверить реальное число прочитанных строк (`EXPLAIN (ANALYZE, BUFFERS)`); как сделать ленту по нескольким пользователям (merge нескольких индексных диапазонов или денормализованная таблица ленты).'
 sources:
 - https://www.postgresql.org/docs/15/indexes-ordering.html
 - https://www.postgresql.org/docs/15/sql-explain.html
+- https://www.postgresql.org/docs/15/indexes-index-only-scans.html

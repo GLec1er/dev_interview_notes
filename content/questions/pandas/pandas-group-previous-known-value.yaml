@@ -6,11 +6,50 @@ companies: []
 question:
 - p: 'Даны sensor типа string, seq типа Int64 и value типа Float64. sensor и seq заполнены, пара уникальна. Для каждой строки добавьте previous_known — последнее известное value среди строго предыдущих строк датчика по seq; если его нет, NA. Сохраните исходные порядок и индекс. Пример A: 2,NA,4,NA → NA,2,2,4; B с одним значением → NA.'
 answer:
-- p: Отсортируйте по sensor и seq, выполните groupby.ffill для value и сдвиньте заполненный результат на одну строку внутри той же группы; восстановите порядок.
-- h: Ход решения
-- p: 'Forward fill переносит последнее известное значение через пропуски, а последующий групповой shift исключает текущую строку. Порядок операций важен: текущая известная величина не должна стать собственной предыдущей. Сдвиг снова выполняется отдельно по sensor, чтобы значение одного датчика не попало к другому. Временная позиция возвращает исходный порядок и индекс, который может быть неуникальным. Если до текущей строки нет известного значения, результат остаётся NA. Пустая таблица даёт пустой результат.'
-- code: "import pandas as pd\n\ndef previous_known(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    filled=x.groupby('sensor')['value'].ffill()\n    x['previous_known']=filled.groupby(x['sensor']).shift().astype('Float64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'sensor':pd.Series(['A','A','A','A','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1],dtype='Int64'),'value':pd.Series([2,None,4,None,7],dtype='Float64')})\nout=previous_known(df)['previous_known']\nassert pd.isna(out.iloc[0]) and out.iloc[1:4].tolist()==[2,2,4] and pd.isna(out.iloc[4])\nassert previous_known(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Отсортируйте по (sensor, seq), протяните последнее известное значение вперёд через groupby("sensor")["value"].ffill() и сдвиньте результат на одну строку внутри того же датчика через groupby(...).shift(). Строка получает последнее известное значение среди строго предыдущих строк; затем верните исходный порядок и индекс.'
+- h: Как это работает
+- p: 'ffill отвечает на вопрос «какое последнее известное значение до этой строки включительно», а shift превращает «включительно» в «строго до». Без shift известное значение строки стало бы своим же предыдущим: у seq 3 получилось бы 4 вместо 2. Обе операции выполняются внутри sensor, чтобы значение одного датчика не перетекло к следующему. Если до строки известных значений нет, результат остаётся NA.'
+- p: |
+    Трассировка датчика A:
+
+    | seq | value | ffill | shift → previous_known |
+    |---|---|---|---|
+    | 1 | 2 | 2 | NA |
+    | 2 | NA | 2 | 2 |
+    | 3 | 4 | 4 | 2 |
+    | 4 | NA | 4 | 4 |
+- p: 'Порядок шагов можно поменять: shift, затем ffill (оба внутри группы) даёт тот же результат, потому что сдвинутая серия — это ровно значения предыдущих строк, и ffill по ней ищет последнее известное среди них. Обычный shift без ffill не подходит: после пропуска он вернёт NA (у seq 3 предыдущая строка пустая), хотя раньше было известное 2. Исходный порядок восстанавливается по временному столбцу _pos, а индекс копируется из входа, потому что он может быть неуникальным. Сложность O(n log n) из-за сортировки.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def previous_known(df):
+        x = df.assign(_pos=range(len(df))).sort_values(["sensor", "seq"])
+        filled = x.groupby("sensor")["value"].ffill()
+        prev = filled.groupby(x["sensor"]).shift()
+        x["previous_known"] = prev.astype("Float64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "sensor": pd.Series(["A", "A", "A", "A", "B"], dtype="string"),
+        "seq": pd.Series([1, 2, 3, 4, 1], dtype="Int64"),
+        "value": pd.Series([2, None, 4, None, 7], dtype="Float64"),
+    })
+    out = previous_known(df)["previous_known"]
+    print(out.tolist())
+    assert pd.isna(out.iloc[0]) and out.iloc[1:4].tolist() == [2, 2, 4]
+    assert pd.isna(out.iloc[4])
+    assert previous_known(df.iloc[:0]).empty
   lang: python
-- warning: Обычный shift вернёт NA после пропущенной строки и не найдёт более раннее известное значение. Вход не содержит зарезервованного _pos.
+- warning: 'Глобальные ffill или shift без groupby протянут значение датчика A в первую строку датчика B. Ещё одна ловушка — сортировка: ffill идёт по текущему порядку строк, а не по seq, поэтому без sort_values результат зависит от порядка загрузки. Предполагается, что во входе нет столбца _pos.'
+- h: Что спросит интервьюер
+- p: |
+    - **Протягивать не дальше N строк?** ffill(limit=N) внутри группы.
+    - **Нужен и номер строки, откуда взято значение?** Протянуть тем же способом столбец seq.where(value.notna()).
+    - **То же в SQL?** Где у lag нет IGNORE NULLS (например, PostgreSQL 15), ffill эмулируют: группа = count(value) OVER (PARTITION BY sensor ORDER BY seq), значение группы — её единственное известное value; «строго до» добавляют через lag.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.ffill.html

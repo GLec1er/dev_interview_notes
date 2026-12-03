@@ -16,7 +16,7 @@ question:
 - code: "from datetime import datetime\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n"
   lang: python
 - p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
-- code: "from datetime import date, timedelta, timezone\n\nMSK = timezone(timedelta(hours=3))\n\n\ndef test_utc_days():\n    out = counts_per_day([\"2026-12-01T10:00:00Z\", \"2026-12-01T11:00:00Z\"], timezone.utc)\n    assert out == [(date(2026, 12, 1), 2)]\n\n\ndef test_business_day_boundary():\n    out = counts_per_day([\"2026-12-01T22:30:00Z\"], MSK)\n    assert out == [(date(2026, 12, 2), 1)]\n\n\ndef test_zero_fill_between_days():\n    out = counts_per_day([\"2026-12-03T05:00:00Z\", \"2026-12-01T05:00:00Z\"], timezone.utc)\n    assert out == [(date(2026, 12, 1), 1), (date(2026, 12, 2), 0), (date(2026, 12, 3), 1)]\n\n\ndef test_empty():\n    assert counts_per_day([], MSK) == []\n"
+- code: "from datetime import date, timedelta, timezone\n\nMSK = timezone(timedelta(hours=3))\n\n\ndef test_utc_days():\n    stamps = [\"2026-12-01T10:00:00Z\", \"2026-12-01T11:00:00Z\"]\n    out = counts_per_day(stamps, timezone.utc)\n    assert out == [(date(2026, 12, 1), 2)]\n\n\ndef test_business_day_boundary():\n    out = counts_per_day([\"2026-12-01T22:30:00Z\"], MSK)\n    assert out == [(date(2026, 12, 2), 1)]\n\n\ndef test_zero_fill_between_days():\n    out = counts_per_day([\"2026-12-03T05:00:00Z\", \"2026-12-01T05:00:00Z\"], timezone.utc)\n    assert out == [\n        (date(2026, 12, 1), 1),\n        (date(2026, 12, 2), 0),\n        (date(2026, 12, 3), 1),\n    ]\n\n\ndef test_empty():\n    assert counts_per_day([], MSK) == []\n"
   lang: python
 - p: Перечислите вопросы, реализуйте `counts_per_day` и найдите, какой тест отвергает реализацию «по первым 10 символам строки».
 answer:
@@ -31,21 +31,49 @@ answer:
     - Формат: список пар `(date, int)`, отсортированный по дате; пустой вход — `[]`.
 
     - Фиксированный сдвиг (`timezone(timedelta(hours=3))`) подходит для тестов; для зон с переходом на летнее время нужны `zoneinfo` и тесты на дни по 23 и 25 часов.'
+- h: Одна метка — две даты
+- p: 'Те же события, сгруппированные по UTC и по Москве (+3):
+
+
+    | Событие, UTC | Дата в UTC | Дата в MSK |
+
+    |---|---|---|
+
+    | 01.12 10:00 | 01.12 | 01.12 |
+
+    | 01.12 22:30 | 01.12 | **02.12** |
+
+    | 03.12 05:00 | 03.12 | 03.12 |'
+- diagram: "flowchart TB\n  A[\"ISO-строка с Z\"] --> B[\"parse_ts: aware datetime в UTC\"]\n  B --> C[\"astimezone(tz)\"]\n  C --> D[\".date(): день бизнеса\"]\n  D --> E[\"счётчик по дням\"]\n  E --> F[\"нули от min до max даты\"]\n"
+  caption: Неверный патч пропускает шаг astimezone и берёт дату в UTC.
 - h: Сначала падающий тест
 - p: 'До реализации красные все тесты (нет функции). Решающий — `test_business_day_boundary`: событие в 22:30 UTC в зоне +3 попадает на следующий день. Остальные тесты проходит и неверная реализация, поэтому без граничного теста вопрос о часовом поясе выглядел бы «закрытым».'
 - h: Минимальный патч
 - p: 'Дата берётся после `astimezone(tz)`, подсчёт идёт словарём за O(n), а заполнение нулями — линейный проход по диапазону дней. Сортировка не нужна: диапазон строится по возрастанию.'
 - code: "from datetime import datetime, timedelta\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n\n\ndef counts_per_day(stamps, tz):\n    counts = {}\n    for s in stamps:\n        day = parse_ts(s).astimezone(tz).date()\n        counts[day] = counts.get(day, 0) + 1\n    if not counts:\n        return []\n    day, last = min(counts), max(counts)\n    out = []\n    while day <= last:\n        out.append((day, counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n"
   lang: python
+- p: 'Та же задача в PostgreSQL: перевод в пояс через `AT TIME ZONE`, нули — через `generate_series` и `LEFT JOIN`.'
+- code: "WITH events(ts) AS (\n  VALUES (timestamptz '2026-12-01 10:00+00'),\n         (timestamptz '2026-12-01 22:30+00'),\n         (timestamptz '2026-12-04 05:00+00')\n), per_day AS (\n  SELECT (ts AT TIME ZONE 'Europe/Moscow')::date AS day, count(*) AS n\n  FROM events\n  GROUP BY 1\n)\nSELECT d::date, coalesce(p.n, 0)\nFROM generate_series(\n       (SELECT min(day) FROM per_day)::timestamp,\n       (SELECT max(day) FROM per_day)::timestamp,\n       interval '1 day') AS d\nLEFT JOIN per_day p ON p.day = d::date\nORDER BY 1;\n"
+  lang: sql
+  runnable: true
+  expect: '2026-12-01|1
+
+    2026-12-02|1
+
+    2026-12-03|0
+
+    2026-12-04|1
+
+    '
 - h: Типичный неверный патч ассистента
-- p: 'Ассистент без ответа про зону берёт `parse_ts(s).date()` — дату в UTC (или вовсе `s[:10]`). Заполнение нулями он реализует правильно, поэтому три из четырёх тестов зелёные, а параметр `tz` принят и не используется. Это самый опасный вид ошибки: код аккуратный, тесты «почти все» проходят, отчёт сдвинут на день у части пользователей.'
+- p: 'Ассистент без ответа про зону берёт `parse_ts(s).date()` — дату в UTC (или вовсе `date.fromisoformat(s[:10])`, «первые 10 символов строки», что даёт те же UTC-даты). Заполнение нулями он реализует правильно, поэтому три из четырёх тестов зелёные, а параметр `tz` принят и не используется. Отвергает его только `test_business_day_boundary`. Это самый опасный вид ошибки: код аккуратный, тесты «почти все» проходят, отчёт сдвинут на день у части пользователей.'
 - code: "from datetime import datetime, timedelta\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n\n\ndef counts_per_day(stamps, tz):\n    counts = {}\n    for s in stamps:\n        day = parse_ts(s).date()\n        counts[day] = counts.get(day, 0) + 1\n    if not counts:\n        return []\n    day, last = min(counts), max(counts)\n    out = []\n    while day <= last:\n        out.append((day, counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n"
   lang: python
 - h: Проверка запуском
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
 - code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nfrom datetime import datetime\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n'''\n\n# --- верный патч\nGOOD = r'''\nfrom datetime import datetime, timedelta\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n\n\ndef counts_per_day(stamps, tz):\n    counts = {}\n    for s in stamps:\n        day = parse_ts(s).astimezone(tz).date()\n        counts[day] = counts.get(day, 0) + 1\n    if not counts:\n        return []\n    day, last = min(counts), max(counts)\n    out = []\n    while day <= last:\n        out.append((day,\
-    \ counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nfrom datetime import datetime, timedelta\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n\n\ndef counts_per_day(stamps, tz):\n    counts = {}\n    for s in stamps:\n        day = parse_ts(s).date()\n        counts[day] = counts.get(day, 0) + 1\n    if not counts:\n        return []\n    day, last = min(counts), max(counts)\n    out = []\n    while day <= last:\n        out.append((day, counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\nfrom datetime import date, timedelta, timezone\n\nMSK = timezone(timedelta(hours=3))\n\n\ndef test_utc_days():\n    out = counts_per_day([\"2026-12-01T10:00:00Z\", \"2026-12-01T11:00:00Z\"], timezone.utc)\n    assert out == [(date(2026, 12, 1), 2)]\n\n\ndef test_business_day_boundary():\n    out = counts_per_day([\"\
-    2026-12-01T22:30:00Z\"], MSK)\n    assert out == [(date(2026, 12, 2), 1)]\n\n\ndef test_zero_fill_between_days():\n    out = counts_per_day([\"2026-12-03T05:00:00Z\", \"2026-12-01T05:00:00Z\"], timezone.utc)\n    assert out == [(date(2026, 12, 1), 1), (date(2026, 12, 2), 0), (date(2026, 12, 3), 1)]\n\n\ndef test_empty():\n    assert counts_per_day([], MSK) == []\n'''\n\nassert failed(ORIG, TESTS) == {'test_business_day_boundary', 'test_utc_days', 'test_zero_fill_between_days', 'test_empty'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_business_day_boundary'}\nprint(\"ok\")\n"
+    \ counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nfrom datetime import datetime, timedelta\n\n\ndef parse_ts(s):\n    return datetime.fromisoformat(s.replace(\"Z\", \"+00:00\"))\n\n\ndef counts_per_day(stamps, tz):\n    counts = {}\n    for s in stamps:\n        day = parse_ts(s).date()\n        counts[day] = counts.get(day, 0) + 1\n    if not counts:\n        return []\n    day, last = min(counts), max(counts)\n    out = []\n    while day <= last:\n        out.append((day, counts.get(day, 0)))\n        day += timedelta(days=1)\n    return out\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\nfrom datetime import date, timedelta, timezone\n\nMSK = timezone(timedelta(hours=3))\n\n\ndef test_utc_days():\n    stamps = [\"2026-12-01T10:00:00Z\", \"2026-12-01T11:00:00Z\"]\n    out = counts_per_day(stamps, timezone.utc)\n    assert out == [(date(2026, 12, 1), 2)]\n\n\ndef test_business_day_boundary():\n  \
+    \  out = counts_per_day([\"2026-12-01T22:30:00Z\"], MSK)\n    assert out == [(date(2026, 12, 2), 1)]\n\n\ndef test_zero_fill_between_days():\n    out = counts_per_day([\"2026-12-03T05:00:00Z\", \"2026-12-01T05:00:00Z\"], timezone.utc)\n    assert out == [\n        (date(2026, 12, 1), 1),\n        (date(2026, 12, 2), 0),\n        (date(2026, 12, 3), 1),\n    ]\n\n\ndef test_empty():\n    assert counts_per_day([], MSK) == []\n'''\n\nassert failed(ORIG, TESTS) == {\n    'test_business_day_boundary',\n    'test_empty',\n    'test_utc_days',\n    'test_zero_fill_between_days',\n}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_business_day_boundary'}\nprint(\"ok\")\n"
   lang: python
   runnable: true
   expect: 'ok
@@ -59,6 +87,12 @@ answer:
     - Каждый параметр функции используется в теле: ищите принятый, но неиспользуемый аргумент.
 
     - Неоднозначности входа (наивные метки без пояса) либо отвергаются, либо явно задокументированы.'
+- h: Уточняющие вопросы интервьюера
+- p: '- **Нужна ли замена `Z` на `+00:00`?** С Python 3.11 `datetime.fromisoformat` сам понимает суффикс `Z`; замена нужна для совместимости с 3.10 и старше.
+
+    - **Что изменится для пояса с летним временем?** Передавайте `zoneinfo.ZoneInfo("Europe/Berlin")`, а не фиксированный сдвиг. В дни перехода сутки длятся 23 или 25 часов, и тест на событие около полуночи в такой день обязателен.
+
+    - **Откуда берётся пояс?** Это тоже вопрос: пояс пользователя, организации или отчёта. Функция получает его параметром и не читает пояс сервера.'
 - info: 'Промпт после уточнения: «Реализуй counts_per_day(stamps, tz) в daily.py: метки в UTC, день определяется датой после astimezone(tz), результат — список (date, count) по возрастанию, дни без событий между минимальной и максимальной датой включи с нулём, пустой вход — []. Не читай локаль системы. Тесты приложены».'
 - warning: 'Типичная ошибка — принять функцию, потому что на тестовых данных в UTC она верна. Часовой пояс — класс неявных допущений: без события вблизи полуночи и параметра зоны в тестах ошибка не проявится до первого пользователя из другого пояса.'
 sources:

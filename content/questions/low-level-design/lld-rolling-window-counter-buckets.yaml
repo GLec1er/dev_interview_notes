@@ -16,26 +16,122 @@ question:
     - `window <= 0` или `buckets < 1` — `ValueError`; безопасно при параллельных вызовах'
 - p: Как убедиться в корректности скользящего окна на границах и при пропусках времени (долгих паузах без событий)? Как сверить результат с эталоном?
 answer:
-- p: 'Время делится на корзины шириной `window / buckets`. Номер корзины — `floor(now / width)`, слот в кольце — `номер % buckets`. В слоте хранится не только счётчик, но и номер корзины, которой он принадлежит: если слот занят «старой» корзиной, перед записью его обнуляют. Так не нужен фоновый чистильщик.'
-- h: Интерфейс и состояние
-- p: 'Состояние: два массива длины `buckets` (идентификаторы и счётчики) и `Lock`. `total` суммирует лишь корзины, чей номер лежит в `(b - buckets, b]` для текущего номера `b`: слоты, которые давно не обновляли, автоматически не попадают в сумму, даже если там что-то лежит.'
-- h: Инварианты и контракт ошибок
-- p: 'Инварианты: сумма равна числу событий в последних `buckets` корзинах; точность — до одной корзины (событие может «жить» на долю ширины корзины дольше или меньше). Время идёт вперёд; при откате часов события окажутся в «будущей» корзине, это стоит оговорить. Ошибки параметров — `ValueError`. Сумма за прошедшее окно без активности равна 0 без каких-либо чисток.'
+- p: 'Время делится на корзины шириной `window / buckets`; номер корзины — `floor(now / width)`, её слот в кольце — `номер % buckets`. В слоте хранится не только счётчик, но и номер корзины, которой он принадлежит: если слот занят старой корзиной, перед записью его обнуляют, а `total()` суммирует только корзины с номерами из последних `buckets`. Память O(buckets), фоновый чистильщик не нужен.'
+- h: Как сдвигается окно
+- p: |-
+    `window=10`, `buckets=5`, ширина корзины 2 с. Окно в момент `now` — корзины `b−4..b`, где `b = now // 2`:
+
+    | t | Действие | b | Окно (id) | total |
+    |---|---|---|---|---|
+    | 0 | add(1), слот 0 | 0 | −4..0 | 1 |
+    | 4 | add(2), слот 2 | 2 | −2..2 | 3 |
+    | 9.9 | total | 4 | 0..4 | 3 |
+    | 10 | total | 5 | 1..5 | 2 |
+    | 14 | total | 7 | 3..7 | 0 |
+    | 14.1 | add(5), слот 2 | 7 | 3..7 | 5 |
+- p: 'В момент 10 корзина 0 выпала из окна, хотя её слот ещё не перезаписан: `total()` отсекает её по номеру. В момент 14.1 корзина 7 попадает в слот 2 (7 % 5 = 2), видит там чужой номер 2 и обнуляет счётчик перед записью. Если хранить только счётчики без номеров, после паузы старые значения в «пропущенных» слотах ошибочно попали бы в новое окно.'
+- h: Инварианты и точность
+- p: |-
+    - `total()` равен числу событий в корзинах с номерами `(b − buckets, b]`; слоты с другими номерами игнорируются, даже если в них что-то лежит.
+    - Точность — одна корзина: фактическая длина окна колеблется от `window − width` до `window`. Больше корзин — точнее окно, но дороже `total()`.
+    - Долгая пауза без событий не требует чисток: при чтении все старые номера просто не попадают в диапазон.
+    - Часы должны быть монотонными (`time.monotonic`): при откате системного времени `add` попадёт в корзину «из прошлого» и может затереть слот более новой корзины.
+    - `window <= 0` или `buckets < 1` — `ValueError`.
 - h: Конкурентность
-- p: 'Все операции под одним `Lock`: они короткие (O(buckets) для `total`). Если вызывать `total` очень часто, можно держать общую сумму и вычитать затираемые корзины, но тогда нужно аккуратно учитывать пропущенные слоты. Для горячего пути шардируйте счётчики по потокам.'
-- h: Тесты
-- p: 'Окно 10 с и 5 корзин (ширина 2): события в `t=0` и `t=4`; в `9.9` итог 3, в `10.0` корзина 0 выпала, итог 2, в `13.9` — всё ещё 2, в `14.0` — 0. Затирание слота: корзина 7 занимает слот корзины 2. Сверка с эталоном на 200 случайных сценариях (случайные шаги времени, включая нулевые и большие) — суммы совпадают. Стресс: 8 потоков по 5000 `add` дают 40 000.'
-- code: "import random\nimport threading\n\n\nclass RollingCounter:\n    \"\"\"Сколько событий за последние window секунд, с точностью до ширины корзины.\"\"\"\n\n    def __init__(self, window, buckets, clock):\n        if window <= 0 or buckets < 1:\n            raise ValueError(\"window > 0, buckets >= 1\")\n        self._n, self._width, self._clock = buckets, window / buckets, clock\n        self._ids, self._counts = [None] * buckets, [0] * buckets  # кольцо: номер корзины и счётчик\n        self._lock = threading.Lock()\n\n    def add(self, n=1):\n        with self._lock:\n            b = int(self._clock() // self._width)\n            i = b % self._n\n            if self._ids[i] != b:  # слот занят старой корзиной: переиспользуем лениво\n                self._ids[i], self._counts[i] = b, 0\n            self._counts[i] += n\n\n    def total(self):\n        with self._lock:\n            b = int(self._clock() // self._width)\n            return sum(c for id_, c in zip(self._ids, self._counts)\n\
-    \                       if id_ is not None and b - self._n < id_ <= b)\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\nclock = Clock()\nrc = RollingCounter(window=10, buckets=5, clock=clock)   # ширина корзины 2 с\nrc.add()                                  # t=0 -> корзина 0\nclock.t = 4.0; rc.add(2)                  # корзина 2\nclock.t = 9.9; assert rc.total() == 3     # окно покрывает корзины 0..4\nclock.t = 10.0; assert rc.total() == 2    # корзина 0 вышла из окна\nclock.t = 13.9; assert rc.total() == 2    # корзина 2 ещё в окне (ids 2..6)\nclock.t = 14.0; assert rc.total() == 0    # окно сдвинулось: ids 3..7\nclock.t = 14.1; rc.add(5)                 # корзина 7 занимает слот 2, затирая корзину 2\nassert rc.total() == 5\nclock.t = 100.0; assert rc.total() == 0   # всё устарело, чистить ничего не нужно\n\n# Сверка с эталоном: события в корзинах, окно = последние n корзин.\nrng = random.Random(3)\nfor _ in range(200):\n    n, w = rng.randint(1,\
-    \ 6), rng.choice([2, 4, 6, 12])\n    c, rc = Clock(), None\n    rc, events, width = RollingCounter(w, n, c), [], w / n\n    for _ in range(80):\n        c.t += rng.choice([0, 0.5, 1, 3, 7])\n        if rng.random() < 0.6:\n            k = rng.randint(1, 3); rc.add(k); events.append((int(c.t // width), k))\n        b = int(c.t // width)\n        assert rc.total() == sum(k for eb, k in events if b - n < eb <= b)\n\nclock.t = 0.0\nshared = RollingCounter(10, 5, clock)\nts = [threading.Thread(target=lambda: [shared.add() for _ in range(5000)]) for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert shared.total() == 40000\ntry:\n    RollingCounter(0, 1, clock); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+- p: 'Все операции под одним `Lock`: `add` — O(1), `total` — O(buckets), секции короткие. Если `total` вызывают очень часто, можно держать бегущую сумму и вычитать затираемые корзины, но тогда нужно аккуратно учесть все пропущенные слоты при скачке времени. Для очень горячего `add` счётчики шардируют по потокам и суммируют при чтении.'
+- h: Реализация и тесты
+- p: 'Помимо сценария из таблицы, код сверяется с эталоном: 200 случайных сценариев со случайными шагами времени (включая нулевые и большие), где эталон хранит все события с номерами корзин и считает сумму в лоб. Стресс-тест: 8 потоков по 5000 `add` дают 40 000.'
+- code: |
+    import random
+    import threading
+
+
+    class RollingCounter:
+        """Сколько событий за последние window секунд, с точностью до корзины."""
+
+        def __init__(self, window, buckets, clock):
+            if window <= 0 or buckets < 1:
+                raise ValueError("window > 0, buckets >= 1")
+            self._n, self._width, self._clock = buckets, window / buckets, clock
+            self._ids = [None] * buckets   # номер корзины в слоте кольца
+            self._counts = [0] * buckets   # её счётчик
+            self._lock = threading.Lock()
+
+        def add(self, n=1):
+            with self._lock:
+                b = int(self._clock() // self._width)
+                i = b % self._n
+                if self._ids[i] != b:      # слот занят старой корзиной: обнуляем
+                    self._ids[i], self._counts[i] = b, 0
+                self._counts[i] += n
+
+        def total(self):
+            with self._lock:
+                b = int(self._clock() // self._width)
+                return sum(c for id_, c in zip(self._ids, self._counts)
+                           if id_ is not None and b - self._n < id_ <= b)
+
+
+    class Clock:
+        def __init__(self):
+            self.t = 0.0
+
+        def __call__(self):
+            return self.t
+
+
+    clock = Clock()
+    rc = RollingCounter(window=10, buckets=5, clock=clock)  # ширина корзины 2 с
+    rc.add()                                  # t=0 -> корзина 0
+    clock.t = 4.0; rc.add(2)                  # корзина 2
+    clock.t = 9.9; assert rc.total() == 3     # окно: корзины 0..4
+    clock.t = 10.0; assert rc.total() == 2    # корзина 0 вышла из окна
+    clock.t = 13.9; assert rc.total() == 2    # корзина 2 ещё в окне (2..6)
+    clock.t = 14.0; assert rc.total() == 0    # окно 3..7
+    clock.t = 14.1; rc.add(5)                 # корзина 7 занимает слот 2
+    assert rc.total() == 5
+    clock.t = 100.0; assert rc.total() == 0   # всё устарело, чистить не нужно
+
+    rng = random.Random(3)                    # сверка с эталоном
+    for _ in range(200):
+        n, w = rng.randint(1, 6), rng.choice([2, 4, 6, 12])
+        c = Clock()
+        rc, events, width = RollingCounter(w, n, c), [], w / n
+        for _ in range(80):
+            c.t += rng.choice([0, 0.5, 1, 3, 7])
+            if rng.random() < 0.6:
+                k = rng.randint(1, 3)
+                rc.add(k)
+                events.append((int(c.t // width), k))
+            b = int(c.t // width)
+            assert rc.total() == sum(k for eb, k in events if b - n < eb <= b)
+
+    shared = RollingCounter(10, 5, Clock())
+    def hammer():
+        for _ in range(5000):
+            shared.add()
+    ts = [threading.Thread(target=hammer) for _ in range(8)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert shared.total() == 40000
+    for bad in [(0, 1), (10, 0)]:
+        try:
+            RollingCounter(*bad, clock); raise SystemExit("no error")
+        except ValueError:
+            pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- h: Варианты и вопросы интервьюера
-- p: 'Вопросы: чем отличается от журнала временных меток (точность против памяти)? Как посчитать скорость в секунду (сумма / ширина окна)? Как реализовать процентили (гистограммы на корзину)? Как выбрать число корзин (больше — точнее, но дороже `total`)? Что делать, если события приходят с опозданием (запись в старую корзину по метке события)?'
-- warning: 'Типичная ошибка: хранить в слоте только счётчик без номера корзины. После паузы старые значения в «пропущенных» слотах будут ошибочно засчитаны в новое окно.'
+- warning: 'Типичная ошибка — хранить в слоте только счётчик без номера корзины. После паузы дольше окна старые значения в «пропущенных» слотах будут засчитаны в новое окно. Вторая — чистить кольцо фоновым таймером: между тиками `total()` врёт, а гонка таймера с `add` теряет события.'
+- h: Вопросы интервьюера
+- p: |-
+    - Чем это лучше журнала отметок времени (точность против памяти O(событий))?
+    - Как получить скорость в секунду: `total() / window`?
+    - Как считать перцентили латентности: гистограмма на корзину вместо счётчика.
+    - Что делать с опоздавшими событиями: писать в корзину по метке события, если она ещё в окне.
+    - Как агрегировать счётчики нескольких серверов: складывать корзины с одинаковыми номерами.
 sources:
 - https://docs.python.org/3/library/threading.html#lock-objects
 - https://docs.python.org/3/library/time.html#time.monotonic

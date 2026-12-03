@@ -6,33 +6,76 @@ companies: []
 question:
 - p: 'Таблица readings(seq int) содержит полученные номера; возможны дубли и NULL. Выведите отсутствующие номера от 1 до 5 включительно по возрастанию. Пример: [1,2,2,5,NULL] → 3, 4. При пустой таблице выводятся все пять номеров. Значения вне диапазона игнорируются.'
 answer:
-- p: Сгенерируйте целевой диапазон через generate_series и для каждого числа проверьте отсутствие равной строки через NOT EXISTS.
+- p: 'Генерируем полный ожидаемый диапазон через `generate_series(1, 5)` и оставляем числа, для которых в readings нет равной строки: `NOT EXISTS` (анти-соединение). Дубли и NULL в readings на результат не влияют, значения вне диапазона просто ни с чем не сопоставятся.'
 - h: Ход решения
-- p: Генератор задаёт полное ожидаемое множество, а коррелированный NOT EXISTS оставляет лишь те числа, для которых совпадения в readings нет. Дубликаты существующего номера не создают дубли результата, поскольку EXISTS проверяет только наличие. NULL не равен целому числу и не устраняет никакой номер. В отличие от NOT IN, наличие NULL в readings не превращает проверку остальных чисел в неизвестное значение. Размер диапазона в задаче фиксирован; для большого диапазона генерация каждой строки может быть дорогой и стоит обсудить представление пропусков интервалами.
-- code: 'CREATE TEMP TABLE readings(seq int);
+- p: |-
+    Пример readings = [1, 2, 2, 5, NULL, 10]:
 
-    INSERT INTO readings VALUES (1),(2),(2),(5),(NULL),(10);
+    | n из generate_series | Есть в readings? | В ответе |
+    |---|---|---|
+    | 1 | да | — |
+    | 2 | да (дважды) | — |
+    | 3 | нет | 3 |
+    | 4 | нет | 4 |
+    | 5 | да | — |
+- p: |-
+    Генератор задаёт эталонное множество, а коррелированный `NOT EXISTS` для каждого n проверяет, есть ли совпадение. Поведение на краях:
+    - **Дубли.** EXISTS проверяет только факт наличия, поэтому два раза записанный номер 2 не создаёт двух строк результата.
+    - **NULL.** Сравнение `r.seq = g.n` с NULL даёт неизвестность, то есть «не совпало», и NULL не закрывает ни один номер.
+    - **Вне диапазона.** Номер 10 не равен ни одному n из 1..5 и игнорируется сам собой.
+    - **Пустая таблица.** Подзапрос пуст для каждого n, поэтому выводятся все пять номеров.
 
-    SELECT n FROM generate_series(1,5) AS g(n) WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq=g.n) ORDER BY n;
-
+    Почему не `NOT IN`: если в подзапросе есть хоть один NULL, выражение `3 NOT IN (1, 2, NULL)` даёт не true, а NULL, и запрос молча возвращает пустоту. Эквивалентные безопасные варианты: `LEFT JOIN … WHERE r.seq IS NULL` и `EXCEPT` (он ещё и убирает дубли).
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE readings(seq int);
+    INSERT INTO readings VALUES (1), (2), (2), (5), (NULL), (10);
+    SELECT n
+    FROM generate_series(1, 5) AS g(n)
+    WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq = g.n)
+    ORDER BY n;
+    -- ловушка: NULL в подзапросе превращает NOT IN в пустой результат
+    SELECT count(*) FROM generate_series(1, 5) AS g(n)
+    WHERE n NOT IN (SELECT seq FROM readings);
     TRUNCATE readings;
-
-    SELECT n FROM generate_series(1,5) AS g(n) WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq=g.n) ORDER BY n;'
+    SELECT n
+    FROM generate_series(1, 5) AS g(n)
+    WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq = g.n)
+    ORDER BY n;
   lang: sql
   runnable: true
-  expect: '3
-
-    4
-
-    1
-
-    2
-
+  expect: |
     3
-
     4
-
-    5'
-- warning: Не используйте NOT IN по nullable-столбцу без исключения NULL. ORDER BY необходим для определённого порядка выдачи.
+    0
+    1
+    2
+    3
+    4
+    5
+- h: Большой диапазон — пропуски интервалами
+- p: 'Если диапазон миллионы номеров, а пропусков мало, перечислять каждое число дорого. Лучше выдать пропуски интервалами: отсортировать существующие номера, добавить «стражей» на границах (0 и 6) и через `lead` найти соседей с разницей больше 1.'
+- code: |
+    WITH readings(seq) AS (VALUES (1), (2), (2), (5), (NULL), (10)),
+    s AS (
+      SELECT seq FROM readings WHERE seq BETWEEN 1 AND 5
+      UNION SELECT 0
+      UNION SELECT 6
+    ),
+    g AS (SELECT seq, lead(seq) OVER (ORDER BY seq) AS nxt FROM s)
+    SELECT seq + 1 AS gap_from, nxt - 1 AS gap_to
+    FROM g
+    WHERE nxt - seq > 1
+    ORDER BY gap_from;
+  lang: sql
+  runnable: true
+  expect: |
+    3|4
+- warning: |-
+    - Не используйте `NOT IN` по столбцу, допускающему NULL, без `WHERE seq IS NOT NULL` в подзапросе.
+    - Без ORDER BY порядок выдачи не гарантирован, даже если сейчас он «выглядит» правильным.
+    - NOT EXISTS планировщик исполняет как анти-соединение: без индекса обычно Hash Anti Join, а с индексом по seq при коротком диапазоне — Nested Loop Anti Join с Index Only Scan.
+- info: 'Уточняющие вопросы интервьюера: чем NOT EXISTS отличается от NOT IN при NULL; как вывести пропуски интервалами; как задать диапазон не константой, а от min до max существующих номеров.'
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/functions-srf.html

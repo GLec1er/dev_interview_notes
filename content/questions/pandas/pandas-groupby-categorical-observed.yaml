@@ -6,13 +6,61 @@ companies: []
 question:
 - p: 'В DataFrame orders колонка status имеет тип category с категориями new, paid, refunded, а amount — float64. В данных нет ни одного возврата. Посчитайте сумму и число строк по статусам так, чтобы отсутствующая категория refunded присутствовала с нулевыми значениями, и покажите, как получить только фактические группы. Пример: new 10.0 (1 строка), paid 25.0 (2 строки), refunded 0.0 (0 строк).'
 answer:
-- p: 'Для категориальных ключей groupby учитывает все категории, если observed=False, и только встретившиеся, если observed=True. Укажите параметр явно: поведение по умолчанию в pandas менялось и сопровождается предупреждением. Сумма пустой группы равна 0, число строк size — 0, а среднее — NaN.'
-- h: Идея и инвариант
-- p: 'Категориальный тип хранит список допустимых значений независимо от данных, и observed=False использует его для создания полного набора групп, что удобно для отчётов с фиксированными строками. Платой становится размер результата при нескольких категориальных ключах: произведение числа категорий, включая невозможные комбинации. observed=True возвращает только присутствующие группы и экономит память. Для строкового (не категориального) ключа параметр ничего не меняет. Если пропущенная категория должна дать 0, а не NaN, нужно проверять агрегат: sum даёт 0, mean и min дают NaN. Альтернатива без категорий — reindex по списку ожидаемых значений после groupby. Явная настройка предохраняет от изменений поведения при обновлении pandas.'
+- p: 'Для категориального ключа groupby с observed=False строит группу на каждую категорию из dtype, даже если в данных её нет, а observed=True — только на встретившиеся значения. Всегда передавайте параметр явно: до pandas 3.0 по умолчанию было False (начиная с 2.1 — с FutureWarning), а в 3.0 умолчание сменилось на True. У пустой группы sum и size равны 0, а mean — NaN.'
+- h: Как это работает
+- p: 'Категориальный тип хранит список допустимых значений отдельно от данных. При observed=False группировка берёт группы из этого списка, поэтому refunded появляется в отчёте, хотя возвратов нет, — удобно для отчётов с фиксированным набором строк. При observed=True группы берутся из самих данных, как у обычного строкового ключа. Для некатегориального ключа параметр ничего не меняет.'
+- p: |
+    Результат agg(total="sum", rows="size") на примере:
+
+    | status | observed=False | observed=True |
+    |---|---|---|
+    | new | 10.0, 1 | 10.0, 1 |
+    | paid | 25.0, 2 | 25.0, 2 |
+    | refunded | 0.0, 0 | нет строки |
+- p: 'Значение пустой группы зависит от агрегата: sum даёт 0 (нейтральный элемент суммы), size и count — 0, а mean, min, max и median — NaN, потому что у пустого набора их нет. Если пустая сумма должна быть NaN, используйте sum(min_count=1). При нескольких категориальных ключах observed=False строит декартово произведение категорий, включая невозможные комбинации: три ключа по 1000 категорий дают миллиард групп. Тот же параметр есть у pivot_table, а value_counts по категориальной Series всегда показывает все категории, в том числе с нулём.'
+- diagram: |
+    flowchart TB
+      A["ключ status: category"] --> B["observed=False"]
+      A --> C["observed=True"]
+      B --> D["группы = все категории dtype<br/>new, paid, refunded"]
+      C --> E["группы = значения в данных<br/>new, paid"]
+  caption: Откуда groupby берёт список групп в каждом режиме.
+- p: 'Альтернатива без категорий — сгруппировать как обычно и сделать reindex по справочнику ожидаемых статусов с fill_value=0. Это явно и не зависит от умолчаний pandas, но справочник нужно поддерживать в коде; категория хранит его в самом dtype.'
 - h: Код
-- code: "import pandas as pd\n\norders = pd.DataFrame({\n    \"status\": pd.Categorical([\"new\", \"paid\", \"paid\"], categories=[\"new\", \"paid\", \"refunded\"]),\n    \"amount\": [10.0, 5.0, 20.0],\n})\nfull = orders.groupby(\"status\", observed=False)[\"amount\"].agg(total=\"sum\", rows=\"size\")\nassert full.index.tolist() == [\"new\", \"paid\", \"refunded\"]\nassert full[\"total\"].tolist() == [10.0, 25.0, 0.0]\nassert full[\"rows\"].tolist() == [1, 2, 0]\nseen = orders.groupby(\"status\", observed=True)[\"amount\"].sum()\nassert seen.index.tolist() == [\"new\", \"paid\"]\nmean = orders.groupby(\"status\", observed=False)[\"amount\"].mean()\nassert mean.isna().tolist() == [False, False, True]\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+    status = pd.Categorical(
+        ["new", "paid", "paid"], categories=["new", "paid", "refunded"])
+    orders = pd.DataFrame({"status": status, "amount": [10.0, 5.0, 20.0]})
+
+    full = orders.groupby("status", observed=False)["amount"].agg(
+        total="sum", rows="size")
+    print(full)
+    assert full.index.tolist() == ["new", "paid", "refunded"]
+    assert full["total"].tolist() == [10.0, 25.0, 0.0]
+    assert full["rows"].tolist() == [1, 2, 0]
+
+    seen = orders.groupby("status", observed=True)["amount"].sum()
+    assert seen.index.tolist() == ["new", "paid"]
+
+    # у пустой группы mean — NaN, а sum с min_count=1 тоже NaN
+    g = orders.groupby("status", observed=False)["amount"]
+    assert g.mean().isna().tolist() == [False, False, True]
+    assert g.sum(min_count=1).isna().tolist() == [False, False, True]
+
+    # без категорий: reindex по справочнику статусов
+    plain = orders.astype({"status": "string"})
+    by_str = plain.groupby("status")["amount"].sum()
+    by_str = by_str.reindex(["new", "paid", "refunded"], fill_value=0.0)
+    assert by_str.tolist() == [10.0, 25.0, 0.0]
   lang: python
-- warning: observed=False при нескольких категориальных ключах создаёт все комбинации и может занять много памяти. Для пустых групп mean и min дают NaN, а sum — 0.
+- warning: 'Код без явного observed меняет результат при обновлении pandas: на 2.x отчёт содержит refunded с нулём, на 3.x эта строка молча исчезает. Второй риск — observed=False при нескольких категориальных ключах: размер результата равен произведению числа категорий и может не поместиться в память.'
+- h: Что спросит интервьюер
+- p: |
+    - **Как убрать из категории значения, которых больше нет?** series.cat.remove_unused_categories().
+    - **Что будет со строками, где status = NaN?** По умолчанию dropna=True исключает их; dropna=False даёт отдельную группу NaN.
+    - **Зачем вообще category?** Экономия памяти на повторяющихся строках, быстрая группировка и фиксированный порядок значений.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.groupby.html
 - https://pandas.pydata.org/docs/reference/api/pandas.Categorical.html

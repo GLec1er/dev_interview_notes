@@ -16,19 +16,139 @@ question:
     - `close()` сбрасывает остаток; порядок записей каждого производителя сохраняется'
 - p: 'Какие свойства проверить при нескольких производителях: сохранность записей, размер пачек и порядок? Как проверить отказ `sink`?'
 answer:
-- p: Два lock-а с разными ролями. `_lock` защищает буфер на микросекунды; `_flush_lock` сериализует вызовы `sink`, чтобы пачки уходили по порядку и не обгоняли друг друга. Медленный `sink` выполняется вне `_lock`, поэтому производители продолжают добавлять записи.
+- p: 'Буфер копит записи; `add` сбрасывает его при `max_items`, `tick` — когда старейшая запись старше `max_age`, а упавшая пачка возвращается в начало буфера. Два lock-а с разными ролями: `_lock` защищает буфер на микросекунды, `_flush_lock` сериализует вызовы `sink`, чтобы пачки уходили по порядку. Медленный `sink` выполняется вне `_lock`, поэтому производители в это время продолжают добавлять записи.'
 - h: Интерфейс и состояние
-- p: 'Состояние: список-буфер, момент появления первой записи `first_at`, два lock-а, `clock`. `flush` в цикле отрезает от начала буфера не более `max_items`, вызывает `sink`, и так до пустоты. При ошибке пачка вставляется обратно в начало: `buf[:0] = batch`, а `first_at` восстанавливается, чтобы запись не считалась «молодой».'
+- p: 'Состояние: список-буфер, момент появления первой записи `first_at`, два lock-а, `clock`. `flush` в цикле отрезает от начала буфера не более `max_items`, вызывает `sink`, и так до пустоты. При ошибке пачка вставляется обратно в начало: `buf[:0] = batch`, а `first_at` возвращается к моменту старейшей записи пачки (`batch_first`). Если вместо этого взять текущее время, после сбоя записи будут считаться «молодыми» и прождут лишний `max_age`. Пока после отрезания в буфере что-то осталось, `first_at` не трогаем: оценка возраста получается с запасом, и сброс по времени может случиться раньше, но никогда не позже.'
+- diagram: |
+    flowchart TB
+        T1["add: len ≥ max_items"] --> A["flush: взять _flush_lock"]
+        T2["tick: возраст ≥ max_age"] --> A
+        A --> B["под _lock: отрезать до max_items<br/>записей из начала буфера"]
+        B -->|пачка пуста| E["выход"]
+        B -->|есть записи| C["sink(batch) вне _lock"]
+        C -->|успех| B
+        C -->|ошибка| D["под _lock: buf[:0] = batch,<br/>first_at = batch_first"]
+        D --> F["исключение наверх"]
+  caption: Производители держат _lock микросекунды; медленный sink работает только под _flush_lock.
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: каждая принятая запись попадает в `sink` ровно в одной успешной пачке (at-least-once при сбоях — если `sink` частично записал и упал, возможен дубль; нужна идемпотентность приёмника); размер пачки в пределах `1..max_items`; порядок на выходе совпадает с порядком добавления. Контракт: сбой `sink` проходит наверх вызывающему `add`/`tick`/`close`, чтобы он мог повторить или остановиться.'
+- p: 'Инварианты: каждая принятая запись входит ровно в одну успешную пачку и не теряется. Доставка при этом at-least-once: если `sink` частично записал пачку и упал, при повторе эта часть уйдёт ещё раз, поэтому приёмник должен быть идемпотентным; размер пачки в пределах `1..max_items`; порядок на выходе совпадает с порядком добавления. Контракт: сбой `sink` проходит наверх вызывающему `add`/`tick`/`close`, чтобы он мог повторить или остановиться. Важно: `add`, который бросил исключение, свою запись уже положил в буфер; повторять такой `add` нельзя, иначе получится дубль. Повтор — это `flush`/`close`.'
 - h: Конкурентность
 - p: 'Порядок захвата lock-ов всегда один: `_flush_lock`, затем `_lock`; обратный порядок привёл бы к взаимной блокировке. `add` не вызывает `sink` под `_lock`. Таймер не входит в класс: `tick` — обычный метод, поэтому тесты управляют временем явно, а в production его вызывает фоновый поток раз в долю `max_age`.'
 - h: Тесты
-- p: 'Семь записей при `max_items=3`: пачки `[0,1,2]`, `[3,4,5]`, а `[6]` ждёт; при `t=4.9` `tick` ничего не делает, при `5.0` отдаёт `[6]`. Отказ: `sink` падает на `[a,b]`, затем оживает, и добавление `c` отдаёт `[a,b]` и `[c]` в правильном порядке. Стресс: 6 производителей по 500 записей: всего 3000, пачки не больше 4, порядок внутри каждого производителя не нарушен.'
-- code: "import threading\n\n\nclass BatchWriter:\n    \"\"\"Копит записи; сбрасывает пачкой при max_items или когда старейшая старше max_age.\"\"\"\n\n    def __init__(self, sink, max_items, max_age, clock):\n        if max_items < 1 or max_age <= 0:\n            raise ValueError(\"max_items >= 1, max_age > 0\")\n        self._sink, self._max, self._age, self._clock = sink, max_items, max_age, clock\n        self._buf, self._first_at = [], None\n        self._lock = threading.Lock()        # защищает буфер\n        self._flush_lock = threading.Lock()  # сериализует вызовы sink: порядок пачек сохраняется\n\n    def add(self, item):\n        with self._lock:\n            if not self._buf:\n                self._first_at = self._clock()\n            self._buf.append(item)\n            full = len(self._buf) >= self._max\n        if full:\n            self.flush()\n\n    def tick(self):  # зовёт фоновый таймер или тест\n        with self._lock:\n            due = bool(self._buf) and self._clock()\
-    \ - self._first_at >= self._age\n        if due:\n            self.flush()\n\n    def flush(self):\n        with self._flush_lock:\n            while True:\n                with self._lock:\n                    batch = self._buf[:self._max]\n                    del self._buf[:len(batch)]\n                    self._first_at = self._clock() if self._buf else None\n                if not batch:\n                    return\n                try:\n                    self._sink(batch)\n                except BaseException:\n                    with self._lock:  # вернуть в начало: ничего не потеряно, порядок цел\n                        self._buf[:0] = batch\n                        self._first_at = self._first_at or self._clock()\n                    raise\n\n    close = flush\n\n\nclass Clock:\n    t = 0.0\n    def __call__(self):\n        return self.t\n\n\nclock, batches = Clock(), []\nw = BatchWriter(batches.append, max_items=3, max_age=5, clock=clock)\nfor i in range(7):\n    w.add(i)\n\
-    assert batches == [[0, 1, 2], [3, 4, 5]]         # по размеру; хвост [6] ждёт\nclock.t = 4.9; w.tick(); assert len(batches) == 2\nclock.t = 5.0; w.tick(); assert batches[-1] == [6]   # по возрасту\nw.tick(); assert len(batches) == 3                    # пустой буфер: ничего не шлём\n\nfail = {\"on\": True}\nsunk = []\ndef flaky(batch):\n    if fail[\"on\"]:\n        raise ConnectionError(\"db down\")\n    sunk.append(batch)\nw2 = BatchWriter(flaky, 2, 5, clock)\nw2.add(\"a\")\ntry:\n    w2.add(\"b\"); raise SystemExit(\"no error\")\nexcept ConnectionError:\n    pass\nfail[\"on\"] = False\nw2.add(\"c\")                                      # в буфере a,b,c: уходят [a,b] и [c], порядок цел\nassert sunk == [[\"a\", \"b\"], [\"c\"]]\nw2.close()\nassert sunk == [[\"a\", \"b\"], [\"c\"]]               # пустой close ничего не шлёт\n\nout, lk = [], threading.Lock()\ndef sink(batch):\n    assert 1 <= len(batch) <= 4\n    with lk: out.extend(batch)\nw3 = BatchWriter(sink, 4, 1, clock)\ndef producer(pid):\n\
-    \    for i in range(500):\n        w3.add((pid, i))\nts = [threading.Thread(target=producer, args=(p,)) for p in range(6)]\n[t.start() for t in ts]; [t.join() for t in ts]\nw3.close()\nassert len(out) == 3000\nfor pid in range(6):                              # порядок внутри каждого производителя сохранён\n    assert [i for p, i in out if p == pid] == list(range(500))\nprint(\"ok\")\n"
+- p: 'Семь записей при `max_items=3`: пачки `[0,1,2]`, `[3,4,5]`, а `[6]` ждёт; при `t=4.9` `tick` ничего не делает, при `5.0` отдаёт `[6]`. Отказ: `sink` падает на `[a,b]`, затем оживает, и добавление `c` отдаёт `[a,b]` и `[c]` в правильном порядке. Возраст после сбоя: запись `x` от `t=0` не ушла из-за ошибки, `y` добавлена в `t=6`, и `tick` сразу отдаёт `[x, y]`. Стресс: 6 производителей по 500 записей: всего 3000, пачки не больше 4, порядок внутри каждого производителя не нарушен.'
+- code: |
+    import threading
+
+
+    class BatchWriter:
+        """Сброс пачкой: при max_items записей или когда старейшая старше max_age."""
+
+        def __init__(self, sink, max_items, max_age, clock):
+            if max_items < 1 or max_age <= 0:
+                raise ValueError("max_items >= 1, max_age > 0")
+            self._sink, self._max, self._age, self._clock = sink, max_items, max_age, clock
+            self._buf, self._first_at = [], None
+            self._lock = threading.Lock()        # защищает буфер
+            self._flush_lock = threading.Lock()  # сериализует sink: пачки по порядку
+
+        def add(self, item):
+            with self._lock:
+                if not self._buf:
+                    self._first_at = self._clock()
+                self._buf.append(item)
+                full = len(self._buf) >= self._max
+            if full:
+                self.flush()
+
+        def tick(self):  # зовёт фоновый таймер или тест
+            with self._lock:
+                due = bool(self._buf) and self._clock() - self._first_at >= self._age
+            if due:
+                self.flush()
+
+        def flush(self):
+            with self._flush_lock:
+                while True:
+                    with self._lock:
+                        batch_first = self._first_at
+                        batch = self._buf[:self._max]
+                        del self._buf[:len(batch)]
+                        if not self._buf:  # иначе first_at остаётся: оценка с запасом
+                            self._first_at = None
+                    if not batch:
+                        return
+                    try:
+                        self._sink(batch)
+                    except BaseException:
+                        with self._lock:  # вернуть в начало: ничего не потеряно
+                            self._buf[:0] = batch
+                            self._first_at = batch_first  # возраст пачки не обнуляем
+                        raise
+
+        close = flush
+
+
+    class Clock:
+        t = 0.0
+        def __call__(self):
+            return self.t
+
+
+    clock, batches = Clock(), []
+    w = BatchWriter(batches.append, max_items=3, max_age=5, clock=clock)
+    for i in range(7):
+        w.add(i)
+    assert batches == [[0, 1, 2], [3, 4, 5]]         # по размеру; хвост [6] ждёт
+    clock.t = 4.9; w.tick(); assert len(batches) == 2
+    clock.t = 5.0; w.tick(); assert batches[-1] == [6]   # по возрасту
+    w.tick(); assert len(batches) == 3                    # пустой буфер: ничего не шлём
+
+    fail = {"on": True}
+    sunk = []
+    def flaky(batch):
+        if fail["on"]:
+            raise ConnectionError("db down")
+        sunk.append(batch)
+    w2 = BatchWriter(flaky, 2, 5, clock)
+    w2.add("a")
+    try:
+        w2.add("b"); raise SystemExit("no error")
+    except ConnectionError:
+        pass
+    fail["on"] = False
+    w2.add("c")                       # в буфере a,b,c: уходят [a,b] и [c], порядок цел
+    assert sunk == [["a", "b"], ["c"]]
+    w2.close()
+    assert sunk == [["a", "b"], ["c"]]               # пустой close ничего не шлёт
+
+    clock.t, fail["on"], sunk = 0.0, True, []
+    w4 = BatchWriter(flaky, 10, 5, clock)
+    w4.add("x")
+    clock.t = 5.0
+    try:
+        w4.tick(); raise SystemExit("no error")
+    except ConnectionError:
+        pass
+    fail["on"] = False
+    clock.t = 6.0; w4.add("y")
+    w4.tick()                         # возраст считается от "x" (t=0), а не от сбоя
+    assert sunk == [["x", "y"]]
+
+    out, lk = [], threading.Lock()
+    def sink(batch):
+        assert 1 <= len(batch) <= 4
+        with lk: out.extend(batch)
+    w3 = BatchWriter(sink, 4, 1, clock)
+    def producer(pid):
+        for i in range(500):
+            w3.add((pid, i))
+    ts = [threading.Thread(target=producer, args=(p,)) for p in range(6)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    w3.close()
+    assert len(out) == 3000
+    for pid in range(6):              # порядок внутри каждого производителя сохранён
+        assert [i for p, i in out if p == pid] == list(range(500))
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

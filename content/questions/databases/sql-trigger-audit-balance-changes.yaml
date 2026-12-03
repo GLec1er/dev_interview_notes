@@ -6,21 +6,98 @@ companies: []
 question:
 - p: 'Для accounts(id, balance) нужен журнал audit(account_id, old_balance, new_balance): записывать только реальные изменения остатка, включая массовый UPDATE. Реализуйте AFTER UPDATE-триггер уровня строки, выполните обновление остатка счёта 1 на +10, обновление счёта 2 без изменения значения и обнуление всех остатков, выведите журнал. Пример: UPDATE, не изменивший значение, не должен оставить записи.'
 answer:
-- p: Создайте функцию-триггер на PL/pgSQL, которая сравнивает NEW.balance и OLD.balance через IS DISTINCT FROM и пишет в журнал только при отличии, и повесьте её на AFTER UPDATE FOR EACH ROW.
+- p: |
+    Пишем функцию-триггер на PL/pgSQL, которая сравнивает `OLD.balance` и `NEW.balance` через `IS DISTINCT FROM` и вставляет строку в журнал только при реальном изменении, и вешаем её `AFTER UPDATE … FOR EACH ROW`. Строчный триггер срабатывает для каждой затронутой строки, в том числе при массовом `UPDATE`, а запись журнала живёт в той же транзакции, что и само изменение.
 - h: Ход решения
-- p: 'Триггер уровня строки срабатывает для каждой изменённой строки, в том числе при массовом UPDATE, и видит старую и новую версию через OLD и NEW. IS DISTINCT FROM корректно сравнивает с учётом NULL и позволяет не логировать «пустые» обновления вроде SET balance = balance. AFTER-триггер выполняется после записи строки и подходит для аудита, потому что журнал фиксируется в той же транзакции: откат обновления откатит и запись журнала. Цена — дополнительная запись на каждую строку; для больших массовых операций применяют триггер уровня оператора с таблицами переходов (REFERENCING). В примере функция создана в схеме pg_temp только для временной демонстрации.'
+- p: |
+    - **FOR EACH ROW** вызывает функцию для каждой строки, которую затронул `UPDATE`, — даже если значение не изменилось (`SET balance = balance` тоже «обновляет» строку). Поэтому нужна проверка внутри функции или в условии `WHEN` триггера.
+    - **IS DISTINCT FROM** сравнивает с учётом NULL: `NULL <> 5` даёт NULL, и изменение «был NULL — стал 5» потерялось бы. Здесь `balance NOT NULL`, но привычка защищает от будущих миграций.
+    - **AFTER**, а не BEFORE: строка уже прошла проверки ограничений и все BEFORE-триггеры (которые могли изменить `NEW`), то есть в журнал попадёт окончательное значение. Возвращаемое значение AFTER-триггера игнорируется, обычно пишут `RETURN NULL`.
+    - **Одна транзакция**: если `UPDATE` откатится, откатится и запись в `audit` — журнал не расходится с данными.
+- diagram: |
+    sequenceDiagram
+      participant C as Клиент
+      participant A as accounts
+      participant T as Триггер
+      participant L as audit
+      C->>A: UPDATE ... SET balance = 0
+      loop каждая затронутая строка
+        A->>T: OLD, NEW
+        T->>L: INSERT, если balance изменился
+      end
+      C->>A: COMMIT
+      Note over A,L: при ROLLBACK исчезают<br/>и изменения, и журнал
+  caption: "Строчный AFTER-триггер вызывается на каждую строку и пишет журнал в той же транзакции."
+- h: Решение
 - code: |
     CREATE TEMP TABLE accounts(id int PRIMARY KEY, balance numeric NOT NULL);
-    CREATE TEMP TABLE audit(id serial, account_id int, old_balance numeric, new_balance numeric);
+    CREATE TEMP TABLE audit(
+      id serial,
+      account_id int,
+      old_balance numeric,
+      new_balance numeric,
+      changed_at timestamptz DEFAULT now(),
+      changed_by text DEFAULT current_user
+    );
+
     CREATE FUNCTION pg_temp.log_change() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.balance IS DISTINCT FROM OLD.balance THEN
-        INSERT INTO audit(account_id, old_balance, new_balance) VALUES (OLD.id, OLD.balance, NEW.balance);
+        INSERT INTO audit(account_id, old_balance, new_balance)
+        VALUES (OLD.id, OLD.balance, NEW.balance);
       END IF;
-      RETURN NEW;
+      RETURN NULL;  -- для AFTER-триггера результат не используется
     END $$;
-    CREATE TRIGGER accounts_audit AFTER UPDATE ON accounts FOR EACH ROW EXECUTE FUNCTION pg_temp.log_change();
-    INSERT INTO accounts VALUES (1,100),(2,50);
+
+    CREATE TRIGGER accounts_audit
+      AFTER UPDATE ON accounts
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.log_change();
+
+    INSERT INTO accounts VALUES (1, 100), (2, 50);
+    UPDATE accounts SET balance = balance + 10 WHERE id = 1;  -- запись
+    UPDATE accounts SET balance = balance WHERE id = 2;       -- без записи
+    UPDATE accounts SET balance = 0;                          -- две записи
+    BEGIN;
+    UPDATE accounts SET balance = 999 WHERE id = 1;
+    ROLLBACK;                                                 -- журнал тоже откатан
+    SELECT account_id, old_balance, new_balance FROM audit ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|100|110
+    1|110|0
+    2|50|0
+- p: |
+    Функция в схеме `pg_temp` нужна только для самодостаточной демонстрации; в проекте её создают в обычной схеме миграцией. Проверку можно вынести в сам триггер: `AFTER UPDATE OF balance ON accounts FOR EACH ROW WHEN (OLD.balance IS DISTINCT FROM NEW.balance)` — тогда функция для неизменённых строк вообще не вызывается, а `OF balance` отсекает `UPDATE`, где столбец не упомянут в `SET`.
+- h: Массовые обновления
+- p: |
+    Строчный триггер делает отдельный `INSERT` на каждую строку: при `UPDATE` миллиона строк это миллион вызовов функции. Триггер уровня оператора с таблицами переходов (`REFERENCING OLD TABLE … NEW TABLE …`, PostgreSQL 10+) вызывается один раз и пишет журнал одним `INSERT … SELECT`:
+
+    | Вариант | Вызовов функции | Когда брать |
+    |---|---|---|
+    | FOR EACH ROW | на каждую строку | точечные изменения |
+    | WHEN в триггере | только на изменённые | много «пустых» UPDATE |
+    | FOR EACH STATEMENT + REFERENCING | один на оператор | массовые UPDATE |
+- code: |
+    CREATE TEMP TABLE accounts(id int PRIMARY KEY, balance numeric NOT NULL);
+    CREATE TEMP TABLE audit(id serial, account_id int,
+                            old_balance numeric, new_balance numeric);
+
+    CREATE FUNCTION pg_temp.log_batch() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO audit(account_id, old_balance, new_balance)
+      SELECT o.id, o.balance, n.balance
+      FROM old_rows o JOIN new_rows n ON n.id = o.id  -- id не меняется
+      WHERE o.balance IS DISTINCT FROM n.balance
+      ORDER BY o.id;
+      RETURN NULL;
+    END $$;
+
+    CREATE TRIGGER accounts_audit AFTER UPDATE ON accounts
+      REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+      FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.log_batch();
+
+    INSERT INTO accounts VALUES (1, 100), (2, 50);
     UPDATE accounts SET balance = balance + 10 WHERE id = 1;
     UPDATE accounts SET balance = balance WHERE id = 2;
     UPDATE accounts SET balance = 0;
@@ -31,7 +108,17 @@ answer:
     1|100|110
     1|110|0
     2|50|0
-- warning: 'Сравнение NEW.balance <> OLD.balance не срабатывает при NULL; нужен IS DISTINCT FROM. Триггеры скрывают побочные эффекты: документируйте их.'
+- warning: |
+    Подводные камни:
+    - `NEW.balance <> OLD.balance` молча пропускает переходы из NULL и в NULL — используйте `IS DISTINCT FROM`.
+    - Аудит триггером обходится: `TRUNCATE` не вызывает `UPDATE`/`DELETE`-триггеры, `ALTER TABLE … DISABLE TRIGGER` и `session_replication_role = replica` их отключают. Для строгого аудита ограничьте эти права.
+    - Триггеры — скрытый побочный эффект: документируйте их, иначе разработчик удивится лишним записям и замедлению массовых операций.
+    - В варианте с таблицами переходов строки связываются по ключу; если `UPDATE` меняет сам `id`, сопоставить старую и новую версию так не получится.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Что записать кроме значений? Кто (`current_user` или пользователь приложения из `current_setting('app.user_id', true)`), когда (`now()` — время начала транзакции, `clock_timestamp()` — фактическое) и в какой транзакции (`pg_current_xact_id()`).
+    - Как журналировать `INSERT` и `DELETE`? Тот же триггер на `AFTER INSERT OR UPDATE OR DELETE` и ветвление по `TG_OP`.
+    - Альтернативы триггеру: логическая репликация / CDC (Debezium) или запись журнала в коде приложения в той же транзакции.
 sources:
 - https://www.postgresql.org/docs/15/plpgsql-trigger.html
 - https://www.postgresql.org/docs/15/sql-createtrigger.html

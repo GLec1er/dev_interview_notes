@@ -6,35 +6,89 @@ companies: []
 question:
   - p: "Расскажите, как FastAPI обрабатывает запрос: pydantic-модели, Depends, async def против def."
 answer:
-  - p: "FastAPI это ASGI-фреймворк поверх Starlette и pydantic. Маршрут описывается функцией с аннотациями типов: параметры пути, query и тело запроса валидируются автоматически по типам, ответ сериализуется по `response_model`, а документация OpenAPI (Swagger UI) строится сама. Общую логику (сессия БД, текущий пользователь) подключают через `Depends`."
+  - p: "FastAPI это ASGI-фреймворк поверх Starlette (маршрутизация, запросы, middleware) и pydantic (валидация). Маршрут описывается функцией с аннотациями типов: по ним FastAPI разбирает параметры пути, query и тело, валидирует их, фильтрует ответ по `response_model` и строит схему OpenAPI со Swagger UI. Общую логику (сессия БД, текущий пользователь) подключают через `Depends`, а `async def` и `def` обработчики выполняются по-разному: в event loop и в пуле потоков."
+  - h: "Путь запроса"
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant S as Uvicorn
+        participant F as FastAPI
+        participant H as Обработчик
+        C->>S: POST /items/1 + JSON
+        S->>F: ASGI-вызов
+        F->>F: роутинг, Depends,<br/>валидация pydantic
+        alt данные невалидны
+          F-->>C: 422 + список ошибок
+        else всё в порядке
+          F->>H: item_id, item, store
+          H-->>F: dict или модель
+          F->>F: фильтр по response_model
+          F-->>C: 201 + JSON
+        end
+    caption: "Ваш код вызывается только с уже проверенными данными, а ответ проходит через response_model."
   - code: |
       from fastapi import Depends, FastAPI, HTTPException
-      from pydantic import BaseModel
+      from fastapi.testclient import TestClient
+      from pydantic import BaseModel, Field
 
       app = FastAPI()
+      ITEMS: dict[int, dict] = {}  # вместо настоящей БД
+
 
       class ItemIn(BaseModel):
+          name: str = Field(min_length=1)
+          price: float = Field(gt=0)
+
+
+      class ItemOut(BaseModel):
+          id: int
           name: str
-          price: float
 
-      def get_db():
-          db = {"items": {}}
+
+      def get_store():
+          # здесь открывали бы сессию БД
           try:
-              yield db
+              yield ITEMS
           finally:
-              pass
+              pass  # закрыть сессию: выполнится и при ошибке
 
-      @app.post("/items/{item_id}", response_model=ItemIn)
-      async def create_item(item_id: int, item: ItemIn, db: dict = Depends(get_db)):
-          if item_id in db["items"]:
+
+      @app.post("/items/{item_id}", response_model=ItemOut, status_code=201)
+      async def create_item(
+          item_id: int, item: ItemIn, store: dict = Depends(get_store)
+      ):
+          if item_id in store:
               raise HTTPException(status_code=409, detail="exists")
-          db["items"][item_id] = item
-          return item
+          store[item_id] = item.model_dump()
+          return {"id": item_id, **store[item_id]}  # price отрежет ItemOut
+
+
+      client = TestClient(app)
+      ok = client.post("/items/1", json={"name": "pen", "price": "9.5"})
+      print(ok.status_code, ok.json())
+      print(client.post("/items/1", json={"name": "pen", "price": 1}).status_code)
+      bad = client.post("/items/abc", json={"name": "", "price": -1})
+      print(bad.status_code, [e["loc"] for e in bad.json()["detail"]])
     lang: python
-  - h: "Что стоит знать"
-  - p: "- Невалидные данные дают ответ 422 с описанием ошибки без вашего кода.\n- Зависимости с `yield` работают как менеджеры контекста: код после `yield` выполняется после ответа (закрытие сессии).\n- `async def` выполняется прямо в event loop, а обычный `def` FastAPI запускает в пуле потоков, поэтому блокирующий код пишут в `def`.\n- Тесты через `TestClient`, подмена зависимостей через `app.dependency_overrides`.\n- Фоновые задачи: `BackgroundTasks` для лёгких, очередь (Celery, arq) для тяжёлых."
-  - warning: "Блокирующий вызов в `async def` (синхронный драйвер БД, `requests`, `time.sleep`) подвесит все запросы воркера. Либо делайте обработчик обычным `def`, либо используйте асинхронные клиенты."
-  - info: "Pydantic проверяет типы при создании модели, а не при каждом присваивании атрибута (по умолчанию); отдельные модели для входа и выхода (`ItemIn`, `ItemOut`) не дают утечь лишним полям, например хешу пароля."
+    runnable: true
+    expect: |
+      201 {'id': 1, 'name': 'pen'}
+      409
+      422 [['path', 'item_id'], ['body', 'name'], ['body', 'price']]
+  - p: "Что видно из примера: `item_id: int` взят из пути, `item: ItemIn` из JSON-тела (pydantic-модель по умолчанию считается телом), а простые параметры без пути были бы query. Строка `\"9.5\"` приведена к `float` (lax-режим pydantic), а в ответе нет `price`, потому что `ItemOut` его не содержит. Невалидный запрос получил 422 со списком **всех** ошибок, и обработчик даже не вызывался."
+  - h: "Depends"
+  - p: "- `Depends(fn)` вызывает `fn` перед обработчиком; у зависимости могут быть свои параметры и свои зависимости, FastAPI строит дерево и разрешает его на каждый запрос.\n- В рамках одного запроса одна и та же зависимость вызывается один раз, результат переиспользуется (`use_cache=True` по умолчанию).\n- Зависимость с `yield` работает как менеджер контекста: код до `yield` — подготовка, после `yield` в `finally` — очистка (закрыть сессию, откатить транзакцию). Точный момент очистки относительно отправки ответа менялся между версиями FastAPI, поэтому не полагайтесь на сессию из зависимости в фоновых задачах.\n- В тестах зависимости подменяют через `app.dependency_overrides[get_store] = fake_store`."
+  - h: "async def или def"
+  - p: |
+      | Обработчик | Где выполняется | Когда выбирать |
+      |---|---|---|
+      | `async def` | в event loop | asyncpg, httpx.AsyncClient |
+      | `def` | в пуле потоков | sync-драйвер, requests |
+  - p: "Обычные `def`-обработчики и `def`-зависимости FastAPI запускает в пуле потоков (через AnyIO), поэтому блокирующий вызов в них не останавливает остальные запросы. `async def` выполняется прямо в event loop: внутри можно только `await`-ить неблокирующие операции. Тяжёлые CPU-задачи не годятся ни туда, ни туда: их выносят в отдельный процесс или очередь (Celery, arq)."
+  - warning: "Блокирующий вызов в `async def` (синхронный драйвер БД, `requests`, `time.sleep`) подвесит весь event loop воркера, и все остальные запросы будут ждать. Либо делайте такой обработчик обычным `def`, либо используйте асинхронные клиенты, либо `await run_in_threadpool(fn)`."
+  - warning: "Не возвращайте ORM-объект или входную модель без `response_model`: наружу утекут все поля, например хеш пароля. Отдельные модели для входа и выхода (`ItemIn`, `ItemOut`) делают контракт явным. Pydantic по умолчанию валидирует только при создании модели, а не при присваивании атрибута (`validate_assignment=False`)."
+  - info: "Ещё темы для собеседования: `lifespan` для подключения к БД при старте, middleware и CORS, `BackgroundTasks` для лёгких задач после ответа, `APIRouter` для разбиения на модули. Уточняющие вопросы интервьюера: почему 422, а не 400; как FastAPI понимает, что параметр из тела, а не из query; что будет с `time.sleep(1)` в `async def` под нагрузкой."
 sources:
   - https://fastapi.tiangolo.com/tutorial/
   - https://fastapi.tiangolo.com/async/
+  - https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/

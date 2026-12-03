@@ -18,24 +18,112 @@ question:
     - Пример: приходят `seq=2 captured`, затем `seq=1 authorized` -> после второго вызова `state == ''CAPTURED''`.'
 answer:
 - p: Платёж хранит следующий ожидаемый `seq`, буфер будущих событий и множество обработанных идентификаторов по номерам. Приход события кладёт его в буфер, затем цикл `while next in buffer` применяет события подряд. Дубликаты отсекаются по `seq`, переходы идут по таблице, лишние события откладываются в `rejected`, не останавливая очередь.
+- h: Автомат и буфер
+- diagram: |
+    stateDiagram-v2
+      [*] --> NEW
+      NEW --> AUTHORIZED: authorized
+      AUTHORIZED --> CAPTURED: captured
+      AUTHORIZED --> VOIDED: voided
+      CAPTURED --> REFUNDED: refunded
+      VOIDED --> [*]
+      REFUNDED --> [*]
+  caption: 'Таблица T. Любое другое событие в своей очереди по seq уходит в rejected и не меняет состояние.'
+- p: |
+    Трассировка: события приходят в порядке `seq 2 (captured)`, `seq 2` повтор, `seq 1 (authorized)`.
+
+    | Пришло | Ответ | buf | next | state |
+    |---|---|---|---|---|
+    | 2 captured | buffered | {2} | 1 | NEW |
+    | 2 повтор | duplicate | {2} | 1 | NEW |
+    | 1 authorized | applied | {} | 3 | CAPTURED |
 - h: Состояние и инварианты
 - p: 'Состояние: `state`, `next` (ожидаемый `seq`), `buf` (seq -> событие, только `seq > next`), `ids` (seq -> event_id уже принятых). Инварианты: все `seq < next` применены или отвергнуты ровно один раз; в буфере нет ключей `< next`; `state` — результат последовательного применения событий `1..next-1` по таблице. Из них следует идемпотентность: повтор любого события безопасен, а результат не зависит от порядка прихода, если набор событий одинаков.'
 - h: Решения
-- p: 'Для дедупликации достаточно `seq`, а `event_id` нужен для обнаружения конфликта: два разных события с одним номером означают баг провайдера, и молча выбрать одно нельзя. Недопустимое по таблице событие нельзя бросать исключением в середине цепочки буфера: тогда следующие события зависнут, поэтому оно записывается в `rejected` и разбор продолжается. Альтернатива для провайдеров без `seq` — сравнивать время событий и применять «последнее выигрывает», но это теряет доказуемость порядка.'
+- p: 'Для дедупликации достаточно `seq`, а `event_id` нужен для обнаружения конфликта: два разных события с одним номером означают баг провайдера, и молча выбрать одно нельзя. Недопустимое по таблице событие нельзя бросать исключением в середине цепочки буфера: тогда следующие события зависнут, поэтому оно записывается в `rejected` и разбор продолжается. Альтернатива для провайдеров без `seq` — сравнивать время событий и применять «последнее выигрывает», но это теряет доказуемость порядка. Ещё один практичный путь, который советуют сами провайдеры (например, Stripe), — считать вебхук лишь сигналом «что-то изменилось» и перечитывать актуальное состояние платежа через API.'
 - h: Конкурентность и хранение
 - p: 'В реальной системе все события одного платежа сериализуются (блокировка строки `SELECT ... FOR UPDATE` или очередь по ключу платежа), а буфер хранится в таблице с уникальным индексом `(payment_id, seq)`. Буфер нужно ограничивать по размеру и времени ожидания: пропавшее событие не должно держать платёж бесконечно, нужен механизм повторного запроса или ручной разбор.'
 - h: Тесты
 - p: События в прямом и обратном порядке дают одно состояние; дубликат из буфера и из истории; конфликт `event_id`; недопустимое событие вовремя; перестановки всех четырёх событий по таблице дают одинаковый результат.
 - h: Реализация и тесты
-- code: "import itertools\nT = {(\"NEW\", \"authorized\"): \"AUTHORIZED\", (\"AUTHORIZED\", \"captured\"): \"CAPTURED\",\n     (\"AUTHORIZED\", \"voided\"): \"VOIDED\", (\"CAPTURED\", \"refunded\"): \"REFUNDED\"}\nclass Payment:\n    def __init__(self):\n        self.state, self.next, self.buf, self.ids, self.rejected = \"NEW\", 1, {}, {}, []\n    def receive(self, event_id, seq, kind):\n        if seq < 1: raise ValueError(\"seq starts at 1\")\n        known = self.ids.get(seq) or (self.buf[seq][0] if seq in self.buf else None)\n        if known is not None:\n            if known != event_id: raise ValueError(f\"seq {seq}: {known} vs {event_id}\")\n            return \"duplicate\"\n        self.buf[seq] = (event_id, kind)\n        while self.next in self.buf:\n            eid, k = self.buf.pop(self.next); self.ids[self.next] = eid\n            to = T.get((self.state, k))\n            if to: self.state = to\n            else: self.rejected.append((self.next, k))\n            self.next +=\
-    \ 1\n        return \"applied\" if seq < self.next else \"buffered\"\np = Payment()\nassert p.receive(\"e2\", 2, \"captured\") == \"buffered\" and p.state == \"NEW\"\nassert p.receive(\"e2\", 2, \"captured\") == \"duplicate\"\nassert p.receive(\"e1\", 1, \"authorized\") == \"applied\" and p.state == \"CAPTURED\" and p.next == 3\nassert p.receive(\"e1\", 1, \"authorized\") == \"duplicate\" and p.state == \"CAPTURED\"\ntry: p.receive(\"other\", 2, \"voided\"); assert False\nexcept ValueError: pass\nq = Payment(); q.receive(\"a\", 1, \"authorized\")\nassert q.receive(\"b\", 2, \"refunded\") == \"applied\" and q.state == \"AUTHORIZED\" and q.rejected == [(2, \"refunded\")]\nassert q.receive(\"c\", 3, \"captured\") == \"applied\" and q.state == \"CAPTURED\"\nevs = [(\"e1\", 1, \"authorized\"), (\"e2\", 2, \"captured\"), (\"e3\", 3, \"refunded\"), (\"e4\", 4, \"voided\")]\nwant = None\nfor perm in itertools.permutations(evs):\n    p = Payment()\n    for e in perm + perm[:2]: p.receive(*e)\n\
-    \    got = (p.state, tuple(p.rejected), p.next)\n    want = want or got\n    assert got == want, perm\nassert want == (\"REFUNDED\", ((4, \"voided\"),), 5)\nprint(\"ok\")\n"
+- code: |
+    import itertools
+
+    T = {("NEW", "authorized"): "AUTHORIZED",
+         ("AUTHORIZED", "captured"): "CAPTURED",
+         ("AUTHORIZED", "voided"): "VOIDED",
+         ("CAPTURED", "refunded"): "REFUNDED"}
+
+    class Payment:
+        def __init__(self):
+            self.state, self.next = "NEW", 1
+            self.buf, self.ids, self.rejected = {}, {}, []
+
+        def receive(self, event_id, seq, kind):
+            if seq < 1:
+                raise ValueError("seq starts at 1")
+            known = self.ids.get(seq)
+            if known is None and seq in self.buf:
+                known = self.buf[seq][0]
+            if known is not None:
+                if known != event_id:
+                    raise ValueError(f"seq {seq}: {known} vs {event_id}")
+                return "duplicate"
+            self.buf[seq] = (event_id, kind)
+            while self.next in self.buf:             # разбираем буфер цепочкой
+                eid, k = self.buf.pop(self.next)
+                self.ids[self.next] = eid
+                to = T.get((self.state, k))
+                if to:
+                    self.state = to
+                else:
+                    self.rejected.append((self.next, k))   # не блокирует очередь
+                self.next += 1
+            return "applied" if seq < self.next else "buffered"
+
+    p = Payment()
+    assert p.receive("e2", 2, "captured") == "buffered" and p.state == "NEW"
+    assert p.receive("e2", 2, "captured") == "duplicate"
+    assert p.receive("e1", 1, "authorized") == "applied"
+    assert p.state == "CAPTURED" and p.next == 3
+    assert p.receive("e1", 1, "authorized") == "duplicate" and p.state == "CAPTURED"
+    try:
+        p.receive("other", 2, "voided"); assert False
+    except ValueError:
+        pass
+
+    q = Payment(); q.receive("a", 1, "authorized")
+    assert q.receive("b", 2, "refunded") == "applied" and q.state == "AUTHORIZED"
+    assert q.rejected == [(2, "refunded")]
+    assert q.receive("c", 3, "captured") == "applied" and q.state == "CAPTURED"
+
+    evs = [("e1", 1, "authorized"), ("e2", 2, "captured"),
+           ("e3", 3, "refunded"), ("e4", 4, "voided")]
+    want = None
+    for perm in itertools.permutations(evs):
+        p = Payment()
+        for e in perm + perm[:2]:                  # плюс дубликаты
+            p.receive(*e)
+        got = (p.state, tuple(p.rejected), p.next)
+        want = want or got
+        assert got == want, perm
+    assert want == ("REFUNDED", ((4, "voided"),), 5)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - warning: 'Не применяйте событие сразу при приходе, если порядок не гарантирован: «последнее полученное» превратит `captured` после запоздавшего `authorized` в откат. Не бросайте исключение на недопустимом событии посреди разбора буфера и не храните буфер без границ. Дедупликация только по `event_id` без `seq` пропускает конфликтующие источники.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Что делать, если событие `seq=3` так и не пришло, а `4..10` лежат в буфере? (Таймаут, запрос пропуска у провайдера или перечитывание состояния, алерт.)
+
+    - Где хранить `next` и буфер, чтобы пережить рестарт и не применить событие дважды? (В той же транзакции, что и смена состояния.)
+
+    - Как обработать два вебхука одного платежа на двух инстансах одновременно? (`SELECT ... FOR UPDATE` строки платежа или очередь, партиционированная по `payment_id`.)
+
+    - Почему `refunded` из `AUTHORIZED` — это rejected, а не ошибка всего потока?'
 sources:
 - https://docs.python.org/3/library/itertools.html#itertools.permutations
 - https://docs.python.org/3/library/exceptions.html#ValueError
+- https://docs.stripe.com/webhooks

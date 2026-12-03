@@ -10,41 +10,73 @@ question:
     activity(user_id, day)
   lang: text
 answer:
-- p: Определяем когорту по месяцу регистрации, для каждого события считаем номер месяца относительно когорты, затем считаем уникальных пользователей по (когорта, номер месяца).
+- p: "Когорта пользователя — месяц его регистрации. Для каждого события считаем номер месяца относительно когорты (0 — месяц регистрации, 1 — следующий), оставляем уникальные пары (пользователь, номер месяца) и делим число активных пользователей на **полный** размер когорты, включая тех, кто ни разу не был активен."
 - h: Разбор
-- p: Ключевое действие это count(DISTINCT user_id), иначе активные несколько раз пользователи завысят удержание. Размер когорты берём отдельным подзапросом, чтобы доля считалась от всех зарегистрированных, а не только от активных. Номер месяца вычисляют как разность в месяцах между date_trunc значениями.
+- diagram: |
+    flowchart TB
+      U["users"] --> C["cohort_month =<br/>date_trunc месяца регистрации"]
+      A["activity"] --> M["month_no = месяцев<br/>от когорты до события"]
+      C --> M
+      M --> D["DISTINCT (user, month_no)"]
+      C --> L["LEFT JOIN cohort → user_months"]
+      D --> L
+      L --> G["GROUP BY cohort_month<br/>count DISTINCT FILTER по month_no"]
+  caption: "Знаменатель берётся из всех пользователей когорты, числитель — из уникальных активных."
+- p: "**Номер месяца.** Разность календарных месяцев считается как `(год события − год когорты) × 12 + (месяц события − месяц когорты)`. Это корректно и при переходе года: декабрь 2023 → январь 2024 даёт 1. Регистрация 31 января и событие 1 февраля тоже дают месяц 1 — это календарная метрика, а не «через 30 дней»."
+- p: "**Числитель и знаменатель.** Пользователь, заходивший 20 раз за месяц, должен учитываться один раз, поэтому нужен `DISTINCT` по пользователю. Знаменатель — все зарегистрированные в когорте: если строить его из `activity`, неактивные пользователи пропадут, и удержание завысится. По той же причине основа запроса — `cohort` с `LEFT JOIN` к активности: при `INNER JOIN` когорта, где в первом месяце никто не вернулся, исчезла бы из отчёта вместо честных 0%."
+- p: |
+    Результат на данных примера (матрица удержания):
+
+    | когорта | размер | месяц 0 | месяц 1 |
+    |---|---|---|---|
+    | 2024-01 | 2 | 100% | 50% |
+    | 2024-02 | 2 | 100% | 50% |
+    | 2024-03 | 1 | 0% | 0% |
 - code: |
     WITH users(id, registered_at) AS (
-      VALUES (1, DATE '2024-01-10'), (2, '2024-01-20'), (3, '2024-02-05'), (4, '2024-02-07')
+      VALUES (1, DATE '2024-01-10'), (2, DATE '2024-01-20'),
+             (3, DATE '2024-02-05'), (4, DATE '2024-02-07'),
+             (5, DATE '2024-03-15')              -- ни одной активности
     ),
     activity(user_id, day) AS (
-      VALUES (1, DATE '2024-01-11'), (1, '2024-02-03'), (2, '2024-01-25'), (3, '2024-02-06'),
-             (3, '2024-02-20'), (3, '2024-03-01'), (4, '2024-02-08')
+      VALUES (1, DATE '2024-01-11'), (1, DATE '2024-02-03'),
+             (2, DATE '2024-01-25'), (2, DATE '2024-01-26'),
+             (3, DATE '2024-02-06'), (3, DATE '2024-02-20'),
+             (3, DATE '2024-03-01'), (4, DATE '2024-02-08')
     ),
     cohort AS (
-      SELECT id, date_trunc('month', registered_at)::date AS cohort_month FROM users
+      SELECT id, date_trunc('month', registered_at)::date AS cohort_month
+      FROM users
     ),
-    size AS (SELECT cohort_month, count(*) AS n FROM cohort GROUP BY 1),
-    act AS (
-      SELECT c.cohort_month,
-             (extract(year FROM age(date_trunc('month', a.day), c.cohort_month)) * 12
-              + extract(month FROM age(date_trunc('month', a.day), c.cohort_month)))::int AS m,
-             a.user_id
-      FROM activity a JOIN cohort c ON c.id = a.user_id
+    user_months AS (                             -- одна строка на (user, месяц)
+      SELECT DISTINCT c.id,
+             (extract(year FROM a.day) - extract(year FROM c.cohort_month)) * 12
+           + (extract(month FROM a.day) - extract(month FROM c.cohort_month))
+               AS month_no
+      FROM cohort c
+      JOIN activity a ON a.user_id = c.id
     )
-    SELECT act.cohort_month, act.m AS month_no,
-           count(DISTINCT user_id) AS active, round(100.0 * count(DISTINCT user_id) / s.n, 0) AS pct
-    FROM act JOIN size s ON s.cohort_month = act.cohort_month
-    WHERE act.m IN (0, 1)
-    GROUP BY act.cohort_month, act.m, s.n
-    ORDER BY 1, 2;
+    SELECT c.cohort_month,
+           count(DISTINCT c.id) AS size,
+           round(100.0 * count(DISTINCT um.id) FILTER (WHERE um.month_no = 0)
+                 / count(DISTINCT c.id)) AS m0_pct,
+           round(100.0 * count(DISTINCT um.id) FILTER (WHERE um.month_no = 1)
+                 / count(DISTINCT c.id)) AS m1_pct
+    FROM cohort c
+    LEFT JOIN user_months um ON um.id = c.id AND um.month_no IN (0, 1)
+    GROUP BY c.cohort_month
+    ORDER BY c.cohort_month;
   lang: sql
   runnable: true
   expect: |
-    2024-01-01|0|2|100
-    2024-01-01|1|1|50
-    2024-02-01|0|2|100
-    2024-02-01|1|1|50
-- warning: Месячное удержание зависит от определения активности и границ месяца. Зафиксируйте их до расчёта, иначе цифры не сойдутся с отчётом аналитиков.
+    2024-01-01|2|100|50
+    2024-02-01|2|100|50
+    2024-03-01|1|0|0
+- p: "Условие `um.month_no IN (0, 1)` стоит в `ON`, а не в `WHERE`: фильтр в `WHERE` по правой таблице `LEFT JOIN` отбросил бы строки с NULL, и пользователь 5 (вместе со всей мартовской когортой) пропал бы. Для матрицы на много месяцев вместо отдельных колонок генерируют сетку `cohort × generate_series(0, 11)` и `LEFT JOIN` к посчитанным активностям — так пустые ячейки тоже получают 0."
+- warning: "**Определения важнее SQL.** Что считать активностью (вход, покупка, любое событие), считается ли месяц регистрации месяцем 0, календарные месяцы или 30-дневные окна, в каком часовом поясе резать месяцы для `timestamptz` — всё это меняет цифры. Зафиксируйте определения до расчёта, иначе отчёт не сойдётся с аналитикой."
+- warning: "Последние когорты всегда выглядят хуже: у когорты прошлого месяца месяц 1 ещё не закончился. Неполные ячейки нужно скрывать или помечать. События до даты регистрации (отрицательный `month_no`) обычно означают ошибку данных: их стоит проверить отдельно, а не молча отфильтровать."
+- info: "Уточняющие вопросы: почему `count(DISTINCT)`, а не `count(*)`; как не потерять когорту с нулевым удержанием; чем классическое удержание отличается от rolling («активен в месяце N или позже»); как ускорить расчёт на больших данных (предагрегировать активность до `(user_id, month)` в материализованном представлении)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-datetime.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES

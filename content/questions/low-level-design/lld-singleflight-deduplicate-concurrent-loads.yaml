@@ -16,26 +16,130 @@ question:
     - разные ключи не мешают друг другу; lock не удерживается во время `fn`'
 - p: Как детерминированно доказать, что `fn` выполнилась один раз, если нужно подождать, пока все последователи встанут в очередь?
 answer:
-- p: 'На ключ заводится объект «вызов» с `Event` завершения. Под lock проверяем словарь: если записи нет — мы лидер и создаём её; если есть — последователь. Лидер выполняет `fn` вне lock, сохраняет результат/ошибку, удаляет ключ из словаря и ставит `Event`; последователи ждут `Event` и читают результат.'
-- h: Интерфейс и состояние
-- p: 'Состояние: `dict key -> Call(done, value, error, waiters)` и `Lock`. Счётчик `waiters` существует для тестов и метрик: он позволяет тесту дождаться, пока все последователи присоединились, а не «спать и надеяться». Запись удаляется до `done.set()`, поэтому вызовы после завершения уже не присоединяются к чужому результату.'
+- p: 'На каждый ключ в работе заводится объект «вызов» с `Event` завершения. Под коротким lock проверяем словарь: записи нет — мы лидер и создаём её, есть — мы последователь. Лидер выполняет `fn` вне lock, сохраняет результат или ошибку, удаляет ключ и ставит `Event`; последователи ждут `Event` и читают тот же результат, так что база получает один запрос вместо сотни.'
+- h: Как это работает
+- diagram: |
+    sequenceDiagram
+      participant L as Лидер
+      participant S as SingleFlight
+      participant F as Последователь
+      participant D as База
+      L->>S: do(k): записи нет
+      S-->>L: ты лидер
+      L->>D: fn() вне lock
+      F->>S: do(k): запись есть
+      Note over F: done.wait()
+      D-->>L: value
+      L->>S: удалить k, done.set()
+      S-->>F: тот же value
+  caption: 'Лидер ходит в базу один раз; последователь только ждёт Event. Запись удаляется до set(), поэтому поздний вызов запустит fn заново.'
+- p: 'Состояние: `dict key -> Call(done, value, error, waiters)` и один `Lock`. Счётчик `waiters` нужен для тестов и метрик: тест ждёт, пока все последователи присоединились, а не «спит и надеется». Запись удаляется до `done.set()`: вызов, пришедший после завершения, уже не прицепится к старому результату, а станет новым лидером. Это и есть требование «результат не кэшируется».'
+- p: |-
+    Чем singleflight отличается от соседних решений при 100 одновременных промахах:
+
+    | Подход | Запросов в БД | Что делают остальные |
+    |---|---|---|
+    | Без защиты | 100 | идут в базу параллельно |
+    | Lock на ключ | 100 по очереди | каждый повторяет fn |
+    | Lock + перечитать кэш | 1 | ждут lock, читают кэш |
+    | Singleflight | 1 | ждут и берут результат |
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: для одного ключа в любой момент не более одного выполнения `fn`; каждый вызвавший получает либо значение, либо ту же ошибку; запись не переживает завершение вызова. Исключение лидера хранится в `error` и поднимается во всех потоках. Замечание: один и тот же объект исключения в нескольких потоках делит `__traceback__`; если это важно, оборачивайте его в новое исключение с `from`. Ловим `BaseException`, чтобы последователи не зависли навсегда, если лидер прерван.'
+- p: 'Инварианты: для одного ключа в любой момент выполняется не больше одного `fn`; каждый вызвавший получает либо значение, либо ту же ошибку; запись не переживает завершение вызова. Исключение лидера хранится в `error` и поднимается во всех потоках. Один и тот же объект исключения в нескольких потоках делит `__traceback__`; если это важно, бросайте новое исключение с `from call.error`. Ловим `BaseException`, чтобы при прерывании лидера (`KeyboardInterrupt`, `SystemExit`) последователи получили ту же ошибку, а не молча `None`; от вечного ожидания защищает `finally`, который ставит `Event` в любом случае.'
 - h: Конкурентность
-- p: 'Критическая секция короткая: только словарь. Если бы `fn` выполнялась под общим lock, singleflight превратился бы в глобальную очередь. `finally` обязан удалить запись и выставить `Event`: иначе исключение лидера повесит всех ждущих. Лидер, который завис, вешает и последователей — поэтому для production нужны таймауты на ожидание.'
+- p: 'Критическая секция короткая — только словарь. Если бы `fn` выполнялась под общим lock, singleflight превратился бы в глобальную очередь и разные ключи ждали бы друг друга. `finally` обязан удалить запись и выставить `Event`: иначе исключение лидера повесит всех ждущих. Лидер, который завис, вешает и последователей, поэтому в production ожидание делают с таймаутом (`done.wait(timeout)`, затем `TimeoutError` у последователя), а у самой загрузки тоже есть таймаут.'
 - h: Тесты
-- p: 'Десять потоков, лидер блокируется на `Event`; тест ждёт `waiters == 9` в цикле с коротким сном, затем отпускает: `fn` вызвана один раз, все получили одно значение. Следующий вызов после завершения запускает `fn` снова. Ошибка: четыре потока получают один и тот же `Boom`, а следующий вызов после сбоя проходит нормально («ошибка не залипает»). Разные ключи — независимые вызовы.'
-- code: "import threading\nimport time\n\n\nclass _Call:\n    def __init__(self):\n        self.done = threading.Event()\n        self.value = self.error = None\n        self.waiters = 0\n\n\nclass SingleFlight:\n    \"\"\"Параллельные вызовы с одним ключом делят один запуск fn. Результат НЕ кэшируется.\"\"\"\n\n    def __init__(self):\n        self._lock = threading.Lock()\n        self._calls = {}\n\n    def do(self, key, fn):\n        with self._lock:\n            call = self._calls.get(key)\n            leader = call is None\n            if leader:\n                call = self._calls[key] = _Call()\n            else:\n                call.waiters += 1\n        if leader:\n            try:\n                call.value = fn()\n            except BaseException as exc:\n                call.error = exc\n            finally:\n                with self._lock:\n                    del self._calls[key]  # следующий вызов запустит fn заново\n                call.done.set()\n        else:\n   \
-    \         call.done.wait()\n        if call.error is not None:\n            raise call.error\n        return call.value\n\n    def waiters(self, key):\n        with self._lock:\n            call = self._calls.get(key)\n            return call.waiters if call else 0\n\n\nsf, runs, release = SingleFlight(), [], threading.Event()\ndef load():\n    runs.append(1)\n    release.wait(5)\n    return \"value\"\n\nout = []\nts = [threading.Thread(target=lambda: out.append(sf.do(\"k\", load))) for _ in range(10)]\n[t.start() for t in ts]\nwhile sf.waiters(\"k\") < 9:          # ждём, пока все 9 последователей встанут в очередь\n    time.sleep(0.001)\nrelease.set(); [t.join() for t in ts]\nassert out == [\"value\"] * 10 and len(runs) == 1\n\nassert sf.do(\"k\", lambda: \"second\") == \"second\"   # после завершения кэша нет\n\nclass Boom(Exception):\n    pass\ngate, errs = threading.Event(), []\ndef failing():\n    gate.wait(5); raise Boom()\ndef call():\n    try: sf.do(\"e\", failing)\n    except\
-    \ Boom as e: errs.append(e)\nts = [threading.Thread(target=call) for _ in range(4)]\n[t.start() for t in ts]\nwhile sf.waiters(\"e\") < 3:\n    time.sleep(0.001)\ngate.set(); [t.join() for t in ts]\nassert len(errs) == 4 and len({id(e) for e in errs}) == 1   # одна и та же ошибка у всех\nassert sf.do(\"e\", lambda: \"recovered\") == \"recovered\"       # ошибка не залипает\n\nassert sf.do(\"a\", lambda: 1) == 1 and sf.do(\"b\", lambda: 2) == 2\nprint(\"ok\")\n"
+- p: 'Десять потоков, лидер блокируется на `Event`; тест ждёт `waiters == 9`, затем отпускает: `fn` вызвана один раз, все получили одно значение. Следующий вызов после завершения запускает `fn` снова. Ошибка: четыре потока получают один и тот же `Boom`, а следующий вызов после сбоя проходит нормально («ошибка не залипает»). Разные ключи — независимые вызовы.'
+- code: |
+    import threading
+    import time
+
+
+    class _Call:
+        def __init__(self):
+            self.done = threading.Event()
+            self.value = self.error = None
+            self.waiters = 0
+
+
+    class SingleFlight:
+        """Параллельные вызовы с одним ключом делят один запуск fn. Без кэша."""
+
+        def __init__(self):
+            self._lock = threading.Lock()
+            self._calls = {}
+
+        def do(self, key, fn):
+            with self._lock:
+                call = self._calls.get(key)
+                leader = call is None
+                if leader:
+                    call = self._calls[key] = _Call()
+                else:
+                    call.waiters += 1
+            if leader:
+                try:
+                    call.value = fn()  # вне lock: другие ключи не ждут
+                except BaseException as exc:
+                    call.error = exc
+                finally:
+                    with self._lock:
+                        del self._calls[key]  # следующий вызов запустит fn заново
+                    call.done.set()
+            else:
+                call.done.wait()
+            if call.error is not None:
+                raise call.error
+            return call.value
+
+        def waiters(self, key):
+            with self._lock:
+                call = self._calls.get(key)
+                return call.waiters if call else 0
+
+
+    sf, runs, release = SingleFlight(), [], threading.Event()
+    def load():
+        runs.append(1)
+        release.wait(5)
+        return "value"
+
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(sf.do("k", load)))
+          for _ in range(10)]
+    [t.start() for t in ts]
+    while sf.waiters("k") < 9:          # ждём, пока все 9 последователей встанут в очередь
+        time.sleep(0.001)
+    release.set(); [t.join() for t in ts]
+    assert out == ["value"] * 10 and len(runs) == 1
+
+    assert sf.do("k", lambda: "second") == "second"   # после завершения кэша нет
+
+    class Boom(Exception):
+        pass
+    gate, errs = threading.Event(), []
+    def failing():
+        gate.wait(5); raise Boom()
+    def call():
+        try: sf.do("e", failing)
+        except Boom as e: errs.append(e)
+    ts = [threading.Thread(target=call) for _ in range(4)]
+    [t.start() for t in ts]
+    while sf.waiters("e") < 3:
+        time.sleep(0.001)
+    gate.set(); [t.join() for t in ts]
+    assert len(errs) == 4 and len({id(e) for e in errs}) == 1   # одна ошибка у всех
+    assert sf.do("e", lambda: "recovered") == "recovered"       # ошибка не залипает
+
+    assert sf.do("a", lambda: 1) == 1 and sf.do("b", lambda: 2) == 2
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - h: Варианты и вопросы интервьюера
-- p: 'Вопросы: как добавить таймаут ожидания последователя и что делать, если лидер завис? Нужно ли кэшировать ошибки (negative caching) и на какое время? Как совместить с TTL-кэшем (singleflight вокруг загрузки при промахе)? Чем отличается от lock на ключ (lock сериализует, singleflight схлопывает)? Как отменить загрузку, если ждущих не осталось?'
-- warning: 'Типичная ошибка: после лидера последователь повторно запускает `fn` «на всякий случай». Тогда вся защита от «толпы» исчезает, и база получает N запросов вместо одного.'
+- p: 'В Go это `golang.org/x/sync/singleflight`: `Do` возвращает ещё и флаг `shared`, `DoChan` даёт канал для ожидания с таймаутом через `select`, а `Forget(key)` заставляет следующий вызов начать новую загрузку. Типичные вопросы: как добавить таймаут последователю и что делать с зависшим лидером; нужно ли кэшировать ошибки (negative caching) и на какое время; как совместить с TTL-кэшем (singleflight оборачивает только загрузку при промахе); как отменить загрузку, если ждущих не осталось; как сделать то же для нескольких процессов (распределённый lock или «лидер» через `SET NX` в Redis).'
+- warning: 'Типичная ошибка: после лидера последователь повторно запускает `fn` «на всякий случай» — защита от толпы исчезает, база получает N запросов. Вторая ловушка — реентерабельность: если `fn` сама вызывает `sf.do` с тем же ключом, внутренний вызов станет последователем своего же лидера и будет ждать вечно.'
 sources:
 - https://pkg.go.dev/golang.org/x/sync/singleflight
 - https://docs.python.org/3/library/threading.html#event-objects

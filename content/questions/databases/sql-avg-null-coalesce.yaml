@@ -9,20 +9,41 @@ question:
     scores(student, mark)  -- mark может быть NULL
   lang: text
 answer:
-- p: 'AVG игнорирует NULL: он делит сумму на число непустых значений. Если пропуск должен считаться нулём, его нужно явно заменить через COALESCE.'
+- p: '`avg` игнорирует NULL: делит сумму непустых значений на их количество, то есть `sum(mark) / count(mark)`. Для оценок 5, 3, NULL, 4 это 12 / 3 = 4. Если пропуск должен считаться нулём, его явно заменяют: `avg(coalesce(mark, 0))` = 12 / 4 = 3.'
 - h: Разбор
-- p: Для оценок 5, 3, NULL, 4 функция AVG вернёт 4, потому что делит 12 на три значения. С COALESCE(mark, 0) знаменатель станет 4 и среднее будет 3. Какой вариант верный, зависит от бизнес-смысла, и на собеседовании стоит этот вопрос озвучить. Приведение к numeric нужно, чтобы деление не оказалось целочисленным.
+- p: |
+    Что видит каждое выражение на данных из примера:
+
+    | student | mark | coalesce(mark, 0) |
+    |---|---|---|
+    | a | 5 | 5 |
+    | b | 3 | 3 |
+    | c | NULL | 0 |
+    | d | 4 | 4 |
+    | **avg** | **12 / 3 = 4** | **12 / 4 = 3** |
+- p: 'Обычные агрегаты (`sum`, `avg`, `min`, `max`, `count(mark)`) пропускают NULL; исключения — `count(*)` и собирающие `array_agg`/`json_agg`, которые NULL сохраняют. Здесь `sum` и `count(mark)` считают по трём строкам, а `count(*)` — по четырём. Отсюда два разных «средних»: среди сдавших (4) и среди всех (3). Какой вариант верный, решает бизнес-смысл: «студент не пришёл на экзамен» — это 0 или «нет данных»? На собеседовании этот вопрос стоит задать вслух.
+
+
+    Второй частый случай — группа, где **все** значения NULL или строк нет вовсе: `avg` вернёт NULL, а не 0. `coalesce(avg(mark), 0)` снаружи агрегата подставит 0 в итог, а `avg(coalesce(mark, 0))` внутри — изменит сам расчёт. Это разные операции, и их часто путают.'
 - code: |
     WITH scores(student, mark) AS (
       VALUES ('a', 5), ('b', 3), ('c', NULL), ('d', 4)
     )
     SELECT avg(mark)::numeric(4,2) AS skip_nulls,
-           avg(coalesce(mark, 0))::numeric(4,2) AS nulls_as_zero
+           avg(coalesce(mark, 0))::numeric(4,2) AS nulls_as_zero,
+           count(*) AS all_rows,
+           count(mark) AS with_mark
     FROM scores;
+    -- группа, где оценок нет совсем
+    SELECT avg(mark) AS raw_avg, coalesce(avg(mark), 0) AS avg_or_zero
+    FROM (VALUES (NULL::int)) t(mark);
   lang: sql
   runnable: true
   expect: |
-    4.00|3.00
-- warning: AVG от целых чисел в PostgreSQL возвращает numeric, но sum(a)/count(*) для целых делится нацело. Приводите хотя бы один операнд к numeric.
+    4.00|3.00|4|3
+    |0
+- warning: '`avg` от целых чисел в PostgreSQL возвращает `numeric`, а вот ручное `sum(mark) / count(*)` для целых делится нацело: 7 / 2 = 3. Приводите хотя бы один операнд к `numeric` (`sum(mark)::numeric / count(*)`). И не делите на `count(*)`, если хотели среднее среди непустых: знаменатель включит NULL-строки.'
+- info: 'Уточняющие вопросы интервьюера: чем `count(*)` отличается от `count(mark)` и `count(DISTINCT mark)`; как посчитать долю студентов без оценки (`avg((mark IS NULL)::int)` или `count(*) FILTER (WHERE mark IS NULL)::numeric / count(*)`); что вернёт `avg` по пустой таблице (NULL).'
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

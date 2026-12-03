@@ -6,11 +6,67 @@ companies: []
 question:
 - p: 'Дан DataFrame team типа string и value типа Float64. team заполнен, value может быть NA. Верните все строки только тех команд, у которых ни одно value не пропущено; порядок строк и индекс сохраните. Пример A: 1,NA и B: 2,3 → остаются две строки B; команда C с одним NA исключается. Пустой вход даёт пустой результат.'
 answer:
-- p: Для каждой строки вычислите групповой признак отсутствия пропусков через transform('all') над value.notna(), затем примените маску.
+- p: |-
+    Постройте построчную маску `value.notna()`, сверните её по команде через `groupby(team).transform('all')` и отфильтруйте исходную таблицу. transform возвращает групповой признак «пропусков нет» на каждую исходную строку, поэтому порядок и индекс сохраняются, а команда с хотя бы одним NA исключается целиком.
 - h: Ход решения
-- p: Маска notna определена для каждой строки. Групповой all истинен только тогда, когда все строки команды имеют известное значение; transform возвращает этот признак на каждую строку исходного индекса. Фильтрация целиком сохраняет строки подходящей группы и исключает всю группу с хотя бы одним NA. Это отличается от dropna, который удалил бы только отдельные неполные строки и оставил остальную часть команды. Порядок и индекс исходных строк не меняются. Пустой вход не создаёт групп; возможные новые категории без строк здесь не рассматриваются, поскольку team имеет string, а не categorical.
-- code: "import pandas as pd\n\ndef complete_groups(df):\n    mask=df['value'].notna().groupby(df['team']).transform('all')\n    return df.loc[mask]\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','B','B','C'],dtype='string'),'value':pd.Series([1,None,2,3,None],dtype='Float64')})\nassert complete_groups(df).index.tolist()==[2,3]\nassert complete_groups(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    - `notna()` определена для каждой строки: True — значение известно.
+    - Групповой `all` истинен, только если все строки команды известны. transform растягивает этот признак обратно на исходный индекс.
+    - `df.loc[mask]` оставляет строки подходящих команд в исходном порядке и с исходным индексом.
+
+    В отличие от `dropna`, который удалил бы только отдельные неполные строки и оставил остаток команды, здесь решение принимается для группы целиком. Сложность O(n). Пустой вход даёт пустой результат.
+- p: |-
+    Пример: маска до и после групповой свёртки.
+
+    | idx | team | value | notna | all |
+    |---|---|---|---|---|
+    | 0 | A | 1 | True | False |
+    | 1 | A | NA | False | False |
+    | 2 | B | 2 | True | True |
+    | 3 | B | 3 | True | True |
+    | 4 | C | NA | False | False |
+
+    Остаются строки 2 и 3 (команда B).
+- code: |
+    import pandas as pd
+
+
+    def complete_groups(df):
+        mask = df["value"].notna().groupby(df["team"]).transform("all")
+        return df.loc[mask]
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "B", "B", "C"], dtype="string"),
+        "value": pd.Series([1, None, 2, 3, None], dtype="Float64"),
+    })
+    assert complete_groups(df).index.tolist() == [2, 3]
+    assert complete_groups(df.iloc[:0]).empty
+
+    # те же строки через filter: проще читать, но Python-вызов на каждую группу
+    alt = df.groupby("team").filter(lambda g: g["value"].notna().all())
+    assert alt.index.tolist() == [2, 3]
+
+    # или через список «плохих» команд
+    bad = df.loc[df["value"].isna(), "team"].unique()
+    assert df.loc[~df["team"].isin(bad)].index.tolist() == [2, 3]
+    print("ok")
   lang: python
-- warning: dropna удаляет отдельные строки, а не целые команды. Если team допускает NA, заранее определите его группировку.
+- h: Сравнение подходов
+- p: |-
+    | способ | скорость | замечание |
+    |---|---|---|
+    | transform('all') | векторно | маска на исходном индексе |
+    | filter(lambda) | медленно | вызов на каждую группу |
+    | isin(bad) | векторно | нагляден, но два прохода |
+    | dropna() | — | неверно: режет строки |
+- warning: |-
+    `dropna` удаляет отдельные строки, а не целые команды. Если team может быть NA, groupby по умолчанию отбрасывает такие ключи, transform вернёт для этих строк NaN (маска станет object), и `df.loc[mask]` упадёт с ValueError; используйте `groupby(..., dropna=False)` и заранее решите, считается ли «команда NA» группой.
+- info: |-
+    Уточняющие вопросы:
+    - Как проверить полноту по нескольким колонкам? `df[cols].notna().all(axis=1)` и дальше тот же transform.
+    - Как оставить команды, где пропусков не больше 10%? `isna().groupby(team).transform('mean') <= 0.1`.
+    - Почему transform, а не merge с агрегатом? transform сохраняет индекс и не требует соединения.
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.filter.html

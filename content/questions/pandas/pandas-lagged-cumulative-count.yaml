@@ -6,11 +6,58 @@ companies: []
 question:
 - p: 'Даны user типа string, event_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Добавьте previous_count — число событий этого пользователя, строго предшествующих текущему в порядке (ts,event_id). Верните исходный порядок и индекс. Пример вход A: (id 2,10:00),(id 1,10:00),(id 3,11:00) → [1,0,2]; отдельный B → 0. Тип результата Int64.'
 answer:
-- p: Отсортируйте по user, ts и event_id и примените groupby.cumcount(), затем восстановите исходный порядок по временной позиции.
-- h: Ход решения
-- p: 'Cumcount нумерует строки каждой группы с нуля, поэтому его значение равно числу уже расположенных перед текущей строкой событий. Сортировка задаёт хронологию, а event_id разрешает совпадение времён детерминированно. Группировка по user сбрасывает счётчик для нового пользователя. Временная позиция надёжнее исходного индекса: индекс может повторяться, но положение каждой строки однозначно. После сортировки обратно восстанавливаем исходный индекс. Пустой вход обрабатывается без специальной ветки; временная сложность определяется сортировкой O(n log n), память O(n).'
-- code: "import pandas as pd\n\ndef previous_count(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','ts','event_id'])\n    x['previous_count']=x.groupby('user').cumcount().astype('Int64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'event_id':pd.Series([2,1,3,1],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 10:00Z'],utc=True)})\nassert previous_count(df)['previous_count'].tolist()==[1,0,2,0]\nassert previous_count(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Отсортируйте строки по `(user, ts, event_id)` и вызовите `groupby("user").cumcount()`: он нумерует строки внутри группы с нуля, то есть ровно равен числу событий пользователя перед текущим. Затем верните исходный порядок по сохранённой позиции строки `_pos` и исходный индекс.'
+- h: Как это работает
+- p: 'cumcount не смотрит на значения, только на порядок строк внутри группы, поэтому вся логика задачи живёт в сортировке. `ts` задаёт хронологию, а уникальный внутри пользователя `event_id` детерминированно разрешает ничьи по времени: без него две строки в 10:00 получат номера в зависимости от исходного расположения. groupby по user сбрасывает счётчик для каждого пользователя.'
+- p: |
+    Отсортированный вид примера, cumcount считается сверху вниз внутри user:
+
+    | user | ts | event_id | cumcount |
+    |---|---|---|---|
+    | A | 10:00 | 1 | 0 |
+    | A | 10:00 | 2 | 1 |
+    | A | 11:00 | 3 | 2 |
+    | B | 10:00 | 1 | 0 |
+
+    В исходном порядке (id 2, id 1, id 3, B) это даёт [1, 0, 2, 0].
+- p: 'Почему не просто присвоить результат обратно в df: присваивание Series выравнивается по индексу, а индекс может повторяться, и тогда строки перепутаются или pandas бросит ошибку. Позиция `_pos = range(n)` уникальна всегда, по ней сортируем обратно и ставим `out.index = df.index`. Сложность O(n log n) на сортировку, cumcount линейный, память O(n). Пустой вход проходит без отдельной ветки.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def previous_count(df):
+        x = df.assign(_pos=range(len(df))).sort_values(["user", "ts", "event_id"])
+        x["previous_count"] = x.groupby("user").cumcount().astype("Int64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    def utc(*times):
+        return pd.to_datetime([f"2026-01-01 {t}" for t in times], utc=True)
+
+
+    df = pd.DataFrame(
+        {"user": pd.array(["A", "A", "A", "B"], dtype="string"),
+         "event_id": pd.array([2, 1, 3, 1], dtype="Int64"),
+         "ts": utc("10:00", "10:00", "11:00", "10:00")},
+        index=[0, 0, 1, 1],  # индекс с повторами
+    )
+    out = previous_count(df)
+    print(out["previous_count"].tolist(), out.index.tolist())
+    # если одновременные события не упорядочены: ранг с method="min"
+    tied = df.groupby("user")["ts"].rank(method="min").sub(1).astype("Int64")
+    print(tied.tolist())
+    print(len(previous_count(df.iloc[:0])))
   lang: python
-- warning: Если события с одинаковым временем должны считаться одновременными без порядка, этот контракт и решение нужно изменить. Имя _pos зарезервировано.
+  runnable: true
+  expect: |-
+    [1, 0, 2, 0] [0, 0, 1, 1]
+    [0, 0, 2, 0]
+    0
+- warning: '`df.groupby("user").cumcount()` без предварительной сортировки нумерует строки в порядке файла и даст [0, 1, 2, 0] вместо [1, 0, 2, 0]. Если события с одинаковым ts считаются одновременными, cumcount не подходит: нужен `rank(method="min") - 1`, где обе строки в 10:00 получат 0. Имя `_pos` во входе зарезервировано.'
+- p: '**Уточняющие вопросы интервьюера.** Как посчитать число событий за последние 24 часа, а не за всё время? (`groupby(...).rolling("24h", on="ts", closed="left").count()` по отсортированным данным.) Как считать только события другого типа, например покупки? (cumsum булевой маски по группе со сдвигом на одну строку.) Почему это признак без утечки? (Используются только строго предыдущие события.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumcount.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html

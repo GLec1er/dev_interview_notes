@@ -6,20 +6,77 @@ companies: []
 question:
 - p: 'Дан список слов из строчных латинских букв. Найдите максимальное значение len(a) · len(b) по парам слов, не имеющих общих букв. Если таких пар нет, верните 0. Пример: [«abcw», «baz», «foo», «bar», «xtfn», «abcdef»] → 16 («abcw» и «xtfn»). Пример 2: [«a», «aa», «aaa», «aaaa»] → 0. Слов до 1000.'
 answer:
-- p: Каждое слово кодируем 26-битной маской его букв. Два слова не пересекаются по буквам тогда и только тогда, когда побитовое И их масок равно нулю. Это сводит проверку пары к одной операции за O(1) после предварительной обработки.
+- p: 'Каждое слово кодируем 26-битной маской: бит k установлен, если в слове есть k-я буква алфавита. Два слова не имеют общих букв тогда и только тогда, когда побитовое И их масок равно нулю, — проверка пары становится одной операцией O(1) вместо сравнения множеств. Дальше перебор всех пар: время O(n·L + n²), где L — средняя длина слова.'
 - h: Идея и инвариант
-- p: 'Дополнительно для одной маски достаточно хранить самую длинную длину слова с такой маской: слова-анаграммы дают одну маску, и лишние пары не нужны. Тогда перебор пар идёт по различным маскам (не более 2^26, но на практике не более n). Время O(n·L + m²), где m — число различных масок. Проверка — прямое сравнение множеств букв на случайных наборах слов из пяти букв.'
+- p: 'Маска строится один раз за O(L) на слово: m |= 1 << (ord(ch) − ord("a")). После этого слова как строки больше не нужны — нужны только маска и длина. Повторы букв на маску не влияют, порядок тоже: «abca» и «cab» дают одну маску. Поэтому для каждой маски достаточно хранить наибольшую длину слова с ней, а перебирать пары различных масок. Различных масок m ≤ n, так что время O(n·L + m²); на наборах, где много слов с одинаковым набором букв, это заметно меньше n².'
+- p: |
+    Пример на алфавите a–e (биты записаны как edcba):
+
+    | Слово | Маска | Длина |
+    |---|---|---|
+    | ab | 00011 | 2 |
+    | cd | 01100 | 2 |
+    | abc | 00111 | 3 |
+    | eee | 10000 | 3 |
+
+    ab & cd = 00000 → пара подходит, 2 · 2 = 4. abc & cd = 00100 — общая «c», пара не подходит. abc & eee = 0 → 3 · 3 = 9, это и есть ответ.
 - h: Код
-- code: "import random\n\n\ndef max_product(words):\n    best_len = {}\n    for w in words:\n        m = 0\n        for ch in w:\n            m |= 1 << (ord(ch) - 97)\n        best_len[m] = max(best_len.get(m, 0), len(w))\n    masks = list(best_len)\n    res = 0\n    for i in range(len(masks)):\n        for j in range(i + 1, len(masks)):\n            if masks[i] & masks[j] == 0:\n                res = max(res, best_len[masks[i]] * best_len[masks[j]])\n    return res\n\n\ndef brute(words):\n    res = 0\n    for i in range(len(words)):\n        for j in range(i + 1, len(words)):\n            if not set(words[i]) & set(words[j]):\n                res = max(res, len(words[i]) * len(words[j]))\n    return res\n\n\nassert max_product([\"abcw\", \"baz\", \"foo\", \"bar\", \"xtfn\", \"abcdef\"]) == 16\nassert max_product([\"a\", \"aa\", \"aaa\", \"aaaa\"]) == 0\nfor _ in range(3000):\n    ws = [\"\".join(random.choice(\"abcde\") for _ in range(random.randint(1, 4))) for _ in range(random.randint(0,\
-    \ 7))]\n    assert max_product(ws) == brute(ws), ws\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    def max_product(words):
+        best_len = {}
+        for w in words:
+            m = 0
+            for ch in w:
+                m |= 1 << (ord(ch) - 97)
+            best_len[m] = max(best_len.get(m, 0), len(w))
+        masks = list(best_len)
+        res = 0
+        for i in range(len(masks)):
+            for j in range(i + 1, len(masks)):
+                if masks[i] & masks[j] == 0:
+                    res = max(res, best_len[masks[i]] * best_len[masks[j]])
+        return res
+
+
+    def brute(words):
+        res = 0
+        for i in range(len(words)):
+            for j in range(i + 1, len(words)):
+                if not set(words[i]) & set(words[j]):
+                    res = max(res, len(words[i]) * len(words[j]))
+        return res
+
+
+    def rand_word():
+        return "".join(random.choice("abcde") for _ in range(random.randint(1, 4)))
+
+
+    assert max_product(["abcw", "baz", "foo", "bar", "xtfn", "abcdef"]) == 16
+    assert max_product(["a", "aa", "aaa", "aaaa"]) == 0
+    assert max_product(["ab", "cd", "abc", "eee"]) == 9
+    random.seed(13)
+    for _ in range(3000):
+        ws = [rand_word() for _ in range(random.randint(0, 7))]
+        assert max_product(ws) == brute(ws), ws
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n·L + m²), память O(m).
-- warning: 'Проверка «И равно нулю» — не равенство масок. Слово не должно спариваться с самим собой: перебор идёт по различным индексам (или различным маскам).'
+- p: |
+    | Подход | Проверка пары | Всего |
+    |---|---|---|
+    | Множества букв | O(L) | O(n² · L) |
+    | Битовые маски | O(1) | O(n·L + n²) |
+    | Маски, дубли схлопнуты | O(1) | O(n·L + m²) |
+
+    Память O(m) на словарь масок. Для n = 1000 это около 5·10⁵ проверок пар — мгновенно.
+- warning: 'Условие пары — «И равно нулю», а не равенство масок. Слово не должно спариваться с самим собой: перебираем пары i < j (или различные маски — две одинаковые маски всегда пересекаются, если не пустые). Сдвиг ord(ch) − 97 верен только для строчных латинских букв; для другого алфавита нужна своя нумерация или маска на множестве символов.'
+- info: 'Уточняющие вопросы: как ускорить перебор (отсортировать по убыванию длины и прерывать внутренний цикл, когда len(a) · len(b) уже не больше лучшего); алфавит больше 64 символов (Python-int произвольной длины справится, в языках с фиксированными целыми — массив слов или bitset); тот же приём масок применяют для «подмножество букв» (a & ~b == 0) и в DP по подмножествам.'
 sources:
 - https://leetcode.com/problems/maximum-product-of-word-lengths/
 - https://docs.python.org/3/reference/expressions.html#binary-bitwise-operations

@@ -11,12 +11,65 @@ answer:
     lang: python
     runnable: true
     expect: "<b>\ninside b\n</b>\n<i>\n</i>\nerror"
+  - p: "Внутри декоратор создаёт объект `_GeneratorContextManager`: его `__enter__` вызывает `next(gen)` и возвращает то, что выдал `yield`; `__exit__` при нормальном выходе снова вызывает `next(gen)` и ждёт `StopIteration`, а при исключении делает `gen.throw(exc)`. Если генератор поймал исключение и завершился, оно считается подавленным; если пробросил — летит дальше, как обычно."
+  - h: "Подавление, ExitStack и ошибки протокола"
+  - code: |
+      from contextlib import contextmanager, ExitStack
+
+      @contextmanager
+      def resource(name):
+          print("open", name)
+          try:
+              yield name
+          finally:
+              print("close", name)
+
+      @contextmanager
+      def ignore(exc_type):
+          try:
+              yield
+          except exc_type as e:
+              print("ignored", repr(e))
+
+      with ignore(KeyError):
+          {}["k"]
+
+      names = ["a", "b", "c"]
+      with ExitStack() as stack:
+          opened = [stack.enter_context(resource(n)) for n in names]
+          print("using", opened)
+
+      @contextmanager
+      def twice():
+          yield
+          yield
+
+      try:
+          with twice():
+              pass
+      except RuntimeError as e:
+          print("RuntimeError:", e)
+    lang: python
+    runnable: true
+    expect: |
+      ignored KeyError('k')
+      open a
+      open b
+      open c
+      using ['a', 'b', 'c']
+      close c
+      close b
+      close a
+      RuntimeError: generator didn't stop
   - h: "Полезные инструменты"
   - code: "from contextlib import suppress, ExitStack, closing, redirect_stdout\nimport io\n\nwith suppress(ZeroDivisionError):\n    1 / 0\nprint(\"suppressed\")\n\nbuf = io.StringIO()\nwith redirect_stdout(buf):\n    print(\"hidden\")\nprint(repr(buf.getvalue()))\n\nwith ExitStack() as stack:\n    stack.callback(print, \"first registered\")\n    stack.callback(print, \"second registered\")\n    print(\"body\")\n"
     lang: python
     runnable: true
     expect: "suppressed\n'hidden\\n'\nbody\nsecond registered\nfirst registered"
-  - p: "`ExitStack` нужен, когда число менеджеров заранее неизвестно (открыть список файлов) или нужна условная регистрация. Колбэки выполняются в обратном порядке. `closing` вызывает `.close()` у объектов без поддержки `with`."
-  - warning: "Если не обернуть `yield` в `try/finally`, при исключении код очистки не выполнится: исключение прервёт генератор прямо на `yield`. Также `@contextmanager` нельзя использовать с генератором, делающим несколько `yield`, это `RuntimeError`."
+  - p: "Что есть в `contextlib`:\n\n| Инструмент | Зачем |\n|---|---|\n| `suppress(*exc)` | игнорировать исключения |\n| `closing(obj)` | вызвать `obj.close()` на выходе |\n| `redirect_stdout(f)` | перенаправить `print` |\n| `nullcontext(x)` | заглушка для условного `with` |\n| `ExitStack` | N менеджеров, известных в рантайме |\n| `chdir(path)` | сменить cwd, 3.11+ |\n| `asynccontextmanager` | то же для `async with` |"
+  - p: "`ExitStack` нужен, когда число менеджеров заранее неизвестно (открыть список файлов) или регистрация условная. `enter_context` входит в менеджер и запоминает его `__exit__`, `callback` регистрирует произвольную функцию; на выходе всё вызывается в обратном порядке, и если один шаг упал, остальные всё равно выполняются. `stack.pop_all()` переносит зарегистрированную очистку в новый стек: так пишут «открой всё или ничего» — при ошибке посередине уже открытое закроется, а при успехе ресурсы уходят вызывающему."
+  - warning: "Если не обернуть `yield` в `try/finally`, при исключении код очистки не выполнится: исключение прервёт генератор прямо на `yield`. Генератор обязан сделать ровно один `yield`: без него будет `RuntimeError: generator didn't yield`, второй `yield` после нормального выхода — `generator didn't stop`. Объект `tag(\"b\")` одноразовый: второй `with` по нему не войдёт, создавайте новый вызовом функции."
+  - info: "Объект из `@contextmanager` годится и как декоратор (`@tag(\"b\")` над функцией): он наследует `ContextDecorator` и на каждый вызов функции пересоздаёт генератор."
+  - p: "Уточняющие вопросы интервьюера: как подавить исключение в генераторном менеджере; почему очистка в `finally`, а не просто после `yield`; как открыть 100 файлов и гарантированно закрыть уже открытые при ошибке на 57-м; чем `nullcontext` удобнее `if/else` с двумя `with`."
 sources:
   - https://docs.python.org/3/library/contextlib.html

@@ -20,7 +20,7 @@ question:
   lang: python
 - p: Ускорьте функцию до O(n) и покажите, чем неверна «очевидная» версия через словарное включение.
 answer:
-- p: 'Оптимизация без изменения поведения — самый частый запрос к ассистенту и самый частый источник тихих багов. «Очевидная» замена на словарное включение выглядит идеально: ключи уникальны, значения последние. Но у словаря позиция ключа определяется первой вставкой, а исходная функция ставит событие на место последнего появления. Различие видно только на входе вида `a1, b1, a2`.'
+- p: 'Оптимизация без изменения поведения — самый частый запрос к ассистенту и самый частый источник тихих багов. «Очевидная» замена на словарное включение выглядит идеально: ключи уникальны, значения последние. Но у словаря позиция ключа определяется первой вставкой, а исходная функция ставит событие на место последнего появления. Различие видно только на входе вида `a1, b1, a2`. Верный O(n)-патч перед присваиванием делает `pop` ключа, чтобы событие переехало в конец порядка.'
 - h: Контракт вместо расплывчатой фразы
 - p: '- Значение для `id` — последнее; позиция — позиция последнего вхождения. Это не очевидно из имени функции, поэтому это пункт контракта, а не «деталь реализации».
 
@@ -28,23 +28,116 @@ answer:
 
     - Входной список не мутируется; возвращается новый список.
 
-    - Время O(n) и память O(k) по числу уникальных `id`; `list.remove` ищет по равенству словарей, что и даёт O(n²) и ещё может удалить не тот равный элемент.
+    - Время O(n) и память O(k) по числу уникальных `id`; `list.remove` на каждом дубле линейно ищет элемент (сравнивая словари) и сдвигает хвост списка, отсюда O(n²) на входе с большим числом повторов.
 
     - Тест на порядок обязателен: без него «ускорение» проходит все остальные проверки.'
-- h: Сначала падающий тест
+- h: Сначала тест, различающий порядки
 - p: 'Характеризационные тесты зелёные на исходнике. Ключевой — `test_last_occurrence_position`: он различает два порядка. Проверьте полезность тестов мутацией: замените тело на словарное включение — должен покраснеть именно этот тест. Если красных нет, добавьте случай `a, b, a`.'
 - h: Минимальный патч
 - p: 'Для сдвига ключа в конец порядка словарь нужно «переставить»: `pop` перед присваиванием удаляет старую позицию, новая вставка идёт в конец. Всё за O(1) амортизированно на событие; `dict` сохраняет порядок вставки.'
 - code: "def dedupe_events(events):\n    latest = {}\n    for e in events:\n        latest.pop(e[\"id\"], None)\n        latest[e[\"id\"]] = e\n    return list(latest.values())\n"
   lang: python
+- p: |
+    Трассировка на входе `a1, b1, a2` (буква — `id`):
+
+    | Событие | Исходник: `out` | Словарь с `pop` | Включение |
+    |---|---|---|---|
+    | a1 | [a1] | {a: a1} | {a: a1} |
+    | b1 | [a1, b1] | {a: a1, b: b1} | {a: a1, b: b1} |
+    | a2 | [b1, a2] | {b: b1, a: a2} | **{a: a2, b: b1}** |
+    | итог | [b1, a2] | [b1, a2] | [a2, b1] |
+- p: 'Другой O(n)-вариант без `pop`: пройти вход с конца, оставить первое встреченное событие каждого `id` и развернуть результат. Он тоже сохраняет позицию последнего вхождения, но читается хуже и требует второго разворота.'
 - h: Типичный неверный патч ассистента
 - p: 'Включение `{e["id"]: e for e in events}` перезаписывает значение, но не сдвигает ключ: для `a1, b1, a2` вернётся `[a2, b1]`. Выглядит как «то же самое, только быстрее», проходит тесты на значение и на отсутствие дублей; красным становится единственный тест на позицию.'
 - code: "def dedupe_events(events):\n    return list({e[\"id\"]: e for e in events}.values())\n"
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef dedupe_events(events):\n    seen = {}\n    out = []\n    for e in events:\n        if e[\"id\"] in seen:\n            out.remove(seen[e[\"id\"]])\n        seen[e[\"id\"]] = e\n        out.append(e)\n    return out\n'''\n\n# --- верный патч\nGOOD = r'''\ndef dedupe_events(events):\n    latest = {}\n    for e in events:\n        latest.pop(e[\"id\"], None)\n        latest[e[\"id\"]] = e\n    return list(latest.values())\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef dedupe_events(events):\n    return list({e[\"id\"]: e for e in events}.values())\n'''\n\n# --- тесты, определяющие\
-    \ готовность\nTESTS = r'''\ndef test_last_occurrence_value():\n    a1 = {\"id\": 1, \"v\": \"old\"}\n    a2 = {\"id\": 1, \"v\": \"new\"}\n    assert dedupe_events([a1, a2]) == [a2]\n\n\ndef test_last_occurrence_position():\n    a1 = {\"id\": \"a\", \"v\": 1}\n    b1 = {\"id\": \"b\", \"v\": 1}\n    a2 = {\"id\": \"a\", \"v\": 2}\n    assert dedupe_events([a1, b1, a2]) == [b1, a2]\n\n\ndef test_no_duplicates_preserved():\n    ev = [{\"id\": i} for i in range(5)]\n    assert dedupe_events(ev) == ev\n\n\ndef test_input_not_mutated_and_same_objects():\n    a1 = {\"id\": 1, \"v\": 1}\n    a2 = {\"id\": 1, \"v\": 2}\n    src = [a1, a2]\n    out = dedupe_events(src)\n    assert src == [a1, a2]\n    assert out[0] is a2\n\n\ndef test_empty():\n    assert dedupe_events([]) == []\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_last_occurrence_position'}\nprint(\"ok\")\n"
+- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: тесты характеризационные, поэтому исходник и верный патч проходят всё, а неверный падает только на тесте позиции.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+    # --- исходный модуль
+    ORIG = r'''
+    def dedupe_events(events):
+        seen = {}
+        out = []
+        for e in events:
+            if e["id"] in seen:
+                out.remove(seen[e["id"]])
+            seen[e["id"]] = e
+            out.append(e)
+        return out
+    '''
+
+    # --- верный патч
+    GOOD = r'''
+    def dedupe_events(events):
+        latest = {}
+        for e in events:
+            latest.pop(e["id"], None)
+            latest[e["id"]] = e
+        return list(latest.values())
+    '''
+
+    # --- неверный патч ассистента
+    BAD = r'''
+    def dedupe_events(events):
+        return list({e["id"]: e for e in events}.values())
+    '''
+
+    # --- тесты, определяющие готовность
+    TESTS = r'''
+    def test_last_occurrence_value():
+        a1 = {"id": 1, "v": "old"}
+        a2 = {"id": 1, "v": "new"}
+        assert dedupe_events([a1, a2]) == [a2]
+
+
+    def test_last_occurrence_position():
+        a1 = {"id": "a", "v": 1}
+        b1 = {"id": "b", "v": 1}
+        a2 = {"id": "a", "v": 2}
+        assert dedupe_events([a1, b1, a2]) == [b1, a2]
+
+
+    def test_no_duplicates_preserved():
+        ev = [{"id": i} for i in range(5)]
+        assert dedupe_events(ev) == ev
+
+
+    def test_input_not_mutated_and_same_objects():
+        a1 = {"id": 1, "v": 1}
+        a2 = {"id": 1, "v": 2}
+        src = [a1, a2]
+        out = dedupe_events(src)
+        assert src == [a1, a2]
+        assert out[0] is a2
+
+
+    def test_empty():
+        assert dedupe_events([]) == []
+    '''
+
+    assert failed(ORIG, TESTS) == set()
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == {'test_last_occurrence_position'}
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -60,6 +153,7 @@ answer:
     - Нет бенчмарка без корректности: скорость сравнивают только после зелёных тестов.'
 - info: 'Промпт после уточнения: «Ускорь dedupe_events до O(n). Поведение сохрани: последнее значение для id и позиция последнего вхождения, те же объекты, вход не мутировать. Запусти приложенные тесты до и после и прокомментируй, что отличает твой вариант от dict-comprehension».'
 - warning: Типичная ошибка — считать, что «ускорение» должно только отдавать то же множество результатов. Порядок в Python-контейнерах — часть наблюдаемого поведения, и клиенты на него опираются.
+- info: 'Уточняющие вопросы интервьюера: почему порядок ключей в `dict` вообще гарантирован (с Python 3.7 это часть спецификации языка, в 3.6 — деталь CPython); что изменится, если события приходят потоком и не помещаются в память (нужен буфер с окном по времени и решение, что считать «последним»); как ведёт себя функция на событии без `id` (сейчас `KeyError` и в исходнике, и в патче — это тоже поведение, которое стоит закрепить тестом).'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#dict.pop
 - https://docs.python.org/3/library/stdtypes.html#dict

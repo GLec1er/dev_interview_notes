@@ -6,11 +6,61 @@ companies: []
 question:
 - p: Дан DataFrame id типа Int64 и четыре nullable-столбца a_old, b_old, a_new, b_new типа string. Для каждой строки верните список имён полей a и b, значения которых изменились; два NA равны, NA и известное значение различаются. Сохраняйте порядок a,b, порядок строк и индекс. Пример old=(x,NA), new=(y,NA) → ['a']; old=(NA,x), new=(z,NA) → ['a','b'].
 answer:
-- p: Для каждой пары старого и нового столбца постройте маску равенства с отдельной обработкой двух NA, затем сформируйте список имён для каждой строки.
-- h: Ход решения
-- p: Обычное сравнение nullable-строк может вернуть NA, а не False, поэтому равенство задаём как «оба пропущены или сравнение равно True», заполнив неопределённые сравнения False. Для каждого поля инвертируем маску и добавляем имя в установленном порядке. Два независимых поля не сводятся к сравнению всей строки без оговорки о пропусках. Возвращаем Series списков с тем же индексом; одинаковые id не влияют на результат, поскольку сравнение построчное. Для пустого DataFrame результат пустой. Реализация с явным циклом по двум полям остаётся простой при фиксированном небольшом наборе полей.
-- code: "import pandas as pd\n\ndef changed_columns(df):\n    masks=[]\n    for name in ('a','b'):\n        old,new=df[name+'_old'],df[name+'_new']\n        same=(old.isna() & new.isna()) | old.eq(new).fillna(False)\n        masks.append(~same)\n    values=[[name for name,flag in zip(('a','b'),flags) if flag] for flags in zip(*(m.tolist() for m in masks))]\n    return pd.Series(values,index=df.index,dtype='object')\n\ndf=pd.DataFrame({'id':pd.Series([1,2],dtype='Int64'),'a_old':pd.Series(['x',None],dtype='string'),'b_old':pd.Series([None,'x'],dtype='string'),'a_new':pd.Series(['y','z'],dtype='string'),'b_new':pd.Series([None,None],dtype='string')})\nassert changed_columns(df).tolist()==[['a'],['a','b']]\nassert changed_columns(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Для каждой пары `<поле>_old` / `<поле>_new` постройте маску «значение не изменилось» с явной обработкой NA: равны, если оба NA или сравнение дало True. Инвертируйте маски и для каждой строки соберите список имён полей, где флаг истинен, в порядке a, b. Результат — Series списков на исходном индексе.
+- h: Почему обычного сравнения мало
+- p: |-
+    У nullable-типов `old.eq(new)` возвращает NA, если хотя бы одна сторона NA. Значит, два NA дают не True, а NA, а «NA против значения» — тоже NA вместо False. Поэтому равенство собираем из двух частей: `(old.isna() & new.isna()) | old.eq(new).fillna(False)`.
+
+    | old | new | eq | same | изменилось |
+    |---|---|---|---|---|
+    | x | y | False | False | да |
+    | x | x | True | True | нет |
+    | NA | NA | NA | True | нет |
+    | NA | z | NA | False | да |
+    | x | NA | NA | False | да |
+- p: |-
+    Дальше всё построчно: флаги изменений для a и b складываются в таблицу на исходном индексе, и для каждой строки берутся имена с True. Порядок полей задаёт кортеж FIELDS, поэтому `['a', 'b']` никогда не станет `['b', 'a']`. Одинаковые id на результат не влияют — сравниваются колонки внутри одной строки. Пустой DataFrame даёт пустую Series. Сравнение векторное, O(n × число полей); Python-цикл остаётся только на сборку списков.
+- code: |
+    import pandas as pd
+
+    FIELDS = ("a", "b")
+
+
+    def changed_columns(df):
+        flags = pd.DataFrame(index=df.index)
+        for name in FIELDS:
+            old, new = df[f"{name}_old"], df[f"{name}_new"]
+            same = (old.isna() & new.isna()) | old.eq(new).fillna(False)
+            flags[name] = ~same
+        values = [[n for n, f in zip(FIELDS, row) if f]
+                  for row in flags.itertuples(index=False)]
+        return pd.Series(values, index=df.index, dtype="object")
+
+
+    def s(*values):
+        return pd.Series(values, dtype="string")
+
+
+    df = pd.DataFrame({
+        "id": pd.Series([1, 2, 3], dtype="Int64"),
+        "a_old": s("x", None, "q"), "b_old": s(None, "x", None),
+        "a_new": s("y", "z", "q"), "b_new": s(None, None, None),
+    })
+    df.index = [10, 20, 30]  # нестандартный индекс должен сохраниться
+    res = changed_columns(df)
+    assert res.tolist() == [["a"], ["a", "b"], []]
+    assert res.index.tolist() == [10, 20, 30]
+    assert changed_columns(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: Сравнение NA с NA не даёт обычного True. Не теряйте порядок имён полей при формировании списка.
+- warning: |-
+    `NA == NA` не даёт True, а `!=` с NA не даёт True: без явной обработки поле, ставшее NA, не будет отмечено как изменённое. Не заменяйте NA «заглушкой» вроде пустой строки перед сравнением — заглушка может совпасть с реальным значением (`''` против NA). Не теряйте порядок имён полей: собирайте список по фиксированному кортежу, а не по множеству.
+- info: |-
+    Уточняющие вопросы:
+    - Есть ли готовый инструмент? `DataFrame.compare` сравнивает две таблицы одинаковой формы и считает пару NA равной, но возвращает значения self/other, а не список имён.
+    - Считать ли изменением `'X'` → `'x'` или лишние пробелы? Если нет — нормализуйте `str.strip().str.lower()` до сравнения.
+    - Как масштабировать на 50 полей? Тот же цикл по списку полей; сравнение векторное, а сборку списков можно заменить на `flags.apply(lambda r: list(r.index[r]), axis=1)` или хранить флаги как широкую булеву таблицу.
 sources:
 - https://pandas.pydata.org/docs/user_guide/missing_data.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.compare.html

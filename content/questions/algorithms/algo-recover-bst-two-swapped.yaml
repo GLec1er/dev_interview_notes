@@ -6,29 +6,145 @@ companies: []
 question:
 - p: 'В двоичном дереве поиска с различными ключами значения двух вершин по ошибке поменялись местами (структура не менялась). Исправьте дерево обменом значений ровно двух вершин; ключи и ссылки остальных не трогать. Желательно O(h) памяти (Morris-обход даёт O(1)). Пример: дерево 3 (слева 1, справа 4, у которого слева 2) даёт in-order 1, 3, 2, 4: поменять 3 и 2, получится 1, 2, 3, 4. Дерево 2 (слева 3, справа 1) даёт in-order 3, 2, 1: поменять 3 и 1.'
 answer:
-- p: 'Делаем in-order обход: в корректном BST он строго возрастает. Если поменяли две вершины, в последовательности будет одно или два «падения» (prev > cur). Первой неправильной считаем prev при первом падении, второй считаем cur при последнем падении, затем меняем их значения. Время O(n), память O(h).'
+- p: 'Делаем in-order обход: в корректном BST он строго возрастает. После обмена двух значений в этой последовательности появляется одно или два «падения» (prev > cur). Первая ошибочная вершина — prev на первом падении, вторая — cur на последнем падении; меняем их значения местами. Время O(n), память O(h) на стек или O(1) с обходом Морриса.'
 - h: Идея и инвариант
-- p: 'Инвариант: in-order корректного BST строго возрастает. Обмен двух значений в возрастающей последовательности порождает одно падение, если они стояли рядом (…, 2, 3, … превращается в …, 3, 2, …), и два падения в остальных случаях (1, 5, 3, 4, 2: падения 5>3 и 4>2).
-
-
-    При одном падении ошибочная пара это prev и cur этого падения. При двух падениях неправильные элементы — большее значение на первом падении (prev в первый раз) и меньшее на втором (cur во второй раз). Универсальный код: на каждом падении, если first пуст, записываем first = prev; во всех случаях second = cur. Тогда для одного падения first и second образуют ту самую пару, а для двух first берётся из первого, second из последнего.
-
-
-    Меняем только значения, а не вершины: так проще и ссылки остаются прежними. Эталон в проверке: строим случайное BST, берём его in-order список вершин, меняем значения двух случайных, в том числе соседних, восстанавливаем и сравниваем с отсортированным множеством ключей.
-
-
-    Вариант Morris: временно связываем предшественника с текущей вершиной (threaded tree), память O(1), но дерево на время обхода меняется, поэтому в многопоточном коде небезопасно. Вариант с тремя и более перестановками решается уже сортировкой значений и перезаписью (O(n) памяти).'
+- p: 'Инвариант: in-order корректного BST — отсортированная последовательность ключей. Обмен двух значений в ней даёт:'
+- p: |-
+    - **одно падение**, если элементы стояли рядом: …, 2, 3, … превращается в …, 3, 2, …;
+    - **два падения** в остальных случаях: 1, 2, 3, 4, 5 после обмена 2 и 5 становится 1, 5, 3, 4, 2 с падениями 5 > 3 и 4 > 2.
+- p: 'При двух падениях лишним является большее значение на первом падении (prev) и меньшее на втором (cur). Универсальное правило: на каждом падении, если first ещё пуст, записываем first = prev, и всегда записываем second = cur. При одном падении first и second — пара этого падения, при двух first берётся из первого, second — из последнего. Меняем только значения, а не сами вершины: ссылки и структура дерева остаются прежними.'
+- diagram: |
+    flowchart TB
+      R["3"] -->|"лево"| L["5 (должно быть 2)"]
+      R -->|"право"| Q["2 (должно быть 5)"]
+      L -->|"лево"| LL["1"]
+      Q -->|"лево"| QL["4"]
+  caption: 'Дерево, где поменяли 2 и 5: его in-order обход 1, 5, 3, 4, 2.'
+- h: Трассировка in-order
+- p: |-
+    | prev | cur | Падение? | first | second |
+    |---|---|---|---|---|
+    | — | 1 | — | — | — |
+    | 1 | 5 | нет | — | — |
+    | 5 | 3 | да | 5 | 3 |
+    | 3 | 4 | нет | 5 | 3 |
+    | 4 | 2 | да | 5 | 2 |
+- p: 'Меняем значения в вершинах first (5) и second (2) — дерево снова корректно. Если бы мы перезаписывали first на каждом падении, получили бы пару 4 и 2 и испортили дерево ещё сильнее.'
 - h: Код
-- code: "import random\n\n\nclass Node:\n    def __init__(self, val):\n        self.val = val\n        self.left = None\n        self.right = None\n\n\ndef insert(root, val):\n    if root is None:\n        return Node(val)\n    cur = root\n    while True:\n        if val < cur.val:\n            if cur.left is None:\n                cur.left = Node(val)\n                return root\n            cur = cur.left\n        else:\n            if cur.right is None:\n                cur.right = Node(val)\n                return root\n            cur = cur.right\n\n\ndef inorder_nodes(root):\n    stack, node, res = [], root, []\n    while stack or node:\n        while node:\n            stack.append(node)\n            node = node.left\n        node = stack.pop()\n        res.append(node)\n        node = node.right\n    return res\n\n\ndef recover(root):\n    stack, node, prev = [], root, None\n    first = second = None\n    while stack or node:\n        while node:\n            stack.append(node)\n\
-    \            node = node.left\n        node = stack.pop()\n        if prev and prev.val > node.val:\n            if first is None:\n                first = prev\n            second = node\n        prev = node\n        node = node.right\n    first.val, second.val = second.val, first.val\n\n\nroot = None\nroot = Node(3)\nroot.left = Node(1)\nroot.right = Node(4)\nroot.right.left = Node(2)       # 2 и 3 перепутаны местами\nrecover(root)\nassert [n.val for n in inorder_nodes(root)] == [1, 2, 3, 4]\nroot = Node(2)\nroot.left = Node(3)\nroot.right = Node(1)             # обход 3, 2, 1: два нарушения порядка\nrecover(root)\nassert [n.val for n in inorder_nodes(root)] == [1, 2, 3]\n\nfor _ in range(1000):\n    vals = random.sample(range(100), random.randint(2, 20))\n    root = None\n    for v in vals:\n        root = insert(root, v)\n    nodes = inorder_nodes(root)\n    i, j = random.sample(range(len(nodes)), 2)\n    nodes[i].val, nodes[j].val = nodes[j].val, nodes[i].val\n    recover(root)\n\
-    \    assert [n.val for n in inorder_nodes(root)] == sorted(vals)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    class Node:
+        def __init__(self, val):
+            self.val = val
+            self.left = None
+            self.right = None
+
+
+    def insert(root, val):
+        if root is None:
+            return Node(val)
+        cur = root
+        while True:
+            side = "left" if val < cur.val else "right"
+            nxt = getattr(cur, side)
+            if nxt is None:
+                setattr(cur, side, Node(val))
+                return root
+            cur = nxt
+
+
+    def inorder_nodes(root):
+        stack, node, res = [], root, []
+        while stack or node:
+            while node:
+                stack.append(node)
+                node = node.left
+            node = stack.pop()
+            res.append(node)
+            node = node.right
+        return res
+
+
+    def recover(root):  # итеративный in-order, память O(h)
+        stack, node, prev = [], root, None
+        first = second = None
+        while stack or node:
+            while node:
+                stack.append(node)
+                node = node.left
+            node = stack.pop()
+            if prev and prev.val > node.val:
+                if first is None:
+                    first = prev
+                second = node
+            prev = node
+            node = node.right
+        first.val, second.val = second.val, first.val
+
+
+    def recover_morris(root):  # обход Морриса, память O(1)
+        node, prev, first, second = root, None, None, None
+        while node:
+            if node.left is None:
+                visit = node
+                node = node.right
+            else:
+                pred = node.left
+                while pred.right and pred.right is not node:
+                    pred = pred.right
+                if pred.right is None:
+                    pred.right = node  # временная нить назад к node
+                    node = node.left
+                    continue
+                pred.right = None  # левое поддерево пройдено, убираем нить
+                visit = node
+                node = node.right
+            if prev and prev.val > visit.val:
+                if first is None:
+                    first = prev
+                second = visit
+            prev = visit
+        first.val, second.val = second.val, first.val
+
+
+    root = Node(3)
+    root.left = Node(1)
+    root.right = Node(4)
+    root.right.left = Node(2)  # in-order 1, 3, 2, 4: одно падение
+    recover(root)
+    assert [n.val for n in inorder_nodes(root)] == [1, 2, 3, 4]
+
+    random.seed(8)
+    for fix in (recover, recover_morris):
+        for _ in range(1000):
+            vals = random.sample(range(100), random.randint(2, 20))
+            root = None
+            for v in vals:
+                root = insert(root, v)
+            nodes = inorder_nodes(root)
+            i, j = random.sample(range(len(nodes)), 2)
+            nodes[i].val, nodes[j].val = nodes[j].val, nodes[i].val
+            fix(root)
+            assert [n.val for n in inorder_nodes(root)] == sorted(vals)
+            assert inorder_nodes(root) == nodes  # структура не изменилась
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n). Память O(h) для стека (O(1) в варианте Morris).
-- warning: 'Ошибки: искать только первое падение и пропустить второе; обновлять first на каждом падении, а не только на первом; сравнивать значения с корнем, а не с предыдущим в in-order порядке (ложные ответы на ветвящихся деревьях, потому что условие «левый < корень < правый» локально недостаточно); рекурсией переполнять стек на цепочке.'
+- p: |-
+    | Подход | Время | Память |
+    |---|---|---|
+    | Выписать значения, отсортировать, записать обратно | O(n log n) | O(n) |
+    | In-order со стеком или рекурсией | O(n) | O(h) |
+    | Обход Морриса | O(n) | O(1) |
+- p: 'Обход Морриса временно прошивает дерево: правый указатель предшественника направляется на текущую вершину, чтобы вернуться без стека, а при втором проходе нить убирается. Каждое ребро проходится не больше двух раз, поэтому время остаётся O(n). Минус — дерево на время обхода изменено, так что из других потоков его читать нельзя.'
+- warning: 'Ошибки: искать только первое падение и пропустить второе; обновлять first на каждом падении, а не только на первом; сравнивать вершину только с её родителем или корнем — локальное условие «левый < корень < правый» не ловит нарушения между поддеревьями; рекурсивный обход на вырожденном дереве-цепочке переполняет стек вызовов (в Python лимит около 1000). В обходе Морриса нельзя прерываться посреди: если выйти до конца, нити останутся в дереве.'
+- info: 'Уточняющие вопросы интервьюера: что делать, если перепутано больше двух значений (сортировка значений и перезапись по in-order, O(n log n)); как проверить, что дерево вообще является BST (тот же in-order с проверкой возрастания или рекурсия с границами (low, high)); что меняется при повторяющихся ключах (нужна договорённость, в какое поддерево идут равные, и сравнения становятся нестрогими).'
 sources:
 - https://docs.python.org/3/tutorial/datastructures.html#using-lists-as-stacks
+- https://leetcode.com/problems/recover-binary-search-tree/
+- https://en.wikipedia.org/wiki/Tree_traversal

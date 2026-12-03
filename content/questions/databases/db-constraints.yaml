@@ -6,13 +6,61 @@ companies: []
 question:
   - p: "Перечислите ограничения (constraints) в SQL и зачем они нужны, если есть проверки в коде."
 answer:
-  - p: "Основные ограничения: `NOT NULL`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK`, а в PostgreSQL также `EXCLUDE`. Они гарантируют корректность данных на уровне СУБД независимо от того, какой сервис пишет, и проверяются атомарно, без гонок, в отличие от проверки в приложении «сначала SELECT, затем INSERT»."
+  - p: "Основные ограничения: `NOT NULL`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK`, а в PostgreSQL также `EXCLUDE`. Они гарантируют корректность данных на уровне СУБД независимо от того, какой сервис или скрипт пишет, и проверяются атомарно, без гонок, в отличие от проверки в приложении «сначала SELECT, затем INSERT»."
+  - h: "Виды ограничений"
+  - p: |-
+      | Ограничение | Гарантирует | Пример |
+      |---|---|---|
+      | `NOT NULL` | значение задано | `email text NOT NULL` |
+      | `UNIQUE` | нет дублей | `UNIQUE (sku)` |
+      | `PRIMARY KEY` | `UNIQUE` + `NOT NULL` | `id bigint PRIMARY KEY` |
+      | `FOREIGN KEY` | ссылка существует | `REFERENCES products` |
+      | `CHECK` | условие на строку | `CHECK (price >= 0)` |
+      | `EXCLUDE` | нет конфликта пар строк | брони не пересекаются |
   - h: "Пример"
-  - code: "CREATE TABLE products (\n  id int PRIMARY KEY,\n  price numeric(10,2) NOT NULL CHECK (price >= 0),\n  sku text NOT NULL UNIQUE\n);\nDO $$ BEGIN\n  INSERT INTO products VALUES (1, -5, 'a');\nEXCEPTION WHEN check_violation THEN RAISE NOTICE 'bad price'; END $$;\nSELECT count(*) FROM products;\n"
+  - p: "Каждая неверная вставка ниже падает с ошибкой своего типа, и в таблице остаётся только корректная строка. Блоки `DO` с `EXCEPTION` нужны лишь затем, чтобы скрипт продолжился после ошибки."
+  - code: |
+      CREATE TABLE products (
+        id int PRIMARY KEY,
+        price numeric(10,2) NOT NULL CHECK (price >= 0),
+        sku text NOT NULL UNIQUE
+      );
+      CREATE TABLE order_items (
+        id int PRIMARY KEY,
+        product_id int NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
+        qty int NOT NULL CHECK (qty > 0)
+      );
+      INSERT INTO products VALUES (1, 10, 'a');
+      DO $$ BEGIN
+        INSERT INTO products VALUES (2, -5, 'b');
+      EXCEPTION WHEN check_violation THEN RAISE NOTICE 'bad price'; END $$;
+      DO $$ BEGIN
+        INSERT INTO products VALUES (3, 5, 'a');
+      EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'duplicate sku'; END $$;
+      DO $$ BEGIN
+        INSERT INTO order_items VALUES (1, 99, 1);
+      EXCEPTION WHEN foreign_key_violation THEN RAISE NOTICE 'no product'; END $$;
+      SELECT count(*) FROM products;
     lang: sql
     runnable: true
-    expect: "0\n"
-  - p: "`EXCLUDE` обобщает уникальность: например, запрещает пересекающиеся интервалы бронирования одного номера (`EXCLUDE USING gist (room WITH =, during WITH &&)`). Ограничения можно объявлять `DEFERRABLE`, чтобы проверять в конце транзакции."
-  - warning: "Проверка в приложении не заменяет ограничение: при двух конкурентных запросах оба пройдут `SELECT` и оба вставят дубль. Проверка в коде нужна для понятных сообщений об ошибках, ограничение — для гарантии."
+    expect: "1\n"
+  - h: "Почему проверки в коде недостаточно"
+  - diagram: |
+      sequenceDiagram
+        participant A as Запрос A
+        participant DB as База
+        participant B as Запрос B
+        A->>DB: SELECT ... WHERE sku = 'x'
+        DB-->>A: пусто
+        B->>DB: SELECT ... WHERE sku = 'x'
+        DB-->>B: пусто
+        A->>DB: INSERT sku = 'x'
+        B->>DB: INSERT sku = 'x'
+        Note over DB: без UNIQUE — два дубля,<br/>с UNIQUE — ошибка у B
+    caption: "Оба запроса проверили условие до вставки и оба увидели «можно». Атомарно проверить может только сама база."
+  - p: "`EXCLUDE` обобщает уникальность: например, запрещает пересекающиеся интервалы бронирования одного номера (`EXCLUDE USING gist (room WITH =, during WITH &&)`, для `=` по обычному столбцу нужно расширение `btree_gist`). Внешние ключи задают поведение при удалении родителя: `RESTRICT`, `CASCADE`, `SET NULL`. Ограничения `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY` и `EXCLUDE` можно объявить `DEFERRABLE`, чтобы проверять в конце транзакции, например при взаимных ссылках."
+  - warning: "Проверка в приложении не заменяет ограничение: при двух конкурентных запросах оба пройдут `SELECT` и оба вставят дубль. Проверка в коде нужна для понятных сообщений об ошибках, ограничение — для гарантии. Обрабатывайте ошибку нарушения (`23505` для `UNIQUE`) или используйте `INSERT ... ON CONFLICT`."
+  - info: "`UNIQUE` по умолчанию допускает несколько `NULL`, потому что `NULL` не равен `NULL`. В PostgreSQL 15 появилось `UNIQUE NULLS NOT DISTINCT`, которое считает `NULL` одинаковыми. Ещё один нюанс: PostgreSQL не создаёт индекс на ссылающемся столбце внешнего ключа, и без него удаление родителя сканирует всю дочернюю таблицу."
 sources:
   - https://www.postgresql.org/docs/15/ddl-constraints.html
+  - https://www.postgresql.org/docs/15/sql-createtable.html

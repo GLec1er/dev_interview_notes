@@ -6,11 +6,58 @@ companies: []
 question:
 - p: 'Дан DataFrame team типа string, member типа string, score типа Float64. team и member заполнены; участники могут иметь одинаковые имена, строки различны. Верните все строки с максимальным известным score в своей команде, включая ничьи. Команда без известных score не выводится. Результат отсортируйте по team и member, исходный индекс сбросьте. Пример A: (Ann,5),(Bob,5),(Cal,NA) → Ann и Bob; B: (Dan,NA) → нет строк.'
 answer:
-- p: Вычислите максимум score по команде через transform('max') и оставьте строки, где известный score равен этому максимуму.
-- h: Ход решения
-- p: Transform возвращает групповой максимум на каждой строке без потери отдельных участников. Сравнение оставляет все равные максимуму значения; в отличие от idxmax оно не выбирает одного победителя при ничьей. Для группы только с NA максимум отсутствует, поэтому её строки явно исключаются маской notna. Имена не используются как уникальные ключи и не приводят к схлопыванию одинаковых строк. Сортировка по team и member задаёт порядок по этим полям; при полном совпадении ключей относительный порядок не существенен. Пустая таблица даёт пустой результат.
-- code: "import pandas as pd\n\ndef top_members(df):\n    maximum=df.groupby('team')['score'].transform('max')\n    mask=df['score'].notna() & df['score'].eq(maximum).fillna(False)\n    return df.loc[mask].sort_values(['team','member']).reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B'],dtype='string'),'member':pd.Series(['Ann','Bob','Cal','Dan'],dtype='string'),'score':pd.Series([5,5,None,None],dtype='Float64')})\nassert top_members(df)['member'].tolist()==['Ann','Bob']\nassert top_members(df.iloc[3:]).empty\nassert top_members(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Посчитайте максимум команды `groupby("team")["score"].transform("max")` — он встанет на каждую строку — и оставьте строки, где `score` равен этому максимуму. Сравнение сохраняет всех участников с равным лучшим результатом, а команды только с NA отпадают сами: их максимум NA, и равенство не выполняется.'
+- h: Почему transform, а не idxmax
+- p: '`idxmax` возвращает **одну** метку на группу, поэтому при ничьей теряет остальных победителей, а на группе только из NA в свежих версиях pandas падает с `ValueError`. `transform("max")` не схлопывает группы и даёт столбец той же длины, так что маска `score == best` строится построчно и включает все ничьи. Максимум вычислен из тех же значений, поэтому точное сравнение float здесь корректно. NA в `score` даёт NA в сравнении, и `fillna(False)` превращает его в «не брать». Одинаковые имена участников не мешают: ключом служит строка, а не имя.'
+- p: |
+    Пример до → после:
+
+    | team | member | score | best | берём? |
+    |---|---|---|---|---|
+    | A | Bob | 5 | 5 | да |
+    | A | Ann | 5 | 5 | да |
+    | A | Cal | NA | 5 | нет |
+    | B | Dan | NA | NA | нет |
+    | C | Eve | 7 | 7 | да |
+    | C | Eve | 7 | 7 | да |
+
+    После сортировки по team, member: (A, Ann), (A, Bob), (C, Eve), (C, Eve); команда B не выводится.
+- diagram: |
+    flowchart TB
+      A["groupby team: transform max"] --> B["mask: score == best,<br/>NA → False"]
+      B --> C["loc по маске"]
+      C --> D["sort_values team, member<br/>reset_index"]
+  caption: 'Групповой максимум возвращается на строки, поэтому ничьи не теряются.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def top_members(df):
+        best = df.groupby("team")["score"].transform("max")  # NA, если всё NA
+        mask = df["score"].eq(best).fillna(False)  # сравнение с NA → False
+        out = df.loc[mask].sort_values(["team", "member"])
+        return out.reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "team": pd.array(["A", "A", "A", "B", "C", "C"], dtype="string"),
+        "member": pd.array(["Bob", "Ann", "Cal", "Dan", "Eve", "Eve"], dtype="string"),
+        "score": pd.array([5, 5, None, None, 7, 7], dtype="Float64"),
+    })
+    print(top_members(df).values.tolist())
+    # альтернатива: ранг method="min", лучшие получают 1
+    rank = df.groupby("team")["score"].rank(method="min", ascending=False)
+    print(df.loc[rank.eq(1).fillna(False), "member"].tolist())
+    print(len(top_members(df.iloc[:0])))
   lang: python
-- warning: idxmax возвращает одну позицию и не удовлетворяет условию о всех ничьих. Не подставляйте ноль в полностью отсутствующую группу.
+  runnable: true
+  expect: |-
+    [['A', 'Ann', 5.0], ['A', 'Bob', 5.0], ['C', 'Eve', 7.0], ['C', 'Eve', 7.0]]
+    ['Bob', 'Ann', 'Eve', 'Eve']
+    0
+- warning: '`idxmax` и `sort_values(...).groupby(...).head(1)` возвращают одного победителя и нарушают условие о ничьих. Не подставляйте 0 вместо NA: после `fillna(0)` у команды только из пропусков максимум станет 0, и все её участники окажутся «победителями». `drop_duplicates` по `(team, member)` схлопнет разных участников с одинаковым именем.'
+- p: '**Уточняющие вопросы интервьюера.** Как вернуть топ-3 результата с ничьими? (`rank(method="dense", ascending=False) <= 3` — плотный ранг не пропускает места.) Чем `method="min"` отличается от `"dense"`? (`min` после двух первых мест даёт 3, `dense` — 2.) Как то же в SQL? (`RANK() OVER (PARTITION BY team ORDER BY score DESC) = 1`, NULL-ы отфильтровать заранее.)'
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html

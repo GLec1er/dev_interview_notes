@@ -6,21 +6,83 @@ companies: []
 question:
 - p: Таблица readings(sensor int not null, id int primary key, ts timestamptz not null, value int) содержит измерения. Для каждого датчика и дня UTC, присутствующего в таблице, верните первое и последнее известное значение по (ts,id); если известных нет, оба NULL. Пример значения 3,NULL,8 одного дня → 3,8; только NULL → NULL,NULL. Сортировка по датчику и дню.
 answer:
-- p: Определите день UTC, отдельно получите все пары датчик-день, затем пронумеруйте непустые значения в прямом и обратном порядке и агрегируйте значения с номером 1.
+- p: "Вычисляем день UTC как `(ts AT TIME ZONE 'UTC')::date`, группы «датчик-день» берём по **всем** строкам, а первое и последнее значение ищем только среди непустых: два `row_number()` в прямом и обратном порядке `(ts, id)` помечают нужные строки, `max(...) FILTER` их достаёт, а `LEFT JOIN` к списку групп возвращает NULL, NULL для дня без известных значений."
 - h: Ход решения
-- p: Список групп строится до исключения NULL, иначе день только с пропусками исчезнет. В части с известными значениями два ROW_NUMBER по противоположным порядкам однозначно выбирают первое и последнее значение, включая разрешение равного времени уникальным id. Агрегаты MAX с FILTER извлекают соответствующую единственную строку; LEFT JOIN возвращает NULL для группы без известных значений. Дата вычисляется в UTC независимо от зоны сеанса. Если необходимо вернуть все измерения, совпадающие по времени, это иной контракт; здесь id задаёт порядок.
-- code: 'CREATE TEMP TABLE readings(sensor int not null,id int primary key,ts timestamptz not null,value int);
+- p: "**Почему не first_value.** `first_value(value) OVER (... ORDER BY ts, id)` берёт первую строку окна, даже если в ней NULL, а режима `IGNORE NULLS` в PostgreSQL 15 нет. `last_value` с рамкой по умолчанию вообще возвращает текущую строку, а не последнюю в группе. Поэтому NULL отфильтровываем до нумерации, а первое и последнее определяем самостоятельно."
+- p: "**Почему группы отдельно.** Если сразу написать `WHERE value IS NOT NULL ... GROUP BY sensor, day`, день, где были только пропуски, исчезнет: в нём не останется ни одной строки. Поэтому список групп `groups` строится по всей таблице, а результат по известным значениям присоединяется к нему `LEFT JOIN`."
+- p: "**Порядок и день.** Сортировка `(ts, id)` однозначна: при одинаковом `ts` решает уникальный `id`. Выражение `ts AT TIME ZONE 'UTC'` превращает `timestamptz` в местное время UTC, и `::date` берёт календарный день независимо от `TimeZone` сессии; простое `ts::date` дало бы день в зоне сессии."
+- p: |
+    Трассировка для датчика 1 за 1 января (NULL отброшен до нумерации):
 
-    INSERT INTO readings VALUES (1,1,''2026-01-01 10:00+00'',3),(1,2,''2026-01-01 11:00+00'',NULL),(1,3,''2026-01-01 12:00+00'',8),(2,4,''2026-01-01 10:00+00'',NULL);
+    | ts | value | a (прямой) | b (обратный) |
+    |---|---|---|---|
+    | 10:00 | 3 | 1 | 2 |
+    | 11:00 | NULL | — | — |
+    | 12:00 | 8 | 2 | 1 |
 
-    WITH dated AS (SELECT *,(ts AT TIME ZONE ''UTC'')::date AS day FROM readings), groups AS (SELECT DISTINCT sensor,day FROM dated), ranked AS (SELECT *,row_number() OVER (PARTITION BY sensor,day ORDER BY ts,id) a,row_number() OVER (PARTITION BY sensor,day ORDER BY ts DESC,id DESC) b FROM dated WHERE value IS NOT NULL), agg AS (SELECT sensor,day,max(value) FILTER (WHERE a=1) first_value,max(value) FILTER (WHERE b=1) last_value FROM ranked GROUP BY sensor,day)
+    `a = 1` даёт первое значение 3, `b = 1` — последнее 8. У датчика 2 непустых строк нет, поэтому `agg` для него пуст, и `LEFT JOIN` возвращает NULL, NULL.
+- code: |
+    CREATE TEMP TABLE readings(sensor int NOT NULL, id int PRIMARY KEY,
+                               ts timestamptz NOT NULL, value int);
+    INSERT INTO readings VALUES
+      (1, 1, '2026-01-01 10:00+00', 3), (1, 2, '2026-01-01 11:00+00', NULL),
+      (1, 3, '2026-01-01 12:00+00', 8), (2, 4, '2026-01-01 10:00+00', NULL);
 
-    SELECT g.sensor,g.day,coalesce(a.first_value::text,''<NULL>''),coalesce(a.last_value::text,''<NULL>'') FROM groups g LEFT JOIN agg a USING(sensor,day) ORDER BY g.sensor,g.day;'
+    WITH dated AS (
+      SELECT *, (ts AT TIME ZONE 'UTC')::date AS day FROM readings
+    ),
+    groups AS (
+      SELECT DISTINCT sensor, day FROM dated
+    ),
+    ranked AS (
+      SELECT sensor, day, value,
+             row_number() OVER (PARTITION BY sensor, day ORDER BY ts, id) AS a,
+             row_number() OVER (PARTITION BY sensor, day
+                                ORDER BY ts DESC, id DESC) AS b
+      FROM dated
+      WHERE value IS NOT NULL
+    ),
+    agg AS (
+      SELECT sensor, day,
+             max(value) FILTER (WHERE a = 1) AS first_known,
+             max(value) FILTER (WHERE b = 1) AS last_known
+      FROM ranked
+      GROUP BY sensor, day
+    )
+    SELECT g.sensor, g.day,
+           coalesce(a.first_known::text, '<NULL>'),
+           coalesce(a.last_known::text, '<NULL>')
+    FROM groups g
+    LEFT JOIN agg a USING (sensor, day)
+    ORDER BY g.sensor, g.day;
   lang: sql
   runnable: true
-  expect: '1|2026-01-01|3|8
+  expect: |
+    1|2026-01-01|3|8
+    2|2026-01-01|<NULL>|<NULL>
+- p: "**Короче через упорядоченный агрегат.** `array_agg(value ORDER BY ts, id) FILTER (WHERE value IS NOT NULL)` собирает только известные значения в нужном порядке; первый элемент массива и есть ответ. Для группы без известных значений `FILTER` оставляет пустое множество, `array_agg` возвращает NULL, и `[1]` тоже NULL, так что отдельный список групп не нужен: `GROUP BY` идёт по всем строкам."
+- code: |
+    CREATE TEMP TABLE readings(sensor int NOT NULL, id int PRIMARY KEY,
+                               ts timestamptz NOT NULL, value int);
+    INSERT INTO readings VALUES
+      (1, 1, '2026-01-01 10:00+00', 3), (1, 2, '2026-01-01 11:00+00', NULL),
+      (1, 3, '2026-01-01 12:00+00', 8), (2, 4, '2026-01-01 10:00+00', NULL);
 
-    2|2026-01-01|<NULL>|<NULL>'
-- warning: FIRST_VALUE без корректной рамки и обработки NULL может выбрать пропуск. Здесь явно определено первое известное значение.
+    SELECT sensor, (ts AT TIME ZONE 'UTC')::date AS day,
+           (array_agg(value ORDER BY ts, id)
+              FILTER (WHERE value IS NOT NULL))[1] AS first_known,
+           (array_agg(value ORDER BY ts DESC, id DESC)
+              FILTER (WHERE value IS NOT NULL))[1] AS last_known
+    FROM readings
+    GROUP BY 1, 2
+    ORDER BY 1, 2;
+  lang: sql
+  runnable: true
+  expect: |
+    1|2026-01-01|3|8
+    2|2026-01-01||
+- warning: "Не фильтруйте `value IS NOT NULL` в общем `WHERE` перед группировкой: дни, состоящие только из пропусков, пропадут из ответа, хотя по условию должны вернуться с NULL, NULL. Вариант с `array_agg` удобен, но собирает весь день в массив; на очень плотных датчиках ранжирование или `DISTINCT ON` экономнее по памяти."
+- info: "Уточняющие вопросы: как поменяется ответ, если день считать в локальной зоне датчика (`ts AT TIME ZONE tz` по колонке зоны); как вернуть ещё время первого и последнего известного значения; как сделать протягивание последнего известного значения (forward fill) на дни без данных."
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES

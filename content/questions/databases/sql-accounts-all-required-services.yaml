@@ -6,9 +6,18 @@ companies: []
 question:
 - p: 'Таблицы accounts(id int primary key), required(service text primary key) и enabled(account_id int, service text) содержат клиентов, обязательные услуги и включения. Найдите клиентов, у которых включены все обязательные услуги. Дубли enabled разрешены; NULL в enabled не подтверждает наличие услуги. Если список обязательных услуг пуст, подходят все клиенты. Пример: обязательны A и B; клиент 1 имеет A, B, B, клиент 2 только A: результат 1. При пустом required результат 1 и 2.'
 answer:
-- p: 'Используйте двойной NOT EXISTS: нет обязательной услуги, для которой отсутствует соответствующая запись enabled. Этот способ напрямую выражает условие «для всех» и не чувствителен к дублям.'
+- p: 'Это реляционное деление: «для всех обязательных услуг есть включение». В SQL нет квантора «для всех», поэтому его выражают двойным отрицанием: **не существует** обязательной услуги, для которой **не существует** записи в enabled. Двойной `NOT EXISTS` не чувствителен к дублям, корректно обрабатывает NULL и пустой список требований.'
 - h: Ход решения
-- p: 'Внешний NOT EXISTS отвергает клиента, если внутренний запрос нашёл хотя бы одну невключённую обязательную услугу. Внутренний NOT EXISTS ищет совпадение по account_id и service. Дубли подтверждающих строк ничего не меняют: EXISTS проверяет только наличие. NULL в service или account_id не равен обычному значению и не создаёт ложного совпадения. Если required пуста, запрос отсутствующих требований не возвращает строк, поэтому каждый клиент проходит: это естественная семантика универсального условия для пустого множества. Индекс enabled(account_id, service) помогает поиску соответствий; фактический план зависит от объёма данных и статистики.'
+- p: 'Для каждого клиента внешний `NOT EXISTS` перебирает обязательные услуги, а внутренний ищет подтверждение по паре (account_id, service). Если хотя бы одна услуга не подтверждена, внутренний подзапрос пуст, внешний находит «дыру», и клиент отбрасывается. Дубли подтверждений ничего не меняют: `EXISTS` проверяет только наличие строки. `NULL` в service не равен ни одному значению, поэтому ложного совпадения не даёт. Если required пуста, «дыр» нет, и проходят все клиенты — это естественная семантика «для всех» на пустом множестве.'
+- p: |
+    Проверка для данных из примера (обязательны A и B):
+
+    | Клиент | Услуга | Есть в enabled? | Итог |
+    |---|---|---|---|
+    | 1 | A | да | — |
+    | 1 | B | да (дважды) | ✓ |
+    | 2 | A | да | — |
+    | 2 | B | нет, только NULL | ✗ |
 - code: "CREATE TEMP TABLE accounts(id int primary key);\nCREATE TEMP TABLE required(service text primary key);\nCREATE TEMP TABLE enabled(account_id int, service text);\nINSERT INTO accounts VALUES (1),(2);\nINSERT INTO required VALUES ('A'),('B');\nINSERT INTO enabled VALUES (1,'A'),(1,'B'),(1,'B'),(2,'A'),(2,NULL);\nSELECT a.id FROM accounts a\nWHERE NOT EXISTS (SELECT 1 FROM required r WHERE NOT EXISTS\n (SELECT 1 FROM enabled e WHERE e.account_id=a.id AND e.service=r.service))\nORDER BY a.id;\nTRUNCATE required;\nSELECT a.id FROM accounts a\nWHERE NOT EXISTS (SELECT 1 FROM required r WHERE NOT EXISTS\n (SELECT 1 FROM enabled e WHERE e.account_id=a.id AND e.service=r.service))\nORDER BY a.id;"
   lang: sql
   runnable: true
@@ -17,6 +26,27 @@ answer:
     1
 
     2'
-- warning: Сравнение COUNT(*) с числом требований ошибочно при дублях и лишних услугах. NOT IN опасен, если подзапрос содержит NULL; здесь используются коррелированные NOT EXISTS.
+- h: Вариант через подсчёт
+- p: 'Подсчёт тоже работает, если учесть три ловушки: считать только обязательные услуги (лишние не должны «добивать» число), считать `DISTINCT` (дубли) и начинать с accounts через `LEFT JOIN`, чтобы клиент без включений не пропал при пустом required. `count(DISTINCT e.service)` игнорирует NULL, поэтому строка `(2, NULL)` ничего не засчитывает.'
+- code: |
+    CREATE TEMP TABLE accounts(id int PRIMARY KEY);
+    CREATE TEMP TABLE required(service text PRIMARY KEY);
+    CREATE TEMP TABLE enabled(account_id int, service text);
+    INSERT INTO accounts VALUES (1), (2), (3);
+    INSERT INTO required VALUES ('A'), ('B');
+    INSERT INTO enabled VALUES (1,'A'), (1,'B'), (1,'B'), (2,'A'), (2,'C'), (2,NULL);
+    SELECT a.id
+    FROM accounts a
+    LEFT JOIN enabled e
+      ON e.account_id = a.id AND e.service IN (SELECT service FROM required)
+    GROUP BY a.id
+    HAVING count(DISTINCT e.service) = (SELECT count(*) FROM required)
+    ORDER BY a.id;
+  lang: sql
+  runnable: true
+  expect: '1'
+- warning: 'Наивное `HAVING count(*) = (SELECT count(*) FROM required)` по enabled ошибается в обе стороны: клиент с услугами A и C (C лишняя) набирает 2 и проходит, а клиент с A, B, B набирает 3 и выпадает. `NOT IN` опасен, если подзапрос может вернуть NULL: тогда условие становится неизвестным и строки молча пропадают.'
+- info: 'Индекс `enabled(account_id, service)` превращает внутренний поиск в точечный lookup; реальный план (Hash Anti Join или Nested Loop) зависит от объёмов и статистики. Уточняющие вопросы: как вывести, каких услуг не хватает каждому клиенту (`required EXCEPT` включённые услуги клиента); что делать, если набор требований зависит от тарифа клиента.'
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

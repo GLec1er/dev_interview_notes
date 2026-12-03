@@ -6,20 +6,103 @@ companies: []
 question:
 - p: 'Отсортируйте односвязный список по возрастанию за O(n log n) времени. Менять значения в узлах необязательно, достаточно переставить ссылки. Сортировка должна быть устойчивой: равные значения сохраняют порядок. Примеры: [4, 2, 1, 3] → [1, 2, 3, 4]; [5, 1, 5, 0] → [0, 1, 5, 5]; [] → []; [9] → [9].'
 answer:
-- p: Разделите список пополам медленным и быстрым указателями, отсортируйте половины рекурсивно и слейте двумя указателями. Слияние устойчиво, если при равенстве берётся узел из левой половины. Время O(n log n), память O(log n) на стек рекурсии.
-- h: Идея и инвариант
-- p: 'Для связных списков слияние лучше быстрой сортировки: нет произвольного доступа, а слияние работает последовательно и не требует дополнительного массива. Разрезание требует аккуратности: медленный указатель должен остановиться на конце первой половины, а не на начале второй, иначе рекурсия не сократит размер на списке из двух узлов и зациклится. Поэтому быстрый указатель стартует с head.next. После нахождения середины связь разрывается. Устойчивость обеспечивает условие «меньше или равно» для узла из левой половины. Итеративная восходящая версия работает за O(1) памяти, но заметно сложнее.'
+- p: |-
+    Сортировка слиянием: найдите середину списка медленным и быстрым указателями, разрежьте его, рекурсивно отсортируйте половины и слейте их двумя указателями. Слияние устойчиво, если при равенстве брать узел из левой половины. Время O(n log n), дополнительная память O(log n) на стек рекурсии; узлы только перевешиваются, новых не создаётся.
+- h: Почему слияние, а не быстрая сортировка
+- p: |-
+    У списка нет произвольного доступа: пирамидальной сортировке нужны прыжки по индексам, быстрая на списке сильно зависит от выбора опорного элемента (худший случай O(n²)), а слиянию достаточно последовательно идти по двум спискам. Для массива слияние требует буфер O(n), а у списка слить можно «на месте», просто переставляя ссылки next. Поэтому сортировка слиянием — стандартный выбор для связных списков (так, например, устроена list_sort в ядре Linux).
+- h: Ход алгоритма
+- diagram: |
+    flowchart TB
+      A["4 → 2 → 1 → 3"] -->|разрезать| B["4 → 2"]
+      A -->|разрезать| C["1 → 3"]
+      B --> D["4"]
+      B --> E["2"]
+      C --> F["1"]
+      C --> G["3"]
+      D --> H["2 → 4"]
+      E --> H
+      F --> I["1 → 3"]
+      G --> I
+      H -->|слить| J["1 → 2 → 3 → 4"]
+      I -->|слить| J
+  caption: "Сверху вниз список делится пополам до одиночных узлов, снизу вверх отсортированные половины сливаются. Глубина рекурсии — log n."
+- p: |-
+    Детали, на которых ошибаются:
+
+    - **Середина.** Быстрый указатель стартует с head.next, тогда медленный останавливается на конце первой половины. Если стартовать с head, на списке из двух узлов slow окажется на втором, правая половина будет пустой, и рекурсия не сократит размер — бесконечный цикл.
+    - **Разрез.** После поиска середины обязательно slow.next = None, иначе левая половина «видит» правую.
+    - **Слияние.** Фиктивная голова (dummy) убирает особый случай первого узла; хвост оставшегося списка подвешивается одним присваиванием.
+    - **Устойчивость.** Условие a.val <= b.val: при равенстве берётся узел левой половины.
 - h: Код
-- code: "class ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val, self.next = val, nxt\n\n\ndef from_list(items):\n    head = None\n    for v in reversed(items):\n        head = ListNode(v, head)\n    return head\n\n\ndef to_list(node):\n    out = []\n    while node:\n        out.append(node.val)\n        node = node.next\n    return out\n\n\ndef merge(a, b):\n    dummy = tail = ListNode()\n    while a and b:\n        if a.val <= b.val:\n            tail.next, a = a, a.next\n        else:\n            tail.next, b = b, b.next\n        tail = tail.next\n    tail.next = a or b\n    return dummy.next\n\n\ndef sort_list(head):\n    if head is None or head.next is None:\n        return head\n    slow, fast = head, head.next\n    while fast and fast.next:\n        slow, fast = slow.next, fast.next.next\n    right, slow.next = slow.next, None\n    return merge(sort_list(head), sort_list(right))\n\n\nassert to_list(sort_list(from_list([4, 2, 1, 3]))) == [1, 2, 3, 4]\nassert to_list(sort_list(from_list([5,\
-    \ 1, 5, 0]))) == [0, 1, 5, 5]\nassert to_list(sort_list(None)) == []\nassert to_list(sort_list(from_list([9]))) == [9]\nprint(\"ok\")\n"
+- code: |
+    class ListNode:
+        def __init__(self, val=0, nxt=None):
+            self.val, self.next = val, nxt
+
+
+    def from_list(items):
+        head = None
+        for v in reversed(items):
+            head = ListNode(v, head)
+        return head
+
+
+    def to_list(node):
+        out = []
+        while node:
+            out.append(node.val)
+            node = node.next
+        return out
+
+
+    def merge(a, b):
+        dummy = tail = ListNode()
+        while a and b:
+            if a.val <= b.val:  # <= сохраняет устойчивость
+                tail.next, a = a, a.next
+            else:
+                tail.next, b = b, b.next
+            tail = tail.next
+        tail.next = a or b
+        return dummy.next
+
+
+    def sort_list(head):
+        if head is None or head.next is None:
+            return head
+        slow, fast = head, head.next
+        while fast and fast.next:
+            slow, fast = slow.next, fast.next.next
+        right, slow.next = slow.next, None
+        return merge(sort_list(head), sort_list(right))
+
+
+    assert to_list(sort_list(from_list([4, 2, 1, 3]))) == [1, 2, 3, 4]
+    assert to_list(sort_list(None)) == []
+    assert to_list(sort_list(from_list([9]))) == [9]
+
+    head = from_list([5, 1, 5, 0])
+    first_five = head  # устойчивость: этот узел должен остаться первой 5
+    res = sort_list(head)
+    assert to_list(res) == [0, 1, 5, 5]
+    assert res.next.next is first_five
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- h: Сложность
-- p: Время O(n log n), память O(log n).
-- warning: Если быстрый указатель стартует с head, а не с head.next, список из двух узлов не делится и рекурсия бесконечна. При равных значениях берите узел левой половины, иначе сортировка неустойчива.
+  expect: |
+    ok
+- h: Сложность и альтернативы
+- p: |-
+    | Подход | Время | Доп. память | Устойчив |
+    |---|---|---|---|
+    | Слияние сверху вниз | O(n log n) | O(log n) | да |
+    | Слияние снизу вверх | O(n log n) | O(1) | да |
+    | Значения в массив + sort | O(n log n) | O(n) | да |
+- warning: |-
+    Если быстрый указатель стартует с head, список из двух узлов не делится и рекурсия бесконечна. Строгое < в слиянии ломает устойчивость. В Python рекурсия глубиной log n безопасна, но рекурсивное слияние (merge, вызывающий себя) имело бы глубину O(n) и упало бы на длинных списках.
+- info: |-
+    Уточняющие вопросы: «а за O(1) памяти?» — восходящая версия: сливать соседние куски длины 1, 2, 4, … проходами по списку, отрезая куски по счётчику; код длиннее, но без рекурсии. «Можно ли просто скопировать значения в массив?» — да, если разрешено O(n) памяти и менять значения в узлах; на собеседовании обычно просят именно перестановку ссылок.
 sources:
 - https://en.wikipedia.org/wiki/Merge_sort
 - https://docs.python.org/3/library/stdtypes.html#list.sort

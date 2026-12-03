@@ -17,7 +17,34 @@ question:
 answer:
 - p: 'Для каждого размера хранится куча свободных номеров мест. `park` перебирает размеры от нужного вверх и берёт из первой непустой кучи минимальный номер: это даёт «наименьший подходящий размер» (большие места сберегаются для больших машин) и детерминированный выбор. Билет — запись `ticket -> (plate, spot)`, которая удаляется при выезде.'
 - h: Состояние и интерфейс
-- p: '`free[size]` — min-heap номеров мест, `tickets` — активные билеты, `plates` — номера машин внутри. Номера мест глобально уникальны (`S1, S2, M1, L1`) и содержат размер, поэтому при возврате понятно, в какую кучу положить место. Билеты выдаёт монотонный счётчик, а не случайное число: повторов не бывает, а порядок удобно читать в тестах.'
+- p: '`free[size]` — min-heap номеров мест, `tickets` — активные билеты, `plates` — номера машин внутри. Номера мест глобально уникальны (`S1, S2, M1, L1`) и содержат размер, поэтому при возврате понятно, в какую кучу положить место. В примере билеты выдаёт монотонный счётчик: повторов не бывает, а тесты легко читать. В бою номер билета делают непредсказуемым (`secrets.token_urlsafe`), иначе по билету `41` легко угадать чужой `42` и «выехать» на чужом месте.'
+- diagram: |
+    classDiagram
+      class Lot {
+        free: dict~size, heap~
+        tickets: dict~id, tuple~
+        plates: set
+        park(plate, size) int
+        leave(ticket) str
+        free_count() int
+      }
+      class Ticket {
+        plate: str
+        spot: str
+      }
+      Lot "1" o-- "*" Ticket : активные
+  caption: 'Свободные места живут в кучах по размерам, занятые — только в активных билетах.'
+- p: |
+    Ход примера: мест `S1, S2, M1, L1`, все машины размера S.
+
+    | Действие | Кучи S / M / L | Результат |
+    |---|---|---|
+    | park a, S | S2 / M1 / L1 | S1 |
+    | park b, S | — / M1 / L1 | S2 |
+    | park c, S | — / — / L1 | M1 (S кончились) |
+    | park d, S | — / — / — | L1 |
+    | park e, S | — / — / — | LotFull |
+    | leave(c) | — / M1 / — | M1 снова свободно |
 - h: Инварианты
 - p: Каждое физическое место либо в одной куче свободных, либо ровно в одном активном билете, никогда в обоих и никогда ни там, ни там. Один номер машины — не больше одного активного билета. Эти два утверждения проверяются функцией `check()` в тестах после каждой операции.
 - h: Контракт ошибок
@@ -27,14 +54,91 @@ answer:
 - h: Тесты
 - p: Малая машина занимает S, при заполнении S — M, затем L; большая машина не помещается в S/M; после выезда освободившееся место снова выдаётся; повторный выезд по тому же билету падает; повторный въезд того же номера падает; проверка `check()` в конце.
 - h: Реализация и тесты
-- code: "import heapq\n\nclass LotError(Exception): pass\nclass LotFull(LotError): pass\nclass AlreadyParked(LotError): pass\nclass BadTicket(LotError): pass\n\nORDER = \"SML\"\n\nclass Lot:\n    def __init__(self, counts):\n        self.free = {s: [(i, s + str(i)) for i in range(1, counts.get(s, 0) + 1)] for s in ORDER}\n        self.total = sum(counts.values())\n        self.tickets, self.plates, self._n = {}, set(), 0\n\n    def park(self, plate, size):\n        if plate in self.plates:\n            raise AlreadyParked(plate)\n        for s in ORDER[ORDER.index(size):]:\n            if self.free[s]:\n                _, spot = heapq.heappop(self.free[s])\n                self._n += 1\n                self.tickets[self._n] = (plate, spot)\n                self.plates.add(plate)\n                return self._n\n        raise LotFull(size)\n\n    def leave(self, ticket):\n        if ticket not in self.tickets:\n            raise BadTicket(ticket)\n        plate, spot = self.tickets.pop(ticket)\n\
-    \        self.plates.discard(plate)\n        heapq.heappush(self.free[spot[0]], (int(spot[1:]), spot))\n        return spot\n\n    def free_count(self):\n        return sum(len(h) for h in self.free.values())\n\n    def check(self):\n        spots = [sp for h in self.free.values() for _, sp in h] + [sp for _, sp in self.tickets.values()]\n        assert len(spots) == len(set(spots)) == self.total\n        assert len(self.plates) == len(self.tickets)\n\nlot = Lot({\"S\": 2, \"M\": 1, \"L\": 1})\nt1 = lot.park(\"a\", \"S\"); t2 = lot.park(\"b\", \"S\"); t3 = lot.park(\"c\", \"S\"); t4 = lot.park(\"d\", \"S\")\nassert [lot.tickets[t][1] for t in (t1, t2, t3, t4)] == [\"S1\", \"S2\", \"M1\", \"L1\"]\nlot.check()\ntry: lot.park(\"e\", \"S\"); assert False\nexcept LotFull: pass\ntry: lot.park(\"a\", \"L\"); assert False\nexcept AlreadyParked: pass\nassert lot.leave(t3) == \"M1\"\ntry: lot.leave(t3); assert False\nexcept BadTicket: pass\ntry: lot.park(\"big\", \"L\"); assert False\nexcept LotFull:\
-    \ pass\nassert lot.tickets[lot.park(\"f\", \"M\")][1] == \"M1\" and lot.free_count() == 0\nlot.leave(t4); lot.check()\nassert lot.tickets[lot.park(\"g\", \"L\")][1] == \"L1\"\nprint(\"ok\")\n"
+- code: |
+    import heapq
+
+    class LotError(Exception): pass
+    class LotFull(LotError): pass
+    class AlreadyParked(LotError): pass
+    class BadTicket(LotError): pass
+
+    ORDER = "SML"                                  # от меньшего размера к большему
+
+    class Lot:
+        def __init__(self, counts):
+            # для каждого размера — min-heap свободных мест (номер, имя места)
+            self.free = {s: [(i, s + str(i)) for i in range(1, counts.get(s, 0) + 1)]
+                         for s in ORDER}
+            self.total = sum(counts.values())
+            self.tickets, self.plates, self._n = {}, set(), 0
+
+        def park(self, plate, size):
+            if plate in self.plates:
+                raise AlreadyParked(plate)
+            for s in ORDER[ORDER.index(size):]:    # свой размер, затем больше
+                if self.free[s]:
+                    _, spot = heapq.heappop(self.free[s])
+                    self._n += 1
+                    self.tickets[self._n] = (plate, spot)
+                    self.plates.add(plate)
+                    return self._n
+            raise LotFull(size)
+
+        def leave(self, ticket):
+            if ticket not in self.tickets:
+                raise BadTicket(ticket)
+            plate, spot = self.tickets.pop(ticket)   # билет одноразовый
+            self.plates.discard(plate)
+            heapq.heappush(self.free[spot[0]], (int(spot[1:]), spot))
+            return spot
+
+        def free_count(self):
+            return sum(len(h) for h in self.free.values())
+
+        def check(self):
+            spots = [sp for h in self.free.values() for _, sp in h]
+            spots += [sp for _, sp in self.tickets.values()]
+            assert len(spots) == len(set(spots)) == self.total
+            assert len(self.plates) == len(self.tickets)
+
+    lot = Lot({"S": 2, "M": 1, "L": 1})
+    ts = [lot.park(p, "S") for p in "abcd"]
+    assert [lot.tickets[t][1] for t in ts] == ["S1", "S2", "M1", "L1"]
+    lot.check()
+    try:
+        lot.park("e", "S"); assert False
+    except LotFull:
+        pass
+    try:
+        lot.park("a", "L"); assert False
+    except AlreadyParked:
+        pass
+    assert lot.leave(ts[2]) == "M1"
+    try:
+        lot.leave(ts[2]); assert False
+    except BadTicket:
+        pass
+    try:
+        lot.park("big", "L"); assert False     # свободно только M1, а L больше
+    except LotFull:
+        pass
+    assert lot.tickets[lot.park("f", "M")][1] == "M1" and lot.free_count() == 0
+    lot.leave(ts[3]); lot.check()
+    assert lot.tickets[lot.park("g", "L")][1] == "L1"
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - warning: 'Не выбирайте «первое свободное место любого размера»: маленькая машина займёт большое место, и следующая большая машина получит отказ при формально свободной парковке. Ещё одна ошибка — хранить свободные места списком и искать минимум линейно; куча даёт O(log n).'
+- h: Уточняющие вопросы интервьюера
+- p: '- Всегда ли «наименьший подходящий размер» лучше? (Нет: при наплыве малых машин они займут и все L-места, и большая машина получит отказ. Тогда держат резерв L-мест, который малым не выдают.)
+
+    - Как добавить несколько этажей и выбор места ближе к выходу? (Ключ кучи — расстояние, а не номер.)
+
+    - Как посчитать оплату и что делать с потерянным билетом? (Время въезда в билете, внедряемые часы, поиск по номеру машины.)
+
+    - Что изменится при двух въездах с разными терминалами? (Общий замок или атомарный захват места в БД.)'
 sources:
 - https://docs.python.org/3/library/heapq.html

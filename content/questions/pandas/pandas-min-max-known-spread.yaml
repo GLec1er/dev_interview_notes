@@ -6,11 +6,62 @@ companies: []
 question:
 - p: 'Даны team типа string и value типа Float64, team заполнен. Для каждой команды верните max(value)−min(value), если известно хотя бы два значения, иначе NA. Повторы считаются разными наблюдениями. Пример A: 2,5,NA → 3; B: 4 → NA; C: 7,7 → 0. Сортировка по team.'
 answer:
-- p: Агрегируйте count, min и max по team; разность оставьте только для count≥2.
-- h: Ход решения
-- p: Count игнорирует NA, но учитывает повторные известные значения. Поэтому одна известная оценка даёт NA, а две одинаковые — нулевой размах. Группу только с NA нужно сохранить, не фильтруя вход до группировки; она также получит NA. Вычисление после агрегации обеспечивает одинаковый набор значений для min и max. Nullable Float64 представляет и числовой результат, и отсутствие достаточных данных. Пустая таблица даёт пустой результат.
-- code: "import pandas as pd\n\ndef spread(df):\n    out=df.groupby('team',as_index=False).agg(count=('value','count'),low=('value','min'),high=('value','max'))\n    out['spread']=(out['high']-out['low']).where(out['count']>=2).astype('Float64')\n    return out[['team','spread']].sort_values('team').reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B','C','C','D'],dtype='string'),'value':pd.Series([2,5,None,4,7,7,None],dtype='Float64')})\nout=spread(df)\nassert out.loc[0,'spread']==3 and pd.isna(out.loc[1,'spread']) and out.loc[2,'spread']==0 and pd.isna(out.loc[3,'spread'])\nassert spread(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Одним groupby посчитайте по команде три агрегата: `count` (число известных значений), `min` и `max`. Размах `max − min` оставьте только там, где count ≥ 2, остальным поставьте NA. Короткий эквивалент — `g.max(min_count=2) - g.min(min_count=2)`: при меньшем числе известных значений агрегат сам возвращает NA.'
+- h: Почему именно count
+- p: |-
+    `count` пропускает NA, но считает повторы, а условие требует именно наблюдений: два одинаковых известных значения — это два наблюдения и размах 0. `min` и `max` тоже игнорируют NA, поэтому все три агрегата видят один и тот же набор значений. Входные строки с NA заранее не фильтруем: иначе команда, где известных значений нет совсем, исчезла бы из результата, а она должна остаться с NA.
+
+    | team | value | count | min..max | spread |
+    |---|---|---|---|---|
+    | A | 2, 5, NA | 2 | 2..5 | 3 |
+    | B | 4 | 1 | 4..4 | NA |
+    | C | 7, 7 | 2 | 7..7 | 0 |
+    | D | NA | 0 | NA | NA |
+- p: 'Маскируем после агрегации: `where(count >= 2)` заменяет значения, не прошедшие условие, на NA, а nullable `Float64` хранит и число, и «данных недостаточно» без перехода к float64 с NaN. groupby сортирует ключи по умолчанию, явный `sort_values` фиксирует контракт. Сложность — один проход O(n) плюс сортировка групп.'
+- code: |
+    import pandas as pd
+
+
+    def spread(df):
+        out = df.groupby("team", as_index=False).agg(
+            count=("value", "count"),
+            low=("value", "min"),
+            high=("value", "max"),
+        )
+        out["spread"] = (out["high"] - out["low"]).where(out["count"] >= 2)
+        out["spread"] = out["spread"].astype("Float64")
+        return out[["team", "spread"]].sort_values("team").reset_index(drop=True)
+
+
+    def spread_min_count(df):
+        g = df.groupby("team")["value"]
+        result = g.max(min_count=2) - g.min(min_count=2)
+        return result.rename("spread").reset_index()
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "B", "C", "C", "D"], dtype="string"),
+        "value": pd.Series([2, 5, None, 4, 7, 7, None], dtype="Float64"),
+    })
+    out = spread(df)
+    print(out["team"].tolist(), out["spread"].tolist())
+    assert out.equals(spread_min_count(df))
+    print(spread(df.iloc[:0]).empty)
   lang: python
-- warning: 'Не используйте количество различных значений: два одинаковых измерения удовлетворяют требованию о двух наблюдениях.'
+  runnable: true
+  expect: |-
+    ['A', 'B', 'C', 'D'] [3.0, <NA>, 0.0, <NA>]
+    True
+- h: Подводные камни
+- warning: |-
+    - `nunique` вместо `count` — ошибка: для C (7, 7) он даст 1, и размах 0 превратится в NA.
+    - `size` вместо `count` считает и NA: для A получится 3, для D — 1, условие «известно хотя бы два» сломается.
+    - `dropna()` до groupby теряет команду D, у которой нет ни одного известного значения.
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «А если в team бывает NA?» — groupby по умолчанию отбрасывает такие строки; нужен `dropna=False`, если их надо оставить отдельной группой.
+    - «Нужен размах без выбросов?» — `quantile(0.95) - quantile(0.05)` по группе вместо max − min.
+    - «Порог k вместо 2?» — `min_count=k` или `where(count >= k)`.
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html

@@ -6,21 +6,53 @@ companies: []
 question:
 - p: 'Таблица sales(team int not null, amount numeric) содержит продажи; NULL amount игнорируется. Верните все команды с наибольшей суммой известных amount и их сумму; ничьи включите. Команда только с NULL исключается. Если известных продаж нет, результат пуст. Пример суммы команды 1: 2+3, команды 2: 5, команды 3: NULL → (1,5),(2,5).'
 answer:
-- p: Сначала агрегируйте суммы по командам с HAVING COUNT(amount)>0, затем сравните их с глобальным максимумом через оконный MAX.
+- p: "Сначала суммы по командам: `GROUP BY team` с `HAVING count(amount) > 0`, чтобы отбросить команды, у которых нет ни одной известной продажи. Затем каждую сумму сравнивают с глобальным максимумом, посчитанным оконной `max(total) OVER ()`, и оставляют все строки, где они равны, — так ничьи попадают в ответ автоматически. `LIMIT 1` здесь неверен: он вернёт одну из равных команд."
 - h: Ход решения
-- p: 'SUM игнорирует NULL, а HAVING исключает группы без единого известного значения, не превращая их в ноль. После агрегации оконный MAX по всем оставшимся строкам вычисляет глобальный максимум и сохраняет каждую команду. Фильтр равенства во внешнем запросе возвращает все ничьи. Отрицательные суммы допустимы: глобальный максимум не должен принудительно сравниваться с нулём. Пустая таблица или набор только из NULL даёт пустой результат. Наличие одинаковых строк продаж означает несколько продаж, поэтому DISTINCT для amount применять нельзя.'
-- code: 'CREATE TEMP TABLE sales(team int not null,amount numeric);
+- p: "`sum` пропускает NULL, но для группы из одних NULL возвращает NULL, а не 0. Условие `HAVING count(amount) > 0` убирает такую группу явно: `count(столбец)` считает только известные значения. Дальше `max(total) OVER ()` с пустым окном видит все оставшиеся группы и кладёт максимум в каждую строку, не схлопывая их; внешний `WHERE total = best` оставляет лидеров. Если известных продаж нет совсем, `totals` пуст и результат тоже пуст — без отдельной проверки."
+- p: |
+    Промежуточные результаты на данных примера:
 
-    INSERT INTO sales VALUES (1,2),(1,3),(2,5),(3,NULL),(4,-1);
-
-    WITH totals AS (SELECT team,sum(amount) total FROM sales GROUP BY team HAVING count(amount)>0), ranked AS (SELECT *,max(total) OVER () best FROM totals)
-
-    SELECT team,total FROM ranked WHERE total=best ORDER BY team;'
+    | team | amount | total | best | в ответе |
+    |---|---|---|---|---|
+    | 1 | 2, 3 | 5 | 5 | да |
+    | 2 | 5 | 5 | 5 | да |
+    | 3 | NULL | отсеяна HAVING | — | нет |
+    | 4 | -1 | -1 | 5 | нет |
+- code: |
+    CREATE TEMP TABLE sales(team int NOT NULL, amount numeric);
+    INSERT INTO sales VALUES (1, 2), (1, 3), (2, 5), (3, NULL), (4, -1);
+    WITH totals AS (          -- суммы известных продаж; команда 3 отсеивается
+      SELECT team, sum(amount) AS total
+      FROM sales
+      GROUP BY team
+      HAVING count(amount) > 0
+    ), ranked AS (            -- глобальный максимум рядом с каждой командой
+      SELECT team, total, max(total) OVER () AS best
+      FROM totals
+    )
+    SELECT team, total
+    FROM ranked
+    WHERE total = best
+    ORDER BY team;
   lang: sql
   runnable: true
-  expect: '1|5
-
-    2|5'
-- warning: 'Не подставляйте ноль в полностью отсутствующую группу: при отрицательных известных суммах это создаст ложного победителя.'
+  expect: |
+    1|5
+    2|5
+- h: Другие способы
+- p: "Эквивалентные варианты, которые стоит знать: `rank() OVER (ORDER BY total DESC) = 1` (ничьи получают одинаковый ранг 1; `row_number` для этой задачи не годится — он разорвёт ничью), подзапрос `WHERE total = (SELECT max(total) FROM totals)` и `FETCH FIRST 1 ROWS WITH TIES` (PostgreSQL 13+), который возвращает первую строку и все строки, равные ей по ключу сортировки."
+- code: |
+    SELECT team, sum(amount) AS total
+    FROM sales
+    GROUP BY team
+    HAVING count(amount) > 0
+    ORDER BY total DESC
+    FETCH FIRST 1 ROWS WITH TIES;   -- команды 1 и 2, порядок между ними не задан
+  lang: sql
+- warning: "Не заменяйте отсутствующую сумму нулём через `coalesce(sum(amount), 0)`: если все известные суммы отрицательные (например, только команда 4 с -1), команда из одних NULL с «нулём» станет ложным победителем. По той же причине нельзя сравнивать максимум с нулём или стартовать поиск максимума с 0."
+- warning: "Не используйте `DISTINCT` или `sum(DISTINCT amount)`: две одинаковые продажи по 5 — это две продажи, и сумма должна быть 10. Порядок строк внутри ничьей задаёт только явный `ORDER BY` по уникальному ключу."
+- info: "Уточняющие вопросы интервьюера: что вернуть, если таблица пуста; как вывести топ-N с ничьими (`dense_rank() <= N` против `rank() <= N`); что быстрее на большой таблице — оконная функция или подзапрос с `max` (оба делают один проход агрегации, план обычно сопоставим); как поменяется ответ, если NULL трактовать как 0."
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT

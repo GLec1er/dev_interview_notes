@@ -6,38 +6,82 @@ companies: []
 question:
 - p: Таблица points(day int, player text, pts int) хранит очки, начисленные игрокам по дням (в день у игрока может не быть записи). Набранные очки накапливаются. Для каждого дня и каждого игрока вычислите накопленную сумму total и место pos в таблице за этот день (одинаковые суммы дают одинаковое место, следующее место пропускается). Для дней начиная со 2-го выведите day, player, total, pos, место накануне prev_pos и gained = prev_pos - pos (положительное значение - подъём). Игроки без очков числятся с суммой 0. Сортировка по day, pos, player.
 answer:
-- p: Строим сетку «день x игрок» перекрёстным соединением, чтобы у каждого игрока был ряд на каждый день. Нарастающая сумма даёт total, rank() по дню даёт pos, а lag по игроку - место накануне.
+- p: |
+    Строим сетку «день × игрок» перекрёстным соединением, чтобы у каждого игрока была строка на каждый день, а пропуски превращаем в 0 очков. Затем в три шага: нарастающая сумма даёт `total`, `rank()` внутри дня даёт `pos`, а `lag(pos)` по игроку — место накануне.
 - h: Разбор
-- p: 'Если считать оконные функции прямо по таблице points, у игрока без записи за день не будет строки, а значит и ранга: таблица за этот день окажется неполной, и места сместятся. CROSS JOIN уникальных дней и игроков со LEFT JOIN исходных очков решает проблему: пропуск превращается в 0 очков. Затем sum(...) OVER (PARTITION BY player ORDER BY day) накапливает значение, rank() OVER (PARTITION BY day ORDER BY total DESC) строит ранги по дню, а lag(pos) OVER (PARTITION BY player ORDER BY day) берёт вчерашнее место.
+- p: |
+    Если считать оконные функции прямо по `points`, у игрока без записи за день не будет строки, а значит и места: таблица дня окажется неполной, и ранги остальных сдвинутся. `CROSS JOIN` уникальных дней и игроков плюс `LEFT JOIN` исходных очков решает проблему: пропуск становится нулём, и `sum(...) OVER (PARTITION BY player ORDER BY day)` корректно накапливает сумму.
 
+    Порядок этапов важен: ранжировать нужно уже накопленные суммы, а `lag` применять к готовому рангу. Вложить одну оконную функцию в другую нельзя, поэтому это три последовательных CTE. Отфильтровать `day >= 2` нужно в самом конце: если поставить WHERE в тот же запрос, где считается `lag`, строки первого дня исчезнут раньше, чем окно их увидит, и `prev_pos` для второго дня станет NULL.
+- diagram: |
+    flowchart TB
+      G["grid: дни × игроки"] --> C["cum: sum() OVER по игроку<br/>→ total"]
+      C --> R["ranked: rank() OVER по дню<br/>→ pos"]
+      R --> M["moved: lag(pos) по игроку<br/>→ prev_pos"]
+      M --> W["WHERE day >= 2,<br/>gained = prev_pos - pos"]
+  caption: "Каждый этап — отдельный CTE: оконную функцию нельзя вложить в другую, а фильтр по дню должен идти после lag."
+- p: |
+    Накопленные суммы и места (в скобках) на данных из примера:
 
-    Порядок этапов важен: ранжировать нужно уже накопленные суммы, а lag применять к готовому рангу, поэтому это три последовательных CTE, и вложить одну оконную функцию в другую нельзя. Игроки, впервые появившиеся позже (dan), в первый день получают 0 очков и место внизу таблицы; это условие, которое стоит проговорить.'
-- p: 'Различие rank и dense_rank видно на дне 3: bob и cat набрали по 15 и делят 2-е место, следующий игрок получает 4-е, а не 3-е. Если нужна плотная нумерация, смените rank на dense_rank, и подъёмы пересчитаются.
+    | игрок | день 1 | день 2 | день 3 |
+    |---|---|---|---|
+    | ann | 10 (1) | 10 (3) | 12 (4) |
+    | bob | 8 (2) | 15 (1) | 15 (2) |
+    | cat | 5 (3) | 14 (2) | 15 (2) |
+    | dan | 0 (4) | 0 (4) | 20 (1) |
 
-
-    Отфильтровать day >= 2 нужно после вычисления lag: если поставить WHERE в тот же CTE, где считается lag, строка первого дня исчезнет раньше и prev_pos останется NULL. Для лидерборда с миллионами игроков сетку не строят: используют только игроков, активных в соседних днях, а остальных ранжируют отдельно.'
+    На третьем дне bob и cat набрали по 15 и делят 2-е место, следующий получает 4-е: так работает `rank()`. С `dense_rank()` ann была бы третьей, и подъёмы пересчитались бы. dan впервые появляется на третий день, но в сетке он есть с первого: 0 очков и последнее место — это допущение из условия, его стоит проговорить.
 - h: Запрос
-- code: "CREATE TEMP TABLE points(day int, player text, pts int);\nINSERT INTO points VALUES\n  (1, 'ann', 10), (1, 'bob', 8), (1, 'cat', 5),\n  (2, 'bob', 7), (2, 'cat', 9),\n  (3, 'ann', 2), (3, 'cat', 1), (3, 'dan', 20);\n\nWITH grid AS (\n  SELECT d.day, p.player\n  FROM (SELECT DISTINCT day FROM points) d\n  CROSS JOIN (SELECT DISTINCT player FROM points) p\n), cum AS (\n  SELECT g.day, g.player,\n         sum(coalesce(x.pts, 0)) OVER (PARTITION BY g.player ORDER BY g.day) AS total\n  FROM grid g LEFT JOIN points x USING (day, player)\n), ranked AS (\n  SELECT day, player, total, rank() OVER (PARTITION BY day ORDER BY total DESC) AS pos\n  FROM cum\n), moved AS (\n  SELECT *, lag(pos) OVER (PARTITION BY player ORDER BY day) AS prev_pos FROM ranked\n)\nSELECT day, player, total, pos, prev_pos, prev_pos - pos AS gained\nFROM moved\nWHERE day >= 2\nORDER BY day, pos, player;\n"
+- code: |
+    CREATE TEMP TABLE points(day int, player text, pts int);
+    INSERT INTO points VALUES
+      (1, 'ann', 10), (1, 'bob', 8), (1, 'cat', 5),
+      (2, 'bob', 7), (2, 'cat', 9),
+      (3, 'ann', 2), (3, 'cat', 1), (3, 'dan', 20);
+
+    WITH grid AS (
+      SELECT d.day, p.player
+      FROM (SELECT DISTINCT day FROM points) d
+      CROSS JOIN (SELECT DISTINCT player FROM points) p
+    ), cum AS (
+      SELECT g.day, g.player,
+             sum(coalesce(x.pts, 0)) OVER (PARTITION BY g.player ORDER BY g.day) AS total
+      FROM grid g LEFT JOIN points x USING (day, player)
+    ), ranked AS (
+      SELECT day, player, total,
+             rank() OVER (PARTITION BY day ORDER BY total DESC) AS pos
+      FROM cum
+    ), moved AS (
+      SELECT *, lag(pos) OVER (PARTITION BY player ORDER BY day) AS prev_pos
+      FROM ranked
+    )
+    SELECT day, player, total, pos, prev_pos, prev_pos - pos AS gained
+    FROM moved
+    WHERE day >= 2
+    ORDER BY day, pos, player;
   lang: sql
   runnable: true
-  expect: '2|bob|15|1|2|1
-
+  expect: |
+    2|bob|15|1|2|1
     2|cat|14|2|3|1
-
     2|ann|10|3|1|-2
-
     2|dan|0|4|4|0
-
     3|dan|20|1|4|3
-
     3|bob|15|2|1|-1
-
     3|cat|15|2|2|0
-
     3|ann|12|4|3|-1
-
-    '
-- warning: Типичная ошибка - ранжировать по очкам за день вместо накопленных. Ещё одна - применить WHERE day >= 2 до lag. Третья - потерять игроков, которых в какой-то день нет в таблице, и получить неверные места из-за неполной сетки.
+- p: |
+    Дни берутся из самих очков: если в какой-то день очков не начислил никто, его не будет в сетке, и `lag` сравнит место с позапрошлым днём. Когда нужен каждый календарный день, сетку строят из `generate_series(min(day), max(day), 1)`. Если у игрока может быть несколько записей за день, их сначала суммируют `GROUP BY day, player`, иначе LEFT JOIN размножит строки сетки.
+- warning: |
+    Типичные ошибки:
+    - Ранжировать по очкам за день вместо накопленной суммы.
+    - Поставить `WHERE day >= 2` до вычисления `lag`: у второго дня пропадёт `prev_pos`.
+    - Считать окна без сетки: игроки без записи за день выпадают, и места остальных неверны.
+    - Забыть `PARTITION BY` в `lag`: «вчерашнее место» возьмётся у другого игрока.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Что изменится с `dense_rank()` и `row_number()`? (плотные места; уникальные места с произвольным разрывом ничьих)
+    - Как масштабировать на миллионы игроков? Сетка дни × игроки растёт как D·P, поэтому хранят ежедневный снимок накопленных сумм (обновляется инкрементально по вчерашнему), а место считают по снимку одного дня с индексом по total; вчерашнее место берут из сохранённого снимка, а не пересчитывают историю.
 sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/functions-window.html

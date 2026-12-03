@@ -17,24 +17,120 @@ question:
 
     - Каждый вызов `run` независим: состояние вызова не хранится в самой цепочке.'
 answer:
-- p: Звено цепочки с номером `i` получает замыкание `next`, которое запускает звено `i+1` (или обработчик после последнего). Замыкание помнит, вызывали ли его, и при повторе бросает ошибку. Цепочка собирается заново на каждый запрос, поэтому параллельные запросы не делят состояние, а сборка стоит O(n) на запрос.
+- p: Звено цепочки с номером `i` получает замыкание `next`, которое запускает звено `i+1` (или обработчик после последнего). Замыкание помнит, вызывали ли его, и при повторе бросает ошибку. Замыкания создаются внутри `run`, то есть заново на каждый запрос и лениво, по мере вызова `next`, поэтому параллельные запросы не делят состояние, а накладные расходы — O(n) на запрос.
+- h: Как проходит запрос
+- p: '«Луковица» — это просто вложенные вызовы функций: каждое звено вызывает `next()`, и стек вызовов растёт до обработчика, а затем сворачивается в обратном порядке. Код до `next()` работает на пути вниз, код после — на пути вверх, и там же звено может подменить или дополнить результат.'
+- diagram: |
+    sequenceDiagram
+      participant L as logger a
+      participant A as auth
+      participant S as stamp
+      participant H as handler
+      L->>A: next()
+      A->>S: next()
+      S->>H: next()
+      H-->>S: status 200
+      S-->>A: + stamped
+      A-->>L: результат
+      Note over L,A: без user auth вернёт 401 сам,<br/>stamp и handler не вызываются
+  caption: 'Цепочка из примера ниже (logger b для краткости опущен). Путь вниз — вызовы next(), путь вверх — возвраты; досрочный ответ обрезает луковицу на любом слое.'
 - h: Состояние и инварианты
 - p: 'Единственное изменяемое состояние — флаг `used` внутри каждого `next`, он живёт ровно один запрос. Инварианты: обработчик вызывается не более одного раза на запрос; порядок «вход» идёт по списку, порядок «выход» — в обратном; результат звена — то, что оно вернуло, а не обязательно то, что вернул `next`. Досрочный ответ реализуется без особого механизма: просто не вызвать `next`.'
 - h: Исключения и порядок
 - p: 'Так как `next()` — обычный вызов функции, исключение распространяется по стеку вызовов, и `try/finally` внешних middleware выполняются естественно: так освобождаются ресурсы, закрываются таймеры и пишется журнал. Middleware, которое хочет перехватить ошибку нижних звеньев (например, превратить её в ответ 500), оборачивает `next()` в `try/except`. Порядок регистрации имеет смысл: аутентификация до проверки прав, логирование самым внешним.'
 - h: Вариации
 - p: Асинхронный вариант (`await next()`), middleware с параметрами-фабриками, привязка middleware к маршрутам, двойной вызов как осознанная возможность (повтор запроса при сбое) — тогда флаг не нужен, но обработчик обязан быть идемпотентным. Хорошее дополнение — проверка, что middleware вернуло значение, а не `None` по забывчивости.
+- info: 'Так устроены реальные фреймворки: `koa-compose` хранит индекс последнего вызванного звена и бросает ошибку «next() called multiple times», ASGI/Starlette-middleware оборачивают `call_next`, Django собирает цепочку из `get_response`. В асинхронном варианте важно `await next()`: в Python без `await` нижние звенья не выполнятся вовсе (корутина не запущена), а в JS продолжат работу уже после того, как внешнее звено «вышло» и закрыло ресурсы.'
 - h: Тесты
 - p: Журнал входа и выхода показывает порядок; досрочный ответ не вызывает обработчик; middleware меняет результат на выходе; `finally` внешнего звена срабатывает при исключении; двойной `next()`; два независимых запуска не влияют друг на друга.
 - h: Реализация и тесты
-- code: "def compose(mws, handler):\n    def run(ctx):\n        def make(i):\n            used = False\n            def nxt():\n                nonlocal used\n                if used: raise RuntimeError(\"next() called twice\")\n                used = True\n                return handler(ctx) if i == len(mws) else mws[i](ctx, make(i + 1))\n            return nxt\n        return make(0)()\n    return run\nlog = []\ndef logger(name):\n    def mw(ctx, nxt):\n        log.append(name + \">\")\n        try: return nxt()\n        finally: log.append(\"<\" + name)\n    return mw\ndef auth(ctx, nxt):\n    if not ctx.get(\"user\"): return {\"status\": 401}\n    return nxt()\ndef stamp(ctx, nxt):\n    r = nxt(); r[\"stamped\"] = True; return r\ndef handler(ctx): log.append(\"h\"); return {\"status\": 200, \"who\": ctx[\"user\"]}\napp = compose([logger(\"a\"), auth, logger(\"b\"), stamp], handler)\nassert app({\"user\": \"ann\"}) == {\"status\": 200, \"who\": \"ann\", \"stamped\": True}\nassert log\
-    \ == [\"a>\", \"b>\", \"h\", \"<b\", \"<a\"]\nlog.clear()\nassert app({}) == {\"status\": 401} and log == [\"a>\", \"<a\"]\ndef boom(ctx): raise ValueError(\"bad\")\nlog.clear()\ntry: compose([logger(\"a\"), logger(\"b\")], boom)({}); assert False\nexcept ValueError: pass\nassert log == [\"a>\", \"b>\", \"<b\", \"<a\"]\ndef twice(ctx, nxt): nxt(); return nxt()\ntry: compose([twice], handler)({\"user\": \"x\"}); assert False\nexcept RuntimeError: pass\nassert compose([], lambda c: c[\"v\"] * 2)({\"v\": 4}) == 8\ncalls = []\ncnt = compose([lambda c, n: (calls.append(1), n())[1]], lambda c: c[\"v\"])\nassert (cnt({\"v\": 1}), cnt({\"v\": 2}), len(calls)) == (1, 2, 2)\nprint(\"ok\")\n"
+- code: |
+    def compose(mws, handler):
+        def run(ctx):                      # всё состояние вызова живёт внутри run
+            def make(i):
+                used = False
+                def nxt():
+                    nonlocal used
+                    if used:
+                        raise RuntimeError("next() called twice")
+                    used = True
+                    if i == len(mws):
+                        return handler(ctx)
+                    return mws[i](ctx, make(i + 1))
+                return nxt
+            return make(0)()
+        return run
+
+    log = []
+
+    def logger(name):
+        def mw(ctx, nxt):
+            log.append(name + ">")
+            try:
+                return nxt()
+            finally:
+                log.append("<" + name)
+        return mw
+
+    def auth(ctx, nxt):
+        if not ctx.get("user"):
+            return {"status": 401}         # досрочный ответ: next не вызываем
+        return nxt()
+
+    def stamp(ctx, nxt):
+        r = nxt()
+        r["stamped"] = True                # правка результата на обратном пути
+        return r
+
+    def handler(ctx):
+        log.append("h")
+        return {"status": 200, "who": ctx["user"]}
+
+    app = compose([logger("a"), auth, logger("b"), stamp], handler)
+    assert app({"user": "ann"}) == {"status": 200, "who": "ann", "stamped": True}
+    assert log == ["a>", "b>", "h", "<b", "<a"]
+    log.clear()
+    assert app({}) == {"status": 401} and log == ["a>", "<a"]
+
+    def boom(ctx):
+        raise ValueError("bad")
+
+    log.clear()
+    try:
+        compose([logger("a"), logger("b")], boom)({})
+        assert False
+    except ValueError:
+        pass
+    assert log == ["a>", "b>", "<b", "<a"]        # finally отработали на всех уровнях
+
+    def twice(ctx, nxt):
+        nxt()
+        return nxt()
+
+    try:
+        compose([twice], handler)({"user": "x"})
+        assert False
+    except RuntimeError:
+        pass
+    assert compose([], lambda c: c["v"] * 2)({"v": 4}) == 8
+    calls = []
+    cnt = compose([lambda c, n: (calls.append(1), n())[1]], lambda c: c["v"])
+    assert (cnt({"v": 1}), cnt({"v": 2}), len(calls)) == (1, 2, 2)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - warning: 'Не храните состояние запроса в самой цепочке или в замыкании, созданном один раз при сборке: параллельные запросы перемешаются. Не допускайте молчаливый двойной вызов `next()`: обработчик с побочными эффектами выполнится дважды. Не забывайте `finally` вокруг `next()` в middleware, которое занимает ресурс.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Как перехватить ошибку обработчика и превратить её в ответ 500? (`try/except` вокруг `next()` во внешнем звене.)
+
+    - Что изменится в асинхронной версии и где нужен `await`?
+
+    - Как привязать middleware только к части маршрутов, не копируя цепочку?
+
+    - Почему нельзя создать замыкания `next` один раз при сборке и переиспользовать их?'
 sources:
 - https://docs.python.org/3/reference/compound_stmts.html#the-try-statement
 - https://docs.python.org/3/reference/simple_stmts.html#the-nonlocal-statement

@@ -6,14 +6,57 @@ companies: []
 question:
   - p: "Как PostgreSQL обеспечивает уровень SERIALIZABLE и какова цена?"
 answer:
-  - p: "SERIALIZABLE в PostgreSQL построен на Serializable Snapshot Isolation (SSI): транзакции работают на снимках, как на REPEATABLE READ, но система отслеживает опасные цепочки rw-зависимостей (одна транзакция читает то, что другая пишет) и прерывает одну из участников с ошибкой сериализации, если возможен цикл. Блокировок чтения нет, но возможны ложные отказы."
-  - h: "Как это устроено"
-  - p: "Чтения регистрируются как предикатные блокировки `SIRead` (видны в `pg_locks`). Они не блокируют никого, а лишь помогают найти зависимость «читатель до писателя». Если в графе зависимостей обнаруживается структура из двух подряд идущих rw-рёбер (pivot), одну транзакцию откатывают с SQLSTATE `40001`."
-  - code: "BEGIN ISOLATION LEVEL SERIALIZABLE;\nSELECT count(*) FROM doctors WHERE on_call;\nUPDATE doctors SET on_call = false WHERE id = 1;\nCOMMIT; -- может завершиться ошибкой 40001\n"
+  - p: "SERIALIZABLE в PostgreSQL построен на Serializable Snapshot Isolation (SSI): транзакции работают на снимках, как в REPEATABLE READ, но система дополнительно отслеживает rw-зависимости (одна транзакция прочитала данные, которые другая изменила) и при опасной комбинации откатывает одну из транзакций с ошибкой `40001`. Блокирующих чтений нет, зато возможны ложные отказы, поэтому приложение обязано уметь повторять транзакции."
+  - h: "Что ловит SSI: write skew"
+  - p: "Правило: хотя бы один врач должен быть на дежурстве. Алиса и Боб одновременно проверяют, что дежурят двое, и каждый снимает с дежурства себя. Строки они меняют разные, поэтому REPEATABLE READ пропустит обе транзакции, и дежурных станет ноль. В SERIALIZABLE одна из них получит ошибку сериализации."
+  - diagram: |
+      sequenceDiagram
+        participant A as Алиса
+        participant DB as doctors
+        participant B as Боб
+        A->>DB: count on_call = 2
+        B->>DB: count on_call = 2
+        A->>DB: UPDATE id 1 off
+        B->>DB: UPDATE id 2 off
+        A->>DB: COMMIT
+        DB-->>A: ok
+        B->>DB: COMMIT
+        DB-->>B: ошибка 40001
+    caption: "Каждая транзакция прочитала то, что изменила другая: два встречных rw-ребра. Ошибку может получить и UPDATE, не только COMMIT."
+  - code: |
+      BEGIN ISOLATION LEVEL SERIALIZABLE;
+      SELECT count(*) FROM doctors WHERE on_call;          -- 2
+      UPDATE doctors SET on_call = false WHERE id = 1;
+      COMMIT;  -- у одной из двух параллельных транзакций: SQLSTATE 40001
     lang: sql
-  - p: "Цена: дополнительная память под предикатные блокировки, возможные ложные срабатывания (блокировка уровня страницы или таблицы при нехватке ресурсов), обязательная повторяемость транзакций в коде. Взамен приложению не надо рассуждать о тонких аномалиях."
-  - warning: "SERIALIZABLE гарантирует корректность только если все конкурирующие транзакции тоже в SERIALIZABLE. Смешивание с более слабыми уровнями ломает гарантию."
-  - info: "Помечайте только читающие транзакции как `READ ONLY DEFERRABLE`: они дождутся безопасного снимка и никогда не будут прерваны."
+  - h: "Как это устроено"
+  - p: "Каждое чтение регистрирует предикатную блокировку `SIRead` (видна в `pg_locks`): на кортеж, страницу индекса или всю таблицу, если был Seq Scan. Она никого не блокирует, а только помогает заметить, что кто-то записал в прочитанную область. Так строятся rw-рёбра «читатель → писатель». Опасная структура — два ребра подряд через одну транзакцию (pivot): T1 → T2 → T3, где T3 зафиксировалась первой. Тогда одну из участниц откатывают. Полный цикл PostgreSQL не ищет — это дорого, поэтому проверка консервативна и иногда отменяет безопасные транзакции."
+  - p: "| | READ COMMITTED | REPEATABLE READ | SERIALIZABLE |\n|---|---|---|---|\n| Снимок | на оператор | на транзакцию | на транзакцию |\n| Lost update | возможен | ошибка 40001 | ошибка 40001 |\n| Write skew | возможен | возможен | ошибка 40001 |\n| Чтение блокирует | нет | нет | нет (SIRead) |"
+  - h: "Повтор транзакции в коде"
+  - code: |
+      import random
+      import time
+
+      import psycopg
+      from psycopg import errors
+
+      def run_serializable(conn: psycopg.Connection, work, attempts: int = 5):
+          conn.isolation_level = psycopg.IsolationLevel.SERIALIZABLE
+          for attempt in range(attempts):
+              try:
+                  with conn.transaction():  # BEGIN ... COMMIT или ROLLBACK
+                      return work(conn)
+              except errors.SerializationFailure:
+                  if attempt == attempts - 1:
+                      raise
+                  time.sleep(random.uniform(0, 0.05 * 2**attempt))  # backoff
+    lang: python
+  - p: "Повторять нужно всю транзакцию целиком, включая чтения: решение, принятое на старом снимке, может быть неверным. Внешние эффекты (письма, HTTP-вызовы) выносите за пределы транзакции или делайте после успешного COMMIT."
+  - p: "Цена SERIALIZABLE:\n- память под предикатные блокировки (`max_pred_locks_per_transaction`); при нехватке они укрупняются до страницы и таблицы, и ложных отказов становится больше;\n- Seq Scan блокирует всю таблицу как предикат, поэтому без подходящих индексов конфликтует почти всё;\n- обязательные повторы и рост доли откатов под нагрузкой;\n- на hot standby (репликах) SERIALIZABLE недоступен — максимум REPEATABLE READ."
+  - warning: "SERIALIZABLE гарантирует корректность, только если все конкурирующие транзакции тоже в SERIALIZABLE. Транзакция на READ COMMITTED, меняющая те же данные, не участвует в отслеживании зависимостей и ломает гарантию."
+  - info: "Длинные отчёты помечайте `BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE`: транзакция подождёт «безопасный» снимок и после этого никогда не будет отменена из-за сериализации, не увеличивая отказы для остальных."
+  - p: "Что ещё спросят на собеседовании:\n- Чем SSI отличается от двухфазных блокировок (2PL), как в SERIALIZABLE у InnoDB, где чтение ставит разделяемые блокировки?\n- Как исправить write skew без SERIALIZABLE? (`SELECT ... FOR UPDATE` строк-условий, материализация конфликта в отдельной строке, ограничение в схеме)\n- Почему ложные отказы — приемлемая цена?"
 sources:
   - https://www.postgresql.org/docs/15/transaction-iso.html#XACT-SERIALIZABLE
   - https://www.postgresql.org/docs/15/applevel-consistency.html
+  - https://wiki.postgresql.org/wiki/SSI

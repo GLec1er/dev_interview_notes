@@ -14,75 +14,186 @@ question:
   lang: python
 - p: 'Критерии: ошибка (нехватка средств, неизвестный получатель) не меняет балансы и не помечает ключ выполненным; повтор успешной операции ничего не делает и возвращает `False`.'
 answer:
-- p: '**Кратко (20 секунд).** Порядок операций неверный: ключ фиксируется до проверки, а баланс меняется до валидации. Правильный порядок: проверить все условия, затем изменить состояние, и только после успеха запомнить ключ. Откат ключа в `except` без отката денег делает хуже.'
+- p: |
+    **Кратко (20 секунд).** Порядок операций неверный: ключ идемпотентности фиксируется до проверок, а баланс меняется до валидации. Правильно: сначала все проверки, затем изменение состояния, и только после успеха запомнить ключ. Откат одного ключа в `except` без отката денег делает только хуже.
 - h: Почему это ломается
-- p: 'Ключ добавляется первым, поэтому любой сбой после этой строки «сжигает» его: повтор получает `False`, будто всё сделано. Дальше списание выполняется до проверки остатка, и при нехватке средств отправитель остаётся с отрицательным балансом. Неизвестный получатель даёт `KeyError` уже после списания. Получаются сразу две беды: потерянные деньги и заблокированный повтор.'
+- p: |
+    Ключ добавляется первой строкой, поэтому любой сбой после неё «сжигает» его: повтор получает `False`, будто перевод выполнен. Списание идёт до проверки остатка, и при нехватке средств у отправителя остаётся минус. Неизвестный получатель даёт `KeyError` уже после списания, и деньги пропадают. Итого две беды сразу: потерянные деньги и заблокированный повтор.
+- diagram: |
+    flowchart TB
+      A["Запрос с ключом"] --> B["Ключ уже в done?"]
+      B -->|"да"| R["Вернуть False"]
+      B -->|"нет"| C["Проверить получателя<br/>и остаток"]
+      C -->|"ошибка"| E["Исключение:<br/>состояние не тронуто"]
+      C -->|"ок"| D["Списать и зачислить"]
+      D --> K["Запомнить ключ"]
+      K --> T["Вернуть True"]
+  caption: Правильный порядок. Ключ фиксируется последним, поэтому неудачная попытка не оставляет следов и её можно безопасно повторить.
+- p: |
+    Состояние после неудачного перевода 80 со счёта, где 50:
+
+    | Вариант | Баланс `a` | Ключ `k1` | Повтор после пополнения |
+    |---|---|---|---|
+    | Исходник | −30 | сожжён | `False`, денег нет |
+    | AI: `try/except` | −30 | свободен | разрешён, минус остался |
+    | Патч | 50 | свободен | `True` |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_insufficient_funds_changes_nothing`, `test_retry_with_same_key_after_topup`, `test_unknown_destination_changes_nothing`. `test_insufficient_funds_changes_nothing` показывает баланс -30 после ошибки, `test_retry_with_same_key_after_topup` показывает «сожжённый» ключ, `test_unknown_destination_changes_nothing` показывает потерю денег при ошибке другого типа. `test_replay_after_success_is_noop` защищает базовое свойство идемпотентности.'
-- h: Минимальный патч
-- code: '-         self.done.add(key)
+- p: |
+    На исходном модуле падают `test_insufficient_funds_changes_nothing` (баланс −30 после ошибки), `test_retry_with_same_key_after_topup` («сожжённый» ключ) и `test_unknown_destination_changes_nothing` (деньги списаны, хотя получателя нет). `test_replay_after_success_is_noop` проходит и сторожит базовое свойство идемпотентности: повтор успешной операции ничего не делает.
+- h: Исправление
+- code: |
+    class Bank:
+        def __init__(self, balances):
+            self.balances = dict(balances)
+            self.done = set()
 
-    -         self.balances[src] -= amount
-
-    -         if self.balances[src] < 0:
-
-    -             raise ValueError("insufficient funds")
-
-    -         self.balances[dst] += amount
-
-    -         return True
-
-    +         if dst not in self.balances:
-
-    +             raise KeyError(dst)
-
-    +         if self.balances[src] < amount:
-
-    +             raise ValueError("insufficient funds")
-
-    +         self.balances[src] -= amount
-
-    +         self.balances[dst] += amount
-
-    +         self.done.add(key)
-
-    +         return True
-
-    '
-  lang: text
-- p: 'Инвариант: операция либо применяется целиком и ключ запоминается, либо не оставляет никаких следов. Структура «валидация, мутация, фиксация ключа» делает это без отката. В настоящей базе то же достигается транзакцией: проверки и изменения внутри одной, ключ записывается в ту же транзакцию. Для потоков добавьте блокировку вокруг всего метода, иначе два одновременных запроса с одним ключом пройдут проверку `key in self.done`.'
+        def transfer(self, key, src, dst, amount):
+            if key in self.done:
+                return False
+            if dst not in self.balances:  # 1. все проверки до изменений
+                raise KeyError(dst)
+            if self.balances[src] < amount:
+                raise ValueError("insufficient funds")
+            self.balances[src] -= amount  # 2. изменение состояния
+            self.balances[dst] += amount
+            self.done.add(key)  # 3. ключ фиксируется только после успеха
+            return True
+  lang: python
+- p: |
+    Инвариант: операция либо применяется целиком и ключ запоминается, либо не оставляет никаких следов. Структура «проверка → изменение → фиксация ключа» достигает этого без отката: после проверок ничто уже не может бросить исключение. Неизвестный `src` тоже безопасен: `KeyError` вылетит на проверке остатка, до изменений. В настоящей базе то же делает транзакция: проверки, изменения и запись ключа в таблицу идемпотентности коммитятся вместе. В многопоточном коде нужен замок вокруг всего метода, иначе два одновременных запроса с одним ключом оба пройдут проверку `key in self.done`.
 - h: Типичный неверный патч от AI
-- p: 'Ассистент замечает «сожжённый» ключ и оборачивает тело в `try/except`, который удаляет ключ при ошибке. Повтор теперь проходит, но состояние уже испорчено: списание выполнилось до исключения, отрицательный баланс остался, а при повторе деньги спишутся ещё раз. Падают `test_insufficient_funds_changes_nothing` и `test_unknown_destination_changes_nothing`. Починка симптома (ключ) без починки причины (порядок операций) дала более опасный дефект.'
-- code: "SRC = r'''class Bank:\n    def __init__(self, balances):\n        self.balances = dict(balances)\n        self.done = set()\n\n    def transfer(self, key, src, dst, amount):\n        if key in self.done:\n            return False\n        self.done.add(key)\n        self.balances[src] -= amount\n        if self.balances[src] < 0:\n            raise ValueError(\"insufficient funds\")\n        self.balances[dst] += amount\n        return True\n'''\ndef raises(exc, f, *args):\n    try:\n        f(*args)\n    except exc:\n        return True\n    return False\n\n\ndef test_insufficient_funds_changes_nothing(ns):\n    b = ns[\"Bank\"]({\"a\": 50, \"b\": 0})\n    assert raises(ValueError, b.transfer, \"k1\", \"a\", \"b\", 80)\n    assert b.balances == {\"a\": 50, \"b\": 0}\n\n\ndef test_retry_with_same_key_after_topup(ns):\n    b = ns[\"Bank\"]({\"a\": 50, \"b\": 0})\n    assert raises(ValueError, b.transfer, \"k1\", \"a\", \"b\", 80)\n    b.balances[\"a\"] = 100\n    assert b.transfer(\"\
-    k1\", \"a\", \"b\", 80) is True\n    assert b.balances == {\"a\": 20, \"b\": 80}\n\n\ndef test_unknown_destination_changes_nothing(ns):\n    b = ns[\"Bank\"]({\"a\": 50})\n    assert raises(KeyError, b.transfer, \"k1\", \"a\", \"zz\", 10)\n    assert b.balances == {\"a\": 50}\n\n\ndef test_replay_after_success_is_noop(ns):\n    b = ns[\"Bank\"]({\"a\": 50, \"b\": 0})\n    assert b.transfer(\"k1\", \"a\", \"b\", 10) is True\n    assert b.transfer(\"k1\", \"a\", \"b\", 10) is False\n    assert b.balances == {\"a\": 40, \"b\": 10}\n\n\nALL = [test_insufficient_funds_changes_nothing, test_retry_with_same_key_after_topup, test_unknown_destination_changes_nothing, test_replay_after_success_is_noop]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n      \
-    \  src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''        self.done.add(key)\n        self.balances[src] -= amount\n        if self.balances[src] < 0:\n            raise ValueError(\"insufficient funds\")\n        self.balances[dst] += amount\n        return True''', r'''        if dst not in self.balances:\n            raise KeyError(dst)\n        if self.balances[src] < amount:\n            raise ValueError(\"insufficient funds\")\n        self.balances[src] -= amount\n        self.balances[dst] += amount\n        self.done.add(key)\n        return True'''),\n]\nBAD = [\n    (r'''        self.done.add(key)\n        self.balances[src] -= amount\n        if self.balances[src] < 0:\n            raise ValueError(\"insufficient funds\")\n        self.balances[dst] += amount\n        return True''', r'''        self.done.add(key)\n        try:\n            self.balances[src] -= amount\n            if self.balances[src] < 0:\n                raise ValueError(\"insufficient\
-    \ funds\")\n            self.balances[dst] += amount\n        except Exception:\n            self.done.discard(key)\n            raise\n        return True'''),\n]\nassert failing(SRC) == {'test_insufficient_funds_changes_nothing', 'test_retry_with_same_key_after_topup', 'test_unknown_destination_changes_nothing'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_insufficient_funds_changes_nothing', 'test_unknown_destination_changes_nothing'}\nprint(\"ok\")\n"
+- p: |
+    Ассистент видит «сожжённый» ключ и оборачивает тело в `try/except`, который удаляет ключ при ошибке. Повтор теперь проходит, но списание уже случилось до исключения: отрицательный баланс остаётся, а при неизвестном получателе деньги исчезают. Падают `test_insufficient_funds_changes_nothing` и `test_unknown_destination_changes_nothing`. Починка симптома (ключ) без причины (порядок операций) дала более опасный дефект: теперь повторы разрешены поверх испорченного состояния.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    class BuggyBank:
+        def __init__(self, balances):
+            self.balances = dict(balances)
+            self.done = set()
+
+        def transfer(self, key, src, dst, amount):
+            if key in self.done:
+                return False
+            self.done.add(key)
+            self.balances[src] -= amount
+            if self.balances[src] < 0:
+                raise ValueError("insufficient funds")
+            self.balances[dst] += amount
+            return True
+
+
+    class FixedBank(BuggyBank):
+        def transfer(self, key, src, dst, amount):
+            if key in self.done:
+                return False
+            if dst not in self.balances:  # 1. все проверки до изменений
+                raise KeyError(dst)
+            if self.balances[src] < amount:
+                raise ValueError("insufficient funds")
+            self.balances[src] -= amount  # 2. изменение состояния
+            self.balances[dst] += amount
+            self.done.add(key)  # 3. ключ фиксируется только после успеха
+            return True
+
+
+    class AiPatchBank(BuggyBank):  # откатывает ключ, но не деньги
+        def transfer(self, key, src, dst, amount):
+            if key in self.done:
+                return False
+            self.done.add(key)
+            try:
+                self.balances[src] -= amount
+                if self.balances[src] < 0:
+                    raise ValueError("insufficient funds")
+                self.balances[dst] += amount
+            except Exception:
+                self.done.discard(key)
+                raise
+            return True
+
+
+    def raises(exc, f, *args):
+        try:
+            f(*args)
+        except exc:
+            return True
+        return False
+
+
+    def test_insufficient_funds_changes_nothing(ns):
+        b = ns["Bank"]({"a": 50, "b": 0})
+        assert raises(ValueError, b.transfer, "k1", "a", "b", 80)
+        assert b.balances == {"a": 50, "b": 0}
+
+
+    def test_retry_with_same_key_after_topup(ns):
+        b = ns["Bank"]({"a": 50, "b": 0})
+        assert raises(ValueError, b.transfer, "k1", "a", "b", 80)
+        b.balances["a"] = 100
+        assert b.transfer("k1", "a", "b", 80) is True
+        assert b.balances == {"a": 20, "b": 80}
+
+
+    def test_unknown_destination_changes_nothing(ns):
+        b = ns["Bank"]({"a": 50})
+        assert raises(KeyError, b.transfer, "k1", "a", "zz", 10)
+        assert b.balances == {"a": 50}
+
+
+    def test_replay_after_success_is_noop(ns):
+        b = ns["Bank"]({"a": 50, "b": 0})
+        assert b.transfer("k1", "a", "b", 10) is True
+        assert b.transfer("k1", "a", "b", 10) is False
+        assert b.balances == {"a": 40, "b": 10}
+
+
+    TESTS = [
+        test_insufficient_funds_changes_nothing,
+        test_retry_with_same_key_after_topup,
+        test_unknown_destination_changes_nothing,
+        test_replay_after_success_is_noop,
+    ]
+
+
+    def failing(bank_cls):
+        bad = []
+        for test in TESTS:
+            try:
+                test({"Bank": bank_cls})
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for cls in (BuggyBank, FixedBank, AiPatchBank):
+        print(f"{cls.__name__}: {failing(cls)}")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_insufficient_funds_changes_nothing`, `test_retry_with_same_key_after_topup`, `test_unknown_destination_changes_nothing`; патч проходит все тесты; неверный патч не проходит `test_insufficient_funds_changes_nothing`, `test_unknown_destination_changes_nothing`.'
+  expect: |
+    BuggyBank: test_insufficient_funds_changes_nothing, test_retry_with_same_key_after_topup, test_unknown_destination_changes_nothing
+    FixedBank: все тесты зелёные
+    AiPatchBank: test_insufficient_funds_changes_nothing, test_unknown_destination_changes_nothing
+- p: |
+    AI-патч чинит тест на повтор, но оставляет красными оба теста «ошибка ничего не меняет»: именно они проверяют суть атомарности.
 - h: Крайние случаи и варианты
-- p: '- Перевод самому себе (`src == dst`): отдельное правило.
-
-    - Отрицательная и нулевая сумма: валидировать на входе.
-
-    - Исключение между списанием и зачислением: нужна транзакция, одной проверки недостаточно.
-
-    - Параллелизм: блокировка на метод или на пару счетов с упорядочиванием (против взаимной блокировки).
-
-    - Хранить результат первой попытки, а не только факт выполнения.'
+- p: |
+    - Перевод самому себе (`src == dst`): отдельное правило, иначе возможны странные эффекты.
+    - Отрицательная и нулевая сумма: валидировать на входе, иначе «перевод» −100 крадёт деньги у получателя.
+    - Исключение между списанием и зачислением (сбой сети, БД): нужна транзакция, порядка проверок мало.
+    - Параллельные переводы: блокировки счетов в фиксированном порядке (например, по id), чтобы не получить взаимную блокировку.
+    - Хранить результат первой попытки, а не только факт: повтор должен вернуть тот же ответ, что и оригинал.
 - h: Чеклист ревью AI-патча
-- p: '- В каком порядке выполняются проверки, изменения и запоминание ключа.
-
+- p: |
+    - В каком порядке выполняются проверки, изменения и запоминание ключа.
     - Что остаётся в состоянии после исключения в каждой точке метода.
-
     - Покрыта ли идемпотентность и при успехе, и при неудаче.
-
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Как хранить ключи в БД? Таблица с `UNIQUE (key)` и сохранённым ответом, запись в той же транзакции, что и перевод.
+    - Что вернуть на повтор с тем же ключом, но другой суммой? Ошибку: ключ привязан к параметрам запроса.
+    - Сколько хранить ключи? Ограниченное окно (например, сутки) с TTL, и это часть контракта API.
 - warning: '`try/except` с откатом одного флага не равен откату операции. Сначала проверка, потом изменение: тогда откатывать нечего.'
 sources:
 - https://docs.python.org/3/tutorial/errors.html

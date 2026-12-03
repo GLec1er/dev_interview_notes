@@ -15,27 +15,164 @@ question:
 
     - Инвариант сохранения: для каждой книги свободные + отложенные + выданные = всего экземпляров.'
 answer:
-- p: 'Экземпляры книги делятся на три группы: свободные, отложенные под очередь и выданные. Возврат либо увеличивает счётчик свободных, либо переводит экземпляр в «отложено» для первого в очереди. Выдача берёт отложенный экземпляр, если читатель — его получатель, иначе свободный. Закон сохранения проверяется после каждой операции в тестах.'
+- p: |-
+    Экземпляры каждой книги делятся на три группы: свободные, отложенные для читателей из очереди и выданные, и их сумма всегда равна числу экземпляров. Возврат либо увеличивает число свободных (очередь пуста), либо откладывает экземпляр для первого в очереди. Выдача сначала ищет экземпляр, отложенный для этого читателя, и только потом свободный; продление запрещено, пока на книгу кто-то ждёт.
+- h: Жизненный цикл экземпляра
+- diagram: |
+    stateDiagram-v2
+      state "Свободен" as Free
+      state "Выдан" as Loaned
+      state "Отложен для первого в очереди" as OnHold
+      [*] --> Free
+      Free --> Loaned: borrow
+      Loaned --> Loaned: renew при пустой очереди
+      Loaned --> Free: give_back, очередь пуста
+      Loaned --> OnHold: give_back, очередь не пуста
+      OnHold --> Loaned: borrow тем, для кого отложен
+  caption: Вернувшийся экземпляр при непустой очереди не становится свободным, иначе его забрал бы первый успевший.
 - h: Состояние и интерфейс
-- p: '`free[isbn]`, `aside[isbn]` (множество читателей, для которых экземпляр отложен), `queue[isbn]` (deque) и `loans[(member, isbn)] = [due, renewals]`. Число выданных экземпляров книги — это просто число записей в `loans` с таким isbn, отдельный счётчик создал бы второй источник истины.'
+- p: |-
+    - `free[isbn]` — число свободных экземпляров;
+    - `aside[isbn]` — множество читателей, для которых отложено по экземпляру;
+    - `queue[isbn]` — `deque` ожидающих, FIFO;
+    - `loans[(member, isbn)] = [due, renewals]` — выданные.
+
+    Число выданных экземпляров книги — это число записей в `loans` с этим isbn: отдельный счётчик стал бы вторым источником истины, который однажды разойдётся с первым.
+- h: Закон сохранения на примере
+- p: |-
+    Книга b1 в одном экземпляре; на каждом шаге `free + aside + выдано = 1`:
+
+    | Шаг | free | aside | выдано | очередь |
+    |---|---|---|---|---|
+    | старт | 1 | — | 0 | — |
+    | ann берёт | 0 | — | 1 | — |
+    | bob, cat в очередь | 0 | — | 1 | bob, cat |
+    | ann вернула | 0 | bob | 0 | cat |
+    | bob берёт | 0 | — | 1 | cat |
+    | bob вернул | 0 | cat | 0 | — |
+    | cat берёт | 0 | — | 1 | — |
 - h: Инварианты
-- p: '1) `free + len(aside) + loans(isbn) == total`. 2) Читатель одновременно не более `MAX_LOANS` книг. 3) Читатель не стоит в очереди на книгу, которую уже держит, и не стоит в ней дважды. 4) Пока очередь непуста, `renew` запрещён: иначе продление обходит очередь.'
+- p: |-
+    1. `free + len(aside) + выдано == total` для каждой книги.
+    2. У читателя одновременно не больше `MAX` книг.
+    3. Читатель не стоит в очереди на книгу, которую держит или которая уже отложена для него, и не стоит в ней дважды.
+    4. Если очередь непуста, `free == 0`: в очередь встают только при нехватке, а при непустой очереди возврат уходит в `aside`. Поэтому отдельная проверка «нет ли очереди» в `borrow` не нужна.
+    5. Пока очередь непуста, `renew` запрещён: иначе продление обходит очередь.
 - h: Контракт ошибок
-- p: 'Порядок проверок в `borrow` фиксирован и документирован: сначала лимит читателя, потом повтор, потом наличие. Это важно для тестов и клиентов: при одновременном нарушении двух правил ответ должен быть предсказуем. `hold` для книги со свободным экземпляром — `ValueError`/отказ: очередь нужна только при нехватке, иначе читатель «встаёт в очередь» при наличии книги.'
-- h: Варианты
-- p: Срок удержания отложенного экземпляра (если читатель не пришёл за 3 дня, экземпляр идёт следующему) — это таймер на `aside`, обрабатываемый лениво по внедряемым часам, как в задаче с TTL. Штрафы за просрочку добавляются в `give_back` расчётом `today - due`. Многопоточность — один замок на библиотеку.
-- h: Тесты
-- p: Лимит в три книги; очередь первый-вошёл-первый-вышел; отложенный экземпляр недоступен постороннему; продление запрещено при очереди и после первого продления; закон сохранения после случайной последовательности операций.
+- p: |-
+    Порядок проверок в `borrow` фиксирован и документирован: лимит читателя, затем повторная выдача, затем наличие экземпляра. При одновременном нарушении двух правил ответ должен быть предсказуем для клиентов и тестов. `hold` при наличии свободного экземпляра — отказ (`ValueError`): очередь нужна только при нехватке. `renew` второй раз или при непустой очереди — `RenewDenied`. Неизвестный isbn здесь даёт `KeyError`; в реальном API это отдельная ошибка `UnknownBook`.
 - h: Реализация и тесты
-- code: "from collections import deque\n\nclass LibraryError(Exception): pass\nclass LimitReached(LibraryError): pass\nclass AlreadyBorrowed(LibraryError): pass\nclass NoCopies(LibraryError): pass\nclass NotBorrowed(LibraryError): pass\nclass RenewDenied(LibraryError): pass\n\nclass Library:\n    DAYS, MAX = 14, 3\n\n    def __init__(self, copies):\n        self.total = dict(copies)\n        self.free, self.aside = dict(copies), {k: set() for k in copies}\n        self.queue = {k: deque() for k in copies}\n        self.loans = {}\n\n    def borrow(self, member, isbn, today):\n        if sum(1 for m, _ in self.loans if m == member) >= self.MAX:\n            raise LimitReached(member)\n        if (member, isbn) in self.loans:\n            raise AlreadyBorrowed(isbn)\n        if member in self.aside[isbn]:\n            self.aside[isbn].discard(member)\n        elif self.free[isbn] > 0:\n            self.free[isbn] -= 1\n        else:\n            raise NoCopies(isbn)\n        self.loans[(member,\
-    \ isbn)] = [today + self.DAYS, 0]\n        return today + self.DAYS\n\n    def hold(self, member, isbn):\n        if self.free[isbn] > 0 or member in self.queue[isbn] or (member, isbn) in self.loans:\n            raise ValueError(\"hold not needed\")\n        self.queue[isbn].append(member)\n\n    def give_back(self, member, isbn):\n        if (member, isbn) not in self.loans:\n            raise NotBorrowed(isbn)\n        del self.loans[(member, isbn)]\n        if self.queue[isbn]:\n            self.aside[isbn].add(self.queue[isbn].popleft())\n        else:\n            self.free[isbn] += 1\n\n    def renew(self, member, isbn, today):\n        loan = self.loans.get((member, isbn))\n        if loan is None:\n            raise NotBorrowed(isbn)\n        if loan[1] >= 1 or self.queue[isbn]:\n            raise RenewDenied(isbn)\n        loan[0], loan[1] = today + self.DAYS, 1\n        return loan[0]\n\n    def check(self):\n        for k, n in self.total.items():\n            out = sum(1\
-    \ for _, i in self.loans if i == k)\n            assert self.free[k] + len(self.aside[k]) + out == n and self.free[k] >= 0\n\nlib = Library({\"b1\": 1, \"b2\": 1, \"b3\": 1, \"b4\": 1})\nassert lib.borrow(\"ann\", \"b1\", 0) == 14\nfor b in (\"b2\", \"b3\"):\n    lib.borrow(\"ann\", b, 0)\ntry: lib.borrow(\"ann\", \"b4\", 0); assert False\nexcept LimitReached: pass\ntry: lib.borrow(\"bob\", \"b1\", 0); assert False\nexcept NoCopies: pass\nlib.hold(\"bob\", \"b1\"); lib.hold(\"cat\", \"b1\")\ntry: lib.renew(\"ann\", \"b1\", 5); assert False\nexcept RenewDenied: pass\nassert lib.renew(\"ann\", \"b2\", 5) == 19\ntry: lib.renew(\"ann\", \"b2\", 6); assert False\nexcept RenewDenied: pass\nlib.give_back(\"ann\", \"b1\"); lib.check()\ntry: lib.borrow(\"cat\", \"b1\", 7); assert False       # отложено для bob\nexcept NoCopies: pass\nassert lib.borrow(\"bob\", \"b1\", 7) == 21\nlib.give_back(\"bob\", \"b1\"); assert lib.borrow(\"cat\", \"b1\", 8) == 22\nlib.give_back(\"cat\", \"b1\"); lib.check();\
-    \ assert lib.free[\"b1\"] == 1\ntry: lib.give_back(\"cat\", \"b1\"); assert False\nexcept NotBorrowed: pass\nprint(\"ok\")\n"
+- code: |
+    from collections import deque
+
+
+    class LibraryError(Exception): pass
+    class LimitReached(LibraryError): pass
+    class AlreadyBorrowed(LibraryError): pass
+    class NoCopies(LibraryError): pass
+    class NotBorrowed(LibraryError): pass
+    class RenewDenied(LibraryError): pass
+
+
+    class Library:
+        DAYS, MAX = 14, 3
+
+        def __init__(self, copies):
+            self.total = dict(copies)
+            self.free = dict(copies)
+            self.aside = {k: set() for k in copies}  # для кого отложено
+            self.queue = {k: deque() for k in copies}
+            self.loans = {}  # (member, isbn) -> [due, renewals]
+
+        def borrow(self, member, isbn, today):
+            if sum(1 for m, _ in self.loans if m == member) >= self.MAX:
+                raise LimitReached(member)
+            if (member, isbn) in self.loans:
+                raise AlreadyBorrowed(isbn)
+            if member in self.aside[isbn]:  # экземпляр отложен именно для него
+                self.aside[isbn].discard(member)
+            elif self.free[isbn] > 0:
+                self.free[isbn] -= 1
+            else:
+                raise NoCopies(isbn)
+            self.loans[(member, isbn)] = [today + self.DAYS, 0]
+            return today + self.DAYS
+
+        def hold(self, member, isbn):
+            if (self.free[isbn] > 0 or member in self.queue[isbn]
+                    or member in self.aside[isbn] or (member, isbn) in self.loans):
+                raise ValueError("hold not needed")
+            self.queue[isbn].append(member)
+
+        def give_back(self, member, isbn):
+            if (member, isbn) not in self.loans:
+                raise NotBorrowed(isbn)
+            del self.loans[(member, isbn)]
+            if self.queue[isbn]:  # экземпляр ждёт первого в очереди
+                self.aside[isbn].add(self.queue[isbn].popleft())
+            else:
+                self.free[isbn] += 1
+
+        def renew(self, member, isbn, today):
+            loan = self.loans.get((member, isbn))
+            if loan is None:
+                raise NotBorrowed(isbn)
+            if loan[1] >= 1 or self.queue[isbn]:
+                raise RenewDenied(isbn)
+            loan[0], loan[1] = today + self.DAYS, 1
+            return loan[0]
+
+        def check(self):  # закон сохранения
+            for k, n in self.total.items():
+                out = sum(1 for _, i in self.loans if i == k)
+                assert self.free[k] >= 0
+                assert self.free[k] + len(self.aside[k]) + out == n
+
+
+    def fails(exc, fn, *args):
+        try:
+            fn(*args)
+        except exc:
+            return True
+        return False
+
+
+    lib = Library({"b1": 1, "b2": 1, "b3": 1, "b4": 1})
+    assert lib.borrow("ann", "b1", 0) == 14
+    for b in ("b2", "b3"):
+        lib.borrow("ann", b, 0)
+    assert fails(LimitReached, lib.borrow, "ann", "b4", 0)
+    assert fails(NoCopies, lib.borrow, "bob", "b1", 0)
+    lib.hold("bob", "b1"); lib.hold("cat", "b1")
+    assert fails(ValueError, lib.hold, "bob", "b1")  # второй раз в очередь нельзя
+    assert fails(RenewDenied, lib.renew, "ann", "b1", 5)  # очередь не пуста
+    assert lib.renew("ann", "b2", 5) == 19
+    assert fails(RenewDenied, lib.renew, "ann", "b2", 6)  # только одно продление
+
+    lib.give_back("ann", "b1"); lib.check()
+    assert fails(NoCopies, lib.borrow, "cat", "b1", 7)  # отложено для bob
+    assert fails(ValueError, lib.hold, "bob", "b1")  # уже отложено для него
+    assert lib.borrow("bob", "b1", 7) == 21
+    lib.give_back("bob", "b1"); lib.check()
+    assert lib.borrow("cat", "b1", 8) == 22
+    lib.give_back("cat", "b1"); lib.check()
+    assert lib.free["b1"] == 1
+    assert fails(NotBorrowed, lib.give_back, "cat", "b1")
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: 'Не увеличивайте счётчик свободных экземпляров при возврате, если есть очередь: книга окажется «свободной» для первого, кто успел, и очередь теряет смысл. Ещё одна ошибка — хранить число выданных экземпляров отдельным счётчиком рядом с `loans`: при исключении посередине операции они расходятся.'
+  expect: |
+    ok
+- p: |-
+    Тесты: лимит в три книги; FIFO очереди (bob раньше cat); отложенный экземпляр недоступен постороннему; повторная постановка в очередь запрещена, в том числе когда книга уже отложена для читателя; продление запрещено при очереди и после первого продления; закон сохранения после каждого возврата. Хорошее дополнение — случайная последовательность операций с `check()` после каждой.
+- warning: |-
+    Не увеличивайте счётчик свободных при возврате, если есть очередь: книга окажется «свободной» для первого успевшего, и очередь теряет смысл. Не храните число выданных экземпляров отдельным счётчиком рядом с `loans`: при исключении посреди операции они разойдутся. И не забудьте запретить `renew` при непустой очереди — иначе держатель продлит книгу в обход ждущих, и первый в очереди прождёт лишние 14 дней.
+- h: Вопросы интервьюера
+- p: |-
+    - Срок удержания отложенного экземпляра: если читатель не пришёл за 3 дня, экземпляр уходит следующему в очереди или становится свободным. Реализуется через внедряемые часы и ленивую проверку при каждой операции.
+    - Штрафы за просрочку: в `give_back` по `today - due`.
+    - От какой даты считать продление — от сегодня или от старого срока; можно ли продлить уже просроченную книгу.
+    - Подсчёт книг читателя за O(1): индекс `member -> set(isbn)`, обновляемый в тех же местах, что и `loans`.
+    - Многопоточность: один замок на библиотеку или на книгу, но тогда лимит читателя требует общего замка.
 sources:
 - https://docs.python.org/3/library/collections.html#collections.deque

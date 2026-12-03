@@ -6,13 +6,61 @@ companies: []
 question:
 - p: 'DataFrame trades: ts (datetime64[ns], UTC без часового пояса) и price (float64). Постройте часовые свечи open, high, low, close по цене сделок, упорядоченных по времени. Часы без сделок должны присутствовать в результате со значениями NA. Пример: сделки в 09:05 (100.0), 09:40 (103.0), 09:55 (99.0), 11:10 (101.0), 11:20 (104.0) → в 09:00 open 100, high 103, low 99, close 99; в 10:00 пусто; в 11:00 open 101, high 104, low 101, close 104.'
 answer:
-- p: Установите ts индексом (или передайте on='ts') и вызовите resample('1h')['price'].ohlc(). pandas сам создаёт все интервалы между первой и последней сделкой, включая пустые, и заполняет их NaN.
-- h: Идея и инвариант
-- p: 'resample группирует строки по календарным корзинам частоты, а ohlc считает первое, максимум, минимум и последнее значение внутри корзины. Первое и последнее берутся в порядке строк, а не по ts, поэтому перед вызовом сортируйте данные по времени. Корзины по умолчанию левые и закрытые слева: сделка ровно в 10:00 попадает в 10:00. Пустые корзины остаются в выводе (в отличие от groupby с pd.Grouper при некоторых параметрах), и это чаще всего желательно: в ряду нет дырок. Если нужно протянуть закрытие на пустые часы, делается отдельным шагом: close.ffill(), затем open, high и low пустых строк устанавливают равными close. Объём в корзине добавляют через вторую агрегацию sum и соединяют по индексу.'
-- h: Код
-- code: "import pandas as pd\n\n\ndef hourly_ohlc(trades):\n    ordered = trades.sort_values(\"ts\")\n    return ordered.resample(\"1h\", on=\"ts\")[\"price\"].ohlc()\n\n\ntrades = pd.DataFrame({\n    \"ts\": pd.to_datetime([\"2026-03-02 09:05\", \"2026-03-02 09:40\", \"2026-03-02 09:55\",\n                          \"2026-03-02 11:10\", \"2026-03-02 11:20\"]),\n    \"price\": [100.0, 103.0, 99.0, 101.0, 104.0],\n})\nres = hourly_ohlc(trades)\nassert res.index.tolist() == list(pd.date_range(\"2026-03-02 09:00\", periods=3, freq=\"h\"))\nassert res.loc[\"2026-03-02 09:00\"].tolist() == [100.0, 103.0, 99.0, 99.0]\nassert res.loc[\"2026-03-02 10:00\"].isna().all()\nassert res.loc[\"2026-03-02 11:00\"].tolist() == [101.0, 104.0, 101.0, 104.0]\nassert list(res.columns) == [\"open\", \"high\", \"low\", \"close\"]\nprint(\"ok\")\n"
+- p: 'Вызовите `trades.resample("1h", on="ts")["price"].ohlc()`: resample раскладывает сделки по часовым корзинам, а `ohlc` берёт в каждой первую цену, максимум, минимум и последнюю. Корзины создаются сплошным диапазоном от первой до последней сделки, поэтому часы без сделок попадают в результат со значениями NaN.'
+- h: Как устроены корзины
+- p: |
+    Свечи для сделок из условия:
+
+    | час | open | high | low | close |
+    |---|---|---|---|---|
+    | 09:00 | 100 | 103 | 99 | 99 |
+    | 10:00 | NaN | NaN | NaN | NaN |
+    | 11:00 | 101 | 104 | 101 | 104 |
+- p: 'Для частоты `h` корзина закрыта слева и подписана левой границей (`closed="left"`, `label="left"`): сделка ровно в 10:00 попадает в свечу 10:00, а не 09:00. Границы выравниваются по полуночи (`origin="start_day"`), поэтому первая свеча начинается в 09:00, а не в 09:05. Если индекс не отсортирован, resample сам упорядочит строки по времени стабильной сортировкой, так что open и close берутся по ts. Порядок строк важен только для сделок с одинаковым ts: среди них «первая» и «последняя» определяются положением во входе, и для детерминизма нужен второй ключ сортировки — номер сделки.'
+- code: |
+    import pandas as pd
+
+
+    def hourly_ohlc(trades):
+        # явная стабильная сортировка: при равных ts порядок задаёт вход (или trade_id)
+        ordered = trades.sort_values("ts", kind="stable")
+        return ordered.resample("1h", on="ts")["price"].ohlc()
+
+
+    def fill_flat(candles):
+        # пустой час — «плоская» свеча по последнему close
+        close = candles["close"].ffill()
+        return candles.apply(lambda col: col.fillna(close))
+
+
+    times = ["2026-03-02 09:05", "2026-03-02 09:40", "2026-03-02 09:55",
+             "2026-03-02 11:10", "2026-03-02 11:20"]
+    trades = pd.DataFrame({"ts": pd.to_datetime(times),
+                           "price": [100.0, 103.0, 99.0, 101.0, 104.0]})
+    res = hourly_ohlc(trades)
+    hours = pd.date_range("2026-03-02 09:00", periods=3, freq="h")
+    assert res.index.tolist() == list(hours)
+    assert list(res.columns) == ["open", "high", "low", "close"]
+    assert res.loc["2026-03-02 09:00"].tolist() == [100.0, 103.0, 99.0, 99.0]
+    assert res.loc["2026-03-02 10:00"].isna().all()
+    assert res.loc["2026-03-02 11:00"].tolist() == [101.0, 104.0, 101.0, 104.0]
+
+    shuffled = trades.sample(frac=1, random_state=0)  # resample сам сортирует по ts
+    assert shuffled.resample("1h", on="ts")["price"].ohlc().equals(res)
+    assert fill_flat(res).loc["2026-03-02 10:00"].tolist() == [99.0] * 4
+    print("ok")
   lang: python
-- warning: Без предварительной сортировки open и close берутся из порядка строк. Алиас «H» для часов устарел, используйте «h».
+  runnable: true
+  expect: ok
+- p: |
+    Что обычно добавляют к свечам:
+
+    - объём: `resample(...).agg(volume=("qty", "sum"))` и `join` по индексу; у пустого часа объём 0, а не NaN;
+    - плоские свечи: `close.ffill()`, затем open, high и low пустых часов заполняют этим close — так делают биржевые графики;
+    - другие таймфреймы: "15min", "1D"; для дневных свечей в местной зоне сначала `tz_convert`, иначе сутки режутся по UTC.
+- warning: 'Алиасы "H" и "T" объявлены устаревшими в pandas 2.2, а в pandas 3 вызывают `ValueError`: пишите "h" и "min". Пустые часы — NaN, а не NA: `ohlc` возвращает float64. Не путайте `resample` с `rolling("1h")`: первый даёт фиксированные корзины по часам, второй — скользящее окно, заканчивающееся на каждой сделке.'
+- info: 'Уточняющие вопросы интервьюера: как построить свечи сразу по многим тикерам (`groupby("ticker").resample("1h", on="ts")`)? нужны ли часы до первой и после последней сделки торговой сессии (тогда `reindex` по полному диапазону)? что делать со сделками с одинаковым временем?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.resample.html
 - https://pandas.pydata.org/docs/reference/api/pandas.core.resample.Resampler.ohlc.html
+- https://pandas.pydata.org/docs/user_guide/timeseries.html#offset-aliases

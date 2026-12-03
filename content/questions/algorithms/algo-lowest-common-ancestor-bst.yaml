@@ -6,30 +6,126 @@ companies: []
 question:
 - p: 'Дано двоичное дерево поиска с различными ключами и два значения p и q. Верните значение наименьшего общего предка (вершина считается предком самой себя). Если хотя бы одного из значений в дереве нет, верните None. Время O(h), память O(1), рекурсию не использовать. Пример для дерева, построенного вставками 6, 2, 8, 0, 4, 7, 9, 3, 5: LCA(2, 8) = 6, LCA(3, 5) = 4, LCA(2, 4) = 2, LCA(4, 4) = 4, LCA(3, 10) = None.'
 answer:
-- p: 'Свойство BST позволяет не искать оба пути: спускаемся от корня, пока значение вершины не окажется в отрезке [min(p, q), max(p, q)]. Первая такая вершина и есть ответ. Время O(h), память O(1). Отдельно проверяем, что оба ключа в дереве есть.'
+- p: 'Свойство BST позволяет не искать пути до обоих узлов: спускаемся от корня итеративно, пока ключ вершины не попадёт в отрезок [min(p, q), max(p, q)]. Первая такая вершина — ответ, потому что именно в ней пути к p и q расходятся (или одна из них совпадает с вершиной). Время O(h), память O(1); наличие обоих ключей проверяем двумя обычными поисками.'
 - h: Идея и инвариант
-- p: 'Инвариант спуска: LCA лежит в поддереве текущей вершины. Если обе искомые величины меньше ключа вершины, они обе в левом поддереве, и LCA тоже там; если обе больше, то в правом. Как только ключ вершины попадает в отрезок [lo, hi] (включая границы), p и q оказываются по разные стороны от неё или одна из них совпадает с ней, а значит, эта вершина первая, где пути расходятся.
+- p: 'Инвариант спуска: LCA лежит в поддереве текущей вершины. Если обе величины меньше ключа вершины, они обе в левом поддереве, и LCA тоже там; если обе больше — в правом. Как только ключ попадает в [lo, hi] включительно, p и q оказываются по разные стороны от вершины или одна из них совпадает с ней. Ниже спускаться нельзя: любое поддерево потеряет один из двух ключей.'
+- diagram: |
+    flowchart TB
+      R6["6"] -->|"3, 5 < 6: влево"| R2["2"]
+      R6 --> R8["8"]
+      R2 --> R0["0"]
+      R2 -->|"3, 5 > 2: вправо"| R4["4: 3 ≤ 4 ≤ 5 → ответ"]
+      R4 --> R3["3"]
+      R4 --> R5["5"]
+      R8 --> R7["7"]
+      R8 --> R9["9"]
+  caption: 'Дерево из вставок 6, 2, 8, 0, 4, 7, 9, 3, 5 и спуск для LCA(3, 5): два шага по подписанным рёбрам, остановка на 4.'
+- p: |
+    Ещё несколько запросов к тому же дереву:
 
-
-    Условие «вершина тоже предок самой себя» получается бесплатно: при p = 2, q = 4 спуск остановится на вершине 2, потому что 2 принадлежит [2, 4]. Случай p = q даёт саму вершину.
-
-
-    Если значений в дереве может не быть, сам спуск ничего не проверяет: он вернёт вершину, лежащую в отрезке, даже когда q = 10 не существует. Поэтому сначала два обычных поиска по O(h) (итеративных), и только потом основной спуск. Общая сложность не меняется. Для сравнения в проверке написан эталон: пути от корня до p и до q, общий префикс путей, последняя общая вершина. Он согласован со спуском на случайных деревьях для всех пар, включая отсутствующие ключи.
-
-
-    Варианты: LCA в произвольном двоичном дереве (там такого свойства нет, нужен обход или подъёмы), LCA при повторяющихся ключах (надо определить, куда уходят равные), несколько запросов на статичное дерево (тогда Эйлеров обход и RMQ или бинарные подъёмы).'
+    | Запрос | Путь спуска | Ответ |
+    |---|---|---|
+    | LCA(2, 8) | 6 ∈ [2, 8] | 6 |
+    | LCA(2, 4) | 6 → 2 ∈ [2, 4] | 2 |
+    | LCA(0, 3) | 6 → 2 ∈ [0, 3] | 2 |
+    | LCA(4, 4) | 6 → 2 → 4 | 4 |
+    | LCA(3, 10) | 10 не найден | None |
+- p: 'Условие «вершина — предок самой себя» получается бесплатно: при p = 2, q = 4 спуск остановится на 2, потому что 2 ∈ [2, 4]. Но сам спуск ничего не проверяет: для q = 10 он спокойно вернёт вершину из отрезка [3, 10]. Поэтому сначала два итеративных поиска по O(h), затем основной спуск; асимптотика не меняется. В проверке ниже эталон — пути от корня до p и до q и последняя общая вершина их префикса; он сверяется со спуском на случайных деревьях для всех пар, включая отсутствующие ключи.'
 - h: Код
-- code: "import random\n\n\nclass Node:\n    def __init__(self, val):\n        self.val = val\n        self.left = None\n        self.right = None\n\n\ndef insert(root, val):\n    if root is None:\n        return Node(val)\n    cur = root\n    while True:\n        if val < cur.val:\n            if cur.left is None:\n                cur.left = Node(val)\n                return root\n            cur = cur.left\n        else:\n            if cur.right is None:\n                cur.right = Node(val)\n                return root\n            cur = cur.right\n\n\ndef contains(root, x):\n    while root and root.val != x:\n        root = root.left if x < root.val else root.right\n    return root is not None\n\n\ndef lca_bst(root, p, q):\n    \"\"\"Значение LCA или None, если p или q нет в дереве.\"\"\"\n    if not (contains(root, p) and contains(root, q)):\n        return None\n    lo, hi = min(p, q), max(p, q)\n    cur = root\n    while not (lo <= cur.val <= hi):\n        cur = cur.left if hi <\
-    \ cur.val else cur.right\n    return cur.val\n\n\ndef path(root, x):\n    res = []\n    while root:\n        res.append(root.val)\n        if root.val == x:\n            return res\n        root = root.left if x < root.val else root.right\n    return None\n\n\ndef brute(root, p, q):\n    a, b = path(root, p), path(root, q)\n    if a is None or b is None:\n        return None\n    last = None\n    for u, v in zip(a, b):\n        if u != v:\n            break\n        last = u\n    return last\n\n\nroot = None\nfor v in [6, 2, 8, 0, 4, 7, 9, 3, 5]:\n    root = insert(root, v)\nassert lca_bst(root, 2, 8) == 6\nassert lca_bst(root, 3, 5) == 4\nassert lca_bst(root, 2, 4) == 2\nassert lca_bst(root, 4, 4) == 4\nassert lca_bst(root, 3, 10) is None\nfor _ in range(500):\n    vals = random.sample(range(30), random.randint(1, 15))\n    root = None\n    for v in vals:\n        root = insert(root, v)\n    for p in range(-1, 31):\n        for q in range(-1, 31, 3):\n            assert lca_bst(root,\
-    \ p, q) == brute(root, p, q), (vals, p, q)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    class Node:
+        def __init__(self, val):
+            self.val = val
+            self.left = None
+            self.right = None
+
+
+    def insert(root, val):
+        if root is None:
+            return Node(val)
+        cur = root
+        while True:
+            if val < cur.val:
+                if cur.left is None:
+                    cur.left = Node(val)
+                    return root
+                cur = cur.left
+            else:
+                if cur.right is None:
+                    cur.right = Node(val)
+                    return root
+                cur = cur.right
+
+
+    def contains(root, x):
+        while root and root.val != x:
+            root = root.left if x < root.val else root.right
+        return root is not None
+
+
+    def lca_bst(root, p, q):
+        """Значение LCA или None, если p или q нет в дереве."""
+        if not (contains(root, p) and contains(root, q)):
+            return None
+        lo, hi = min(p, q), max(p, q)
+        cur = root
+        while not (lo <= cur.val <= hi):
+            cur = cur.left if hi < cur.val else cur.right
+        return cur.val
+
+
+    def path(root, x):
+        res = []
+        while root:
+            res.append(root.val)
+            if root.val == x:
+                return res
+            root = root.left if x < root.val else root.right
+        return None
+
+
+    def brute(root, p, q):
+        a, b = path(root, p), path(root, q)
+        if a is None or b is None:
+            return None
+        last = None
+        for u, v in zip(a, b):
+            if u != v:
+                break
+            last = u
+        return last
+
+
+    random.seed(2)
+    root = None
+    for v in [6, 2, 8, 0, 4, 7, 9, 3, 5]:
+        root = insert(root, v)
+    assert lca_bst(root, 2, 8) == 6
+    assert lca_bst(root, 3, 5) == 4
+    assert lca_bst(root, 2, 4) == 2
+    assert lca_bst(root, 4, 4) == 4
+    assert lca_bst(root, 3, 10) is None
+    for _ in range(500):
+        vals = random.sample(range(30), random.randint(1, 15))
+        root = None
+        for v in vals:
+            root = insert(root, v)
+        for p in range(-1, 31):
+            for q in range(-1, 31, 3):
+                assert lca_bst(root, p, q) == brute(root, p, q), (vals, p, q)
+    print("ok")
+
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: 'Время O(h), где h высота дерева (O(log n) у сбалансированного, O(n) у вырожденного). Память O(1): только итеративный спуск.'
-- warning: 'Типичные ошибки: сравнивать строго (< и >) и тем самым промахиваться, когда одно из значений равно ключу вершины; забыть проверить наличие ключей; перепутать min и max и спускаться не в ту сторону; писать рекурсивное решение на вырожденном дереве, где глубина 10^5 и стек Python переполняется. Высота h у несбалансированного дерева может равняться n, тогда O(h) = O(n).'
+- p: 'Время O(h), где h — высота дерева: O(log n) у сбалансированного, O(n) у вырожденного (например, вставки по возрастанию). Память O(1): только итеративный спуск. Общий алгоритм для произвольного дерева тут тоже сработал бы, но за O(n) — он не использует упорядоченность.'
+- warning: 'Типичные ошибки: сравнивать строго (< и >) и промахиваться, когда одно из значений равно ключу вершины; забыть проверить наличие ключей; перепутать min и max и уйти не в ту сторону; писать рекурсию на вырожденном дереве глубиной 10⁵, где стек Python переполняется.'
+- info: 'Уточняющие вопросы: повторяющиеся ключи (нужно договориться, в какое поддерево уходят равные, и сравнивать узлы, а не значения); LCA в произвольном двоичном дереве (свойства порядка нет, нужен обход); много запросов к статичному дереву (Эйлеров обход + RMQ или двоичные подъёмы); расстояние между p и q (глубина p + глубина q − 2·глубина LCA).'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#comparisons
 - https://docs.python.org/3/library/functions.html#min

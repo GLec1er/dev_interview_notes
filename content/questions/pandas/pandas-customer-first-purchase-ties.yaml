@@ -6,11 +6,67 @@ companies: []
 question:
 - p: 'Даны user типа string, order_id типа Int64, ts типа datetime64[ns, UTC] и amount типа Float64. user, order_id и ts заполнены, order_id уникален, amount известен. Для каждого пользователя найдите сумму заказов, совершённых в момент самой первой покупки, включая все совпадающие времена. Пример A: (10:00,2),(10:00,3),(11:00,9) → 5; B: одна покупка на 7 → 7. Сортировка по user.'
 answer:
-- p: Найдите минимальный ts по пользователю через transform, оставьте все строки с этим временем и суммируйте amount по user.
+- p: |-
+    Для каждого пользователя найдите момент первой покупки через `groupby('user')['ts'].transform('min')`, оставьте **все** строки с этим временем и сложите их amount по user. Главное здесь — не выбирать «одну первую строку»: при совпадающих ts первыми считаются сразу несколько заказов, и все они входят в сумму.
 - h: Ход решения
-- p: Transform возвращает минимальный момент для каждой исходной строки, не сворачивая заказы. Сравнение оставляет все строки, совпадающие с ним, поэтому одинаковое время не приводит к произвольному выбору одного order_id. После этого групповой sum складывает все выбранные покупки. Уникальный order_id различает отдельные заказы, даже если время и сумма совпадают. Пустой вход даёт пустой результат. Если amount может отсутствовать, необходимо отдельно определить, игнорируется ли он и как представлять группу только с NA.
-- code: "import pandas as pd\n\ndef first_total(df):\n    first=df.groupby('user')['ts'].transform('min')\n    x=df.loc[df['ts'].eq(first)]\n    return x.groupby('user',as_index=False)['amount'].sum().sort_values('user').reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B'],dtype='string'),'order_id':pd.Series([1,2,3,4],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-01 11:00Z','2026-01-01 08:00Z'],utc=True),'amount':pd.Series([2,3,9,7],dtype='Float64')})\nassert first_total(df).values.tolist()==[['A',5],['B',7]]\nassert first_total(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    1. `transform('min')` возвращает Series той же длины и с тем же индексом, что и df: напротив каждой строки стоит минимальный ts её пользователя. Таблица не сворачивается, поэтому каждую строку можно сравнить с минимумом её группы.
+    2. Маска `df['ts'].eq(first)` истинна у всех строк, совпавших с минимумом, сколько бы их ни было. Ничья не разрешается произвольно.
+    3. `groupby('user')['amount'].sum()` складывает отобранные строки. У каждого пользователя есть хотя бы одна строка с минимальным ts, поэтому ни один пользователь не пропадает.
+
+    Сложность — O(n) на две группировки плюс O(k log k) на сортировку k пользователей. Пустой вход даёт пустой результат.
+- p: |-
+    Пример из условия: колонка first — результат transform, последняя — попадает ли строка в сумму.
+
+    | user | ts | amount | first | в сумме |
+    |---|---|---|---|---|
+    | A | 10:00 | 2 | 10:00 | да |
+    | A | 10:00 | 3 | 10:00 | да |
+    | A | 11:00 | 9 | 10:00 | нет |
+    | B | 08:00 | 7 | 08:00 | да |
+
+    Итог: A → 2 + 3 = 5, B → 7.
+- code: |
+    import pandas as pd
+
+
+    def first_total(df):
+        first = df.groupby("user")["ts"].transform("min")
+        firsts = df.loc[df["ts"].eq(first)]
+        out = firsts.groupby("user", as_index=False)["amount"].sum()
+        return out.sort_values("user").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "A", "B"], dtype="string"),
+        "order_id": pd.Series([1, 2, 3, 4], dtype="Int64"),
+        "ts": pd.to_datetime(
+            ["2026-01-01 10:00Z", "2026-01-01 10:00Z",
+             "2026-01-01 11:00Z", "2026-01-01 08:00Z"], utc=True),
+        "amount": pd.Series([2, 3, 9, 7], dtype="Float64"),
+    })
+    res = first_total(df)
+    assert res.values.tolist() == [["A", 5], ["B", 7]]
+    assert first_total(df.iloc[:0]).empty
+
+    # то же через rank: все строки с минимальным ts получают ранг 1
+    rank = df.groupby("user")["ts"].rank(method="min")
+    alt = df.loc[rank.eq(1)].groupby("user", as_index=False)["amount"].sum()
+    assert alt.values.tolist() == res.values.tolist()
+    print("ok")
   lang: python
-- warning: drop_duplicates(user) оставил бы один заказ и потерял другие покупки в тот же первый момент.
+- h: Альтернативы
+- p: |-
+    - `rank(method='min')` внутри группы ставит 1 всем строкам с минимальным временем — эквивалент transform, удобный, когда нужны «первые k моментов» (`rank <= k`).
+    - `sort_values('ts').groupby('user').head(1)`, `idxmin()` и `drop_duplicates('user')` возвращают ровно одну строку на пользователя и для этой задачи неверны.
+    - `groupby(...).filter(lambda g: ...)` даёт тот же результат, но вызывает Python-функцию на каждую группу и заметно медленнее на миллионах пользователей.
+- warning: |-
+    `drop_duplicates('user')`, `idxmin()` или `head(1)` после сортировки оставят один заказ из нескольких одновременных: сумма A получится 2 или 3 вместо 5, причём какая именно, зависит от порядка строк. Ещё одна ловушка — время из источников с разными зонами: naive и aware значения нельзя смешивать в одной колонке или сравнивать (pandas выдаст ошибку), поэтому все ts заранее приводят к UTC (`utc=True` или `tz_convert('UTC')`).
+- info: |-
+    Что может спросить интервьюер:
+    - Как быть, если amount бывает NA? `sum()` пропускает NA и для группы из одних NA вернёт 0; если «нет данных» должно отличаться от нуля, нужен `sum(min_count=1)`.
+    - Что считать «тем же моментом», если ts приходят с миллисекундами из разных систем? Возможно, сначала округлить через `dt.floor('s')`.
+    - Как вернуть ещё и число одновременных первых заказов? `agg(total=('amount', 'sum'), n=('order_id', 'size'))`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html

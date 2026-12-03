@@ -6,25 +6,52 @@ companies: []
 question:
 - p: Таблица items(id, category, price, note) содержит 100 000 строк, 1000 категорий. Запрос SELECT price FROM items WHERE category = 5 читает только два столбца. Создайте индекс по category, который содержит price как неключевой столбец (INCLUDE), выполните VACUUM и покажите, что планировщик выбирает Index Only Scan без обращения к таблице. Объясните, зачем нужен VACUUM и когда INCLUDE вредит.
 answer:
-- p: CREATE INDEX … (category) INCLUDE (price) кладёт price в листья индекса, не делая его частью ключа. Если запрос читает только category и price, а карта видимости страниц актуальна (после VACUUM), PostgreSQL использует Index Only Scan и не читает кучу.
+- p: '`CREATE INDEX ... ON items (category) INCLUDE (price)` строит B-tree по `category` и кладёт `price` в листовые записи как «полезную нагрузку», не делая его частью ключа. Запрос, которому нужны только `category` и `price`, может пройти Index Only Scan — взять всё из индекса. Но к таблице (куче) он не обращается только для страниц, которые карта видимости (visibility map) помечает как all-visible; эти отметки ставит VACUUM.'
 - h: Ход решения
-- p: 'Index Only Scan должен убедиться, что версия строки видима, и без обращения к куче это возможно лишь для страниц, помеченных в карте видимости как «все строки видимы»; VACUUM её обновляет, а сразу после массовых изменений план деградирует до обычного Index Scan. INCLUDE-столбцы не участвуют в упорядочении и уникальности: их можно использовать для типов без операторов сравнения и для сокращения ключа. Минусы: индекс становится шире, замедляются вставки и обновления, растёт размер. Добавлять в INCLUDE стоит только столбцы, реально читаемые частыми запросами. Проверяйте план через EXPLAIN (COSTS OFF) после ANALYZE и VACUUM: без них выбор может измениться.'
+- diagram: |
+    flowchart TB
+      A["Поиск по индексу:<br/>category = 5"] --> B["Запись индекса:<br/>category, price, TID"]
+      B --> C{"Страница<br/>all-visible?"}
+      C -->|да| D["Вернуть price из индекса"]
+      C -->|нет| E["Прочитать строку в куче,<br/>проверить видимость (MVCC)"]
+      E --> D
+  caption: 'Index Only Scan экономит чтение кучи только для страниц, отмеченных в visibility map. Счётчик «Heap Fetches» в EXPLAIN ANALYZE показывает, сколько раз пришлось сходить в кучу.'
+- p: 'Индекс в PostgreSQL не хранит информацию о видимости версий строк (MVCC): запись индекса может указывать на версию, удалённую или ещё не закоммиченную другой транзакцией. Поэтому сканирование обязано проверить видимость. Если страница кучи помечена в карте видимости как «все версии видны всем транзакциям», проверка не нужна. VACUUM ставит эти отметки, а любое изменение строки на странице (INSERT, UPDATE, DELETE) их снимает. Сразу после массовой загрузки карта пуста, и планировщик скорее выберет Bitmap или обычный Index Scan; после VACUUM — Index Only Scan с `Heap Fetches: 0`.'
 - h: Запрос
-- code: 'CREATE TEMP TABLE items(id serial PRIMARY KEY, category int NOT NULL, price int NOT NULL, note text);
-
-    INSERT INTO items(category, price, note) SELECT g % 1000, g % 97, repeat(''x'', 50) FROM generate_series(1, 100000) g;
-
-    CREATE INDEX items_cat_incl ON items(category) INCLUDE (price);
-
+- code: |
+    CREATE TEMP TABLE items(id serial PRIMARY KEY, category int NOT NULL,
+                            price int NOT NULL, note text);
+    INSERT INTO items(category, price, note)
+    SELECT g % 1000, g % 97, repeat('x', 50) FROM generate_series(1, 100000) g;
+    CREATE INDEX items_cat_incl ON items (category) INCLUDE (price);
     VACUUM ANALYZE items;
 
-    EXPLAIN (COSTS OFF) SELECT price FROM items WHERE category = 5;
-
-    '
+    EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+    SELECT price FROM items WHERE category = 5;
   lang: sql
   runnable: true
-  expect: "Index Only Scan using items_cat_incl on items\n  Index Cond: (category = 5)\n"
-- warning: 'Без VACUUM карта видимости пуста, и Index Only Scan будет читать кучу. Не включайте в INCLUDE все столбцы подряд: индекс раздувается и тормозит запись.'
+  expect: |
+    Index Only Scan using items_cat_incl on items (actual rows=100 loops=1)
+      Index Cond: (category = 5)
+      Heap Fetches: 0
+- p: 'Если после этого выполнить `UPDATE items SET note = ''y'' WHERE category = 5`, план останется Index Only Scan, но `Heap Fetches` станет ненулевым (здесь 100): изменённые страницы потеряли отметку all-visible. На активно изменяемых таблицах Index Only Scan вырождается в обычный, пока autovacuum не догонит.'
+- h: INCLUDE или составной ключ
+- p: |
+    Тот же запрос покрыл бы и составной индекс `(category, price)`. Разница (c — category, p — price):
+
+    | Свойство | (c, p) | (c) INCLUDE (p) |
+    |---|---|---|
+    | price в ключе | да | нет, только в листьях |
+    | ORDER BY / условие по price | ускоряет | нет |
+    | UNIQUE только по category | нельзя | можно |
+    | Типы без B-tree-оператора | нельзя | можно |
+- p: 'Главный сценарий INCLUDE — уникальный индекс: `CREATE UNIQUE INDEX ON users (email) INCLUDE (name)` проверяет уникальность только по email и одновременно покрывает запрос `SELECT name ... WHERE email = ...`. INCLUDE поддерживают B-tree, GiST и SP-GiST; GIN и hash — нет.'
+- warning: 'Когда INCLUDE вредит: индекс становится шире, каждая вставка и не-HOT-обновление пишут больше данных, растёт объём WAL и кэша. Изменение INCLUDE-столбца — это изменение индексированного столбца, поэтому `UPDATE price` перестаёт быть HOT-обновлением. Широкие текстовые столбцы в INCLUDE могут упереться в лимит размера записи B-tree (около трети страницы, ~2.7 КБ). Добавляйте только то, что реально читают частые запросы, и проверяйте эффект через `EXPLAIN (ANALYZE, BUFFERS)`.'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Почему без VACUUM Index Only Scan может быть медленнее обычного? (Он всё равно читает кучу, плюс проверяет карту видимости.)
+    - Как ускорить выставление all-visible на append-only таблице? (С PostgreSQL 13 autovacuum срабатывает и по числу вставок: `autovacuum_vacuum_insert_threshold`; можно запускать VACUUM после загрузки.)
+    - Можно ли искать по INCLUDE-столбцу? (Нет как условие индекса; условие по нему проверяется только как фильтр.)
 sources:
 - https://www.postgresql.org/docs/15/indexes-index-only-scans.html
 - https://www.postgresql.org/docs/15/sql-createindex.html

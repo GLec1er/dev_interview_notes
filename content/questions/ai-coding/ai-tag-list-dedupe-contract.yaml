@@ -20,44 +20,140 @@ question:
   lang: python
 - p: Допишите функцию и объясните, почему патч в одну строку через `lower()` нарушает контракт.
 answer:
-- p: «Убери дубли» — самая короткая и самая недоопределённая формулировка. Контракт из четырёх строк (ключ сравнения, какое вхождение остаётся, порядок, нормализация пробелов) превращает её в проверяемую. Ассистент, которому этого не сказали, чаще всего выбирает `set` или `lower()`, а они теряют порядок или написание.
+- p: '«Убери дубли» — самая короткая и самая недоопределённая формулировка. Контракт из четырёх пунктов (ключ сравнения, какое вхождение остаётся, порядок, обработка пробелов и пустых частей) превращает её в проверяемую. Ассистент, которому этого не сказали, чаще всего выбирает `set` или `lower()`, а они теряют порядок или исходное написание.'
 - h: Контракт вместо расплывчатой фразы
-- p: '- Ключ сравнения — `casefold()`, а не `lower()`: он корректно сводит `Straße` и `STRASSE`.
-
+- p: |-
+    - Ключ сравнения — `casefold()`, а не `lower()`: `"Straße".lower()` остаётся `straße`, а `casefold()` даёт `strasse`, как и `"STRASSE"`.
     - Результат хранит исходное написание первого вхождения: пользователь увидит `A`, если ввёл `A`, а не `a`.
+    - Порядок — порядок первых вхождений; для этого нужен список плюс множество уже виденных ключей.
+    - Пустые части (`", ,"`) отбрасываются до дедупликации.
+- h: Как работает один проход
+- p: |-
+    Трассировка для `"b, A, a, B"`: список хранит теги, множество — ключи:
 
-    - Порядок — порядок первых вхождений; для этого нужен список плюс множество ключей (`dict.fromkeys` тоже подходит, но хуже отражает намерение).
-
-    - Пустые части (`", ,"`) отбрасываются до дедупликации.'
+    | Часть | tag | key | Действие | out |
+    |---|---|---|---|---|
+    | `"b"` | b | b | добавить | [b] |
+    | `" A"` | A | a | добавить | [b, A] |
+    | `" a"` | a | a | повтор | [b, A] |
+    | `" B"` | B | b | повтор | [b, A] |
+- diagram: |
+    flowchart TB
+      S["text.split(',')"] --> T["tag = часть.strip()"]
+      T --> E["tag пустой?"]
+      E -->|да| N["пропустить"]
+      E -->|нет| K["key = tag.casefold()"]
+      K --> Q["key уже в seen?"]
+      Q -->|да| N
+      Q -->|нет| A["seen.add(key)<br/>out.append(tag)"]
+  caption: Сравниваем по ключу, а в результат кладём исходное написание — в этом разница с `lower()` над всем списком.
 - h: Сначала падающий тест
-- p: 'На исходнике красные два теста на дедупликацию: функция вернёт `["b", "A", "a", "B"]`. `test_basic` остаётся зелёным и защищает прежний формат. Сравнение с `casefold` задаёт отдельный тест, иначе замена на `lower()` прошла бы незамеченной.'
+- p: 'На исходнике красные два теста на дедупликацию: функция вернёт `["b", "A", "a", "B"]`. `test_basic` и `test_empty_parts` остаются зелёными и защищают прежний формат. Сравнение через `casefold` задаёт отдельный тест: без него замена на `lower()` прошла бы незамеченной.'
 - h: Минимальный патч
-- p: Один проход с множеством `seen` решает задачу за O(n) по числу тегов и сохраняет порядок. Ключ считается один раз на тег.
-- code: "def parse_tags(text):\n    seen = set()\n    out = []\n    for raw in text.split(\",\"):\n        tag = raw.strip()\n        key = tag.casefold()\n        if tag and key not in seen:\n            seen.add(key)\n            out.append(tag)\n    return out\n"
+- p: 'Один проход с множеством `seen` решает задачу за O(n) по числу тегов и сохраняет порядок; ключ считается один раз на тег. Вариант `dict.fromkeys` тоже сохраняет порядок, но хранит ключи, а не исходное написание, поэтому для этого контракта понадобился бы словарь `key → tag` через `setdefault` — работает, но читается хуже явного цикла.'
+- code: |
+    def parse_tags(text):
+        seen = set()
+        out = []
+        for raw in text.split(","):
+            tag = raw.strip()
+            key = tag.casefold()
+            if tag and key not in seen:
+                seen.add(key)
+                out.append(tag)
+        return out
   lang: python
 - h: Типичный неверный патч ассистента
-- p: Патч `list(dict.fromkeys(t.lower() for t in tags))` короткий и убедительный, порядок он даже сохраняет. Но результат приведён к нижнему регистру, то есть первое написание потеряно (`A` превращается в `a`), а `Straße` и `STRASSE` через `lower()` не склеиваются. Обе проблемы ловит детерминированный тест на написание и на `casefold`; при `set` вместо `dict.fromkeys` добавился бы ещё и порядок, зависящий от хеш-рандомизации.
-- code: "def parse_tags(text):\n    tags = [t.strip() for t in text.split(\",\") if t.strip()]\n    return list(dict.fromkeys(t.lower() for t in tags))\n"
+- p: 'Патч `list(dict.fromkeys(t.lower() for t in tags))` короткий и убедительный, порядок он даже сохраняет. Но результат приведён к нижнему регистру, то есть первое написание потеряно (`A` превращается в `a`), а `Straße` и `STRASSE` через `lower()` не склеиваются. Обе проблемы ловят детерминированные тесты на написание и на `casefold`. Вариант с `set` вместо `dict.fromkeys` добавил бы ещё и порядок, зависящий от хеш-рандомизации строк: такой тест то проходит, то падает.'
+- code: |
+    def parse_tags(text):
+        tags = [t.strip() for t in text.split(",") if t.strip()]
+        return list(dict.fromkeys(t.lower() for t in tags))
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef parse_tags(text):\n    return [t.strip() for t in text.split(\",\") if t.strip()]\n'''\n\n# --- верный патч\nGOOD = r'''\ndef parse_tags(text):\n    seen = set()\n    out = []\n    for raw in text.split(\",\"):\n        tag = raw.strip()\n        key = tag.casefold()\n        if tag and key not in seen:\n            seen.add(key)\n            out.append(tag)\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef parse_tags(text):\n    tags = [t.strip() for t in text.split(\",\") if t.strip()]\n    return list(dict.fromkeys(t.lower() for t in tags))\n'''\n\n# --- тесты,\
-    \ определяющие готовность\nTESTS = r'''\ndef test_basic():\n    assert parse_tags(\"a, b ,c\") == [\"a\", \"b\", \"c\"]\n\n\ndef test_dedupe_keeps_order_and_first_spelling():\n    assert parse_tags(\"b, A, a, B\") == [\"b\", \"A\"]\n\n\ndef test_empty_parts():\n    assert parse_tags(\" , ,\") == []\n\n\ndef test_casefold_not_lower():\n    assert parse_tags(\"Straße, STRASSE\") == [\"Straße\"]\n'''\n\nassert failed(ORIG, TESTS) == {'test_casefold_not_lower', 'test_dedupe_keeps_order_and_first_spelling'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_casefold_not_lower', 'test_dedupe_keeps_order_and_first_spelling'}\nprint(\"ok\")\n"
+- p: 'Скрипт загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на тех же двух тестах, что и исходник, — хотя дубли он убирает.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+
+    ORIG = r'''
+    def parse_tags(text):
+        return [t.strip() for t in text.split(",") if t.strip()]
+    '''
+
+    GOOD = r'''
+    def parse_tags(text):
+        seen = set()
+        out = []
+        for raw in text.split(","):
+            tag = raw.strip()
+            key = tag.casefold()
+            if tag and key not in seen:
+                seen.add(key)
+                out.append(tag)
+        return out
+    '''
+
+    BAD = r'''
+    def parse_tags(text):
+        tags = [t.strip() for t in text.split(",") if t.strip()]
+        return list(dict.fromkeys(t.lower() for t in tags))
+    '''
+
+    TESTS = r'''
+    def test_basic():
+        assert parse_tags("a, b ,c") == ["a", "b", "c"]
+
+
+    def test_dedupe_keeps_order_and_first_spelling():
+        assert parse_tags("b, A, a, B") == ["b", "A"]
+
+
+    def test_empty_parts():
+        assert parse_tags(" , ,") == []
+
+
+    def test_casefold_not_lower():
+        assert parse_tags("Straße, STRASSE") == ["Straße"]
+    '''
+
+    dedupe = {
+        "test_dedupe_keeps_order_and_first_spelling",
+        "test_casefold_not_lower",
+    }
+    assert failed(ORIG, TESTS) == dedupe
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == dedupe
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Чек-лист ревью патча от ассистента
-- p: '- Результат не получается из `set(...)` и не приводится к нижнему регистру целиком: ищите `list(set(`, `{...}` и `.lower()` в диффе.
-
-    - Есть тест, который упал бы при смене `casefold` на `lower` (и на `strip` на `lstrip`).
-
+- p: |-
+    - Результат не получается из `set(...)` и не приводится к нижнему регистру целиком: ищите `list(set(`, `{...}` и `.lower()` в диффе.
+    - Есть тест, который упал бы при смене `casefold` на `lower` (и `strip` на `lstrip`).
     - Нет флакирующего теста: результат не зависит от `PYTHONHASHSEED`.
-
-    - Пустой и пробельный ввод возвращает `[]`, а не `['''']`.'
+    - Пустой и пробельный ввод возвращает `[]`, а не `['']`.
 - info: 'Промпт после уточнения: «Дополни parse_tags: убирай дубли без учёта регистра по casefold, оставляй первое вхождение с его написанием, сохраняй порядок. Не приводи результат к нижнему регистру. Тесты в файле».'
-- warning: Типичная ошибка — принять компактный патч, потому что на примере `a, A` он выдал нужное. Порядок и написание проверяются только тестом, где первое вхождение не в нижнем регистре и не первое по алфавиту.
+- warning: 'Типичная ошибка — принять компактный патч, потому что на примере `a, A` он выдал нужное. Порядок и написание проверяются только тестом, где первое вхождение не в нижнем регистре и не первое по алфавиту. Уточняющий вопрос интервьюера: `café`, набранное с готовой `é` и с `e` плюс комбинируемый акцент, — один тег? `casefold` их не склеит; нужна ещё нормализация `unicodedata.normalize("NFC", ...)` перед вычислением ключа, и это отдельный пункт контракта.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#str.casefold
 - https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset
+- https://docs.python.org/3/library/unicodedata.html#unicodedata.normalize

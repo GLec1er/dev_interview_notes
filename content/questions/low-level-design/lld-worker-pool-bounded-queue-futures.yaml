@@ -16,26 +16,159 @@ question:
     - `submit` после `shutdown` — `RuntimeError`; отменённые `Future` пропускаются'
 - p: Как детерминированно проверить переполнение очереди и что `shutdown` не теряет принятые задачи?
 answer:
-- p: '`queue.Queue(maxsize)` даёт потокобезопасную очередь. Потоки забирают элементы `(future, fn, args)`; результат кладут в `Future` из `concurrent.futures`. Остановка идёт через сентинелы `None`: по одному на поток, поставленные после последней задачи, поэтому очередь выбирается до конца.'
+- p: '`queue.Queue(maxsize)` даёт потокобезопасную ограниченную очередь. `submit` кладёт в неё `(future, fn, args)` через `put_nowait` и при переполнении сразу бросает `PoolBusy`; воркеры забирают элементы и кладут результат или исключение во `Future` из `concurrent.futures`. Остановка — сентинелы `None`, по одному на поток, поставленные после последней принятой задачи, поэтому очередь выбирается до конца.'
+- h: Основной сценарий
+- diagram: |
+    sequenceDiagram
+      participant K as Клиент
+      participant P as Пул
+      participant Q as Очередь
+      participant W as Воркер
+      K->>P: submit(fn)
+      P->>Q: put_nowait под lock
+      alt есть место
+        P-->>K: Future
+        W->>Q: get()
+        W->>W: fn(*args)
+        W-->>K: set_result или set_exception
+      else очередь полна
+        P-->>K: PoolBusy
+      end
+      K->>P: shutdown()
+      P->>Q: N сентинелов None
+  caption: 'Клиент никогда не ждёт место в очереди: отказ сразу — это backpressure. Сентинелы встают за всеми принятыми задачами.'
 - h: Интерфейс и состояние
-- p: 'Состояние: очередь, список потоков, флаг `closed`, `Lock`. `submit` под lock проверяет `closed` и делает `put_nowait`: это закрывает гонку «задача принята после начала остановки». Отказ при переполнении — это backpressure: вызывающий решает, повторить, пропустить или показать пользователю «занято».'
+- p: 'Состояние: очередь, список потоков, флаг `closed`, `Lock`. `submit` под lock проверяет `closed` и делает `put_nowait`: так задача не может проскочить в очередь после того, как `shutdown` поставил флаг и начал класть сентинелы. Отказ при переполнении — это backpressure: вызывающий сам решает, повторить позже, отбросить или ответить пользователю «занято». Важная деталь: `queue.Queue(0)` означает неограниченную очередь, поэтому `queue_size < 1` отклоняется в конструкторе.'
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: каждая принятая задача выполняется ровно один раз либо отменена; `Future` всегда завершается (результат или исключение). Воркер ловит `BaseException` и кладёт его во `Future`, иначе «молчаливо умрёт» поток и очередь перестанет разбираться. `set_running_or_notify_cancel` корректно обрабатывает отмену из вызывающего кода. Контракт ошибок: `PoolBusy` — состояние нагрузки, `RuntimeError` — ошибка использования.'
+- p: 'Инварианты: каждая принятая задача выполняется ровно один раз либо отменена; каждый `Future` завершается результатом или исключением. Воркер ловит `BaseException` и кладёт его во `Future`, иначе необработанное исключение тихо убьёт поток. `set_running_or_notify_cancel()` атомарно переводит `Future` в RUNNING или сообщает, что его уже отменили, — тогда задача пропускается. Контракт ошибок: `PoolBusy` — состояние нагрузки, `RuntimeError` — ошибка использования (submit после shutdown), `ValueError` — неверные параметры.'
 - h: Конкурентность
-- p: '`shutdown` под lock ставит `closed` и кладёт сентинелы блокирующим `put` (воркеры его освободят), затем `join` вне lock. Неблокирующий `submit` не может удерживать lock долго. Не делайте `result()` внутри задачи, которая ждёт задачу того же пула: при полностью занятых воркерах получится дедлок.'
+- p: '`shutdown` под lock только ставит `closed`, а сентинелы кладёт блокирующим `put` уже вне lock и затем делает `join`. Если класть их под lock, а очередь полна, `shutdown` держит lock, пока воркеры не освободят место; задача, которая в этот момент сама вызывает `submit`, встанет на lock, и при занятых воркерах пул зависнет. Порядок всё равно правильный: после `closed = True` ни один `submit` в очередь не попадёт. Не вызывайте внутри задачи `result()` другой задачи того же пула: когда все воркеры ждут, выполнять ожидаемое некому.'
 - h: Тесты
-- p: 'Тест: два воркера, очередь 2; блокируем оба воркера `Event`, убеждаясь через `started`, что они действительно заняты; две задачи встают в очередь, пятая — `PoolBusy`; отпускаем ворота — все результаты верны. Задача `1/0` даёт `ZeroDivisionError` из `result()`, а следующая задача выполняется. После `shutdown` все принятые результаты готовы, `submit` падает с `RuntimeError`, повторный `shutdown` не виснет.'
-- code: "import queue\nimport threading\nfrom concurrent.futures import Future\n\n\nclass PoolBusy(Exception):\n    pass\n\n\nclass WorkerPool:\n    \"\"\"N потоков и ограниченная очередь. submit не блокируется: либо принял, либо PoolBusy.\"\"\"\n\n    def __init__(self, workers, queue_size):\n        self._q = queue.Queue(queue_size)\n        self._lock = threading.Lock()\n        self._closed = False\n        self._threads = [threading.Thread(target=self._run, daemon=True) for _ in range(workers)]\n        for t in self._threads:\n            t.start()\n\n    def submit(self, fn, *args):\n        fut = Future()\n        with self._lock:\n            if self._closed:\n                raise RuntimeError(\"pool closed\")\n            try:\n                self._q.put_nowait((fut, fn, args))\n            except queue.Full:\n                raise PoolBusy(\"queue full\") from None\n        return fut\n\n    def _run(self):\n        while True:\n            item = self._q.get()\n           \
-    \ if item is None:  # сентинел: очередь до него уже выбрана\n                return\n            fut, fn, args = item\n            if not fut.set_running_or_notify_cancel():\n                continue\n            try:\n                fut.set_result(fn(*args))\n            except BaseException as exc:\n                fut.set_exception(exc)\n\n    def shutdown(self):\n        with self._lock:\n            if self._closed:\n                return\n            self._closed = True\n            for _ in self._threads:\n                self._q.put(None)  # после всех принятых задач\n        for t in self._threads:\n            t.join()\n\n\npool = WorkerPool(workers=2, queue_size=2)\nstarted, gate = [threading.Event(), threading.Event()], threading.Event()\ndef blocker(i):\n    started[i].set(); gate.wait(5); return i\nf0, f1 = pool.submit(blocker, 0), pool.submit(blocker, 1)\nassert started[0].wait(5) and started[1].wait(5)      # оба рабочих заняты\nq1, q2 = pool.submit(lambda: \"q1\"),\
-    \ pool.submit(lambda: \"q2\")  # заполнили очередь\ntry:\n    pool.submit(lambda: \"overflow\"); raise SystemExit(\"no error\")\nexcept PoolBusy:\n    pass\ngate.set()\nassert (f0.result(5), f1.result(5), q1.result(5), q2.result(5)) == (0, 1, \"q1\", \"q2\")\n\nerr = pool.submit(lambda: 1 / 0)\ntry:\n    err.result(5); raise SystemExit(\"no error\")\nexcept ZeroDivisionError:\n    pass                                               # исключение уехало во Future, поток жив\nassert pool.submit(lambda: \"alive\").result(5) == \"alive\"\n\nresults = []\nfor i in range(2):\n    results.append(pool.submit(lambda i=i: i * i))\npool.shutdown()                                        # принятые задачи досчитаны\nassert [f.result(0) for f in results] == [0, 1]\ntry:\n    pool.submit(lambda: 1); raise SystemExit(\"no error\")\nexcept RuntimeError:\n    pass\npool.shutdown()                                        # повторный shutdown безвреден\nprint(\"ok\")\n"
+- p: 'Два воркера, очередь 2: блокируем оба воркера на `Event`, убедившись через `started`, что они действительно заняты; две задачи встают в очередь, пятая — `PoolBusy`; отпускаем ворота — все результаты верны. Задача `1/0` даёт `ZeroDivisionError` из `result()`, следующая задача выполняется. После `shutdown` принятые результаты готовы, `submit` падает с `RuntimeError`, повторный `shutdown` безвреден. Отдельно: `shutdown` при полной очереди ждёт места, но `submit` в это время сразу получает `RuntimeError`, а не висит на lock.'
+- code: |
+    import queue
+    import threading
+    from concurrent.futures import Future
+
+
+    class PoolBusy(Exception):
+        pass
+
+
+    class WorkerPool:
+        """N потоков и ограниченная очередь; submit либо принимает, либо PoolBusy."""
+
+        def __init__(self, workers, queue_size):
+            if workers < 1 or queue_size < 1:  # Queue(0) — это БЕЗ ограничения!
+                raise ValueError("workers >= 1, queue_size >= 1")
+            self._q = queue.Queue(queue_size)
+            self._lock = threading.Lock()
+            self._closed = False
+            self._threads = [threading.Thread(target=self._run, daemon=True)
+                             for _ in range(workers)]
+            for t in self._threads:
+                t.start()
+
+        def submit(self, fn, *args):
+            fut = Future()
+            with self._lock:
+                if self._closed:
+                    raise RuntimeError("pool closed")
+                try:
+                    self._q.put_nowait((fut, fn, args))
+                except queue.Full:
+                    raise PoolBusy("queue full") from None
+            return fut
+
+        def _run(self):
+            while True:
+                item = self._q.get()
+                if item is None:  # сентинел: очередь до него уже выбрана
+                    return
+                fut, fn, args = item
+                if not fut.set_running_or_notify_cancel():
+                    continue
+                try:
+                    fut.set_result(fn(*args))
+                except BaseException as exc:
+                    fut.set_exception(exc)
+
+        def shutdown(self):
+            with self._lock:
+                if self._closed:
+                    return
+                self._closed = True  # новые submit больше не пройдут
+            for _ in self._threads:  # вне lock: put может ждать места в очереди
+                self._q.put(None)  # сентинелы встают после всех принятых задач
+            for t in self._threads:
+                t.join()
+
+
+    pool = WorkerPool(workers=2, queue_size=2)
+    started, gate = [threading.Event(), threading.Event()], threading.Event()
+    def blocker(i):
+        started[i].set(); gate.wait(5); return i
+    f0, f1 = pool.submit(blocker, 0), pool.submit(blocker, 1)
+    assert started[0].wait(5) and started[1].wait(5)      # оба рабочих заняты
+    q1, q2 = pool.submit(lambda: "q1"), pool.submit(lambda: "q2")  # очередь полна
+    try:
+        pool.submit(lambda: "overflow"); raise SystemExit("no error")
+    except PoolBusy:
+        pass
+    gate.set()
+    assert (f0.result(5), f1.result(5), q1.result(5), q2.result(5)) == (0, 1, "q1", "q2")
+
+    err = pool.submit(lambda: 1 / 0)
+    try:
+        err.result(5); raise SystemExit("no error")
+    except ZeroDivisionError:
+        pass                                   # исключение во Future, поток жив
+    assert pool.submit(lambda: "alive").result(5) == "alive"
+
+    results = []
+    for i in range(2):
+        results.append(pool.submit(lambda i=i: i * i))
+    pool.shutdown()                                        # принятые задачи досчитаны
+    assert [f.result(0) for f in results] == [0, 1]
+    try:
+        pool.submit(lambda: 1); raise SystemExit("no error")
+    except RuntimeError:
+        pass
+    pool.shutdown()                                        # повторный shutdown безвреден
+
+    try: WorkerPool(1, 0); raise SystemExit("no error")   # Queue(0) была бы бесконечной
+    except ValueError: pass
+
+    # shutdown при полной очереди: ждёт места вне lock, submit отвечает сразу
+    p2, gate2, began = WorkerPool(1, 1), threading.Event(), threading.Event()
+    slow = p2.submit(lambda: (began.set(), gate2.wait(5))[1])
+    assert began.wait(5)
+    last = p2.submit(lambda: "last")                       # очередь полна
+    stopper = threading.Thread(target=p2.shutdown); stopper.start()
+    while not p2._closed:
+        pass
+    try: p2.submit(lambda: 1); raise SystemExit("no error")
+    except RuntimeError: pass                              # не завис на lock
+    gate2.set(); stopper.join(5)
+    assert slow.result(0) is True and last.result(0) == "last"
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - h: Варианты и вопросы интервьюера
-- p: 'Вопросы: чем отличается от `ThreadPoolExecutor` (у него неограниченная очередь по умолчанию)? Какие политики отказа бывают (caller-runs, drop-oldest, блокировка с таймаутом)? Как сделать `shutdown(now=True)`? Как приоритизировать задачи (`PriorityQueue`) и не допустить голодания? Почему число потоков для I/O и для CPU выбирают по-разному?'
-- warning: 'Типичная ошибка: воркер не ловит исключения задачи. Один необработанный сбой убивает поток, пул тихо теряет мощность, а в итоге очередь перестаёт разбираться и всё зависает.'
+- p: |-
+    Что делать при полной очереди — выбор политики:
+
+    | Политика | При полной очереди | Где уместна |
+    |---|---|---|
+    | Отказ (PoolBusy) | ошибка сразу | API, быстрый ответ |
+    | Ждать с таймаутом | `put(timeout=...)` | фоновые задания |
+    | Caller-runs | задачу выполняет вызывающий | естественное торможение |
+    | Drop-oldest | выбросить самую старую | телеметрия |
+- p: 'Ещё вопросы: чем это отличается от `ThreadPoolExecutor` (у него очередь неограниченная и параметра для её размера нет — ограничивают внешним семафором); как сделать `shutdown(cancel_pending=True)` (вынуть задачи из очереди и отменить их `Future`); как приоритизировать задачи (`PriorityQueue` со счётчиком для стабильности) и не допустить голодания; почему число потоков для I/O-задач берут больше числа ядер, а для CPU-задач в CPython с GIL потоки почти не дают ускорения (исключения — C-расширения, отпускающие GIL, и free-threaded сборка 3.13+).'
+- warning: 'Типичная ошибка: воркер не ловит исключения задачи. Один сбой убивает поток, пул тихо теряет мощность, а когда умрут все воркеры, очередь перестанет разбираться и все `result()` зависнут. Вторая ошибка — `Queue(0)` или `Queue()` в роли «ограниченной» очереди: ограничения нет, память растёт без предела.'
 sources:
 - https://docs.python.org/3/library/queue.html
 - https://docs.python.org/3/library/concurrent.futures.html#future-objects

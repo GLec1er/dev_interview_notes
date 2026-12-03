@@ -6,11 +6,55 @@ companies: []
 question:
 - p: 'Даны user типа string, event_id типа Int64, ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Отметьте first_in_day для первой строки каждого пользователя в календарный день UTC по (ts,event_id), остальные False. Верните исходный порядок и индекс. Пример A: (id 2,10:00),(id 1,10:00),(id 3,на следующий день) → [False,True,True].'
 answer:
-- p: Получите день UTC, отсортируйте по user, day, ts, event_id и отметьте первую строку каждой группы через cumcount()==0; затем восстановите исходный порядок.
-- h: Ход решения
-- p: День берётся из UTC-времени без преобразования к местной зоне. Сортировка по времени и уникальному event_id задаёт детерминированную первую строку даже при совпадающем ts. Cumcount начинается с нуля для каждой пары user,day, поэтому ровно одна строка непустой группы получает True. Временная позиция восстанавливает исходный порядок и индекс, который может повторяться. Пустой вход даёт пустой результат. Если все события с минимальным временем нужно считать первыми, правило отличается и потребуется сравнение с групповым минимумом.
-- code: "import pandas as pd\n\ndef mark_first(df):\n    x=df.assign(_pos=range(len(df)),_day=df['ts'].dt.normalize()).sort_values(['user','_day','ts','event_id'])\n    x['first_in_day']=x.groupby(['user','_day']).cumcount().eq(0)\n    out=x.sort_values('_pos').drop(columns=['_pos','_day']);out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A'],dtype='string'),'event_id':pd.Series([2,1,3],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:00Z','2026-01-02 09:00Z'],utc=True)})\nassert mark_first(df)['first_in_day'].tolist()==[False,True,True]\nassert mark_first(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Вычислите календарный день UTC (`ts.dt.normalize()`), отсортируйте по `user, day, ts, event_id` и пометьте первую строку каждой пары (user, day) условием `groupby(["user", "day"]).cumcount() == 0`. Затем верните исходный порядок по сохранённой позиции строки `_pos` и исходный индекс.'
+- h: Как это работает
+- p: 'Группа здесь — пара «пользователь + день», поэтому день нужен как отдельный ключ. `dt.normalize()` (или `dt.floor("D")`) обнуляет время, сохраняя часовой пояс: для UTC это ровно календарный день UTC. Сортировка по ts и уникальному event_id задаёт детерминированного победителя даже при совпадающем времени: из двух событий в 10:00 первым считается id 1. cumcount нумерует строки внутри каждой группы с нуля, поэтому ровно одна строка непустой группы получает True. Эквивалентная запись после той же сортировки — `~x.duplicated(["user", "_day"])`.'
+- p: |
+    Пример после сортировки (добавлено событие 23:30 первого января):
+
+    | день UTC | ts | event_id | first_in_day |
+    |---|---|---|---|
+    | 01.01 | 10:00 | 1 | True |
+    | 01.01 | 10:00 | 2 | False |
+    | 01.01 | 23:30 | 4 | False |
+    | 02.01 | 09:00 | 3 | True |
+- p: 'Почему позиция, а не индекс: присваивание результата обратно выравнивается по индексу, а он может повторяться. `_pos = range(n)` уникальна всегда. Сложность O(n log n) на сортировку, остальное линейно; пустой вход даёт пустой результат без отдельной ветки. Если «первыми» нужно считать все события с минимальным временем дня, правило другое: сравнивайте ts с `groupby(...)["ts"].transform("min")`.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def mark_first(df, tz="UTC"):
+        day = df["ts"].dt.tz_convert(tz).dt.normalize()  # полночь в нужной зоне
+        x = df.assign(_pos=range(len(df)), _day=day)
+        x = x.sort_values(["user", "_day", "ts", "event_id"])
+        x["first_in_day"] = x.groupby(["user", "_day"]).cumcount().eq(0)
+        out = x.sort_values("_pos").drop(columns=["_pos", "_day"])
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.array(["A", "A", "A", "A"], dtype="string"),
+        "event_id": pd.array([2, 1, 3, 4], dtype="Int64"),
+        "ts": pd.to_datetime(
+            ["2026-01-01 10:00", "2026-01-01 10:00", "2026-01-02 09:00",
+             "2026-01-01 23:30"],
+            utc=True,
+        ),
+    })
+    print(mark_first(df)["first_in_day"].tolist())
+    # в Москве (UTC+3) событие 23:30 UTC уже относится ко 2 января
+    print(mark_first(df, tz="Europe/Moscow")["first_in_day"].tolist())
+    print(len(mark_first(df.iloc[:0])))
   lang: python
-- warning: Сортировка только по времени не задаёт победителя при ничьей. Имена _pos и _day зарезервированы.
+  runnable: true
+  expect: |-
+    [False, True, True, False]
+    [False, True, False, True]
+    0
+- warning: 'Сортировка только по ts не задаёт победителя при ничьей: результат зависит от порядка строк во входе. Вторая ловушка — часовой пояс: «день» пользователя часто означает местный день, и событие 23:30 UTC в Москве уже относится к следующим суткам. Переводите время через `tz_convert` до выделения дня, а не после. Имена `_pos` и `_day` во входе зарезервированы.'
+- p: '**Уточняющие вопросы интервьюера.** Как посчитать число активных пользователей по дням? (`groupby("_day")["user"].nunique()` или сумма first_in_day по дню.) Как отметить первое событие за всё время, а не за день? (Убрать день из ключа группировки.) Что изменится, если ts без часового пояса? (Нужно знать, в какой зоне он записан, и сделать `tz_localize`.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumcount.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.tz_convert.html

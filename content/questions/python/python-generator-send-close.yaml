@@ -6,20 +6,71 @@ companies: []
 question:
   - p: "Объясните двустороннюю связь с генератором: send(), throw(), close(), GeneratorExit."
 answer:
-  - p: "`yield` в Python является выражением: `x = yield value` отдаёт `value` наружу, а в `x` получает то, что передали через `gen.send(...)`. Метод `throw()` бросает исключение внутрь в точке `yield`, `close()` бросает `GeneratorExit`, чтобы генератор мог прибраться. Так генераторы становятся сопрограммами."
+  - p: "`yield` в Python является выражением: `x = yield value` отдаёт `value` наружу, а в `x` получает то, что передали через `gen.send(...)`. Метод `throw()` бросает исключение внутрь в точке `yield`, `close()` бросает `GeneratorExit`, чтобы генератор мог прибраться. Так генераторы становятся сопрограммами (PEP 342), на этой механике исторически выросли `asyncio` и `async`/`await`."
+  - h: "Жизненный цикл"
+  - p: "Состояние генератора можно узнать через `inspect.getgeneratorstate`: только что созданный, выполняется, приостановлен на `yield`, закрыт. Методы `next`, `send` и `throw` возобновляют генератор с текущего `yield` и возвращают следующее отданное значение (или бросают `StopIteration`, если тело завершилось)."
+  - diagram: |
+      stateDiagram-v2
+        [*] --> CREATED: gen()
+        CREATED --> RUNNING: next() или send(None)
+        RUNNING --> SUSPENDED: yield value
+        SUSPENDED --> RUNNING: next(), send(v), throw(e)
+        RUNNING --> CLOSED: return или исключение
+        SUSPENDED --> CLOSED: close() и GeneratorExit
+        CREATED --> CLOSED: close()
+        CLOSED --> [*]
+    caption: "send(v) с не-None значением допустим только из SUSPENDED: в CREATED ещё нет yield, который мог бы принять значение."
+  - p: |
+      | Метод | Что попадает в точку yield | Возвращает |
+      |---|---|---|
+      | `next(g)` | `None` | следующий yield |
+      | `g.send(v)` | значение `v` | следующий yield |
+      | `g.throw(exc)` | исключение `exc` | следующий yield |
+      | `g.close()` | `GeneratorExit` | `None` (3.13+: return) |
   - h: "send"
-  - p: "Первый вызов обязан быть `next(g)` или `g.send(None)`: он «прогревает» генератор до первого `yield`. Только после этого `send(v)` подставляет значение."
+  - p: "Первый вызов обязан быть `next(g)` или `g.send(None)`: он «прогревает» генератор до первого `yield`. Только после этого `send(v)` подставляет значение. Ниже генератор считает скользящее среднее: каждое `send` отдаёт число и сразу получает обновлённое среднее."
   - code: "def averager():\n    total = 0\n    count = 0\n    avg = None\n    while True:\n        x = yield avg\n        total += x\n        count += 1\n        avg = total / count\n\na = averager()\nnext(a)\nprint(a.send(10))\nprint(a.send(20))\nprint(a.send(60))\n"
     lang: python
     runnable: true
     expect: "10.0\n15.0\n30.0"
   - h: "throw и close"
+  - p: "`throw` полезен, чтобы сообщить генератору об ошибке снаружи: если он перехватит исключение и дойдёт до следующего `yield`, работа продолжится. `close` гарантирует, что выполнятся `finally` и `with` внутри генератора, например закроется файл."
   - code: "def worker():\n    try:\n        while True:\n            try:\n                yield\n            except ValueError:\n                print(\"recovered\")\n    finally:\n        print(\"cleanup\")\n\nw = worker()\nnext(w)\nw.throw(ValueError)\nw.close()\n"
     lang: python
     runnable: true
     expect: "recovered\ncleanup"
-  - warning: "Если в ответ на `GeneratorExit` генератор сделает ещё один `yield`, `close()` поднимет `RuntimeError`. Не перехватывайте `GeneratorExit` голым `except:` без повторного бросания. Вызов `send(не None)` на непрогретом генераторе даёт `TypeError`."
-  - info: "Сборщик мусора вызывает `close()` у недоработавших генераторов, поэтому `finally` в них выполняется, но момент не гарантирован. Для детерминированной очистки оборачивайте в `contextlib.closing`."
+  - code: |
+      import inspect
+
+      def gen():
+          try:
+              yield 1
+              yield 2
+          except GeneratorExit:
+              print("closing")
+              raise
+
+      g = gen()
+      print(inspect.getgeneratorstate(g))
+      next(g)
+      print(inspect.getgeneratorstate(g))
+      g.close()
+      print(inspect.getgeneratorstate(g))
+      try:
+          g.send(None)
+      except StopIteration:
+          print("StopIteration")
+    lang: python
+    runnable: true
+    expect: |
+      GEN_CREATED
+      GEN_SUSPENDED
+      closing
+      GEN_CLOSED
+      StopIteration
+  - warning: "Если в ответ на `GeneratorExit` генератор сделает ещё один `yield`, `close()` поднимет `RuntimeError`. Не глотайте `GeneratorExit` голым `except:` или `except BaseException` без повторного бросания: цикл дойдёт до следующего `yield`, и `close()` упадёт. Вызов `send` с не-None значением на непрогретом генераторе даёт `TypeError`. Форма `throw(type, value, tb)` с тремя аргументами устарела с 3.12, передавайте экземпляр исключения."
+  - info: "Сборщик мусора вызывает `close()` у недоработавших генераторов, поэтому `finally` в них выполняется, но момент не гарантирован (особенно вне CPython, например в PyPy). Для детерминированной очистки оборачивайте в `contextlib.closing`. `yield from` пробрасывает `send`, `throw` и `close` во вложенный генератор. С 3.13 `close()` возвращает значение, если генератор в ответ на `GeneratorExit` сделал `return`."
 sources:
   - https://docs.python.org/3/reference/expressions.html#generator-iterator-methods
   - https://peps.python.org/pep-0342/
+  - https://docs.python.org/3/library/inspect.html#inspect.getgeneratorstate

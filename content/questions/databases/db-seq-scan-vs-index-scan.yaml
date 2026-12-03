@@ -6,13 +6,38 @@ companies: []
 question:
   - p: "Какие способы чтения таблицы выбирает планировщик и когда какой оптимален?"
 answer:
-  - p: "Seq Scan читает всю таблицу подряд. Index Scan идёт по индексу и для каждой найденной записи читает строку из таблицы. Bitmap Scan сначала собирает по индексу набор страниц, затем читает их по порядку. Index Only Scan отвечает только индексом. Выбор определяется долей подходящих строк и физическим порядком данных."
-  - h: "Когда что выбирают"
-  - p: "- **Seq Scan**: нужна большая часть таблицы или она маленькая. Последовательное чтение дёшево.\n- **Index Scan**: мало строк (единицы-сотни), либо нужен порядок по индексу при `LIMIT`.\n- **Bitmap Index/Heap Scan**: «средняя» избирательность, несколько условий (индексы объединяются через BitmapAnd/BitmapOr). Страницы читаются по возрастанию адреса, случайных чтений меньше.\n- **Index Only Scan**: все столбцы в индексе и актуальная visibility map."
-  - p: "Разницу определяет стоимость: `random_page_cost` (по умолчанию 4.0) против `seq_page_cost` (1.0). На SSD `random_page_cost` часто снижают до 1.1, и планировщик чаще выбирает индекс."
-  - code: "SHOW random_page_cost;\nSET random_page_cost = 1.1;\n"
+  - p: "Seq Scan читает всю таблицу подряд. Index Scan спускается по индексу и для каждой найденной записи читает строку из таблицы — случайным доступом. Bitmap Scan сначала собирает по индексу набор страниц, затем читает их в физическом порядке. Index Only Scan отвечает только индексом, почти не заходя в таблицу. Выбор определяет оценка стоимости: доля подходящих строк, физический порядок данных и параметры `*_page_cost`."
+  - h: "Как читает каждый способ"
+  - p: "| Способ | Что читает | Когда выгоден |\n|---|---|---|\n| Seq Scan | все страницы подряд | нужна большая доля строк, таблица маленькая |\n| Index Scan | индекс, затем строку по ctid | единицы–сотни строк, `ORDER BY ... LIMIT` |\n| Bitmap Scan | индекс → карта страниц → таблица по порядку | тысячи строк, условия AND/OR по разным индексам |\n| Index Only Scan | только индекс и visibility map | все нужные столбцы есть в индексе |"
+  - diagram: |
+      flowchart TB
+        Q["Какую долю строк вернёт условие?"] -->|"доли процента"| I["Index Scan"]
+        Q -->|"единицы процентов"| B["Bitmap Scan"]
+        Q -->|"большую часть"| S["Seq Scan"]
+        I -->|"все столбцы в индексе"| O["Index Only Scan"]
+    caption: "Пороги условные: планировщик сравнивает оценки стоимости планов, а не проценты."
+  - h: "Почему так"
+  - p: "- **Seq Scan** читает страницы последовательно, а это самый дешёвый доступ к диску. Если подходит заметная доля строк, они разбросаны почти по всем страницам, и индекс только добавит работы.\n- **Index Scan** на каждую строку делает отдельное случайное чтение страницы таблицы. Это дёшево для десятков строк и дорого для сотен тысяч. Зато он отдаёт строки в порядке индекса, поэтому `ORDER BY created_at DESC LIMIT 10` обходится без сортировки.\n- **Bitmap Index Scan** строит в памяти битовую карту страниц (несколько индексов объединяются через BitmapAnd/BitmapOr), а **Bitmap Heap Scan** читает эти страницы по возрастанию адреса. Каждую страницу читают один раз. Строка `Recheck Cond` в плане есть всегда, но перепроверка реально нужна для «грубых» страниц: при нехватке `work_mem` карта помнит страницы, а не строки (`Heap Blocks: lossy` в `EXPLAIN ANALYZE`), и тогда условие проверяют на каждой строке страницы.\n- **Index Only Scan** берёт значения прямо из индекса. В таблицу он идёт только для страниц, не отмеченных в visibility map как all-visible, поэтому после большого `UPDATE` без `VACUUM` выгода пропадает."
+  - p: "Стоимость считается из параметров: `seq_page_cost` (1.0) против `random_page_cost` (4.0 по умолчанию), плюс `cpu_tuple_cost` и `effective_cache_size`. Учитывается и корреляция физического порядка строк со столбцом (`pg_stats.correlation`): если таблица лежит отсортированной по индексируемому столбцу, Index Scan читает страницы почти подряд и выигрывает на больших выборках. На SSD `random_page_cost` часто снижают до 1.1, и индексы выбираются чаще."
+  - h: "Пример: один индекс, три плана"
+  - code: |
+      CREATE TEMP TABLE t (id int PRIMARY KEY, customer_id int, note text);
+      INSERT INTO t
+      SELECT i, i % 1000, md5(i::text) FROM generate_series(1, 100000) AS i;
+      CREATE INDEX t_customer_idx ON t (customer_id);
+      VACUUM ANALYZE t;
+
+      EXPLAIN (COSTS OFF) SELECT * FROM t WHERE id = 42;            -- 1 строка
+      EXPLAIN (COSTS OFF) SELECT * FROM t WHERE customer_id = 42;   -- ~100 строк
+      EXPLAIN (COSTS OFF) SELECT * FROM t WHERE customer_id > 10;   -- ~99% строк
+      EXPLAIN (COSTS OFF) SELECT id FROM t WHERE id < 100;          -- только id
     lang: sql
-  - warning: "Если индекс не помогает, а seq scan выбран «неправильно», сначала проверьте статистику (`ANALYZE`) и значение `random_page_cost`, прежде чем переписывать запрос."
+    runnable: true
+    expect: "Index Scan using t_pkey on t\n  Index Cond: (id = 42)\nBitmap Heap Scan on t\n  Recheck Cond: (customer_id = 42)\n  ->  Bitmap Index Scan on t_customer_idx\n        Index Cond: (customer_id = 42)\nSeq Scan on t\n  Filter: (customer_id > 10)\nIndex Only Scan using t_pkey on t\n  Index Cond: (id < 100)"
+  - p: "Строки с `customer_id = 42` разбросаны по всей таблице (каждая тысячная), поэтому вместо Index Scan планировщик выбрал Bitmap Scan: прочитать ~100 страниц по порядку дешевле, чем прыгать между ними. Для `customer_id > 10` индекс бесполезен — нужна почти вся таблица."
+  - warning: "Если индекс не используется, сначала проверьте статистику (`ANALYZE`, расхождение `rows` с `actual rows` в `EXPLAIN ANALYZE`) и `random_page_cost`, и только потом переписывайте запрос. `SET enable_seqscan = off` годится для диагностики (покажет, сколько стоит план с индексом), но не для прода."
+  - p: "Что ещё спросят на собеседовании:\n- Почему запрос с `LIMIT 10` выбрал Index Scan, а без `LIMIT` — Seq Scan?\n- Что значит `Heap Fetches` в Index Only Scan и как его уменьшить?\n- Почему Bitmap Heap Scan перепроверяет условие (`Recheck Cond`)?\n- Как `CLUSTER` или порядок вставки влияют на выбор плана?"
 sources:
   - https://www.postgresql.org/docs/15/runtime-config-query.html
   - https://www.postgresql.org/docs/15/using-explain.html
+  - https://www.postgresql.org/docs/15/indexes-index-only-scans.html

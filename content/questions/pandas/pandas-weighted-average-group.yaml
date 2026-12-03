@@ -6,11 +6,76 @@ companies: []
 question:
 - p: 'Даны team типа string, score и weight типа Float64. team заполнен; weight неотрицателен или NA. Для каждой команды вычислите сумму score×weight, делённую на сумму weight по строкам, где оба значения известны. При нулевой сумме весов или отсутствии пригодных строк результат NA. Верните team и mean типа Float64, сортировка по team. Пример A: (score,weight)=(2,1),(8,3),(NA,5) → 6.5; B: (4,0) → NA.'
 answer:
-- p: Создайте маску строк с двумя известными значениями, просуммируйте произведения и веса только этих строк по командам и разделите на ненулевую сумму весов.
+- p: |-
+    Средневзвешенное — это Σ(score·weight) / Σweight, и числитель, и знаменатель обязаны считаться по одному и тому же набору строк: где известны оба значения. Поэтому сначала маска `valid`, затем две маскированные колонки, групповые суммы с `min_count=1` и деление, где нулевой знаменатель заменён на NA.
 - h: Ход решения
-- p: И числитель, и знаменатель обязаны использовать один и тот же набор строк. Если включить вес строки с неизвестной оценкой только в знаменатель, результат будет смещён вниз. Нулевые веса допустимы и не влияют на сумму, но группа с одним нулевым весом не имеет определённого среднего. Группы с полностью отсутствующими данными сохраняем через агрегирование всех строк с маскированными значениями; min_count=1 различает отсутствие известных вкладов и нулевую сумму. Заменяем нулевой знаменатель на NA. Пустой вход даёт пустой результат.
-- code: "import pandas as pd\n\ndef weighted(df):\n    valid = df['score'].notna() & df['weight'].notna()\n    x = df.assign(numerator=(df['score']*df['weight']).where(valid), denominator=df['weight'].where(valid))\n    sums = x.groupby('team',as_index=False)[['numerator','denominator']].sum(min_count=1)\n    sums['mean'] = (sums['numerator']/sums['denominator'].mask(sums['denominator'].eq(0))).astype('Float64')\n    return sums[['team','mean']].sort_values('team').reset_index(drop=True)\n\ndf = pd.DataFrame({'team':pd.Series(['A','A','A','B'],dtype='string'),'score':pd.Series([2,8,None,4],dtype='Float64'),'weight':pd.Series([1,3,5,0],dtype='Float64')})\nout=weighted(df)\nassert out.loc[0,'mean']==6.5 and pd.isna(out.loc[1,'mean'])\nassert weighted(df.iloc[:0]).empty\nprint('ok')"
+- diagram: |
+    flowchart TB
+      M["valid = score и weight известны"] --> C["num = score·weight<br/>den = weight<br/>вне valid → NA"]
+      C --> G["groupby team<br/>sum min_count=1"]
+      G --> D["mean = num / den<br/>den = 0 → NA"]
+  caption: "Одна маска для числителя и знаменателя — главное в решении."
+- p: |-
+    Построчно для примера (плюс команда C, у которой оценки нет вовсе):
+
+    | team | score | weight | score·w | в расчёте |
+    |---|---|---|---|---|
+    | A | 2 | 1 | 2 | да |
+    | A | 8 | 3 | 24 | да |
+    | A | NA | 5 | NA | нет |
+    | B | 4 | 0 | 0 | да |
+    | C | NA | 2 | NA | нет |
+
+    Итог: A = 26 / 4 = 6.5; B = 0 / 0 → NA; C — пригодных строк нет, обе суммы NA → NA.
+- p: |-
+    Почему каждая деталь нужна:
+    - если вес строки без оценки попадёт в знаменатель, у A выйдет 26 / 9 ≈ 2.89 — среднее смещено вниз;
+    - `sum(min_count=1)` возвращает NA для группы без пригодных строк, а не 0, — так «нет данных» не превращается в «сумма ноль»;
+    - группировка идёт по всем строкам (маскируем значения, а не фильтруем строки), поэтому команда C остаётся в ответе с NA;
+    - `mask(den == 0)` делает нулевую сумму весов явным NA и не зависит от того, как версия pandas обрабатывает 0 / 0 (NaN или NA).
+
+    Всё векторно, O(n); пустой вход даёт пустой результат.
+- code: |
+    import pandas as pd
+
+
+    def weighted(df):
+        valid = df["score"].notna() & df["weight"].notna()
+        x = df.assign(
+            num=(df["score"] * df["weight"]).where(valid),
+            den=df["weight"].where(valid),
+        )
+        sums = x.groupby("team", as_index=False)[["num", "den"]].sum(min_count=1)
+        den = sums["den"].mask(sums["den"].eq(0))  # нулевая сумма весов → NA
+        sums["mean"] = (sums["num"] / den).astype("Float64")
+        return sums[["team", "mean"]].sort_values("team").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "B", "C"], dtype="string"),
+        "score": pd.Series([2, 8, None, 4, None], dtype="Float64"),
+        "weight": pd.Series([1, 3, 5, 0, 2], dtype="Float64"),
+    })
+    print(weighted(df).values.tolist())
+    print(len(weighted(df.iloc[:0])))
+    # ошибка: вес строки без оценки попал только в знаменатель
+    a = df[df["team"] == "A"]
+    print(round((a["score"] * a["weight"]).sum() / a["weight"].sum(), 2))
   lang: python
-- warning: Обычное среднее score не учитывает вес. При отрицательных весах или иных правилах для NA требуется другой контракт.
+  runnable: true
+  expect: |-
+    [['A', 6.5], ['B', <NA>], ['C', <NA>]]
+    0
+    2.89
+- p: |-
+    Короткий вариант `groupby('team').apply(lambda g: np.average(g.score, weights=g.weight))` хуже по трём причинам: Python-функция на каждую группу (медленно на тысячах команд), `ZeroDivisionError` при нулевой сумме весов и протекание NA/NaN в результат без явных правил.
+- warning: |-
+    Та же ловушка есть в SQL: `SUM(score * weight)` сам пропускает строки, где score равен NULL, а `SUM(weight)` их учитывает, поэтому знаменатель надо фильтровать тем же условием (`FILTER (WHERE score IS NOT NULL)`) и делить на `NULLIF(..., 0)`. Отрицательные веса контрактом исключены: с ними сумма весов может обнулиться при непустых данных, и среднее теряет смысл.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Как посчитать взвешенное стандартное отклонение? Так же через групповые суммы: Σw·x², Σw·x и Σw, затем дисперсия = Σw·x²/Σw − (Σw·x/Σw)².
+    - Как получить взвешенную медиану? Сортировка внутри группы по score, накопленная сумма весов и первая строка, где она достигает половины Σw.
+    - Нужно ли средневзвешенное по нескольким уровням (команда → отдел)? Суммируйте числители и знаменатели, а не усредняйте средние.
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.sum.html

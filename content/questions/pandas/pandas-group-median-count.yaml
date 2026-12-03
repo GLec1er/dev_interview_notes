@@ -6,11 +6,48 @@ companies: []
 question:
 - p: 'Даны team типа string и score типа Float64, team заполнен, score может быть NA. Для каждой команды верните count известных оценок и median. Группа только с NA остаётся с count=0 и median=NA. Пример A: 1,3,5,NA → 3 и 3; B: NA → 0 и NA; C: 2,3 → 2 и 2.5. Сортируйте по team.'
 answer:
-- p: Группируйте по team и агрегируйте score функциями count и median, затем задайте nullable-типы результата.
-- h: Ход решения
-- p: 'Count исключает пропуски, а медиана вычисляется по известным значениям. Для чётного числа значений pandas берёт среднее двух центральных, поэтому результат может быть дробным. Группу только с NA нельзя удалить до группировки: она должна остаться в результате с нулевым числом известных значений и отсутствующей медианой. Группа без строк вообще не представлена без отдельного справочника команд. Пустая таблица даёт пустой результат. Порядок задаётся явной сортировкой по team.'
-- code: "import pandas as pd\n\ndef medians(df):\n    out=df.groupby('team',as_index=False).agg(count=('score','count'),median=('score','median'))\n    out['count']=out['count'].astype('Int64');out['median']=out['median'].astype('Float64')\n    return out.sort_values('team').reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','A','B','C','C'],dtype='string'),'score':pd.Series([1,3,5,None,None,2,3],dtype='Float64')})\nout=medians(df)\nassert out.loc[0,'count']==3 and out.loc[0,'median']==3\nassert out.loc[1,'count']==0 and pd.isna(out.loc[1,'median'])\nassert out.loc[2,'median']==2.5\nassert medians(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Сгруппируйте по team и через именованную агрегацию посчитайте count и median по score. Оба агрегата игнорируют NA: count возвращает число известных оценок, а median считается по ним же, поэтому команда только с NA остаётся в результате с count = 0 и median = NA. Затем приведите колонки к Int64 и Float64 и отсортируйте по team.'
+- h: Как это работает
+- p: 'Группа существует, пока в ней есть хотя бы одна строка, даже если все её score пустые, поэтому команда B не пропадает. Важно не отфильтровать NA до группировки: dropna по score удалит B целиком. Медиана при нечётном числе значений — центральное, при чётном — среднее двух центральных, поэтому у C получается 2.5. Команда, у которой нет ни одной строки, в результат не попадёт: для неё нужен отдельный справочник команд и reindex.'
+- p: |
+    Как агрегаты видят данные:
+
+    | team | score | size | count | median |
+    |---|---|---|---|---|
+    | A | 1, 3, 5, NA | 4 | 3 | 3 |
+    | B | NA | 1 | 0 | NA |
+    | C | 2, 3 | 2 | 2 | 2.5 |
+- p: 'Разница между size и count — частый вопрос: size считает строки группы вместе с NA, count — только известные значения. Для доли пропусков нужны оба: 1 − count / size. Именованная агрегация agg(count=("score", "count"), ...) сразу даёт плоские имена колонок, без MultiIndex, который появляется при agg(["count", "median"]).'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def medians(df):
+        out = df.groupby("team", as_index=False).agg(
+            count=("score", "count"),
+            median=("score", "median"),
+        )
+        out = out.astype({"count": "Int64", "median": "Float64"})
+        return out.sort_values("team").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "A", "B", "C", "C"], dtype="string"),
+        "score": pd.Series([1, 3, 5, None, None, 2, 3], dtype="Float64"),
+    })
+    out = medians(df)
+    print(out.to_string(index=False))
+    assert out["count"].tolist() == [3, 0, 2]
+    assert out.loc[0, "median"] == 3 and out.loc[2, "median"] == 2.5
+    assert pd.isna(out.loc[1, "median"])
+    assert medians(df.iloc[:0]).empty
   lang: python
-- warning: 'Не заполняйте отсутствующие оценки нулями: медиана и число известных значений изменятся.'
+- warning: 'Не заполняйте пропуски нулями перед агрегацией: у A медиана станет 2 вместо 3, а count — 4 вместо 3. И не путайте count с size: size вернёт 1 для команды B, хотя известных оценок у неё нет.'
+- h: Что спросит интервьюер
+- p: |
+    - **Нужны команды без строк?** Сделать team категорией со всеми командами и группировать с observed=False, либо reindex по справочнику команд и заполнить нулём только count: median у такой команды должна остаться NA, поэтому общий fill_value=0 не подходит.
+    - **Медиана на очень больших данных?** Точная медиана требует хранить все значения группы; в потоке используют приближения (t-digest).
+    - **Почему median, а не mean?** Медиана устойчива к выбросам.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.median.html

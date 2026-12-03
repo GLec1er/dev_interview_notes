@@ -6,17 +6,64 @@ companies: []
 question:
 - p: Нужно, чтобы пара (k, scope) была уникальной, где scope может быть NULL («без области»). С обычным UNIQUE (k, scope) две строки ('x', NULL) допускаются, потому что NULL не равен NULL. Создайте две таблицы — с обычным ограничением и с UNIQUE NULLS NOT DISTINCT, добавьте дважды ('x', NULL) и покажите, что первая таблица принимает оба дубликата (2 строки), а вторая отклоняет повтор (1 строка и отметка в журнале).
 answer:
-- p: 'В PostgreSQL 15 появился параметр NULLS NOT DISTINCT для уникального ограничения и индекса: при нём NULL считаются равными, и дубликат (x, NULL) нарушает уникальность. По умолчанию (NULLS DISTINCT) поведение прежнее — стандартное для SQL.'
+- p: |
+    По стандарту SQL NULL не равен NULL, поэтому обычное `UNIQUE (k, scope)` пропускает сколько угодно строк `('x', NULL)`. В PostgreSQL 15 у уникального ограничения и индекса появилась опция `NULLS NOT DISTINCT`: с ней NULL при проверке уникальности считается равным NULL, и повтор `('x', NULL)` нарушает ограничение. Поведение по умолчанию (`NULLS DISTINCT`) не изменилось.
 - h: Ход решения
-- p: 'До PostgreSQL 15 приходилось строить частичные уникальные индексы: один по (k) WHERE scope IS NULL и один по (k, scope) WHERE scope IS NOT NULL, либо индекс по выражению с COALESCE(scope, -1). Новый параметр заменяет эти обходы одним ограничением и работает с ON CONFLICT. Ограничение действует на весь набор столбцов: если NULL хотя бы в одном из них, и остальные равны, строки считаются дубликатами. Миграцию на существующие данные придётся проверять: уже есть дубликаты с NULL — создание ограничения упадёт. Для первичного ключа NULL запрещён в любом случае.'
+- p: |
+    Уникальность проверяет, есть ли уже строка, у которой **все** столбцы ключа равны новым значениям. При `NULLS DISTINCT` сравнение `NULL = NULL` неизвестно, поэтому строка с NULL в ключе ни с чем не конфликтует. При `NULLS NOT DISTINCT` NULL сравнивается как обычное значение:
+
+    | вставка | UNIQUE | NULLS NOT DISTINCT |
+    |---|---|---|
+    | ('x', NULL) второй раз | принята | ошибка |
+    | ('x', 1) при ('x', NULL) | принята | принята |
+    | (NULL, NULL) второй раз | принята | ошибка |
+    | ('x', 1) второй раз | ошибка | ошибка |
+
+    Опция работает и с `ON CONFLICT (k, scope) DO NOTHING`: повтор `('x', NULL)` тихо пропускается, а с обычным `UNIQUE` вставился бы.
 - h: Запрос
-- code: "CREATE TEMP TABLE a(k text, scope int, UNIQUE (k, scope));\nCREATE TEMP TABLE b(k text, scope int, UNIQUE NULLS NOT DISTINCT (k, scope));\nCREATE TEMP TABLE log(msg text);\nINSERT INTO a VALUES ('x', NULL), ('x', NULL);\nINSERT INTO b VALUES ('x', NULL);\nDO $$\nBEGIN\n  BEGIN\n    INSERT INTO b VALUES ('x', NULL);\n  EXCEPTION WHEN unique_violation THEN\n    INSERT INTO log VALUES ('dup rejected');\n  END;\nEND $$;\nSELECT (SELECT count(*) FROM a) AS plain_unique, (SELECT count(*) FROM b) AS nulls_not_distinct, (SELECT string_agg(msg, ',') FROM log) AS b_second_insert;\n"
+- code: |
+    CREATE TEMP TABLE a(k text, scope int, UNIQUE (k, scope));
+    CREATE TEMP TABLE b(k text, scope int, UNIQUE NULLS NOT DISTINCT (k, scope));
+    CREATE TEMP TABLE log(msg text);
+
+    INSERT INTO a VALUES ('x', NULL), ('x', NULL);   -- обе строки приняты
+    INSERT INTO b VALUES ('x', NULL);
+    DO $$
+    BEGIN
+      INSERT INTO b VALUES ('x', NULL);
+    EXCEPTION WHEN unique_violation THEN
+      INSERT INTO log VALUES ('dup rejected');
+    END $$;
+    INSERT INTO b VALUES ('x', NULL) ON CONFLICT (k, scope) DO NOTHING;
+
+    SELECT (SELECT count(*) FROM a) AS plain_unique,
+           (SELECT count(*) FROM b) AS nulls_not_distinct,
+           (SELECT string_agg(msg, ',') FROM log) AS b_second_insert;
   lang: sql
   runnable: true
-  expect: '2|1|dup rejected
+  expect: |
+    2|1|dup rejected
+- h: Как это делали до PostgreSQL 15
+- p: |
+    Обычное ограничение по `(k, scope)` покрывает строки с непустым `scope`, а для `scope IS NULL` добавляют частичный уникальный индекс только по `k`. Другой обход — уникальный индекс по выражению `(k, coalesce(scope, -1))`, но он требует «магического» значения, которое не может встретиться в данных, и `ON CONFLICT` должен повторять то же выражение.
+- code: |
+    CREATE TABLE settings(k text NOT NULL, scope int, UNIQUE (k, scope));
+    CREATE UNIQUE INDEX settings_k_global ON settings (k) WHERE scope IS NULL;
 
-    '
-- warning: Обычное UNIQUE пропускает любое число строк с NULL в ключе. Параметр доступен только с PostgreSQL 15; в более ранних версиях нужны частичные индексы.
+    -- upsert для «глобальной» настройки должен указать предикат индекса
+    INSERT INTO settings VALUES ('x', NULL)
+    ON CONFLICT (k) WHERE scope IS NULL DO NOTHING;
+  lang: sql
+- warning: |
+    Подводные камни:
+    - Добавление `NULLS NOT DISTINCT` к таблице, где уже есть дубликаты с NULL, упадёт: сначала найдите и уберите их (`GROUP BY k, scope HAVING count(*) > 1`).
+    - Опция есть только с PostgreSQL 15; на более старых версиях синтаксис не распознается — нужны частичные индексы.
+    - В других СУБД правила разные: SQL Server по умолчанию допускает только один NULL в уникальном столбце, MySQL — сколько угодно, Oracle отвергает повтор `('x', NULL)`, но разрешает много строк, где все столбцы ключа NULL. При переносе схемы это нужно проверять.
+    - Для первичного ключа вопрос не стоит: его столбцы всегда `NOT NULL`.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Почему бы просто не запретить NULL и хранить `scope = 0`? Можно, если «без области» — нормальное значение предметной области; NULL оставляют, когда `scope` — внешний ключ, и фиктивной строки-«нуля» в справочнике нет.
+    - Где ещё NULL сравниваются как равные? `DISTINCT`, `GROUP BY`, `UNION` и `IS NOT DISTINCT FROM` — все считают NULL одинаковыми, в отличие от оператора `=`.
 sources:
 - https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-UNIQUE-CONSTRAINTS
 - https://www.postgresql.org/docs/15/release-15.html

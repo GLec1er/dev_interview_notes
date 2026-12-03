@@ -4,21 +4,64 @@ category: databases
 difficulty: medium
 companies: []
 question:
-- p: 'Таблица offers(id int primary key, product_id int not null, price numeric) содержит предложения. Найдите товары, у которых минимальная известная цена встречается ровно у одного предложения; верните product_id, ID этого предложения и цену. NULL price игнорируется. Пример товар 1: 5,7 → ID цены 5; товар 2: 3,3 → не выводится; только NULL → не выводится.'
+- p: 'Таблица offers(id int primary key, product_id int not null, price numeric) содержит предложения. Найдите товары, у которых минимальная известная цена встречается ровно у одного предложения; верните product_id, ID этого предложения и цену. NULL price игнорируется. Пример: товар 1: 5, 7 → ID предложения с ценой 5; товар 2: 3, 3 → не выводится; товар только с NULL → не выводится.'
 answer:
-- p: Вычислите минимальную известную цену по товару, присоедините предложения с этой ценой и оставьте группы с единственной строкой.
+- p: 'Считаем минимальную известную цену по товару, присоединяем к ней предложения с этой ценой и оставляем товары, где такое предложение одно: `HAVING count(*) = 1`. Ничья на минимуме исключает товар целиком, а не выбирает победителя — в этом и ловушка задачи.'
 - h: Ход решения
-- p: MIN игнорирует NULL и возвращает NULL для группы без известных цен; условие равенства не присоединит её к предложению. Для товара с несколькими предложениями по одинаковой минимальной цене группировка увидит более одной строки и исключит товар. HAVING COUNT(*)=1 обеспечивает единственность, после чего MIN(id) извлекает ID единственной строки, а не определяет победителя по минимальному ID. Повторные предложения с разными ID считаются разными. Пустая таблица даёт пустой результат.
-- code: 'CREATE TEMP TABLE offers(id int primary key,product_id int not null,price numeric);
+- p: '`min(price)` пропускает NULL, поэтому у товара 4 с ценами 9, NULL, 8 минимум равен 8. Для товара, у которого все цены NULL, `min` возвращает NULL, а условие `o.price = m.price` с NULL никогда не истинно — товар не присоединится ни к одной строке и выпадет сам.
 
-    INSERT INTO offers VALUES (1,1,5),(2,1,7),(3,2,3),(4,2,3),(5,3,NULL);
 
-    WITH mins AS (SELECT product_id,min(price) price FROM offers GROUP BY product_id)
+    После соединения у каждого товара столько строк, сколько предложений стоят ровно по минимальной цене. `HAVING count(*) = 1` оставляет только товары с единственной такой строкой. `min(o.id)` здесь не выбирает «победителя по минимальному ID»: в группе всего одна строка, и агрегат нужен лишь затем, чтобы вывести её ID рядом с `GROUP BY`.'
+- p: |
+    Данные примера:
 
-    SELECT m.product_id,min(o.id),m.price FROM mins m JOIN offers o ON o.product_id=m.product_id AND o.price=m.price GROUP BY m.product_id,m.price HAVING count(*)=1 ORDER BY m.product_id;'
+    | Товар | Цены (id) | Минимум | Сколько по минимуму | Ответ |
+    |---|---|---|---|---|
+    | 1 | 5 (1), 7 (2) | 5 | 1 | id 1 |
+    | 2 | 3 (3), 3 (4) | 3 | 2 | — |
+    | 3 | NULL (5) | NULL | 0 | — |
+    | 4 | 9, NULL, 8 (8) | 8 | 1 | id 8 |
+- code: |
+    CREATE TEMP TABLE offers(id int PRIMARY KEY, product_id int NOT NULL, price numeric);
+    INSERT INTO offers VALUES (1, 1, 5), (2, 1, 7), (3, 2, 3), (4, 2, 3), (5, 3, NULL),
+      (6, 4, 9), (7, 4, NULL), (8, 4, 8);
+    WITH mins AS (
+      SELECT product_id, min(price) AS price FROM offers GROUP BY product_id
+    )
+    SELECT m.product_id, min(o.id) AS offer_id, m.price
+    FROM mins m
+    JOIN offers o ON o.product_id = m.product_id AND o.price = m.price
+    GROUP BY m.product_id, m.price
+    HAVING count(*) = 1
+    ORDER BY m.product_id;
   lang: sql
   runnable: true
-  expect: 1|1|5
-- warning: ROW_NUMBER=1 произвольно выбрал бы одного из равных минимальных предложений, хотя по условию ничья исключает товар.
+  expect: |
+    1|1|5
+    4|8|8
+- h: Вариант на оконных функциях
+- p: 'Без повторного соединения: `rank()` по цене внутри товара находит строки с минимумом, а `count(*) OVER (PARTITION BY product_id, price)` показывает, сколько предложений стоят столько же. Нужны строки с рангом 1 и счётчиком 1. Здесь обязателен `WHERE price IS NOT NULL`: без него товар 3 с единственной NULL-ценой получил бы ранг 1 и счётчик 1 и попал бы в ответ с пустой ценой.'
+- code: |
+    CREATE TEMP TABLE offers(id int PRIMARY KEY, product_id int NOT NULL, price numeric);
+    INSERT INTO offers VALUES (1, 1, 5), (2, 1, 7), (3, 2, 3), (4, 2, 3), (5, 3, NULL),
+      (6, 4, 9), (7, 4, NULL), (8, 4, 8);
+    SELECT product_id, id, price
+    FROM (
+      SELECT id, product_id, price,
+             rank() OVER (PARTITION BY product_id ORDER BY price) AS rnk,
+             count(*) OVER (PARTITION BY product_id, price) AS same_price
+      FROM offers
+      WHERE price IS NOT NULL
+    ) t
+    WHERE rnk = 1 AND same_price = 1
+    ORDER BY product_id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|1|5
+    4|8|8
+- warning: '`row_number() ... = 1` или `DISTINCT ON (product_id) ... ORDER BY price` молча выберут одно из равных минимальных предложений, хотя по условию ничья исключает товар. Ещё одна ловушка — сравнение `numeric`: `3` и `3.00` равны, поэтому считаются ничьей, а у `real`/`double precision` «почти равные» цены после вычислений могут оказаться разными.'
+- info: 'Уточняющие вопросы интервьюера: как изменить запрос, если при ничьей нужно вернуть все предложения (убрать `GROUP BY` и `HAVING` и выводить `o.id` каждой строки соединения); почему условие `rnk = 1` нельзя написать в том же `WHERE`, где считается окно (окна вычисляются после `WHERE`, нужен подзапрос); какой индекс ускорит поиск минимума (`offers(product_id, price)`).'
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/functions-window.html

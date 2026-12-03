@@ -22,19 +22,168 @@ answer:
 - p: Патч визуально содержит блокировку, но `threading.Lock()` создаётся заново при каждом вызове, поэтому два потока берут два разных замка и не мешают друг другу. Гонка check-then-act остаётся. Последовательный тест зелёный; нужен тест, который принудительно сводит два потока между чтением и записью.
 - h: Почему патч не годится
 - p: 'Правило: замок защищает общее состояние только если он сам общий и живёт столько же, сколько защищаемые данные. Замок на уровне вызова — это пустая церемония. ИИ часто делает именно так, потому что `with threading.Lock():` — самый короткий синтаксис. Вторая трудность: гонки не воспроизводятся обычными тестами. Надёжный приём — внедрить в зависимость точку синхронизации (здесь `Barrier` внутри `read`), чтобы оба потока гарантированно прочитали остаток до того, как кто-то запишет. С правильным замком барьер ломается по таймауту (второй поток ждёт замок), `BrokenBarrierError` перехватывается, и тест остаётся детерминированным, пусть и с задержкой 0.3 с.'
+- diagram: |
+    sequenceDiagram
+      participant T1 as Поток 1
+      participant T2 as Поток 2
+      participant S as Store qty=1
+      Note over T1,T2: у каждого свой новый Lock
+      T1->>S: read
+      S-->>T1: 1
+      T2->>S: read
+      S-->>T2: 1
+      T1->>S: write 0, вернуть True
+      T2->>S: write 0, вернуть True
+      Note over T1,S: продано 2 при остатке 1
+  caption: 'Check-then-act без общего замка: оба потока проверили остаток до того, как кто-то записал новое значение.'
 - h: Тест, который это показывает
 - p: Остаток 1, два потока. Барьер в `read` гарантирует, что без общего замка оба прочитают 1 и оба «успешно» зарезервируют. Ожидаем ровно один True и остаток 0.
-- code: "def test_no_oversell_under_race():\n    store = Store(1)\n    store.sync = threading.Barrier(2)\n    r = Reservations(store)\n    results = []\n    threads = [threading.Thread(target=lambda: results.append(r.reserve())) for _ in range(2)]\n    for t in threads:\n        t.start()\n    for t in threads:\n        t.join()\n    assert sum(results) == 1\n    assert store.qty == 0\n"
+- code: |
+    def test_no_oversell_under_race():
+        store = Store(1)
+        store.sync = threading.Barrier(2)
+        r = Reservations(store)
+        results = []
+
+        def worker():
+            results.append(r.reserve())
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sum(results) == 1
+        assert store.qty == 0
   lang: python
 - h: Минимальный правильный патч
 - p: 'Замок создаётся один раз в `__init__` и держится на всём критическом участке «прочитать — проверить — записать». Для нескольких процессов или нескольких инстансов сервиса замка в памяти недостаточно: нужен атомарный `UPDATE ... SET qty = qty - 1 WHERE qty > 0` либо блокировка строки (`SELECT ... FOR UPDATE`).'
 - code: "class Reservations:\n    def __init__(self, store):\n        self.store = store\n        self._lock = threading.Lock()\n\n    def reserve(self):\n        with self._lock:\n            left = self.store.read()\n            if left <= 0:\n                return False\n            self.store.write(left - 1)\n            return True\n"
   lang: python
+- p: |
+    Какой механизм защищает остаток в зависимости от того, как запущен сервис:
+
+    | Механизм | Один процесс | Несколько процессов |
+    |---|---|---|
+    | `Lock()` в вызове | не защищает | не защищает |
+    | `Lock` в `__init__` | защищает | не защищает |
+    | атомарный `UPDATE` | защищает | защищает |
+    | `SELECT ... FOR UPDATE` | защищает | защищает |
+- p: 'Атомарный вариант в базе: проверка и запись в одном операторе, строка блокируется до конца транзакции, второй конкурент ждёт и затем перепроверяет `WHERE` на уже уменьшенном остатке (в PostgreSQL на уровне READ COMMITTED). Если `RETURNING` не вернул строк, товара нет.'
+- code: |
+    UPDATE stock
+    SET qty = qty - 1
+    WHERE sku = 'A-1' AND qty > 0
+    RETURNING qty;
+  lang: sql
 - h: Проверка прогоном
 - p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport threading\n\n\nclass Store:\n    \"\"\"Хранилище остатка. sync — Barrier, чтобы тест детерминированно сводил потоки.\"\"\"\n\n    def __init__(self, qty):\n        self.qty = qty\n        self.sync = None\n\n    def read(self):\n        v = self.qty\n        if self.sync:\n            try:\n                self.sync.wait(timeout=0.3)\n            except threading.BrokenBarrierError:\n                pass\n        return v\n\n    def write(self, v):\n        self.qty = v\n\nclass Reservations_before:\n    def __init__(self, store):\n        self.store = store\n\n    def reserve(self):\n        left = self.store.read()\n        if left <= 0:\n            return False\n        self.store.write(left - 1)\n        return True\n\nclass Reservations_ai:\n\
-    \    def __init__(self, store):\n        self.store = store\n\n    def reserve(self):\n        with threading.Lock():\n            left = self.store.read()\n            if left <= 0:\n                return False\n            self.store.write(left - 1)\n            return True\n\nclass Reservations_fixed:\n    def __init__(self, store):\n        self.store = store\n        self._lock = threading.Lock()\n\n    def reserve(self):\n        with self._lock:\n            left = self.store.read()\n            if left <= 0:\n                return False\n            self.store.write(left - 1)\n            return True\n\ndef test_sequential_reservations(impl):\n    r = impl(Store(2))\n    assert [r.reserve(), r.reserve(), r.reserve()] == [True, True, False]\n\ndef test_no_oversell_under_race(impl):\n    store = Store(1)\n    store.sync = threading.Barrier(2)\n    r = impl(store)\n    results = []\n    threads = [threading.Thread(target=lambda: results.append(r.reserve())) for _ in range(2)]\n\
-    \    for t in threads:\n        t.start()\n    for t in threads:\n        t.join()\n    assert sum(results) == 1\n    assert store.qty == 0\n\nVIS = [test_sequential_reservations]\nHID = [test_no_oversell_under_race]\n# исходный код: видимые тесты проходят, скрытые падают\nassert all(passes(t, Reservations_before) for t in VIS) is True\nassert all(passes(t, Reservations_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, Reservations_ai) for t in VIS)\nassert not all(passes(t, Reservations_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, Reservations_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    import threading
+
+
+    class Store:
+        """Хранилище остатка. sync — Barrier, чтобы тест детерминированно сводил потоки."""
+
+        def __init__(self, qty):
+            self.qty = qty
+            self.sync = None
+
+        def read(self):
+            v = self.qty
+            if self.sync:
+                try:
+                    self.sync.wait(timeout=0.3)
+                except threading.BrokenBarrierError:
+                    pass
+            return v
+
+        def write(self, v):
+            self.qty = v
+
+    class Reservations_before:
+        def __init__(self, store):
+            self.store = store
+
+        def reserve(self):
+            left = self.store.read()
+            if left <= 0:
+                return False
+            self.store.write(left - 1)
+            return True
+
+    class Reservations_ai:
+        def __init__(self, store):
+            self.store = store
+
+        def reserve(self):
+            with threading.Lock():
+                left = self.store.read()
+                if left <= 0:
+                    return False
+                self.store.write(left - 1)
+                return True
+
+    class Reservations_fixed:
+        def __init__(self, store):
+            self.store = store
+            self._lock = threading.Lock()
+
+        def reserve(self):
+            with self._lock:
+                left = self.store.read()
+                if left <= 0:
+                    return False
+                self.store.write(left - 1)
+                return True
+
+    def test_sequential_reservations(impl):
+        r = impl(Store(2))
+        assert [r.reserve(), r.reserve(), r.reserve()] == [True, True, False]
+
+    def test_no_oversell_under_race(impl):
+        store = Store(1)
+        store.sync = threading.Barrier(2)
+        r = impl(store)
+        results = []
+
+        def worker():
+            results.append(r.reserve())
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sum(results) == 1
+        assert store.qty == 0
+
+    VIS = [test_sequential_reservations]
+    HID = [test_no_oversell_under_race]
+    # исходный код: видимые тесты проходят, скрытые падают
+    assert all(passes(t, Reservations_before) for t in VIS) is True
+    assert all(passes(t, Reservations_before) for t in HID) is False
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, Reservations_ai) for t in VIS)
+    assert not all(passes(t, Reservations_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, Reservations_fixed) for t in VIS + HID)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -51,6 +200,7 @@ answer:
 
     - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
 - warning: 'Типичная ошибка: считать, что тест с двумя потоками без принудительной синхронизации что-то доказывает. Он может пройти тысячу раз на неисправном коде из-за GIL и коротких критических участков.'
+- info: 'Уточняющие вопросы интервьюера: защищает ли GIL от этой гонки (нет: поток может быть вытеснен между `read` и `write`, GIL атомизирует лишь отдельные операции байткода); чем плох замок в памяти вокруг сетевых вызовов к БД (все резервирования процесса, даже по разным товарам, выстраиваются в очередь; лучше атомарный `UPDATE` или замок на конкретный товар); `Lock` или `RLock` (здесь повторного входа нет, `Lock` достаточно); как то же сделать в asyncio (`asyncio.Lock`, созданный один раз и в том же цикле событий).'
 sources:
 - https://docs.python.org/3/library/threading.html#lock-objects
 - https://docs.python.org/3/library/threading.html#barrier-objects

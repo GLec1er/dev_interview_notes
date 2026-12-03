@@ -18,8 +18,8 @@ question:
 - code: "def normalize_email(email):\n    return email.strip().lower()\n\n\ndef dedupe_users(users):\n    raise NotImplementedError\n"
   lang: python
 - p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
-- code: "def u(email, updated, name=\"n\"):\n    return {\"email\": email, \"name\": name, \"updated\": updated}\n\n\ndef test_distinct_users_kept():\n    a, b = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\")\n    assert dedupe_users([a, b]) == [a, b]\n\n\ndef test_case_and_spaces_are_same_user():\n    out = dedupe_users([u(\"A@x.io\", \"2026-01-01\"), u(\"a@x.io \", \"2026-01-01\")])\n    assert len(out) == 1\n\n\ndef test_keeps_newest_regardless_of_order():\n    old, new = u(\"a@x.io\", \"2026-01-01\", \"old\"), u(\"a@x.io\", \"2026-01-02\", \"new\")\n    assert dedupe_users([old, new]) == [new]\n    assert dedupe_users([new, old]) == [new]\n\n\ndef test_tie_keeps_first():\n    first, second = u(\"a@x.io\", \"2026-01-01\", \"first\"), u(\"A@x.io\", \"2026-01-01\", \"second\")\n    assert dedupe_users([first, second]) == [first]\n\n\ndef test_group_position_is_first_occurrence():\n    a_old, b, a_new = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\"), u(\"a@x.io\"\
-    , \"2026-02-01\")\n    assert dedupe_users([a_old, b, a_new]) == [a_new, b]\n"
+- code: "def u(email, updated, name=\"n\"):\n    return {\"email\": email, \"name\": name, \"updated\": updated}\n\n\ndef test_distinct_users_kept():\n    a, b = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\")\n    assert dedupe_users([a, b]) == [a, b]\n\n\ndef test_case_and_spaces_are_same_user():\n    out = dedupe_users([u(\"A@x.io\", \"2026-01-01\"), u(\"a@x.io \", \"2026-01-01\")])\n    assert len(out) == 1\n\n\ndef test_keeps_newest_regardless_of_order():\n    old = u(\"a@x.io\", \"2026-01-01\", \"old\")\n    new = u(\"a@x.io\", \"2026-01-02\", \"new\")\n    assert dedupe_users([old, new]) == [new]\n    assert dedupe_users([new, old]) == [new]\n\n\ndef test_tie_keeps_first():\n    first = u(\"a@x.io\", \"2026-01-01\", \"first\")\n    second = u(\"A@x.io\", \"2026-01-01\", \"second\")\n    assert dedupe_users([first, second]) == [first]\n\n\ndef test_group_position_is_first_occurrence():\n    a_old = u(\"a@x.io\", \"2026-01-01\")\n    b = u(\"b@x.io\", \"2026-01-01\")\n\
+    \    a_new = u(\"a@x.io\", \"2026-02-01\")\n    assert dedupe_users([a_old, b, a_new]) == [a_new, b]\n"
   lang: python
 - p: Перечислите вопросы, которые нужно задать до промпта, и реализуйте функцию по контракту. Покажите, какую реализацию ассистент напишет без ответов и какие тесты её отвергнут.
 answer:
@@ -34,6 +34,24 @@ answer:
     - Слияния полей нет: победитель возвращается как есть, это сознательное упрощение; слияние — другая задача.
 
     - Вход не мутируется, возвращается новый список с теми же объектами.'
+- h: Контракт на примере
+- p: 'Вход из пяти записей и решение по каждой (`updated` сокращён до ММ-ДД, год 2026):
+
+
+    | # | email | updated | Группа | Итог |
+
+    |---|---|---|---|---|
+
+    | 1 | a@x.io | 01-01 | a | проиграла #3 |
+
+    | 2 | b@x.io | 01-01 | b | остаётся |
+
+    | 3 | A@x.io␠ | 02-01 | a | победитель |
+
+    | 4 | c@x.io | 03-01 | c | остаётся |
+
+    | 5 | c@x.io | 03-01 | c | ничья, проиграла #4 |'
+- p: 'Результат: `[#3, #2, #4]`. Запись #3 стоит на месте первого вхождения своей группы (позиция #1), а при равных `updated` выигрывает более ранняя запись.'
 - h: Сначала падающий тест
 - p: 'Заглушка падает на всех пяти тестах (`NotImplementedError`), то есть тесты в сумме определяют готовность. Красные тесты сформулированы как ответы на вопросы: «регистр и пробелы», «кого оставить», «где стоит», «что при равенстве» — удобно показывать их заказчику как запись принятых решений.'
 - h: Минимальный патч
@@ -47,8 +65,8 @@ answer:
 - h: Проверка запуском
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
 - code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef normalize_email(email):\n    return email.strip().lower()\n\n\ndef dedupe_users(users):\n    raise NotImplementedError\n'''\n\n# --- верный патч\nGOOD = r'''\ndef normalize_email(email):\n    return email.strip().lower()\n\n\ndef dedupe_users(users):\n    best = {}\n    order = []\n    for user in users:\n        key = normalize_email(user[\"email\"])\n        if key not in best:\n            order.append(key)\n            best[key] = user\n        elif user[\"updated\"] > best[key][\"updated\"]:\n            best[key] = user\n    return [best[key] for key in order]\n'''\n\n# ---\
-    \ неверный патч ассистента\nBAD = r'''\ndef normalize_email(email):\n    return email.strip().lower()\n\n\ndef dedupe_users(users):\n    seen = set()\n    out = []\n    for user in users:\n        if user[\"email\"] not in seen:\n            seen.add(user[\"email\"])\n            out.append(user)\n    return out\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef u(email, updated, name=\"n\"):\n    return {\"email\": email, \"name\": name, \"updated\": updated}\n\n\ndef test_distinct_users_kept():\n    a, b = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\")\n    assert dedupe_users([a, b]) == [a, b]\n\n\ndef test_case_and_spaces_are_same_user():\n    out = dedupe_users([u(\"A@x.io\", \"2026-01-01\"), u(\"a@x.io \", \"2026-01-01\")])\n    assert len(out) == 1\n\n\ndef test_keeps_newest_regardless_of_order():\n    old, new = u(\"a@x.io\", \"2026-01-01\", \"old\"), u(\"a@x.io\", \"2026-01-02\", \"new\")\n    assert dedupe_users([old, new]) == [new]\n    assert dedupe_users([new,\
-    \ old]) == [new]\n\n\ndef test_tie_keeps_first():\n    first, second = u(\"a@x.io\", \"2026-01-01\", \"first\"), u(\"A@x.io\", \"2026-01-01\", \"second\")\n    assert dedupe_users([first, second]) == [first]\n\n\ndef test_group_position_is_first_occurrence():\n    a_old, b, a_new = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\"), u(\"a@x.io\", \"2026-02-01\")\n    assert dedupe_users([a_old, b, a_new]) == [a_new, b]\n'''\n\nassert failed(ORIG, TESTS) == {'test_case_and_spaces_are_same_user', 'test_distinct_users_kept', 'test_keeps_newest_regardless_of_order', 'test_tie_keeps_first', 'test_group_position_is_first_occurrence'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_keeps_newest_regardless_of_order', 'test_tie_keeps_first', 'test_case_and_spaces_are_same_user', 'test_group_position_is_first_occurrence'}\nprint(\"ok\")\n"
+    \ неверный патч ассистента\nBAD = r'''\ndef normalize_email(email):\n    return email.strip().lower()\n\n\ndef dedupe_users(users):\n    seen = set()\n    out = []\n    for user in users:\n        if user[\"email\"] not in seen:\n            seen.add(user[\"email\"])\n            out.append(user)\n    return out\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef u(email, updated, name=\"n\"):\n    return {\"email\": email, \"name\": name, \"updated\": updated}\n\n\ndef test_distinct_users_kept():\n    a, b = u(\"a@x.io\", \"2026-01-01\"), u(\"b@x.io\", \"2026-01-01\")\n    assert dedupe_users([a, b]) == [a, b]\n\n\ndef test_case_and_spaces_are_same_user():\n    out = dedupe_users([u(\"A@x.io\", \"2026-01-01\"), u(\"a@x.io \", \"2026-01-01\")])\n    assert len(out) == 1\n\n\ndef test_keeps_newest_regardless_of_order():\n    old = u(\"a@x.io\", \"2026-01-01\", \"old\")\n    new = u(\"a@x.io\", \"2026-01-02\", \"new\")\n    assert dedupe_users([old, new]) == [new]\n    assert\
+    \ dedupe_users([new, old]) == [new]\n\n\ndef test_tie_keeps_first():\n    first = u(\"a@x.io\", \"2026-01-01\", \"first\")\n    second = u(\"A@x.io\", \"2026-01-01\", \"second\")\n    assert dedupe_users([first, second]) == [first]\n\n\ndef test_group_position_is_first_occurrence():\n    a_old = u(\"a@x.io\", \"2026-01-01\")\n    b = u(\"b@x.io\", \"2026-01-01\")\n    a_new = u(\"a@x.io\", \"2026-02-01\")\n    assert dedupe_users([a_old, b, a_new]) == [a_new, b]\n'''\n\nassert failed(ORIG, TESTS) == {\n    'test_case_and_spaces_are_same_user',\n    'test_distinct_users_kept',\n    'test_group_position_is_first_occurrence',\n    'test_keeps_newest_regardless_of_order',\n    'test_tie_keeps_first',\n}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {\n    'test_case_and_spaces_are_same_user',\n    'test_group_position_is_first_occurrence',\n    'test_keeps_newest_regardless_of_order',\n    'test_tie_keeps_first',\n}\nprint(\"ok\")\n"
   lang: python
   runnable: true
   expect: 'ok
@@ -62,6 +80,12 @@ answer:
     - Решения, принятые «по умолчанию», перечислены в описании PR: их легко пересмотреть.
 
     - Проверьте обратное: тест на «непохожих» пользователей не должен склеивать разные email.'
+- h: Уточняющие вопросы интервьюера
+- p: '- **Можно ли нормализовать email агрессивнее?** Убирать точки и `+tag` у Gmail — бизнес-решение, а не очевидность. Формально локальная часть адреса может быть чувствительна к регистру (RFC 5321), так что даже `lower()` — согласованное допущение.
+
+    - **А если данных миллионы и они в БД?** В PostgreSQL то же правило выражает `DISTINCT ON (lower(trim(email)))` с `ORDER BY lower(trim(email)), updated DESC, id`: тай-брейк задаётся явной колонкой.
+
+    - **Почему не сливать поля дубликатов?** Слияние требует правила на каждое поле (чьё имя, чей телефон) и отдельных тестов; это другая задача, и её стоит назвать отдельно.'
 - info: 'Промпт после уточнения: «Реализуй dedupe_users(users) в users.py. Дубликат: одинаковый email после strip().lower(). Оставляй запись с наибольшим updated (строковое сравнение ISO), при равенстве — первую. Результат упорядочен по первому вхождению группы. Не мутируй вход, поля не сливай. Тесты приложены».'
 - warning: Типичная ошибка — формулировать промпт как «убери дубликаты» и затем оценивать результат на глаз. Правдоподобный код, написанный на догадках, отличается от нужного там, где вы не задали вопрос.
 sources:

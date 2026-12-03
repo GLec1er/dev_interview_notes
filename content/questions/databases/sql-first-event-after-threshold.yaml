@@ -6,19 +6,65 @@ companies: []
 question:
 - p: Таблица deposits(account_id int not null,id int primary key,ts int not null,amount int not null) содержит неотрицательные пополнения. Для каждого счёта найдите ID события сразу после первого достижения накопленной суммы 10. Если порог не достигнут или после достижения нет события, счёт не выводите. Порядок (ts,id). Пример суммы 4,6,2 → третий id; 10 без следующего события → нет.
 answer:
-- p: Вычислите накопительную сумму и LEAD(id) по счёту, затем выберите первую строку с суммой ≥10 и непустым следующим ID.
-- h: Ход решения
-- p: Окна должны вычисляться до фильтрации, чтобы LEAD видел все исходные события, включая те, что идут после достижения порога. Нарастающая сумма использует явную рамку ROWS и детерминированный порядок ts,id. После вычисления выбираем первую строку, достигшую порога, через ROW_NUMBER на отфильтрованных строках. Если у неё нет следующего события, счёт не выводится; нельзя брать следующую строку только среди достигших порога без сохранения исходного LEAD. Неотрицательные amounts заданы контрактом.
-- code: 'CREATE TEMP TABLE deposits(account_id int not null,id int primary key,ts int not null,amount int not null CHECK(amount>=0));
+- p: 'В одном проходе по исходной таблице считаем нарастающую сумму и `lead(id)` — id следующего события счёта. Затем среди строк с суммой ≥ 10 берём самую раннюю и выводим её next_id, если он не NULL. Главное — вычислить `lead` до фильтрации, иначе «следующим» окажется следующее событие среди отфильтрованных, а не по исходной ленте.'
+- h: Ход решения на примере
+- p: |-
+    Счёт 1: пополнения 4, 6, 2. Порог 10.
 
-    INSERT INTO deposits VALUES (1,1,1,4),(1,2,2,6),(1,3,3,2),(2,4,1,10),(3,5,1,2);
+    | id | amount | total | next_id | Комментарий |
+    |---|---|---|---|---|
+    | 1 | 4 | 4 | 2 | порог не достигнут |
+    | 2 | 6 | 10 | 3 | первое достижение → ответ 3 |
+    | 3 | 2 | 12 | NULL | событие после порога |
 
-    WITH x AS (SELECT *,sum(amount::bigint) OVER w total,lead(id) OVER w next_id FROM deposits WINDOW w AS (PARTITION BY account_id ORDER BY ts,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)), y AS (SELECT *,row_number() OVER (PARTITION BY account_id ORDER BY ts,id) rn FROM x WHERE total>=10)
-
-    SELECT account_id,next_id FROM y WHERE rn=1 AND next_id IS NOT NULL ORDER BY account_id;'
+    Счёт 2: одно событие на 10 — порог достигнут, но next_id = NULL, счёт не выводится. Счёт 3 (2) порога не достигает.
+- h: Почему lead считается до WHERE
+- diagram: |
+    flowchart TB
+      A["FROM, JOIN"] --> B["WHERE"]
+      B --> C["GROUP BY, HAVING"]
+      C --> D["Оконные функции:<br/>sum OVER, lead OVER"]
+      D --> E["SELECT, DISTINCT"]
+      E --> F["ORDER BY, LIMIT"]
+  caption: 'Логический порядок запроса: окна видят только строки, прошедшие WHERE того же уровня. Поэтому окна — во внутреннем CTE, фильтр — во внешнем.'
+- p: |-
+    - **lead видит всю ленту.** Если считать lead уже после фильтра `total >= 10`, он вернёт следующее событие среди достигших порога. При неотрицательных пополнениях это случайно совпадёт: после достижения все дальнейшие строки тоже ≥ 10. Но решение начнёт врать, как только появятся списания: событие, после которого сумма снова < 10, выпадет из фильтра, и lead перепрыгнет через него. Надёжно считать lead над исходными строками.
+    - **Рамка на lead не влияет.** `lead` и `lag` смотрят на соседние строки раздела независимо от ROWS/RANGE; рамка важна только для sum.
+    - **Детерминированный порядок.** ORDER BY ts, id: при равных ts решает уникальный id.
+    - **Первая из достигших.** `row_number() = 1` среди строк с total ≥ 10. Если у неё next_id = NULL, это последнее событие счёта, и счёт не выводится.
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE deposits(
+      account_id int NOT NULL, id int PRIMARY KEY,
+      ts int NOT NULL, amount int NOT NULL CHECK (amount >= 0)
+    );
+    INSERT INTO deposits VALUES
+      (1, 1, 1, 4), (1, 2, 2, 6), (1, 3, 3, 2),
+      (2, 4, 1, 10),
+      (3, 5, 1, 2);
+    WITH x AS (
+      SELECT *, sum(amount) OVER w AS total, lead(id) OVER w AS next_id
+      FROM deposits
+      WINDOW w AS (PARTITION BY account_id ORDER BY ts, id
+                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+    ),
+    y AS (
+      SELECT *, row_number() OVER (PARTITION BY account_id ORDER BY ts, id) AS rn
+      FROM x
+      WHERE total >= 10
+    )
+    SELECT account_id, next_id
+    FROM y
+    WHERE rn = 1 AND next_id IS NOT NULL
+    ORDER BY account_id;
   lang: sql
   runnable: true
-  expect: 1|3
-- warning: Условие касается события сразу после первого достижения, а не первого события, которое само достигло порога.
+  expect: |
+    1|3
+- warning: |-
+    - Задача про событие **сразу после** первого достижения, а не про событие, которое само достигло порога: ответ для счёта 1 — id 3, а не id 2.
+    - Фильтр `total >= 10` нельзя написать в WHERE того же SELECT, где считается окно: WHERE выполняется раньше окон, и total там ещё нет. Нужен внешний уровень (CTE или подзапрос).
+- info: 'Уточняющие вопросы интервьюера: как вывести событие через k шагов после порога (`lead(id, k)`); что делать при списаниях, то есть отрицательных amount (первое достижение всё равно — первая строка с total ≥ 10); как записать то же через DISTINCT ON; какой индекс поможет — (account_id, ts, id).'
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/tutorial-window.html

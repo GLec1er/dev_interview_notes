@@ -6,23 +6,67 @@ companies: []
 question:
 - p: Таблица events(team int not null, status text) содержит события, включая NULL. Для каждой команды верните все известные статусы с максимальным числом строк; ничьи включайте полностью. Команда только с NULL не выводится. Пример A,A,B,B,NULL → A и B с числом 2; C,NULL → C с числом 1. Сортировка по team и status.
 answer:
-- p: Исключите NULL, посчитайте строки по (team,status), затем сравните каждый счётчик с максимальным в команде через оконный MAX.
+- p: |
+    Отбрасываем NULL-статусы, считаем строки по паре (team, status), затем оконным `max(n) OVER (PARTITION BY team)` добавляем к каждой паре максимум её команды и оставляем строки, где `n = max`. Сравнение с максимумом, а не «первая строка», автоматически сохраняет все ничьи.
 - h: Ход решения
-- p: Первый уровень группировки даёт одну строку на известный статус и сохраняет кратность событий. Оконный MAX по team добавляет максимальный счётчик ко всем статусам этой команды без схлопывания групп. Внешний фильтр оставляет все равные максимуму и тем самым корректно обрабатывает ничьи. Команда, в которой все статусы NULL, исчезает при заданном фильтре; для её явного вывода понадобился бы отдельный контракт и список команд. Пустая таблица даёт пустой результат. Применение ROW_NUMBER=1 оставило бы только одного победителя.
-- code: 'CREATE TEMP TABLE events(team int not null,status text);
+- p: |
+    Первый уровень — обычный `GROUP BY team, status`: одна строка на известный статус с числом событий. Оконный `max` не схлопывает группы, а приписывает максимум команды каждой строке, и фильтр становится простым сравнением:
 
-    INSERT INTO events VALUES (1,''A''),(1,''A''),(1,''B''),(1,''B''),(1,NULL),(2,''C''),(2,NULL),(3,NULL);
+    | team | status | n | max по team | берём |
+    |---|---|---|---|---|
+    | 1 | A | 2 | 2 | да |
+    | 1 | B | 2 | 2 | да |
+    | 2 | C | 1 | 1 | да |
+- p: |
+    Команда 3 содержит только NULL: после `WHERE status IS NOT NULL` у неё не остаётся строк, и она не выводится, как требует условие. Без этого фильтра NULL образовал бы собственную группу в `GROUP BY` и мог бы «победить». Пустая таблица даёт пустой результат.
 
-    WITH counts AS (SELECT team,status,count(*) n FROM events WHERE status IS NOT NULL GROUP BY team,status), ranked AS (SELECT *,max(n) OVER (PARTITION BY team) top FROM counts)
+    Сравнение подходов к выбору «самого частого»:
 
-    SELECT team,status,n FROM ranked WHERE n=top ORDER BY team,status;'
+    - `row_number() = 1` — ровно одна строка, ничья теряется, причём какая именно — недетерминировано;
+    - `mode() WITHIN GROUP (ORDER BY status)` — тоже одно значение;
+    - `rank() = 1` или `dense_rank() = 1` по `count(*) DESC` — все лидеры;
+    - оконный `max` и сравнение — все лидеры, как в решении ниже.
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE events(team int NOT NULL, status text);
+    INSERT INTO events VALUES
+      (1, 'A'), (1, 'A'), (1, 'B'), (1, 'B'), (1, NULL),
+      (2, 'C'), (2, NULL), (3, NULL);
+    WITH counts AS (
+      SELECT team, status, count(*) AS n
+      FROM events
+      WHERE status IS NOT NULL
+      GROUP BY team, status
+    ), ranked AS (
+      SELECT *, max(n) OVER (PARTITION BY team) AS top FROM counts
+    )
+    SELECT team, status, n
+    FROM ranked
+    WHERE n = top
+    ORDER BY team, status;
   lang: sql
   runnable: true
-  expect: '1|A|2
-
+  expect: |
+    1|A|2
     1|B|2
-
-    2|C|1'
-- warning: 'Не используйте ROW_NUMBER без обработки ничьих: задача требует все статусы с максимальной частотой.'
+    2|C|1
+- p: |
+    Эквивалент через `rank()`: окно применяется после группировки, поэтому в `ORDER BY` окна можно прямо писать агрегат `count(*)`.
+- code: |
+    SELECT team, status, n FROM (
+      SELECT team, status, count(*) AS n,
+             rank() OVER (PARTITION BY team ORDER BY count(*) DESC) AS r
+      FROM events
+      WHERE status IS NOT NULL
+      GROUP BY team, status
+    ) t
+    WHERE r = 1
+    ORDER BY team, status;
+  lang: sql
+- warning: |
+    Оконную функцию нельзя использовать прямо в `WHERE` того же уровня: окна вычисляются после `WHERE`, `GROUP BY` и `HAVING`. Поэтому фильтр по `rank` или `max` всегда выносится во внешний запрос или CTE.
+- info: |
+    Уточняющие вопросы: как вывести команду только с NULL-статусами строкой с пустым статусом (нужен список команд и `LEFT JOIN`); как вернуть ровно один статус при ничьей детерминированно (`row_number` с явным тай-брейком, например `ORDER BY n DESC, status`); как собрать всех лидеров команды в одну строку (`string_agg(status, ',' ORDER BY status)`).
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

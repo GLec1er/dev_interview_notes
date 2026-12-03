@@ -9,60 +9,177 @@ question:
 - code: "from datetime import datetime, timedelta\n\n\ndef is_expired(issued_at, ttl_seconds, now=None):\n    \"\"\"issued_at: ISO-строка. now: naive datetime в UTC (по умолчанию текущее).\"\"\"\n    now = now or datetime.utcnow()\n    issued = datetime.fromisoformat(issued_at)\n    if issued.tzinfo is not None:\n        issued = issued.replace(tzinfo=None)\n    return now > issued + timedelta(seconds=ttl_seconds)\n"
   lang: python
 - h: Тесты, которые задают «готово»
-- code: "from datetime import datetime\n\n\ndef test_positive_offset(ns):\n    # 12:00+03:00 это 09:00 UTC; ttl 1 час; сейчас 10:30 UTC\n    assert ns[\"is_expired\"](\"2024-05-01T12:00:00+03:00\", 3600, datetime(2024, 5, 1, 10, 30)) is True\n\n\ndef test_negative_offset(ns):\n    # 05:00-04:00 это 09:00 UTC; в 09:30 UTC токен ещё жив\n    assert ns[\"is_expired\"](\"2024-05-01T05:00:00-04:00\", 3600, datetime(2024, 5, 1, 9, 30)) is False\n\n\ndef test_z_suffix(ns):\n    f = ns[\"is_expired\"]\n    assert f(\"2024-05-01T09:00:00Z\", 3600, datetime(2024, 5, 1, 9, 59, 59)) is False\n    assert f(\"2024-05-01T09:00:00Z\", 3600, datetime(2024, 5, 1, 10, 0, 1)) is True\n\n\ndef test_naive_string_means_utc(ns):\n    assert ns[\"is_expired\"](\"2024-05-01T09:00:00\", 3600, datetime(2024, 5, 1, 10, 30)) is True\n\n\ndef test_exactly_at_expiry_is_valid(ns):\n    assert ns[\"is_expired\"](\"2024-05-01T09:00:00+00:00\", 3600, datetime(2024, 5, 1, 10, 0)) is False\n"
+- code: |
+    from datetime import datetime
+
+
+    def test_positive_offset(ns):
+        # 12:00+03:00 это 09:00 UTC; ttl 1 час; сейчас 10:30 UTC
+        now = datetime(2024, 5, 1, 10, 30)
+        assert ns["is_expired"]("2024-05-01T12:00:00+03:00", 3600, now) is True
+
+
+    def test_negative_offset(ns):
+        # 05:00-04:00 это 09:00 UTC; в 09:30 UTC токен ещё жив
+        now = datetime(2024, 5, 1, 9, 30)
+        assert ns["is_expired"]("2024-05-01T05:00:00-04:00", 3600, now) is False
+
+
+    def test_z_suffix(ns):
+        f = ns["is_expired"]
+        assert f("2024-05-01T09:00:00Z", 3600, datetime(2024, 5, 1, 9, 59, 59)) is False
+        assert f("2024-05-01T09:00:00Z", 3600, datetime(2024, 5, 1, 10, 0, 1)) is True
+
+
+    def test_naive_string_means_utc(ns):
+        now = datetime(2024, 5, 1, 10, 30)
+        assert ns["is_expired"]("2024-05-01T09:00:00", 3600, now) is True
+
+
+    def test_exactly_at_expiry_is_valid(ns):
+        now = datetime(2024, 5, 1, 10, 0)
+        assert ns["is_expired"]("2024-05-01T09:00:00+00:00", 3600, now) is False
   lang: python
 - p: 'Критерии: момент выпуска приводится к UTC по смещению из строки; naive-строка считается UTC; ровно в момент `issued + ttl` токен ещё валиден; результат не зависит от часового пояса машины.'
 answer:
-- p: '**Кратко (20 секунд).** Строка со смещением определяет момент во времени, и `replace(tzinfo=None)` просто отбрасывает смещение, оставляя «настенные» часы. Правильно перевести в UTC (`astimezone(timezone.utc)`) и только затем сравнивать с naive-UTC `now`.'
+- p: |
+    **Кратко (20 секунд).** Строка со смещением задаёт момент во времени, а `replace(tzinfo=None)` просто стирает смещение и оставляет «настенные» часы, будто это UTC. Нужно сначала пересчитать момент в UTC через `astimezone(timezone.utc)` и только потом сравнивать с naive-UTC `now`.
 - h: Почему это ломается
-- p: '`replace(tzinfo=None)` не пересчитывает время: `12:00+03:00` превращается в naive `12:00`, будто это UTC, и токен живёт на 3 часа дольше. Для зоны `-04:00` он, наоборот, умирает раньше. Дефект зависит от региона выпускающего сервиса: на тестовых данных в UTC его не видно, а в продакшене он выглядит как плавающая «аномалия сессий».'
+- p: |
+    `replace(tzinfo=...)` меняет только подпись, а не момент: `12:00+03:00` (это 09:00 UTC) превращается в naive `12:00`, и токен живёт на 3 часа дольше. Для `-04:00` ошибка зеркальная: токен умирает на 4 часа раньше. Дефект зависит от региона выпускающего сервиса: на тестовых данных в UTC его не видно, а в проде он выглядит как плавающая «аномалия сессий».
+- p: |
+    Когда истекает токен с `ttl` 1 час (время UTC):
+
+    | Выпуск | Исходник | AI: `+ utcoffset()` | Патч |
+    |---|---|---|---|
+    | `12:00+03:00` | 13:00 | 16:00 | 10:00 |
+    | `05:00-04:00` | 06:00 | 02:00 | 10:00 |
+    | `09:00Z` | 10:00 | 10:00 | 10:00 |
+    | `09:00` (naive) | 10:00 | 10:00 | 10:00 |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_positive_offset`, `test_negative_offset`. Проверки с `+03:00` и `-04:00` падают, потому что `now` зафиксирован: тест не зависит от часов машины. Тесты на `Z`, naive-строку и граничный момент проходят на исходнике и закрепляют остальные правила, которые нельзя сломать.'
-- h: Минимальный патч
-- code: '- from datetime import datetime, timedelta
+- p: |
+    На исходном модуле падают `test_positive_offset` и `test_negative_offset`. `now` в тестах зафиксирован, поэтому результат не зависит от часов и пояса машины. Тесты на `Z`, naive-строку и момент ровно на границе проходят и на исходнике: смещение у них нулевое. Они закрепляют остальные правила контракта, которые правка не должна сломать.
+- h: Исправление
+- code: |
+    from datetime import datetime, timedelta, timezone
 
-    + from datetime import datetime, timedelta, timezone
 
-
-    -         issued = issued.replace(tzinfo=None)
-
-    +         issued = issued.astimezone(timezone.utc).replace(tzinfo=None)
-
-    '
-  lang: text
-- p: 'Инвариант: сравнение идёт в одной системе отсчёта (UTC). Для aware-значения `astimezone(timezone.utc)` пересчитывает момент, затем `tzinfo` можно убрать, чтобы сравнивать с naive `now`. Лучше перейти на aware-время везде и убрать `utcnow()` (он считается устаревшим с Python 3.12): `datetime.now(timezone.utc)`. Граница `>` означает, что в момент истечения токен ещё валиден: это решение продукта, оно закреплено тестом.'
+    def is_expired(issued_at, ttl_seconds, now=None):
+        """issued_at: ISO-строка. now: naive datetime в UTC (по умолчанию текущее)."""
+        now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+        issued = datetime.fromisoformat(issued_at)
+        if issued.tzinfo is not None:
+            issued = issued.astimezone(timezone.utc).replace(tzinfo=None)
+        return now > issued + timedelta(seconds=ttl_seconds)
+  lang: python
+- p: |
+    Инвариант: оба момента сравниваются в одной системе отсчёта, в UTC. Для aware-значения `astimezone(timezone.utc)` пересчитывает момент, после чего `tzinfo` можно убрать, чтобы сравнивать с naive `now` из контракта. Заодно заменён `datetime.utcnow()`: с Python 3.12 он помечен устаревшим, потому что возвращает naive-значение, которое легко принять за локальное. В новом коде лучше aware-время везде. Строгое `>` означает, что ровно в момент `issued + ttl` токен ещё валиден: это решение продукта, и его закрепляет тест.
 - h: Типичный неверный патч от AI
-- p: 'Ассистент помнит, что «смещение надо учесть», и прибавляет `utcoffset()` вручную. Знак неверный: чтобы получить UTC, смещение нужно вычитать. Для `+03:00` токен становится ещё «моложе» (12:00 + 3 ч = 15:00), для `-04:00` ошибка зеркальная, и `Z`-тесты остаются зелёными, потому что их смещение равно нулю. Падают `test_positive_offset` и `test_negative_offset`. Ручная арифметика со смещениями это почти всегда ошибка в знаке; используйте `astimezone`.'
-- code: "SRC = r'''from datetime import datetime, timedelta\n\n\ndef is_expired(issued_at, ttl_seconds, now=None):\n    \"\"\"issued_at: ISO-строка. now: naive datetime в UTC (по умолчанию текущее).\"\"\"\n    now = now or datetime.utcnow()\n    issued = datetime.fromisoformat(issued_at)\n    if issued.tzinfo is not None:\n        issued = issued.replace(tzinfo=None)\n    return now > issued + timedelta(seconds=ttl_seconds)\n'''\nfrom datetime import datetime\n\n\ndef test_positive_offset(ns):\n    # 12:00+03:00 это 09:00 UTC; ttl 1 час; сейчас 10:30 UTC\n    assert ns[\"is_expired\"](\"2024-05-01T12:00:00+03:00\", 3600, datetime(2024, 5, 1, 10, 30)) is True\n\n\ndef test_negative_offset(ns):\n    # 05:00-04:00 это 09:00 UTC; в 09:30 UTC токен ещё жив\n    assert ns[\"is_expired\"](\"2024-05-01T05:00:00-04:00\", 3600, datetime(2024, 5, 1, 9, 30)) is False\n\n\ndef test_z_suffix(ns):\n    f = ns[\"is_expired\"]\n    assert f(\"2024-05-01T09:00:00Z\", 3600, datetime(2024, 5, 1, 9, 59, 59))\
-    \ is False\n    assert f(\"2024-05-01T09:00:00Z\", 3600, datetime(2024, 5, 1, 10, 0, 1)) is True\n\n\ndef test_naive_string_means_utc(ns):\n    assert ns[\"is_expired\"](\"2024-05-01T09:00:00\", 3600, datetime(2024, 5, 1, 10, 30)) is True\n\n\ndef test_exactly_at_expiry_is_valid(ns):\n    assert ns[\"is_expired\"](\"2024-05-01T09:00:00+00:00\", 3600, datetime(2024, 5, 1, 10, 0)) is False\n\n\nALL = [test_positive_offset, test_negative_offset, test_z_suffix, test_naive_string_means_utc, test_exactly_at_expiry_is_valid]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''from datetime import datetime, timedelta''', r'''from datetime import datetime, timedelta, timezone'''),\n\
-    \    (r'''        issued = issued.replace(tzinfo=None)''', r'''        issued = issued.astimezone(timezone.utc).replace(tzinfo=None)'''),\n]\nBAD = [\n    (r'''        issued = issued.replace(tzinfo=None)''', r'''        issued = issued.replace(tzinfo=None) + issued.utcoffset()'''),\n]\nassert failing(SRC) == {'test_negative_offset', 'test_positive_offset'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_negative_offset', 'test_positive_offset'}\nprint(\"ok\")\n"
+- p: |
+    Ассистент помнит, что «смещение надо учесть», и прибавляет `utcoffset()` вручную. Знак неверный: чтобы получить UTC, смещение нужно **вычитать** (`12:00+03:00` → `12:00 − 3 ч = 09:00`). С прибавлением токен из `+03:00` живёт ещё дольше (до 16:00), а из `-04:00` истекает уже в 02:00. Тесты с `Z` остаются зелёными, потому что смещение нулевое, а `test_positive_offset` и `test_negative_offset` падают. Ручная арифметика со смещениями почти всегда кончается ошибкой в знаке.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    from datetime import datetime, timedelta, timezone
+
+
+    def buggy(issued_at, ttl_seconds, now=None):
+        now = now or datetime.utcnow()
+        issued = datetime.fromisoformat(issued_at)
+        if issued.tzinfo is not None:
+            issued = issued.replace(tzinfo=None)  # смещение просто выброшено
+        return now > issued + timedelta(seconds=ttl_seconds)
+
+
+    def fixed(issued_at, ttl_seconds, now=None):
+        now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+        issued = datetime.fromisoformat(issued_at)
+        if issued.tzinfo is not None:
+            issued = issued.astimezone(timezone.utc).replace(tzinfo=None)
+        return now > issued + timedelta(seconds=ttl_seconds)
+
+
+    def ai_patch(issued_at, ttl_seconds, now=None):  # знак смещения перепутан
+        now = now or datetime.utcnow()
+        issued = datetime.fromisoformat(issued_at)
+        if issued.tzinfo is not None:
+            issued = issued.replace(tzinfo=None) + issued.utcoffset()
+        return now > issued + timedelta(seconds=ttl_seconds)
+
+
+    def test_positive_offset(ns):
+        # 12:00+03:00 это 09:00 UTC; ttl 1 час; сейчас 10:30 UTC
+        now = datetime(2024, 5, 1, 10, 30)
+        assert ns["is_expired"]("2024-05-01T12:00:00+03:00", 3600, now) is True
+
+
+    def test_negative_offset(ns):
+        # 05:00-04:00 это 09:00 UTC; в 09:30 UTC токен ещё жив
+        now = datetime(2024, 5, 1, 9, 30)
+        assert ns["is_expired"]("2024-05-01T05:00:00-04:00", 3600, now) is False
+
+
+    def test_z_suffix(ns):
+        f = ns["is_expired"]
+        assert f("2024-05-01T09:00:00Z", 3600, datetime(2024, 5, 1, 9, 59, 59)) is False
+        assert f("2024-05-01T09:00:00Z", 3600, datetime(2024, 5, 1, 10, 0, 1)) is True
+
+
+    def test_naive_string_means_utc(ns):
+        now = datetime(2024, 5, 1, 10, 30)
+        assert ns["is_expired"]("2024-05-01T09:00:00", 3600, now) is True
+
+
+    def test_exactly_at_expiry_is_valid(ns):
+        now = datetime(2024, 5, 1, 10, 0)
+        assert ns["is_expired"]("2024-05-01T09:00:00+00:00", 3600, now) is False
+
+
+    TESTS = [test_positive_offset, test_negative_offset, test_z_suffix,
+             test_naive_string_means_utc, test_exactly_at_expiry_is_valid]
+
+
+    def failing(impl):
+        bad = []
+        for test in TESTS:
+            try:
+                test({"is_expired": impl})
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for impl in (buggy, fixed, ai_patch):
+        print(f"{impl.__name__}: {failing(impl)}")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_positive_offset`, `test_negative_offset`; патч проходит все тесты; неверный патч не проходит `test_positive_offset`, `test_negative_offset`.'
+  expect: |
+    buggy: test_positive_offset, test_negative_offset
+    fixed: все тесты зелёные
+    ai_patch: test_positive_offset, test_negative_offset
+- p: |
+    AI-патч проваливает те же тесты, что и исходник, хотя «чинит» смещение: зелёный набор тестов с одним `Z` не доказал бы ничего.
 - h: Крайние случаи и варианты
-- p: '- Суффикс `Z`: `fromisoformat` понимает его с Python 3.11, в ранних версиях нужна замена на `+00:00`.
-
-    - Секунды дробные и микросекунды: сохраняются при пересчёте.
-
-    - Переход на летнее время не влияет: смещение уже в строке.
-
-    - Часы разных серверов: нужен допуск (leeway), как в JWT `exp`/`nbf`.
-
-    - Хранить моменты лучше как UTC-время или epoch, а не строки с локальными смещениями.'
+- p: |
+    - Суффикс `Z` `fromisoformat` понимает с Python 3.11; в ранних версиях его заменяют на `+00:00`.
+    - Микросекунды при пересчёте сохраняются.
+    - Летнее время не влияет: смещение уже записано в строке.
+    - Часы серверов расходятся: при проверке нужен небольшой допуск (leeway), как для `exp` и `nbf` в JWT.
+    - Хранить моменты лучше в UTC или как epoch-секунды, а не строками с локальными смещениями.
 - h: Чеклист ревью AI-патча
-- p: '- Зафиксирован ли `now` в тестах, нет ли зависимости от часового пояса машины.
-
+- p: |
+    - Зафиксирован ли `now` в тестах, нет ли зависимости от часового пояса машины.
     - Есть ли тесты на положительное, отрицательное и нулевое смещения.
-
     - Не заменяет ли патч `astimezone` ручной арифметикой со смещением.
-
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Почему не сравнивать aware и naive напрямую? Python бросит `TypeError`: сравнение naive с aware не определено.
+    - Как хранится срок в JWT? Поле `exp` в секундах epoch (UTC), смещений там нет.
+    - Как тестировать код с «текущим временем»? Передавать `now` или часы как зависимость, а не патчить `datetime` глобально.
 - warning: '`replace(tzinfo=...)` меняет только подпись, а не момент времени. Для пересчёта используйте `astimezone`.'
 sources:
 - https://docs.python.org/3/library/datetime.html#datetime.datetime.astimezone
 - https://docs.python.org/3/library/datetime.html#datetime.datetime.fromisoformat
+- https://docs.python.org/3/library/datetime.html#datetime.datetime.utcnow
+- https://datatracker.ietf.org/doc/html/rfc7519#section-4.1.4

@@ -6,19 +6,47 @@ companies: []
 question:
 - p: 'Таблица membership(user_id int not null, service text) содержит подключения, дубликаты разрешены. Верните пользователей, у которых есть ровно один из сервисов ''A'' и ''B''; другие сервисы игнорируйте. NULL service не является ни одним из них. Пример: пользователь 1 имеет A,A; 2 имеет A,B; 3 имеет B,NULL → в результате 1 и 3. Сортировка по user_id.'
 answer:
-- p: 'Сгруппируйте строки по пользователю и сравните два булевых признака наличия A и B: они должны различаться.'
+- p: "Сгруппируйте строки по `user_id` и вычислите два признака: есть ли у пользователя сервис A (`bool_or(service = 'A')`) и есть ли B. Пользователь подходит, если признаки различаются — это логическое «исключающее ИЛИ». Дубликаты на результат не влияют, потому что логическое ИЛИ от повторов не меняется."
 - h: Ход решения
-- p: BOOL_OR(service='A') может вернуть NULL для группы без известных значений, поэтому каждый признак приводим к определённому False через COALESCE. Дубликаты не меняют результат логического ИЛИ. Пользователь с обоими сервисами имеет два True и исключается; с одним — разные признаки и включается; только с другими значениями или NULL — два False и исключается. Все пользователи берутся из membership, так что пользователь без каких-либо строк не представлен. Если нужна полная аудитория, следует соединить признаки с отдельной таблицей пользователей.
-- code: 'CREATE TEMP TABLE membership(user_id int not null,service text);
+- p: |
+    Признаки по пользователям на данных примера:
 
-    INSERT INTO membership VALUES (1,''A''),(1,''A''),(2,''A''),(2,''B''),(3,''B''),(3,NULL),(4,NULL),(5,''C'');
+    | user_id | Сервисы | has_A | has_B | Итог |
+    |---|---|---|---|---|
+    | 1 | A, A | true | false | да |
+    | 2 | A, B | true | true | нет |
+    | 3 | B, NULL | false | true | да |
+    | 4 | NULL | NULL → false | NULL → false | нет |
+    | 5 | C | false | false | нет |
+- p: "Как ведёт себя NULL: для строки с `service IS NULL` сравнение `service = 'A'` даёт NULL, а `bool_or` пропускает NULL-входы. Поэтому у пользователя 3 признак A равен false (по строке B), а у пользователя 4, где все сервисы NULL, оба признака NULL. Сравнение `NULL <> NULL` тоже NULL, и HAVING такого пользователя отбросил бы и без COALESCE, но явное приведение к false фиксирует смысл «сервиса нет» вместо «неизвестно». Это важно, когда признак используется отдельно: условие «нет сервиса B» в виде `NOT bool_or(service = 'B')` для пользователя 4 даст NULL и ошибочно его потеряет."
+- code: |
+    CREATE TEMP TABLE membership(user_id int NOT NULL, service text);
+    INSERT INTO membership VALUES
+      (1, 'A'), (1, 'A'), (2, 'A'), (2, 'B'),
+      (3, 'B'), (3, NULL), (4, NULL), (5, 'C');
 
-    SELECT user_id FROM membership GROUP BY user_id HAVING coalesce(bool_or(service=''A''),false) <> coalesce(bool_or(service=''B''),false) ORDER BY user_id;'
+    SELECT user_id
+    FROM membership
+    GROUP BY user_id
+    HAVING coalesce(bool_or(service = 'A'), false)
+        <> coalesce(bool_or(service = 'B'), false)
+    ORDER BY user_id;
   lang: sql
   runnable: true
-  expect: '1
-
-    3'
-- warning: Проверка количества строк service IN ('A','B')=1 неверна при повторных строках одного сервиса.
+  expect: |
+    1
+    3
+- h: Альтернатива с фильтром
+- p: "Можно сначала оставить только строки с A или B, а затем потребовать ровно одно различное значение сервиса. Вариант короче и может использовать индекс по `service`, а NULL и посторонние сервисы отсекаются ещё в WHERE."
+- code: |
+    SELECT user_id
+    FROM membership
+    WHERE service IN ('A', 'B')
+    GROUP BY user_id
+    HAVING count(DISTINCT service) = 1
+    ORDER BY user_id;
+  lang: sql
+- warning: "`HAVING count(*) FILTER (WHERE service IN ('A', 'B')) = 1` неверно: у пользователя 1 две строки A, и он выпадет, хотя подходит. Считайте различные значения (`count(DISTINCT service)`) или признаки наличия. Если признаки сравниваются через `=` или отрицаются, не забывайте COALESCE: NULL в HAVING и WHERE отбрасывает строку."
+- info: "Пользователи без единой строки в `membership` в результат не попадают, но им и не положено: у них нет ни A, ни B. Если нужно отчитаться по всей аудитории (например, «нет ни одного сервиса»), берите ведущей таблицу пользователей и LEFT JOIN. Уточняющие вопросы интервьюера: как найти пользователей с A, но без B (`bool_or(A) AND NOT coalesce(bool_or(B), false)`); как обобщить на «ровно k из списка сервисов»."
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html

@@ -6,20 +6,41 @@ companies: []
 question:
   - p: "Объясните протокол дескрипторов (__get__, __set__, __set_name__). Чем data-дескриптор отличается от non-data? Где они используются?"
 answer:
-  - p: "Дескриптор это объект, лежащий в классе, у которого есть `__get__`, `__set__` или `__delete__`. Обращение к атрибуту через экземпляр вызывает эти методы вместо обычного доступа к `__dict__`. На дескрипторах построены функции-методы, `property`, `classmethod`, `staticmethod`, `__slots__` и поля ORM."
+  - p: "Дескриптор это объект, лежащий в атрибуте **класса**, у которого есть `__get__`, `__set__` или `__delete__`. Когда к этому атрибуту обращаются через экземпляр, `object.__getattribute__` вызывает методы дескриптора вместо того, чтобы просто вернуть объект. На дескрипторах построены методы (функции), `property`, `classmethod`, `staticmethod`, `__slots__`, `functools.cached_property` и поля ORM."
+  - h: "Протокол"
+  - p: "- `__get__(self, obj, objtype)` вызывается при чтении. Если читают через класс (`Item.price`), `obj` равен `None`, и принято возвращать сам дескриптор.\n- `__set__(self, obj, value)` и `__delete__(self, obj)` вызываются при присваивании и `del` через экземпляр. Присваивание через класс (`Item.price = 5`) дескриптор не вызывает, а просто заменяет его.\n- `__set_name__(self, owner, name)` (3.6+) вызывается один раз при создании класса и сообщает дескриптору имя атрибута, так что его не нужно дублировать строкой."
   - h: "Data и non-data"
-  - p: "Data-дескриптор определяет `__set__` или `__delete__` и приоритетнее `__dict__` экземпляра. Non-data (только `__get__`, как у функций) уступает значению в `__dict__`. Порядок поиска: data-дескриптор типа, затем `obj.__dict__`, затем non-data дескриптор или атрибут класса."
+  - p: "Data-дескриптор определяет `__set__` или `__delete__` и приоритетнее `__dict__` экземпляра. Non-data (только `__get__`) уступает значению в `__dict__` экземпляра. Порядок поиска в `object.__getattribute__`: data-дескриптор в типе, затем `obj.__dict__`, затем non-data дескриптор или обычный атрибут класса, и только потом `__getattr__`."
+  - diagram: |
+      flowchart TB
+        A["obj.x"] --> B["найти x в MRO типа"]
+        B --> C["data-дескриптор?"]
+        C -->|да| D["desc.__get__(obj, type)"]
+        C -->|нет| E["x в obj.__dict__?"]
+        E -->|да| F["вернуть obj.__dict__[x]"]
+        E -->|нет| G["non-data: __get__<br/>или атрибут класса"]
+        G -->|"x не найден"| H["__getattr__<br/>или AttributeError"]
+    caption: "Data-дескриптор типа побеждает __dict__ экземпляра, а __dict__ экземпляра побеждает non-data дескриптор."
+  - p: |
+      | Вид | Методы | Примеры | Уступает `__dict__`? |
+      |---|---|---|---|
+      | data | `__get__` + `__set__`/`__delete__` | property, `__slots__`, SQLAlchemy | нет |
+      | non-data | только `__get__` | функции, classmethod, cached_property | да |
+  - h: "Пример: валидирующее поле"
   - code: "class Positive:\n    def __set_name__(self, owner, name):\n        self.name = \"_\" + name\n\n    def __get__(self, obj, objtype=None):\n        if obj is None:\n            return self\n        return getattr(obj, self.name)\n\n    def __set__(self, obj, value):\n        if value <= 0:\n            raise ValueError(\"must be positive\")\n        setattr(obj, self.name, value)\n\nclass Item:\n    price = Positive()\n    qty = Positive()\n\n    def __init__(self, price, qty):\n        self.price = price\n        self.qty = qty\n\ni = Item(10, 2)\nprint(i.price * i.qty)\ntry:\n    i.qty = 0\nexcept ValueError as e:\n    print(e)\nprint(sorted(vars(i)))\n"
     lang: python
     runnable: true
     expect: "20\nmust be positive\n['_price', '_qty']"
-  - h: "Функции как non-data дескрипторы"
-  - code: "class A:\n    def m(self):\n        return \"m\"\n\na = A()\nprint(A.m.__get__(a, A)() == a.m())\na.m = lambda: \"shadow\"\nprint(a.m())\n"
+  - p: "Присваивание `self.price = price` в `__init__` уже идёт через `Positive.__set__`, поэтому валидация работает и при создании объекта. Значения лежат в экземпляре под именами `_price` и `_qty`. Можно хранить и под тем же именем (`obj.__dict__[\"price\"]`): data-дескриптор всё равно приоритетнее."
+  - h: "Функции, property и cached_property"
+  - code: "from functools import cached_property\n\nclass A:\n    def m(self):\n        return \"m\"\n\n    @property\n    def p(self):\n        return \"property\"\n\n    @cached_property\n    def cp(self):\n        print(\"compute\")\n        return 42\n\na = A()\nprint(A.m.__get__(a, A)() == a.m())\na.m = lambda: \"shadow\"\nprint(a.m())\n\na.__dict__[\"p\"] = \"dict\"\nprint(a.p)\nprint(a.cp, a.cp)\nprint(sorted(a.__dict__))\n"
     lang: python
     runnable: true
-    expect: "True\nshadow"
-  - warning: "Дескриптор хранится в классе и общий для всех экземпляров. Данные нужно класть в экземпляр (`obj.__dict__`, `setattr`), а не в `self` дескриптора, иначе значения будут общими."
-  - info: "`__set_name__` (3.6+) сообщает дескриптору имя атрибута, так что не нужно дублировать его строкой."
+    expect: "True\nshadow\nproperty\ncompute\n42 42\n['cp', 'm', 'p']"
+  - p: "Функция в классе это non-data дескриптор: `A.m.__get__(a, A)` возвращает связанный метод, отсюда `self`. Поэтому атрибут экземпляра `a.m` её перекрывает. `property` это data-дескриптор даже без сеттера (его `__set__` бросает `AttributeError`), и запись в `__dict__` на чтение не влияет. `cached_property`, наоборот, non-data: первый вызов кладёт результат в `__dict__` экземпляра, и дальше дескриптор уже не вызывается."
+  - warning: "Дескриптор хранится в классе и один на все экземпляры. Данные нужно класть в экземпляр (`obj.__dict__`, `setattr`), а не в `self` дескриптора, иначе значение станет общим для всех объектов. Если нужен словарь «объект → значение» внутри дескриптора, берите `weakref.WeakKeyDictionary`, чтобы не держать объекты в памяти."
+  - warning: "Дескриптор срабатывает, только если лежит в классе. Объект с `__get__`, положенный в атрибут экземпляра, возвращается как есть. `cached_property` не работает с классами на `__slots__` без `__dict__`."
+  - info: "Уточняющие вопросы интервьюера: почему `a.m` возвращает связанный метод, а `A.m` — функцию; как через дескриптор реализовать `property` или `classmethod`; почему `property` без сеттера нельзя перекрыть записью в экземпляр; как устроены поля ORM: колонки SQLAlchemy это data-дескрипторы, а обычные поля Django-модели — non-data `DeferredAttribute`, значение лежит в `__dict__` экземпляра, и дескриптор догружает его из базы, только если поля там нет."
 sources:
   - https://docs.python.org/3/howto/descriptor.html
   - https://docs.python.org/3/reference/datamodel.html#implementing-descriptors

@@ -6,15 +6,64 @@ companies: []
 question:
   - p: "Как работает @property? Чем геттер-свойство лучше явных методов get/set?"
 answer:
-  - p: "`property` превращает метод в атрибут: чтение `obj.x` вызывает геттер, присваивание вызывает сеттер, `del` вызывает делетер. Это позволяет начать с простого публичного атрибута и позже добавить валидацию или вычисление, не меняя интерфейс. Пишем `@property` для чтения и `@x.setter` для записи."
+  - p: "`property` превращает метод в атрибут: чтение `obj.x` вызывает геттер, присваивание вызывает сеттер, `del` вызывает делетер. Это позволяет начать с простого публичного атрибута и позже добавить валидацию или вычисление, не меняя интерфейс и не трогая вызывающий код. Пишем `@property` для чтения и `@x.setter` для записи."
+  - p: "Отсюда и ответ, чем это лучше `get_x()`/`set_x()`: в Python не нужно заранее оборачивать каждое поле в методы «на всякий случай», как в Java. Пока логики нет, поле остаётся обычным атрибутом; когда понадобилась проверка, его заменяют на property с тем же именем, и `obj.x = 5` у клиентов продолжает работать (принцип единообразного доступа)."
+  - h: "Пример: валидация и вычисляемое поле"
   - code: "class Temperature:\n    def __init__(self, celsius):\n        self.celsius = celsius\n\n    @property\n    def celsius(self):\n        return self._celsius\n\n    @celsius.setter\n    def celsius(self, value):\n        if value < -273.15:\n            raise ValueError(\"below absolute zero\")\n        self._celsius = value\n\n    @property\n    def fahrenheit(self):\n        return self._celsius * 9 / 5 + 32\n\nt = Temperature(100)\nprint(t.fahrenheit)\nt.celsius = 0\nprint(t.fahrenheit)\ntry:\n    t.celsius = -300\nexcept ValueError as e:\n    print(e)\ntry:\n    t.fahrenheit = 1\nexcept AttributeError:\n    print(\"read-only\")\n"
     lang: python
     runnable: true
     expect: "212.0\n32.0\nbelow absolute zero\nread-only"
-  - h: "Нюансы"
-  - p: "Валидация срабатывает и в `__init__`, так как там идёт присваивание через свойство. Свойство без сеттера доступно только для чтения. Тяжёлые вычисления в геттере удивляют пользователей: ожидается быстрая операция; для однократного вычисления используйте `functools.cached_property`."
-  - warning: "Частая ошибка: сеттер присваивает `self.celsius = value` вместо `self._celsius`, получая бесконечную рекурсию. Приватное хранилище должно иметь другое имя."
-  - info: "`property` реализован как дескриптор данных (есть `__get__` и `__set__`), поэтому имеет приоритет над `__dict__` экземпляра."
+  - p: "Валидация срабатывает и в `__init__`, так как там идёт присваивание через свойство: объект нельзя создать в невалидном состоянии. Свойство без сеттера доступно только для чтения, попытка записи даёт `AttributeError`. Значение хранится в `self._celsius`, а `celsius` — это объект `property` в классе, а не в экземпляре."
+  - h: "Как это устроено"
+  - p: "`property` — дескриптор данных: объект класса с методами `__get__`, `__set__` и `__delete__`. Запись `@property def x` равносильна `x = property(fget)`, а `@x.setter` возвращает **новую** копию property с добавленным сеттером, поэтому функция сеттера должна называться так же, как свойство. При чтении `obj.x` Python ищет атрибут в таком порядке:"
+  - diagram: |
+      flowchart TB
+        A["obj.x"] --> B["Ищем x в классе по MRO"]
+        B -->|data-дескриптор:<br/>property| C["type(obj).x.__get__(obj)"]
+        B -->|иначе| D["Есть x в obj.__dict__?"]
+        D -->|да| E["Вернуть значение экземпляра"]
+        D -->|нет| F["non-data дескриптор<br/>или атрибут класса"]
+        F -->|ничего нет| G["__getattr__ или AttributeError"]
+    caption: "Data-дескриптор в классе важнее словаря экземпляра, поэтому property нельзя «перекрыть» записью в obj.__dict__."
+  - code: |
+      from functools import cached_property
+
+
+      class Report:
+          def __init__(self, rows):
+              self.rows = rows
+
+          @cached_property
+          def total(self):
+              print("computing")
+              return sum(self.rows)
+
+          @property
+          def size(self):
+              return len(self.rows)
+
+
+      r = Report([1, 2, 3])
+      print(r.total, r.total)
+      print(vars(r))
+      r.__dict__["size"] = 100  # в обход property
+      print(r.size)  # data-дескриптор важнее __dict__
+      del r.total  # сброс кэша
+      r.rows.append(4)
+      print(r.total)
+    lang: python
+    runnable: true
+    expect: |
+      computing
+      6 6
+      {'rows': [1, 2, 3], 'total': 6}
+      3
+      computing
+      10
+  - p: "`cached_property` устроен наоборот: это non-data дескриптор (только `__get__`). Первый вызов кладёт результат в `obj.__dict__`, и дальше чтение находит значение в словаре экземпляра, минуя дескриптор. Поэтому кэш сбрасывается через `del`, но он не следит за изменением исходных данных и не работает в классах с `__slots__` без `__dict__`."
+  - warning: "Частая ошибка: сеттер присваивает `self.celsius = value` вместо `self._celsius` и получает бесконечную рекурсию (`RecursionError`). Приватное хранилище должно иметь другое имя. Вторая ошибка — тяжёлая работа в геттере (запрос в БД, сеть): `obj.x` выглядит как дешёвое чтение поля, и его вызывают в циклах. Для дорогого действия лучше явный метод `load_x()` или `cached_property`."
+  - info: "Уточняющие вопросы: как в наследнике переопределить только сеттер (`@Base.x.setter def x(self, v)` — создаётся новая property на основе родительской); чем property отличается от `__getattr__` (последний вызывается только когда атрибут не найден); как сделать то же для многих полей сразу (свой дескриптор с `__set_name__`, как в ORM)."
 sources:
   - https://docs.python.org/3/library/functions.html#property
   - https://docs.python.org/3/howto/descriptor.html#properties
+  - https://docs.python.org/3/library/functools.html#functools.cached_property

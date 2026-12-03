@@ -16,26 +16,166 @@ question:
     - колбэк может во время доставки подписаться или отписаться (в том числе сам от себя) без взаимной блокировки'
 - p: Как проверить порядок, изоляцию ошибок, безопасность реентерабельных вызовов и корректность счётчиков при параллельных издателях?
 answer:
-- p: 'Словарь `topic -> {id: callback}` и один `Lock`. Главное решение: `publish` делает снимок списка подписчиков под lock и вызывает колбэки уже без него. Так колбэк свободно вызывает `subscribe`/`unsubscribe`, и взаимной блокировки нет.'
-- h: Интерфейс и состояние
-- p: 'Состояние: `dict[str, dict[int, Callable]]`, счётчик идентификаторов, `Lock`, обработчик ошибок. Словарь с целочисленными ключами сохраняет порядок вставки и даёт отписку за O(1) без поиска по списку. Функция отписки замыкает тему и идентификатор.'
-- h: Инварианты и контракт ошибок
-- p: 'Контракт доставки: at-most-once в рамках процесса, синхронно, в порядке подписки; подписчик, добавленный во время `publish`, текущее событие не получит (работаем со снимком); отписанный во время доставки может получить событие, если снимок уже взят: объясните это интервьюеру как осознанное поведение. Исключения подписчика перехватываются как `Exception` и уходят в `on_error`; сама шина не падает.'
+- p: |-
+    Шина хранит `topic -> {id: callback}` под одним `Lock`. Главное решение: `publish` под lock только снимает копию списка подписчиков, а колбэки вызывает уже без lock. Поэтому колбэк может подписываться и отписываться (в том числе сам от себя) без взаимной блокировки, а исключение одного подписчика перехватывается, уходит в `on_error` и не мешает доставке остальным.
+- h: Состояние и интерфейс
+- p: |-
+    Состояние: `dict[str, dict[int, Callable]]`, счётчик идентификаторов `itertools.count()`, `Lock` и обработчик ошибок.
+
+    - Внутренний `dict` с целыми ключами сохраняет порядок вставки (гарантия языка с Python 3.7), поэтому порядок доставки совпадает с порядком подписки, а отписка — это `pop(sid)` за O(1) без поиска по списку.
+    - Ключ — идентификатор подписки, а не сам колбэк: одну функцию можно подписать дважды, и каждая подписка снимается отдельно.
+    - Функция отписки — замыкание над `topic` и `sid`; `pop(sid, None)` делает её идемпотентной. Опустевшая тема удаляется, чтобы словарь не копил мусор.
+    - `publish` возвращает число подписчиков, отработавших без исключения.
+- h: Ход publish
+- diagram: |
+    sequenceDiagram
+      participant P as Издатель
+      participant B as EventBus
+      participant A as Подписчик a
+      participant X as Подписчик bad
+      P->>B: publish(t, 1)
+      Note over B: под lock снимок [a, bad, c],<br/>lock отпущен
+      B->>A: a(1)
+      A-->>B: ok, delivered = 1
+      B->>X: bad(1)
+      X-->>B: RuntimeError
+      Note over B: on_error(t, bad, exc),<br/>затем c(1): delivered = 2
+      B-->>P: 2
+  caption: Колбэки вызываются по снимку и без lock; ошибка подписчика уходит в on_error, доставка продолжается.
+- h: Контракт доставки
+- p: |-
+    Доставка синхронная, в порядке подписки, не более одного раза на подписчика. Что происходит, если во время `publish` колбэк меняет шину:
+
+    | Действие колбэка | Результат |
+    |---|---|
+    | бросил исключение | `on_error`, доставка идёт дальше |
+    | подписал нового | новый получит только следующие события |
+    | отписал соседа | сосед уже в снимке, текущее получит |
+    | отписал себя | текущее получил, следующие нет |
+    | вызвал `publish` | вложенная доставка, без дедлока |
+- p: |-
+    Перехватывается `Exception`, а не `BaseException`: `KeyboardInterrupt` и `SystemExit` должны пролетать насквозь. Сам `on_error` не должен бросать: если он упадёт, исключение прервёт доставку остальным. Если нужна гарантия «после возврата из отписки событий больше нет», потребуется флаг активности в записи подписки, который проверяется перед вызовом, а для строгой гарантии между потоками — ещё и ожидание уже начатых доставок.
 - h: Конкурентность
-- p: 'Callback под lock был бы ошибкой: он вызывает `bus.subscribe` и ждёт тот же lock (`Lock` не реентерабелен) — дедлок. Если нужна гарантия «после отписки событий больше нет», потребуется флаг активности в записи подписки. Синхронная доставка означает, что медленный подписчик тормозит издателя; для этого — отдельная задача про очереди подписчиков.'
-- h: Тесты
-- p: 'Проверки: порядок доставки `a, c`, при этом средний падает; `publish` возвращает 2, `on_error` получил ровно одну ошибку; отписанный подписчик молчит; двойная отписка не падает; колбэк отписывает сам себя и подписывает нового без зависания; четыре издателя по 1000 событий при трёх подписчиках дают ровно 12 000 вызовов (счётчик внутри колбэка под своим lock).'
-- code: "import itertools\nimport threading\n\n\nclass EventBus:\n    def __init__(self, on_error=None):\n        self._subs = {}  # topic -> {id: callback} (порядок вставки = порядок доставки)\n        self._ids = itertools.count()\n        self._lock = threading.Lock()\n        self._on_error = on_error or (lambda topic, cb, exc: None)\n\n    def subscribe(self, topic, callback):\n        with self._lock:\n            sid = next(self._ids)\n            self._subs.setdefault(topic, {})[sid] = callback\n\n        def unsubscribe():  # идемпотентна\n            with self._lock:\n                self._subs.get(topic, {}).pop(sid, None)\n        return unsubscribe\n\n    def publish(self, topic, event):\n        with self._lock:  # снимок под lock, вызовы колбэков уже без него\n            callbacks = list(self._subs.get(topic, {}).values())\n        delivered = 0\n        for cb in callbacks:\n            try:\n                cb(event)\n                delivered += 1\n            except Exception\
-    \ as exc:  # один плохой подписчик не ломает остальных\n                self._on_error(topic, cb, exc)\n        return delivered\n\n\nerrors, got = [], []\nbus = EventBus(on_error=lambda t, cb, e: errors.append((t, type(e).__name__)))\ndef bad(_): raise RuntimeError(\"x\")\nbus.subscribe(\"t\", lambda e: got.append((\"a\", e)))\nbus.subscribe(\"t\", bad)\nbus.subscribe(\"t\", lambda e: got.append((\"c\", e)))\nassert bus.publish(\"t\", 1) == 2\nassert got == [(\"a\", 1), (\"c\", 1)] and errors == [(\"t\", \"RuntimeError\")]\nassert bus.publish(\"other\", 1) == 0\n\nun = bus.subscribe(\"t\", lambda e: got.append((\"d\", e)))\nun(); un()                                       # повторная отписка безвредна\ngot.clear(); bus.publish(\"t\", 2)\nassert [g[0] for g in got] == [\"a\", \"c\"]\n\n# Колбэк может отписаться/подписать других во время доставки: нет взаимной блокировки.\nholder = {}\nholder[\"u\"] = bus.subscribe(\"self\", lambda e: (got.append(e), holder[\"u\"]()))\nbus.subscribe(\"\
-    self\", lambda e: bus.subscribe(\"self\", lambda x: got.append(\"late\")))\ngot.clear()\nassert bus.publish(\"self\", \"e1\") == 2\ngot.clear()\nbus.publish(\"self\", \"e2\")\nassert \"e2\" not in got and got == [\"late\"]       # самоотписанный молчит; \"late\" не видел e1\n\ncnt, lk = [0], threading.Lock()\ndef count(_):\n    with lk: cnt[0] += 1\nbus2 = EventBus()\nfor _ in range(3):\n    bus2.subscribe(\"x\", count)\ndef pub():\n    for i in range(1000): bus2.publish(\"x\", i)\nts = [threading.Thread(target=pub) for _ in range(4)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert cnt[0] == 3 * 1000 * 4\nprint(\"ok\")\n"
+- p: |-
+    Вызывать колбэк под lock нельзя: колбэк зовёт `bus.subscribe`, тот ждёт тот же `Lock`, а `Lock` не реентерабелен — дедлок. `RLock` спас бы только поток-владелец и принёс бы две новые беды: изменение словаря во время итерации (`RuntimeError`) и медленный подписчик, который держит lock и тормозит всех издателей.
+
+    Снимок стоит O(k) на каждый `publish`, где k — число подписчиков темы. Если публикаций гораздо больше, чем подписок, применяют copy-on-write: `subscribe` и `unsubscribe` под lock создают новый кортеж подписчиков и заменяют ссылку, а `publish` читает ссылку без lock. Синхронная доставка означает, что медленный подписчик тормозит издателя; развязка — очередь и поток на подписчика (отдельная задача).
+- h: Реализация и тесты
+- code: |
+    import itertools
+    import threading
+
+
+    class EventBus:
+        def __init__(self, on_error=None):
+            self._subs = {}  # topic -> {sid: callback}; порядок вставки = порядок доставки
+            self._ids = itertools.count()
+            self._lock = threading.Lock()
+            self._on_error = on_error or (lambda topic, cb, exc: None)
+
+        def subscribe(self, topic, callback):
+            with self._lock:
+                sid = next(self._ids)
+                self._subs.setdefault(topic, {})[sid] = callback
+
+            def unsubscribe():  # идемпотентна: повторный вызов ничего не делает
+                with self._lock:
+                    subs = self._subs.get(topic)
+                    if subs is not None:
+                        subs.pop(sid, None)
+                        if not subs:
+                            del self._subs[topic]  # пустые темы не копятся
+            return unsubscribe
+
+        def publish(self, topic, event):
+            with self._lock:  # под lock только снимок
+                callbacks = list(self._subs.get(topic, {}).values())
+            delivered = 0
+            for cb in callbacks:  # колбэки вызываются без lock
+                try:
+                    cb(event)
+                    delivered += 1
+                except Exception as exc:  # плохой подписчик не ломает остальных
+                    self._on_error(topic, cb, exc)
+            return delivered
+
+
+    errors, got = [], []
+    bus = EventBus(on_error=lambda t, cb, e: errors.append((t, type(e).__name__)))
+
+
+    def bad(_):
+        raise RuntimeError("x")
+
+
+    bus.subscribe("t", lambda e: got.append(("a", e)))
+    bus.subscribe("t", bad)
+    bus.subscribe("t", lambda e: got.append(("c", e)))
+    assert bus.publish("t", 1) == 2
+    assert got == [("a", 1), ("c", 1)] and errors == [("t", "RuntimeError")]
+    assert bus.publish("other", 1) == 0
+
+    un = bus.subscribe("t", lambda e: got.append(("d", e)))
+    un(); un()  # повторная отписка безвредна
+    got.clear(); bus.publish("t", 2)
+    assert [g[0] for g in got] == ["a", "c"]
+
+    bus.subscribe("outer", lambda e: bus.publish("t", e))  # вложенный publish
+    assert bus.publish("outer", 3) == 1
+
+    # Колбэк отписывает себя, другой подписывает нового: без дедлока.
+    holder = {}
+    holder["u"] = bus.subscribe("self", lambda e: (got.append(e), holder["u"]()))
+
+
+    def add_late(_):
+        bus.subscribe("self", lambda x: got.append("late"))
+
+
+    bus.subscribe("self", add_late)
+    got.clear()
+    assert bus.publish("self", "e1") == 2
+    got.clear()
+    bus.publish("self", "e2")
+    assert got == ["late"]  # самоотписанный молчит, late не получил e1
+
+    cnt, lk = [0], threading.Lock()
+
+
+    def count(_):
+        with lk:
+            cnt[0] += 1
+
+
+    bus2 = EventBus()
+    for _ in range(3):
+        bus2.subscribe("x", count)
+
+
+    def pub():
+        for i in range(1000):
+            bus2.publish("x", i)
+
+
+    ts = [threading.Thread(target=pub) for _ in range(4)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert cnt[0] == 3 * 1000 * 4
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- h: Варианты и вопросы интервьюера
-- p: 'Вопросы: слабые ссылки на подписчиков, чтобы объект не жил вечно из-за шины (`weakref.WeakMethod`)? Wildcard-темы (`orders.*`) и их цена? Порядок и приоритеты? Как передавать неизменяемые события (dataclass(frozen=True))? Что менять, чтобы шина стала асинхронной?'
-- warning: 'Типичная ошибка: итерироваться по живому списку подписчиков. Отписка внутри колбэка меняет список на ходу — пропускаются подписчики или бросается `RuntimeError: dictionary changed size during iteration`.'
+  expect: |
+    ok
+- p: |-
+    Что проверяют тесты: порядок `a, c` при падающем среднем подписчике; `publish` возвращает 2, а `on_error` получил ровно одну ошибку; отписанный молчит, двойная отписка не падает; вложенный `publish` не зависает; самоотписка и подписка изнутри колбэка работают по снимку; четыре издателя по 1000 событий при трёх подписчиках дают ровно 12 000 вызовов.
+- warning: |-
+    Типичная ошибка — итерироваться по живому словарю подписчиков. Отписка внутри колбэка меняет его на ходу: подписчики пропускаются или вылетает `RuntimeError: dictionary changed size during iteration`. Вторая — держать lock во время вызова колбэков: дедлок при первой же подписке изнутри.
+- h: Вопросы интервьюера
+- p: |-
+    - Как не держать подписчика в памяти вечно из-за шины? Слабые ссылки: `weakref.WeakMethod` для связанных методов, `weakref.ref` для функций, с удалением мёртвых записей.
+    - Wildcard-темы (`orders.*`): дерево тем или перебор шаблонов, и цена каждого на `publish`.
+    - Приоритеты подписчиков и порядок между ними.
+    - Почему событие лучше делать неизменяемым (`dataclass(frozen=True)`): подписчики не должны влиять друг на друга через общий объект.
+    - Что менять для асинхронной шины: `asyncio`-колбэки, очередь на подписчика, обработка переполнения.
 sources:
 - https://docs.python.org/3/library/threading.html#lock-objects
 - https://docs.python.org/3/library/itertools.html#itertools.count

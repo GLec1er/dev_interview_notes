@@ -16,23 +16,115 @@ question:
     - Таблица переходов — данные, а не цепочка `if`; добавить статус можно, не трогая метод `fire`.'
 answer:
 - p: Автомат описывается таблицей `(состояние, событие) -> новое состояние` и словарём условий (guards). Метод `fire` ищет переход, проверяет условие, и только затем меняет состояние и дописывает историю. Таблица делает допустимые переходы видимыми, а проверку полноты можно автоматизировать тестом.
+- h: Граф переходов
+- diagram: |
+    stateDiagram-v2
+      [*] --> NEW
+      NEW --> PAID: pay
+      NEW --> CANCELLED: cancel
+      PAID --> SHIPPED: ship [есть адрес]
+      PAID --> CANCELLED: cancel
+      PAID --> REFUNDED: refund
+      SHIPPED --> DELIVERED: deliver
+      SHIPPED --> REFUNDED: refund
+      DELIVERED --> [*]
+      CANCELLED --> [*]
+      REFUNDED --> [*]
+  caption: 'Каждая стрелка — одна строка TABLE; условие в квадратных скобках — guard из GUARDS.'
+- p: |
+    Та же таблица в виде матрицы «состояние × событие» (прочерк — `InvalidTransition`):
+
+    | Из / событие | pay | ship | cancel | refund |
+    |---|---|---|---|---|
+    | NEW | PAID | — | CANCELLED | — |
+    | PAID | — | SHIPPED* | CANCELLED | REFUNDED |
+    | SHIPPED | — | — | — | REFUNDED |
+- p: '`*` — только при заполненном адресе, иначе `GuardFailed`; `deliver` допустим лишь из `SHIPPED`, а из конечных состояний `DELIVERED`, `CANCELLED`, `REFUNDED` выходов нет.'
 - h: Состояние и инварианты
 - p: 'Состояние объекта — одно значение `state`; история — журнал только на добавление. Инвариант: `state` всегда равно `to` последней записи истории (или `NEW`, если история пуста), а любая запись истории соответствует строке таблицы. Атомарность: проверка перехода и условия идёт до изменения, поэтому отказ не оставляет следов.'
 - h: Контракт ошибок
-- p: 'Два разных исключения: `InvalidTransition` («так нельзя из этого состояния», вина вызывающего кода или гонка) и `GuardFailed` («можно, но не выполнено условие», вина данных). Их различают при обработке: первое часто означает повторную доставку события, второе — просьбу к пользователю заполнить адрес. Метод `can` отвечает на вопрос для UI, но решение всё равно принимает `fire`: между `can` и `fire` состояние может измениться.'
+- p: 'Два разных исключения: `InvalidTransition` («так нельзя из этого состояния», вина вызывающего кода или гонка) и `GuardFailed` («можно, но не выполнено условие», вина данных). Их различают при обработке: первое часто означает повторную доставку события, второе — просьбу к пользователю заполнить адрес. Метод `can` отвечает на вопрос для UI (проверяет и таблицу, и условие, чтобы не показывать кнопку «Отправить» без адреса), но решение всё равно принимает `fire`: между `can` и `fire` состояние может измениться.'
 - h: Расширения
-- p: Действия на входе и выходе состояния (хуки), вложенные состояния, версионирование таблицы при миграции данных, хранение состояния в БД с условным `UPDATE ... WHERE state = 'PAID'` для защиты от гонок. При параллельном доступе переход нужно делать под замком или оптимистичной проверкой версии.
+- p: Действия на входе и выходе состояния (хуки), вложенные состояния, версионирование таблицы при миграции данных, хранение состояния в БД с условным `UPDATE ... WHERE state = 'PAID'` для защиты от гонок. При параллельном доступе переход нужно делать под замком или оптимистичной проверкой версии. В Python для этого есть готовые библиотеки (`transitions`), но на собеседовании ждут, что таблицу и `fire` напишут руками за 10 минут.
 - h: Тесты
 - p: Полный путь до `DELIVERED`; отмена после отправки отвергается; отказ по условию не меняет состояние; история после цепочки; все конечные состояния не имеют выходов (проверка по таблице).
 - h: Реализация и тесты
-- code: "class InvalidTransition(Exception): pass\nclass GuardFailed(Exception): pass\nTABLE = {(\"NEW\", \"pay\"): \"PAID\", (\"NEW\", \"cancel\"): \"CANCELLED\",\n         (\"PAID\", \"ship\"): \"SHIPPED\", (\"PAID\", \"cancel\"): \"CANCELLED\", (\"PAID\", \"refund\"): \"REFUNDED\",\n         (\"SHIPPED\", \"deliver\"): \"DELIVERED\", (\"SHIPPED\", \"refund\"): \"REFUNDED\"}\nGUARDS = {(\"PAID\", \"ship\"): lambda o: bool(o.address)}\nclass Order:\n    def __init__(self, address=None):\n        self.state, self.address, self.history = \"NEW\", address, []\n    def can(self, event): return (self.state, event) in TABLE\n    def fire(self, event):\n        to = TABLE.get((self.state, event))\n        if to is None: raise InvalidTransition(f\"{event} from {self.state}\")\n        guard = GUARDS.get((self.state, event))\n        if guard and not guard(self): raise GuardFailed(f\"{event} needs address\")\n        self.history.append((self.state, event, to)); self.state = to\no = Order(\"Main\
-    \ st\")\nfor e in (\"pay\", \"ship\", \"deliver\"): o.fire(e)\nassert o.state == \"DELIVERED\" and o.history[-1] == (\"SHIPPED\", \"deliver\", \"DELIVERED\") and len(o.history) == 3\no = Order(\"x\"); o.fire(\"pay\"); o.fire(\"ship\")\ntry: o.fire(\"cancel\"); assert False\nexcept InvalidTransition: pass\nassert o.state == \"SHIPPED\" and len(o.history) == 2 and o.can(\"refund\") and not o.can(\"pay\")\no = Order(); o.fire(\"pay\")\ntry: o.fire(\"ship\"); assert False\nexcept GuardFailed: pass\nassert o.state == \"PAID\" and len(o.history) == 1\no.address = \"Main st\"; o.fire(\"ship\"); assert o.state == \"SHIPPED\"\nfinal = {\"DELIVERED\", \"CANCELLED\", \"REFUNDED\"}\nassert not any(s in final for (s, _) in TABLE)\nassert {t for t in TABLE.values()} >= final\nprint(\"ok\")\n"
+- code: |
+    class InvalidTransition(Exception): pass
+    class GuardFailed(Exception): pass
+
+    TABLE = {                                  # (состояние, событие) -> новое состояние
+        ("NEW", "pay"): "PAID",
+        ("NEW", "cancel"): "CANCELLED",
+        ("PAID", "ship"): "SHIPPED",
+        ("PAID", "cancel"): "CANCELLED",
+        ("PAID", "refund"): "REFUNDED",
+        ("SHIPPED", "deliver"): "DELIVERED",
+        ("SHIPPED", "refund"): "REFUNDED",
+    }
+    GUARDS = {("PAID", "ship"): lambda o: bool(o.address)}
+
+    class Order:
+        def __init__(self, address=None):
+            self.state, self.address, self.history = "NEW", address, []
+
+        def can(self, event):                  # переход есть и условие выполнено
+            key = (self.state, event)
+            guard = GUARDS.get(key)
+            return key in TABLE and (guard is None or guard(self))
+
+        def fire(self, event):
+            to = TABLE.get((self.state, event))
+            if to is None:
+                raise InvalidTransition(f"{event} from {self.state}")
+            guard = GUARDS.get((self.state, event))
+            if guard and not guard(self):
+                raise GuardFailed(f"{event} needs address")
+            self.history.append((self.state, event, to))   # меняем только после проверок
+            self.state = to
+
+    o = Order("Main st")
+    for e in ("pay", "ship", "deliver"):
+        o.fire(e)
+    assert o.state == "DELIVERED" and len(o.history) == 3
+    assert o.history[-1] == ("SHIPPED", "deliver", "DELIVERED")
+
+    o = Order("x"); o.fire("pay"); o.fire("ship")
+    try:
+        o.fire("cancel")
+        assert False
+    except InvalidTransition:
+        pass
+    assert o.state == "SHIPPED" and len(o.history) == 2
+    assert o.can("refund") and not o.can("pay")
+
+    o = Order(); o.fire("pay")
+    try:
+        o.fire("ship")
+        assert False
+    except GuardFailed:
+        pass
+    assert o.state == "PAID" and len(o.history) == 1 and not o.can("ship")
+    o.address = "Main st"; o.fire("ship"); assert o.state == "SHIPPED"
+
+    final = {"DELIVERED", "CANCELLED", "REFUNDED"}
+    assert not any(s in final for (s, _) in TABLE)       # из конечных нет выходов
+    assert set(TABLE.values()) >= final                  # все конечные достижимы
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - warning: 'Не размазывайте правила по методам `pay()`, `ship()` и `if self.status == ...`: через пару месяцев один из них разрешит лишнее. Не меняйте состояние до проверки условия и не пишите историю при отказе. Не считайте `can()` гарантией: решение принимает атомарный `fire`.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Как хранить состояние в БД, чтобы два воркера не отправили один заказ дважды? (`UPDATE orders SET state = ''SHIPPED'' WHERE id = :id AND state = ''PAID''` и проверка числа строк.)
+
+    - Повторная доставка события `pay` из очереди — это ошибка или нужно ответить «уже сделано»?
+
+    - Где выполнять побочные эффекты перехода (письмо, списание) и что будет, если они упадут?
+
+    - Как добавить возврат после доставки, не трогая `fire`?'
 sources:
 - https://docs.python.org/3/library/exceptions.html
 - https://docs.python.org/3/library/enum.html

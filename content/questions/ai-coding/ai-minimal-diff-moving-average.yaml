@@ -15,34 +15,116 @@ question:
 
     - Готово, когда патч меняет не более двух строк и воспроизводится как падающий тест до правки.'
 answer:
-- p: 'Баг в одной границе: `range(len(xs) - k)` должен быть `range(len(xs) - k + 1)`. Правка занимает две строки диффа (одна убрана, одна добавлена), и её легко проверить глазами. Переписанная функция с накопленной суммой быстрее на длинных окнах, но меняет арифметику (`s += x_new - x_old` накапливает ошибку float), переименовывает параметры и увеличивает ревью с 2 до 16 строк, при этом всё равно ошибается на «точном» тесте.'
-- h: Как измерить минимальность
-- p: 'Размер диффа - не эстетика, а оценка риска ревью. Посчитайте добавленные и удалённые строки (`git diff --stat`, или `difflib.unified_diff` в тесте, как в демонстрации): исправление границы должно давать 1/1. Если ассистент возвращает файл целиком, попросите: «верни unified diff, меняй только строку с range, остальное не трогай». Формат диффа удерживает модель от пересказа всего, что она видит.'
-- h: Воспроизведение
-- p: 'Падающий тест на исходном коде: `[1, 2, 3, 4], 2` возвращает два значения вместо трёх. Тест `k == len(xs)` ловит самую частую форму ошибки (пропущено единственное окно). Сравнение с точными float важно, если вы допускаете алгоритмическую оптимизацию: оно показывает, что смена алгоритма меняет результат на малых отклонениях, поэтому в `diff` без обоснования она не нужна.'
-- h: Неверный патч ассистента
-- p: 'Переписанная версия «пока я здесь»: переименованы аргументы (`values`, `window`), добавлена ранняя ветка, сумма скользит. На типовых примерах она даёт верные значения, но (1) вызов `moving_average(xs, k=2)` падает `TypeError`; (2) для `[0.1, ..., 0.7]` результат отличается в последних битах; (3) 16 изменённых строк надо перечитывать целиком. Оптимизация - отдельная задача с бенчмарком и своими тестами, а не побочный эффект исправления бага.'
-- h: Чеклист ревью патча от ИИ
-- p: '- Сколько строк изменено и соответствует ли это размеру причины?
+- p: "Баг в одной границе: окон длины `k` в списке длины `n` ровно `n - k + 1`, а цикл идёт по `range(len(xs) - k)` и теряет последнее. Принимать нужно правку одной строки (в диффе одна удалённая и одна добавленная) с падающим до правки тестом. Переписанную функцию отклоняем: она переименовывает параметры, меняет арифметику float и раздувает ревью до 16 строк."
+- h: "Где теряется окно"
+- p: |-
+    Трассировка для `xs = [1, 2, 3, 4]`, `k = 2` (n = 4):
 
-    - Остались ли имена параметров, порядок и типы результата?
+    | i | Окно | Среднее | `range(n-k)` | `range(n-k+1)` |
+    |---|---|---|---|---|
+    | 0 | [1, 2] | 1.5 | да | да |
+    | 1 | [2, 3] | 2.5 | да | да |
+    | 2 | [3, 4] | 3.5 | **нет** | да |
+- p: "Классическая ошибка на единицу: последний допустимый старт окна — `n - k`, а `range` не включает правую границу. Самый показательный тест — `k == len(xs)`: окно ровно одно, а исходный код возвращает пустой список. Для `k > len(xs)` и старый, и новый `range` пусты, поэтому этот случай правка не задевает."
+- h: "Минимальный патч"
+- code: |
+    -     for i in range(len(xs) - k):
+    +     for i in range(len(xs) - k + 1):
+  lang: "text"
+- h: "Как измерить минимальность"
+- p: "Размер диффа — не эстетика, а оценка риска ревью: каждую изменённую строку надо прочитать и понять. Посчитайте добавленные и удалённые строки (`git diff --stat` или `difflib.unified_diff` в тесте, как в демонстрации): исправление границы даёт 1/1. Если ассистент возвращает файл целиком, попросите: «верни unified diff, меняй только строку с range, остальное не трогай». Формат диффа удерживает модель от пересказа всего, что она видит."
+- h: "Неверный патч ассистента"
+- p: "Переписанная версия «пока я здесь»: параметры переименованы в `values`, `window`, добавлена ранняя ветка, сумма скользит (`s += x_new - x_old`). На заголовочных примерах значения верные, но:"
+- p: |-
+    | Критерий | Правка range | Переписанная |
+    |---|---|---|
+    | Изменено строк | 2 | 16 |
+    | `moving_average(xs, k=2)` | работает | `TypeError` |
+    | Точные float | совпадают | дрейф в последних битах |
+    | Скорость на большом k | O(n·k) | O(n) |
+- p: "Скользящая сумма накапливает ошибку округления: для `[0.1, …, 0.7]` и `k = 2` она даёт `0.44999999999999996` вместо `0.45`, которое получается прямым `sum(window) / k`. Это не страшно само по себе, но контракт явно требует совпадения до бита, а вызывающий код передаёт `k=` по имени. Оптимизация до O(n) — отдельная задача с бенчмарком, обоснованием и своими тестами, а не побочный эффект исправления бага."
+- h: "Исполняемая демонстрация"
+- p: "Скрипт считает размер диффа относительно исходника и прогоняет одни и те же проверки на трёх версиях."
+- code: |
+    from difflib import unified_diff
 
-    - Нет ли нового поведения, о котором не просили (оптимизация, логирование, форматирование)?
+    V0 = '''def moving_average(xs, k):
+        if k < 1:
+            raise ValueError("k must be >= 1")
+        out = []
+        for i in range(len(xs) - k):
+            out.append(sum(xs[i:i + k]) / k)
+        return out
+    '''
+    # the whole fix: one boundary
+    V1 = V0.replace("range(len(xs) - k)", "range(len(xs) - k + 1)")
 
-    - Падает ли добавленный тест на старом коде?
+    # assistant's "while I was here" rewrite
+    V2 = '''def moving_average(values, window):
+        if window < 1:
+            raise ValueError("window must be >= 1")
+        if window > len(values):
+            return []
+        s = sum(values[:window])
+        out = [s / window]
+        for i in range(window, len(values)):
+            s += values[i] - values[i - window]      # running sum: float drift
+            out.append(s / window)
+        return out
+    '''
 
-    - Если нужен рефакторинг, вынесен ли он в отдельный коммит?'
-- h: Исполняемая демонстрация
-- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
-- code: "from difflib import unified_diff\n\nV0 = '''def moving_average(xs, k):\n    if k < 1:\n        raise ValueError(\"k must be >= 1\")\n    out = []\n    for i in range(len(xs) - k):\n        out.append(sum(xs[i:i + k]) / k)\n    return out\n'''\nV1 = V0.replace(\"range(len(xs) - k)\", \"range(len(xs) - k + 1)\")       # the whole fix\n\nV2 = '''def moving_average(values, window):                     # assistant \"while I was here\" rewrite\n    if window < 1:\n        raise ValueError(\"window must be >= 1\")\n    if window > len(values):\n        return []\n    s = sum(values[:window])\n    out = [s / window]\n    for i in range(window, len(values)):\n        s += values[i] - values[i - window]                # running sum: float drift\n        out.append(s / window)\n    return out\n'''\n\ndef load(src):\n    ns = {}; exec(src, ns); return ns[\"moving_average\"]\n\ndef changed_lines(a, b):\n    d = unified_diff(a.splitlines(), b.splitlines(), lineterm=\"\", n=0)\n    return sum(1\
-    \ for l in d if l[:1] in \"+-\" and l[:3] not in (\"+++\", \"---\"))\n\ndef behaviour_failures(f):\n    bad = []\n    if f([1, 2, 3, 4], 2) != [1.5, 2.5, 3.5]: bad.append(\"basic\")\n    if f([5], 1) != [5.0]: bad.append(\"k == len\")\n    if f([1, 2], 3) != []: bad.append(\"k > len\")\n    if f([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7], 2) != [(0.1 + 0.2) / 2, (0.2 + 0.3) / 2, (0.3 + 0.4) / 2, (0.4 + 0.5) / 2, (0.5 + 0.6) / 2, (0.6 + 0.7) / 2]:\n        bad.append(\"exact floats\")\n    try: f([1], 0); bad.append(\"k=0 raises\")\n    except ValueError: pass\n    return bad\n\nassert behaviour_failures(load(V0)) == [\"basic\", \"k == len\", \"exact floats\"]   # the last window is always lost\nassert behaviour_failures(load(V1)) == [] and changed_lines(V0, V1) == 2   # one line out, one line in\nassert changed_lines(V0, V2) > 8                                   # review burden of the rewrite\nassert behaviour_failures(load(V2)) == [\"exact floats\"]            # correct on the headline cases,\
-    \ wrong where nobody looked\ntry: load(V2)([1, 2, 3], k=2); assert False                        # keyword name changed: callers break\nexcept TypeError: pass\nprint(\"ok\")\n"
-  lang: python
+
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns["moving_average"]
+
+
+    def changed_lines(a, b):
+        d = unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=0)
+        return sum(1 for l in d if l[:1] in "+-" and l[:3] not in ("+++", "---"))
+
+
+    def failures(f):
+        bad = []
+        if f([1, 2, 3, 4], 2) != [1.5, 2.5, 3.5]:
+            bad.append("basic")
+        if f([5], 1) != [5.0]:
+            bad.append("k == len")
+        if f([1, 2], 3) != []:
+            bad.append("k > len")
+        xs = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
+        if f(xs, 2) != [sum(xs[i:i + 2]) / 2 for i in range(len(xs) - 1)]:
+            bad.append("exact floats")
+        try:
+            f([1], 0)
+            bad.append("k=0 raises")
+        except ValueError:
+            pass
+        try:
+            f([1, 2, 3], k=2)
+        except TypeError:
+            bad.append("keyword k")
+        return bad
+
+
+    for name, src in (("V0 original", V0), ("V1 one-line fix", V1), ("V2 rewrite", V2)):
+        print(f"{name:16} changed={changed_lines(V0, src):2}  red={failures(load(src))}")
+  lang: "python"
   runnable: true
-  expect: 'ok
-
-    '
-- warning: Баг фиксируется минимальной правкой с падающим тестом. «Заодно улучшим» меняет арифметику, имена и поведение там, где тесты не смотрят. Рефакторинг и оптимизация - отдельные изменения.
+  expect: |
+    V0 original      changed= 0  red=['basic', 'k == len', 'exact floats']
+    V1 one-line fix  changed= 2  red=[]
+    V2 rewrite       changed=16  red=['exact floats', 'keyword k']
+- h: "Чеклист ревью патча от ИИ"
+- p: |-
+    - Сколько строк изменено и соответствует ли это размеру причины?
+    - Остались ли имена параметров, их порядок и тип результата?
+    - Нет ли поведения, о котором не просили (оптимизация, логирование, форматирование)?
+    - Падает ли добавленный тест на старом коде?
+    - Если рефакторинг всё же нужен, вынесен ли он в отдельный коммит со своими тестами?
+- info: "Уточняющие вопросы: что вернуть при `k > len(xs)` — пустой список или ошибку? Нужна ли поддержка итераторов, а не только списков? Если оптимизация действительно нужна, как сохранить точность (например, `math.fsum` по окну или периодический пересчёт суммы)?"
+- warning: "Баг фиксируется минимальной правкой с падающим тестом. «Заодно улучшим» меняет арифметику, имена и поведение там, где тесты не смотрят. Рефакторинг и оптимизация — отдельные изменения."
 sources:
 - https://docs.python.org/3/library/difflib.html#difflib.unified_diff
 - https://git-scm.com/docs/git-diff

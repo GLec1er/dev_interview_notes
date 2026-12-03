@@ -15,34 +15,116 @@ question:
 
     - Готово, когда патч импортируется в 3.10 и в 3.12, а проверка версии ловит такие предложения до CI.'
 answer:
-- p: '`itertools.batched` появился в Python 3.12, поэтому `from itertools import batched` на 3.10 и 3.11 дает `ImportError`. Совместимый вариант: `tuple(islice(it, n))` в цикле. Нюанс: если сделать функцию генератором, проверка `n < 1` сработает только при первом `next`, а контракт требует исключение при вызове: валидация вынесена в обёртку, генератор - во внутренней функции.'
+- p: '`itertools.batched` появился в Python 3.12, поэтому `from itertools import batched` на 3.10 и 3.11 даёт `ImportError` уже при импорте модуля. Совместимый вариант — `tuple(islice(it, n))` в цикле. Нюанс: если сделать саму функцию генератором, проверка `n < 1` сработает только при первом `next`, а контракт требует исключение при вызове, поэтому валидация вынесена в обычную функцию-обёртку, а генератор — во внутреннюю.'
 - h: Воспроизведение
-- p: Исходный вариант не ленив (`list(it)`), поэтому для задачи про поток он не годится, но и «исправление» одной строкой из чата не должно ломать совместимость. Проверка у ассистента сделана на его песочнице с последней версией Python, и там `batched` есть. Чтобы поймать это до CI, запускайте тесты на минимальной поддерживаемой версии (tox, `uv run --python 3.10`, матрица CI) и читайте раздел «Changed in version» в документации.
+- p: 'Исходный вариант не ленив (`list(it)` читает весь поток в память), поэтому для задачи про поток он не годится, но и «исправление» одной строкой из чата не должно ломать совместимость. Ассистент проверял код в своей песочнице или у разработчика на свежем Python, где `batched` есть. Ошибка версии не видна в коде: имя существует, документация его описывает, только с пометкой «Added in version 3.12».'
+- p: |-
+    Версии API, которые чаще всего «вспоминает» ассистент:
+
+    | API | Появилось в |
+    |---|---|
+    | `itertools.islice` | 2.3 |
+    | `str.removeprefix` | 3.9 |
+    | `itertools.pairwise` | 3.10 |
+    | `itertools.batched` | 3.12 |
+    | `batched(..., strict=True)` | 3.13 |
+- diagram: |
+    flowchart TB
+      P["патч ассистента"] --> M["mypy --python-version 3.10<br/>или pyright pythonVersion"]
+      M -->|нет атрибута batched| X["вернуть на доработку"]
+      M -->|ок| T["тесты в CI-матрице:<br/>3.10 и 3.12"]
+      T -->|ImportError на 3.10| X
+      T -->|зелёные| R["ревью и merge"]
+  caption: 'Проверка версии стоит до ревью: статический анализ по минимальной версии и тесты на ней ловят новый API без ручного чтения документации.'
+- p: 'Как поймать это до CI: запускать тесты на минимальной поддерживаемой версии (tox, `uv run --python 3.10 pytest`, матрица CI) и прогонять тайпчекер с целевой версией: в typeshed `batched` объявлен под условием `sys.version_info >= (3, 12)`, поэтому `mypy --python-version 3.10` сообщит, что у модуля `itertools` нет такого атрибута.'
 - h: Минимальный патч
-- p: '`from itertools import islice`; внутренний генератор `while chunk := tuple(islice(it, n)): yield chunk`; внешняя функция проверяет `n` и возвращает `_gen(iter(it), n)`. Использование `iter(it)` позволяет принимать списки и генераторы одинаково, а ленивость сохраняется: `islice` забирает ровно `n` элементов. Вариант с `strict=True` из `batched` в проекте не нужен, не добавляйте его заранее.'
+- p: '`iter(it)` позволяет одинаково принимать списки и генераторы, а ленивость сохраняется: `islice` забирает ровно `n` элементов за шаг. Оператор `:=` требует Python 3.8+, что укладывается в `>=3.10`. Параметр `strict` из `batched` повторять не нужно: его нет в контракте.'
+- code: |
+    from itertools import islice
+
+
+    def _gen(it, n):
+        while chunk := tuple(islice(it, n)):
+            yield chunk
+
+
+    def batches(it, n):
+        if n < 1:
+            raise ValueError("n must be >= 1")  # при вызове, а не при next()
+        return _gen(iter(it), n)
+  lang: python
+- p: 'Если хочется использовать `batched` там, где он есть, допустим шим по версии: `if sys.version_info >= (3, 12): from itertools import batched`, иначе своя реализация. Но тогда обе ветки должны проходить одни и те же тесты, а значит, CI всё равно нужен на обеих версиях.'
 - h: Неверный патч ассистента
-- p: '`from itertools import batched` и `return batched(it, n)`. Код короткий и красивый, но на минимальной версии проекта падает при импорте, причём весь модуль, а не одна функция. Вторая версия ошибки: `try: from itertools import batched / except ImportError: batched = None` без запасной реализации. Третья: ассистент добавляет `more-itertools` в зависимости ради пары строк, что расширяет поверхность поддержки. Демонстрация ниже имитирует Python 3.10, подменяя модуль в `sys.modules`.'
+- p: '`from itertools import batched` и `return batched(it, n)`. Код короткий и красивый, но на минимальной версии проекта падает импорт всего модуля, а не одна функция. Вторая версия ошибки: `try: from itertools import batched` / `except ImportError: batched = None` без запасной реализации — падение просто переезжает в момент вызова. Третья: ассистент добавляет `more-itertools` в зависимости ради пары строк, что расширяет поверхность поддержки. Четвёртая, тоньше: `batched(it, n, strict=True)` в проекте на 3.12 — параметр появился только в 3.13.'
 - h: Чеклист ревью патча от ИИ
-- p: '- Не используется ли API новее минимальной поддерживаемой версии (раздел Changed/New in version)?
-
+- p: |-
+    - Не используется ли API новее минимальной поддерживаемой версии (пометки «Added/Changed in version»)?
     - Запускаются ли тесты на минимальной версии, а не только на локальной?
-
+    - Знает ли тайпчекер целевую версию (`python_version` в mypy, `pythonVersion` в pyright)?
     - Нужна ли новая зависимость, или хватает stdlib?
-
-    - Нет ли в `requirements`/`pyproject` версий, которых ассистент «помнит» из старых данных?
-
-    - Сохраняются ли ленивость и момент срабатывания исключений?'
+    - Сохраняются ли ленивость и момент срабатывания исключений?
 - h: Исполняемая демонстрация
-- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
-- code: "import sys, types\nfrom itertools import islice\n\nSRC_V2 = \"\"\"\nfrom itertools import batched          # assistant patch: exists only in Python 3.12+\ndef batches(it, n):\n    return batched(it, n)\n\"\"\"\n\ndef _gen(it, n):\n    while chunk := tuple(islice(it, n)):\n        yield chunk\n\ndef batches(it, n):                      # works on 3.8+; the check is NOT inside the generator, so it fires at call time\n    if n < 1:\n        raise ValueError(\"n must be >= 1\")\n    return _gen(iter(it), n)\n\ndef load_on_old_python(src):             # simulate Python 3.10/3.11: itertools without batched\n    old = types.ModuleType(\"itertools\")\n    old.islice = islice\n    saved = sys.modules[\"itertools\"]\n    sys.modules[\"itertools\"] = old\n    try:\n        ns = {}\n        exec(src, ns)\n        return ns\n    finally:\n        sys.modules[\"itertools\"] = saved\n\ntry: load_on_old_python(SRC_V2); assert False\nexcept ImportError: pass                 # the patch does not\
-    \ even import on the project's Python\n\nassert list(batches(range(5), 2)) == [(0, 1), (2, 3), (4,)] and list(batches([], 3)) == []\ntry: batches([1], 0); assert False       # raised at the call, no iteration needed\nexcept ValueError: pass\nit = iter(range(6)); b = batches(it, 2)\nassert next(b) == (0, 1) and next(it) == 2   # lazy: only the needed items were consumed\nprint(\"ok\")\n"
+- p: 'Блок ниже имитирует Python 3.10, подменяя модуль `itertools` в `sys.modules` версией без `batched`: патч ассистента не импортируется, а совместимая реализация проходит проверки результата, валидации и ленивости.'
+- code: |
+    import sys
+    import types
+    from itertools import islice
+
+    SRC_V2 = """
+    from itertools import batched  # патч ассистента: есть только в 3.12+
+    def batches(it, n):
+        return batched(it, n)
+    """
+
+
+    def _gen(it, n):
+        while chunk := tuple(islice(it, n)):
+            yield chunk
+
+
+    def batches(it, n):  # проверка вне генератора: срабатывает при вызове
+        if n < 1:
+            raise ValueError("n must be >= 1")
+        return _gen(iter(it), n)
+
+
+    def load_on_old_python(src):  # имитация 3.10/3.11: itertools без batched
+        old = types.ModuleType("itertools")
+        old.islice = islice
+        saved = sys.modules["itertools"]
+        sys.modules["itertools"] = old
+        try:
+            ns = {}
+            exec(src, ns)
+            return ns
+        finally:
+            sys.modules["itertools"] = saved
+
+
+    try:
+        load_on_old_python(SRC_V2)
+        raise AssertionError("патч не должен импортироваться")
+    except ImportError:
+        pass
+
+    assert list(batches(range(5), 2)) == [(0, 1), (2, 3), (4,)]
+    assert list(batches([], 3)) == []
+    try:
+        batches([1], 0)  # исключение при вызове, без итерации
+        raise AssertionError("ждали ValueError")
+    except ValueError:
+        pass
+    it = iter(range(6))
+    b = batches(it, 2)
+    assert next(b) == (0, 1) and next(it) == 2  # взяты только нужные элементы
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: 'Проверяйте версию, а не только существование имени: функция может быть в документации и отсутствовать в вашей версии Python. Проект должен запускать CI на минимальной поддерживаемой версии.'
+  expect: |
+    ok
+- warning: 'Проверяйте версию, а не только существование имени: функция может быть в документации и отсутствовать в вашей версии Python, а у существующей функции может не быть нужного параметра. Проект должен запускать CI на минимальной поддерживаемой версии.'
 sources:
 - https://docs.python.org/3/library/itertools.html#itertools.batched
 - https://docs.python.org/3/library/itertools.html#itertools.islice
 - https://docs.python.org/3/whatsnew/3.12.html
+- https://mypy.readthedocs.io/en/stable/config_file.html

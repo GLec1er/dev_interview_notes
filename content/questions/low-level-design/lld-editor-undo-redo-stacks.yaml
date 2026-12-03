@@ -20,16 +20,107 @@ answer:
 - p: Каждое изменение записывается единой операцией «в позиции `pos` заменить `removed` на `inserted`». Вставка и удаление — частные случаи (`removed` пусто или `inserted` пусто), обратная операция получается перестановкой полей. Два стека — отмены и повтора; новое изменение очищает повтор. Каждая операция стоит O(длина текста) из-за срезов строки, память — O(размер правок).
 - h: Состояние и инварианты
 - p: 'Стек отмены хранит операции, применённые к текущему тексту; стек повтора — операции, отменённые после них. Инвариант: применение всех операций стека отмены к исходному тексту в порядке записи даёт текущий текст; применение инвертированных операций в обратном порядке возвращает исходный. Поскольку операция хранит удалённый текст, а не только длину, отмена удаления возможна без копий документа.'
+- p: |-
+    Трасса для `Editor("hello")`; операции записаны как `(pos, removed, inserted)`: I = `(5, "", " world")`, D = `(0, "hello ", "")`, J = `(0, "", ">> ")`.
+
+    | Действие | Текст | Отмена | Повтор |
+    |---|---|---|---|
+    | старт | `hello` | — | — |
+    | `insert(5, " world")` | `hello world` | I | — |
+    | `delete(0, 6)` | `world` | I, D | — |
+    | `undo()` | `hello world` | I | D |
+    | `undo()` | `hello` | — | D, I |
+    | `redo()` | `hello world` | I | D |
+    | `insert(0, ">> ")` | `>> hello world` | I, J | — |
 - h: Решения
-- p: 'Единая операция замены упрощает код и тесты: один способ применения, одна инверсия. Проверка в `_apply`, что в позиции действительно лежит `removed`, превращает рассинхронизацию истории в немедленную ошибку, а не в тихую порчу текста. Очистка повтора при новом изменении — стандартное поведение: ветвящаяся история (дерево отмены) — отдельная, более сложная модель. Для больших документов вместо строки используют верёвку (rope) или gap-буфер, но интерфейс не меняется.'
+- p: 'По сути это паттерн «Команда»: запись знает, как применить себя и как себя отменить. Альтернатива — «Снимок» (Memento), сохранение всего состояния, — оправдана только для маленьких состояний. Единая операция замены упрощает код и тесты: один способ применения, одна инверсия. Проверка в `_apply`, что в позиции действительно лежит `removed`, превращает рассинхронизацию истории в немедленную ошибку, а не в тихую порчу текста. Очистка повтора при новом изменении — стандартное поведение: ветвящаяся история (дерево отмены) — отдельная, более сложная модель. Для больших документов вместо строки используют верёвку (rope) или gap-буфер, но интерфейс не меняется.'
 - h: Типичные ошибки
 - p: 'Хранить в стеке снимки всего текста (память растёт квадратично). Забыть очистить стек повтора после нового изменения. Для отмены удаления использовать длину вместо текста. Менять историю, когда проверка аргументов уже провалилась. Вариации: ограничение глубины истории, пометка «сохранено», сворачивание печати (см. отдельную задачу про слияние ввода).'
 - h: Тесты
 - p: 'Цепочка из вставок и удалений, отмена до начала и повтор до конца; очистка повтора; ошибки аргументов не трогают историю; случайный прогон: отмена всех шагов даёт исходный текст, повтор всех — итоговый.'
 - h: Реализация и тесты
-- code: "import random\nclass Editor:\n    def __init__(self, text=\"\"): self.text, self.undo_s, self.redo_s = text, [], []\n    def _apply(self, pos, rem, ins):\n        assert self.text[pos:pos + len(rem)] == rem, \"history out of sync\"\n        self.text = self.text[:pos] + ins + self.text[pos + len(rem):]\n    def _do(self, pos, rem, ins):\n        self._apply(pos, rem, ins); self.undo_s.append((pos, rem, ins)); self.redo_s.clear()\n    def insert(self, pos, s):\n        if not 0 <= pos <= len(self.text): raise IndexError(pos)\n        if s: self._do(pos, \"\", s)\n    def delete(self, pos, n):\n        if n <= 0: raise ValueError(n)\n        if pos < 0 or pos + n > len(self.text): raise IndexError(pos)\n        self._do(pos, self.text[pos:pos + n], \"\")\n    def undo(self):\n        if not self.undo_s: return False\n        pos, rem, ins = self.undo_s.pop(); self._apply(pos, ins, rem)\n        self.redo_s.append((pos, rem, ins)); return True\n    def redo(self):\n        if not self.redo_s:\
-    \ return False\n        pos, rem, ins = self.redo_s.pop(); self._apply(pos, rem, ins)\n        self.undo_s.append((pos, rem, ins)); return True\ne = Editor(\"hello\")\ne.insert(5, \" world\"); e.delete(0, 6); assert e.text == \"world\"\nassert e.undo() and e.text == \"hello world\" and e.undo() and e.text == \"hello\" and not e.undo()\nassert e.redo() and e.text == \"hello world\"\ne.insert(0, \">> \"); assert e.text == \">> hello world\" and not e.redo()\nfor bad in [lambda: e.insert(99, \"x\"), lambda: e.delete(5, 99), lambda: e.delete(0, 0), lambda: e.insert(-1, \"x\")]:\n    try: bad(); assert False\n    except (IndexError, ValueError): pass\nassert e.text == \">> hello world\" and len(e.undo_s) == 2\nrandom.seed(3)\nfor _ in range(200):\n    start = \"\".join(random.choice(\"abc\") for _ in range(random.randint(0, 6))); ed = Editor(start)\n    for _ in range(random.randint(1, 12)):\n        if ed.text and random.random() < .5:\n            p = random.randrange(len(ed.text)); ed.delete(p,\
-    \ random.randint(1, len(ed.text) - p))\n        else: ed.insert(random.randint(0, len(ed.text)), \"xy\"[:random.randint(1, 2)])\n    final, k = ed.text, len(ed.undo_s)\n    for _ in range(k): assert ed.undo()\n    assert ed.text == start\n    for _ in range(k): assert ed.redo()\n    assert ed.text == final\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    class Editor:
+        def __init__(self, text=""):
+            self.text, self.undo_s, self.redo_s = text, [], []
+
+        def _apply(self, pos, rem, ins):
+            assert self.text[pos:pos + len(rem)] == rem, "history out of sync"
+            self.text = self.text[:pos] + ins + self.text[pos + len(rem):]
+
+        def _do(self, pos, rem, ins):
+            self._apply(pos, rem, ins)
+            self.undo_s.append((pos, rem, ins))
+            self.redo_s.clear()                 # новая ветка истории
+
+        def insert(self, pos, s):
+            if not 0 <= pos <= len(self.text):
+                raise IndexError(pos)
+            if s:
+                self._do(pos, "", s)
+
+        def delete(self, pos, n):
+            if n <= 0:
+                raise ValueError(n)
+            if pos < 0 or pos + n > len(self.text):
+                raise IndexError(pos)
+            self._do(pos, self.text[pos:pos + n], "")   # храним сам фрагмент
+
+        def undo(self):
+            if not self.undo_s:
+                return False
+            pos, rem, ins = self.undo_s.pop()
+            self._apply(pos, ins, rem)          # инверсия: поля меняются местами
+            self.redo_s.append((pos, rem, ins))
+            return True
+
+        def redo(self):
+            if not self.redo_s:
+                return False
+            pos, rem, ins = self.redo_s.pop()
+            self._apply(pos, rem, ins)
+            self.undo_s.append((pos, rem, ins))
+            return True
+
+
+    e = Editor("hello")
+    e.insert(5, " world"); e.delete(0, 6)
+    assert e.text == "world"
+    assert e.undo() and e.text == "hello world"
+    assert e.undo() and e.text == "hello" and not e.undo()
+    assert e.redo() and e.text == "hello world"
+    e.insert(0, ">> ")
+    assert e.text == ">> hello world" and not e.redo()
+    bad_calls = [lambda: e.insert(99, "x"), lambda: e.delete(5, 99),
+                 lambda: e.delete(0, 0), lambda: e.insert(-1, "x")]
+    for bad in bad_calls:
+        try:
+            bad(); assert False
+        except (IndexError, ValueError):
+            pass
+    assert e.text == ">> hello world" and len(e.undo_s) == 2
+
+    random.seed(3)                              # свойство: undo всё -> исходный текст
+    for _ in range(200):
+        start = "".join(random.choice("abc") for _ in range(random.randint(0, 6)))
+        ed = Editor(start)
+        for _ in range(random.randint(1, 12)):
+            if ed.text and random.random() < .5:
+                p = random.randrange(len(ed.text))
+                ed.delete(p, random.randint(1, len(ed.text) - p))
+            else:
+                ed.insert(random.randint(0, len(ed.text)), "xy"[:random.randint(1, 2)])
+        final, k = ed.text, len(ed.undo_s)
+        for _ in range(k):
+            assert ed.undo()
+        assert ed.text == start
+        for _ in range(k):
+            assert ed.redo()
+        assert ed.text == final
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

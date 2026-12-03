@@ -7,35 +7,52 @@ question:
 - p: Найдите отделы без сотрудников тремя способами и скажите, какой из них самый надёжный.
 - code: |
     departments(id, name)
-    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+    employees(id, name, dept_id, salary, manager_id)  -- manager_id → employees.id
   lang: text
 answer:
-- p: Работают NOT EXISTS, LEFT JOIN ... IS NULL и NOT IN. Самый безопасный по отношению к NULL это NOT EXISTS, а NOT IN опасен.
+- p: 'Отделы без сотрудников — это анти-джойн: строки левой таблицы, для которых в правой нет пары. Его пишут через `NOT EXISTS`, `LEFT JOIN ... WHERE e.id IS NULL` или `NOT IN`. Надёжнее всего `NOT EXISTS`: он не ломается на NULL и обычно даёт тот же план, что и `LEFT JOIN`; `NOT IN` опасен — один NULL в подзапросе обнуляет весь результат.'
 - h: Разбор
-- p: Планировщик PostgreSQL умеет превращать NOT EXISTS и LEFT JOIN с проверкой NULL в один и тот же Hash Anti Join, поэтому по скорости они обычно равны. NOT IN с подзапросом по колонке, где есть NULL, возвращает пустой результат. В данных ниже у Жанны dept_id равен NULL, и именно из-за этого NOT IN даёт неверный ответ.
+- p: |
+    | Способ | NULL в подзапросе | План в PostgreSQL |
+    |---|---|---|
+    | NOT EXISTS | не влияет | Anti Join |
+    | LEFT JOIN … IS NULL | не влияет | Anti Join |
+    | NOT IN | пустой результат | hashed SubPlan |
+- p: 'Планировщик PostgreSQL распознаёт `NOT EXISTS` и `LEFT JOIN` с проверкой `IS NULL` по правой таблице как анти-джойн и строит для обоих один и тот же Hash Anti Join, поэтому по скорости они обычно равны. `NOT IN` так не оптимизируется: его семантика с NULL отличается, поэтому он выполняется как подплан (хэш в памяти, а если подзапрос не влезает в `work_mem` — перебор для каждой строки, O(n·m)).
+
+
+    Почему `NOT IN` ломается: `30 NOT IN (10, 10, 10, 20, 20, 20, NULL)` раскрывается в `30 <> 10 AND ... AND 30 <> NULL`. Последнее сравнение даёт NULL, а `TRUE AND NULL` = NULL, и `WHERE` строку отбрасывает. Для отдела 10 одно из сравнений ложно, так что результат ложь. Итог — ни одна строка не проходит. В данных ниже у Жанны `dept_id` равен NULL, и именно из-за неё `NOT IN` отвечает пусто.'
 - code: |
     WITH departments(id, name) AS (
       VALUES (10, 'Разработка'), (20, 'Продажи'), (30, 'Аналитика')
     ),
     employees(id, name, dept_id, salary, manager_id) AS (
-      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
-             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1),
+             (3, 'Вера', 10, 200, 1), (4, 'Глеб', 20, 150, 1),
+             (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
              (7, 'Жанна', NULL, 100, 2)
     )
     SELECT 'not_exists' AS method, string_agg(d.name, ',') AS depts
-    FROM departments d WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.dept_id = d.id)
+    FROM departments d
+    WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.dept_id = d.id)
     UNION ALL
     SELECT 'left_join', string_agg(d.name, ',')
-    FROM departments d LEFT JOIN employees e ON e.dept_id = d.id WHERE e.id IS NULL
+    FROM departments d
+    LEFT JOIN employees e ON e.dept_id = d.id
+    WHERE e.id IS NULL
     UNION ALL
     SELECT 'not_in', string_agg(d.name, ',')
-    FROM departments d WHERE d.id NOT IN (SELECT dept_id FROM employees);
+    FROM departments d
+    WHERE d.id NOT IN (SELECT dept_id FROM employees);
   lang: sql
   runnable: true
   expect: |
     not_exists|Аналитика
     left_join|Аналитика
     not_in|
-- warning: Последняя строка результата пуста именно из-за NULL внутри подзапроса NOT IN.
+- p: 'Если по каким-то причинам нужен именно `NOT IN`, отфильтруйте NULL в подзапросе: `WHERE d.id NOT IN (SELECT dept_id FROM employees WHERE dept_id IS NOT NULL)`. Но это легко забыть при следующей правке, поэтому в коде-ревью `NOT IN (SELECT ...)` по nullable-столбцу — повод попросить переписать на `NOT EXISTS`.'
+- warning: 'Последняя строка результата пуста именно из-за NULL внутри подзапроса `NOT IN` — без ошибки и предупреждения. В варианте с `LEFT JOIN` проверяйте на NULL столбец, который в правой таблице никогда не NULL (первичный ключ `e.id` или сам ключ соединения `e.dept_id`), а не произвольный: `WHERE e.salary IS NULL` захватит и сотрудников без зарплаты.'
+- info: 'Уточняющие вопросы интервьюера: что вернёт `NOT IN`, если подзапрос пуст (все строки — это корректно); почему `NOT EXISTS` не боится NULL (он проверяет только наличие строки, для которой условие истинно); чем анти-джойн отличается от `EXCEPT` (тот сравнивает целые строки и считает NULL равными); какой индекс ускорит запрос — `employees(dept_id)`.'
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-subquery.html

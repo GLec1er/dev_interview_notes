@@ -6,12 +6,71 @@ companies: []
 question:
 - p: 'Даны old и new с id типа Int64 и value типа string. id заполнен и уникален в каждом снимке, value может быть NA. Верните id и status: added только в new, removed только в old, changed в обоих с разными value, same в обоих с равными value. Два NA считаются равными. Сортировка по id. Пример old [(1,''a''),(2,NA)], new [(2,NA),(3,''b'')] → (1,removed),(2,same),(3,added); замена ''a'' на ''b'' даёт changed.'
 answer:
-- p: Выполните outer merge с indicator и validate='one_to_one'. Для совпавших ключей сравните значения, отдельно считая пару NA равной.
+- p: |-
+    Соедините снимки `merge(how="outer", on="id", indicator=True, validate="one_to_one")`. Столбец `_merge` сразу даёт `removed` (`left_only`) и `added` (`right_only`), а для `both` сравните значения, считая пару NA равной: равны — `same`, иначе — `changed`.
 - h: Ход решения
-- p: 'Индикатор merge различает отсутствие строки и присутствующую строку с пропущенным value: смотреть только на value недостаточно. Для общих id обычное сравнение nullable-строк может дать NA, поэтому используем условие «оба пропущены или оба известны и равны», заполняя неопределённые результаты False. Проверка one_to_one защищает от дублирующихся ключей, которые иначе размножили бы строки. Итог сортируется по id; если оба снимка пусты, результат пуст. Сложность и память зависят от реализации соединения и размера обоих снимков.'
-- code: "import pandas as pd\n\ndef compare(old,new):\n    merged = old.merge(new,on='id',how='outer',suffixes=('_old','_new'),indicator=True,validate='one_to_one')\n    a,b = merged['value_old'],merged['value_new']\n    equal = (a.isna() & b.isna()) | a.eq(b).fillna(False)\n    status = pd.Series('changed',index=merged.index,dtype='string')\n    status.loc[equal] = 'same'\n    status.loc[merged['_merge'].eq('left_only')] = 'removed'\n    status.loc[merged['_merge'].eq('right_only')] = 'added'\n    return merged[['id']].assign(status=status).sort_values('id').reset_index(drop=True)\n\nold = pd.DataFrame({'id': pd.Series([1,2],dtype='Int64'),'value': pd.Series(['a',None],dtype='string')})\nnew = pd.DataFrame({'id': pd.Series([2,3],dtype='Int64'),'value': pd.Series([None,'b'],dtype='string')})\nassert compare(old,new)['status'].tolist() == ['removed','same','added']\nchanged = new.copy(); changed.loc[0,'value'] = 'x'\nassert compare(old,changed)['status'].tolist() == ['removed','changed','added']\n\
-    assert compare(old.iloc[:0],new.iloc[:0]).empty\nprint('ok')"
+- diagram: |
+    flowchart TB
+      O["old: id, value"] --> M["outer merge по id,<br/>indicator=True"]
+      N["new: id, value"] --> M
+      M -->|left_only| R["removed"]
+      M -->|right_only| A["added"]
+      M -->|both| B["сравнить value_old и value_new"]
+      B -->|равны или оба NA| S["same"]
+      B -->|иначе| C["changed"]
+  caption: "Индикатор отвечает на вопрос «есть ли строка», сравнение значений — «изменилась ли она»."
+- p: |-
+    - **Зачем indicator**: после outer merge `value_new = NA` может означать и «строки в new нет», и «строка есть, но value пропущено». Смотреть только на значения нельзя — id 2 из примера был бы ошибочно `removed`.
+    - **Сравнение с NA**: `a.eq(b)` для nullable-строк даёт NA, если хоть одна сторона NA. Поэтому равенство — `(a.isna() & b.isna()) | a.eq(b).fillna(False)`.
+    - **validate="one_to_one"** бросает `MergeError`, если id повторяется в любом снимке; без проверки дубли молча размножили бы строки (декартово произведение по ключу).
+    - Порядок присваивания статусов важен: сначала `changed`/`same` для всех, потом `removed` и `added` поверх — у них одна из сторон всегда NA.
+- p: |-
+    До и после на примере из условия:
+
+    | id | value_old | value_new | _merge | status |
+    |---|---|---|---|---|
+    | 1 | a | NA | left_only | removed |
+    | 2 | NA | NA | both | same |
+    | 3 | NA | b | right_only | added |
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def compare(old: pd.DataFrame, new: pd.DataFrame) -> pd.DataFrame:
+        m = old.merge(new, on="id", how="outer", suffixes=("_old", "_new"),
+                      indicator=True, validate="one_to_one")
+        a, b = m["value_old"], m["value_new"]
+        equal = (a.isna() & b.isna()) | a.eq(b).fillna(False)
+        status = pd.Series("changed", index=m.index, dtype="string")
+        status[equal] = "same"
+        status[m["_merge"].eq("left_only")] = "removed"   # строки не было в new
+        status[m["_merge"].eq("right_only")] = "added"    # строки не было в old
+        return m[["id"]].assign(status=status).sort_values("id").reset_index(drop=True)
+
+
+    old = pd.DataFrame({"id": pd.Series([1, 2], dtype="Int64"),
+                        "value": pd.Series(["a", None], dtype="string")})
+    new = pd.DataFrame({"id": pd.Series([2, 3], dtype="Int64"),
+                        "value": pd.Series([None, "b"], dtype="string")})
+    print(compare(old, new).to_dict("split")["data"])
+    changed = new.assign(value=pd.Series(["x", "b"], dtype="string"))
+    print(compare(old, changed)["status"].tolist())
+    print(len(compare(old.iloc[:0], new.iloc[:0])))
+    try:
+        compare(old, pd.concat([new, new]))
+    except pd.errors.MergeError as e:
+        print("MergeError")
   lang: python
-- warning: Обычное сравнение NA с NA не даёт True. Пустая строка остаётся известным значением и не приравнивается к NA.
+  runnable: true
+  expect: "[[1, 'removed'], [2, 'same'], [3, 'added']]\n['removed', 'changed', 'added']\n0\nMergeError"
+- warning: |-
+    Обычное сравнение NA с NA не даёт True, а пустая строка `""` — известное значение, не равное NA. Следите за типами ключа: `id` типа `Int64` в одном снимке и `string` в другом не соединятся (pandas откажется мержить int и object/string ключи), а float-ключи после чтения CSV с пропусками могут не совпасть с целыми.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Несколько столбцов значений: посчитайте равенство с учётом NA по каждому и объедините `.all(axis=1)`; для отчёта о различиях есть `DataFrame.compare`, но он требует одинаковых индексов и столбцов.
+    - Очень большие снимки: сравнивают хэш строки (`pd.util.hash_pandas_object`) вместо всех столбцов.
+    - В SQL то же самое — `FULL OUTER JOIN` и `IS DISTINCT FROM`, который считает два NULL равными.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.compare.html

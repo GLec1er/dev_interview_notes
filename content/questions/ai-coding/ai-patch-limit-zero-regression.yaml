@@ -16,37 +16,114 @@ question:
   lang: python
 - p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
 answer:
-- p: 'Патч решает ровно тот случай, который описан в тикете (`0`), заменив `or` на второй аргумент `get`. Но `get(key, default)` подставляет значение по умолчанию только для отсутствующего ключа: `""` и `None` теперь приходят в `int()` и дают `ValueError` или `TypeError`. Исправление регрессирует соседний контракт, который в тикете упомянут одной строкой.'
-- h: Почему патч не годится
-- p: 'Проблема лежит в семантике: «ложное значение», «пустое значение» и «отсутствующее значение» — три разных состояния. Исходный код сваливал их в одно, и старый контракт включал поведение для `""` и `None`. Исправляя `0`, нужно явно решить, какое из состояний какому результату соответствует. Хороший способ — таблица: ключ отсутствует, `None`, `""`, `0`, `"0"`, `"20"`, мусор. Каждая строка должна быть тестом. ИИ обычно решает задачу из заголовка тикета и не перечисляет смежные состояния, пока его об этом не попросить.'
-- h: Тест, который это показывает
-- p: 'Скрытые тесты — те строки таблицы, которые не упомянуты в заголовке: пустая строка, `None` и строка `"0"`. Первые два падают на патче с исключением, а не с неверным значением, что тоже важно видеть.'
-- code: "def test_empty_and_null_use_default():\n    assert get_limit({\"limit\": \"\"}) == 50\n    assert get_limit({\"limit\": None}) == 50\n\n\ndef test_zero_string_means_zero():\n    assert get_limit({\"limit\": \"0\"}) == 0\n"
-  lang: python
-- h: Минимальный правильный патч
-- p: 'Явная проверка `is None or == ""` перед `int()`: ноль теперь допустим, пустые значения идут в значение по умолчанию. Для мусора (`"abc"`) поведение остаётся прежним — `ValueError`; если нужно другое, это отдельное решение с отдельным тестом.'
-- code: "def get_limit(params):\n    raw = params.get(\"limit\")\n    if raw is None or raw == \"\":\n        return 50\n    return int(raw)\n"
-  lang: python
-- h: Проверка прогоном
-- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\ndef get_limit_before(params):\n    return int(params.get(\"limit\") or 50)\n\ndef get_limit_ai(params):\n    return int(params.get(\"limit\", 50))\n\ndef get_limit_fixed(params):\n    raw = params.get(\"limit\")\n    if raw is None or raw == \"\":\n        return 50\n    return int(raw)\n\ndef test_zero_means_zero(impl):\n    assert impl({\"limit\": 0}) == 0\n\n\ndef test_string_number(impl):\n    assert impl({\"limit\": \"20\"}) == 20\n\n\ndef test_missing_uses_default(impl):\n    assert impl({}) == 50\n\ndef test_empty_and_null_use_default(impl):\n    assert impl({\"limit\": \"\"}) == 50\n    assert impl({\"limit\": None}) == 50\n\n\ndef test_zero_string_means_zero(impl):\n    assert impl({\"limit\": \"0\"}) == 0\n\nVIS = [test_zero_means_zero,\
-    \ test_string_number, test_missing_uses_default]\nHID = [test_empty_and_null_use_default, test_zero_string_means_zero]\n# исходный код: видимые тесты падают, скрытые проходят\nassert all(passes(t, get_limit_before) for t in VIS) is False\nassert all(passes(t, get_limit_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, get_limit_ai) for t in VIS)\nassert not all(passes(t, get_limit_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, get_limit_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
-  lang: python
+- p: "Патч решает ровно тот случай, который описан в тикете (`0`), заменив `or` на второй аргумент `get`. Но `get(key, default)` подставляет значение по умолчанию только для отсутствующего ключа: `\"\"` и `None` теперь приходят в `int()` и дают `ValueError` или `TypeError`. Исправление регрессирует соседний контракт, который в тикете упомянут одной строкой."
+- h: "Почему патч не годится"
+- p: "Проблема лежит в семантике: «ложное значение», «пустое значение» и «отсутствующее значение» — три разных состояния. Исходный код сваливал их в одно, и старый контракт включал поведение для `\"\"` и `None`. Исправляя `0`, нужно явно решить, какое из состояний какому результату соответствует. Хороший способ — таблица: ключ отсутствует, `None`, `\"\"`, `0`, `\"0\"`, `\"20\"`, мусор. Каждая строка должна быть тестом. ИИ обычно решает задачу из заголовка тикета и не перечисляет смежные состояния, пока его об этом не попросить."
+- p: |-
+    Таблица состояний входа — по тесту на строку:
+
+    | `limit` | До правки | Патч ИИ | Правильно |
+    |---|---|---|---|
+    | нет ключа | 50 | 50 | 50 |
+    | `None` | 50 | **TypeError** | 50 |
+    | `""` | 50 | **ValueError** | 50 |
+    | `0` | **50** | 0 | 0 |
+    | `"0"`, `"20"` | 0, 20 | 0, 20 | 0, 20 |
+    | `"abc"` | ValueError | ValueError | ValueError |
+- p: "Исходный код ошибался в одной строке таблицы, патч ИИ исправил её и сломал две соседние. Причина в том, что `dict.get(key, default)` различает только «ключа нет» и «ключ есть», а контракт делит значения иначе: «пусто» (`None`, `\"\"`) против «задано» (включая `0`)."
+- h: "Тест, который это показывает"
+- p: "Скрытые тесты — те строки таблицы, которые не упомянуты в заголовке: пустая строка, `None` и строка `\"0\"`. Первые два падают на патче с исключением, а не с неверным значением, что тоже важно видеть."
+- code: |
+    def test_empty_and_null_use_default():
+        assert get_limit({"limit": ""}) == 50
+        assert get_limit({"limit": None}) == 50
+
+
+    def test_zero_string_means_zero():
+        assert get_limit({"limit": "0"}) == 0
+  lang: "python"
+- h: "Минимальный правильный патч"
+- p: "Явная проверка `is None or == \"\"` перед `int()`: ноль теперь допустим, пустые значения идут в значение по умолчанию. Для мусора (`\"abc\"`) поведение остаётся прежним — `ValueError`; если нужно другое, это отдельное решение с отдельным тестом."
+- code: |
+    def get_limit(params):
+        raw = params.get("limit")
+        if raw is None or raw == "":
+            return 50
+        return int(raw)
+  lang: "python"
+- h: "Проверка прогоном"
+- p: "Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром."
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    def get_limit_before(params):
+        return int(params.get("limit") or 50)
+
+    def get_limit_ai(params):
+        return int(params.get("limit", 50))
+
+    def get_limit_fixed(params):
+        raw = params.get("limit")
+        if raw is None or raw == "":
+            return 50
+        return int(raw)
+
+    def test_zero_means_zero(impl):
+        assert impl({"limit": 0}) == 0
+
+
+    def test_string_number(impl):
+        assert impl({"limit": "20"}) == 20
+
+
+    def test_missing_uses_default(impl):
+        assert impl({}) == 50
+
+    def test_empty_and_null_use_default(impl):
+        assert impl({"limit": ""}) == 50
+        assert impl({"limit": None}) == 50
+
+
+    def test_zero_string_means_zero(impl):
+        assert impl({"limit": "0"}) == 0
+
+    VIS = [test_zero_means_zero, test_string_number, test_missing_uses_default]
+    HID = [test_empty_and_null_use_default, test_zero_string_means_zero]
+    # исходный код: видимые тесты падают, скрытые проходят
+    assert all(passes(t, get_limit_before) for t in VIS) is False
+    assert all(passes(t, get_limit_before) for t in HID) is True
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, get_limit_ai) for t in VIS)
+    assert not all(passes(t, get_limit_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, get_limit_fixed) for t in VIS + HID)
+    print("ok")
+  lang: "python"
   runnable: true
-  expect: 'ok
-
-    '
-- h: Чек-лист ревью
-- p: '- Выпишите таблицу состояний входа и покройте тестом каждую строку.
-
+  expect: |
+    ok
+- h: "Чек-лист ревью"
+- p: |-
+    - Выпишите таблицу состояний входа и покройте тестом каждую строку.
     - Различайте `if x`, `x or default`, `x is None`, `dict.get(k, default)`.
-
     - Читайте тикет целиком: «существующие клиенты...» — это тоже требования.
-
     - Исправление должно менять поведение только для случая из тикета.
-
-    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
-- warning: 'Типичная ошибка: исправлять симптом из заголовка. Любая правка условия на «ложность» меняет поведение для всех трёх «пустых» состояний, и их нужно проверять вместе.'
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.
+- info: "Уточняющие вопросы интервьюера: что делать с отрицательным лимитом и с `limit=100000` (обычно ограничивают сверху и отвечают 400 на мусор, а не 500 из-за `ValueError`)? Принимать ли `\" 20 \"` с пробелами (сейчас `int` их прощает, а строку из одних пробелов — нет)? Где живёт эта логика: лучше в слое валидации запроса (Pydantic, схема API), чем в каждом обработчике."
+- warning: "Типичная ошибка: исправлять симптом из заголовка. Любая правка условия на «ложность» меняет поведение для всех трёх «пустых» состояний, и их нужно проверять вместе."
 sources:
 - https://docs.python.org/3/library/stdtypes.html#truth-value-testing
 - https://docs.python.org/3/library/stdtypes.html#dict.get

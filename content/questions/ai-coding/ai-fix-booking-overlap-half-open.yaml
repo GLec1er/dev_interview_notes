@@ -13,51 +13,142 @@ question:
   lang: python
 - p: 'Критерии: интервалы полуоткрытые `[start, end)`; стык не пересечение; вложенность и частичное пересечение обнаруживаются в обе стороны; неудачная бронь не меняет список.'
 answer:
-- p: '**Кратко (20 секунд).** Для полуоткрытых интервалов `[a, b)` пересечение проверяется строгими неравенствами: `a_start < b_end and b_start < a_end`. Это одно симметричное условие, покрывающее частичные пересечения и вложенность, без перечисления случаев.'
+- p: '**Кратко (20 секунд).** Для полуоткрытых интервалов `[start, end)` пересечение проверяется строгими неравенствами: `a_start < b_end and b_start < a_end`. Это одно симметричное условие, которое покрывает частичные пересечения и вложенность в обе стороны, без перебора случаев, и не считает стык «выезд 3-го — заезд 3-го» конфликтом.'
 - h: Почему это ломается
-- p: 'Нестрогие неравенства трактуют концы как закрытые: интервалы `[1, 3]` и `[3, 5]` «делят» точку 3. Для ночей проживания это неверно: ночь 3-го принадлежит только второму гостю. Дефект проявляется только на стыках, которые встречаются в продакшене каждый день, но редко в тестовых данных.'
+- p: 'Нестрогие неравенства трактуют концы как закрытые: интервалы `[1, 3]` и `[3, 5]` «делят» точку 3. Для ночей проживания это неверно: бронь `[1, 3)` — ночи 1-го и 2-го, а ночь 3-го принадлежит только второму гостю. Дефект проявляется только на стыках, которые в продакшене встречаются каждый день, но редко попадают в тестовые данные.'
+- h: Случаи пересечения
+- p: |-
+    Как три версии условия отвечают на четыре класса пар (проверка в обе стороны, `overlaps(A, B)` и `overlaps(B, A)`):
+
+    | Случай | Пара | Было `<=` | «Начало внутри» | Строгое `<` |
+    |---|---|---|---|---|
+    | стык | [1,3) и [3,5) | конфликт | ок | ок |
+    | частично | [1,4) и [3,6) | ок | одна сторона | ок |
+    | вложение | [1,10) и [3,5) | ок | одна сторона | ок |
+    | раздельно | [1,2) и [5,6) | ок | ок | ок |
+- p: 'Строгое условие — это отрицание «не пересекаются»: два полуоткрытых интервала не пересекаются тогда и только тогда, когда один заканчивается не позже начала другого (`a_end <= b_start or b_end <= a_start`). Отрицание по закону де Моргана даёт `a_start < b_end and b_start < a_end`.'
 - h: 'Воспроизведение: тест до патча'
 - p: 'Прогон исходного модуля даёт падения: `test_back_to_back_is_not_overlap`, `test_book_adjacent_allowed_and_overlap_rejected`. Падает проверка стыка в обе стороны и сценарий бронирования, который должен принять соседнюю бронь. Тесты на частичное пересечение, вложенность и непересекающиеся интервалы проходят на исходном коде и ограждают правку: смена неравенств не должна их сломать.'
 - h: Минимальный патч
-- code: '-     return a_start <= b_end and b_start <= a_end
-
-    +     return a_start < b_end and b_start < a_end
-
-    '
-  lang: text
-- p: 'Инвариант: два полуоткрытых интервала не пересекаются тогда и только тогда, когда один заканчивается не позже начала другого. Отрицание этого даёт строгую форму. Проверка симметрична по аргументам, а точек сравнения всего две. В тестах стоит сделать случайное сравнение с множествами целых точек: `set(range(a, b)) & set(range(c, d))`.'
+- code: |
+    def overlaps(a_start, a_end, b_start, b_end):
+        return a_start < b_end and b_start < a_end
+  lang: python
+- p: 'Проверка симметрична по аргументам, а точек сравнения всего две. В тестах полезно добавить случайное сравнение с множествами целых точек: `bool(set(range(a, b)) & set(range(c, d)))` — это независимое определение пересечения полуоткрытых целых интервалов.'
 - h: Типичный неверный патч от AI
-- p: 'Ассистент понимает, что «стык не пересечение», и переписывает условие так, чтобы проверять, что начало второго лежит внутри первого: `a_start <= b_start < a_end`. Стык теперь проходит и частичное пересечение справа тоже, но не работает, когда второй интервал начинается раньше первого или охватывает его. падают `test_partial_overlap`, `test_containment_both_ways` и сценарий `book` (на `overlaps(3, 6, 1, 4)` и `overlaps(3, 5, 1, 10)`). Условие «начало внутри» не симметрично и покрывает только половину случаев.'
-- code: "SRC = r'''def overlaps(a_start, a_end, b_start, b_end):\n    return a_start <= b_end and b_start <= a_end\n\n\ndef book(bookings, start, end):\n    if end <= start:\n        raise ValueError(\"empty range\")\n    if any(overlaps(start, end, s, e) for s, e in bookings):\n        raise ValueError(\"conflict\")\n    bookings.append((start, end))\n    return bookings\n'''\ndef test_back_to_back_is_not_overlap(ns):\n    assert ns[\"overlaps\"](1, 3, 3, 5) is False\n    assert ns[\"overlaps\"](3, 5, 1, 3) is False\n\n\ndef test_partial_overlap(ns):\n    assert ns[\"overlaps\"](1, 4, 3, 6) is True\n    assert ns[\"overlaps\"](3, 6, 1, 4) is True\n\n\ndef test_containment_both_ways(ns):\n    assert ns[\"overlaps\"](1, 10, 3, 5) is True\n    assert ns[\"overlaps\"](3, 5, 1, 10) is True\n\n\ndef test_disjoint(ns):\n    assert ns[\"overlaps\"](1, 2, 5, 6) is False\n\n\ndef test_book_adjacent_allowed_and_overlap_rejected(ns):\n    b = [(1, 3)]\n    ns[\"book\"](b, 3, 5)\n    assert b == [(1,\
-    \ 3), (3, 5)]\n    try:\n        ns[\"book\"](b, 4, 6)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(\"overlap accepted\")\n    assert b == [(1, 3), (3, 5)]\n\n\nALL = [test_back_to_back_is_not_overlap, test_partial_overlap, test_containment_both_ways, test_disjoint, test_book_adjacent_allowed_and_overlap_rejected]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''    return a_start <= b_end and b_start <= a_end''', r'''    return a_start < b_end and b_start < a_end'''),\n]\nBAD = [\n    (r'''    return a_start <= b_end and b_start <= a_end''', r'''    return a_start <= b_start < a_end'''),\n]\nassert failing(SRC) == {'test_back_to_back_is_not_overlap',\
-    \ 'test_book_adjacent_allowed_and_overlap_rejected'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_book_adjacent_allowed_and_overlap_rejected', 'test_containment_both_ways', 'test_partial_overlap'}\nprint(\"ok\")\n"
+- p: 'Ассистент понимает, что «стык не пересечение», и переписывает условие как «начало второго лежит внутри первого»: `a_start <= b_start < a_end`. Стык теперь проходит, частичное пересечение справа тоже, но условие не срабатывает, когда второй интервал начинается раньше первого или охватывает его. Падают `test_partial_overlap`, `test_containment_both_ways` и сценарий `book` (на `overlaps(3, 6, 1, 4)`, `overlaps(3, 5, 1, 10)` и брони `[4, 6)` поверх `[3, 5)`). Условие «начало внутри» несимметрично и покрывает только половину случаев.'
+- code: |
+    def overlaps_v0(a_start, a_end, b_start, b_end):  # original: closed ends
+        return a_start <= b_end and b_start <= a_end
+
+
+    def overlaps_v1(a_start, a_end, b_start, b_end):  # fix: half-open [start, end)
+        return a_start < b_end and b_start < a_end
+
+
+    def overlaps_bad(a_start, a_end, b_start, b_end):  # AI: "b starts inside a"
+        return a_start <= b_start < a_end
+
+
+    def make_book(overlaps):
+        def book(bookings, start, end):
+            if end <= start:
+                raise ValueError("empty range")
+            if any(overlaps(start, end, s, e) for s, e in bookings):
+                raise ValueError("conflict")
+            bookings.append((start, end))
+            return bookings
+        return book
+
+
+    def test_back_to_back_is_not_overlap(ov):
+        assert ov(1, 3, 3, 5) is False and ov(3, 5, 1, 3) is False
+
+
+    def test_partial_overlap(ov):
+        assert ov(1, 4, 3, 6) is True and ov(3, 6, 1, 4) is True
+
+
+    def test_containment_both_ways(ov):
+        assert ov(1, 10, 3, 5) is True and ov(3, 5, 1, 10) is True
+
+
+    def test_disjoint(ov):
+        assert ov(1, 2, 5, 6) is False
+
+
+    def test_book_adjacent_allowed_and_overlap_rejected(ov):
+        book, b = make_book(ov), [(1, 3)]
+        book(b, 3, 5)
+        assert b == [(1, 3), (3, 5)]
+        try:
+            book(b, 4, 6)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("overlap accepted")
+        assert b == [(1, 3), (3, 5)]
+
+
+    ALL = [test_back_to_back_is_not_overlap, test_partial_overlap,
+           test_containment_both_ways, test_disjoint,
+           test_book_adjacent_allowed_and_overlap_rejected]
+
+
+    def failing(ov):
+        bad = set()
+        for test in ALL:
+            try:
+                test(ov)
+            except Exception:
+                bad.add(test.__name__)
+        return bad
+
+
+    assert failing(overlaps_v0) == {"test_back_to_back_is_not_overlap",
+                                    "test_book_adjacent_allowed_and_overlap_rejected"}
+    assert failing(overlaps_v1) == set()
+    assert failing(overlaps_bad) == {"test_partial_overlap",
+                                     "test_containment_both_ways",
+                                     "test_book_adjacent_allowed_and_overlap_rejected"}
+
+    for a in range(6):  # brute force against sets of integer points
+        for b in range(a + 1, 7):
+            for c in range(6):
+                for d in range(c + 1, 7):
+                    want = bool(set(range(a, b)) & set(range(c, d)))
+                    assert overlaps_v1(a, b, c, d) is want
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_back_to_back_is_not_overlap`, `test_book_adjacent_allowed_and_overlap_rejected`; патч проходит все тесты; неверный патч не проходит `test_partial_overlap`, `test_containment_both_ways`, `test_book_adjacent_allowed_and_overlap_rejected`.'
+  expect: |
+    ok
+- p: 'Скрипт проверяет три факта и перебор: исходный код падает на стыке и сценарии `book`; патч проходит все тесты и совпадает с пересечением множеств точек на всех парах интервалов в `0..6`; неверный патч не проходит тесты на частичное пересечение, вложенность и сценарий `book`.'
+- h: То же в PostgreSQL
+- p: 'В базе правило полуоткрытых интервалов встроено: `daterange(a, b)` по умолчанию имеет вид `[a, b)`, оператор `&&` проверяет пересечение, а ограничение `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` (нужно расширение `btree_gist`) не даст вставить пересекающиеся брони даже при параллельных запросах.'
+- code: |
+    SELECT daterange('2024-05-01', '2024-05-03') && daterange('2024-05-03', '2024-05-05'),
+           daterange('2024-05-01', '2024-05-04') && daterange('2024-05-03', '2024-05-06');
+  lang: sql
+  runnable: true
+  expect: |
+    f|t
 - h: Крайние случаи и варианты
-- p: '- Закрытые интервалы (включительные даты, например отпуск по дням): тогда нестрогие неравенства верны, контракт определяет форму.
-
-    - Пустые и обратные интервалы: `book` отвергает, а `overlaps` можно считать неопределённым.
-
-    - Пересечение по времени и поясам: сравниваются моменты, а не даты.
-
-    - Много броней: список с линейной проверкой или отсортированная структура с поиском за O(log n).
-
-    - Параллельные брони: проверка и вставка под одной блокировкой или ограничение `EXCLUDE` в PostgreSQL.'
+- p: |-
+    - Закрытые интервалы (включительные даты, например отпуск по дням): тогда нестрогие неравенства верны, форму определяет контракт.
+    - Пустые и обратные интервалы: `book` их отвергает, а `overlaps` для них можно считать неопределённым.
+    - Время и часовые пояса: сравниваются моменты, а не локальные даты.
+    - Много броней: вместо линейной проверки — отсортированная структура или дерево интервалов, поиск за O(log n).
+    - Параллельные брони: проверка и вставка под одной блокировкой или ограничение `EXCLUDE` в PostgreSQL, иначе два запроса пройдут проверку одновременно.
 - h: Чеклист ревью AI-патча
-- p: '- Какие интервалы используются: закрытые, полуоткрытые, открытые; записано ли это в контракте.
-
-    - Симметрична ли проверка и покрывает ли вложенность.
-
-    - Есть ли случайный тест против перебора точек.
-
+- p: |-
+    - Какие интервалы используются: закрытые, полуоткрытые, открытые; записано ли это в контракте?
+    - Симметрична ли проверка и покрывает ли вложенность?
+    - Есть ли случайный тест или перебор против множеств точек?
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
-- warning: Условие «начало второго внутри первого» выглядит как пересечение, но пропускает случаи вложенности. Используйте две строгие проверки концов.
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- warning: Условие «начало второго внутри первого» выглядит как пересечение, но пропускает случаи, когда второй интервал начинается раньше или охватывает первый. Используйте две строгие проверки концов.
 sources:
 - https://www.postgresql.org/docs/15/rangetypes.html
+- https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-EXCLUSION
 - https://docs.python.org/3/library/functions.html#any

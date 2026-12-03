@@ -6,21 +6,83 @@ companies: []
 question:
 - p: 'Два клиента одновременно прочитали счёт acc(id, balance, version) = (1, 100, 1) и хотят записать новые значения: первый — 120, второй — 90. Обновление должно проходить только если версия в базе совпадает с прочитанной, и каждое успешное обновление увеличивает версию. Покажите, что первое обновление затронет 1 строку, второе, выполненное с устаревшей версией, 0 строк, и выведите итоговое состояние счёта.'
 answer:
-- p: 'Условие версии кладём в WHERE: UPDATE acc SET balance = …, version = version + 1 WHERE id = 1 AND version = 1. Если строку уже изменили, условие ложно, обновляется 0 строк, и приложение понимает, что произошёл конфликт, и повторяет чтение с новой версией.'
-- h: Ход решения
-- p: 'Проверка и запись выполняются одним атомарным оператором, поэтому окна между «прочитал версию» и «записал» нет: под READ COMMITTED второй UPDATE дожидается завершения первого, перечитывает актуальную строку и видит версию 2, из-за чего условие не выполняется. Это избавляет от потерянных обновлений без долгих блокировок строки (в отличие от SELECT … FOR UPDATE). Число затронутых строк возвращает драйвер; в SQL его удобно получить через CTE с RETURNING и count(*). При высокой конкуренции за одну строку конфликты частые, и тогда пессимистическая блокировка выгоднее. Версию можно заменить на xmin или метку времени, но явный счётчик проще и переносимее.'
+- p: |
+    Прочитанную версию кладём в `WHERE` самого обновления: `UPDATE acc SET balance = ..., version = version + 1 WHERE id = 1 AND version = 1`. Первый клиент обновляет строку и поднимает версию до 2, у второго условие уже ложно — обновляется 0 строк. Ноль затронутых строк и есть сигнал конфликта: приложение перечитывает данные с новой версией и решает, повторить операцию или показать ошибку.
+- h: Как это работает
+- diagram: |
+    sequenceDiagram
+      participant C1 as Клиент 1
+      participant DB as acc
+      participant C2 as Клиент 2
+      C1->>DB: SELECT: balance 100, version 1
+      C2->>DB: SELECT: balance 100, version 1
+      C1->>DB: UPDATE ... WHERE version = 1
+      DB-->>C1: 1 строка, теперь version 2
+      C2->>DB: UPDATE ... WHERE version = 1
+      DB-->>C2: 0 строк: конфликт
+      C2->>DB: перечитать: 120, version 2
+      Note over C2: пересчитать и повторить<br/>или вернуть ошибку
+  caption: "Проверка версии и запись — один оператор, поэтому второй клиент не может затереть изменения первого."
+- p: |
+    Проверка и запись выполняются одним атомарным `UPDATE`, поэтому окна между «проверил версию» и «записал» нет. Если оба `UPDATE` идут одновременно, второй ждёт блокировку строки, которую держит первый. Под `READ COMMITTED` после коммита первого он перепроверяет `WHERE` на новой версии строки, видит `version = 2` и ничего не обновляет. Под `REPEATABLE READ` и `SERIALIZABLE` второй получит ошибку `could not serialize access due to concurrent update` — приложение обрабатывает её так же, повтором.
+
+    Сравнение с пессимистической блокировкой:
+
+    | | оптимистическая | SELECT ... FOR UPDATE |
+    |---|---|---|
+    | блокировка | от UPDATE до коммита | от чтения до коммита |
+    | конфликт | 0 строк, повтор | второй ждёт первого |
+    | между запросами HTTP | работает | нельзя держать |
+    | частые конфликты | много повторов | выгоднее |
+- p: |
+    Главное преимущество оптимистической схемы — она работает, когда между чтением и записью проходит много времени: пользователь открыл форму, подумал минуту и нажал «Сохранить». Держать транзакцию с `FOR UPDATE` всё это время нельзя, а версию можно отдать в форму (или в `ETag`) и проверить при сохранении.
 - h: Запрос
-- code: "CREATE TEMP TABLE acc(id int PRIMARY KEY, balance int NOT NULL, version int NOT NULL);\nINSERT INTO acc VALUES (1, 100, 1);\nWITH u AS (\n  UPDATE acc SET balance = 120, version = version + 1 WHERE id = 1 AND version = 1 RETURNING 1\n) SELECT count(*) AS first_client_rows FROM u;\nWITH u AS (\n  UPDATE acc SET balance = 90, version = version + 1 WHERE id = 1 AND version = 1 RETURNING 1\n) SELECT count(*) AS second_client_rows FROM u;\nSELECT id, balance, version FROM acc;\n"
+- code: |
+    CREATE TEMP TABLE acc(
+      id int PRIMARY KEY, balance int NOT NULL, version int NOT NULL
+    );
+    INSERT INTO acc VALUES (1, 100, 1);
+    -- клиент 1: прочитал version = 1, пишет 120
+    WITH u AS (
+      UPDATE acc SET balance = 120, version = version + 1
+      WHERE id = 1 AND version = 1
+      RETURNING 1
+    ) SELECT count(*) AS first_client_rows FROM u;
+    -- клиент 2: тоже прочитал version = 1, пишет 90
+    WITH u AS (
+      UPDATE acc SET balance = 90, version = version + 1
+      WHERE id = 1 AND version = 1
+      RETURNING 1
+    ) SELECT count(*) AS second_client_rows FROM u;
+    SELECT id, balance, version FROM acc;
   lang: sql
   runnable: true
-  expect: '1
-
+  expect: |
+    1
     0
-
     1|120|2
-
-    '
-- warning: Если version не входит в WHERE, второй клиент молча перезапишет чужое изменение. Проверку нужно делать в самом UPDATE, а не отдельным SELECT перед ним.
+- p: |
+    В приложении число затронутых строк возвращает драйвер (`cursor.rowcount` в Python, результат `executeUpdate` в JDBC), а ORM делают проверку сами: `@Version` в JPA/Hibernate, `version_id_col` в SQLAlchemy. Типичный цикл повтора:
+- code: |
+    for attempt in range(3):
+        cur.execute("SELECT balance, version FROM acc WHERE id = %s", (acc_id,))
+        balance, version = cur.fetchone()
+        cur.execute(
+            "UPDATE acc SET balance = %s, version = version + 1"
+            " WHERE id = %s AND version = %s",
+            (calc_new_balance(balance), acc_id, version),
+        )
+        if cur.rowcount == 1:
+            conn.commit()
+            break
+        conn.rollback()
+    else:
+        raise ConflictError("счёт изменился, повторите операцию")
+  lang: python
+- warning: |
+    Если `version` не входит в `WHERE`, второй клиент молча перезапишет чужое изменение (lost update). Проверять версию отдельным `SELECT` перед `UPDATE` бессмысленно: между ними успеет пройти чужая запись. И не забывайте поднимать версию во **всех** местах, которые меняют строку, включая фоновые задачи и ручные SQL-скрипты.
+- info: |
+    Уточняющие вопросы: нужна ли версия для простого пополнения счёта (нет: `SET balance = balance + 20` атомарен сам по себе, версия нужна, когда новое значение вычисляется в приложении); можно ли вместо счётчика использовать `updated_at` (можно, но метка не гарантирует уникальности: `now()` — время начала транзакции, и две записи могут получить одно значение) или системный `xmin` (работает, но непереносим и зависит от внутренностей PostgreSQL); как вернуть конфликт в REST API (`If-Match` с `ETag` и ответ 412 Precondition Failed).
 sources:
 - https://www.postgresql.org/docs/15/transaction-iso.html#XACT-READ-COMMITTED
 - https://www.postgresql.org/docs/15/sql-update.html

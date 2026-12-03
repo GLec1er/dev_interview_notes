@@ -6,19 +6,36 @@ companies: []
 question:
   - p: "Зачем добавили ExceptionGroup? Как работает except* и чем отличается от обычного except?"
 answer:
-  - p: "`ExceptionGroup` оборачивает несколько независимых исключений в одно. Нужна для конкурентного кода (`asyncio.TaskGroup`, параллельные задачи), где разные ветки падают одновременно. Синтаксис `except*` выбирает из группы подходящие по типу исключения и обрабатывает их, а остаток поднимается дальше."
+  - p: "`ExceptionGroup` (Python 3.11, PEP 654) оборачивает несколько независимых исключений в одно, чтобы ни одно не потерялось. Она нужна конкурентному коду (`asyncio.TaskGroup`, параллельные проверки, пакетная валидация), где падают сразу несколько веток. Синтаксис `except*` выбирает из группы исключения подходящего типа, обрабатывает их, а необработанный остаток поднимается дальше новой группой."
+  - h: "Зачем это понадобилось"
+  - p: "Обычное исключение одно: если две задачи упали одновременно, раньше приходилось выбирать, какую ошибку поднять, а остальные не доходили до вызывающего кода (так ведёт себя `asyncio.gather` без `return_exceptions`). Группа хранит все ошибки в `.exceptions` (группы могут быть вложенными) и общее сообщение. Обычный `except` с группой работает как с одним исключением типа `ExceptionGroup`, а `except*` заглядывает внутрь."
   - code: "def run():\n    raise ExceptionGroup(\"batch\", [\n        ValueError(\"a\"),\n        TypeError(\"b\"),\n        ValueError(\"c\"),\n    ])\n\ntry:\n    run()\nexcept* ValueError as eg:\n    print(\"values:\", [str(e) for e in eg.exceptions])\nexcept* TypeError as eg:\n    print(\"types:\", [str(e) for e in eg.exceptions])\n"
     lang: python
     runnable: true
     expect: "values: ['a', 'c']\ntypes: ['b']"
-  - h: "Остаток и разбиение"
-  - p: "Каждый `except*` получает группу того же типа, содержащую только совпавшие исключения. Если что-то не обработано, оставшиеся поднимаются новой группой с сохранением структуры и трейсбеков. Методы `split` и `subgroup` делают то же вручную."
-  - code: "eg = ExceptionGroup(\"g\", [ValueError(1), KeyError(2)])\nmatch, rest = eg.split(ValueError)\nprint(repr(match.exceptions[0]), len(rest.exceptions))\n\ntry:\n    try:\n        raise eg\n    except* ValueError:\n        print(\"handled value\")\nexcept ExceptionGroup as outer:\n    print([type(e).__name__ for e in outer.exceptions])\n"
+  - p: "В отличие от обычного `except`, здесь сработали **оба** обработчика: каждый `except*` выполняется не больше одного раза и получает группу только из совпавших исключений."
+  - h: "Как группа проходит через except*"
+  - diagram: |
+      flowchart TB
+        G["группа: V(a), T(b), V(c), K(d)"] --> E1["except* ValueError<br/>получает группу из a, c"]
+        E1 -->|остаток| E2["except* TypeError<br/>получает группу из b"]
+        E2 -->|остаток| R["группа из K(d)<br/>поднимается выше"]
+    caption: "V — ValueError, T — TypeError, K — KeyError. Каждый except* отщепляет свои исключения через split. Остаток, если он есть, поднимается новой группой с исходной структурой и трейсбеками."
+  - code: "eg = ExceptionGroup(\"g\", [ValueError(1), KeyError(2)])\nmatch, rest = eg.split(ValueError)\nprint(repr(match.exceptions[0]), len(rest.exceptions))\n\ntry:\n    try:\n        raise eg\n    except* ValueError:\n        print(\"handled value\")\nexcept ExceptionGroup as outer:\n    print([type(e).__name__ for e in outer.exceptions])\n\ntry:\n    raise ValueError(\"solo\")\nexcept* ValueError as eg:\n    print(type(eg).__name__, eg.exceptions)\n"
     lang: python
     runnable: true
-    expect: "ValueError(1) 1\nhandled value\n['KeyError']"
-  - warning: "В одном `try` нельзя смешивать `except` и `except*`. В `except*` запрещены `break`, `continue`, `return`. Обычный `except ValueError` не поймает `ExceptionGroup` с ValueError внутри, нужно `except*` или `except ExceptionGroup`."
-  - info: "Требует Python 3.11+. Для старых версий есть бэкпорт `exceptiongroup`."
+    expect: "ValueError(1) 1\nhandled value\n['KeyError']\nExceptionGroup (ValueError('solo'),)"
+  - p: "`split(тип или предикат)` возвращает пару (совпавшие, остальные), `subgroup` — только совпавшие; любая часть может быть `None`. Последний пример показывает тонкость: обычное исключение, пойманное `except*`, всё равно приходит в обработчик обёрнутым в `ExceptionGroup`, поэтому внутри всегда работайте с `eg.exceptions`."
+  - h: "asyncio.TaskGroup"
+  - code: "import asyncio\n\nasync def fail(exc):\n    await asyncio.sleep(0)\n    raise exc\n\nasync def main():\n    try:\n        async with asyncio.TaskGroup() as tg:\n            tg.create_task(fail(ValueError(\"v\")))\n            tg.create_task(fail(KeyError(\"k\")))\n            tg.create_task(asyncio.sleep(10))\n    except* ValueError as eg:\n        print(\"value:\", [str(e) for e in eg.exceptions])\n    except* KeyError as eg:\n        print(\"key:\", [repr(e) for e in eg.exceptions])\n\nasyncio.run(main())\n"
+    lang: python
+    runnable: true
+    expect: "value: ['v']\nkey: [\"KeyError('k')\"]"
+  - p: "Когда задача в `TaskGroup` падает, остальные отменяются, а все реальные ошибки (не `CancelledError`) собираются в одну `ExceptionGroup`. Обе ошибки здесь дошли до обработчиков, а долгая задача `sleep(10)` была отменена, и программа завершилась сразу."
+  - warning: "В одном `try` нельзя смешивать `except` и `except*`. Внутри `except*` запрещены `break`, `continue` и `return`, а `except* ExceptionGroup` запрещён вовсе (`TypeError`). Обычный `except ValueError` не поймает `ExceptionGroup` с `ValueError` внутри: нужен `except*` или `except ExceptionGroup`."
+  - warning: "`ExceptionGroup` принимает только наследников `Exception`: попытка положить туда `KeyboardInterrupt` даст `TypeError`. Для таких случаев есть `BaseExceptionGroup`, и `except Exception` её не поймает."
+  - info: "Требует Python 3.11+; для старых версий есть бэкпорт `exceptiongroup` с функцией `catch()` вместо синтаксиса. Уточняющие вопросы интервьюера: что получит обработчик `except*` при обычном исключении; сколько раз может выполниться один `except*`; чем `TaskGroup` отличается от `gather` при ошибках."
 sources:
   - https://docs.python.org/3/tutorial/errors.html#raising-and-handling-multiple-unrelated-exceptions
   - https://peps.python.org/pep-0654/
+  - https://docs.python.org/3/library/asyncio-task.html#task-groups

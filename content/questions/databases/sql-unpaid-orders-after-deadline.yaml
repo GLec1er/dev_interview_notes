@@ -4,25 +4,78 @@ category: databases
 difficulty: medium
 companies: []
 question:
-- p: Таблица orders(id int primary key, due_at timestamptz not null) содержит сроки оплаты, payments(id int primary key, order_id int, paid_at timestamptz not null, status text not null) — попытки оплаты. На момент T найдите заказы, срок которых строго раньше T и у которых нет успешной оплаты с paid_at ≤ T. Будущие оплаты и другие статусы игнорируйте. Пример срок 10:00, T=11:00, успешная оплата в 11:01 → заказ просрочен; успешная оплата в 11:00 → нет. Верните id по возрастанию.
+- p: Таблица orders(id int primary key, due_at timestamptz not null) содержит сроки оплаты, payments(id int primary key, order_id int, paid_at timestamptz not null, status text not null) — попытки оплаты. На момент T найдите заказы, срок которых строго раньше T и у которых нет успешной оплаты с paid_at ≤ T. Будущие оплаты и другие статусы игнорируйте. Пример — срок 10:00, T=11:00, успешная оплата в 11:01 → заказ просрочен; успешная оплата в 11:00 → нет. Верните id по возрастанию.
 answer:
-- p: Отфильтруйте срок и используйте NOT EXISTS для поиска успешной оплаты не позже момента отчёта.
-- h: Ход решения
-- p: 'Полуоткрытая логика здесь задана явно: due_at=T ещё не просрочен, а платёж в точности в T уже учитывается. NOT EXISTS проверяет наличие хотя бы одной подходящей строки и не размножает заказ при нескольких попытках. Отменённые и будущие платежи не исключают просроченный заказ. Платёж с NULL order_id не совпадает с id и не влияет на результат. Индекс payments(order_id,paid_at) с частичным условием status=''paid'' может ускорить поиск; необходимость определяется реальным планом. Времена timestamptz представляют моменты времени, независимо от отображаемой зоны.'
-- code: 'CREATE TEMP TABLE orders(id int primary key,due_at timestamptz not null);
+- p: 'Это анти-соединение: оставьте заказы с `due_at < T` и отбросьте те, для которых `NOT EXISTS` находит успешную оплату с `paid_at <= T`. Все условия «что считается оплатой» (статус и момент) должны стоять **внутри** подзапроса, иначе отменённая или будущая оплата «спасёт» заказ.'
+- h: Разбор
+- p: |
+    - **Границы.** Срок, равный T, ещё не просрочен (`due_at < T`), а платёж ровно в T уже засчитан (`paid_at <= T`). Это прямо задано условием — уточняйте такие границы на собеседовании вслух.
+    - **Почему NOT EXISTS.** Он отвечает на вопрос «есть ли хотя бы одна подходящая строка» и не размножает заказ при нескольких попытках оплаты, в отличие от `JOIN`. Планировщик PostgreSQL превращает его в Hash Anti Join или Nested Loop Anti Join.
+    - **Отменённые и будущие платежи** не проходят фильтр подзапроса, поэтому не исключают заказ: заказ 4 с отменённой оплатой просрочен.
+    - **timestamptz** хранит момент времени, поэтому сравнение не зависит от часового пояса сессии; T тоже передавайте как timestamptz с зоной.
+- p: |
+    Проверка на данных при T = 11:00:
 
-    CREATE TEMP TABLE payments(id int primary key,order_id int,paid_at timestamptz not null,status text not null);
+    | order | due_at | оплата paid | итог |
+    |---|---|---|---|
+    | 1 | 10:00 | 11:01 (после T) | просрочен |
+    | 2 | 10:00 | 11:00 (= T) | нет |
+    | 3 | 11:00 | — | срок не прошёл |
+    | 4 | 10:00 | только cancelled | просрочен |
+    | 5 | 09:00 | 09:30 | нет |
+- diagram: |
+    flowchart TB
+      A["orders"] --> B["WHERE due_at раньше T"]
+      B --> C["NOT EXISTS: payments<br/>order_id = o.id, status = paid,<br/>paid_at ≤ T"]
+      C -->|оплата нашлась| D["заказ отбрасывается"]
+      C -->|оплаты нет| E["заказ в результате"]
+  caption: "Анти-соединение: заказ остаётся, только если подходящей оплаты не существует."
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, due_at timestamptz NOT NULL);
+    CREATE TEMP TABLE payments(id int PRIMARY KEY, order_id int,
+                               paid_at timestamptz NOT NULL, status text NOT NULL);
+    INSERT INTO orders VALUES
+      (1, '2026-01-01 10:00+00'), (2, '2026-01-01 10:00+00'),
+      (3, '2026-01-01 11:00+00'), (4, '2026-01-01 10:00+00'),
+      (5, '2026-01-01 09:00+00');
+    INSERT INTO payments VALUES
+      (1, 1, '2026-01-01 11:01+00', 'paid'),
+      (2, 2, '2026-01-01 11:00+00', 'paid'),
+      (3, 4, '2026-01-01 10:30+00', 'cancelled'),
+      (4, 5, '2026-01-01 09:30+00', 'paid'),
+      (5, NULL, '2026-01-01 09:00+00', 'paid');  -- платёж без заказа
 
-    INSERT INTO orders VALUES (1,''2026-01-01 10:00+00''),(2,''2026-01-01 10:00+00''),(3,''2026-01-01 11:00+00''),(4,''2026-01-01 10:00+00'');
+    SELECT o.id
+    FROM orders o
+    WHERE o.due_at < timestamptz '2026-01-01 11:00+00'
+      AND NOT EXISTS (
+        SELECT 1
+        FROM payments p
+        WHERE p.order_id = o.id
+          AND p.status = 'paid'
+          AND p.paid_at <= timestamptz '2026-01-01 11:00+00'
+      )
+    ORDER BY o.id;
 
-    INSERT INTO payments VALUES (1,1,''2026-01-01 11:01+00'',''paid''),(2,2,''2026-01-01 11:00+00'',''paid''),(3,4,''2026-01-01 10:30+00'',''cancelled'');
-
-    SELECT o.id FROM orders o WHERE o.due_at<''2026-01-01 11:00+00''::timestamptz AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id=o.id AND p.status=''paid'' AND p.paid_at<=''2026-01-01 11:00+00''::timestamptz) ORDER BY o.id;'
+    -- ловушка: NOT IN при NULL в подзапросе не возвращает ничего
+    SELECT 'not_in_rows', count(*)
+    FROM orders o
+    WHERE o.due_at < timestamptz '2026-01-01 11:00+00'
+      AND o.id NOT IN (SELECT order_id FROM payments
+                       WHERE status = 'paid'
+                         AND paid_at <= timestamptz '2026-01-01 11:00+00');
   lang: sql
   runnable: true
-  expect: '1
-
-    4'
-- warning: Фильтр по статусу и времени должен находиться внутри NOT EXISTS. Простое отсутствие любой попытки оплаты не соответствует условию.
+  expect: |
+    1
+    4
+    not_in_rows|0
+- warning: |
+    - **NOT IN вместо NOT EXISTS.** Если подзапрос вернёт хотя бы один NULL (платёж без order_id), `id NOT IN (…)` даёт NULL для каждого заказа, и результат пуст — второй запрос выше это показывает. NOT EXISTS к NULL устойчив.
+    - **Фильтр не там.** `LEFT JOIN payments p ON p.order_id = o.id WHERE p.status = 'paid'` превращает внешнее соединение во внутреннее. Если пишете анти-соединение через `LEFT JOIN … WHERE p.id IS NULL`, условия по статусу и времени ставьте в `ON`.
+    - **Простое «нет ни одной попытки оплаты»** не соответствует условию: отменённая попытка не считается оплатой.
+- info: 'Производительность: частичный индекс `CREATE INDEX ON payments (order_id, paid_at) WHERE status = ''paid''` делает каждую проверку NOT EXISTS коротким поиском; нужен ли он, покажет EXPLAIN на реальных объёмах. Уточняющие вопросы интервьюера: что если оплата частичная и нужно сравнивать сумму; как учесть возвраты; почему NOT IN опасен.'
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/indexes-partial.html

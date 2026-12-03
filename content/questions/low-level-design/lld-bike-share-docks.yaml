@@ -4,7 +4,7 @@ category: low-level-design
 difficulty: easy
 companies: []
 question:
-- p: Спроектируйте ядро системы велопроката. У станции фиксированное число доков, в которые стоят велосипеды. Пользователь берёт велосипед на одной станции и возвращает на любой другой, где есть свободный док.
+- p: Спроектируйте ядро системы велопроката. У станции фиксированное число доков, в которые стоят велосипеды. Пользователь берёт велосипед на одной станции и возвращает на любую станцию (в том числе ту же), где есть свободный док.
 - p: '- `Network({station: capacity}, {station: [bike_ids]})`; `take(station, rider) -> bike`; `give_back(station, rider) -> bike`.
 
     - Число велосипедов на станции всегда в пределах `0..capacity`; начальная расстановка, нарушающая это, отклоняется.
@@ -22,17 +22,103 @@ answer:
 - p: '`docks[station]: deque[bike]`, `riding[rider] = bike`. Ёмкость станции хранится отдельно и не меняется. Велосипед не имеет собственной записи о своём местоположении: расположение выводится из двух структур, и значит, рассинхронизироваться нечему. Проверка `check()` убеждается, что объединение всех доков и всех поездок не содержит дублей и совпадает с исходным парком.'
 - h: Инварианты
 - p: '1) `0 <= len(docks[s]) <= capacity[s]`. 2) Множества велосипедов в доках и у пользователей не пересекаются, а их объединение равно парку. 3) У пользователя не более одного велосипеда. Из пунктов 1 и 2 следует закон сохранения: любая последовательность `take`/`give_back` не меняет размер парка.'
+- diagram: |
+    stateDiagram-v2
+        state "В доке станции" as Docked
+        state "У пользователя" as Riding
+        [*] --> Docked: начальная расстановка
+        Docked --> Riding: take, FIFO из очереди станции
+        Riding --> Docked: give_back, есть свободный док
+        Riding --> Riding: DockFull, ищет другую станцию
+  caption: Жизненный цикл велосипеда. Других состояний нет, поэтому он не может пропасть или раздвоиться.
 - h: Контракт ошибок
 - p: 'Отказ `DockFull` — штатная ситуация: приложение показывает ближайшие станции со свободными доками, а у пользователя остаётся велосипед и продолжает тикать счётчик. Отказ `StationEmpty` симметричен. Во всех отказах состояние не меняется: проверки предшествуют перемещению. Валидация начальной расстановки в конструкторе ловит ошибку конфигурации сразу, а не при первом возврате.'
 - h: Варианты и расширения
-- p: 'Балансировка парка (перевозка велосипедов фургоном) — внешняя операция, которая сохраняет те же инварианты. Бронирование дока или велосипеда на 10 минут — тот же приём, что в задаче с удержанием места: удержание уменьшает доступность без перемещения. Тарификация считает время между `take` и `give_back` из внедряемых часов.'
+- p: 'Балансировка парка (перевозка велосипедов фургоном) — внешняя операция, которая сохраняет те же инварианты. Бронирование дока или велосипеда на 10 минут — тот же приём, что в задаче с удержанием места: удержание уменьшает доступность без перемещения. Тарификация считает время между `take` и `give_back` из внедряемых часов. Один замок на сеть прост и достаточен для одной машины; при большой нагрузке — замок на станцию плюс замок на пользователя, захватываемые в фиксированном порядке, а в базе — одна транзакция на перемещение велосипеда.'
 - h: Тесты
 - p: 'FIFO-порядок выдачи; возврат в полную станцию отказан, и пользователь сохраняет велосипед; второй `take` подряд отказан; возврат без велосипеда отказан; `check()` после случайной серии операций; гонка: десять пользователей берут из станции с тремя велосипедами — успешных ровно три.'
 - h: Реализация и тесты
-- code: "import random, threading\nfrom collections import deque\n\nclass BikeError(Exception): pass\nclass StationEmpty(BikeError): pass\nclass DockFull(BikeError): pass\nclass AlreadyRiding(BikeError): pass\nclass NotRiding(BikeError): pass\nclass UnknownStation(BikeError): pass\n\nclass Network:\n    def __init__(self, caps, bikes):\n        self.cap = dict(caps)\n        self.docks = {s: deque(bikes.get(s, [])) for s in caps}\n        if any(len(d) > self.cap[s] for s, d in self.docks.items()):\n            raise ValueError(\"overfull station\")\n        self.fleet = sorted(b for d in self.docks.values() for b in d)\n        self.riding, self._lock = {}, threading.Lock()\n\n    def take(self, station, rider):\n        with self._lock:\n            if station not in self.docks:\n                raise UnknownStation(station)\n            if rider in self.riding:\n                raise AlreadyRiding(rider)\n            if not self.docks[station]:\n                raise StationEmpty(station)\n\
-    \            self.riding[rider] = self.docks[station].popleft()\n            return self.riding[rider]\n\n    def give_back(self, station, rider):\n        with self._lock:\n            if station not in self.docks:\n                raise UnknownStation(station)\n            if rider not in self.riding:\n                raise NotRiding(rider)\n            if len(self.docks[station]) >= self.cap[station]:\n                raise DockFull(station)\n            bike = self.riding.pop(rider)\n            self.docks[station].append(bike)\n            return bike\n\n    def check(self):\n        with self._lock:\n            everything = [b for d in self.docks.values() for b in d] + list(self.riding.values())\n            assert sorted(everything) == self.fleet\n            assert all(len(d) <= self.cap[s] for s, d in self.docks.items())\n\ntry: Network({\"A\": 1}, {\"A\": [1, 2]}); assert False\nexcept ValueError: pass\nn = Network({\"A\": 3, \"B\": 1}, {\"A\": [1, 2, 3], \"B\": [4]})\nassert\
-    \ n.take(\"A\", \"r1\") == 1 and n.take(\"A\", \"r2\") == 2\ntry: n.take(\"A\", \"r1\"); assert False\nexcept AlreadyRiding: pass\ntry: n.give_back(\"B\", \"r1\"); assert False        # B полна, велосипед остаётся у r1\nexcept DockFull: pass\nassert n.riding[\"r1\"] == 1\nassert n.give_back(\"A\", \"r1\") == 1 and list(n.docks[\"A\"]) == [3, 1]\ntry: n.give_back(\"A\", \"r1\"); assert False\nexcept NotRiding: pass\ntry: n.take(\"Z\", \"r9\"); assert False\nexcept UnknownStation: pass\nn.check()\nrandom.seed(2)\nfor _ in range(500):\n    st, r = random.choice(\"AB\"), random.choice([\"r1\", \"r2\", \"r3\"])\n    try:\n        n.take(st, r) if random.random() < 0.5 else n.give_back(st, r)\n    except BikeError:\n        pass\n    n.check()\nn2 = Network({\"S\": 5}, {\"S\": [1, 2, 3]}); ok = []\ndef w(i):\n    try: n2.take(\"S\", \"u%d\" % i); ok.append(i)\n    except StationEmpty: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(10)]\n[t.start() for t in ts]; [t.join()\
-    \ for t in ts]\nassert len(ok) == 3\nprint(\"ok\")\n"
+- code: |
+    import random, threading
+    from collections import deque
+
+    class BikeError(Exception): pass
+    class StationEmpty(BikeError): pass
+    class DockFull(BikeError): pass
+    class AlreadyRiding(BikeError): pass
+    class NotRiding(BikeError): pass
+    class UnknownStation(BikeError): pass
+
+    class Network:
+        def __init__(self, caps, bikes):
+            self.cap = dict(caps)
+            self.docks = {s: deque(bikes.get(s, [])) for s in caps}
+            if any(len(d) > self.cap[s] for s, d in self.docks.items()):
+                raise ValueError("overfull station")
+            self.fleet = sorted(b for d in self.docks.values() for b in d)
+            self.riding, self._lock = {}, threading.Lock()
+
+        def take(self, station, rider):
+            with self._lock:
+                if station not in self.docks:
+                    raise UnknownStation(station)
+                if rider in self.riding:
+                    raise AlreadyRiding(rider)
+                if not self.docks[station]:
+                    raise StationEmpty(station)
+                self.riding[rider] = self.docks[station].popleft()
+                return self.riding[rider]
+
+        def give_back(self, station, rider):
+            with self._lock:
+                if station not in self.docks:
+                    raise UnknownStation(station)
+                if rider not in self.riding:
+                    raise NotRiding(rider)
+                if len(self.docks[station]) >= self.cap[station]:
+                    raise DockFull(station)
+                bike = self.riding.pop(rider)
+                self.docks[station].append(bike)
+                return bike
+
+        def check(self):
+            with self._lock:
+                docked = [b for d in self.docks.values() for b in d]
+                everything = docked + list(self.riding.values())
+                assert sorted(everything) == self.fleet
+                assert all(len(d) <= self.cap[s] for s, d in self.docks.items())
+
+    try: Network({"A": 1}, {"A": [1, 2]}); assert False
+    except ValueError: pass
+    n = Network({"A": 3, "B": 1}, {"A": [1, 2, 3], "B": [4]})
+    assert n.take("A", "r1") == 1 and n.take("A", "r2") == 2
+    try: n.take("A", "r1"); assert False
+    except AlreadyRiding: pass
+    try: n.give_back("B", "r1"); assert False        # B полна, велосипед остаётся у r1
+    except DockFull: pass
+    assert n.riding["r1"] == 1
+    assert n.give_back("A", "r1") == 1 and list(n.docks["A"]) == [3, 1]
+    try: n.give_back("A", "r1"); assert False
+    except NotRiding: pass
+    try: n.take("Z", "r9"); assert False
+    except UnknownStation: pass
+    n.check()
+    random.seed(2)
+    for _ in range(500):
+        st, r = random.choice("AB"), random.choice(["r1", "r2", "r3"])
+        try:
+            n.take(st, r) if random.random() < 0.5 else n.give_back(st, r)
+        except BikeError:
+            pass
+        n.check()
+    n2 = Network({"S": 5}, {"S": [1, 2, 3]}); ok = []
+    def w(i):
+        try: n2.take("S", "u%d" % i); ok.append(i)
+        except StationEmpty: pass
+    ts = [threading.Thread(target=w, args=(i,)) for i in range(10)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(ok) == 3
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

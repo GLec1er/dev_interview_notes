@@ -6,11 +6,59 @@ companies: []
 question:
 - p: 'Даны sensor типа string, seq типа Int64 и value типа Float64. Ключи заполнены, seq уникален внутри sensor. Отсортируйте по seq и для каждой строки найдите среднее среди неё и двух предыдущих строк датчика, игнорируя NA; если все три значения NA, результат NA. Верните исходный порядок и индекс, столбец average типа Float64. A: значения 2, NA, 4, 6 → 2, 2, 3, 5; B с одним NA → NA. Окно определяется строками, а не временем.'
 answer:
-- p: 'В каждой отсортированной группе примените rolling(window=3, min_periods=1).mean(), затем восстановите исходный порядок. min_periods считает непустые значения: окно без наблюдений остаётся NA.'
-- h: Ход решения
-- p: До rolling сортируем по sensor и seq, поскольку порядок строк на входе не гарантирован. Размер окна равен трём строкам; пропуск занимает позицию в окне, но не участвует в среднем. Поэтому для последовательности 2, NA, 4, 6 последнее окно содержит NA, 4 и 6 и даёт 5, а не среднее всех трёх известных значений. min_periods=1 разрешает вычисление при одном известном значении, а полностью отсутствующее окно остаётся пропуском. GroupBy.transform возвращает значение для каждой исходной строки отсортированной таблицы; временная позиция восстанавливает первоначальный порядок. Дополнительная память линейна, сортировка O(n log n).
-- code: "import pandas as pd\n\ndef rolling_mean(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    ordered['average'] = ordered.groupby('sensor')['value'].transform(lambda x: x.rolling(3, min_periods=1).mean()).astype('Float64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','A','A','B'], dtype='string'), 'seq': pd.Series([1,2,3,4,1], dtype='Int64'), 'value': pd.Series([2,None,4,6,None], dtype='Float64')})\nout = rolling_mean(df)\nassert out['average'].iloc[:4].tolist() == [2,2,3,5]\nassert pd.isna(out['average'].iloc[4])\nassert rolling_mean(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Отсортируйте по `(sensor, seq)` и посчитайте `groupby("sensor")["value"].rolling(3, min_periods=1).mean()`: окно из текущей и двух предыдущих строк датчика, NA пропускаются, а окно без единого известного значения даёт NA. Затем верните результат в исходный порядок и индекс.'
+- h: Как считается окно
+- p: 'Окно `rolling(3)` определяется **строками**, а не временем: пропуск занимает позицию в окне, но не участвует в среднем. Параметр `min_periods` считает именно непустые наблюдения, поэтому `min_periods=1` разрешает среднее даже по одному известному значению, а окно из одних NA остаётся NA. groupby гарантирует, что окно не «залезет» в строки соседнего датчика, а сортировка по `seq` — что «предыдущие» значит предыдущие по последовательности, а не по положению в файле.'
+- p: |
+    Трассировка датчика A (после сортировки по seq):
+
+    | seq | value | окно | average |
+    |---|---|---|---|
+    | 1 | 2 | 2 | 2 |
+    | 2 | NA | 2, NA | 2 |
+    | 3 | 4 | 2, NA, 4 | 3 |
+    | 4 | 6 | NA, 4, 6 | 5 |
+
+    В последнем окне 2 уже выпало, NA не считается: (4 + 6) / 2 = 5. Датчик B с одним NA даёт NA.
+- p: 'Результат `groupby().rolling()` имеет MultiIndex `(sensor, исходная метка)`. Чтобы вернуть его к строкам без проблем с повторяющимся индексом, работаем на копии с позиционным индексом 0..n−1: `droplevel("sensor")` оставляет позицию, `assign` выравнивает по ней, `sort_index` восстанавливает порядок, а затем ставим `out.index = df.index`. Это векторный путь вместо `transform(lambda s: s.rolling(...))`, который вызывает Python-функцию на каждую группу. Сложность O(n log n) на сортировку, само окно линейно.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def rolling_mean(df):
+        # позиционный индекс 0..n-1 уникален, даже если исходный повторяется
+        x = df.reset_index(drop=True).sort_values(["sensor", "seq"])
+        avg = (x.groupby("sensor")["value"]
+                 .rolling(3, min_periods=1).mean()  # индекс (sensor, позиция)
+                 .droplevel("sensor"))
+        out = x.assign(average=avg.astype("Float64")).sort_index()
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame(
+        {"sensor": pd.array(["A", "B", "A", "A", "A"], dtype="string"),
+         "seq": pd.array([4, 1, 1, 3, 2], dtype="Int64"),
+         "value": pd.array([6, None, 2, 4, None], dtype="Float64")},
+        index=["x", "x", "y", "y", "z"],
+    )
+    out = rolling_mean(df)
+    print(out["average"].tolist(), out["average"].dtype)
+    print(out.index.tolist())
+    # ошибка: dropna до rolling — окно «перепрыгивает» пропуск
+    a = df[df["sensor"] == "A"].sort_values("seq")["value"]
+    print(a.dropna().rolling(3, min_periods=1).mean().tolist())
+    print(len(rolling_mean(df.iloc[:0])))
   lang: python
-- warning: 'Не удаляйте пропуски перед rolling: они занимают место в окне. При требовании окна по времени нужна другая постановка и другой индекс.'
+  runnable: true
+  expect: |-
+    [5.0, <NA>, 2.0, 3.0, 2.0] Float64
+    ['x', 'x', 'y', 'y', 'z']
+    [2.0, 3.0, 4.0]
+    0
+- warning: 'Не удаляйте пропуски перед rolling: окно начнёт брать три последних *известных* значения, и для seq=4 получится (2 + 4 + 6) / 3 = 4 вместо 5. `rolling(3)` без `min_periods` вернёт NA для первых двух строк каждой группы и для любого окна с пропуском. Без groupby окно первой строки датчика B захватит хвост датчика A.'
+- p: '**Уточняющие вопросы интервьюера.** Как требовать минимум два известных значения? (`min_periods=2`.) Как сделать окно «за последние 3 минуты», а не «3 строки»? (Временное окно `rolling("3min", on="ts")` по отсортированному времени.) Как исключить текущую строку, чтобы признак не подглядывал в целевое значение? (`closed="left"` для временного окна или `shift(1)` перед rolling.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.rolling.html
+- https://pandas.pydata.org/docs/user_guide/window.html

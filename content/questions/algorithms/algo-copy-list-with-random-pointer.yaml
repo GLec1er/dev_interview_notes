@@ -6,20 +6,98 @@ companies: []
 question:
 - p: 'Каждый узел односвязного списка содержит значение, ссылку next и ссылку random на любой узел списка или None. Постройте глубокую копию: новые узлы с теми же значениями и той же структурой ссылок; ни одна ссылка копии не должна вести к узлу оригинала. Желательно обойтись O(1) дополнительной памяти кроме самой копии. Пример: значения [7, 3, 9], random: 7 → 9, 3 → None, 9 → 7; в копии те же связи между новыми узлами.'
 answer:
-- p: Три прохода без словаря. Сначала после каждого оригинального узла вставьте его копию. Затем у копии random равно оригинальный.random.next (копия того же узла). Наконец разделите два списка обратно. Время O(n), память O(1) сверх копии.
-- h: Идея и инвариант
-- p: 'Вставка копии рядом с оригиналом превращает «карту» оригинал → копия в сам список: копия узла X — это X.next. Тогда копия случайной ссылки вычисляется без словаря: если X.random = Y, то копия X должна ссылаться на копию Y, то есть на Y.next. Важен порядок: random нельзя заполнять во время вставки, потому что цель может ещё не иметь копии. Разделение возвращает оригинальный список к исходному виду: невозможность оставить его изменённым — часть контракта. Альтернатива со словарём проще (одно сопоставление и два прохода) и допустима, если память не ограничена; её и нужно предложить первой, а затем показать оптимизацию.'
+- p: 'Простое решение — словарь «оригинал → копия» за два прохода: O(n) времени и O(n) памяти. Без словаря: вставьте копию каждого узла сразу после оригинала, затем у копии выставьте random = оригинал.random.next и в конце расплетите список на два. Время O(n), дополнительная память O(1) сверх самой копии.'
+- h: Подход со словарём
+- p: 'Главная трудность в том, что random может указывать вперёд, на узел, копии которого ещё нет. Поэтому работа делится на два прохода: первый создаёт копии всех узлов и запоминает соответствие в словаре, второй проставляет связи: `copy.next = mapping[node.next]`, `copy.random = mapping[node.random]` (для None — None). Это решение стоит предложить первым: оно короткое, не трогает оригинал и обобщается на клонирование любого графа.'
+- h: Переплетение без словаря
+- p: 'Идея: превратить словарь в саму структуру списка. Если сразу за каждым узлом X стоит его копия, то копия X — это просто `X.next`. Тогда при `X.random = Y` копия X должна ссылаться на копию Y, то есть на `Y.next`, и словарь не нужен. Важен порядок проходов: random нельзя заполнять во время вставки, потому что у цели может ещё не быть копии. Третий проход возвращает оригиналу исходные next и собирает копии в отдельный список: оставлять входной список изменённым нельзя.'
+- diagram: |
+    flowchart TB
+      A["7"] -->|next| A2["7'"]
+      A2 -->|next| B["3"]
+      B -->|next| B2["3'"]
+      B2 -->|next| C["9"]
+      C -->|next| C2["9'"]
+      A -.->|random| C
+      A2 -.->|"random = 9.next"| C2
+  caption: 'Список [7, 3, 9] после первого прохода: копия стоит сразу за оригиналом, поэтому копия цели random находится одним шагом next.'
+- p: |
+    Что меняется после каждого прохода на примере из условия:
+
+    | Проход | Действие | Результат |
+    |---|---|---|
+    | 1 | вставить копии | 7→7'→3→3'→9→9' |
+    | 2 | random копий | 7'.r=9', 3'.r=None, 9'.r=7' |
+    | 3 | расплести | 7→3→9 и 7'→3'→9' |
 - h: Код
-- code: "class Node:\n    def __init__(self, val, next=None, random=None):\n        self.val, self.next, self.random = val, next, random\n\n\ndef copy_random_list(head):\n    if head is None:\n        return None\n    cur = head\n    while cur:\n        cur.next = Node(cur.val, cur.next)\n        cur = cur.next.next\n    cur = head\n    while cur:\n        if cur.random:\n            cur.next.random = cur.random.next\n        cur = cur.next.next\n    dummy = tail = Node(0)\n    cur = head\n    while cur:\n        copy = cur.next\n        tail.next = copy\n        tail = copy\n        cur.next = copy.next\n        cur = cur.next\n    return dummy.next\n\n\na, b, c = Node(7), Node(3), Node(9)\na.next, b.next = b, c\na.random, c.random = c, a\nnew = copy_random_list(a)\nassert [n.val for n in (new, new.next, new.next.next)] == [7, 3, 9]\nassert new.random is new.next.next and new.next.random is None\nassert new.next.next.random is new\nassert new is not a and a.next is b and b.next is c and\
-    \ a.random is c\nassert copy_random_list(None) is None\nprint(\"ok\")\n"
+- code: |
+    class Node:
+        def __init__(self, val, next=None, random=None):
+            self.val, self.next, self.random = val, next, random
+
+
+    def copy_with_dict(head):
+        mapping = {None: None}
+        node = head
+        while node:
+            mapping[node] = Node(node.val)
+            node = node.next
+        node = head
+        while node:
+            mapping[node].next = mapping[node.next]
+            mapping[node].random = mapping[node.random]
+            node = node.next
+        return mapping[head]
+
+
+    def copy_random_list(head):
+        if head is None:
+            return None
+        cur = head
+        while cur:                      # 1: X -> X' -> X.next
+            cur.next = Node(cur.val, cur.next)
+            cur = cur.next.next
+        cur = head
+        while cur:                      # 2: X'.random = X.random'
+            if cur.random:
+                cur.next.random = cur.random.next
+            cur = cur.next.next
+        dummy = tail = Node(0)
+        cur = head
+        while cur:                      # 3: расплетаем
+            copy = cur.next
+            tail.next = copy
+            tail = copy
+            cur.next = copy.next
+            cur = cur.next
+        return dummy.next
+
+
+    for fn in (copy_with_dict, copy_random_list):
+        a, b, c = Node(7), Node(3), Node(9)
+        a.next, b.next = b, c
+        a.random, c.random = c, a
+        new = fn(a)
+        assert [n.val for n in (new, new.next, new.next.next)] == [7, 3, 9]
+        assert new.random is new.next.next and new.next.random is None
+        assert new.next.next.random is new
+        assert new is not a and new.next is not b and new.next.next is not c
+        assert a.next is b and b.next is c and c.next is None and a.random is c
+        assert fn(None) is None
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: ok
 - h: Сложность
-- p: Время O(n), память O(1) сверх копии.
-- warning: 'Нельзя заполнять random во время вставки копий: целевой копии может ещё не быть. После разделения проверьте, что оригинальный список восстановлен.'
+- p: |
+    | Подход | Время | Доп. память | Оригинал |
+    |---|---|---|---|
+    | Словарь | O(n) | O(n) | не меняется |
+    | Переплетение | O(n) | O(1) | меняется временно |
+    | Рекурсия + memo | O(n) | O(n) + стек | не меняется |
+- warning: 'Типичные ошибки: заполнять random во время вставки копий (цели ещё нет); забыть проверку `cur.random is None`; не восстановить next у оригинала в третьем проходе. Рекурсивное копирование на списке из 10^5 узлов упрётся в лимит глубины рекурсии Python.'
+- info: 'Уточняющие вопросы интервьюера: можно ли использовать решение с переплетением, если список одновременно читают другие потоки (нет: оригинал временно испорчен); как клонировать произвольный граф (тот же словарь плюс BFS или DFS); почему `copy.deepcopy` справился бы с циклами ссылок (он ведёт memo-словарь уже скопированных объектов), но на собеседовании его не принимают, а на длинном списке он, как и любое рекурсивное копирование, упрётся в лимит рекурсии.'
 sources:
 - https://en.wikipedia.org/wiki/Linked_list
 - https://docs.python.org/3/library/copy.html
+- https://leetcode.com/problems/copy-list-with-random-pointer/

@@ -19,15 +19,112 @@ answer:
 - p: 'Каждый вызов отменяет прежний `Timer` и создаёт новый. Но `Timer.cancel()` не останавливает функцию, которая уже начала выполняться, поэтому одной отмены недостаточно. Решение — номер поколения: каждый вызов увеличивает `gen`, а таймер передаёт «своё» поколение в `_fire`; устаревший таймер просто выходит.'
 - h: Интерфейс и состояние
 - p: 'Состояние: `gen`, `args` (последние аргументы или `None`), `timer`, `Lock`. Метод `_fire(gen)` под lock сверяет поколение и забирает аргументы; затем уже вне lock вызывает `fn`. `cancel` и `flush` тоже увеличивают поколение, чтобы нейтрализовать уже запущенный таймер.'
+- diagram: |
+    sequenceDiagram
+      participant U as Поле ввода
+      participant D as Debouncer
+      participant T1 as Таймер gen=1
+      participant T2 as Таймер gen=2
+      U->>D: d(ab), gen=1
+      D->>T1: start
+      Note over T1: срок вышел, ждёт lock
+      U->>D: d(abc), gen=2
+      D->>T1: cancel() — уже поздно
+      D->>T2: start
+      T1->>D: _fire(1)
+      D-->>T1: 1 ≠ 2, выход
+      T2->>D: _fire(2)
+      D->>U: fn(abc) вне lock
+  caption: 'Гонка, которую не ловит `cancel()`: первый таймер уже сработал, но поколение 1 устарело, и выполняются только аргументы последнего вызова.'
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: на одну серию вызовов приходится не более одного исполнения `fn`; исполняются всегда последние аргументы; после `cancel` отложенное исполнение не происходит никогда. Контракт: `flush` без отложенного вызова ничего не делает; исключения из `fn` в потоке таймера не доходят до вызывающего (их нужно логировать внутри `fn`) — это стоит прямо оговорить.'
+- p: 'Инварианты: на одну серию вызовов приходится не более одного исполнения `fn`; исполняются всегда последние аргументы; после `cancel` отложенное исполнение не происходит никогда. Контракт: `flush` без отложенного вызова ничего не делает; исключения из `fn` в потоке таймера не доходят до вызывающего: они уходят в `threading.excepthook` (по умолчанию трейсбек в stderr), поэтому их нужно ловить и логировать внутри `fn` или в обёртке. При `flush` исключение, наоборот, летит прямо в вызывающий код — это стоит оговорить.'
 - h: Конкурентность
-- p: Таймеры работают в отдельных потоках, поэтому состояние защищено `Lock`. Таймер помечен `daemon`, чтобы не держать процесс при выходе. Вызов `fn` вне lock важен для реентерабельности и чтобы медленный обработчик не блокировал новые вызовы. Поток на каждый вызов дорог при тысячах вызовов в секунду; тогда один планировщик (см. задачу про delayed scheduler) вместо `Timer`.
+- p: 'Таймеры работают в отдельных потоках, поэтому состояние защищено `Lock`. Таймер помечен `daemon`, чтобы не держать процесс при выходе. Вызов `fn` вне lock важен для реентерабельности и чтобы медленный обработчик не блокировал новые вызовы. Учтите, что `fn` может исполняться одновременно в двух потоках: `flush` в потоке вызывающего, пока предыдущий `fn` ещё работает в потоке таймера; если это недопустимо, нужен отдельный lock на исполнение. Поток на каждый вызов дорог при тысячах вызовов в секунду; тогда один планировщик (см. задачу про delayed scheduler) вместо `Timer`.'
 - h: Тесты
 - p: 'Пять быстрых вызовов подряд: сразу `fn` не вызвана, затем один вызов с последним аргументом (ждём `Event`, а не спим). `cancel` после вызова — нет исполнения; `flush` — исполнение сразу; `flush` на пустом — ничего. Гонку моделируем напрямую: запоминаем старое поколение и вызываем `_fire(stale)` — ничего не происходит. После `cancel` ждём дольше `delay` и убеждаемся, что вызова нет.'
-- code: "import threading\n\n\nclass Debouncer:\n    \"\"\"fn вызывается один раз через delay после последнего вызова, с его аргументами.\"\"\"\n\n    def __init__(self, delay, fn):\n        self._delay, self._fn = delay, fn\n        self._lock = threading.Lock()\n        self._gen, self._args, self._timer = 0, None, None\n\n    def __call__(self, *args):\n        with self._lock:\n            if self._timer:\n                self._timer.cancel()\n            self._gen += 1  # поколение отсекает таймер, который уже стартовал и cancel не остановит\n            self._args = args\n            self._timer = threading.Timer(self._delay, self._fire, (self._gen,))\n            self._timer.daemon = True\n            self._timer.start()\n\n    def _fire(self, gen):\n        with self._lock:\n            if gen != self._gen or self._args is None:\n                return\n            args, self._args, self._timer = self._args, None, None\n        self._fn(*args)  # вызываем вне lock: fn может сама\
-    \ дёрнуть debouncer\n\n    def cancel(self):\n        with self._lock:\n            self._gen += 1\n            self._args = None\n            if self._timer:\n                self._timer.cancel()\n                self._timer = None\n\n    def flush(self):\n        with self._lock:\n            args, self._args = self._args, None\n            self._gen += 1\n            if self._timer:\n                self._timer.cancel()\n                self._timer = None\n        if args is not None:\n            self._fn(*args)\n\n\ngot, done = [], threading.Event()\ndef sink(*a):\n    got.append(a); done.set()\n\nd = Debouncer(0.05, sink)\nfor i in range(5):\n    d(i)\nassert got == []                       # сразу ничего не вызвано\nassert done.wait(2)\nassert got == [(4,)]                   # одна доставка с последними аргументами\n\ngot.clear(); done.clear()\nd(\"x\"); d.cancel()\nd(\"y\"); d.flush()\nassert got == [(\"y\",)]                 # cancel сбросил \"x\"; flush выполнил \"y\" немедленно\n\
-    d.flush()                              # пустой flush ничего не делает\nassert got == [(\"y\",)]\n\nd(\"z\"); stale = d._gen - 1\nd._fire(stale)                         # «опоздавший» таймер старого поколения игнорируется\nassert got == [(\"y\",)]\nd.cancel()\n\nimport time; time.sleep(0.15)\nassert got == [(\"y\",)]                 # после cancel таймер не сработал\ngot.clear(); done.clear()\nd(\"again\"); assert done.wait(2) and got == [(\"again\",)]\nprint(\"ok\")\n"
+- code: |
+    import threading
+    import time
+
+
+    class Debouncer:
+        """fn вызывается один раз через delay после последнего вызова."""
+
+        def __init__(self, delay, fn):
+            self._delay, self._fn = delay, fn
+            self._lock = threading.Lock()
+            self._gen, self._args, self._timer = 0, None, None
+
+        def __call__(self, *args):
+            with self._lock:
+                if self._timer:
+                    self._timer.cancel()
+                self._gen += 1  # старый таймер, уже вошедший в _fire, станет устаревшим
+                self._args = args
+                self._timer = threading.Timer(self._delay, self._fire, (self._gen,))
+                self._timer.daemon = True
+                self._timer.start()
+
+        def _fire(self, gen):
+            with self._lock:
+                if gen != self._gen or self._args is None:
+                    return  # опоздавший таймер: его вызов уже вытеснен
+                args, self._args, self._timer = self._args, None, None
+            self._fn(*args)  # вне lock: fn может сама вызвать debouncer
+
+        def _take(self):
+            """Под lock: сбросить ожидание, вернуть отложенные аргументы."""
+            args, self._args = self._args, None
+            self._gen += 1
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
+            return args
+
+        def cancel(self):
+            with self._lock:
+                self._take()
+
+        def flush(self):
+            with self._lock:
+                args = self._take()
+            if args is not None:
+                self._fn(*args)
+
+
+    got, done = [], threading.Event()
+
+
+    def sink(*a):
+        got.append(a)
+        done.set()
+
+
+    d = Debouncer(0.05, sink)
+    for i in range(5):
+        d(i)
+    assert got == []                 # сразу ничего не вызвано
+    assert done.wait(2)
+    assert got == [(4,)]             # одна доставка с последними аргументами
+
+    got.clear(); done.clear()
+    d("x"); d.cancel()
+    d("y"); d.flush()
+    assert got == [("y",)]           # cancel сбросил "x", flush выполнил "y" сразу
+    d.flush()                        # пустой flush ничего не делает
+    assert got == [("y",)]
+
+    d("z"); stale = d._gen - 1
+    d._fire(stale)                   # таймер старого поколения игнорируется
+    assert got == [("y",)]
+    d.cancel()
+    time.sleep(0.15)
+    assert got == [("y",)]           # после cancel таймер не сработал
+
+    got.clear(); done.clear()
+    d("again")
+    assert done.wait(2) and got == [("again",)]
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

@@ -12,10 +12,33 @@ companies:
 question:
   - p: "Спроектируйте кэш фиксированной ёмкости с операциями get(key) и put(key, value), работающими за O(1). При переполнении вытесняется элемент, к которому дольше всего не обращались."
 answer:
-  - p: "Нужны две структуры: хеш-таблица для поиска ключа за O(1) и список порядка использования, из которого можно убрать любой узел и добавить в конец за O(1). Классика: словарь плюс двусвязный список. В Python роль обеих выполняет collections.OrderedDict с методами move_to_end и popitem."
-  - h: Идея решения
-  - p: "При каждом обращении (get или put существующего ключа) ключ перемещается в конец, как самый свежий. При вставке сверх ёмкости удаляется ключ из начала, самый давний. Если нужно показать, что вы понимаете механику, реализуйте двусвязный список с фиктивными головой и хвостом (sentinel), чтобы не обрабатывать краевые случаи пустого списка. Для готового решения есть functools.lru_cache."
-  - h: Код
+  - p: "Нужны две структуры: хеш-таблица «ключ → узел» для поиска за O(1) и двусвязный список в порядке использования, из которого любой узел вынимается и вставляется в конец за O(1). При обращении узел переезжает в конец (самый свежий), при переполнении удаляется узел из начала (самый давний). В Python обе роли совмещает collections.OrderedDict с move_to_end и popitem(last=False)."
+  - h: Как устроено
+  - diagram: |
+      flowchart TB
+        M["dict: ключ → узел"]
+        H["head (заглушка)"] --> A["узел 3: самый давний"]
+        A --> B["узел 1"]
+        B --> C["узел 4: самый свежий"]
+        C --> T["tail (заглушка)"]
+        M -.-> A
+        M -.-> B
+        M -.-> C
+    caption: "Словарь даёт прямой доступ к узлу, список хранит порядок. Связи в списке двусторонние (prev и next), стрелки показывают только next."
+  - p: "Почему именно двусвязный список: чтобы вынуть узел из середины за O(1), нужно знать его предыдущего соседа, а односвязный список заставит искать его проходом. Узел хранит и ключ: при вытеснении из начала списка нужно удалить запись и из словаря. Фиктивные head и tail (sentinel) убирают краевые случаи: у любого настоящего узла всегда есть оба соседа, поэтому вставка и удаление пишутся без проверок на None."
+  - p: |
+      Трассировка с ёмкостью 2 (порядок слева направо: от давнего к свежему):
+
+      | Операция | Результат | Порядок после |
+      |---|---|---|
+      | put(1, 1) | — | 1 |
+      | put(2, 2) | — | 1, 2 |
+      | get(1) | 1 | 2, 1 |
+      | put(3, 3) | вытеснен 2 | 1, 3 |
+      | get(2) | −1 | 1, 3 |
+      | put(4, 4) | вытеснен 1 | 3, 4 |
+      | get(3) | 3 | 4, 3 |
+  - h: Код на OrderedDict
   - code: |
       from collections import OrderedDict
 
@@ -53,10 +76,86 @@ answer:
       1
       -1
       -1 3 4
+  - h: Код на словаре и двусвязном списке
+  - p: "На собеседовании часто просят обойтись без OrderedDict, чтобы увидеть работу с указателями. Ниже ручная версия, сверенная на случайных операциях с наивной моделью на списке."
+  - code: |
+      import random
+
+
+      class Node:
+          __slots__ = ("key", "val", "prev", "next")
+
+          def __init__(self, key=None, val=None):
+              self.key, self.val = key, val
+              self.prev = self.next = None
+
+
+      class LRUCache:
+          def __init__(self, capacity):
+              self.cap = capacity
+              self.map = {}
+              self.head, self.tail = Node(), Node()  # head.next — самый давний
+              self.head.next, self.tail.prev = self.tail, self.head
+
+          def _unlink(self, node):
+              node.prev.next, node.next.prev = node.next, node.prev
+
+          def _append(self, node):  # вставка перед tail — самый свежий
+              node.prev, node.next = self.tail.prev, self.tail
+              self.tail.prev.next = node
+              self.tail.prev = node
+
+          def get(self, key):
+              node = self.map.get(key)
+              if node is None:
+                  return -1
+              self._unlink(node)
+              self._append(node)
+              return node.val
+
+          def put(self, key, value):
+              node = self.map.get(key)
+              if node is not None:
+                  node.val = value
+                  self._unlink(node)
+              else:
+                  node = self.map[key] = Node(key, value)
+              self._append(node)
+              if len(self.map) > self.cap:
+                  old = self.head.next
+                  self._unlink(old)
+                  del self.map[old.key]
+
+
+      random.seed(4)
+      for _ in range(300):
+          cap = random.randint(0, 4)
+          fast, model = LRUCache(cap), []  # model: [(key, val)] от давнего к свежему
+          for _ in range(40):
+              k = random.randint(0, 6)
+              pos = next((i for i, (mk, _) in enumerate(model) if mk == k), None)
+              if random.random() < 0.5:
+                  want = -1 if pos is None else model[pos][1]
+                  if pos is not None:
+                      model.append(model.pop(pos))
+                  assert fast.get(k) == want
+              else:
+                  v = random.randint(0, 99)
+                  if pos is not None:
+                      model.pop(pos)
+                  model.append((k, v))
+                  if len(model) > cap:
+                      model.pop(0)
+                  fast.put(k, v)
+      print("ok")
+    lang: python
+    runnable: true
+    expect: |
+      ok
   - h: Сложность
-  - p: "get и put работают за O(1), память O(capacity)."
-  - warning: "Забытое обновление порядка при put существующего ключа или при get самая частая ошибка. Обычный dict в Python 3.7+ тоже хранит порядок вставки, но не умеет перемещать ключ в конец за O(1), поэтому нужен OrderedDict. Для многопоточного кода понадобится блокировка."
-  - info: "Вопросы продолжения: LFU-кэш (вытеснение по частоте), TTL-кэш, потокобезопасная версия, распределённый кэш."
+  - p: "get и put работают за O(1) в среднем (хеш-таблица), память O(capacity)."
+  - warning: "Самая частая ошибка — забыть обновить порядок при get или при put существующего ключа. Вторая — не хранить ключ в узле и не суметь удалить вытесненную запись из словаря. Обычный dict в Python 3.7+ хранит порядок вставки, и d[k] = d.pop(k) переносит ключ в конец, но удаление самого старого через next(iter(d)) не гарантирует O(1) и выглядит как трюк; OrderedDict выражает эти операции прямо. functools.lru_cache — декоратор для мемоизации функций, а не кэш с произвольными get/put."
+  - info: "Вопросы продолжения: потокобезопасность (один Lock вокруг get и put — get тоже меняет порядок, поэтому нужна блокировка и на чтение); LFU-кэш (вытеснение по частоте, словарь частота → OrderedDict); TTL поверх LRU; распределённый кэш (шардирование по хешу ключа, у каждого шарда свой LRU)."
 sources:
   - https://leetcode.com/problems/lru-cache/
   - https://docs.python.org/3/library/collections.html#collections.OrderedDict

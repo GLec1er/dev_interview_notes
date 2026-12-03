@@ -6,40 +6,77 @@ companies: []
 question:
 - p: 'Даны events (event_id int64, ts datetime64[ns], sensor string) и readings (ts datetime64[ns], sensor string, value Float64). Для каждого события найдите последнее показание того же датчика не позже события, но не старше 10 минут. Если такого нет, value должен быть NA. Верните event_id и value в порядке событий. Пример: показание за 4 минуты до события подходит, за 15 минут — нет, показание другого датчика не учитывается.'
 answer:
-- p: Отсортируйте обе таблицы по времени и вызовите pd.merge_asof с by="sensor", direction="backward" и tolerance=pd.Timedelta("10min"). Затем верните порядок событий по event_id или исходному индексу.
-- h: Ход решения
-- p: 'merge_asof — соединение по ближайшему ключу: для каждой левой строки берётся последняя правая со временем не позже левого. Параметр by ограничивает поиск одним датчиком, tolerance отсекает слишком старые показания, а при отсутствии пары значение остаётся NA. Обе таблицы должны быть отсортированы по ключу времени, иначе pandas выбросит ошибку. После соединения порядок строк соответствует отсортированной левой таблице, поэтому для сохранения исходного порядка запоминаем исходный индекс и сортируем по нему. Равное время считается подходящим при allow_exact_matches=True (по умолчанию). Тип value остаётся Float64, потому что пропуски сохраняют nullable-тип.'
+- p: 'Это задача на `pd.merge_asof`: соединение не по равенству, а по ближайшему ключу. С `on="ts"`, `by="sensor"`, `direction="backward"` и `tolerance=pd.Timedelta("10min")` каждое событие получает последнее показание своего датчика с ts ≤ ts события и не старше 10 минут, иначе NA. Функция требует сортировки по ts, поэтому исходный порядок событий запоминаем и восстанавливаем после соединения.'
+- h: Как работает merge_asof
+- p: |-
+    Это «нечёткое» левое соединение. Для каждой левой строки pandas ищет одну правую строку:
+
+    - `on="ts"` — ключ, по которому ищется ближайшее значение; обе таблицы должны быть отсортированы по нему глобально, иначе `ValueError: left keys must be sorted`;
+    - `by="sensor"` — точное совпадение, поиск идёт только среди показаний того же датчика;
+    - `direction="backward"` — берётся последнее показание с ts ≤ ts события (`forward` — первое после, `nearest` — ближайшее в любую сторону);
+    - `tolerance` — максимальный разрыв, граница включительно: показание ровно за 10 минут подходит;
+    - `allow_exact_matches=True` (по умолчанию) — показание в ту же секунду тоже подходит.
+
+    Каждой левой строке достаётся не больше одной правой, поэтому строк в результате ровно столько, сколько событий, и размножения не бывает. Сортировка стоит O((n + m) log(n + m)), сам проход по двум отсортированным таблицам линейный, O(n + m), — против O(n·m) у cross join с фильтром.
+- p: |-
+    Трассировка примера из кода (показания датчика a: 10:00, 10:06, 10:15):
+
+    | event | ts | sensor | ближайшее ≤ ts | value |
+    |---|---|---|---|---|
+    | 1 | 10:10 | a | 10:06, 4 мин | 1.5 |
+    | 2 | 10:30 | a | 10:15, 15 мин | NA |
+    | 3 | 10:12 | b | нет показаний b | NA |
+    | 4 | 09:00 | a | раньше ничего | NA |
+    | 5 | 10:25 | a | 10:15, ровно 10 мин | 2.5 |
 - code: |
     import pandas as pd
 
 
     def attach_reading(events, readings):
-        left = events.reset_index().sort_values("ts")
+        left = events.assign(_pos=range(len(events))).sort_values("ts")
         right = readings.sort_values("ts")
-        merged = pd.merge_asof(left, right, on="ts", by="sensor", direction="backward",
-                               tolerance=pd.Timedelta("10min"))
-        merged = merged.sort_values("index").reset_index(drop=True)
+        merged = pd.merge_asof(
+            left,
+            right,
+            on="ts",
+            by="sensor",
+            direction="backward",
+            tolerance=pd.Timedelta("10min"),
+        )
+        merged = merged.sort_values("_pos").set_axis(events.index)
         return merged[["event_id", "value"]]
 
 
+    ts = ["10:10", "10:30", "10:12", "09:00", "10:25"]
     events = pd.DataFrame({
-        "event_id": pd.Series([1, 2, 3, 4], dtype="int64"),
-        "ts": pd.to_datetime(["2026-01-01 10:10", "2026-01-01 10:30", "2026-01-01 10:12", "2026-01-01 09:00"]),
-        "sensor": pd.Series(["a", "a", "b", "a"], dtype="string"),
+        "event_id": pd.Series([1, 2, 3, 4, 5], dtype="int64"),
+        "ts": pd.to_datetime(["2026-01-01 " + t for t in ts]).astype("datetime64[ns]"),
+        "sensor": pd.Series(["a", "a", "b", "a", "a"], dtype="string"),
     })
     readings = pd.DataFrame({
-        "ts": pd.to_datetime(["2026-01-01 10:06", "2026-01-01 10:15", "2026-01-01 10:00"]),
+        "ts": pd.to_datetime(["2026-01-01 10:06", "2026-01-01 10:15", "2026-01-01 10:00"])
+        .astype("datetime64[ns]"),
         "sensor": pd.Series(["a", "a", "a"], dtype="string"),
         "value": pd.Series([1.5, 2.5, 0.5], dtype="Float64"),
     })
     res = attach_reading(events, readings)
-    assert res["event_id"].tolist() == [1, 2, 3, 4]
-    assert res["value"].iloc[0] == 1.5
-    assert pd.isna(res["value"].iloc[1]) and pd.isna(res["value"].iloc[2]) and pd.isna(res["value"].iloc[3])
-    assert str(res["value"].dtype) == "Float64"
-    print("ok")
+    print(res["event_id"].tolist(), res["value"].tolist(), res["value"].dtype)
   lang: python
-- warning: Неотсортированные таблицы приводят к ошибке merge_asof. Без by показание чужого датчика может «подойти». Без tolerance подтянется сколь угодно старое значение.
+  runnable: true
+  expect: '[1, 2, 3, 4, 5] [1.5, <NA>, <NA>, <NA>, 2.5] Float64'
+- p: 'Служебная колонка `_pos` надёжнее, чем `reset_index()`: она не зависит от имени и уникальности исходного индекса, а `set_axis(events.index)` возвращает индекс событий. Пропуски в value остаются nullable `Float64`, без превращения в float64 с NaN.'
+- h: Подводные камни
+- warning: |-
+    - Без сортировки по ts merge_asof падает; сортировать нужно по ключу `on` целиком, а не внутри групп `by`.
+    - NaT в ключе `on` левой таблицы вызывает ошибку: такие события отделите заранее и допишите с NA.
+    - Типы ключей должны совпадать до разрешения: в pandas 3 `pd.to_datetime` по умолчанию даёт `datetime64[us]`, и соединение с колонкой `datetime64[ns]` падает с `MergeError: incompatible merge keys`. Приводите обе стороны к одному типу.
+    - Без `by` подойдёт показание чужого датчика, без `tolerance` — сколь угодно старое.
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «А если нужно ближайшее в обе стороны?» — `direction="nearest"`.
+    - «Показание в ту же секунду не считается?» — `allow_exact_matches=False`.
+    - «Как сделать то же в SQL?» — `LEFT JOIN LATERAL (... WHERE r.sensor = e.sensor AND r.ts <= e.ts AND r.ts >= e.ts - interval '10 min' ORDER BY r.ts DESC LIMIT 1) ON true`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html
 - https://pandas.pydata.org/docs/user_guide/merging.html#merging-merge-asof

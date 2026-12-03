@@ -19,20 +19,106 @@ question:
 answer:
 - p: 'Купон — запись со счётчиками `used` и `by_user`. Погашение — единая критическая секция, где проверки и увеличение счётчиков неделимы. Связь «заказ — погашение» (`order_id -> (code, user, discount)`) даёт идемпотентность и возможность отмены: возвращаем в лимиты ровно то, что списали.'
 - h: Состояние и интерфейс
-- p: '`coupons[code]` с параметрами и счётчиками, `redemptions[order_id]` с тем, что было погашено. Счётчик на пользователя — `Counter`. Скидка не может превышать сумму заказа: итоговая сумма заказа `amount - discount` не должна уходить в минус, поэтому возвращаем `min(discount, amount)`, но лимиты расходуем как за одно использование.'
+- p: '`coupons[code]` с параметрами и счётчиками, `redemptions[order_id]` с тем, что было погашено. Счётчик на пользователя — `Counter`. Скидка не может превышать сумму заказа: итоговая сумма заказа `amount - discount` не должна уходить в минус, поэтому возвращаем `min(discount, amount)`, но лимиты расходуем как за одно использование. Фактическую скидку запоминаем в погашении: повтор отдаёт ровно её, даже если клиент прислал другую сумму.'
 - h: Инварианты
 - p: '`used <= total` и `by_user[u] <= per_user` всегда, а `used == sum(by_user.values()) == число активных погашений`. Отмена уменьшает оба счётчика одновременно. Из инвариантов следуют тесты: после любой последовательности операций сумма расходов равна числу записей в `redemptions`.'
 - h: Контракт ошибок
 - p: 'Отказы разделены на иерархию `CouponError`, потому что интерфейс реагирует по-разному: `NotActive` — «акция закончилась», `MinAmount` — «добавьте товаров на N», `LimitExhausted` — «купоны закончились», `UserLimit` — «вы уже использовали». Порядок проверок фиксируем: иначе при нескольких нарушениях сообщение зависит от случайных деталей реализации.'
+- p: |
+    Порядок проверок внутри одной критической секции:
+
+    | шаг | проверка | отказ |
+    |---|---|---|
+    | 0 | `order_id` уже погашен | та же скидка или `OrderConflict` |
+    | 1 | код существует | `UnknownCoupon` |
+    | 2 | `start ≤ now < end` | `NotActive` |
+    | 3 | `amount ≥ min_amount` | `MinAmount` |
+    | 4 | `used < total` | `LimitExhausted` |
+    | 5 | `by_user[u] < per_user` | `UserLimit` |
+    | 6 | всё прошло | `used += 1`, `by_user[u] += 1` |
 - h: Конкуренция и идемпотентность
-- p: 'Гонка за последние купоны возникает при проверке `used < total` отдельно от `used += 1`. Под одним замком или `UPDATE coupons SET used = used + 1 WHERE code = ? AND used < total` с проверкой числа затронутых строк она исчезает. Идемпотентность по `order_id` нужна из-за повторов запросов сети: клиент, не получивший ответ, повторяет и не должен потратить второй купон.'
+- p: 'Гонка за последние купоны возникает при проверке `used < total` отдельно от `used += 1`. Под одним замком или `UPDATE coupons SET used = used + 1 WHERE code = ? AND used < total` с проверкой числа затронутых строк она исчезает. Идемпотентность по `order_id` нужна из-за повторов запросов сети: клиент, не получивший ответ, повторяет и не должен потратить второй купон. Повтор проверяется первым, поэтому он отдаёт ту же скидку даже после закрытия окна. В базе всё делается в одной транзакции: уникальный ключ на `order_id` в таблице погашений даёт идемпотентность, а персональный лимит — условное обновление счётчика в строке `(code, user)` (`... WHERE used < per_user`) или блокировка строки купона `SELECT ... FOR UPDATE` перед проверками.'
 - h: Тесты
 - p: Границы окна (`start` включительно, `end` исключительно), минимальная сумма «ровно», повтор по `order_id`, конфликт `order_id`, отмена с возвратом лимита, гонка из 30 потоков.
 - h: Реализация и тесты
-- code: "import threading\nfrom collections import Counter\n\nclass CouponError(Exception): pass\nclass UnknownCoupon(CouponError): pass\nclass NotActive(CouponError): pass\nclass MinAmount(CouponError): pass\nclass LimitExhausted(CouponError): pass\nclass UserLimit(CouponError): pass\nclass OrderConflict(CouponError): pass\n\nclass Coupons:\n    def __init__(self):\n        self._c, self._r, self._lock = {}, {}, threading.Lock()\n\n    def add(self, code, start, end, discount, min_amount, total, per_user):\n        self._c[code] = dict(start=start, end=end, disc=discount, min=min_amount,\n                             total=total, per=per_user, used=0, by=Counter())\n\n    def redeem(self, code, user, order_id, amount, now):\n        with self._lock:\n            if order_id in self._r:\n                if self._r[order_id][:2] != (code, user):\n                    raise OrderConflict(order_id)\n                return min(self._r[order_id][2], amount)\n            c = self._c.get(code)\n\
-    \            if c is None:\n                raise UnknownCoupon(code)\n            if not c[\"start\"] <= now < c[\"end\"]:\n                raise NotActive(code)\n            if amount < c[\"min\"]:\n                raise MinAmount(code)\n            if c[\"used\"] >= c[\"total\"]:\n                raise LimitExhausted(code)\n            if c[\"by\"][user] >= c[\"per\"]:\n                raise UserLimit(user)\n            c[\"used\"] += 1\n            c[\"by\"][user] += 1\n            self._r[order_id] = (code, user, c[\"disc\"])\n            return min(c[\"disc\"], amount)\n\n    def cancel(self, order_id):\n        with self._lock:\n            r = self._r.pop(order_id, None)\n            if r is None:\n                return False\n            c = self._c[r[0]]\n            c[\"used\"] -= 1\n            c[\"by\"][r[1]] -= 1\n            return True\n\ncp = Coupons(); cp.add(\"SALE\", 10, 20, 500, 2000, 10, 1)\ndef fails(exc, *a):\n    try: cp.redeem(*a)\n    except exc: return True\n\
-    \    return False\nassert fails(UnknownCoupon, \"X\", \"u\", \"o\", 3000, 15)\nassert fails(NotActive, \"SALE\", \"u\", \"o\", 3000, 9) and fails(NotActive, \"SALE\", \"u\", \"o\", 3000, 20)\nassert fails(MinAmount, \"SALE\", \"u\", \"o\", 1999, 10)\nassert cp.redeem(\"SALE\", \"u1\", \"o1\", 2000, 10) == 500\nassert cp.redeem(\"SALE\", \"u1\", \"o1\", 2000, 11) == 500 and cp._c[\"SALE\"][\"used\"] == 1\nassert fails(OrderConflict, \"SALE\", \"u2\", \"o1\", 2000, 11)\nassert fails(UserLimit, \"SALE\", \"u1\", \"o2\", 2000, 11)\nassert cp.cancel(\"o1\") and not cp.cancel(\"o1\") and not cp.cancel(\"nope\")\nassert cp.redeem(\"SALE\", \"u1\", \"o3\", 2000, 11) == 500\nok = []\ndef w(i):\n    try: cp.redeem(\"SALE\", \"w%d\" % i, \"ord%d\" % i, 5000, 12); ok.append(i)\n    except LimitExhausted: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(30)]\n[t.start() for t in ts]; [t.join() for t in ts]\nc = cp._c[\"SALE\"]\nassert len(ok) == 9 and c[\"used\"] == 10 == sum(c[\"\
-    by\"].values()) == len(cp._r)\nprint(\"ok\")\n"
+- code: |
+    import threading
+    from collections import Counter
+
+    class CouponError(Exception): pass
+    class UnknownCoupon(CouponError): pass
+    class NotActive(CouponError): pass
+    class MinAmount(CouponError): pass
+    class LimitExhausted(CouponError): pass
+    class UserLimit(CouponError): pass
+    class OrderConflict(CouponError): pass
+
+    class Coupons:
+        def __init__(self):
+            self._c, self._r, self._lock = {}, {}, threading.Lock()
+
+        def add(self, code, start, end, discount, min_amount, total, per_user):
+            self._c[code] = dict(start=start, end=end, disc=discount, min=min_amount,
+                                 total=total, per=per_user, used=0, by=Counter())
+
+        def redeem(self, code, user, order_id, amount, now):
+            with self._lock:
+                if order_id in self._r:
+                    if self._r[order_id][:2] != (code, user):
+                        raise OrderConflict(order_id)
+                    return self._r[order_id][2]          # ровно та же скидка
+                c = self._c.get(code)
+                if c is None:
+                    raise UnknownCoupon(code)
+                if not c["start"] <= now < c["end"]:
+                    raise NotActive(code)
+                if amount < c["min"]:
+                    raise MinAmount(code)
+                if c["used"] >= c["total"]:
+                    raise LimitExhausted(code)
+                if c["by"][user] >= c["per"]:
+                    raise UserLimit(user)
+                c["used"] += 1
+                c["by"][user] += 1
+                disc = min(c["disc"], amount)      # скидка не больше суммы заказа
+                self._r[order_id] = (code, user, disc)
+                return disc
+
+        def cancel(self, order_id):
+            with self._lock:
+                r = self._r.pop(order_id, None)
+                if r is None:
+                    return False
+                c = self._c[r[0]]
+                c["used"] -= 1
+                c["by"][r[1]] -= 1
+                return True
+
+    cp = Coupons(); cp.add("SALE", 10, 20, 500, 2000, 10, 1)
+    def fails(exc, *a):
+        try: cp.redeem(*a)
+        except exc: return True
+        return False
+    assert fails(UnknownCoupon, "X", "u", "o", 3000, 15)
+    assert fails(NotActive, "SALE", "u", "o", 3000, 9)    # до start
+    assert fails(NotActive, "SALE", "u", "o", 3000, 20)   # end не входит в окно
+    assert fails(MinAmount, "SALE", "u", "o", 1999, 10)
+    assert cp.redeem("SALE", "u1", "o1", 2000, 10) == 500
+    assert cp.redeem("SALE", "u1", "o1", 2000, 11) == 500 and cp._c["SALE"]["used"] == 1
+    assert fails(OrderConflict, "SALE", "u2", "o1", 2000, 11)
+    assert fails(UserLimit, "SALE", "u1", "o2", 2000, 11)
+    assert cp.cancel("o1") and not cp.cancel("o1") and not cp.cancel("nope")
+    assert cp.redeem("SALE", "u1", "o3", 2000, 11) == 500
+    ok = []
+    def w(i):
+        try: cp.redeem("SALE", "w%d" % i, "ord%d" % i, 5000, 12); ok.append(i)
+        except LimitExhausted: pass
+    ts = [threading.Thread(target=w, args=(i,)) for i in range(30)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    c = cp._c["SALE"]
+    # одно погашение (o3) уже есть: в гонке успешны 9, всего ровно 10
+    assert len(ok) == 9 and c["used"] == 10 == sum(c["by"].values()) == len(cp._r)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

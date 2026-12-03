@@ -6,20 +6,56 @@ companies: []
 question:
 - p: 'Сделайте материализованное представление daily_totals с суммой продаж по дням, затем добавьте новые продажи и покажите, что представление отстаёт от таблицы до обновления. Обновите его без блокировки чтения и убедитесь, что данные совпали. Пример: после вставки новой продажи 2 июня итог по дню в представлении остаётся прежним, пока не выполнен REFRESH.'
 answer:
-- p: Материализованное представление хранит результат запроса и не обновляется само. Для обновления без блокировки читателей используйте REFRESH MATERIALIZED VIEW CONCURRENTLY, для чего нужен уникальный индекс без условий на представлении.
+- p: |
+    Материализованное представление физически хранит результат запроса на момент последнего `REFRESH` и само не обновляется: новые продажи появятся в нём только после пересчёта. Обновить его, не блокируя читателей, позволяет `REFRESH MATERIALIZED VIEW CONCURRENTLY`; для него нужен уникальный индекс по обычным столбцам без условия WHERE, а представление должно быть уже заполнено.
 - h: Ход решения
-- p: 'В отличие от обычного представления, материализованное хранит строки физически, поэтому читать из него быстро, но данные устаревают. Обычный REFRESH блокирует чтение на время пересборки, а CONCURRENTLY строит новую версию во временной таблице и применяет разницу, поэтому читатели не блокируются; цена — больше работы и обязательный уникальный индекс. Первое обновление после создания WITH NO DATA нельзя выполнить с CONCURRENTLY. Представление нельзя строить на временных таблицах. Частоту обновления выбирают по допустимому устареванию: по расписанию или после пакетной загрузки. Для постоянной свежести подходят обычные представления или инкрементальные агрегаты.'
+- p: |
+    Обычное представление — сохранённый текст запроса, который выполняется при каждом обращении. Материализованное — таблица с результатом: читать из неё быстро, но данные устаревают до следующего обновления.
+
+    Простой `REFRESH` пересобирает представление целиком под блокировкой ACCESS EXCLUSIVE: все SELECT ждут до конца пересчёта. `CONCURRENTLY` вычисляет новый результат во временной таблице, сравнивает его со старым по уникальному ключу и применяет разницу обычными DELETE и INSERT под более слабой блокировкой EXCLUSIVE, которая не мешает чтению. Читатели до коммита видят старую версию, после — новую.
+- p: |
+    | | REFRESH | CONCURRENTLY |
+    |---|---|---|
+    | Чтение во время | ждёт | идёт, старые данные |
+    | Требования | нет | уникальный индекс, MV заполнено |
+    | Как пишет | новый файл целиком | DELETE/INSERT разницы |
+    | Мёртвые строки | нет | да, нужен VACUUM |
+    | Два REFRESH сразу | по очереди | по очереди |
+- diagram: |
+    sequenceDiagram
+      participant R as Читатель
+      participant MV as daily_totals
+      participant J as REFRESH CONCURRENTLY
+      J->>J: считает новый результат<br/>во временной таблице
+      R->>MV: SELECT
+      MV-->>R: старые итоги
+      J->>MV: DELETE/INSERT разницы, COMMIT
+      R->>MV: SELECT
+      MV-->>R: новые итоги
+  caption: "При CONCURRENTLY читатель не ждёт пересчёта и видит старую версию до коммита обновления."
 - code: |
     CREATE TABLE sales(day date NOT NULL, amount numeric NOT NULL);
-    INSERT INTO sales VALUES ('2026-06-01',10),('2026-06-01',5),('2026-06-02',7);
-    CREATE MATERIALIZED VIEW daily_totals AS SELECT day, sum(amount) AS total FROM sales GROUP BY day;
+    INSERT INTO sales VALUES ('2026-06-01', 10), ('2026-06-01', 5), ('2026-06-02', 7);
+
+    CREATE MATERIALIZED VIEW daily_totals AS
+      SELECT day, sum(amount) AS total FROM sales GROUP BY day;
     CREATE UNIQUE INDEX daily_totals_day ON daily_totals(day);
-    INSERT INTO sales VALUES ('2026-06-02',3),('2026-06-03',1);
+
+    INSERT INTO sales VALUES ('2026-06-02', 3), ('2026-06-03', 1);
+
     CREATE TEMP TABLE log(id serial, step text, result text);
-    INSERT INTO log(step, result) SELECT 'view before refresh', string_agg(day || '=' || total, ',' ORDER BY day) FROM daily_totals;
-    INSERT INTO log(step, result) SELECT 'table now', string_agg(day || '=' || t, ',' ORDER BY day) FROM (SELECT day, sum(amount) t FROM sales GROUP BY day) x;
+    INSERT INTO log(step, result)
+      SELECT 'view before refresh', string_agg(day || '=' || total, ',' ORDER BY day)
+      FROM daily_totals;
+    INSERT INTO log(step, result)
+      SELECT 'table now', string_agg(day || '=' || t, ',' ORDER BY day)
+      FROM (SELECT day, sum(amount) AS t FROM sales GROUP BY day) x;
+
     REFRESH MATERIALIZED VIEW CONCURRENTLY daily_totals;
-    INSERT INTO log(step, result) SELECT 'view after refresh', string_agg(day || '=' || total, ',' ORDER BY day) FROM daily_totals;
+
+    INSERT INTO log(step, result)
+      SELECT 'view after refresh', string_agg(day || '=' || total, ',' ORDER BY day)
+      FROM daily_totals;
     SELECT step, result FROM log ORDER BY id;
   lang: sql
   runnable: true
@@ -27,7 +63,23 @@ answer:
     view before refresh|2026-06-01=15,2026-06-02=7
     table now|2026-06-01=15,2026-06-02=10,2026-06-03=1
     view after refresh|2026-06-01=15,2026-06-02=10,2026-06-03=1
-- warning: REFRESH CONCURRENTLY без уникального индекса завершится ошибкой. Материализованное представление нельзя использовать, если нужна гарантированно свежая цифра.
+- p: |
+    Таблица `sales` в примере обычная, а не временная: материализованное представление нельзя строить на временных таблицах. Индекс `daily_totals_day` уникален, потому что после `GROUP BY day` каждый день встречается один раз; без него `CONCURRENTLY` завершится ошибкой.
+- h: Когда что выбирать
+- p: |
+    Частоту обновления выбирают по допустимому устареванию: по расписанию (pg_cron, внешний планировщик) или сразу после пакетной загрузки. `CONCURRENTLY` выгоден, когда за раз меняется малая доля строк и чтение не должно останавливаться. Если меняется почти всё, простой `REFRESH` быстрее и не оставляет мёртвых строк — его запускают в окно низкой нагрузки. Когда цифры нужны всегда свежими, используют обычное представление или таблицу агрегатов, которую обновляет триггер или код приложения.
+- warning: |
+    Подводные камни:
+    - Без уникального индекса по столбцам (не по выражению и не частичного) `CONCURRENTLY` падает с ошибкой.
+    - Представление, созданное `WITH NO DATA`, первый раз обновляется только простым `REFRESH`.
+    - Сам `REFRESH CONCURRENTLY` не быстрее обычного: он выполняет полный запрос плюс сравнение, а читатели просто не ждут.
+    - Материализованное представление не годится там, где нужна гарантированно свежая цифра (остаток на счёте, наличие товара).
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Что произойдёт, если во время REFRESH придёт второй REFRESH? (будет ждать: оба берут блокировку, конфликтующую сама с собой)
+    - Как сделать инкрементальное обновление? (встроенного нет: своя таблица агрегатов с upsert по дням или расширения)
 sources:
 - https://www.postgresql.org/docs/15/sql-creatematerializedview.html
 - https://www.postgresql.org/docs/15/sql-refreshmaterializedview.html
+- https://www.postgresql.org/docs/15/rules-materializedviews.html
+- https://www.postgresql.org/docs/15/explicit-locking.html

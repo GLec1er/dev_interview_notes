@@ -6,25 +6,134 @@ companies: []
 question:
 - p: 'Дан связный неориентированный взвешенный граф из n вершин и список рёбер [a, b, weight] (индексы рёбер от 0). Критическое ребро входит в каждое минимальное остовное дерево (MST), то есть его удаление увеличивает вес MST (или разрывает граф). Псевдокритическое ребро входит в некоторые, но не во все MST. Верните два списка индексов: критические и псевдокритические. Ограничения: n <= 100, рёбер <= 200. Пример: n=5, рёбра (0,1,1),(1,2,1),(2,3,2),(0,3,2),(0,4,3),(3,4,3),(1,4,6) -> критические [0,1], псевдокритические [2,3,4,5]; n=4, (0,1,1),(1,2,1),(0,2,1),(2,3,1) -> критическое [3], псевдокритические [0,1,2].'
 answer:
-- p: 'Считаем вес MST Краскалом. Для каждого ребра проверяем два сценария: без него (вес вырос или граф разорван - ребро критическое) и с принудительным включением (вес равен базовому - псевдокритическое).'
+- p: 'Считаем вес MST W алгоритмом Краскала, а затем для каждого ребра делаем два контрольных прогона. Без ребра e вес вырос или граф распался — e критическое. Иначе принудительно берём e первым и достраиваем Краскалом: если вес равен W, e входит в какой-то MST — псевдокритическое. Ребро, не прошедшее ни одну проверку, не входит ни в один MST. При m ≤ 200 это O(m²·α(n)) после одной сортировки.'
 - h: 'Идея: два прогона Краскала на ребро'
-- p: 'Пусть W - вес MST. Если после удаления ребра e вес остовного леса стал больше W (или остов не собирается), то e присутствует в каждом MST - критическое. Иначе существует MST без e. Дальше проверяем, есть ли MST с e: принудительно включаем e (объединяем его концы и прибавляем вес), затем продолжаем Краскал на остальных рёбрах. Если итоговый вес равен W, e принадлежит какому-то MST; так как e не критическое, оно псевдокритическое. Ребро, не прошедшее ни одну проверку (включение даёт больший вес), не входит ни в один MST и в ответ не попадает.
+- p: |
+    Почему проверки корректны:
 
+    - **без e**: Краскал на остальных рёбрах строит минимальный остов среди деревьев без e. Если его вес больше W или остов не собирается, то каждый MST содержит e — оно критическое; иначе существует MST без e;
+    - **с e**: объединяем концы e в DSU, добавляем его вес и запускаем Краскал по остальным. Это минимальный остов среди деревьев, содержащих e (Краскал на графе со стянутым ребром e). Вес W значит, что e лежит в каком-то MST;
+    - ребро, которое есть в каком-то MST, но не во всех, и есть псевдокритическое. Порядок проверок важен: критическое ребро тоже проходит вторую проверку, поэтому сначала отсеиваем критические.
+- diagram: |
+    flowchart TB
+      A["ребро e"] --> B["Краскал без e"]
+      B -->|"вес > W или<br/>граф распался"| C["критическое"]
+      B -->|"вес = W"| D["Краскал, e взято первым"]
+      D -->|"вес = W"| E["псевдокритическое"]
+      D -->|"вес > W"| F["ни в одном MST"]
+  caption: 'Классификация одного ребра. Каждый прогон — Краскал по заранее отсортированному списку рёбер с DSU.'
+- p: |
+    Первый пример, W = 7 (1 + 1 + 2 + 3):
 
-    Корректность принудительного включения: любое остовное дерево с e и минимальным весом среди таких деревьев строится Краскалом после стягивания e. Сложность: m запусков Краскала по O(m alpha(n)) после одной сортировки (в коде сортировка внутри запуска для простоты чтения, итого O(m^2 log m); при необходимости сортируют один раз). Код сверен с перебором всех остовных деревьев на случайных графах до шести вершин.'
-- p: 'Более быстрое решение строит MST один раз и проверяет рёбра по мостам внутри групп рёбер равного веса (поиск мостов Тарьяном в графе, стянутом по рёбрам меньшего веса): O(m log m). Для собеседования обычно достаточно решения с m запусками при m <= 200. Полезно проговорить, почему принудительное включение не нарушает оптимальность.'
+    | № | ребро, вес | без e | e первым | тип |
+    |---|---|---|---|---|
+    | 0 | 0–1, 1 | 8 | 7 | критическое |
+    | 1 | 1–2, 1 | 8 | 7 | критическое |
+    | 2 | 2–3, 2 | 7 | 7 | псевдо |
+    | 3 | 0–3, 2 | 7 | 7 | псевдо |
+    | 4 | 0–4, 3 | 7 | 7 | псевдо |
+    | 5 | 3–4, 3 | 7 | 7 | псевдо |
+    | 6 | 1–4, 6 | 7 | 10 | нет |
+- p: 'Рёбра 2 и 3 (вес 2) взаимозаменяемы: оба соединяют компоненту {0, 1, 2} с вершиной 3, и MST берёт любое из них. То же с рёбрами 4 и 5 для вершины 4. Ребро 6 тяжелее любого альтернативного пути, поэтому не входит ни в один MST.'
 - h: Код
-- code: "import random\nfrom itertools import combinations\n\n\nclass DSU:\n    def __init__(self, n):\n        self.p = list(range(n))\n\n    def find(self, x):\n        while self.p[x] != x:\n            self.p[x] = self.p[self.p[x]]\n            x = self.p[x]\n        return x\n\n    def union(self, a, b):\n        a, b = self.find(a), self.find(b)\n        if a == b:\n            return False\n        self.p[a] = b\n        return True\n\n\ndef kruskal(n, edges, skip=-1, force=-1):\n    dsu = DSU(n)\n    total = joined = 0\n    if force >= 0:\n        a, b, w = edges[force]\n        dsu.union(a, b)\n        total += w\n        joined += 1\n    for i in sorted(range(len(edges)), key=lambda i: edges[i][2]):\n        if i == skip:\n            continue\n        a, b, w = edges[i]\n        if dsu.union(a, b):\n            total += w\n            joined += 1\n    return total if joined == n - 1 else float('inf')\n\n\ndef classify(n, edges):\n    base = kruskal(n, edges)\n    critical, pseudo\
-    \ = [], []\n    for i in range(len(edges)):\n        if kruskal(n, edges, skip=i) > base:\n            critical.append(i)\n        elif kruskal(n, edges, force=i) == base:\n            pseudo.append(i)\n    return critical, pseudo\n\n\ndef brute(n, edges):\n    best, trees = float('inf'), []\n    for comb in combinations(range(len(edges)), n - 1):\n        dsu = DSU(n)\n        if all(dsu.union(edges[i][0], edges[i][1]) for i in comb):\n            w = sum(edges[i][2] for i in comb)\n            if w < best:\n                best, trees = w, [set(comb)]\n            elif w == best:\n                trees.append(set(comb))\n    inter = set.intersection(*trees)\n    union = set.union(*trees)\n    return sorted(inter), sorted(union - inter)\n\n\ne1 = [(0, 1, 1), (1, 2, 1), (2, 3, 2), (0, 3, 2), (0, 4, 3), (3, 4, 3), (1, 4, 6)]\nassert classify(5, e1) == ([0, 1], [2, 3, 4, 5])\ne2 = [(0, 1, 1), (1, 2, 1), (0, 2, 1), (2, 3, 1)]\nassert classify(4, e2) == ([3], [0, 1, 2])\nrandom.seed(12)\n\
-    for _ in range(400):\n    n = random.randint(2, 6)\n    pairs = [(a, b) for a in range(n) for b in range(a + 1, n)]\n    edges = [(a, b, random.randint(1, 3)) for a, b in pairs if random.random() < 0.7]\n    if kruskal(n, edges) == float('inf'):\n        continue\n    assert classify(n, edges) == brute(n, edges)\nprint(\"ok\")\n"
+- code: |
+    import random
+    from itertools import combinations
+
+
+    class DSU:
+        def __init__(self, n):
+            self.p = list(range(n))
+            self.size = [1] * n
+
+        def find(self, x):
+            while self.p[x] != x:
+                self.p[x] = self.p[self.p[x]]       # сжатие пути делением
+                x = self.p[x]
+            return x
+
+        def union(self, a, b):
+            a, b = self.find(a), self.find(b)
+            if a == b:
+                return False
+            if self.size[a] < self.size[b]:         # объединение по размеру
+                a, b = b, a
+            self.p[b] = a
+            self.size[a] += self.size[b]
+            return True
+
+
+    def kruskal(n, edges, order, skip=-1, force=-1):
+        dsu = DSU(n)
+        total = joined = 0
+        if force >= 0:
+            a, b, w = edges[force]
+            dsu.union(a, b)
+            total, joined = w, 1
+        for i in order:
+            if i == skip:
+                continue
+            a, b, w = edges[i]
+            if dsu.union(a, b):
+                total += w
+                joined += 1
+        return total if joined == n - 1 else float("inf")
+
+
+    def classify(n, edges):
+        order = sorted(range(len(edges)), key=lambda i: edges[i][2])  # одна сортировка
+        base = kruskal(n, edges, order)
+        critical, pseudo = [], []
+        for i in range(len(edges)):
+            if kruskal(n, edges, order, skip=i) > base:
+                critical.append(i)
+            elif kruskal(n, edges, order, force=i) == base:
+                pseudo.append(i)
+        return critical, pseudo
+
+
+    def brute(n, edges):
+        best, trees = float("inf"), []
+        for comb in combinations(range(len(edges)), n - 1):
+            dsu = DSU(n)
+            if all(dsu.union(edges[i][0], edges[i][1]) for i in comb):
+                w = sum(edges[i][2] for i in comb)
+                if w < best:
+                    best, trees = w, [set(comb)]
+                elif w == best:
+                    trees.append(set(comb))
+        inter = set.intersection(*trees)
+        return sorted(inter), sorted(set.union(*trees) - inter)
+
+
+    e1 = [(0, 1, 1), (1, 2, 1), (2, 3, 2), (0, 3, 2), (0, 4, 3), (3, 4, 3), (1, 4, 6)]
+    assert classify(5, e1) == ([0, 1], [2, 3, 4, 5])
+    e2 = [(0, 1, 1), (1, 2, 1), (0, 2, 1), (2, 3, 1)]
+    assert classify(4, e2) == ([3], [0, 1, 2])
+    random.seed(12)
+    for _ in range(400):
+        n = random.randint(2, 6)
+        pairs = [(a, b) for a in range(n) for b in range(a + 1, n)]
+        edges = [(a, b, random.randint(1, 3)) for a, b in pairs
+                 if random.random() < 0.7]
+        order = sorted(range(len(edges)), key=lambda i: edges[i][2])
+        if kruskal(n, edges, order) == float("inf"):
+            continue                                # граф несвязный
+        assert classify(n, edges) == brute(n, edges)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(m^2 log m) при сортировке в каждом запуске, O(m^2 alpha(n)) при общей сортировке; память O(n + m).
-- warning: 'Типичная ошибка - объявлять критическим ребро, у которого просто есть дубликаты по весу: нужно проверять именно рост веса или потерю связности. Ещё одна - забыть, что ребро, лежащее в цикле из равных весов, лишь псевдокритическое. Для рёбер между одинаковыми парами вершин с разными весами то же правило корректно, потому что проверки идут по индексам рёбер, а не по парам.'
+- p: |
+    | Подход | Время | Память |
+    |---|---|---|
+    | 2m прогонов Краскала | O(m log m + m²·α(n)) | O(n + m) |
+    | MST + мосты по группам весов | O(m log m) | O(n + m) |
+- p: 'Быстрый вариант обрабатывает рёбра группами равного веса. Внутри группы смотрим на граф, где вершины — компоненты DSU после всех более лёгких рёбер. Ребро-петля в этом графе (концы уже в одной компоненте) не входит ни в один MST; ребро-мост — критическое; остальные рёбра группы — псевдокритические. Мосты ищутся алгоритмом Тарьяна, затем группа объединяется в DSU. На собеседовании при m ≤ 200 обычно достаточно простого варианта, но идею про группы равного веса стоит назвать.'
+- warning: 'Типичные ошибки: объявлять критическим ребро только потому, что у него нет «дубликата» по весу — проверять нужно рост веса или потерю связности; путать рёбра по парам вершин — кратные рёбра между одной парой различаются индексами; забыть, что ребро в цикле из рёбер равного веса только псевдокритическое (во втором примере треугольник 0–1–2). Ещё одна ловушка — проверять «с e» без отсечения критических: критические рёбра тоже дают вес W.'
+- info: 'Уточняющие вопросы: почему принудительное включение не ломает оптимальность (лемма о разрезе: Краскал на графе со стянутым e строит лучший остов среди содержащих e); как ответить, единственен ли MST (единственен, если все рёбра MST критические, — то есть псевдокритических нет); что меняется для несвязного графа (говорят о минимальном остовном лесе, и критерий «граф распался» уже не работает).'
 sources:
 - https://docs.python.org/3/library/functions.html#sorted
 - https://docs.python.org/3/library/itertools.html#itertools.combinations

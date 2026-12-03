@@ -17,27 +17,159 @@ question:
 
     - Десять потоков одновременно удерживают одно место: успех ровно у одного.'
 answer:
-- p: 'Три состояния места: свободно, удержано (владелец и deadline), продано. Все переходы выполняются под одной блокировкой, а просроченные удержания вычищаются лениво в начале каждой операции по текущему времени из `clock`. Так нет фонового потока, и нет окна, в котором подтверждение проходит по уже истёкшему удержанию.'
+- p: 'У места три состояния: свободно, удержано (владелец и срок `expires_at`) и продано. Все переходы выполняются под одной блокировкой, а просроченные удержания вычищаются лениво в начале операции по времени из `clock`, прочитанному под той же блокировкой. Поэтому не нужен фоновый поток и нет окна, в котором подтверждение проходит по уже истёкшему удержанию.'
+- h: Жизненный цикл места
+- diagram: |
+    stateDiagram-v2
+      state "Свободно" as Free
+      state "Удержано" as Held
+      state "Продано" as Sold
+      [*] --> Free
+      Free --> Held: hold(user)
+      Held --> Held: hold того же user
+      Held --> Free: release или TTL истёк
+      Held --> Sold: confirm до expires_at
+      Sold --> [*]
+  caption: 'Повторный hold владельца продлевает срок. Из «Продано» обратного перехода нет: hold и release на нём не действуют.'
 - h: Состояние и интерфейс
-- p: 'Храним `held: seat -> (user, expires_at)` и `sold: seat -> user`. Свободное место — то, которого нет ни в одном словаре. Состояние «удержано, но просрочено» мы вообще не показываем наружу: любая операция сначала вызывает `_purge(now)`, где `now` читается один раз под замком. Чтение времени вне замка приводит к тому, что поток, уснувший между чтением и проверкой, подтверждает уже просроченное удержание. Часы внедряются конструктором, поэтому тест двигает время вручную.'
-- h: Инварианты
-- p: 1) Место не может быть одновременно в `held` и `sold`. 2) Для каждого места в `held` ровно один владелец. 3) `confirm` успешен только если удержание есть, принадлежит этому пользователю и `expires_at > now`. 4) Продажа необратима для `hold` и `release`. Инварианты проверяются тестами после каждой серии операций, а не только на успешном пути.
-- h: Контракт ошибок
-- p: 'Своё иерархическое исключение `SeatError` и три наследника: `UnknownSeat` (программная ошибка вызывающего), `SeatTaken` (штатная конкуренция, клиент показывает «место занято»), `HoldExpired` (клиенту нужно предложить начать заново). Разделение важно: вызывающий код ловит конкуренцию отдельно от багов. `release` идемпотентен и не бросает исключений, потому что вызывается и из обработчиков отмены, и по таймауту UI.'
+- p: 'Храним `held: seat → (user, expires_at)` и `sold: seat → user`; свободное место — то, которого нет ни в одном словаре. Состояние «удержано, но просрочено» наружу не видно: каждая операция (кроме `release`) сначала вызывает `_purge(now)`. Время читается один раз под замком — если читать его до замка, поток, уснувший между чтением и проверкой, подтвердит уже просроченное удержание. Часы внедряются конструктором, поэтому тест двигает время вручную, без `sleep`.'
+- h: Граница TTL на примере
+- p: |-
+    `ttl = 10`, место A1:
+
+    | t | Операция | Итог |
+    |---|---|---|
+    | 0 | hold u1 | удержано до 10 |
+    | 0 | hold u2 | SeatTaken |
+    | 9 | hold u1 | продлено до 19 |
+    | 18 | available | A1 занято |
+    | 19 | confirm u1 | HoldExpired |
+    | 19 | hold u2, confirm u2 | продано u2 |
+- p: 'В момент `t = expires_at` удержание уже истекло: условие очистки `expires_at <= now`. Это совпадает с требованием условия и с полуинтервалом `[held_at, held_at + ttl)`.'
+- h: Инварианты и контракт ошибок
+- p: |-
+    - Место не бывает одновременно в `held` и `sold`; у удержания ровно один владелец.
+    - `confirm` успешен, только если удержание есть, принадлежит этому пользователю и `expires_at > now`.
+    - Продажа необратима для `hold` и `release`.
+    - Исключения — наследники `SeatError`: `UnknownSeat` (ошибка вызывающего), `SeatTaken` (штатная конкуренция, «место занято»), `HoldExpired` (предложить начать заново). Вызывающий код ловит конкуренцию отдельно от багов.
+    - `release` идемпотентен и не бросает: его зовут и из обработчиков отмены, и по таймауту UI; чужое удержание он не трогает.
 - h: Конкуренция
-- p: 'Достаточно одного `threading.Lock` на карту: операции короткие, внутри нет ввода-вывода. Если залов много, блокировку делают на зал, но не на место: массовая покупка нескольких мест требует захвата нескольких блокировок в фиксированном порядке (см. задачу про атомарную покупку нескольких мест). Блокировка на место, взятая в `hold` и отпущенная до `confirm`, — типичная ошибка: она держится минутами и ломается при падении клиента, поэтому срок живёт в данных, а не в локе.'
-- h: Тесты
-- p: Граница TTL (ровно `ttl` секунд — уже истекло, на секунду раньше — ещё нет), продление повторным `hold`, чужое подтверждение, подтверждение после `release`, `hold` проданного места, гонка из десяти потоков и проверка, что победитель один, а остальные получили `SeatTaken`.
+- p: 'Одного `threading.Lock` на зал достаточно: операции короткие, ввода-вывода внутри нет. Блокировка на зал, а не на место: с блокировками на места покупке нескольких мест пришлось бы брать их в фиксированном порядке, иначе возможна взаимная блокировка. Держать lock места от `hold` до `confirm` — ошибка: он висит минутами и не освобождается при падении клиента. Срок живёт в данных, а не в блокировке.'
 - h: Реализация и тесты
-- code: "import threading\n\nclass SeatError(Exception): pass\nclass UnknownSeat(SeatError): pass\nclass SeatTaken(SeatError): pass\nclass HoldExpired(SeatError): pass\n\nclass SeatMap:\n    def __init__(self, seats, ttl, clock):\n        self._seats, self._ttl, self._clock = set(seats), ttl, clock\n        self._held, self._sold = {}, {}\n        self._lock = threading.Lock()\n\n    def _purge(self, now):\n        for s in [s for s, (_, exp) in self._held.items() if exp <= now]:\n            del self._held[s]\n\n    def hold(self, user, seat):\n        with self._lock:\n            if seat not in self._seats:\n                raise UnknownSeat(seat)\n            now = self._clock(); self._purge(now)\n            h = self._held.get(seat)\n            if seat in self._sold or (h and h[0] != user):\n                raise SeatTaken(seat)\n            self._held[seat] = (user, now + self._ttl)\n\n    def confirm(self, user, seat):\n        with self._lock:\n            self._purge(self._clock())\n\
-    \            h = self._held.get(seat)\n            if h is None or h[0] != user:\n                raise HoldExpired(seat)\n            del self._held[seat]\n            self._sold[seat] = user\n\n    def release(self, user, seat):\n        with self._lock:\n            h = self._held.get(seat)\n            if h and h[0] == user:\n                del self._held[seat]\n\n    def available(self):\n        with self._lock:\n            self._purge(self._clock())\n            return sorted(self._seats - set(self._held) - set(self._sold))\n\nt = [0]\nm = SeatMap([\"A1\", \"A2\", \"A3\"], 10, lambda: t[0])\nm.hold(\"u1\", \"A1\")\ntry: m.hold(\"u2\", \"A1\"); assert False\nexcept SeatTaken: pass\nt[0] = 9; m.hold(\"u1\", \"A1\")           # продление: теперь до 19\nt[0] = 18; assert m.available() == [\"A2\", \"A3\"]\nt[0] = 19                              # граница: удержание истекло\nassert m.available() == [\"A1\", \"A2\", \"A3\"]\ntry: m.confirm(\"u1\", \"A1\"); assert False\nexcept HoldExpired:\
-    \ pass\nm.hold(\"u2\", \"A1\"); m.confirm(\"u2\", \"A1\")\ntry: m.hold(\"u1\", \"A1\"); assert False\nexcept SeatTaken: pass\ntry: m.hold(\"u1\", \"Z9\"); assert False\nexcept UnknownSeat: pass\nm.hold(\"u1\", \"A2\"); m.release(\"u3\", \"A2\"); m.release(\"u1\", \"A2\"); m.release(\"u1\", \"A2\")\nassert m.available() == [\"A2\", \"A3\"]\nwins, errs = [], []\ndef worker(u):\n    try: m.hold(u, \"A3\"); wins.append(u)\n    except SeatTaken: errs.append(u)\nths = [threading.Thread(target=worker, args=(\"w%d\" % i,)) for i in range(10)]\n[x.start() for x in ths]; [x.join() for x in ths]\nassert len(wins) == 1 and len(errs) == 9\nprint(\"ok\")\n"
+- code: |
+    import threading
+
+
+    class SeatError(Exception):
+        pass
+
+
+    class UnknownSeat(SeatError):
+        pass
+
+
+    class SeatTaken(SeatError):
+        pass
+
+
+    class HoldExpired(SeatError):
+        pass
+
+
+    class SeatMap:
+        def __init__(self, seats, ttl, clock):
+            self._seats, self._ttl, self._clock = set(seats), ttl, clock
+            self._held, self._sold = {}, {}
+            self._lock = threading.Lock()
+
+        def _purge(self, now):
+            for s in [s for s, (_, exp) in self._held.items() if exp <= now]:
+                del self._held[s]
+
+        def hold(self, user, seat):
+            with self._lock:
+                if seat not in self._seats:
+                    raise UnknownSeat(seat)
+                now = self._clock()      # время читаем под замком
+                self._purge(now)
+                h = self._held.get(seat)
+                if seat in self._sold or (h and h[0] != user):
+                    raise SeatTaken(seat)
+                self._held[seat] = (user, now + self._ttl)  # новый или продление
+
+        def confirm(self, user, seat):
+            with self._lock:
+                self._purge(self._clock())
+                h = self._held.get(seat)
+                if h is None or h[0] != user:
+                    raise HoldExpired(seat)
+                del self._held[seat]
+                self._sold[seat] = user
+
+        def release(self, user, seat):
+            with self._lock:
+                h = self._held.get(seat)
+                if h and h[0] == user:
+                    del self._held[seat]
+
+        def available(self):
+            with self._lock:
+                self._purge(self._clock())
+                return sorted(self._seats - set(self._held) - set(self._sold))
+
+
+    t = [0]
+    m = SeatMap(["A1", "A2", "A3"], 10, lambda: t[0])
+    m.hold("u1", "A1")
+    try:
+        m.hold("u2", "A1"); assert False
+    except SeatTaken:
+        pass
+    t[0] = 9; m.hold("u1", "A1")              # продление: теперь до 19
+    t[0] = 18; assert m.available() == ["A2", "A3"]
+    t[0] = 19                                 # граница: удержание истекло
+    assert m.available() == ["A1", "A2", "A3"]
+    try:
+        m.confirm("u1", "A1"); assert False
+    except HoldExpired:
+        pass
+    m.hold("u2", "A1"); m.confirm("u2", "A1")
+    try:
+        m.hold("u1", "A1"); assert False      # продано: никому
+    except SeatTaken:
+        pass
+    try:
+        m.hold("u1", "Z9"); assert False
+    except UnknownSeat:
+        pass
+    m.hold("u1", "A2")
+    m.release("u3", "A2")                     # чужой release ничего не меняет
+    assert m.available() == ["A3"]
+    m.release("u1", "A2"); m.release("u1", "A2")
+    assert m.available() == ["A2", "A3"]
+
+    wins, errs = [], []
+    def worker(u):
+        try:
+            m.hold(u, "A3"); wins.append(u)
+        except SeatTaken:
+            errs.append(u)
+    ths = [threading.Thread(target=worker, args=("w%d" % i,)) for i in range(10)]
+    [x.start() for x in ths]; [x.join() for x in ths]
+    assert len(wins) == 1 and len(errs) == 9
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не вычищайте просроченные удержания в фоновом потоке «раз в секунду» как единственный механизм: между тиками место выглядит занятым, а подтверждение просроченного удержания проходит. Истечение должно проверяться по часам внутри самой операции; фоновая очистка допустима только как экономия памяти.'
+- warning: 'Не делайте фоновую очистку «раз в секунду» единственным механизмом истечения: между тиками просроченное место выглядит занятым, а подтверждение просроченного удержания проходит. Истечение проверяется по часам внутри самой операции; фоновая очистка допустима только как экономия памяти.'
+- h: Вопросы интервьюера
+- p: |-
+    - Как это выглядит в базе: условный `UPDATE seats SET holder = :u, expires_at = now() + :ttl WHERE id = :seat AND (holder IS NULL OR holder = :u OR expires_at <= now()) AND NOT sold` и проверка числа изменённых строк.
+    - Что если удержание истекает во время оплаты? Продлевать срок при старте платежа или ввести состояние «оплачивается» с собственным таймаутом.
+    - Как удержать сразу несколько мест атомарно (всё или ничего)?
+    - Как показывать карту зала тысячам зрителей без блокировки на каждый просмотр (снимок, кэш, события)?
 sources:
 - https://docs.python.org/3/library/threading.html
 - https://docs.python.org/3/library/time.html#time.monotonic

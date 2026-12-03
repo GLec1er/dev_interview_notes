@@ -6,12 +6,66 @@ companies: []
 question:
 - p: 'Даны user типа string и day типа datetime64[ns] без времени; значения заполнены, повторы допустимы. Когорта пользователя — месяц его первого события. Для каждой когорты верните число пользователей и число тех, кто был активен в следующем календарном месяце. Пример A активен в январе и феврале, B только в январе → январь: 2 и 1; C только в феврале → февраль: 1 и 0. Сортируйте по месяцу YYYY-MM.'
 answer:
-- p: Получите уникальные пары пользователя и месяца, найдите первый месяц каждого пользователя и проверьте наличие пары пользователя со следующим месяцем через left merge.
+- p: 'Сведите события к уникальным парам (user, месяц), найдите первый месяц каждого пользователя — это когорта — и проверьте, есть ли у пользователя пара (user, когорта + 1). Проверку удобно сделать left merge с `indicator=True`, а затем сгруппировать по когорте: `size` даёт число пользователей, сумма признака — число вернувшихся.'
 - h: Ход решения
-- p: Преобразование даты в период месяца позволяет прибавлять именно календарный месяц, не фиксированные 30 дней. Удаление дублей пары user,month предотвращает размножение при соединении и учитывает пользователя единожды. Первый месяц определяет единственную когорту пользователя. Левое соединение с парами активности даёт признак возврата в следующем месяце; группировка по когорте считает пользователей и сумму булевого признака. Пустая таблица возвращает пустые столбцы результата. Если период наблюдения обрезан до конца следующего месяца, итог для последней когорты может быть неполным и требует отдельной границы наблюдения.
-- code: "import pandas as pd\n\ndef retention(df):\n    if df.empty:\n        return pd.DataFrame({'cohort':pd.Series([],dtype='string'),'users':pd.Series([],dtype='Int64'),'returned':pd.Series([],dtype='Int64')})\n    pairs=df.assign(month=df['day'].dt.to_period('M'))[['user','month']].drop_duplicates()\n    first=pairs.groupby('user',as_index=False)['month'].min().rename(columns={'month':'cohort'})\n    first['month']=first['cohort']+1\n    flags=first.merge(pairs.assign(returned=True),on=['user','month'],how='left',validate='one_to_one')\n    flags['returned']=flags['returned'].fillna(False).astype('int64')\n    out=flags.groupby('cohort',as_index=False).agg(users=('user','size'),returned=('returned','sum'))\n    out['cohort']=out['cohort'].astype('string')\n    out[['users','returned']]=out[['users','returned']].astype('Int64')\n    return out.sort_values('cohort').reset_index(drop=True)\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','B','C'],dtype='string'),'day':pd.to_datetime(['2026-01-01','2026-02-01','2026-02-01','2026-01-02','2026-02-02'])})\n\
-    assert retention(df).values.tolist()==[['2026-01',2,1],['2026-02',1,0]]\nassert retention(df.iloc[:0]).empty\nprint('ok')"
+- diagram: |
+    flowchart TB
+      A["события user, day"] --> B["пары user, month<br/>drop_duplicates"]
+      B --> C["когорта = min(month)<br/>по user"]
+      C --> D["left merge с парами<br/>по user и cohort + 1"]
+      D --> E["groupby(cohort):<br/>size и sum(returned)"]
+  caption: 'Удаление дублей до слияния гарантирует, что каждый пользователь посчитан один раз.'
+- p: |
+    Пример из условия:
+
+    | user | месяцы | когорта | был в M+1 |
+    |---|---|---|---|
+    | A | 2026-01, 2026-02 | 2026-01 | да |
+    | B | 2026-01 | 2026-01 | нет |
+    | C | 2026-02 | 2026-02 | нет |
+- p: |
+    После группировки по когорте:
+
+    | cohort | users | returned |
+    |---|---|---|
+    | 2026-01 | 2 | 1 |
+    | 2026-02 | 1 | 0 |
+- p: '`dt.to_period("M")` превращает дату в календарный месяц, и `period + 1` — это ровно следующий месяц (январь → февраль, декабрь → январь следующего года), а не «плюс 30 дней». Дубли пар удаляем до слияния: иначе пользователь с тремя событиями в феврале размножит строку при merge. Когорта у пользователя одна, поэтому `validate="one_to_one"` защищает от ошибки в ключах. Признак возврата — `_merge == "both"`, его сумма по когорте и есть число вернувшихся. Сложность O(n log n) на группировку и слияние.'
+- code: |
+    import pandas as pd
+
+
+    def retention(df):
+        pairs = (df.assign(month=df["day"].dt.to_period("M"))[["user", "month"]]
+                 .drop_duplicates())
+        first = pairs.groupby("user", as_index=False)["month"].min()
+        first = first.rename(columns={"month": "cohort"})
+        first["month"] = first["cohort"] + 1  # следующий календарный месяц
+        flags = first.merge(pairs, on=["user", "month"], how="left",
+                            indicator=True, validate="one_to_one")
+        flags["returned"] = flags["_merge"].eq("both").astype("int64")
+        out = flags.groupby("cohort", as_index=False).agg(
+            users=("user", "size"), returned=("returned", "sum"))
+        out["cohort"] = out["cohort"].astype("string")
+        out[["users", "returned"]] = out[["users", "returned"]].astype("Int64")
+        return out.sort_values("cohort").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "A", "B", "C", "D", "D"], dtype="string"),
+        "day": pd.to_datetime(["2026-01-01", "2026-02-01", "2026-02-01",
+                               "2026-01-02", "2026-02-02", "2025-12-30", "2026-01-15"]),
+    })
+    assert retention(df).values.tolist() == [
+        ["2025-12", 1, 1], ["2026-01", 2, 1], ["2026-02", 1, 0]]
+    assert retention(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: 'Нельзя суммировать число событий: один пользователь может прийти несколько раз. Последние когорты могут иметь неполное окно наблюдения.'
+  runnable: true
+  expect: ok
+- p: 'Для отчёта обычно добавляют долю `returned / users` и смотрят не только M+1, но и M+2, M+3 — это классическая треугольная когортная таблица: считают разницу `(month − cohort)` в месяцах для каждой пары и делают `pivot_table` по когорте и этой разнице. Важно договориться о смысле: здесь «вернулся» значит активен именно в следующем месяце, а не когда-нибудь позже.'
+- warning: 'Нельзя суммировать события вместо пользователей: один человек может прийти десятки раз. У последней когорты окно наблюдения может быть неполным — если данные заканчиваются 10 марта, когорта февраля ещё «не успела» вернуться в марте, и её retention занижен; такие когорты помечают или отрезают по границе выгрузки.'
+- info: 'Уточняющие вопросы интервьюера: месяц считать в UTC или в зоне пользователя? как посчитать rolling retention (активен в M+1 или позже)? как сделать то же одним SQL-запросом (`MIN(month) OVER (PARTITION BY user)` и `EXISTS`)?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.to_period.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html

@@ -6,36 +6,97 @@ companies: []
 question:
 - p: 'Таблица tag(id serial PRIMARY KEY, name text UNIQUE). Нужно получить id тега по имени, создав тег, если его нет, одним SQL-запросом. Покажите, почему простое INSERT … ON CONFLICT DO NOTHING RETURNING id не возвращает id уже существующего тега, как собрать get-or-create, что при этом происходит с serial, и как сделать счётчик страниц, который добавляет пакет приращений к существующему значению. Пример: после вставки sql и python повторная вставка sql через DO NOTHING возвращает 0 строк; get-or-create даёт id 1; новый тег go получает id 5, а не 3.'
 answer:
-- p: При конфликте DO NOTHING ничего не вставляет и RETURNING ничего не отдаёт, поэтому id приходится искать отдельным SELECT, объединённым с UNION ALL. Каждая попытка вставки расходует значение последовательности, даже неудачная, поэтому в id появляются пропуски. Счётчики делают через DO UPDATE SET n = таблица.n + EXCLUDED.n, предварительно сгруппировав пакет по ключу.
-- h: Ход решения
-- p: 'RETURNING показывает только строки, реально вставленные или обновлённые. Конфликтная строка при DO NOTHING пропускается, и она не попадает в результат. Для get-or-create оборачиваем вставку в CTE и объединяем: SELECT id FROM ins UNION ALL SELECT id FROM tag WHERE name = … . В одном из двух слагаемых строка будет, и только в одном: вставилось (ins даёт строку, а второй SELECT, видящий снимок до вставки, ничего) или существовала (наоборот). Для вставки нескольких имён сразу добавляйте сопоставление по имени, чтобы вернуть пары (имя, id).
+- p: "`RETURNING` отдаёт только строки, которые команда реально вставила или обновила, а при конфликте `DO NOTHING` строку пропускает — поэтому для существующего тега результат пуст. Get-or-create собирают из CTE со вставкой и `UNION ALL` с обычным `SELECT` по имени. Каждая попытка вставки, даже конфликтная, расходует значение последовательности, поэтому в id появляются пропуски; счётчики делают через `DO UPDATE SET n = hits.n + EXCLUDED.n`, предварительно свернув пакет по ключу."
+- h: Get-or-create
+- p: "Вставку оборачивают в CTE `ins`, а затем объединяют `SELECT id FROM ins` и `SELECT id FROM tag WHERE name = …`. Строка окажется ровно в одном слагаемом: все части запроса с `WITH` видят **один снимок**, сделанный до вставки. Если тег новый, его вернёт `ins`, а `SELECT` по таблице его ещё не видит; если тег уже был, `ins` пуст, а `SELECT` его находит. Для пакета имён возвращают пары (имя, id) и соединяют таблицу со списком входных имён."
+- h: Что происходит с serial
+- p: "Значение по умолчанию (`nextval`) вычисляется при формировании вставляемой строки, то есть **до** проверки уникальности. Конфликт и откат транзакции номер не возвращают, поэтому после двух неудачных попыток тег go получает 5. Пропуски в id — нормальное поведение, на непрерывность последовательностей полагаться нельзя."
+- p: |
+    Расход последовательности в примере:
 
-
-    Конкурентная оговорка: если параллельная транзакция вставила то же имя, но ещё не зафиксировалась, наш INSERT ждёт её, и после коммита видит конфликт и ничего не вставляет, а SELECT в нашем снимке строку ещё не видит: результат пуст. Надёжный вариант — повторить запрос или использовать DO UPDATE SET name = EXCLUDED.name (фиктивное обновление, чтобы RETURNING вернул строку; платой станет новая версия строки и лишний WAL).
-
-
-    Последовательности. nextval вызывается при подготовке вставляемой строки до проверки конфликта, и откат или конфликт его не возвращают. Поэтому после двух неудачных попыток в примере новая строка получила id 5. Пропуски нормальны: не полагайтесь на непрерывность id.
-
-
-    Счётчик. INSERT … ON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n прибавляет входящее значение к хранимому атомарно, без SELECT и гонки. Если пакет содержит один ключ несколько раз, PostgreSQL выдаёт ошибку «cannot affect row a second time»: сначала сворачиваем пакет GROUP BY page. В примере home 5 + (2 + 3) = 10, about вставляется как 1.'
-- h: Запрос
-- code: "CREATE TEMP TABLE tag(id serial PRIMARY KEY, name text NOT NULL UNIQUE);\nINSERT INTO tag(name) VALUES ('sql'), ('python');\n-- 1) DO NOTHING + RETURNING: для существующей строки ничего не вернётся\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('sql') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'naive|' || count(*) FROM ins;\n-- 2) get-or-create: объединяем вставленное и найденное\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('sql') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'sql|' || id FROM ins\nUNION ALL\nSELECT 'sql|' || id FROM tag WHERE name = 'sql';\n-- 3) новая строка: две неудачные попытки выше уже израсходовали значения 3 и 4 последовательности\nWITH ins AS (\n  INSERT INTO tag(name) VALUES ('go') ON CONFLICT (name) DO NOTHING RETURNING id\n)\nSELECT 'go|' || id FROM ins;\n-- 4) счётчик: пакет складывается по ключу и прибавляется к существующему значению\nCREATE TEMP TABLE hits(page text PRIMARY KEY, n int NOT NULL);\nINSERT INTO hits VALUES ('home',\
-    \ 5);\nINSERT INTO hits(page, n)\nSELECT page, sum(n) FROM (VALUES ('home',2),('home',3),('about',1)) b(page, n) GROUP BY page\nON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n;\nSELECT page || '|' || n FROM hits ORDER BY page;\n"
+    | Шаг | nextval | Конфликт | Итог |
+    |---|---|---|---|
+    | sql, python | 1, 2 | нет | вставлены |
+    | naive sql | 3 | да | 0 строк |
+    | get-or-create sql | 4 | да | id 1 из SELECT |
+    | go | 5 | нет | id 5 |
+    | пакет sql, rust | 6, 7 | у sql | rust 7, sql 1 |
+- code: |
+    CREATE TEMP TABLE tag(id serial PRIMARY KEY, name text NOT NULL UNIQUE);
+    INSERT INTO tag(name) VALUES ('sql'), ('python');            -- id 1, 2
+    -- 1) DO NOTHING + RETURNING: для существующей строки ничего не вернётся
+    WITH ins AS (
+      INSERT INTO tag(name) VALUES ('sql')
+      ON CONFLICT (name) DO NOTHING RETURNING id
+    )
+    SELECT 'naive|' || count(*) FROM ins;                        -- nextval = 3
+    -- 2) get-or-create: вставленное ИЛИ найденное
+    WITH ins AS (
+      INSERT INTO tag(name) VALUES ('sql')
+      ON CONFLICT (name) DO NOTHING RETURNING id
+    )
+    SELECT 'sql|' || id FROM ins
+    UNION ALL
+    SELECT 'sql|' || id FROM tag WHERE name = 'sql';             -- nextval = 4
+    -- 3) новый тег: значения 3 и 4 уже израсходованы конфликтами
+    WITH ins AS (
+      INSERT INTO tag(name) VALUES ('go')
+      ON CONFLICT (name) DO NOTHING RETURNING id
+    )
+    SELECT 'go|' || id FROM ins;                                 -- nextval = 5
+    -- 4) пакет имён: пары (имя, id) для новых и существующих
+    WITH input(name) AS (VALUES ('sql'), ('rust')),
+    ins AS (
+      INSERT INTO tag(name) SELECT name FROM input
+      ON CONFLICT (name) DO NOTHING RETURNING id, name
+    )
+    SELECT name || '|' || id FROM ins
+    UNION ALL
+    SELECT t.name || '|' || t.id FROM tag t JOIN input USING (name)
+    ORDER BY 1;
+    -- 5) счётчик: пакет складывается по ключу и прибавляется к значению
+    CREATE TEMP TABLE hits(page text PRIMARY KEY, n int NOT NULL);
+    INSERT INTO hits VALUES ('home', 5);
+    INSERT INTO hits(page, n)
+    SELECT page, sum(n)
+    FROM (VALUES ('home', 2), ('home', 3), ('about', 1)) b(page, n)
+    GROUP BY page
+    ON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n;
+    SELECT page || '|' || n FROM hits ORDER BY page;
   lang: sql
   runnable: true
-  expect: 'naive|0
-
+  expect: |
+    naive|0
     sql|1
-
     go|5
-
+    rust|7
+    sql|1
     about|1
-
     home|10
-
-    '
-- warning: 'Ошибки: ожидать id существующей строки от DO NOTHING RETURNING; использовать SELECT-then-INSERT без ON CONFLICT (гонка и дубли); не группировать пакет по ключу; считать, что id serial непрерывны; обновлять счётчик на клиенте (прочитал, прибавил, записал).'
+- h: Гонка двух транзакций
+- p: "Вариант с `UNION ALL` не идеален под конкуренцией. Если другая транзакция уже вставила то же имя, но ещё не закоммитила, наш `INSERT` ждёт её на уникальном индексе. После её коммита конфликт подтверждается и `DO NOTHING` молча пропускает строку, а `SELECT` работает в старом снимке и новую строку не видит — запрос возвращает 0 строк."
+- diagram: |
+    sequenceDiagram
+      participant A as Транзакция A
+      participant DB as PostgreSQL
+      participant B as Транзакция B
+      A->>DB: INSERT 'kotlin', без COMMIT
+      B->>DB: get-or-create 'kotlin'
+      DB-->>B: ждёт A на уникальном индексе
+      A->>DB: COMMIT
+      DB-->>B: конфликт, DO NOTHING
+      B->>DB: SELECT в старом снимке
+      DB-->>B: 0 строк
+      Note over B: повторить запрос или DO UPDATE
+  caption: "В READ COMMITTED снимок берётся в начале оператора, поэтому строка A для SELECT в B невидима."
+- p: "Решения: повторить запрос на клиенте, если он вернул пусто (на повторе снимок уже свежий), или заменить `DO NOTHING` на фиктивное `DO UPDATE SET name = EXCLUDED.name`. `ON CONFLICT DO UPDATE` гарантирует атомарный исход «вставил или обновил» даже под конкуренцией, и `RETURNING` всегда вернёт строку. Плата — новая версия строки, лишний WAL и блокировка строки до конца транзакции, поэтому на «горячих» тегах этот вариант дороже."
+- h: Счётчик
+- p: "`INSERT … ON CONFLICT (page) DO UPDATE SET n = hits.n + EXCLUDED.n` прибавляет пришедшее значение к хранимому атомарно: без отдельного `SELECT` и без потерянных обновлений. `EXCLUDED` — строка, которую пытались вставить. Если в одном пакете ключ встречается дважды, PostgreSQL отказывается (`ON CONFLICT DO UPDATE command cannot affect row a second time`), поэтому пакет сначала сворачивают `GROUP BY page`. В примере home = 5 + (2 + 3) = 10, about вставляется как 1."
+- warning: "Типичные ошибки: ждать id существующей строки от `DO NOTHING … RETURNING`; делать SELECT, затем INSERT без `ON CONFLICT` (гонка и ошибка уникальности или дубли без индекса); не сворачивать пакет по ключу; считать id serial непрерывными; обновлять счётчик на клиенте по схеме «прочитал, прибавил, записал» — параллельные запросы теряют приращения."
+- warning: "`ON CONFLICT` требует уникального индекса или ограничения, совпадающего с указанной целью `(name)`. Без него запрос упадёт с ошибкой, а не превратится в обычный INSERT."
+- info: "Уточняющие вопросы интервьюера: почему `RETURNING` не видит существующую строку; что увидит `SELECT` в той же CTE; чем `DO UPDATE` надёжнее под конкуренцией и чем он дороже; почему в id пропуски и можно ли их избежать (только без последовательности и ценой сериализации); подходит ли `MERGE` (в PostgreSQL 15 у него нет `RETURNING`, а при гонке вставок он может упасть на уникальном индексе)."
 sources:
 - https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
 - https://www.postgresql.org/docs/15/dml-returning.html
 - https://www.postgresql.org/docs/15/functions-sequence.html
+- https://www.postgresql.org/docs/15/queries-with.html

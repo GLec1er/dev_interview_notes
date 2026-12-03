@@ -6,23 +6,66 @@ companies: []
 question:
 - p: 'Таблица events(user_id int not null, event_id int primary key, ts timestamptz not null, kind text). Верните user_id, дату UTC, event_id и kind последнего события каждого пользователя за каждый день UTC. При равном ts выбирайте больший event_id; NULL kind сохраняется. Пример: два события пользователя 1 в 10:00 и 11:00 одного дня дают второе; два события в разное время по разные дни дают две строки. Результат сортируйте по пользователю и дате.'
 answer:
-- p: Преобразуйте ts в дату UTC, затем примените ROW_NUMBER по пользователю и дате с сортировкой ts DESC, event_id DESC. Оставьте номер 1.
-- h: Ход решения
-- p: 'Преобразование через AT TIME ZONE ''UTC'' фиксирует календарную дату независимо от часового пояса сеанса. Группировка по дню без пользователя смешала бы разные события, а MAX(ts) с обратным соединением могла бы вернуть несколько строк при равном времени. ROW_NUMBER вместе с уникальным event_id задаёт однозначного победителя. Мы сохраняем исходный kind, даже если он NULL: это атрибут выбранной строки, а не повод искать предыдущую непустую строку. Фильтрация rn=1 выполняется во внешнем запросе, после вычисления окна. Пустая таблица даёт пустой результат.'
-- code: 'CREATE TEMP TABLE events(user_id int not null,event_id int primary key,ts timestamptz not null,kind text);
+- p: "Переведите `ts` в дату UTC выражением `(ts AT TIME ZONE 'UTC')::date`, пронумеруйте события внутри пары (пользователь, день) через `row_number() OVER (PARTITION BY user_id, day ORDER BY ts DESC, event_id DESC)` и оставьте строки с номером 1. Уникальный `event_id` в сортировке гарантирует ровно одного победителя даже при равном времени."
+- h: Как события распределяются по дням
+- p: |
+    Тестовые данные: время в UTC, ключ окна и номер внутри него (берём rn = 1):
 
-    INSERT INTO events VALUES (1,1,''2026-01-01 10:00+00'',''open''),(1,2,''2026-01-01 11:00+00'',''close''),(1,3,''2026-01-02 00:00+00'',NULL),(2,4,''2026-01-01 10:00+00'',''a''),(2,5,''2026-01-01 10:00+00'',''b'');
+    | event | ts, UTC | user, день | rn |
+    |---|---|---|---|
+    | 1 | 01-01 10:00 | 1, 01-01 | 2 |
+    | 2 | 01-01 11:00 | 1, 01-01 | 1 |
+    | 3 | 01-02 00:00 | 1, 01-02 | 1 |
+    | 4 | 01-01 10:00 | 2, 01-01 | 2 |
+    | 5 | 01-01 10:00 | 2, 01-01 | 1 |
+    | 6 | 12-31 23:30 | 2, 12-31 | 1 |
+- p: "**Почему AT TIME ZONE.** `timestamptz` хранит момент времени, а календарная дата зависит от пояса. Приведение `ts::date` берёт пояс сессии: событие 6 записано как `2026-01-01 02:30+03`, в Москве это 1 января, а в UTC — ещё 31 декабря. `ts AT TIME ZONE 'UTC'` превращает момент в «настенное» время UTC (`timestamp` без пояса), и `::date` от него не зависит от настроек сервера. Событие 3 ровно в 00:00 UTC относится уже к новому дню."
+- p: "**Почему row_number, а не MAX.** Вариант «`max(ts)` по (user, day), затем обратное соединение по ts» вернёт две строки при равном времени — как у событий 4 и 5. `row_number` с `event_id DESC` выбирает одну. Фильтр `rn = 1` стоит во внешнем запросе: окна вычисляются после WHERE, поэтому сослаться на `rn` на том же уровне нельзя. `kind` берётся из выбранной строки как есть, NULL у события 3 сохраняется."
+- h: Запрос
+- code: |
+    SET TIME ZONE 'Europe/Moscow';  -- сессия не в UTC, как часто бывает на проде
+    CREATE TEMP TABLE events(
+      user_id int NOT NULL, event_id int PRIMARY KEY, ts timestamptz NOT NULL, kind text
+    );
+    INSERT INTO events VALUES
+      (1, 1, '2026-01-01 10:00+00', 'open'), (1, 2, '2026-01-01 11:00+00', 'close'),
+      (1, 3, '2026-01-02 00:00+00', NULL),   (2, 4, '2026-01-01 10:00+00', 'a'),
+      (2, 5, '2026-01-01 10:00+00', 'b'),    (2, 6, '2026-01-01 02:30+03', 'c');
 
-    WITH dated AS (SELECT *, (ts AT TIME ZONE ''UTC'')::date AS day FROM events), ranked AS (SELECT *, row_number() OVER (PARTITION BY user_id,day ORDER BY ts DESC,event_id DESC) rn FROM dated)
+    WITH dated AS (
+      SELECT *, (ts AT TIME ZONE 'UTC')::date AS day
+      FROM events
+    ), ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY user_id, day
+                                   ORDER BY ts DESC, event_id DESC) AS rn
+      FROM dated
+    )
+    SELECT user_id, day, event_id, kind
+    FROM ranked
+    WHERE rn = 1
+    ORDER BY user_id, day;
 
-    SELECT user_id,day,event_id,coalesce(kind,''<NULL>'') FROM ranked WHERE rn=1 ORDER BY user_id,day;'
+    -- Ловушка: ts::date берёт дату в часовом поясе сессии
+    SELECT 'tz', event_id, ts::date, (ts AT TIME ZONE 'UTC')::date
+    FROM events
+    WHERE event_id = 6;
   lang: sql
   runnable: true
-  expect: '1|2026-01-01|2|close
-
-    1|2026-01-02|3|<NULL>
-
-    2|2026-01-01|5|b'
-- warning: COALESCE используется лишь для наглядного вывода NULL; при данных, содержащих буквальный '<NULL>', такой вывод неоднозначен.
+  expect: |
+    1|2026-01-01|2|close
+    1|2026-01-02|3|
+    2|2025-12-31|6|c
+    2|2026-01-01|5|b
+    tz|6|2026-01-01|2025-12-31
+- p: "В PostgreSQL ту же задачу короче решает `DISTINCT ON`: из каждой группы `(user_id, day)` остаётся первая строка в порядке `ORDER BY`. Начало `ORDER BY` обязано совпадать со списком `DISTINCT ON`, а хвост задаёт, какая строка первая."
+- code: |
+    SELECT DISTINCT ON (user_id, day) user_id, day, event_id, kind
+    FROM (SELECT *, (ts AT TIME ZONE 'UTC')::date AS day FROM events) e
+    ORDER BY user_id, day, ts DESC, event_id DESC;
+  lang: sql
+- warning: "Не путайте `timestamptz AT TIME ZONE 'UTC'` (результат — `timestamp` в UTC) и `timestamp AT TIME ZONE 'UTC'` (обратное преобразование, результат — `timestamptz`): для столбца без пояса то же выражение даст дату в поясе сессии. Если «день» бизнеса — московский, пишите `AT TIME ZONE 'Europe/Moscow'`, а не сдвиг `+ interval '3 hours'`."
+- info: "Уточняющие вопросы: что изменится, если нужен последний день пользователя по его локальному поясу (пояс из таблицы users в `AT TIME ZONE u.tz`); как ускорить запрос на большой таблице (индекс по выражению `(user_id, ((ts AT TIME ZONE 'UTC')::date), ts DESC, event_id DESC)` допустим: с константным поясом выражение иммутабельно); чем `row_number` отличается от `rank` при равных ts."
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT

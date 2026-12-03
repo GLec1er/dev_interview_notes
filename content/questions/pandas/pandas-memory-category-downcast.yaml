@@ -6,13 +6,58 @@ companies: []
 question:
 - p: 'В DataFrame на 1000 строк столбец status содержит три повторяющихся строковых значения (object), а столбец qty — целые числа от 0 до 999 в int64. Уменьшите потребление памяти: переведите status в category, а qty в минимально достаточный целочисленный тип, сохранив значения. Проверьте, что значения не изменились, типы стали category и int16, а память (memory_usage(deep=True)) уменьшилась более чем в пять раз.'
 answer:
-- p: 'Для столбца с малым числом уникальных строк подходит category: хранятся целочисленные коды и словарь категорий. Для целых используйте pd.to_numeric(..., downcast=''integer''), который выбирает минимальный подходящий тип. Размер нужно измерять с deep=True, иначе строки object считаются только как указатели.'
-- h: Идея
-- p: 'memory_usage по умолчанию не заглядывает внутрь объектов Python: строки object занимают заметно больше, чем показывает неглубокая оценка. category эффективен, когда число уникальных значений мало относительно числа строк: коды int8 вместо строк. Побочные эффекты: нельзя присвоить значение, которого нет среди категорий (будет ошибка или NaN в зависимости от операции); groupby по category по умолчанию учитывает неиспользованные категории (observed=False); сравнения порядка работают только у ordered категорий. Уменьшение целого типа безопасно, если значения гарантированно помещаются: при последующей арифметике возможно переполнение (int16 после умножения не расширяется автоматически). Для столбцов с пропусками используйте nullable-типы Int16.'
+- p: 'Для столбца с малым числом уникальных строк подходит `category`: вместо тысячи Python-строк хранятся маленькие целочисленные коды (здесь int8) и словарь из трёх категорий. Целые уменьшаются через `pd.to_numeric(s, downcast="integer")`, который подбирает минимальный тип, вмещающий все значения (0…999 → int16). Измерять память нужно с `deep=True`, иначе строки object считаются только как 8-байтовые указатели.'
+- h: Откуда экономия
+- p: 'Столбец object — это массив указателей на отдельные объекты `str`, и каждая короткая строка в CPython занимает около 50 байт сверх указателя. `memory_usage()` без deep видит только указатели (8000 байт на 1000 строк), а `deep=True` обходит сами объекты и складывает их размеры: ~54 КБ. Это оценка сверху: размер считается для каждой ячейки, даже если ячейки ссылаются на один и тот же объект (в примере 1000 ссылок ведут всего на 3 строки). Для сравнения «до/после» она годится, а для точной картины смотрите на число уникальных объектов. Category заменяет это на массив кодов int8 (1 байт на строку) плюс словарь категорий. Для qty int64 тратит 8 байт на число, а диапазон 0…999 помещается в int16 (−32768…32767), то есть в 2 байта.'
+- p: |
+    memory_usage(deep=True) на 1000 строк (pandas 3, CPython):
+
+    | Столбец | До | После | Тип после |
+    |---|---|---|---|
+    | status | ≈54 КБ | ≈1.2 КБ | category |
+    | qty | 8 000 Б | 2 000 Б | int16 |
+    | итого | ≈62 КБ | ≈3.3 КБ | ≈19× меньше |
+- p: 'Category выгоден, когда уникальных значений мало относительно числа строк. Если почти все значения уникальны (id, email), словарь категорий весит столько же, сколько исходные строки, плюс массив кодов, и памяти станет больше. Downcast безопасен только для хранения: при дальнейшей арифметике NumPy не расширяет тип и молча переполняется. Для столбцов с пропусками берите nullable-типы (`Int16`): обычный int не умеет хранить NaN, и pandas перевёл бы столбец во float64.'
 - h: Код
-- code: "import pandas as pd\n\nn = 1000\ndf = pd.DataFrame({\n    \"status\": pd.Series([\"new\", \"paid\", \"cancelled\"] * 334, dtype=\"object\").iloc[:n].reset_index(drop=True),\n    \"qty\": pd.Series(range(n), dtype=\"int64\"),\n})\nbefore = df.memory_usage(deep=True).sum()\nsmall = df.assign(\n    status=df[\"status\"].astype(\"category\"),\n    qty=pd.to_numeric(df[\"qty\"], downcast=\"integer\"),\n)\nafter = small.memory_usage(deep=True).sum()\nassert str(small[\"status\"].dtype) == \"category\" and str(small[\"qty\"].dtype) == \"int16\"\nassert (small[\"status\"].astype(object) == df[\"status\"]).all() and (small[\"qty\"] == df[\"qty\"]).all()\nassert after * 5 < before, (before, after)\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+    n = 1000
+    df = pd.DataFrame({
+        "status": pd.Series(["new", "paid", "cancelled"] * 334, dtype="object").iloc[:n],
+        "qty": pd.Series(range(n), dtype="int64"),
+    })
+    small = df.assign(
+        status=df["status"].astype("category"),
+        qty=pd.to_numeric(df["qty"], downcast="integer"),
+    )
+    before = df.memory_usage(deep=True)
+    after = small.memory_usage(deep=True)
+    print(small.dtypes.astype(str).to_dict(), small["status"].cat.codes.dtype)
+    same = small["status"].astype(object).equals(df["status"])
+    print(same, (small["qty"] == df["qty"]).all())
+    print(before.sum() > 5 * after.sum())
+    print(df.memory_usage()["status"], before["status"])  # без deep: только указатели
+
+    # ловушки после уменьшения типов
+    print((small["qty"] * 100).max(), (df["qty"] * 100).max())  # int16 переполнился
+    try:
+        small.loc[0, "status"] = "refunded"
+    except TypeError:
+        print("TypeError: такой категории нет")
   lang: python
-- warning: Без deep=True память строк будет сильно занижена. После уменьшения типа арифметика может переполнить int16; приводите обратно перед вычислениями с большими числами.
+  runnable: true
+  expect: |-
+    {'status': 'category', 'qty': 'int16'} int8
+    True True
+    True
+    8000 54331
+    32764 99900
+    TypeError: такой категории нет
+- warning: 'Без deep=True память строковых столбцов сильно занижена. После downcast `qty * 100` в int16 даёт 32764 вместо 99900 без всякой ошибки: перед вычислениями с большими числами приводите тип обратно (`astype("int64")`). В category нельзя записать значение, которого нет среди категорий: сначала `cat.add_categories`. Сравнения `<`/`>` работают только у ordered-категорий.'
+- info: 'groupby по category-колонке: в pandas 2.x по умолчанию было `observed=False`, и в результат попадали неиспользуемые категории (с предупреждением о смене поведения); в pandas 3.0 по умолчанию `observed=True`. Указывайте параметр явно, если код должен работать на обеих версиях. Строковый тип по умолчанию в pandas 3.0 — `str`; с бэкендом PyArrow он хранит строки компактнее object, но для столбцов с тремя значениями category всё равно экономнее.'
+- p: '**Уточняющие вопросы интервьюера.** Как уменьшить типы сразу при чтении CSV? (`pd.read_csv(..., dtype={"status": "category", "qty": "int16"})` или `usecols`, чтобы не читать лишнее.) Чем `downcast="float"` опасен? (float32 хранит около 7 значащих цифр, деньги и id теряют точность.) Когда category замедляет работу? (При частом добавлении новых значений и конкатенации таблиц с разными наборами категорий: результат теряет тип category и снова хранит полные строки; помогает `union_categoricals` или общий CategoricalDtype.)'
 sources:
 - https://pandas.pydata.org/docs/user_guide/categorical.html
 - https://pandas.pydata.org/docs/reference/api/pandas.to_numeric.html
+- https://pandas.pydata.org/docs/user_guide/scale.html

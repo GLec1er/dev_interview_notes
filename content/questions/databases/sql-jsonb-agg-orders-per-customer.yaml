@@ -6,20 +6,43 @@ companies: []
 question:
 - p: 'Таблицы customers(id, name) и orders(id, customer_id, total, placed) связаны по клиенту. Верните для каждого клиента имя и JSON-массив его заказов в виде объектов {id, total}, упорядоченных по дате заказа, а затем по id. У клиента без заказов должен быть пустой массив [], а не NULL и не массив с пустым объектом. Сортировка по id клиента. Пример: у клиента с заказами от 5 и от 2 января первым в массиве идёт заказ от 2 января.'
 answer:
-- p: Соедините клиентов с заказами через LEFT JOIN и сгруппируйте по клиенту, собирая jsonb_agg(jsonb_build_object(...) ORDER BY …) FILTER (WHERE o.id IS NOT NULL). Для клиентов без заказов оберните результат в coalesce(…, '[]'::jsonb).
-- h: Ход решения
-- p: 'LEFT JOIN сохраняет клиента без заказов, но порождает одну строку с NULL; без FILTER агрегат добавил бы в массив объект с NULL-полями. Внутренний ORDER BY агрегата задаёт порядок элементов массива, а сортировка внешнего запроса — порядок клиентов; это разные вещи. jsonb нормализует порядок ключей внутри объектов, поэтому вывод детерминирован (сначала короткие ключи, затем по алфавиту), а числа сохраняют точность numeric. Агрегат без строк даёт NULL, поэтому coalesce нужен, чтобы получить пустой массив. Приведение к тексту нужно только для сравнения вывода: в приложении отдаётся jsonb. Если заказов много, подзапрос с LATERAL и LIMIT ограничивает размер массива.'
+- p: "Соедините клиентов с заказами через `LEFT JOIN`, сгруппируйте по клиенту и соберите массив `jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total) ORDER BY o.placed, o.id)`. Строку с NULL, которую LEFT JOIN даёт клиенту без заказов, отсеките через `FILTER (WHERE o.id IS NOT NULL)`, а NULL от агрегата по пустому набору замените на `'[]'::jsonb` через `coalesce`."
+- h: Что происходит с клиентом без заказов
+- p: |
+    В одной строке запроса сидят три ловушки. **LEFT JOIN** сохраняет Eve, но даёт ей одну строку, где все поля заказа NULL. Без фильтра `jsonb_agg` добавит эту строку в массив как объект `{"id": null, "total": null}`. С `FILTER` строк для агрегата не остаётся, а любой агрегат, кроме `count`, по пустому набору возвращает **NULL**, а не пустой массив, — отсюда `coalesce`.
+- p: |
+    Как меняется результат по шагам:
+
+    | шаг | Ann | Eve |
+    |---|---|---|
+    | LEFT JOIN | 2 строки заказов | 1 строка из NULL |
+    | jsonb_agg | [{11}, {10}] | [{null, null}] |
+    | + FILTER | [{11}, {10}] | NULL |
+    | + coalesce | [{11}, {10}] | [] |
+- p: "**Два разных ORDER BY.** `ORDER BY` внутри скобок агрегата задаёт порядок элементов массива, внешний `ORDER BY c.id` — порядок строк-клиентов. Без внутреннего порядка элементы идут в том порядке, в каком их отдал план, и он может меняться. `GROUP BY c.id` достаточно: `name` функционально зависит от первичного ключа, и PostgreSQL разрешает выводить его без агрегата."
+- h: Запрос
 - code: |
     CREATE TEMP TABLE customers(id int PRIMARY KEY, name text NOT NULL);
-    CREATE TEMP TABLE orders(id int PRIMARY KEY, customer_id int NOT NULL, total numeric NOT NULL, placed date NOT NULL);
-    INSERT INTO customers VALUES (1,'Ann'),(2,'Bob'),(3,'Eve');
-    INSERT INTO orders VALUES (10,1,30,'2026-01-05'),(11,1,15.5,'2026-01-02'),(12,2,8,'2026-01-03');
+    CREATE TEMP TABLE orders(
+      id int PRIMARY KEY,
+      customer_id int NOT NULL REFERENCES customers,
+      total numeric NOT NULL,
+      placed date NOT NULL
+    );
+    INSERT INTO customers VALUES (1,'Ann'), (2,'Bob'), (3,'Eve');
+    INSERT INTO orders VALUES
+      (10, 1, 30, '2026-01-05'), (11, 1, 15.5, '2026-01-02'), (12, 2, 8, '2026-01-03');
+
     SELECT c.name,
-           coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total) ORDER BY o.placed, o.id)
-                    FILTER (WHERE o.id IS NOT NULL), '[]'::jsonb)::text AS orders
+           coalesce(
+             jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total)
+                       ORDER BY o.placed, o.id)
+               FILTER (WHERE o.id IS NOT NULL),
+             '[]'::jsonb
+           ) AS orders
     FROM customers c
     LEFT JOIN orders o ON o.customer_id = c.id
-    GROUP BY c.id, c.name
+    GROUP BY c.id          -- name функционально зависит от PK
     ORDER BY c.id;
   lang: sql
   runnable: true
@@ -27,7 +50,33 @@ answer:
     Ann|[{"id": 11, "total": 15.5}, {"id": 10, "total": 30}]
     Bob|[{"id": 12, "total": 8}]
     Eve|[]
-- warning: Без FILTER в массив попадёт объект с NULL-полями для клиента без заказов. Порядок элементов массива гарантирует только ORDER BY внутри агрегата, а не внешний запрос.
+- p: "**Вариант без GROUP BY** — агрегат в `LATERAL`-подзапросе: для каждого клиента подзапрос собирает только его заказы. FILTER здесь не нужен, потому что строк-заглушек нет, а при индексе по `orders(customer_id)` каждый клиент обходится точечным поиском. Во внутренний подзапрос легко добавить `LIMIT`, чтобы ограничить массив, например, последними 10 заказами."
+- code: |
+    CREATE TEMP TABLE customers(id int PRIMARY KEY, name text NOT NULL);
+    CREATE TEMP TABLE orders(
+      id int PRIMARY KEY, customer_id int, total numeric, placed date
+    );
+    INSERT INTO customers VALUES (1,'Ann'), (2,'Bob'), (3,'Eve');
+    INSERT INTO orders VALUES
+      (10, 1, 30, '2026-01-05'), (11, 1, 15.5, '2026-01-02'), (12, 2, 8, '2026-01-03');
+    SELECT c.name, x.orders
+    FROM customers c
+    CROSS JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total)
+                                ORDER BY o.placed, o.id), '[]') AS orders
+      FROM orders o
+      WHERE o.customer_id = c.id
+    ) x
+    ORDER BY c.id;
+  lang: sql
+  runnable: true
+  expect: |
+    Ann|[{"id": 11, "total": 15.5}, {"id": 10, "total": 30}]
+    Bob|[{"id": 12, "total": 8}]
+    Eve|[]
+- warning: |
+    Без `FILTER` клиент без заказов получит `[{"id": null, "total": null}]` вместо `[]`. Если в том же запросе считаются ещё и `count`/`sum` по заказам, помните: после LEFT JOIN `count(*)` для Eve равен 1, а `count(o.id)` — 0.
+- info: "`jsonb` хранит ключи объекта в своём порядке (короче — раньше, затем по байтам) и убирает дубликаты ключей, а `json_agg`/`json_build_object` сохраняют ключи в том порядке, в каком их передали. Числа `jsonb` хранит как `numeric`, а `json` — как исходный текст, поэтому 15.5 ни там, ни там не превращается в 15.499999. Уточняющие вопросы: чем `json_agg` отличается от `jsonb_agg`; как вернуть только последние N заказов; почему порядок элементов нельзя доверять внешнему ORDER BY."
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/functions-json.html

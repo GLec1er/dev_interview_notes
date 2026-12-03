@@ -6,23 +6,47 @@ companies: []
 question:
 - p: Есть payments(order_id int primary key, paid numeric not null) и refunds(refund_id int primary key, order_id int, amount numeric). Найдите оплаченные заказы, сумма известных возвратов которых строго больше оплаченной суммы. NULL amount игнорируется; отсутствие известных возвратов означает ноль. Верните order_id и сумму возвратов по order_id. Пример оплата 10, возвраты 6 и 5 → заказ попадает; оплата 10, возврат 10 → нет. Возвраты без соответствующего платежа не выводятся.
 answer:
-- p: Сначала суммируйте возвраты по order_id, затем присоедините результат к платежам и сравните COALESCE суммы с paid.
+- p: 'Сначала просуммируйте возвраты по order_id, затем присоедините эти суммы к платежам через LEFT JOIN и оставьте заказы, где coalesce(сумма, 0) > paid. Агрегация до соединения гарантирует, что каждый возврат учтён ровно один раз, а LEFT JOIN от payments отсекает возвраты по несуществующим платежам.'
 - h: Ход решения
-- p: 'Группировка по заказу учитывает каждый возврат ровно один раз. Первичный ключ refund_id определяет отдельные операции, поэтому одинаковые суммы разных возвратов не являются дублями и обе входят в SUM. LEFT JOIN сохраняет платежи без возвратов; согласно контракту их сумма равна нулю, в том числе когда все amount равны NULL. Сравнение строгое: возврат, равный оплате, не считается превышением. Заказы, которые есть только в refunds, не попадают в результат, поскольку ведущая таблица — payments. Использование SUM(DISTINCT amount) было бы ошибкой для одинаковых независимых операций. Схема гарантирует единственный платёж на order_id.'
-- code: 'CREATE TEMP TABLE payments(order_id int primary key,paid numeric not null);
+- p: 'SUM игнорирует NULL, поэтому неизвестные суммы возвратов по условию просто не учитываются; если у заказа все amount равны NULL или возвратов нет совсем, sum даёт NULL, и coalesce превращает его в 0. Сравнение строгое: возврат, равный оплате, — это полный возврат, а не превышение. Возврат по заказу 9 в результат не попадает: ведущая таблица — payments, и заказ без платежа в выборке не появляется.'
+- p: |
+    Данные и результат:
 
-    CREATE TEMP TABLE refunds(refund_id int primary key,order_id int,amount numeric);
-
-    INSERT INTO payments VALUES (1,10),(2,10),(3,1);
-
-    INSERT INTO refunds VALUES (1,1,6),(2,1,5),(3,2,10),(4,3,NULL),(5,9,20);
-
-    WITH totals AS (SELECT order_id,sum(amount) amount FROM refunds GROUP BY order_id)
-
-    SELECT p.order_id,coalesce(t.amount,0) FROM payments p LEFT JOIN totals t ON t.order_id=p.order_id WHERE coalesce(t.amount,0)>p.paid ORDER BY p.order_id;'
+    | order_id | paid | возвраты | sum | В результате |
+    |---|---|---|---|---|
+    | 1 | 10 | 6, 5 | 11 | да |
+    | 2 | 10 | 10 | 10 | нет: не строго больше |
+    | 3 | 1 | NULL | 0 | нет |
+    | 4 | 5 | 3, 3 | 6 | да |
+    | 9 | — | 20 | — | нет платежа |
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE payments(order_id int PRIMARY KEY, paid numeric NOT NULL);
+    CREATE TEMP TABLE refunds(refund_id int PRIMARY KEY, order_id int, amount numeric);
+    INSERT INTO payments VALUES (1, 10), (2, 10), (3, 1), (4, 5);
+    INSERT INTO refunds VALUES (1, 1, 6), (2, 1, 5), (3, 2, 10), (4, 3, NULL), (5, 9, 20),
+                               (6, 4, 3), (7, 4, 3);
+    WITH totals AS (
+      SELECT order_id, sum(amount) AS amount FROM refunds GROUP BY order_id
+    )
+    SELECT p.order_id, coalesce(t.amount, 0) AS refunded
+    FROM payments p
+    LEFT JOIN totals t ON t.order_id = p.order_id
+    WHERE coalesce(t.amount, 0) > p.paid
+    ORDER BY p.order_id;
+    -- ошибка: SUM(DISTINCT) склеивает два независимых возврата по 3
+    SELECT 'distinct', order_id, sum(DISTINCT amount) FROM refunds
+    WHERE order_id = 4 GROUP BY order_id;
   lang: sql
   runnable: true
-  expect: 1|11
-- warning: Если NULL означает неизвестный возврат, а не игнорируемое значение, результат потребует отдельного статуса неопределённости. Условие явно выбирает игнорирование.
+  expect: |
+    1|11
+    4|6
+    distinct|4|3
+- p: 'Заказ 4 показывает, почему нельзя «лечить дубли» через SUM(DISTINCT amount): два возврата по 3 — разные операции с разными refund_id, а DISTINCT превращает их в один и прячет превышение. Почему агрегировать до JOIN, а не после: если соединить payments с refunds и уже потом считать `sum(amount)` и сравнивать с `paid`, это работает только пока платёж на заказ один. Как только появятся частичные оплаты (несколько строк payments на заказ), каждая строка возврата размножится на число платежей, и суммы вырастут в разы. Предагрегация каждой стороны отдельно — стандартная защита от такого fan-out.'
+- p: 'Эквивалентная запись без CTE — `HAVING`: `SELECT p.order_id, coalesce(sum(r.amount), 0) FROM payments p LEFT JOIN refunds r USING (order_id) GROUP BY p.order_id, p.paid HAVING coalesce(sum(r.amount), 0) > p.paid`. Она корректна при одном платеже на заказ (здесь его гарантирует первичный ключ) и короче, но хуже переносится на случай нескольких платежей.'
+- warning: 'Если NULL в amount означает «сумма пока неизвестна», а не «игнорировать», то молчаливо пропускать такие строки опасно: заказ может уже быть в превышении. Тогда отдельно выводят заказы с неизвестными возвратами (`count(*) FILTER (WHERE amount IS NULL) > 0`). Для денег используйте numeric, а не float: 0.1 + 0.2 во float не равно 0.3, и строгое сравнение даст ложные срабатывания.'
+- info: 'Уточняющие вопросы: как запретить превышение на уровне базы (проверка в транзакции с блокировкой строки платежа `SELECT … FOR UPDATE` перед вставкой возврата, либо хранимый остаток с CHECK (refunded <= paid)); как показать ещё и сумму превышения (`coalesce(t.amount, 0) - p.paid`).'
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html

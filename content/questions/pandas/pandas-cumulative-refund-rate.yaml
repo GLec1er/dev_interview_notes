@@ -6,13 +6,61 @@ companies: []
 question:
 - p: 'Дана таблица daily с колонками store (string), day (datetime64[ns]), orders (Int64) и refunds (Int64), по одной строке на магазин и день, строки не обязательно отсортированы. Для каждой строки вычислите cum_rate — накопительную долю возвратов магазина на конец этого дня: сумма refunds за все дни до текущего включительно, делённая на сумму orders за те же дни. Если накопленных заказов нет (сумма 0), результат NA, не inf и не ошибка. Тип Float64, порядок строк исходной таблицы сохраните. Пример: магазин S: (день 1: orders 0, refunds 0), (день 2: orders 10, refunds 1), (день 3: orders 10, refunds 3) → NA, 0.1, 0.2.'
 answer:
-- p: Отсортируйте по (store, day) для расчёта, возьмите groupby("store").cumsum() для заказов и возвратов, разделите, а нули в знаменателе замените на NA. Затем выровняйте результат по исходному индексу, чтобы не менять порядок строк.
-- h: Ход решения
-- p: 'Накопительная доля — не среднее дневных долей: она равна отношению накопленных сумм, поэтому дни с большим числом заказов весят больше. cumsum внутри группы после сортировки по дате даёт «все дни до текущего включительно». Деление на ноль в nullable-типах: cum_orders.replace(0, pd.NA) делает знаменатель NA, и результат тоже NA. Сортируем копию, а присваиваем результат по индексу исходной таблицы (pandas выравнивает по метке), так что исходный порядок строк сохраняется без reindex.'
-- p: 'Ошибки: считать cumsum от дневной доли (получится сумма долей, может быть больше 1); сортировать только по day, а не по (store, day); терять NA: если refunds или orders имеет NA, cumsum по умолчанию пропускает NA (skipna=True) и считает их нулём — для строгой семантики сначала решите, что значит пропуск, и зафиксируйте это в условии. Здесь предполагается, что NA в входных данных нет. Для окна последних 7 дней нужен rolling, а не cumsum.'
+- p: |-
+    Отсортируйте копию по `(store, day)`, посчитайте `groupby("store").cumsum()` для `orders` и `refunds`, замените нулевой накопленный знаменатель на NA и разделите. Результат присвойте исходной таблице: pandas выравнивает Series по индексу, поэтому исходный порядок строк сохраняется сам.
+- h: Почему отношение сумм, а не сумма долей
+- p: |-
+    Накопительная доля — это Σrefunds / Σorders за все дни до текущего включительно. Дни с большим числом заказов весят больше, поэтому складывать или усреднять дневные доли нельзя. Трассировка магазина S:
+
+    | day | orders | refunds | Σrefunds / Σorders | cum_rate |
+    |---|---|---|---|---|
+    | 1 | 0 | 0 | 0 / 0 | NA |
+    | 2 | 10 | 1 | 1 / 10 | 0.1 |
+    | 3 | 10 | 3 | 4 / 20 | 0.2 |
+
+    Сумма дневных долей на третий день дала бы 0.1 + 0.3 = 0.4 — вдвое больше правильного.
+- p: |-
+    - **Порядок**: групповой cumsum накапливает в порядке строк внутри магазина, поэтому до него обязательно сортируем по дню. groupby сохраняет относительный порядок строк в группе, так что для корректности хватило бы сортировки по `day`; `store` первым ключом просто делает промежуточную таблицу читаемой. Настоящая ошибка — `cumsum()` без groupby: суммы магазинов смешаются.
+    - **Деление на ноль**: в зависимости от типов и версии pandas 0/0 даёт NaN или NA, а x/0 — `inf`. Поэтому знаменатель явно маскируем до деления: `cum_orders.mask(cum_orders == 0)` (или `replace(0, pd.NA)`), и любой нулевой знаменатель даёт NA.
+    - **Выравнивание**: `out["cum_rate"] = rate` сопоставляет строки по меткам индекса, а не по позиции, поэтому отсортированный `rate` ложится на свои строки. Индекс при этом должен быть уникальным.
+    - **NA во входе** (здесь их нет по условию): групповой cumsum оставляет NA в самой строке с пропуском, а дальше продолжает накапливать, пропуская его. Если пропуск означает «данных нет», это стоит решить явно, например `fillna(0)` с оговоркой.
 - h: Код
-- code: "import pandas as pd\n\ndaily = pd.DataFrame({\n    \"store\": pd.Series([\"S\", \"T\", \"S\", \"S\", \"T\"], dtype=\"string\"),\n    \"day\": pd.to_datetime([\"2024-01-03\", \"2024-01-01\", \"2024-01-01\", \"2024-01-02\", \"2024-01-02\"]),\n    \"orders\": pd.Series([10, 5, 0, 10, 5], dtype=\"Int64\"),\n    \"refunds\": pd.Series([3, 1, 0, 1, 0], dtype=\"Int64\"),\n})\n\n\ndef cum_rate(df):\n    srt = df.sort_values([\"store\", \"day\"])\n    g = srt.groupby(\"store\")\n    co = g[\"orders\"].cumsum()\n    cr = g[\"refunds\"].cumsum()\n    rate = (cr / co.replace(0, pd.NA)).astype(\"Float64\")\n    out = df.copy()\n    out[\"cum_rate\"] = rate\n    return out\n\n\nres = cum_rate(daily)\nassert res[\"store\"].tolist() == [\"S\", \"T\", \"S\", \"S\", \"T\"]\nassert res[\"cum_rate\"].tolist() == [0.2, 0.2, pd.NA, 0.1, 0.1]\nassert str(res[\"cum_rate\"].dtype) == \"Float64\"\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+    daily = pd.DataFrame({
+        "store": pd.Series(["S", "T", "S", "S", "T"], dtype="string"),
+        "day": pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-01",
+                               "2024-01-02", "2024-01-02"]),
+        "orders": pd.Series([10, 5, 0, 10, 5], dtype="Int64"),
+        "refunds": pd.Series([3, 1, 0, 1, 0], dtype="Int64"),
+    })
+
+
+    def cum_rate(df: pd.DataFrame) -> pd.DataFrame:
+        srt = df.sort_values(["store", "day"])
+        g = srt.groupby("store")
+        cum_orders = g["orders"].cumsum()
+        cum_refunds = g["refunds"].cumsum()
+        rate = cum_refunds / cum_orders.mask(cum_orders == 0)  # 0 -> NA до деления
+        out = df.copy()
+        out["cum_rate"] = rate.astype("Float64")  # выравнивание по индексу
+        return out
+
+
+    res = cum_rate(daily)
+    print(res[["store", "day", "cum_rate"]].to_string(index=False))
+    print(res["cum_rate"].dtype)
   lang: python
-- warning: 'Нельзя считать накопительную долю как cumsum дневных долей и нельзя делить на нулевой накопленный знаменатель: заменяйте 0 на NA до деления.'
+  runnable: true
+  expect: "store        day  cum_rate\n    S 2024-01-03       0.2\n    T 2024-01-01       0.2\n    S 2024-01-01      <NA>\n    S 2024-01-02       0.1\n    T 2024-01-02       0.1\nFloat64"
+- warning: |-
+    Две классические ошибки: cumsum от дневной доли (сумма долей легко превышает 1) и деление на нулевой накопленный знаменатель без маски (получится `inf` или NaN вместо NA). Если индекс таблицы неуникален, присваивание по меткам упадёт с `ValueError: cannot reindex on an axis with duplicate labels` — сделайте `reset_index(drop=True)` заранее.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Скользящее окно за 7 дней вместо всей истории: `groupby("store").rolling("7D", on="day")[["orders", "refunds"]].sum()` и то же деление.
+    - Пропущенные дни: cumsum их не замечает, а для окна по времени нужен `rolling` по дате, а не по числу строк.
+    - В SQL — `(SUM(refunds) OVER w)::numeric / NULLIF(SUM(orders) OVER w, 0)` с окном `PARTITION BY store ORDER BY day`; без приведения к `numeric` деление целых в PostgreSQL отбросит дробную часть и даст 0.
 sources:
-- https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.core.groupby.DataFrameGroupBy.cumsum.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.SeriesGroupBy.cumsum.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.mask.html

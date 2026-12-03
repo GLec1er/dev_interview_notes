@@ -6,11 +6,58 @@ companies: []
 question:
 - p: 'Даны item типа string, seq типа Int64, amount типа Float64. Ключи заполнены, seq уникален внутри item. Для каждой записи вычислите amount текущей строки минус amount предыдущей строки того же item по seq; если одной из двух величин нет, delta=NA. Первая строка группы тоже имеет NA. Верните исходный порядок и индекс. A: 3, NA, 8, 10 → NA, NA, NA, 2; B: 5, 4 → NA, -1. Пустой вход даёт пустой результат.'
 answer:
-- p: Отсортируйте по item и seq, выполните groupby('item').amount.diff(), приведите результат к Float64 и верните исходный порядок. Diff сравнивает соседние строки, не перескакивая через пропуски.
+- p: 'Сохраните исходную позицию строки, отсортируйте по (item, seq), посчитайте `groupby("item")["amount"].diff()` и верните строки на место. `diff` вычитает ровно предыдущую строку группы: если в ней или в текущей строке NA, результат NA, через пропуск он не перескакивает.'
 - h: Ход решения
-- p: Порядок записей определяется seq, поэтому вычисление до сортировки может сравнить не те измерения. Внутри отсортированной группы diff вычитает непосредственно предыдущее значение. Если текущая или предыдущая величина отсутствует, результат также отсутствует; значение 8 после NA нельзя сравнивать с более ранним 3 без отдельного требования. Первая запись каждой группы не имеет предшественника и получает NA. Промежуточная позиция восстанавливает исходный порядок и повторяющиеся значения индекса. Сортировка занимает O(n log n), сами групповые разности линейны. Nullable Float64 явно представляет отсутствующий результат.
-- code: "import pandas as pd\n\ndef deltas(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['item','seq'])\n    ordered['delta'] = ordered.groupby('item')['amount'].diff().astype('Float64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'item': pd.Series(['A','A','A','A','B','B'], dtype='string'), 'seq': pd.Series([1,2,3,4,1,2], dtype='Int64'), 'amount': pd.Series([3,None,8,10,5,4], dtype='Float64')})\nout = deltas(df)\nassert out['delta'].iloc[:3].isna().all()\nassert out['delta'].iloc[3] == 2 and pd.isna(out['delta'].iloc[4]) and out['delta'].iloc[5] == -1\nassert deltas(df.iloc[:0]).empty\nprint('ok')"
+- p: |
+    Item A из условия после сортировки по seq:
+
+    | seq | amount | предыдущее | delta |
+    |---|---|---|---|
+    | 1 | 3 | — | NA |
+    | 2 | NA | 3 | NA |
+    | 3 | 8 | NA | NA |
+    | 4 | 10 | 8 | 2 |
+
+    Для B: 5 → NA, 4 → 4 − 5 = −1.
+- p: 'Порядок измерений задаёт seq, а не порядок строк во входе, поэтому `diff` до сортировки может вычесть не то значение. `groupby(...).diff()` эквивалентен `amount - groupby(...)["amount"].shift()`: сдвиг внутри группы не тянет значение из соседнего item, а первая строка группы получает NA. Строка с seq = 3 получает NA, потому что её предшественник неизвестен; сравнивать 8 с более ранним 3 — это уже другое требование. Временная колонка `_pos` возвращает исходный порядок и позволяет восстановить даже повторяющийся индекс. Сортировка O(n log n), разности линейны; на Float64 результат сразу Float64 с NA.'
+- code: |
+    import pandas as pd
+
+
+    def deltas(df):
+        ordered = df.assign(_pos=range(len(df))).sort_values(["item", "seq"])
+        ordered["delta"] = ordered.groupby("item")["amount"].diff().astype("Float64")
+        result = ordered.sort_values("_pos").drop(columns="_pos")
+        result.index = df.index
+        return result
+
+
+    df = pd.DataFrame({
+        "item": pd.Series(["A", "B", "A", "A", "B", "A"], dtype="string"),
+        "seq": pd.Series([4, 2, 2, 1, 1, 3], dtype="Int64"),  # вход не отсортирован
+        "amount": pd.Series([10, 4, None, 3, 5, 8], dtype="Float64"),
+    })
+    out = deltas(df)["delta"]
+    assert out.isna().tolist() == [False, False, True, True, True, True]
+    assert out.iloc[0] == 2 and out.iloc[1] == -1
+
+    # вариант через shift даёт то же самое
+    s = df.sort_values(["item", "seq"])
+    via_shift = s["amount"] - s.groupby("item")["amount"].shift()
+    assert via_shift.reindex(df.index).equals(out)
+    assert deltas(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: Предварительный forward fill незаметно изменит требование и даст разницу через пропущенную запись. Вход не содержит зарезервированного _pos.
+  runnable: true
+  expect: ok
+- p: |
+    Если требование другое, меняется и код:
+
+    - «разница с последним известным значением» — сначала `groupby(...).ffill()`, потом `shift`; тогда для seq = 3 получится 8 − 3 = 5;
+    - разница через k шагов — `diff(periods=k)`, относительное изменение — `pct_change()`;
+    - если seq может иметь пропуски (1, 2, 4) и нужна разница только с seq − 1, сравнивайте с `shift` и проверяйте, что разница seq равна 1.
+- warning: 'Предварительный `ffill` незаметно меняет требование: delta начнёт считаться через пропущенную запись. Временное имя `_pos` не должно совпадать с колонкой входа — в реальном коде берите заведомо свободное имя или работайте с позициями через `np.argsort`.'
+- info: 'Уточняющие вопросы интервьюера: что делать при дубликатах seq внутри item? как посчитать максимальный рост подряд (`delta > 0` и `cumsum` по сменам знака)? как выполнить то же на SQL (`amount - LAG(amount) OVER (PARTITION BY item ORDER BY seq)`)?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.diff.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.shift.html

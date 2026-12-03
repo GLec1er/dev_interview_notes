@@ -9,69 +9,217 @@ question:
 - code: "import sqlite3\n\n\ndef init(db):\n    db.execute(\"CREATE TABLE orders (id INTEGER, customer TEXT, total_cents INTEGER)\")\n\n\ndef import_orders(db, rows):\n    for r in rows:\n        db.execute(\"INSERT INTO orders VALUES (?, ?, ?)\",\n                   (r[\"id\"], r[\"customer\"], r[\"total_cents\"]))\n    db.commit()\n    return len(rows)\n"
   lang: python
 - h: Тесты, которые задают «готово»
-- code: "import sqlite3\n\n\ndef mk(ns):\n    db = sqlite3.connect(\":memory:\")\n    ns[\"init\"](db)\n    return db\n\n\ndef count(db):\n    return db.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0]\n\n\ndef test_rerun_same_file(ns):\n    db = mk(ns)\n    rows = [{\"id\": 1, \"customer\": \"ann\", \"total_cents\": 500},\n            {\"id\": 2, \"customer\": \"bob\", \"total_cents\": 700}]\n    ns[\"import_orders\"](db, rows)\n    ns[\"import_orders\"](db, rows)\n    assert count(db) == 2\n\n\ndef test_rerun_updates_changed_row(ns):\n    db = mk(ns)\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"ann\", \"total_cents\": 500}])\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"ann\", \"total_cents\": 650}])\n    assert db.execute(\"SELECT total_cents FROM orders WHERE id = 1\").fetchall() == [(650,)]\n\n\ndef test_rows_missing_from_rerun_survive(ns):\n    db = mk(ns)\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"a\", \"total_cents\": 1},\n    \
-    \                         {\"id\": 2, \"customer\": \"b\", \"total_cents\": 2}])\n    ns[\"import_orders\"](db, [{\"id\": 2, \"customer\": \"b\", \"total_cents\": 2}])\n    assert count(db) == 2\n"
+- code: |
+    import sqlite3
+
+
+    def mk(ns):
+        db = sqlite3.connect(":memory:")
+        ns["init"](db)
+        return db
+
+
+    def count(db):
+        return db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+
+
+    def test_rerun_same_file(ns):
+        db = mk(ns)
+        rows = [{"id": 1, "customer": "ann", "total_cents": 500},
+                {"id": 2, "customer": "bob", "total_cents": 700}]
+        ns["import_orders"](db, rows)
+        ns["import_orders"](db, rows)
+        assert count(db) == 2
+
+
+    def test_rerun_updates_changed_row(ns):
+        db = mk(ns)
+        ns["import_orders"](db, [{"id": 1, "customer": "ann", "total_cents": 500}])
+        ns["import_orders"](db, [{"id": 1, "customer": "ann", "total_cents": 650}])
+        got = db.execute("SELECT total_cents FROM orders WHERE id = 1").fetchall()
+        assert got == [(650,)]
+
+
+    def test_rows_missing_from_rerun_survive(ns):
+        db = mk(ns)
+        ns["import_orders"](db, [{"id": 1, "customer": "a", "total_cents": 1},
+                                 {"id": 2, "customer": "b", "total_cents": 2}])
+        ns["import_orders"](db, [{"id": 2, "customer": "b", "total_cents": 2}])
+        assert count(db) == 2
   lang: python
 - p: 'Критерии: повторный импорт того же файла не меняет число строк; изменённая строка обновляется; строки, которых нет в новом файле, не удаляются. Менять сигнатуры `init` и `import_orders` нельзя.'
 answer:
-- p: '**Кратко (20 секунд).** Дубли появляются, потому что у таблицы нет естественного ключа, а импорт только вставляет. Лечится ограничением уникальности `id` и upsert (`ON CONFLICT DO UPDATE`), а не удалением данных перед загрузкой.'
+- p: |
+    **Кратко (20 секунд).** У таблицы нет ключа, а импорт умеет только вставлять, поэтому каждый перезапуск добавляет копии. Лечится в схеме и в запросе: `PRIMARY KEY` (или `UNIQUE`) по `id` плюс upsert `INSERT ... ON CONFLICT (id) DO UPDATE`. Удалять данные перед загрузкой нельзя: это прячет дубли ценой потери строк.
 - h: Почему это ломается
-- p: '`INSERT` без ограничения уникальности безусловно добавляет строку. Пока job запускали один раз, дефект не был виден. Любой ретрай, ручной перезапуск или частичный сбой с повторной загрузкой того же файла удваивает данные. Корень проблемы в схеме, а не в цикле: если нет `PRIMARY KEY` или `UNIQUE`, никакая проверка в Python не защитит от гонки двух запусков.'
+- p: |
+    `INSERT` без ограничения уникальности безусловно добавляет строку. Пока job запускался один раз, дефект был не виден; любой ретрай, ручной перезапуск или повтор после частичного сбоя удваивает данные. Корень проблемы в схеме, а не в цикле: без `PRIMARY KEY` или `UNIQUE` никакая проверка `SELECT` перед `INSERT` в Python не защитит от двух одновременных запусков.
+- p: |
+    Как разные подходы выполняют контракт:
+
+    | Подход | Повтор файла | Изменённая строка | Строки не из файла |
+    |---|---|---|---|
+    | `INSERT` (исходник) | дубли | дубль | лишние копии |
+    | `DELETE` + `INSERT` | ок | ок | теряются |
+    | `INSERT OR IGNORE` | ок | не обновится | ок |
+    | `INSERT OR REPLACE` | ок | строка пересоздаётся | ок |
+    | PK + `ON CONFLICT DO UPDATE` | ок | ок | ок |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_rerun_same_file`, `test_rerun_updates_changed_row`, `test_rows_missing_from_rerun_survive`. Первый тест грузит один файл дважды и ждёт две строки, получает четыре. Второй показывает, что даже «обновление» суммы в повторном файле даёт две строки с одним `id`. Третий тест (строка не из повторного файла) тоже красный: во втором запуске лишняя копия строки 2 даёт три строки вместо двух. После правильного патча он зелёный, а слишком грубое лечение через `DELETE` его снова ломает.'
-- h: Минимальный патч
-- code: '- id INTEGER, customer
+- p: |
+    На исходном модуле падают все три теста. `test_rerun_same_file` грузит файл дважды и получает четыре строки вместо двух. `test_rerun_updates_changed_row` показывает две строки с одним `id` вместо обновлённой суммы. `test_rows_missing_from_rerun_survive` красный по другой причине: повтор строки 2 даёт три строки вместо двух. После правильного патча он зеленеет, а грубое лечение через `DELETE` ломает его снова, уже потерей строки 1.
+- h: Исправление
+- code: |
+    import sqlite3
 
-    + id INTEGER PRIMARY KEY, customer
+    UPSERT = """
+    INSERT INTO orders (id, customer, total_cents) VALUES (?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET
+        customer = excluded.customer,
+        total_cents = excluded.total_cents
+    """
 
 
-    -         db.execute("INSERT INTO orders VALUES (?, ?, ?)",
+    def init(db):
+        db.execute("CREATE TABLE orders "
+                   "(id INTEGER PRIMARY KEY, customer TEXT, total_cents INTEGER)")
 
-    -                    (r["id"], r["customer"], r["total_cents"]))
 
-    +         db.execute(
-
-    +             "INSERT INTO orders VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
-
-    +             "customer = excluded.customer, total_cents = excluded.total_cents",
-
-    +             (r["id"], r["customer"], r["total_cents"]))
-
-    '
-  lang: text
-- p: 'Инвариант: в таблице не больше одной строки на `id`, а повторная загрузка того же файла идемпотентна. Патч из двух правок: `PRIMARY KEY` и upsert. Строки не из файла остаются нетронутыми. В реальной базе с уже накопленными дублями ограничение сначала не создастся: нужен разовый шаг дедупликации (оставить строку с максимальным rowid) и только потом миграция схемы.'
+    def import_orders(db, rows):
+        with db:  # одна транзакция: либо весь файл, либо ничего
+            db.executemany(UPSERT, [(r["id"], r["customer"], r["total_cents"])
+                                    for r in rows])
+        return len(rows)
+  lang: python
+- p: |
+    Инвариант: в таблице не больше одной строки на `id`, повторная загрузка того же файла ничего не меняет, а строки не из файла остаются нетронутыми. Уникальность держит база, а не код, поэтому инвариант переживает гонку двух запусков. `with db` превращает импорт в одну транзакцию: сбой посередине откатывает весь файл, и повтор начинается с чистого состояния. Upsert в SQLite появился в версии 3.24 (2018). На живой базе с накопленными дублями ограничение не создастся: сначала разовая чистка (оставить строку с максимальным `rowid`), затем миграция схемы.
 - h: Типичный неверный патч от AI
-- p: 'Самый частый патч ассистента: очистить таблицу в начале импорта (`DELETE FROM orders`) и залить файл заново. Дубли исчезают, тест на повторный запуск зелёный, но это нарушает контракт: заказы, которых нет в новой выгрузке (дельта-файл, частичный файл), теряются, и это ловит `test_rows_missing_from_rerun_survive`. Дополнительно операция не атомарна: сбой между `DELETE` и вставками оставит пустую таблицу.'
-- code: "SRC = r'''import sqlite3\n\n\ndef init(db):\n    db.execute(\"CREATE TABLE orders (id INTEGER, customer TEXT, total_cents INTEGER)\")\n\n\ndef import_orders(db, rows):\n    for r in rows:\n        db.execute(\"INSERT INTO orders VALUES (?, ?, ?)\",\n                   (r[\"id\"], r[\"customer\"], r[\"total_cents\"]))\n    db.commit()\n    return len(rows)\n'''\nimport sqlite3\n\n\ndef mk(ns):\n    db = sqlite3.connect(\":memory:\")\n    ns[\"init\"](db)\n    return db\n\n\ndef count(db):\n    return db.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0]\n\n\ndef test_rerun_same_file(ns):\n    db = mk(ns)\n    rows = [{\"id\": 1, \"customer\": \"ann\", \"total_cents\": 500},\n            {\"id\": 2, \"customer\": \"bob\", \"total_cents\": 700}]\n    ns[\"import_orders\"](db, rows)\n    ns[\"import_orders\"](db, rows)\n    assert count(db) == 2\n\n\ndef test_rerun_updates_changed_row(ns):\n    db = mk(ns)\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"ann\", \"total_cents\"\
-    : 500}])\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"ann\", \"total_cents\": 650}])\n    assert db.execute(\"SELECT total_cents FROM orders WHERE id = 1\").fetchall() == [(650,)]\n\n\ndef test_rows_missing_from_rerun_survive(ns):\n    db = mk(ns)\n    ns[\"import_orders\"](db, [{\"id\": 1, \"customer\": \"a\", \"total_cents\": 1},\n                             {\"id\": 2, \"customer\": \"b\", \"total_cents\": 2}])\n    ns[\"import_orders\"](db, [{\"id\": 2, \"customer\": \"b\", \"total_cents\": 2}])\n    assert count(db) == 2\n\n\nALL = [test_rerun_same_file, test_rerun_updates_changed_row, test_rows_missing_from_rerun_survive]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\
-    \nPATCH = [\n    (r'''id INTEGER, customer''', r'''id INTEGER PRIMARY KEY, customer'''),\n    (r'''        db.execute(\"INSERT INTO orders VALUES (?, ?, ?)\",\n                   (r[\"id\"], r[\"customer\"], r[\"total_cents\"]))''', r'''        db.execute(\n            \"INSERT INTO orders VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET \"\n            \"customer = excluded.customer, total_cents = excluded.total_cents\",\n            (r[\"id\"], r[\"customer\"], r[\"total_cents\"]))'''),\n]\nBAD = [\n    (r'''    for r in rows:''', r'''    db.execute(\"DELETE FROM orders\")\n    for r in rows:'''),\n]\nassert failing(SRC) == {'test_rerun_same_file', 'test_rerun_updates_changed_row', 'test_rows_missing_from_rerun_survive'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_rows_missing_from_rerun_survive'}\nprint(\"ok\")\n"
+- p: |
+    Самый частый патч ассистента: очистить таблицу в начале импорта (`DELETE FROM orders`) и залить файл заново. Дубли исчезают, тест на повтор зелёный, но контракт нарушен: заказы, которых нет в новой выгрузке (дельта-файл, частичный файл), пропадают, и это ловит `test_rows_missing_from_rerun_survive`. Вдобавок сбой между `DELETE` и вставками оставляет пустую таблицу, если оба шага не в одной транзакции.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    import sqlite3
+
+    UPSERT = """
+    INSERT INTO orders (id, customer, total_cents) VALUES (?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET
+        customer = excluded.customer,
+        total_cents = excluded.total_cents
+    """
+
+
+    def buggy_init(db):
+        db.execute("CREATE TABLE orders (id INTEGER, customer TEXT, total_cents INTEGER)")
+
+
+    def buggy_import(db, rows):
+        for r in rows:
+            db.execute("INSERT INTO orders VALUES (?, ?, ?)",
+                       (r["id"], r["customer"], r["total_cents"]))
+        db.commit()
+        return len(rows)
+
+
+    def init(db):
+        db.execute("CREATE TABLE orders "
+                   "(id INTEGER PRIMARY KEY, customer TEXT, total_cents INTEGER)")
+
+
+    def import_orders(db, rows):
+        with db:  # одна транзакция: либо весь файл, либо ничего
+            db.executemany(UPSERT, [(r["id"], r["customer"], r["total_cents"])
+                                    for r in rows])
+        return len(rows)
+
+
+    def ai_import(db, rows):  # «идемпотентность» через полную перезаливку
+        db.execute("DELETE FROM orders")
+        return buggy_import(db, rows)
+
+
+    def mk(ns):
+        db = sqlite3.connect(":memory:")
+        ns["init"](db)
+        return db
+
+
+    def count(db):
+        return db.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+
+
+    def test_rerun_same_file(ns):
+        db = mk(ns)
+        rows = [{"id": 1, "customer": "ann", "total_cents": 500},
+                {"id": 2, "customer": "bob", "total_cents": 700}]
+        ns["import_orders"](db, rows)
+        ns["import_orders"](db, rows)
+        assert count(db) == 2
+
+
+    def test_rerun_updates_changed_row(ns):
+        db = mk(ns)
+        ns["import_orders"](db, [{"id": 1, "customer": "ann", "total_cents": 500}])
+        ns["import_orders"](db, [{"id": 1, "customer": "ann", "total_cents": 650}])
+        got = db.execute("SELECT total_cents FROM orders WHERE id = 1").fetchall()
+        assert got == [(650,)]
+
+
+    def test_rows_missing_from_rerun_survive(ns):
+        db = mk(ns)
+        ns["import_orders"](db, [{"id": 1, "customer": "a", "total_cents": 1},
+                                 {"id": 2, "customer": "b", "total_cents": 2}])
+        ns["import_orders"](db, [{"id": 2, "customer": "b", "total_cents": 2}])
+        assert count(db) == 2
+
+
+    TESTS = [test_rerun_same_file, test_rerun_updates_changed_row,
+             test_rows_missing_from_rerun_survive]
+    VARIANTS = {
+        "buggy": {"init": buggy_init, "import_orders": buggy_import},
+        "fixed": {"init": init, "import_orders": import_orders},
+        "ai_patch": {"init": buggy_init, "import_orders": ai_import},
+    }
+
+
+    def failing(ns):
+        bad = []
+        for test in TESTS:
+            try:
+                test(ns)
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for name, ns in VARIANTS.items():
+        print(f"{name}: {failing(ns)}")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_rerun_same_file`, `test_rerun_updates_changed_row`, `test_rows_missing_from_rerun_survive`; патч проходит все тесты; неверный патч не проходит `test_rows_missing_from_rerun_survive`.'
+  expect: |
+    buggy: test_rerun_same_file, test_rerun_updates_changed_row, test_rows_missing_from_rerun_survive
+    fixed: все тесты зелёные
+    ai_patch: test_rows_missing_from_rerun_survive
+- p: |
+    Тест на строки, которых нет в повторном файле, отделяет настоящую идемпотентность от «перезаливки»: без него `DELETE` выглядел бы рабочим решением.
 - h: Крайние случаи и варианты
-- p: '- Дубли внутри самого файла: upsert сработает последним значением, решите, нужно ли это правило явно.
-
-    - Две параллельные загрузки: уникальный индекс защитит, проверка `SELECT` перед `INSERT` нет.
-
-    - `INSERT OR REPLACE` удаляет и создаёт строку заново: теряются поля, не пришедшие в файле, и ломаются внешние ключи.
-
-    - `INSERT OR IGNORE` не обновляет изменившиеся суммы: тест на обновление его поймает.
-
-    - Вариант: идемпотентность по хешу файла вместо ключей строк.'
+- p: |
+    - Дубли внутри одного файла: upsert оставит последнее значение; решите, ошибка это или норма, и закрепите тестом.
+    - `INSERT OR REPLACE` удаляет строку и вставляет новую: поля, не пришедшие в файле, сбрасываются, а внешние ключи с `ON DELETE CASCADE` могут удалить зависимые строки.
+    - `INSERT OR IGNORE` не обновит изменившиеся суммы: это ловит тест на обновление.
+    - Альтернатива: журнал загруженных файлов по хешу, чтобы не грузить один файл дважды; от частичных повторов он не спасает.
 - h: Чеклист ревью AI-патча
-- p: '- Исправление в схеме или только в коде? Какой инвариант держит база.
-
+- p: |
+    - Исправление в схеме или только в коде: какой инвариант держит база.
     - Что происходит с данными, которых нет во втором запуске.
-
     - Атомарность: что останется после падения посреди импорта.
-
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Как это выглядит в PostgreSQL? Тот же `INSERT ... ON CONFLICT (id) DO UPDATE SET ... = EXCLUDED....`, нужен уникальный индекс.
+    - Как не переписывать неизменённые строки? Добавить `WHERE orders.total_cents IS DISTINCT FROM excluded.total_cents` (в SQLite подходит `IS NOT`).
+    - Что если `id` в выгрузке не уникален глобально? Ключ составной, например `(source, external_id)`.
 - warning: 'Удалять и перезаливать таблицу ради «идемпотентности» нельзя: это маскирует дубли ценой потери данных. Ограничение уникальности плюс upsert решает ту же задачу безопасно.'
 sources:
 - https://docs.python.org/3/library/sqlite3.html
 - https://www.sqlite.org/lang_upsert.html
+- https://www.sqlite.org/lang_conflict.html

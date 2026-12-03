@@ -6,23 +6,65 @@ companies: []
 question:
 - p: 'Таблица payment_events(payment_id int not null, id int primary key, ts int not null, status text not null) содержит историю. Для каждого платежа верните последовательные серии одинакового status: status, id первой и последней строки серии и число строк. Порядок (ts,id). Пример статусы A,A,B,A с возрастающими id 1,2,3,4 → серии A:1–2, B:3–3, A:4–4. Сортируйте по payment_id и началу серии.'
 answer:
-- p: Через LAG отметьте начало серии при первой строке или смене статуса. Накопительной суммой этих признаков присвойте номер серии, затем агрегируйте её строки.
+- p: "Классическая задача gaps-and-islands. Через `lag(status)` в порядке `(ts, id)` помечаем начало серии — первую строку платежа или смену статуса. Накопительная сумма этих меток даёт номер серии, после чего строки группируются по `(payment_id, номер серии)`: границы берём упорядоченным `array_agg`, длину — `count(*)`."
 - h: Ход решения
-- p: Сначала нумеруем строки по (ts,id), поскольку min(id) не обязан быть первым по времени. LAG сравнивает текущий статус с предыдущим внутри платежа; первая строка начинает серию. Накопительная сумма признаков группирует соседние одинаковые статусы, не объединяя разделённые серии одного статуса. После группировки MIN и MAX номера строки задают границы, а фильтрованные агрегаты извлекают соответствующие id. Детерминированный id разрешает совпадения ts. Входной status не содержит NULL; если он допускается, правило равенства пропусков нужно определить отдельно.
-- code: 'CREATE TEMP TABLE payment_events(payment_id int not null,id int primary key,ts int not null,status text not null);
+- diagram: |
+    flowchart TB
+      A["События платежа<br/>в порядке ts, id"] --> B["is_start = 1, если<br/>lag(status) отличается или NULL"]
+      B --> C["run_no = накопительная<br/>sum(is_start)"]
+      C --> D["GROUP BY payment_id, run_no"]
+      D --> E["первый и последний id,<br/>count(*)"]
+  caption: "Метка начала серии превращается в номер серии, а номер — в ключ группировки."
+- p: "**Почему не GROUP BY status.** Статус A встречается в двух разных сериях (1–2 и 4), и группировка только по статусу склеила бы их. Нужен ключ, который меняется на каждой смене статуса, — это и есть накопительная сумма меток начала: она растёт на 1 при каждой смене и остаётся постоянной внутри серии."
+- p: |
+    Трассировка платежа 1:
 
-    INSERT INTO payment_events VALUES (1,1,1,''A''),(1,2,2,''A''),(1,3,3,''B''),(1,4,4,''A'');
+    | id | status | lag | is_start | run_no |
+    |---|---|---|---|---|
+    | 1 | A | NULL | 1 | 1 |
+    | 2 | A | A | 0 | 1 |
+    | 3 | B | A | 1 | 2 |
+    | 4 | A | B | 1 | 3 |
+- p: "**Первый и последний id.** Порядок задан по `(ts, id)`, а не по `id`, поэтому `min(id)` и `max(id)` не обязаны быть границами серии. Платёж 2 в примере это показывает: событие с id 7 произошло раньше события с id 5. Упорядоченный агрегат `(array_agg(id ORDER BY ts, id))[1]` берёт id именно первой по времени строки, а с обратной сортировкой — последней."
+- code: |
+    CREATE TEMP TABLE payment_events(payment_id int NOT NULL, id int PRIMARY KEY,
+                                     ts int NOT NULL, status text NOT NULL);
+    INSERT INTO payment_events VALUES
+      (1, 1, 1, 'A'), (1, 2, 2, 'A'), (1, 3, 3, 'B'), (1, 4, 4, 'A'),
+      (2, 7, 10, 'P'), (2, 5, 20, 'P'), (2, 6, 30, 'F');  -- id не по времени
 
-    WITH x AS (SELECT *,row_number() OVER w pos,lag(status) OVER w prev FROM payment_events WINDOW w AS (PARTITION BY payment_id ORDER BY ts,id)), y AS (SELECT *,sum((prev IS NULL OR prev<>status)::int) OVER (PARTITION BY payment_id ORDER BY pos ROWS UNBOUNDED PRECEDING) grp FROM x), bounds AS (SELECT payment_id,grp,status,min(pos) first_pos,max(pos) last_pos,count(*) n FROM y GROUP BY payment_id,grp,status)
-
-    SELECT b.payment_id,b.status,max(y.id) FILTER (WHERE y.pos=b.first_pos),max(y.id) FILTER (WHERE y.pos=b.last_pos),b.n FROM bounds b JOIN y ON y.payment_id=b.payment_id AND y.grp=b.grp GROUP BY b.payment_id,b.grp,b.status,b.n ORDER BY b.payment_id,b.grp;'
+    WITH marked AS (
+      SELECT *,
+             CASE WHEN lag(status) OVER w = status THEN 0 ELSE 1 END AS is_start
+      FROM payment_events
+      WINDOW w AS (PARTITION BY payment_id ORDER BY ts, id)
+    ),
+    runs AS (
+      SELECT *,
+             sum(is_start) OVER (PARTITION BY payment_id ORDER BY ts, id
+                                 ROWS UNBOUNDED PRECEDING) AS run_no
+      FROM marked
+    )
+    SELECT payment_id, status,
+           (array_agg(id ORDER BY ts, id))[1] AS first_id,
+           (array_agg(id ORDER BY ts DESC, id DESC))[1] AS last_id,
+           count(*) AS n
+    FROM runs
+    GROUP BY payment_id, run_no, status
+    ORDER BY payment_id, run_no;
   lang: sql
   runnable: true
-  expect: '1|A|1|2|2
-
+  expect: |
+    1|A|1|2|2
     1|B|3|3|1
-
-    1|A|4|4|1'
-- warning: Группировка только по status объединит раздельные серии A. MIN(id) и MAX(id) не гарантируют порядок времени.
+    1|A|4|4|1
+    2|P|7|5|2
+    2|F|6|6|1
+- p: "Для первой строки платежа `lag` возвращает NULL, сравнение `NULL = status` даёт UNKNOWN, и `CASE` уходит в `ELSE 1` — первая строка корректно начинает серию. Альтернативный приём — разность номеров: `row_number() OVER (PARTITION BY payment_id ORDER BY ts, id) - row_number() OVER (PARTITION BY payment_id, status ORDER BY ts, id)` постоянна внутри серии, и группировать можно по `(payment_id, status, разность)`. Он короче, но менее очевиден на собеседовании."
+- warning: "**Рамка окна.** У `sum(...) OVER (ORDER BY ...)` рамка по умолчанию — `RANGE UNBOUNDED PRECEDING`, она включает все строки с тем же значением ключа сортировки (peers). Здесь `(ts, id)` уникален, но если сортировать только по `ts` с повторами, одинаковые `ts` получили бы общую сумму. Явное `ROWS UNBOUNDED PRECEDING` и уникальный ключ сортировки снимают проблему."
+- warning: "Если `status` может быть NULL, условие `lag(status) = status` для двух NULL подряд даст UNKNOWN и начнёт новую серию на каждой строке. Решите, равны ли пропуски, и сравнивайте через `IS NOT DISTINCT FROM`."
+- info: "Уточняющие вопросы: чем этот подход лучше самосоединения; как вернуть время начала и длительность серии (`min(ts)`, `max(ts) - min(ts)`); как найти платежи, где статус возвращался к уже пройденному (больше одной серии одного статуса); как сделать то же без оконных функций."
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+- https://www.postgresql.org/docs/15/functions-aggregate.html

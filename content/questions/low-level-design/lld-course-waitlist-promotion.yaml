@@ -19,19 +19,111 @@ question:
 answer:
 - p: 'Два упорядоченных набора: записанные и лист ожидания. Продвижение выполняется в той же операции, которая освободила место, и возвращает продвинутого вызывающему, чтобы тот отправил уведомление. Так между освобождением и продвижением нет окна, в которое «чужой» `enroll` мог бы занять место в обход очереди.'
 - h: Состояние и интерфейс
-- p: '`enrolled` — множество, `wait` — `dict` как упорядоченное множество: вставка в конец, удаление произвольного студента и извлечение первого — за O(1) (список дал бы O(n) на удаление из середины). Позиция в листе — вычисляемое значение (индекс в `dict`), её не хранят: она меняется при каждом выходе из листа.'
+- p: '`enrolled` — множество, `wait` — `OrderedDict` как упорядоченное множество: вставка в конец, удаление произвольного студента (`del`) и извлечение первого (`popitem(last=False)`) — за O(1); список дал бы O(n) на удаление из середины. Обычный `dict` тоже хранит порядок, но в CPython `next(iter(d))` после множества удалений из начала пробегает пустые слоты, поэтому для FIFO надёжнее `OrderedDict`. Позиция в листе — вычисляемое значение (O(n) по листу), её не хранят: она меняется при каждом выходе из листа.'
 - h: Инварианты
 - p: 'Главный инвариант связывает два набора: свободное место и непустой лист не бывают одновременно. Достигается он тем, что **любая операция, освобождающая место или увеличивающая вместимость, завершается циклом продвижения**, а `enroll` кладёт студента в лист, только когда мест нет. Непересечение наборов проверяется при каждой записи.'
+- diagram: |
+    stateDiagram-v2
+        state "Записан" as Enrolled
+        state "В листе ожидания" as Waitlisted
+        [*] --> Enrolled: enroll, есть место
+        [*] --> Waitlisted: enroll, мест нет
+        Waitlisted --> Enrolled: место освободилось, первый в очереди
+        Enrolled --> [*]: drop, продвигает первого из листа
+        Waitlisted --> [*]: drop, никого не продвигает
+  caption: Переход из листа в записанные происходит внутри той же операции, что освободила место.
 - h: Контракт ошибок
-- p: '`AlreadyIn` отличается от идемпотентного ответа: повторная запись — скорее ошибка интерфейса (двойной клик), но и скрывать её нельзя, ведь студент мог не знать, что он уже в листе. `drop` неизвестного студента — `NotEnrolled`. Продвижение возвращается как значение, а не вызывается как колбэк внутри критической секции: уведомление не должно выполняться под блокировкой и не должно ронять операцию.'
+- p: '`AlreadyIn` отличается от идемпотентного ответа: повторная запись — скорее ошибка интерфейса (двойной клик), но и скрывать её нельзя, ведь студент мог не знать, что он уже в листе. `drop` неизвестного студента — `NotEnrolled`. Все публичные методы выполняются под одним замком курса, поэтому освобождение места и продвижение неделимы. Продвижение возвращается как значение, а не вызывается как колбэк внутри критической секции: уведомление не должно выполняться под блокировкой и не должно ронять операцию.'
 - h: Варианты
 - p: 'Приоритеты (старшекурсники вперёд) превращают лист в кучу с ключом `(приоритет, номер обращения)`, но выход из листа тогда требует ленивого удаления. Таймаут на подтверждение продвижения («у вас сутки, чтобы подтвердить место») — отдельное состояние `offered` со сроком: см. задачу про удержание места с TTL. Одновременная запись на несколько курсов с конфликтами расписания — уже задача на атомарность между курсами.'
 - h: Тесты
-- p: 'Заполнение, затем лист: позиции 1, 2, 3; отчисление записанного продвигает первого, и позиции остальных сдвигаются; выход из середины листа не меняет записанных; рост вместимости на два продвигает двух; сокращение ниже числа записанных отклоняется; инвариант проверяется после случайной серии операций.'
+- p: 'Заполнение, затем лист: позиции 1, 2, 3; отчисление записанного продвигает первого, и позиции остальных сдвигаются; выход из середины листа не меняет записанных; рост вместимости на два продвигает двух; сокращение ниже числа записанных отклоняется; инвариант проверяется после случайной серии операций; гонка: 20 потоков записываются на 5 мест — записано ровно 5, в листе 15.'
 - h: Реализация и тесты
-- code: "class CourseError(Exception): pass\nclass AlreadyIn(CourseError): pass\nclass NotEnrolled(CourseError): pass\n\nclass Course:\n    def __init__(self, capacity):\n        self.cap, self.enrolled, self.wait = capacity, set(), {}\n\n    def _promote(self):\n        out = []\n        while self.wait and len(self.enrolled) < self.cap:\n            s = next(iter(self.wait))\n            del self.wait[s]\n            self.enrolled.add(s)\n            out.append(s)\n        return out\n\n    def enroll(self, s):\n        if s in self.enrolled or s in self.wait:\n            raise AlreadyIn(s)\n        if len(self.enrolled) < self.cap:\n            self.enrolled.add(s)\n            return (\"enrolled\", None)\n        self.wait[s] = True\n        return (\"waitlisted\", len(self.wait))\n\n    def drop(self, s):\n        if s in self.enrolled:\n            self.enrolled.discard(s)\n            promoted = self._promote()\n            return promoted[0] if promoted else None\n        if s in\
-    \ self.wait:\n            del self.wait[s]\n            return None\n        raise NotEnrolled(s)\n\n    def set_capacity(self, n):\n        if n < len(self.enrolled):\n            raise ValueError(n)\n        self.cap = n\n        return self._promote()\n\n    def position(self, s):\n        return list(self.wait).index(s) + 1\n\nc = Course(2)\nassert c.enroll(\"a\") == (\"enrolled\", None) and c.enroll(\"b\") == (\"enrolled\", None)\nassert [c.enroll(x) for x in \"cde\"] == [(\"waitlisted\", 1), (\"waitlisted\", 2), (\"waitlisted\", 3)]\ntry: c.enroll(\"c\"); assert False\nexcept AlreadyIn: pass\ntry: c.enroll(\"a\"); assert False\nexcept AlreadyIn: pass\nassert c.drop(\"a\") == \"c\" and c.enrolled == {\"b\", \"c\"}\nassert (c.position(\"d\"), c.position(\"e\")) == (1, 2)\nassert c.drop(\"d\") is None and c.position(\"e\") == 1 and c.enrolled == {\"b\", \"c\"}\nc.enroll(\"f\"); c.enroll(\"g\")\nassert c.set_capacity(4) == [\"e\", \"f\"] and list(c.wait) == [\"g\"]\ntry: c.set_capacity(3);\
-    \ assert False\nexcept ValueError: pass\ntry: c.drop(\"zzz\"); assert False\nexcept NotEnrolled: pass\nassert c.set_capacity(5) == [\"g\"] and not c.wait\nimport random\nrandom.seed(1)\nc = Course(3)\nfor _ in range(500):\n    s = random.choice(\"abcdefgh\")\n    try:\n        c.enroll(s) if random.random() < 0.6 else c.drop(s)\n    except CourseError:\n        pass\n    assert len(c.enrolled) <= 3 and not (c.enrolled & set(c.wait))\n    assert not c.wait or len(c.enrolled) == 3\nprint(\"ok\")\n"
+- code: |
+    import random, threading
+    from collections import OrderedDict
+
+    class CourseError(Exception): pass
+    class AlreadyIn(CourseError): pass
+    class NotEnrolled(CourseError): pass
+
+    class Course:
+        def __init__(self, capacity):
+            self.cap, self.enrolled, self.wait = capacity, set(), OrderedDict()
+            self._lock = threading.Lock()
+
+        def _promote(self):                 # вызывается только под self._lock
+            out = []
+            while self.wait and len(self.enrolled) < self.cap:
+                s, _ = self.wait.popitem(last=False)   # первый в очереди, O(1)
+                self.enrolled.add(s)
+                out.append(s)
+            return out
+
+        def enroll(self, s):
+            with self._lock:
+                if s in self.enrolled or s in self.wait:
+                    raise AlreadyIn(s)
+                if len(self.enrolled) < self.cap:
+                    self.enrolled.add(s)
+                    return ("enrolled", None)
+                self.wait[s] = True
+                return ("waitlisted", len(self.wait))
+
+        def drop(self, s):
+            with self._lock:
+                if s in self.enrolled:
+                    self.enrolled.discard(s)
+                    promoted = self._promote()  # освободилось одно место
+                    return promoted[0] if promoted else None
+                if s in self.wait:
+                    del self.wait[s]            # выход из листа: никого не продвигаем
+                    return None
+                raise NotEnrolled(s)
+
+        def set_capacity(self, n):
+            with self._lock:
+                if n < len(self.enrolled):
+                    raise ValueError(n)
+                self.cap = n
+                return self._promote()
+
+        def position(self, s):              # O(n): позиция вычисляется, а не хранится
+            with self._lock:
+                return list(self.wait).index(s) + 1
+
+    c = Course(2)
+    assert c.enroll("a") == ("enrolled", None) and c.enroll("b") == ("enrolled", None)
+    assert [c.enroll(x)[1] for x in "cde"] == [1, 2, 3]       # все трое в листе
+    try: c.enroll("c"); assert False
+    except AlreadyIn: pass
+    try: c.enroll("a"); assert False
+    except AlreadyIn: pass
+    assert c.drop("a") == "c" and c.enrolled == {"b", "c"}
+    assert (c.position("d"), c.position("e")) == (1, 2)
+    assert c.drop("d") is None and c.position("e") == 1 and c.enrolled == {"b", "c"}
+    c.enroll("f"); c.enroll("g")
+    assert c.set_capacity(4) == ["e", "f"] and list(c.wait) == ["g"]
+    try: c.set_capacity(3); assert False
+    except ValueError: pass
+    try: c.drop("zzz"); assert False
+    except NotEnrolled: pass
+    assert c.set_capacity(5) == ["g"] and not c.wait
+    random.seed(1)
+    c = Course(3)
+    for _ in range(500):
+        s = random.choice("abcdefgh")
+        try:
+            c.enroll(s) if random.random() < 0.6 else c.drop(s)
+        except CourseError:
+            pass
+        assert len(c.enrolled) <= 3 and not (c.enrolled & set(c.wait))
+        assert not c.wait or len(c.enrolled) == 3
+    c = Course(5)                            # гонка: 20 потоков, мест 5
+    ts = [threading.Thread(target=c.enroll, args=("s%d" % i,)) for i in range(20)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(c.enrolled) == 5 and len(c.wait) == 15
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -40,4 +132,5 @@ answer:
 - warning: 'Не продвигайте студента «потом, фоновой задачей» и не проверяйте `len(enrolled) < cap` в `enroll` до очистки листа: пока продвижение не произошло, новый студент занимает освободившееся место в обход очереди. Продвижение должно быть частью операции, освободившей место.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#dict
+- https://docs.python.org/3/library/collections.html#collections.OrderedDict
 - https://docs.python.org/3/library/exceptions.html

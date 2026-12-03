@@ -4,33 +4,66 @@ category: databases
 difficulty: medium
 companies: []
 question:
-- p: Для каждого пользователя определите, вернулся ли он в течение 7 дней после регистрации, и сколько дней прошло до первого заказа.
+- p: Для каждого пользователя определите, вернулся ли он с заказом в течение 7 дней после регистрации (день регистрации и шесть следующих), и сколько дней прошло до первого заказа. Пользователи без заказов тоже должны попасть в отчёт.
 - code: |
     users(id, registered_at)
     orders(user_id, created_at)
   lang: text
 answer:
-- p: Разность двух значений date даёт целое число дней, а прибавление интервала сдвигает дату. Границу окна следует задать явно и без путаницы с включением.
-- h: Разбор
-- p: 'Если оба значения типа date, d2 - d1 возвращает integer. Для timestamp результат это interval, и дни достают через extract(day FROM ...). Условие вида created_at < registered_at + INTERVAL ''7 days'' означает полуоткрытое окно: первые семь суток, и день 7 не включается.'
+- p: "В PostgreSQL `date - date` даёт целое число дней, а `date + integer` сдвигает дату на дни, поэтому «дней до первого заказа» — это `min(created_at) - registered_at`, а окно в 7 дней — полуоткрытый интервал `created_at >= registered_at AND created_at < registered_at + 7`. Пользователей без заказов сохраняем `LEFT JOIN`, а признак окна приводим к `false` через `coalesce`."
+- h: Типы результатов
+- p: |
+    Арифметика дат зависит от типов операндов — это главный источник ошибок:
+
+    | выражение | результат | пример |
+    |---|---|---|
+    | date − date | integer | 01-10 − 01-01 = 9 |
+    | date + integer | date | 01-01 + 7 = 01-08 |
+    | date + interval | timestamp | 01-08 00:00:00 |
+    | timestamp − timestamp | interval | 8 days 12:00:00 |
+    | age(a, b) | interval | 33 years 9 mons 17 days |
+    | timestamp + integer | ошибка | нужен interval |
+- p: "Отсюда два следствия. Во-первых, `date + interval '7 days'` возвращает уже `timestamp`, а не `date`: сравнение с датой сработает, но результат в `SELECT` будет со временем. Во-вторых, для `timestamp` разность — интервал, и `extract(day FROM ...)` возвращает только поле дней, отбрасывая часы: для 8 дней 12 часов получится 8. Точное число суток даёт `extract(epoch FROM ...) / 86400`, а календарные дни — разность после приведения к `date`."
+- h: Окно и первый заказ
+- p: "**Граница окна.** Условие `< registered_at + 7` включает день регистрации и следующие шесть дней (дни 0–6) и не включает день 7. Полуоткрытый интервал удобен: соседние окна не пересекаются, и одинаково работает для `date` и `timestamp` (для `timestamp` пишут `+ interval '7 days'`). Если бы «в течение 7 дней после» означало дни 1–7, окно было бы `> registered_at AND <= registered_at + 7`: такие границы всегда уточняют у постановщика."
+- p: "**Агрегаты.** `min(o.created_at)` по группе пользователя даёт первый заказ; `bool_or` возвращает истину, если хотя бы один заказ попал в окно. У пользователя без заказов `LEFT JOIN` даёт одну строку с NULL, `min` и `bool_or` возвращают NULL, поэтому `coalesce(..., false)`: «не вернулся» — это известный ответ, а не пропуск. Число дней остаётся NULL: заказа не было, и 0 здесь был бы неправдой."
 - code: |
     WITH users(id, registered_at) AS (
-      VALUES (1, DATE '2024-01-01'), (2, '2024-01-01'), (3, '2024-01-10')
+      VALUES (1, DATE '2024-01-01'), (2, DATE '2024-01-01'),
+             (3, DATE '2024-01-10'), (4, DATE '2024-01-15')
     ),
     orders(user_id, created_at) AS (
-      VALUES (1, DATE '2024-01-03'), (1, '2024-01-20'), (2, '2024-01-09'), (3, '2024-01-10')
+      VALUES (1, DATE '2024-01-03'), (1, DATE '2024-01-20'),
+             (2, DATE '2024-01-09'), (3, DATE '2024-01-10')
     )
     SELECT u.id,
            min(o.created_at) - u.registered_at AS days_to_first,
-           bool_or(o.created_at >= u.registered_at AND o.created_at < u.registered_at + 7) AS returned_7d
-    FROM users u LEFT JOIN orders o ON o.user_id = u.id
-    GROUP BY u.id, u.registered_at ORDER BY u.id;
+           coalesce(bool_or(o.created_at >= u.registered_at
+                        AND o.created_at < u.registered_at + 7),
+                false) AS returned_7d
+    FROM users u
+    LEFT JOIN orders o ON o.user_id = u.id
+    GROUP BY u.id, u.registered_at
+    ORDER BY u.id;
   lang: sql
   runnable: true
   expect: |
     1|2|t
     2|8|f
     3|0|t
-- warning: date + integer прибавляет дни, но timestamp + integer не работает. Используйте INTERVAL, чтобы запрос не зависел от типа.
+    4||f
+- p: "Пользователь 2 заказал на 8-й день — за пределами окна; пользователь 3 — в день регистрации, это день 0 и он в окне; у пользователя 4 заказов нет. **Возраст** считают через `age`: функция возвращает интервал в годах, месяцах и днях с учётом календаря, а полные годы достают `extract(year FROM age(...))`. Делить разность дней на 365 нельзя: из-за високосных лет возраст около дня рождения получится на год больше или меньше."
+- code: |
+    SELECT age(date '2024-03-01', date '1990-05-15') AS full_age,
+           extract(year FROM age(date '2024-03-01', date '1990-05-15')) AS years,
+           date '2024-03-01' - date '2024-02-01' AS days_between,
+           extract(epoch FROM timestamp '2024-01-10 06:00'
+                            - timestamp '2024-01-01 18:00') / 86400 AS exact_days;
+  lang: sql
+  runnable: true
+  expect: 33 years 9 mons 17 days|33|29|8.5000000000000000
+- warning: "`timestamp + integer` не существует — используйте `interval`. Для `timestamptz` `+ interval '1 day'` сдвигает на календарные сутки в зоне сессии (в день перехода на летнее время это 23 или 25 часов), а `+ interval '24 hours'` — ровно на 24 часа. `date '2024-01-31' + interval '1 month'` даёт 29 февраля 2024, а от 31 января 2025 — 28 февраля: месячная арифметика обрезает день до конца месяца, поэтому `+ 1 month − 1 month` не всегда возвращает исходную дату."
+- info: "Уточняющие вопросы: что считать днём регистрации, если `registered_at` — `timestamptz` (приводить к дате в зоне пользователя); как считать retention по когортам (группировка по `date_trunc('week', registered_at)`); как индексировать поиск заказов в окне (индекс `(user_id, created_at)` и условие диапазоном, без функций над колонкой)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-datetime.html

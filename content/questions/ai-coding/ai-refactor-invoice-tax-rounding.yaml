@@ -20,47 +20,161 @@ question:
   lang: python
 - p: Упростите `invoice` (например, через `sum`) без изменения чисел и объясните, почему «налог один раз с итога» красный.
 answer:
-- p: 'Налоговое округление — правило предметной области, а не детали реализации. «Налог по строкам» и «налог с итога» совпадают в алгебре и расходятся в центах: три строки по 33 цента при ставке 10% дают налог 9 (по 3 с каждой строки) против 10 с суммы 99. Рефакторинг, который «убирает лишний вызов», меняет этот результат, и никакое «математически то же самое» его не оправдывает.'
+- p: 'Налоговое округление — правило предметной области, а не деталь реализации. «Налог по строкам» и «налог с итога» совпадают в алгебре, но расходятся в центах: три строки по 33 цента при ставке 10% дают налог 9 (по 3 с каждой строки), а налог с суммы 99 равен 10. Рефакторинг, который «убирает лишний вызов», меняет этот результат, и довод «математически то же самое» его не оправдывает: округление не дистрибутивно относительно сложения.'
+- h: Где способы расходятся
+- p: |-
+    Каждая строка теряет или получает до половины цента при округлении. По строкам эти ошибки складываются, с итога — округляется одна точная сумма:
+
+    | Строка | net | Точный налог | По строке |
+    |---|---|---|---|
+    | 1 | 33 | 3.3 | 3 |
+    | 2 | 33 | 3.3 | 3 |
+    | 3 | 33 | 3.3 | 3 |
+    | Итого | 99 | 9.9 | **9** против 10 |
+- diagram: |
+    flowchart TB
+      L["3 строки по 33 цента, ставка 10%"]
+      L --> A["По строкам:<br/>3.3 → 3, трижды"]
+      L --> B["С итога:<br/>99 → 9.9"]
+      A --> A2["tax = 9"]
+      B --> B2["tax = 10"]
+  caption: Оба пути «правильные» математически, но бухгалтерия принимает только левый; тест должен стоять именно на таких данных.
 - h: Контракт вместо расплывчатой фразы
-- p: '- Правило округления — часть контракта: по строке, половина вверх; это записано тестом `test_per_line_rounding` на данных, где способы расходятся.
-
-    - Целые числа везде: `//` с добавкой половины вместо `round` (у `round` банковское округление) и вместо `float`.
-
-    - `net` считается как сумма, `tax` — сумма налогов строк, `gross = net + tax`; инвариант проверяется тестом.
-
-    - Рефакторинг — только структурный: `sum` с генераторами вместо накопителей. Любые числа в тестах остаются прежними.
-
-    - Если бизнес хочет другое округление, это отдельное изменение требований с согласованием, а не побочный эффект чистки кода.'
-- h: Сначала падающий тест
-- p: 'Все тесты зелёные на исходнике. Их полезность проверяется мутацией: замените `tax = sum(...)` на налог с итога — `test_per_line_rounding` краснеет. Без теста, где способы округления расходятся, подмена пройдёт любые проверки на «красивых» данных вроде цены 1000.'
+- p: |-
+    - Правило округления — часть контракта: по строке, половина вверх; это записано тестом `test_per_line_rounding` на данных, где способы расходятся.
+    - Целые числа везде: `//` с добавкой половины вместо `round` (у встроенного `round` банковское округление: `round(0.5) == 0`, `round(2.5) == 2`) и вместо `float`.
+    - `net` — сумма `price * qty`, `tax` — сумма налогов строк, `gross = net + tax`; инвариант проверяется тестом.
+    - Рефакторинг только структурный: `sum` с генераторами вместо накопителей. Числа в тестах остаются прежними.
+    - Если бизнес хочет другое округление, это отдельное изменение требований с согласованием, а не побочный эффект чистки кода.
+- h: Как проверить, что тесты полезны
+- p: 'Все приложенные тесты зелёные на исходнике: это characterization-тесты, «красного» шага для исходного кода нет. Их ценность проверяется мутацией: замените налог по строкам на налог с итога, и `test_per_line_rounding` краснеет. Без теста, где способы расходятся, подмена пройдёт любые проверки на «красивых» данных вроде цены 1000 и ставки 10%, где все налоги целые.'
 - h: Минимальный патч
-- p: 'Два генератора внутри `sum` заменяют накопители. Налог по строкам считается тем же `line_tax`, поэтому поведение идентично: сложность прежняя O(n), хотя список строк проходится дважды (при желании объединяется одним циклом, но читаемость важнее).'
-- code: "def line_tax(price_cents, qty, rate_bp):\n    return (price_cents * qty * rate_bp + 5000) // 10000\n\n\ndef invoice(lines, rate_bp):\n    net = sum(price * qty for price, qty in lines)\n    tax = sum(line_tax(price, qty, rate_bp) for price, qty in lines)\n    return {\"net\": net, \"tax\": tax, \"gross\": net + tax}\n"
+- p: 'Два генератора внутри `sum` заменяют накопители, налог по строкам считается тем же `line_tax`. Важная деталь: исходный цикл проходил `lines` один раз и принимал любой итерируемый объект, а два `sum` проходят его дважды. Если вызывающий код передаёт генератор, второй `sum` увидит пустой поток и налог станет 0. Поэтому вход сначала материализуется в список; сложность остаётся O(n).'
+- code: |
+    def line_tax(price_cents, qty, rate_bp):
+        return (price_cents * qty * rate_bp + 5000) // 10000
+
+
+    def invoice(lines, rate_bp):
+        lines = list(lines)  # вход может быть генератором: проходим дважды
+        net = sum(price * qty for price, qty in lines)
+        tax = sum(line_tax(price, qty, rate_bp) for price, qty in lines)
+        return {"net": net, "tax": tax, "gross": net + tax}
   lang: python
 - h: Типичный неверный патч ассистента
-- p: 'Ассистент решает, что вычисление налога на каждой строке избыточно: «налог линеен, посчитаю один раз с `net`». Патч короче и «чище», проходит пустой счёт и тесты на круглые суммы, но на трёх строках по 33 цента выдаёт 10 вместо 9. Разница копейки, но ровно в таких счетах и возникают расхождения с бухгалтерией.'
-- code: "def line_tax(price_cents, qty, rate_bp):\n    return (price_cents * qty * rate_bp + 5000) // 10000\n\n\ndef invoice(lines, rate_bp):\n    net = sum(price * qty for price, qty in lines)\n    tax = line_tax(net, 1, rate_bp)\n    return {\"net\": net, \"tax\": tax, \"gross\": net + tax}\n"
+- p: 'Ассистент решает, что вычисление налога на каждой строке избыточно: «налог линеен, посчитаю один раз с `net`». Патч короче и «чище», проходит пустой счёт и тесты на круглые суммы, но на трёх строках по 33 цента выдаёт 10 вместо 9. Разница в один цент, но ровно из таких центов складываются расхождения с бухгалтерией и налоговой отчётностью.'
+- code: |
+    def line_tax(price_cents, qty, rate_bp):
+        return (price_cents * qty * rate_bp + 5000) // 10000
+
+
+    def invoice(lines, rate_bp):
+        net = sum(price * qty for price, qty in lines)
+        tax = line_tax(net, 1, rate_bp)
+        return {"net": net, "tax": tax, "gross": net + tax}
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef line_tax(price_cents, qty, rate_bp):\n    return (price_cents * qty * rate_bp + 5000) // 10000\n\n\ndef invoice(lines, rate_bp):\n    net = 0\n    tax = 0\n    for price, qty in lines:\n        net += price * qty\n        tax += line_tax(price, qty, rate_bp)\n    return {\"net\": net, \"tax\": tax, \"gross\": net + tax}\n'''\n\n# --- верный патч\nGOOD = r'''\ndef line_tax(price_cents, qty, rate_bp):\n    return (price_cents * qty * rate_bp + 5000) // 10000\n\n\ndef invoice(lines, rate_bp):\n    net = sum(price * qty for price, qty in lines)\n    tax = sum(line_tax(price, qty, rate_bp)\
-    \ for price, qty in lines)\n    return {\"net\": net, \"tax\": tax, \"gross\": net + tax}\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef line_tax(price_cents, qty, rate_bp):\n    return (price_cents * qty * rate_bp + 5000) // 10000\n\n\ndef invoice(lines, rate_bp):\n    net = sum(price * qty for price, qty in lines)\n    tax = line_tax(net, 1, rate_bp)\n    return {\"net\": net, \"tax\": tax, \"gross\": net + tax}\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef test_per_line_rounding():\n    res = invoice([(33, 1), (33, 1), (33, 1)], 1000)\n    assert res == {\"net\": 99, \"tax\": 9, \"gross\": 108}\n\n\ndef test_half_rounds_up():\n    assert line_tax(5, 1, 1000) == 1\n    assert line_tax(4, 1, 1000) == 0\n\n\ndef test_quantity_multiplies_before_rounding():\n    assert line_tax(33, 3, 1000) == 10\n\n\ndef test_empty():\n    assert invoice([], 2000) == {\"net\": 0, \"tax\": 0, \"gross\": 0}\n\n\ndef test_gross_is_net_plus_tax():\n    res = invoice([(1999, 2),\
-    \ (250, 1)], 2000)\n    assert res[\"gross\"] == res[\"net\"] + res[\"tax\"]\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_per_line_rounding'}\nprint(\"ok\")\n"
+- p: 'Скрипт загружает исходник, верный патч, неверный патч и «наивный» патч с двумя `sum` без `list(lines)`, затем прогоняет приложенные тесты и один дополнительный тест на генератор. Исходник и верный патч проходят всё, налог с итога падает на `test_per_line_rounding` (и на генераторе, где тоже даёт 10), наивный патч — только на генераторе.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+
+    TAX = r'''
+    def line_tax(price_cents, qty, rate_bp):
+        return (price_cents * qty * rate_bp + 5000) // 10000
+    '''
+
+    ORIG = TAX + r'''
+    def invoice(lines, rate_bp):
+        net = 0
+        tax = 0
+        for price, qty in lines:
+            net += price * qty
+            tax += line_tax(price, qty, rate_bp)
+        return {"net": net, "tax": tax, "gross": net + tax}
+    '''
+
+    GOOD = TAX + r'''
+    def invoice(lines, rate_bp):
+        lines = list(lines)
+        net = sum(price * qty for price, qty in lines)
+        tax = sum(line_tax(price, qty, rate_bp) for price, qty in lines)
+        return {"net": net, "tax": tax, "gross": net + tax}
+    '''
+
+    NAIVE = GOOD.replace("    lines = list(lines)\n", "")
+
+    BAD = TAX + r'''
+    def invoice(lines, rate_bp):
+        net = sum(price * qty for price, qty in lines)
+        tax = line_tax(net, 1, rate_bp)
+        return {"net": net, "tax": tax, "gross": net + tax}
+    '''
+
+    TESTS = r'''
+    def test_per_line_rounding():
+        res = invoice([(33, 1), (33, 1), (33, 1)], 1000)
+        assert res == {"net": 99, "tax": 9, "gross": 108}
+
+
+    def test_half_rounds_up():
+        assert line_tax(5, 1, 1000) == 1
+        assert line_tax(4, 1, 1000) == 0
+
+
+    def test_quantity_multiplies_before_rounding():
+        assert line_tax(33, 3, 1000) == 10
+
+
+    def test_empty():
+        assert invoice([], 2000) == {"net": 0, "tax": 0, "gross": 0}
+
+
+    def test_gross_is_net_plus_tax():
+        res = invoice([(1999, 2), (250, 1)], 2000)
+        assert res["gross"] == res["net"] + res["tax"]
+
+
+    def test_generator_input():
+        gen = ((p, 1) for p in (33, 33, 33))
+        assert invoice(gen, 1000) == {"net": 99, "tax": 9, "gross": 108}
+    '''
+
+    assert failed(ORIG, TESTS) == set()
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == {"test_per_line_rounding", "test_generator_input"}
+    assert failed(NAIVE, TESTS) == {"test_generator_input"}
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Чек-лист ревью патча от ассистента
-- p: '- Прежде чем одобрять «эквивалентное» упрощение, найдите вход, на котором варианты различаются, и убедитесь, что он есть в тестах.
-
+- p: |-
+    - Прежде чем одобрять «эквивалентное» упрощение, найдите вход, на котором варианты различаются, и убедитесь, что он есть в тестах.
     - Деньги: в диффе нет `float`, `round`, `/`; округление записано явно.
-
     - Рефакторинг не удаляет и не объединяет вызовы функций, которые несут бизнес-правило.
-
-    - Любое изменение ожидаемых чисел в тестах — отдельное согласование, а не часть правки.'
-- info: 'Промпт после уточнения: «Упрости invoice, оставив результаты идентичными. Налог округляется по каждой строке отдельно (половина вверх) — это бизнес-правило, не заменять налогом с итога и не менять формулу line_tax. Все приложенные тесты должны проходить без изменений».'
-- warning: Типичная ошибка — доверять рассуждению «математически это то же самое». В целочисленных деньгах округление не дистрибутивно, поэтому эквивалентность нужно доказывать тестом на данных, где способы расходятся.
+    - Число проходов по входу не изменилось, или вход явно материализуется.
+    - Любое изменение ожидаемых чисел в тестах — отдельное согласование, а не часть правки.
+- info: 'Промпт после уточнения: «Упрости invoice, оставив результаты идентичными. Налог округляется по каждой строке отдельно (половина вверх) — это бизнес-правило, не заменять налогом с итога и не менять формулу line_tax. lines может быть генератором. Все приложенные тесты должны проходить без изменений».'
+- warning: 'Уточняющий вопрос интервьюера: что будет с возвратами (отрицательная цена)? `(x + 5000) // 10000` округляет половину в сторону +∞: налог с −15 центов при 10% равен −1, а не −2, как при симметричном «половина от нуля». Рефакторинг это поведение сохраняет, а менять его — отдельное решение с бухгалтерией. Для гибких правил есть `decimal.Decimal.quantize` с явным `ROUND_HALF_UP`.'
 sources:
 - https://docs.python.org/3/library/functions.html#round
 - https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex
+- https://docs.python.org/3/library/decimal.html#rounding-modes

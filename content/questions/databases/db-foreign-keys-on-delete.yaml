@@ -7,12 +7,46 @@ question:
   - p: "Зачем нужен внешний ключ и что делают ON DELETE CASCADE, SET NULL, RESTRICT?"
 answer:
   - p: "Внешний ключ (FOREIGN KEY) гарантирует, что значение в дочерней таблице ссылается на существующую строку родителя. Он поддерживает ссылочную целостность. Опция `ON DELETE` описывает, что делать с дочерними строками при удалении родителя: `RESTRICT`/`NO ACTION` запретить, `CASCADE` удалить, `SET NULL` обнулить, `SET DEFAULT` подставить значение по умолчанию."
+  - h: "Как это работает"
+  - p: "Ключ проверяется с двух сторон. При `INSERT`/`UPDATE` в дочерней таблице СУБД ищет строку родителя и ставит на неё лёгкую блокировку (`FOR KEY SHARE`), чтобы её не удалили параллельно. При `DELETE` или изменении ключа родителя СУБД ищет ссылающиеся строки и применяет правило `ON DELETE` / `ON UPDATE`. Ссылаться можно только на столбцы с `PRIMARY KEY` или `UNIQUE`, а значение `NULL` в дочернем столбце не проверяется вовсе: такая строка просто ни на что не ссылается."
+  - p: |
+      Что станет с книгами автора 1 при `DELETE FROM authors WHERE id = 1`:
+
+      | ON DELETE | Книги автора 1 | DELETE автора |
+      |---|---|---|
+      | NO ACTION (умолч.) | остаются | ошибка в конце оператора |
+      | RESTRICT | остаются | ошибка сразу |
+      | CASCADE | удаляются | проходит |
+      | SET NULL | author_id = NULL | проходит |
+      | SET DEFAULT | author_id = DEFAULT | проходит, если такой автор есть |
+  - p: "Разница `RESTRICT` и `NO ACTION` тонкая: `NO ACTION` проверяет ссылки в конце оператора и может быть отложен до `COMMIT` (`DEFERRABLE INITIALLY DEFERRED`), а `RESTRICT` проверяет немедленно и не откладывается. Отложенная проверка нужна, например, чтобы в одной транзакции поменять местами связанные записи."
   - h: "Пример"
-  - code: "CREATE TABLE authors (id int PRIMARY KEY);\nCREATE TABLE books (id int PRIMARY KEY, author_id int REFERENCES authors(id) ON DELETE CASCADE);\nINSERT INTO authors VALUES (1), (2);\nINSERT INTO books VALUES (10, 1), (11, 1), (12, 2);\nDELETE FROM authors WHERE id = 1;\nSELECT id FROM books ORDER BY id;\n"
+  - code: |
+      CREATE TABLE authors (id int PRIMARY KEY);
+      CREATE TABLE books (
+        id int PRIMARY KEY,
+        author_id int REFERENCES authors(id) ON DELETE CASCADE
+      );
+      CREATE INDEX ON books (author_id);  -- сам PostgreSQL его не создаст
+      CREATE TABLE reviews (
+        id int PRIMARY KEY,
+        author_id int REFERENCES authors(id) ON DELETE SET NULL
+      );
+      INSERT INTO authors VALUES (1), (2);
+      INSERT INTO books VALUES (10, 1), (11, 1), (12, 2);
+      INSERT INTO reviews VALUES (100, 1), (101, 2);
+      DELETE FROM authors WHERE id = 1;
+      SELECT 'books', string_agg(id::text, ',' ORDER BY id) FROM books
+      UNION ALL
+      SELECT 'reviews',
+             string_agg(id || ':' || coalesce(author_id::text, 'NULL'), ',' ORDER BY id)
+      FROM reviews;
     lang: sql
     runnable: true
-    expect: "12\n"
-  - p: "`CASCADE` удобен для составных сущностей («заказ и его позиции»), но опасен для самостоятельных: удаление одного пользователя может молча стереть много данных. `RESTRICT` заставляет явно решить судьбу связанных данных."
-  - warning: "PostgreSQL не создаёт индекс на столбце внешнего ключа в дочерней таблице. Без него каждое удаление родителя и `ON DELETE CASCADE` сканирует всю дочернюю таблицу. Создавайте индекс сами."
+    expect: "books|12\nreviews|100:NULL,101:2\n"
+  - p: "Книги 10 и 11 удалились каскадом, а у отзыва 100 ссылка обнулилась. `CASCADE` удобен для составных сущностей («заказ и его позиции»), но опасен для самостоятельных: удаление одного пользователя может молча стереть много данных, а каскад идёт по цепочке дальше (позиции, платежи, логи). `RESTRICT` заставляет явно решить судьбу связанных данных."
+  - warning: "PostgreSQL не создаёт индекс на столбце внешнего ключа в дочерней таблице (индекс есть только у родительского PK). Без него каждое удаление родителя и `ON DELETE CASCADE` сканирует всю дочернюю таблицу, а массовое удаление родителей превращается в N полных сканирований. Создавайте индекс сами."
+  - info: "Частые уточнения на собеседовании: почему в микросервисах и шардированных базах внешние ключи между сервисами невозможны (данные в разных БД, целостность обеспечивают приложение и события); чем мягкое удаление (`deleted_at`) лучше каскада для данных с аудитом; как добавить FK к большой таблице без долгой блокировки (`NOT VALID`, затем `VALIDATE CONSTRAINT`)."
 sources:
   - https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-FK
+  - https://www.postgresql.org/docs/15/sql-createtable.html

@@ -6,20 +6,108 @@ companies: []
 question:
 - p: 'Реализуйте очередь с ёмкостью k на массиве без перераспределения памяти. push(x) возвращает False, если очередь полна, иначе добавляет элемент и возвращает True. pop() возвращает самый старый элемент и вызывает IndexError на пустой очереди. Также нужны front(), back() и размер. Все операции за O(1). Пример при k = 2: push(1), push(2) → True, True; push(3) → False; pop() → 1; push(3) → True; front() → 2, back() → 3.'
 answer:
-- p: Храните массив длины k, индекс головы head и размер size. Элемент записывается в позицию (head + size) mod k, чтение идёт с head, после pop голова сдвигается по модулю k. Явный счётчик size различает полную и пустую очереди.
+- p: |-
+    Храните массив длины k, индекс головы head и размер size. push пишет в ячейку (head + size) mod k, pop читает из head и сдвигает голову по модулю k. Явный size отличает пустую очередь (size = 0) от полной (size = k), и все операции выходят O(1) без перераспределения памяти.
 - h: Идея и инвариант
-- p: 'Если хранить только индексы head и tail, пустая и полная очередь выглядят одинаково (head == tail), и приходится жертвовать одной ячейкой или вести флаг. Пара (head, size) избавляет от этой неоднозначности: пусто при size = 0, полно при size = k. Индекс конца вычисляется, а не хранится, поэтому не нужно синхронизировать два указателя. После pop ячейку стоит обнулить, чтобы не удерживать ссылку на объект. Ёмкость 0 допустима: push всегда возвращает False, а операции чтения вызывают ошибку. Для многопоточного использования потребуется блокировка или lock-free кольцо с атомарными индексами; в однопоточном коде достаточно описанного.'
+- p: |-
+    Инвариант: элементы очереди лежат в ячейках head, head + 1, …, head + size − 1 (по модулю k), от самого старого к самому новому. Отсюда:
+
+    - front — buf[head], back — buf[(head + size − 1) mod k];
+    - push кладёт в первую свободную ячейку за хвостом, (head + size) mod k;
+    - pop забирает buf[head] и сдвигает head на единицу по кругу.
+
+    Почему не пара указателей head/tail: при head == tail очередь может быть и пустой, и полной. Обычные выходы — завести массив на k + 1 ячейку и всегда держать одну пустой (полно при (tail + 1) mod (k + 1) == head) или держать флаг. Пара (head, size) снимает неоднозначность без лишней ячейки, а хвост вычисляется, а не хранится.
+- h: Трассировка при k = 3
+- p: |-
+    | операция | буфер | head | size | результат |
+    |---|---|---|---|---|
+    | push(1) | 1 · · | 0 | 1 | True |
+    | push(2) | 1 2 · | 0 | 2 | True |
+    | push(3) | 1 2 3 | 0 | 3 | True |
+    | push(4) | 1 2 3 | 0 | 3 | False |
+    | pop() | · 2 3 | 1 | 2 | 1 |
+    | push(4) | 4 2 3 | 1 | 3 | True |
+    | front, back | 4 2 3 | 1 | 3 | 2, 4 |
+
+    После pop голова уехала на ячейку 1, и следующий push записал 4 в освободившуюся ячейку 0: (1 + 2) mod 3 = 0. Это и есть «кольцо».
 - h: Код
-- code: "class CircularQueue:\n    def __init__(self, capacity):\n        self.buf = [None] * capacity\n        self.head = 0\n        self.size = 0\n\n    def push(self, x):\n        if self.size == len(self.buf):\n            return False\n        self.buf[(self.head + self.size) % len(self.buf)] = x\n        self.size += 1\n        return True\n\n    def pop(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        x = self.buf[self.head]\n        self.buf[self.head] = None\n        self.head = (self.head + 1) % len(self.buf)\n        self.size -= 1\n        return x\n\n    def front(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        return self.buf[self.head]\n\n    def back(self):\n        if self.size == 0:\n            raise IndexError(\"empty\")\n        return self.buf[(self.head + self.size - 1) % len(self.buf)]\n\n\nq = CircularQueue(2)\nassert q.push(1) and q.push(2) and not q.push(3)\nassert q.pop() == 1\nassert q.push(3)\n\
-    assert q.front() == 2 and q.back() == 3\nassert CircularQueue(0).push(1) is False\nprint(\"ok\")\n"
+- code: |
+    class CircularQueue:
+        def __init__(self, capacity):
+            self.buf = [None] * capacity
+            self.head = 0
+            self.size = 0
+
+        def __len__(self):
+            return self.size
+
+        def is_full(self):
+            return self.size == len(self.buf)
+
+        def push(self, x):
+            if self.is_full():
+                return False
+            self.buf[(self.head + self.size) % len(self.buf)] = x
+            self.size += 1
+            return True
+
+        def pop(self):
+            if self.size == 0:
+                raise IndexError("pop from empty queue")
+            x = self.buf[self.head]
+            self.buf[self.head] = None  # не держим ссылку на объект
+            self.head = (self.head + 1) % len(self.buf)
+            self.size -= 1
+            return x
+
+        def front(self):
+            if self.size == 0:
+                raise IndexError("empty queue")
+            return self.buf[self.head]
+
+        def back(self):
+            if self.size == 0:
+                raise IndexError("empty queue")
+            return self.buf[(self.head + self.size - 1) % len(self.buf)]
+
+
+    q = CircularQueue(2)
+    assert q.push(1) and q.push(2) and not q.push(3)
+    assert q.pop() == 1
+    assert q.push(3)
+    assert q.front() == 2 and q.back() == 3 and len(q) == 2
+    assert CircularQueue(0).push(1) is False
+
+    q = CircularQueue(3)
+    for i in range(10):  # много оборотов по кольцу
+        assert q.push(i)
+        if len(q) == 3:
+            assert q.pop() == i - 2
+    try:
+        CircularQueue(1).pop()
+    except IndexError:
+        print("ok")
   lang: python
   runnable: true
-  expect: 'ok
+  expect: |
+    ok
+- h: Сложность и сравнение
+- p: |-
+    | реализация | push | pop | память |
+    |---|---|---|---|
+    | кольцевой буфер | O(1) | O(1) | O(k) заранее |
+    | list + pop(0) | O(1) аморт. | O(n) | растёт |
+    | collections.deque | O(1) | O(1) | растёт блоками |
 
-    '
-- h: Сложность
-- p: Все операции O(1), память O(k).
-- warning: Пара указателей без счётчика не отличает полную очередь от пустой. Не забывайте остаток от деления при вычислении позиции записи и ёмкость 0.
+    `deque(maxlen=k)` похож, но ведёт себя иначе: при переполнении он молча выталкивает самый старый элемент, а не отказывает. Для задачи с отказом нужна своя проверка размера.
+- warning: |-
+    Типичные ошибки:
+    - пара head/tail без счётчика не отличает полную очередь от пустой;
+    - забыть mod при вычислении позиции записи или хвоста — выход за границы после первого оборота;
+    - ёмкость 0: `% 0` даст ZeroDivisionError, поэтому проверка is_full должна идти раньше вычисления индекса (в коде так и есть);
+    - не обнулять ячейку после pop — буфер держит ссылку на объект, и сборщик мусора не может его освободить.
+- info: |-
+    Уточняющие вопросы: при ёмкости-степени двойки mod заменяют на побитовое `& (k − 1)`; в многопоточном коде нужна блокировка или lock-free кольцо с атомарными счётчиками (один писатель и один читатель — классический SPSC ring buffer, как в журналах и сетевых драйверах); как сделать перезаписывающий буфер для логов «последние k событий».
 sources:
 - https://en.wikipedia.org/wiki/Circular_buffer
 - https://docs.python.org/3/library/collections.html#collections.deque

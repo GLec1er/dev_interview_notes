@@ -6,11 +6,59 @@ companies: []
 question:
 - p: 'Дан DataFrame id типа Int64 и payload типа string. Верните словарь с ключами missing и duplicate: количество строк с отсутствующим id и количество строк с непустым id, у которого есть хотя бы одна другая строка. Пример id [1, 1, 2, NA, NA] → missing=2, duplicate=2. Для [1, 2] оба счётчика равны нулю; пустая таблица тоже даёт нули. Повтор id учитывайте по строкам, а не по числу разных ключей.'
 answer:
-- p: Подсчитайте isna для пропусков. Для дублей используйте duplicated(keep=False) и пересеките маску с notna, чтобы пропущенные id не считались дублированными ключами.
-- h: Ход решения
-- p: 'keep=False помечает все строки повторяющегося идентификатора, включая первое вхождение. Это соответствует требованию считать затронутые строки: три строки с id=7 дадут три, а не два и не один. Pandas может считать несколько NA дубликатами, поэтому отдельная маска notna исключает их из duplicate; они уже учтены в missing. Приведение сумм масок к int даёт обычные целые, в том числе нули для пустой таблицы. Этот отчёт не удаляет строки и не выбирает победителя среди дублей: для исправления данных нужен отдельный критерий качества и порядок приоритета.'
-- code: "import pandas as pd\n\ndef quality(df):\n    ids = df['id']\n    return {'missing': int(ids.isna().sum()),\n            'duplicate': int((ids.notna() & ids.duplicated(keep=False)).sum())}\n\ndf = pd.DataFrame({'id': pd.Series([1,1,2,None,None], dtype='Int64'), 'payload': pd.Series(['a','b','c','d','e'], dtype='string')})\nassert quality(df) == {'missing':2, 'duplicate':2}\nassert quality(df.iloc[2:3]) == {'missing':0, 'duplicate':0}\nassert quality(df.iloc[:0]) == {'missing':0, 'duplicate':0}\nprint('ok')"
+- p: |-
+    `missing` — сумма маски `id.isna()`. `duplicate` — сумма маски `id.notna() & id.duplicated(keep=False)`: `keep=False` помечает **все** строки повторяющегося id, включая первое вхождение, а `notna` исключает пропуски, которые pandas тоже считает повторами друг друга.
+- h: Как работают маски
+- p: |-
+    Трассировка для id [1, 1, 2, NA, NA]:
+
+    | id | isna | dup(keep=False) | notna & dup |
+    |---|---|---|---|
+    | 1 | False | True | True |
+    | 1 | False | True | True |
+    | 2 | False | False | False |
+    | NA | True | True | False |
+    | NA | True | True | False |
+
+    Итог: missing = 2, duplicate = 2. Без `notna` строки с NA попали бы в оба счётчика.
+- p: |-
+    Вариант `keep` определяет, что именно считается:
+    - `keep="first"` (по умолчанию) помечает все вхождения, кроме первого, — это «лишние» строки. Для id [7, 7, 7] получится 2.
+    - `keep=False` помечает все затронутые строки — для [7, 7, 7] получится 3, как требует условие.
+    - Число ключей-дублей (сколько разных id повторяется) — другая метрика: `(ids.value_counts() > 1).sum()`, для [7, 7, 7] это 1.
+
+    Суммы масок приводим к `int`, чтобы вернуть обычные целые Python, а не `numpy.int64`; на пустой таблице обе суммы равны 0. Отчёт ничего не удаляет и не выбирает «победителя» среди дублей: для очистки нужен отдельный критерий (например, самая свежая запись).
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def quality(df: pd.DataFrame) -> dict:
+        ids = df["id"]
+        missing = ids.isna()
+        dup = ids.notna() & ids.duplicated(keep=False)  # все строки повторяющихся id
+        return {"missing": int(missing.sum()), "duplicate": int(dup.sum())}
+
+
+    df = pd.DataFrame({
+        "id": pd.Series([1, 1, 2, None, None], dtype="Int64"),
+        "payload": pd.Series(list("abcde"), dtype="string"),
+    })
+    print(quality(df))
+    print(quality(df.iloc[2:3]), quality(df.iloc[:0]))
+    print(df["id"].duplicated(keep=False).tolist())  # NA тоже «дубли» друг друга
+    sevens = pd.Series([7, 7, 7], dtype="Int64")
+    print(int(sevens.duplicated().sum()), int(sevens.duplicated(keep=False).sum()))
   lang: python
-- warning: Значение duplicated() по умолчанию не помечает первое вхождение; оно считает лишние строки, а не все затронутые. Не включайте пропущенные ключи в оба показателя.
+  runnable: true
+  expect: "{'missing': 2, 'duplicate': 2}\n{'missing': 0, 'duplicate': 0} {'missing': 0, 'duplicate': 0}\n[True, True, False, True, True]\n2 3"
+- warning: |-
+    `duplicated()` без аргументов считает лишние строки, а не все затронутые, — частая ошибка на единицу на каждый ключ. Пропущенные id не включайте в оба показателя: для `duplicated` все NA равны между собой.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Показать проблемные строки: `df[dup].sort_values("id")`, а для разбора причин — `df[dup].groupby("id")["payload"].agg(list)`.
+    - Защита от дублей при соединениях: `merge(..., validate="one_to_one")` или проверка `ids.dropna().is_unique` перед загрузкой.
+    - Тип `Int64` важен: в `int64` пропуск не представить, при чтении CSV id с пропусками превратится во `float64`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.duplicated.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.value_counts.html

@@ -6,13 +6,54 @@ companies: []
 question:
 - p: 'DataFrame users: plan (string) и channel (string, возможен NA). Постройте таблицу долей каналов внутри каждого тарифа: строки — тарифы, столбцы — каналы, значения — доли, сумма по строке 1. Пользователи без канала должны считаться в знаменателе как канал «unknown». Пример: free — ads, seo, ads; pro — seo, seo, NA, ads → free: ads 0.6667, seo 0.3333; pro: ads 0.25, seo 0.5, unknown 0.25.'
 answer:
-- p: 'Заполните NA меткой до построения таблицы: pd.crosstab(plan, channel.fillna(''unknown''), normalize=''index''). crosstab по умолчанию отбрасывает строки с NA в любом из ключей, и без заполнения знаменатель тарифа pro был бы 3, а не 4.'
-- h: Идея и инвариант
-- p: 'crosstab считает частоты пар значений, а normalize=''index'' делит каждую строку на её сумму. Поведение с NA тихое: параметр dropna=True исключает пары с NA ещё до подсчёта, так что доли внутри строки в сумме всё равно равны 1, и ошибка незаметна. Какой знаменатель нужен, определяет вопрос: «доля среди известных» или «доля среди всех». Добавьте контроль: сумма по строкам равна 1 и общее число пользователей совпадает с len(df) до нормализации. Для строковых значений полезно привести столбец к category с явным списком значений, чтобы отсутствующие в данных каналы не пропадали из столбцов. Аналог в SQL — условная агрегация с делением на count(*) по группе.'
+- p: |-
+    Заполните NA меткой до построения таблицы: `pd.crosstab(df["plan"], df["channel"].fillna("unknown"), normalize="index")`. По умолчанию crosstab не учитывает строки с NA в ключах, и без заполнения знаменатель тарифа pro был бы 3, а не 4 — при этом доли в строке всё равно складываются в 1, и ошибка незаметна.
+- h: Что crosstab делает с NA
+- p: |-
+    crosstab — это подсчёт пар значений (по сути `groupby([plan, channel]).size().unstack()`), а `normalize="index"` делит каждую строку на её сумму. Строка с NA в `channel` не образует пары, поэтому выпадает ещё до нормализации:
+
+    | plan | ads | seo | unknown | знаменатель |
+    |---|---|---|---|---|
+    | free | 0.6667 | 0.3333 | 0 | 3 |
+    | pro | 0.25 | 0.5 | 0.25 | 4 |
+    | pro без fillna | 0.3333 | 0.6667 | — | 3 |
+- p: |-
+    - Какой знаменатель нужен, определяет вопрос: «доля среди пользователей с известным каналом» или «доля среди всех». Здесь условие явно требует всех.
+    - Параметр `dropna=False` в свежих версиях pandas тоже оставляет NA отдельным столбцом, но с меткой `<NA>`, а его поведение с пропусками исторически менялось. Явный `fillna("unknown")` понятнее и даёт читаемую метку.
+    - Другие режимы: `normalize="columns"` — доли внутри канала, `normalize="all"` — от общего числа; `margins=True` добавляет итоги `All`.
+    - Отсутствующие в данных каналы не появятся столбцами. Если набор фиксирован, приведите столбец к `CategoricalDtype` со списком категорий и передайте `dropna=False`.
 - h: Код
-- code: "import pandas as pd\n\nusers = pd.DataFrame({\n    \"plan\": pd.Series([\"free\", \"free\", \"free\", \"pro\", \"pro\", \"pro\", \"pro\"], dtype=\"string\"),\n    \"channel\": pd.Series([\"ads\", \"seo\", \"ads\", \"seo\", \"seo\", None, \"ads\"], dtype=\"string\"),\n})\n\n\ndef channel_shares(df):\n    return pd.crosstab(df[\"plan\"], df[\"channel\"].fillna(\"unknown\"), normalize=\"index\")\n\n\nshares = channel_shares(users)\nassert round(shares.loc[\"free\", \"ads\"], 4) == 0.6667\nassert round(shares.loc[\"free\", \"seo\"], 4) == 0.3333\nassert shares.loc[\"pro\"].round(4).to_dict() == {\"ads\": 0.25, \"seo\": 0.5, \"unknown\": 0.25}\nassert (shares.sum(axis=1).round(9) == 1).all()\nnaive = pd.crosstab(users[\"plan\"], users[\"channel\"], normalize=\"index\")\nassert round(naive.loc[\"pro\", \"seo\"], 4) == 0.6667\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+    users = pd.DataFrame({
+        "plan": pd.Series(["free"] * 3 + ["pro"] * 4, dtype="string"),
+        "channel": pd.Series(["ads", "seo", "ads", "seo", "seo", None, "ads"],
+                             dtype="string"),
+    })
+
+
+    def channel_shares(df: pd.DataFrame) -> pd.DataFrame:
+        channel = df["channel"].fillna("unknown")  # NA -> явная категория
+        return pd.crosstab(df["plan"], channel, normalize="index")
+
+
+    shares = channel_shares(users)
+    print(shares.round(4).to_string())
+    counts = pd.crosstab(users["plan"], users["channel"].fillna("unknown"))
+    print(int(counts.to_numpy().sum()) == len(users))   # никто не потерян
+    naive = pd.crosstab(users["plan"], users["channel"], normalize="index")
+    print(naive.loc["pro"].round(4).to_dict())          # знаменатель pro = 3, не 4
   lang: python
-- warning: Без fillna строки с NA исчезают из знаменателя, и доли выглядят корректно, хотя относятся к другой совокупности. Для пропущенных каналов явно решите, нужна ли отдельная метка.
+  runnable: true
+  expect: "channel     ads     seo  unknown\nplan                            \nfree     0.6667  0.3333     0.00\npro      0.2500  0.5000     0.25\nTrue\n{'ads': 0.3333, 'seo': 0.6667}"
+- warning: |-
+    Без `fillna` строки с NA тихо исчезают из знаменателя: доли выглядят корректно (сумма 1), но описывают другую совокупность. Добавьте контроль: сумма ненормализованной таблицы равна `len(df)`.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Аналог в SQL — условная агрегация: `count(*) FILTER (WHERE channel = 'ads')::numeric / count(*)` по тарифу; `count(*)` там считает и строки с NULL, а без приведения к `numeric` деление целых даст 0.
+    - Нужны и доли, и абсолютные числа: постройте crosstab без `normalize` и разделите `counts.div(counts.sum(axis=1), axis=0)`.
+    - Округление для отчёта делайте в самом конце, иначе ошибки округления накопятся и сумма по строке уйдёт от 1 (0.6667 + 0.3333 — ещё повезло).
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.crosstab.html
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.fillna.html

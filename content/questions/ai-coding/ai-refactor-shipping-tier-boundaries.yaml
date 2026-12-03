@@ -21,48 +21,256 @@ question:
   lang: python
 - p: Сделайте рефакторинг, разбив функцию на именованные части, и объясните, на чём ломается «табличный» вариант с `bisect_left`.
 answer:
-- p: 'Безопасный рефакторинг начинается не с кода, а с тестов, которые описывают то, что код делает сейчас, а не то, что он «должен». Для функции тарифов самые опасные места — границы: у первого тарифа граница исключающая (`< 1`), у остальных включающая (`<= 5`, `<= 20`). Табличная переписка с `bisect_left` естественно делает все границы включающими и сдвигает вес ровно 1 кг в другой тариф.'
+- p: 'Безопасный рефакторинг начинается не с кода, а с тестов, которые описывают то, что код делает сейчас, а не то, что он «должен». Для функции тарифов самые опасные места — границы: у первого тарифа граница исключающая (`< 1`), у остальных включающая (`<= 5`, `<= 20`). Табличная переписка с одним `bisect_left` делает все границы одинаковыми (включающими) и переносит вес ровно 1 кг в более дешёвый тариф.'
+- h: Где сдвигается граница
+- p: |-
+    `bisect_left([1, 5, 20], w)` возвращает индекс первой границы, которая ≥ w. Для 5 и 20 это совпадает с `<=`, а для 1 — нет:
+
+    | Вес | Исходник | bisect_left | Итог |
+    |---|---|---|---|
+    | 0.5 | 300 | 300 | совпало |
+    | 1 | 500 | 300 | сдвиг ✗ |
+    | 5 | 500 | 500 | совпало |
+    | 5.01 | 900 | 900 | совпало |
+    | 20 | 900 | 900 | совпало |
+- diagram: |
+    flowchart TB
+      A["Снять поведение исходника<br/>на границах: 0.5, 1, 5, 20, 21"] --> B["Тесты зелёные<br/>на исходнике"]
+      B --> C["Мутация: сдвинуть границу<br/>хотя бы один тест красный"]
+      C --> D["Рефакторинг<br/>без правки тестов"]
+      D --> E["Тесты снова зелёные"]
+      E --> F["Странности — в отдельный тикет"]
+  caption: Порядок работы с characterization-тестами; тесты не меняются в том же диффе, что и код.
 - h: Контракт вместо расплывчатой фразы
-- p: '- Поведение зафиксировано тестами на границах: 0.5, 1, 5, 5.01, 20, 20.9, 21 — каждое значение с ожидаемой суммой, снятой запуском исходника.
-
+- p: |-
+    - Поведение зафиксировано тестами на границах: 0.5, 1, 5, 5.01, 20, 20.9, 21 — каждое значение с ожидаемой суммой, снятой запуском исходника.
     - Рефакторинг меняет структуру, но не результат: тесты зелёные до и после без правки тестов.
-
     - Странности остаются: `int(weight_kg - 20)` отбрасывает дробную часть, неизвестная зона не получает скидку, удалённая зона получает надбавку даже при большом заказе.
-
     - Правки «заодно» запрещены: изменения поведения и рефакторинг идут разными коммитами.
-
-    - Цель структуры — чтобы новый тариф добавлялся в одном месте, но не ценой переписывания условий границ.'
-- h: Сначала падающий тест
-- p: 'Здесь «красного» шага для исходника нет: тесты описывают существующее поведение и зелёные сразу. Проверка их полезности другая: сломайте функцию мутацией (замените `<= 5` на `< 5` или `< 1` на `<= 1`) и убедитесь, что хотя бы один тест краснеет. Если мутация выживает, характеризующих тестов не хватает.'
+    - Цель структуры — чтобы новый тариф добавлялся в одном месте, но не ценой переписывания условий границ.
+- h: Как проверить, что тесты полезны
+- p: 'Здесь «красного» шага для исходника нет: тесты описывают существующее поведение и зелёные сразу. Проверка их полезности другая: сломайте функцию мутацией (замените `<= 5` на `< 5` или `< 1` на `<= 1`) и убедитесь, что хотя бы один тест краснеет. Если мутация выживает, характеризующих тестов не хватает — добавьте значение ровно на этой границе.'
 - h: Минимальный патч
-- p: 'Безопасный минимальный рефакторинг — извлечение функций с сохранением самих сравнений: `_base_fee` отвечает за вес, `_zone_adjust` за зону; порядок применения (сначала вес, потом зона) сохранён. Для ещё более «табличного» вида нужна структура, где граничные операции записаны явно (например, пары «верхняя граница, включающая она или нет»).'
-- code: "def _base_fee(weight_kg):\n    if weight_kg < 1:\n        return 300\n    if weight_kg <= 5:\n        return 500\n    if weight_kg <= 20:\n        return 900\n    return 900 + 100 * int(weight_kg - 20)\n\n\ndef _zone_adjust(fee, zone, order_cents):\n    if zone == \"remote\":\n        return fee + 400\n    if zone == \"local\" and order_cents >= 5000:\n        return 0\n    return fee\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    return _zone_adjust(_base_fee(weight_kg), zone, order_cents)\n"
+- p: 'Самый безопасный рефакторинг — извлечение функций с сохранением самих сравнений: `_base_fee` отвечает за вес, `_zone_adjust` за зону; порядок применения (сначала вес, потом зона) сохранён. Вызов `_zone_adjust` получает уже посчитанный тариф, поэтому `remote` по-прежнему добавляет 400 к любому весу, а `local` обнуляет итог.'
+- code: |
+    def _base_fee(weight_kg):
+        if weight_kg < 1:
+            return 300
+        if weight_kg <= 5:
+            return 500
+        if weight_kg <= 20:
+            return 900
+        return 900 + 100 * int(weight_kg - 20)
+
+
+    def _zone_adjust(fee, zone, order_cents):
+        if zone == "remote":
+            return fee + 400
+        if zone == "local" and order_cents >= 5000:
+            return 0
+        return fee
+
+
+    def shipping_cents(weight_kg, zone, order_cents):
+        if weight_kg <= 0:
+            raise ValueError("weight")
+        return _zone_adjust(_base_fee(weight_kg), zone, order_cents)
+  lang: python
+- p: 'Если нужна именно таблица тарифов, вид границы хранится в ней явно, а не подразумевается функцией поиска. Тогда новый тариф — одна строка, и тип границы виден на ревью:'
+- code: |
+    TIERS = [  # (верхняя граница, включительно?, цена)
+        (1, False, 300),
+        (5, True, 500),
+        (20, True, 900),
+    ]
+
+
+    def _base_fee(weight_kg):
+        for upper, inclusive, fee in TIERS:
+            if weight_kg < upper or (inclusive and weight_kg == upper):
+                return fee
+        return 900 + 100 * int(weight_kg - 20)
   lang: python
 - h: Типичный неверный патч ассистента
-- p: Ассистент превращает цепочку в `bisect_left([1, 5, 20], w)` и три цены. На `0.5`, `5`, `20` результат совпадает, и поверхностная проверка проходит. Но `bisect_left` для веса ровно 1 возвращает индекс 0, то есть 300 вместо 500. Набор из пары «обычных» весов (0.5, 5, 20) этого не заметит; сломанную границу показывает любой тест с весом ровно 1, а название `test_tier_edges` прямо указывает на причину.
-- code: "from bisect import bisect_left\n\nBOUNDS = [1, 5, 20]\nFEES = [300, 500, 900]\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    i = bisect_left(BOUNDS, weight_kg)\n    fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n"
+- p: 'Ассистент превращает цепочку в `bisect_left([1, 5, 20], w)` и три цены. На 0.5, 5 и 20 результат совпадает, и поверхностная проверка проходит. Но для веса ровно 1 `bisect_left` возвращает индекс 0, то есть 300 вместо 500. Поскольку вес 1 используется в четырёх тестах (границы, `remote`, `local`, неизвестная зона), краснеют сразу четыре; по `test_tier_edges` видно первопричину, остальные — следствие. Правильная замена для включающих границ — `bisect_left`, для исключающей — `bisect_right`, и смешать их одной функцией нельзя.'
+- code: |
+    from bisect import bisect_left
+
+    BOUNDS = [1, 5, 20]
+    FEES = [300, 500, 900]
+
+
+    def shipping_cents(weight_kg, zone, order_cents):
+        if weight_kg <= 0:
+            raise ValueError("weight")
+        i = bisect_left(BOUNDS, weight_kg)
+        fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)
+        if zone == "remote":
+            fee += 400
+        elif zone == "local" and order_cents >= 5000:
+            fee = 0
+        return fee
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    if weight_kg < 1:\n        fee = 300\n    elif weight_kg <= 5:\n        fee = 500\n    elif weight_kg <= 20:\n        fee = 900\n    else:\n        fee = 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n'''\n\n# --- верный патч\nGOOD = r'''\ndef _base_fee(weight_kg):\n    if weight_kg < 1:\n        return 300\n    if weight_kg <= 5:\n        return 500\n\
-    \    if weight_kg <= 20:\n        return 900\n    return 900 + 100 * int(weight_kg - 20)\n\n\ndef _zone_adjust(fee, zone, order_cents):\n    if zone == \"remote\":\n        return fee + 400\n    if zone == \"local\" and order_cents >= 5000:\n        return 0\n    return fee\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    return _zone_adjust(_base_fee(weight_kg), zone, order_cents)\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nfrom bisect import bisect_left\n\nBOUNDS = [1, 5, 20]\nFEES = [300, 500, 900]\n\n\ndef shipping_cents(weight_kg, zone, order_cents):\n    if weight_kg <= 0:\n        raise ValueError(\"weight\")\n    i = bisect_left(BOUNDS, weight_kg)\n    fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)\n    if zone == \"remote\":\n        fee += 400\n    elif zone == \"local\" and order_cents >= 5000:\n        fee = 0\n    return fee\n'''\n\n# --- тесты, определяющие готовность\n\
-    TESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_tier_edges():\n    cases = [(0.5, 300), (1, 500), (5, 500), (5.01, 900), (20, 900)]\n    for w, fee in cases:\n        assert shipping_cents(w, \"city\", 100) == fee, w\n\n\ndef test_overweight_truncates():\n    assert shipping_cents(20.9, \"city\", 0) == 900\n    assert shipping_cents(21, \"city\", 0) == 1000\n    assert shipping_cents(25.5, \"city\", 0) == 1400\n\n\ndef test_remote_surcharge_even_for_big_order():\n    assert shipping_cents(1, \"remote\", 9000) == 900\n\n\ndef test_free_local_threshold():\n    assert shipping_cents(1, \"local\", 5000) == 0\n    assert shipping_cents(1, \"local\", 4999) == 500\n\n\ndef test_unknown_zone_no_discount():\n    assert shipping_cents(1, \"eu\", 9000) == 500\n\n\ndef test_invalid_weight():\n    assert raises(ValueError, shipping_cents, 0, \"city\", 100)\n    assert raises(ValueError, shipping_cents,\
-    \ -2, \"city\", 100)\n'''\n\nassert failed(ORIG, TESTS) == set()\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_remote_surcharge_even_for_big_order', 'test_free_local_threshold', 'test_tier_edges', 'test_unknown_zone_no_discount'}\nprint(\"ok\")\n"
+- p: 'Скрипт загружает исходник, оба верных варианта (извлечение функций и явная таблица) и патч с `bisect_left`, затем прогоняет одни и те же тесты: исходник и верные варианты проходят всё, `bisect_left` падает на четырёх тестах с весом 1.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+
+    ORIG = r'''
+    def shipping_cents(weight_kg, zone, order_cents):
+        if weight_kg <= 0:
+            raise ValueError("weight")
+        if weight_kg < 1:
+            fee = 300
+        elif weight_kg <= 5:
+            fee = 500
+        elif weight_kg <= 20:
+            fee = 900
+        else:
+            fee = 900 + 100 * int(weight_kg - 20)
+        if zone == "remote":
+            fee += 400
+        elif zone == "local" and order_cents >= 5000:
+            fee = 0
+        return fee
+    '''
+
+    SHELL = r'''
+    def _zone_adjust(fee, zone, order_cents):
+        if zone == "remote":
+            return fee + 400
+        if zone == "local" and order_cents >= 5000:
+            return 0
+        return fee
+
+
+    def shipping_cents(weight_kg, zone, order_cents):
+        if weight_kg <= 0:
+            raise ValueError("weight")
+        return _zone_adjust(_base_fee(weight_kg), zone, order_cents)
+    '''
+
+    GOOD = SHELL + r'''
+    def _base_fee(weight_kg):
+        if weight_kg < 1:
+            return 300
+        if weight_kg <= 5:
+            return 500
+        if weight_kg <= 20:
+            return 900
+        return 900 + 100 * int(weight_kg - 20)
+    '''
+
+    TABLE = SHELL + r'''
+    TIERS = [(1, False, 300), (5, True, 500), (20, True, 900)]
+
+
+    def _base_fee(weight_kg):
+        for upper, inclusive, fee in TIERS:
+            if weight_kg < upper or (inclusive and weight_kg == upper):
+                return fee
+        return 900 + 100 * int(weight_kg - 20)
+    '''
+
+    BAD = r'''
+    from bisect import bisect_left
+
+    BOUNDS = [1, 5, 20]
+    FEES = [300, 500, 900]
+
+
+    def shipping_cents(weight_kg, zone, order_cents):
+        if weight_kg <= 0:
+            raise ValueError("weight")
+        i = bisect_left(BOUNDS, weight_kg)
+        fee = FEES[i] if i < len(FEES) else 900 + 100 * int(weight_kg - 20)
+        if zone == "remote":
+            fee += 400
+        elif zone == "local" and order_cents >= 5000:
+            fee = 0
+        return fee
+    '''
+
+    TESTS = r'''
+    def raises(exc, fn, *a, **kw):
+        try:
+            fn(*a, **kw)
+        except exc:
+            return True
+        return False
+
+
+    def test_tier_edges():
+        cases = [(0.5, 300), (1, 500), (5, 500), (5.01, 900), (20, 900)]
+        for w, fee in cases:
+            assert shipping_cents(w, "city", 100) == fee, w
+
+
+    def test_overweight_truncates():
+        assert shipping_cents(20.9, "city", 0) == 900
+        assert shipping_cents(21, "city", 0) == 1000
+        assert shipping_cents(25.5, "city", 0) == 1400
+
+
+    def test_remote_surcharge_even_for_big_order():
+        assert shipping_cents(1, "remote", 9000) == 900
+
+
+    def test_free_local_threshold():
+        assert shipping_cents(1, "local", 5000) == 0
+        assert shipping_cents(1, "local", 4999) == 500
+
+
+    def test_unknown_zone_no_discount():
+        assert shipping_cents(1, "eu", 9000) == 500
+
+
+    def test_invalid_weight():
+        assert raises(ValueError, shipping_cents, 0, "city", 100)
+        assert raises(ValueError, shipping_cents, -2, "city", 100)
+    '''
+
+    weight_one = {
+        "test_tier_edges",
+        "test_remote_surcharge_even_for_big_order",
+        "test_free_local_threshold",
+        "test_unknown_zone_no_discount",
+    }
+    assert failed(ORIG, TESTS) == set()
+    assert failed(GOOD, TESTS) == set()
+    assert failed(TABLE, TESTS) == set()
+    assert failed(BAD, TESTS) == weight_one
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Чек-лист ревью патча от ассистента
-- p: '- Тесты на текущее поведение написаны и зелёные ДО правки; их не редактируют в том же диффе.
-
+- p: |-
+    - Тесты на текущее поведение написаны и зелёные ДО правки; их не редактируют в том же диффе.
     - Мутационная проверка вручную: исказите одну границу — тесты должны покраснеть.
-
     - Дифф не содержит ни одного изменённого литерала вроде 500, 900, 5000, кроме перемещения.
-
-    - Рефакторинг не «чинит» странности; их список вынесен в описание PR.'
-- info: 'Промпт после уточнения: «Перепиши shipping_cents на небольшие функции без изменения результата. Не меняй ни одной границы и числа. Сначала прогони приложенные characterization-тесты на исходнике, потом на результате; если считаешь, что поведение странное, не исправляй, а перечисли в конце».'
-- warning: Типичная ошибка — доверять «рефакторингу без изменения поведения» без граничных тестов. Замена цепочки условий таблицей и бинарным поиском почти всегда сдвигает ровно одну границу, а обычные значения этого не покажут.
+    - Если появились `bisect`, `<`/`<=` в цикле или «таблица», проверьте тип каждой границы отдельно.
+    - Рефакторинг не «чинит» странности; их список вынесен в описание PR.
+- info: 'Промпт после уточнения: «Перепиши shipping_cents на небольшие функции без изменения результата. Не меняй ни одной границы и числа: первая граница исключающая (< 1), остальные включающие. Сначала прогони приложенные characterization-тесты на исходнике, потом на результате; если считаешь, что поведение странное, не исправляй, а перечисли в конце».'
+- warning: 'Типичная ошибка — доверять «рефакторингу без изменения поведения» без граничных тестов. Замена цепочки условий таблицей и бинарным поиском почти всегда сдвигает ровно одну границу, а обычные значения этого не покажут. Уточняющий вопрос интервьюера: что с весом, посчитанным сложением? `0.7 + 0.2 + 0.1` во `float` равно 0.9999999999999999, и посылка «ровно в 1 кг» попадает в тариф 300. Исходник ведёт себя так же, рефакторинг это не меняет, но в описании PR стоит предложить хранить вес целым числом граммов.'
 sources:
 - https://docs.python.org/3/library/bisect.html#bisect.bisect_left
 - https://docs.python.org/3/library/bisect.html

@@ -6,11 +6,58 @@ companies: []
 question:
 - p: 'Дан DataFrame user типа string, event_id типа Int64 и ts типа datetime64[ns, UTC], все значения заданы. Для каждого события найдите разницу в минутах с предыдущим событием того же пользователя. При одинаковом времени порядок задаёт event_id, уникальный внутри пользователя. Верните строки в исходном порядке и gap_minutes типа Float64; для первого события группы значение NA. Например A: (2, 10:10), (1, 10:00), (3, 10:10) → в исходном порядке 10, NA, 0. Одно событие B → NA.'
 answer:
-- p: Сохраните исходную позицию, отсортируйте по пользователю, времени и event_id, вычислите groupby('user').ts.diff(), затем верните исходный порядок. Переведите timedelta в минуты и используйте nullable Float64.
+- p: 'Запомните исходную позицию строки, отсортируйте по (user, ts, event_id), посчитайте `groupby("user")["ts"].diff()` и верните исходный порядок по сохранённой позиции. Разница — это Timedelta; делением на `pd.Timedelta(minutes=1)` она превращается в минуты, а NaT у первого события группы становится NA в Float64.'
 - h: Ход решения
-- p: 'Разница должна вычисляться по хронологическому, а не исходному порядку строк. Дополнительный event_id задаёт детерминированный порядок одновременных событий: разрыв между ними равен нулю, но именно первый из них может иметь ненулевой разрыв с предыдущим временем. Временная позиция позволяет восстановить исходный порядок даже при повторяющемся индексе; её надо убрать из результата и восстановить индекс исходной таблицы. Для первого события diff возвращает NaT, который при преобразовании в nullable Float64 становится NA. Пустой вход не создаёт строк. Время в UTC устраняет неоднозначности перехода на летнее время.'
-- code: "import pandas as pd\n\ndef gaps(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['user','ts','event_id'])\n    ordered['gap_minutes'] = (ordered.groupby('user')['ts'].diff().dt.total_seconds() / 60).astype('Float64')\n    out = ordered.sort_values('_pos').drop(columns='_pos')\n    out.index = df.index\n    return out\n\ndf = pd.DataFrame({'user': pd.Series(['A','A','A','B'], dtype='string'),\n    'event_id': pd.Series([2,1,3,1], dtype='Int64'),\n    'ts': pd.to_datetime(['2026-01-01 10:10Z','2026-01-01 10:00Z','2026-01-01 10:10Z','2026-01-01 10:00Z'], utc=True)})\nout = gaps(df)\nassert out['gap_minutes'].iloc[0] == 10\nassert pd.isna(out['gap_minutes'].iloc[1]) and out['gap_minutes'].iloc[2] == 0\nassert pd.isna(out['gap_minutes'].iloc[3])\nassert gaps(df.iloc[:0]).empty\nprint('ok')"
+- diagram: |
+    flowchart TB
+      A["Исходный df"] --> B["_pos = 0..n-1"]
+      B --> C["sort_values(user, ts, event_id)"]
+      C --> D["groupby(user).ts.diff()"]
+      D --> E["делим на 1 минуту → Float64"]
+      E --> F["sort_values(_pos),<br/>исходный индекс"]
+  caption: 'Сортировка нужна только для вычисления; позиция _pos возвращает строки на место даже при повторяющемся индексе.'
+- p: |
+    Пользователь A из условия после сортировки:
+
+    | event_id | ts | _pos | gap_minutes |
+    |---|---|---|---|
+    | 1 | 10:00 | 1 | NA |
+    | 2 | 10:10 | 0 | 10 |
+    | 3 | 10:10 | 2 | 0 |
+
+    В исходном порядке (_pos = 0, 1, 2) получаем 10, NA, 0.
+- p: 'Разницу нужно брать по хронологии, а не по порядку строк во входе. При одинаковом ts порядок задаёт event_id: без него сортировка не определяет, какое из двух событий в 10:10 «первое», и ответ 10/0 или 0/10 зависел бы от случая. `diff` внутри группы не перескакивает в соседнего пользователя, первое событие получает NaT. Для tz-aware времени разность — реальное прошедшее время, переходы на летнее время её не искажают; с наивным местным временем через переход ошибка была бы ровно в час. Сложность O(n log n) из-за сортировки, сам `diff` линейный.'
+- code: |
+    import pandas as pd
+
+
+    def gaps(df):
+        ordered = df.assign(_pos=range(len(df)))
+        ordered = ordered.sort_values(["user", "ts", "event_id"])
+        delta = ordered.groupby("user")["ts"].diff()  # Timedelta, NaT у первого
+        ordered["gap_minutes"] = (delta / pd.Timedelta(minutes=1)).astype("Float64")
+        out = ordered.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "A", "B"], dtype="string"),
+        "event_id": pd.Series([2, 1, 3, 1], dtype="Int64"),
+        "ts": pd.to_datetime(["2026-01-01 10:10", "2026-01-01 10:00",
+                              "2026-01-01 10:10", "2026-01-01 10:00"], utc=True),
+    }).set_axis([7, 7, 8, 9])  # индекс с повтором
+    out = gaps(df)
+    assert out["gap_minutes"].tolist()[0] == 10 and out["gap_minutes"].iloc[2] == 0
+    assert out["gap_minutes"].isna().tolist() == [False, True, False, True]
+    assert list(out.index) == [7, 7, 8, 9] and str(out["gap_minutes"].dtype) == "Float64"
+    assert gaps(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: Сортировка только по времени не задаёт порядок совпадающих времён. Если в реальных данных время или user может отсутствовать, сначала согласуйте отдельный контракт для таких строк.
+  runnable: true
+  expect: ok
+- p: 'Если индекс уникален, можно обойтись без `_pos`: `df["gap"] = ordered.groupby("user")["ts"].diff()` выровняет значения по индексу сам. Но при повторяющемся индексе такое присваивание падает с `cannot reindex on an axis with duplicate labels`, поэтому явная позиция надёжнее. Тот же приём лежит в основе сессионизации: `(gap > 30).cumsum()` внутри пользователя даёт номер сессии.'
+- warning: 'Сортировка только по ts не задаёт порядок совпадающих времён. Не используйте `diff` до сортировки «потому что данные и так по времени» — это допущение о входе, которого в контракте нет. Если ts или user могут отсутствовать, сначала договоритесь о контракте для таких строк.'
+- info: 'Уточняющие вопросы интервьюера: как найти разрыв до следующего события (`diff(-1)` или `shift(-1)`)? как посчитать долю событий с разрывом больше часа по каждому пользователю? что изменится, если event_id не уникален?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.diff.html

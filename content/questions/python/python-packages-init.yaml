@@ -11,12 +11,53 @@ answer:
   - code: "shop/\n    __init__.py\n    models.py\n    utils/\n        __init__.py\n        money.py"
     lang: text
   - p: "В `shop/__init__.py` можно написать `from .models import Order` и `__all__ = [\"Order\"]`, чтобы пользователи писали `from shop import Order`, не зная внутренней структуры. Относительные импорты (`from .utils import money`) работают только внутри пакета."
-  - code: "import sys, types\n\npkg = types.ModuleType(\"shop\")\npkg.__path__ = []\nsys.modules[\"shop\"] = pkg\nprint(pkg.__name__, hasattr(pkg, \"__path__\"))\n\nimport json\nprint(hasattr(json, \"__path__\"), hasattr(json.decoder, \"__path__\"))\n"
+  - p: "Технически пакет — это модуль с атрибутом `__path__`: списком каталогов, где искать подмодули. У обычного пакета `__path__` — каталог с `__init__.py`, у namespace-пакета — специальный объект, который может объединять одноимённые каталоги из разных мест `sys.path` (так несколько дистрибутивов кладут код в общий `company.*`)."
+  - h: "Что происходит при импорте"
+  - diagram: |
+      flowchart TB
+        A["import shop.utils.money"] --> B["shop в sys.modules?"]
+        B -->|нет| C["найти shop по sys.path,<br/>выполнить shop/__init__.py"]
+        B -->|да| D["взять готовый модуль"]
+        C --> D
+        D --> E["выполнить shop/utils/__init__.py"]
+        E --> F["выполнить shop/utils/money.py"]
+        F --> G["в текущем модуле<br/>появится имя shop"]
+    caption: "Каждый родительский пакет импортируется первым и только один раз: результат кэшируется в sys.modules."
+  - code: |
+      import pathlib
+      import sys
+      import tempfile
+
+      root = pathlib.Path(tempfile.mkdtemp())
+      (root / "shop").mkdir()
+      (root / "shop" / "__init__.py").write_text(
+          "print('init shop')\nfrom .models import Order\n__all__ = ['Order']\n"
+      )
+      (root / "shop" / "models.py").write_text("class Order:\n    pass\n")
+      (root / "myplugins").mkdir()  # без __init__.py
+      (root / "myplugins" / "a.py").write_text("NAME = 'a'\n")
+      sys.path.insert(0, str(root))
+
+      import shop
+      from shop import Order
+      import shop  # повторно: __init__ не выполняется
+      print(Order.__module__, "shop.models" in sys.modules)
+      print(hasattr(shop, "__path__"), hasattr(shop.models, "__path__"))
+
+      import myplugins.a
+      print(myplugins.__file__, myplugins.a.NAME)
     lang: python
     runnable: true
-    expect: "shop True\nTrue False"
-  - warning: "Тяжёлые импорты в `__init__.py` замедляют импорт любого подмодуля пакета, так как он выполняется первым. Также `from package import *` использует `__all__`; без него импортируются все публичные имена из `__init__`."
-  - info: "Запуск `python -m package.module` даёт корректные относительные импорты, а `python package/module.py` нет: файл запускается как `__main__` без контекста пакета."
+    expect: |
+      init shop
+      shop.models True
+      True False
+      None a
+  - p: "Вывод показывает три вещи: `__init__.py` выполнился один раз, хотя `shop` импортировали дважды; у пакета есть `__path__`, а у модуля `models` нет; каталог `myplugins` без `__init__.py` импортировался как namespace-пакет, и у него нет файла (`__file__` равен `None`)."
+  - p: "| | Обычный пакет | Namespace-пакет |\n|---|---|---|\n| `__init__.py` | есть | нет |\n| Код при импорте | выполняет `__init__` | нет |\n| Части в разных каталогах | нет | да |\n| `__file__` | путь к `__init__.py` | `None` |"
+  - warning: "Тяжёлые импорты в `__init__.py` замедляют импорт любого подмодуля пакета, так как он выполняется первым. Также `from package import *` использует `__all__`; без него импортируются все публичные имена (без `_` в начале) из пространства имён `__init__`, а не подмодули. Ещё одна ловушка: забытый `__init__.py` не даёт ошибки — каталог тихо станет namespace-пакетом, и некоторые инструменты (pytest, mypy, setuptools `find_packages`) поведут себя иначе."
+  - info: "Запуск `python -m package.module` даёт корректные относительные импорты, а `python package/module.py` нет: файл запускается как `__main__` без контекста пакета, и `from . import x` падает с `ImportError: attempted relative import with no known parent package`. Уточняющие вопросы интервьюера: как избежать циклических импортов между модулями пакета; чем абсолютный импорт отличается от относительного; что такое `__main__.py` в пакете (точка входа для `python -m package`)."
 sources:
   - https://docs.python.org/3/tutorial/modules.html#packages
   - https://docs.python.org/3/reference/import.html#packages
+  - https://peps.python.org/pep-0420/

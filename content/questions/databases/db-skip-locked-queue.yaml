@@ -6,13 +6,60 @@ companies: []
 question:
   - p: "Как несколько воркеров могут безопасно брать задачи из таблицы без ожидания друг друга?"
 answer:
-  - p: "Воркер выбирает свободную задачу запросом `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1`. Строки, уже заблокированные другими воркерами, пропускаются, а не ожидаются, поэтому воркеры не конкурируют за одну задачу и не простаивают. Это стандартный приём для job-очередей прямо в СУБД."
-  - h: "Паттерн"
-  - code: "WITH next AS (\n  SELECT id FROM jobs\n  WHERE status = 'pending'\n  ORDER BY id\n  LIMIT 1\n  FOR UPDATE SKIP LOCKED\n)\nUPDATE jobs SET status = 'running', started_at = now()\nFROM next WHERE jobs.id = next.id\nRETURNING jobs.*;\n"
+  - p: "Воркер выбирает свободную задачу запросом `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1`: строки, уже заблокированные другими воркерами, пропускаются, а не ожидаются. Поэтому два воркера никогда не получат одну задачу и не простаивают в очереди за блокировкой. Это стандартный приём для job-очередей прямо в PostgreSQL без отдельного брокера."
+  - h: "Как воркеры делят задачи"
+  - diagram: |
+      sequenceDiagram
+        participant W1 as Воркер 1
+        participant DB as jobs
+        participant W2 as Воркер 2
+        W1->>DB: SKIP LOCKED LIMIT 1
+        DB-->>W1: задача 1, строка заблокирована
+        W2->>DB: SKIP LOCKED LIMIT 1
+        Note over DB: строка 1 занята, пропускаем
+        DB-->>W2: задача 2
+        W1->>DB: COMMIT
+    caption: "Без SKIP LOCKED второй воркер ждал бы строку 1 до COMMIT первого и только потом получил бы задачу 2."
+  - p: "Почему обычного `FOR UPDATE` мало: в READ COMMITTED все воркеры встают в ожидание одной и той же первой строки. Когда первый коммитит, второй перепроверяет `WHERE status = 'pending'`, видит, что строка уже не подходит, и берёт следующую — но лишь после того, как простоял всю транзакцию первого. Третий воркер тем временем ждёт уже второго. Если транзакция держится на всю обработку, задачи фактически выполняются по одной. `SKIP LOCKED` сразу переходит к следующей свободной строке, и воркеры работают параллельно."
+  - code: |
+      CREATE TEMP TABLE jobs (
+        id bigserial PRIMARY KEY,
+        status text NOT NULL DEFAULT 'pending',
+        payload text,
+        started_at timestamptz
+      );
+      -- маленький индекс только по ждущим задачам
+      CREATE INDEX jobs_pending_idx ON jobs (id) WHERE status = 'pending';
+      INSERT INTO jobs (payload) VALUES ('mail:1'), ('mail:2'), ('mail:3');
+
+      -- воркер атомарно берёт одну задачу
+      WITH next AS (
+        SELECT id FROM jobs
+        WHERE status = 'pending'
+        ORDER BY id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      )
+      UPDATE jobs SET status = 'running', started_at = now()
+      FROM next WHERE jobs.id = next.id
+      RETURNING jobs.id, jobs.payload;
+
+      SELECT id, status FROM jobs ORDER BY id;
     lang: sql
-  - p: "Блокировка держится до конца транзакции. Если воркер упал, транзакция откатится и задача снова станет доступной. Для долгих задач чаще используют статус `running` с отметкой времени и отдельный «спасатель», чтобы не держать транзакцию открытой часами."
-  - warning: "SKIP LOCKED даёт неконсистентное представление данных: вы намеренно не видите часть строк. Его нельзя использовать для общих запросов и отчётов, только для распределения работы. Также нужен частичный индекс по `status = 'pending'`, иначе каждый воркер сканирует лишнее."
-  - info: "Для строгого порядка обработки SKIP LOCKED не подходит: задачи, пропущенные одним воркером, возьмёт другой раньше предыдущих."
+    runnable: true
+    expect: "1|mail:1\n1|running\n2|pending\n3|pending"
+  - h: "Сколько держать транзакцию"
+  - p: "| Режим | Если воркер упал | Цена |\n|---|---|---|\n| Транзакция на всю обработку | откат, задача снова свободна | долгая транзакция и занятое соединение |\n| Взял → `running` → COMMIT | задачу вернёт «спасатель» по таймауту | возможна повторная обработка |"
+  - p: "Для коротких задач (миллисекунды–секунды) удобно держать транзакцию до конца: взяли, обработали, пометили `done`, COMMIT. Для долгих задач транзакцию закрывают сразу после перевода в `running`, а отдельный процесс возвращает зависшие задачи — это аналог visibility timeout в SQS:"
+  - code: |
+      UPDATE jobs SET status = 'pending', started_at = NULL
+      WHERE status = 'running'
+        AND started_at < now() - interval '10 minutes';
+    lang: sql
+  - warning: "`SKIP LOCKED` намеренно даёт неполную картину: часть строк вы не видите. Используйте его только для раздачи работы, не для отчётов и проверок. Обработка получается at-least-once: после таймаута или сбоя задача может выполниться дважды, поэтому обработчики должны быть идемпотентными. Частые `UPDATE` и `DELETE` раздувают таблицу — следите за autovacuum, а завершённые задачи удаляйте или переносите в архив."
+  - info: "Строгого порядка SKIP LOCKED не даёт: пропущенную задачу возьмёт другой воркер позже следующих. Чтобы не опрашивать таблицу в цикле, воркеры подписываются на `LISTEN jobs`, а продюсер делает `NOTIFY jobs` после вставки. Готовые библиотеки на этом приёме: pg-boss, Oban, procrastinate."
+  - p: "Что ещё спросят на собеседовании:\n- Что произойдёт без `SKIP LOCKED`, если 10 воркеров одновременно берут задачи?\n- Как реализовать отложенные задачи и повторы с увеличивающейся паузой? (столбец `run_at` и условие `run_at <= now()`)\n- Когда очередь в PostgreSQL перестаёт подходить и пора брать Kafka или RabbitMQ?"
 sources:
   - https://www.postgresql.org/docs/15/sql-select.html#SQL-FOR-UPDATE-SHARE
   - https://www.postgresql.org/docs/15/explicit-locking.html
+  - https://www.postgresql.org/docs/15/sql-notify.html

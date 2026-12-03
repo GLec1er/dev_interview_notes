@@ -10,24 +10,69 @@ question:
     incoming(sku, price, deleted boolean)
   lang: text
 answer:
-- p: MERGE INTO ... USING ... ON ... позволяет в одной команде описать ветки WHEN MATCHED и WHEN NOT MATCHED с разными действиями. Команда появилась в PostgreSQL 15.
+- p: |
+    В PostgreSQL 15 появилась команда `MERGE INTO цель USING источник ON условие`, которая в одном операторе описывает разные действия для совпавших (`WHEN MATCHED`) и несовпавших (`WHEN NOT MATCHED`) строк источника. Ветки уточняются условием `AND`, поэтому обновление, удаление и вставку можно развести по флагу `deleted`.
 - h: Разбор
-- p: 'Для каждой строки источника MERGE ищет пару в целевой таблице по условию ON и выполняет первую подходящую ветку. Ветки можно уточнять условиями AND, чтобы разделить обновление и удаление. В отличие от INSERT ... ON CONFLICT, MERGE не требует уникального индекса, но и не защищает от гонок так же строго: при конкурентной вставке возможна ошибка уникальности, и её надо уметь повторять. В версии 15 нет RETURNING у MERGE, он добавлен только в 17.'
+- p: |
+    MERGE соединяет источник с целевой таблицей по условию ON. Для каждой строки источника выполняется **первая** подходящая ветка WHEN в порядке записи; если ни одна не подошла, строка просто пропускается. Поэтому ветку `WHEN MATCHED AND i.deleted THEN DELETE` ставят раньше общей `WHEN MATCHED THEN UPDATE`: иначе помеченные строки обновились бы, а не удалились. Артикулы, которых нет в партии, в PostgreSQL 15 не затрагиваются.
+- diagram: |
+    flowchart LR
+      S["строка incoming"] -->|sku найден| M["WHEN MATCHED"]
+      S -->|sku не найден| N["WHEN NOT MATCHED"]
+      M -->|deleted| D["DELETE"]
+      M -->|иначе| U["UPDATE price"]
+      N -->|NOT deleted| I["INSERT"]
+      N -->|deleted| X["пропустить"]
+  caption: "Для каждой строки источника срабатывает первая подходящая ветка WHEN; строка без подходящей ветки пропускается."
+- p: |
+    Результат на данных примера:
+
+    | sku | prices | incoming | после MERGE |
+    |---|---|---|---|
+    | a | 10 | 12 | 12 (UPDATE) |
+    | b | 20 | удалить | — (DELETE) |
+    | c | 30 | нет | 30 |
+    | d | нет | 40 | 40 (INSERT) |
+    | e | нет | удалить | — (пропуск) |
 - code: |
     CREATE TEMP TABLE prices (sku text PRIMARY KEY, price numeric NOT NULL);
     INSERT INTO prices VALUES ('a', 10), ('b', 20), ('c', 30);
 
     CREATE TEMP TABLE incoming (sku text, price numeric, deleted boolean);
-    INSERT INTO incoming VALUES ('a', 12, false), ('b', 0, true), ('d', 40, false);
+    INSERT INTO incoming VALUES
+      ('a', 12, false), ('b', 0, true), ('d', 40, false), ('e', 50, true);
 
     MERGE INTO prices p
     USING incoming i ON p.sku = i.sku
-    WHEN MATCHED AND i.deleted THEN DELETE
-    WHEN MATCHED THEN UPDATE SET price = i.price
-    WHEN NOT MATCHED AND NOT i.deleted THEN INSERT (sku, price) VALUES (i.sku, i.price);
+    WHEN MATCHED AND i.deleted THEN
+      DELETE
+    WHEN MATCHED THEN
+      UPDATE SET price = i.price
+    WHEN NOT MATCHED AND NOT i.deleted THEN
+      INSERT (sku, price) VALUES (i.sku, i.price);
 
-    SELECT * FROM prices ORDER BY sku;
+    SELECT sku, price FROM prices ORDER BY sku;
   lang: sql
-- warning: Если одна строка целевой таблицы совпала с несколькими строками источника, MERGE завершится ошибкой. Дедуплицируйте источник заранее.
+  runnable: true
+  expect: |
+    a|12
+    c|30
+    d|40
+- h: MERGE и INSERT ... ON CONFLICT
+- p: |
+    `INSERT ... ON CONFLICT DO UPDATE` умеет только вставку или обновление, требует уникального индекса и атомарно решает гонку с параллельной вставкой того же ключа. MERGE гибче: несколько веток с условиями, DELETE, соединение по любому условию без уникального индекса. Но при конкурентной вставке той же строки он может завершиться ошибкой уникальности (две транзакции обе увидят «не совпало» и обе вставят), так что такую операцию нужно повторять или сериализовать. Для высококонкурентного upsert документация рекомендует ON CONFLICT.
+- p: |
+    Возможности по версиям: `RETURNING` у MERGE и ветка `WHEN NOT MATCHED BY SOURCE` (действие над строками цели, которых нет в источнике — например, удалить артикулы, пропавшие из полной выгрузки) появились только в PostgreSQL 17. В 15 для этого нужен отдельный `DELETE ... WHERE NOT EXISTS`.
+- warning: |
+    Подводные камни:
+    - Если одна строка цели совпала с несколькими строками источника, MERGE падает с ошибкой: строку нельзя изменить дважды. Дедуплицируйте источник заранее; если в партии есть время загрузки `loaded_at`, оставьте последнюю версию: `USING (SELECT DISTINCT ON (sku) * FROM incoming ORDER BY sku, loaded_at DESC) i`.
+    - Порядок веток WHEN важен: общая ветка, поставленная первой, перехватит все строки.
+    - NULL в флаге `deleted` не пройдёт ни `AND i.deleted`, ни `AND NOT i.deleted`: такая строка уйдёт в общую ветку или будет пропущена. Объявите столбец `NOT NULL` или используйте `IS TRUE`.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Чем MERGE отличается от трёх отдельных UPDATE/DELETE/INSERT в одной транзакции? (один проход по соединению и согласованная обработка каждой строки источника)
+    - Сработают ли триггеры? (да, построчные триггеры на INSERT/UPDATE/DELETE выполняются для соответствующих действий)
 sources:
+- https://www.postgresql.org/docs/15/sql-merge.html
+- https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
 - https://www.postgresql.org/docs/15/queries.html

@@ -6,33 +6,63 @@ companies: []
 question:
 - p: Найдите трёх самых высокооплачиваемых сотрудников, а затем получите вторую страницу по 2 записи. Объясните, чем плох большой OFFSET.
 - code: |
-    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+    employees(id, name, dept_id, salary, manager_id)
+    -- manager_id ссылается на employees.id
   lang: text
 answer:
-- p: Для топ-N используют ORDER BY ... LIMIT N, для страниц добавляют OFFSET. Но OFFSET читает и выбрасывает все пропущенные строки, поэтому на глубоких страницах быстрее работает keyset-пагинация.
+- p: 'Топ-N — это ORDER BY … LIMIT N, страница k размером n — LIMIT n OFFSET (k − 1)·n. Сортировка обязательна и должна быть однозначной (тайбрейкер id). Большой OFFSET плох тем, что база всё равно находит, сортирует и выбрасывает все пропущенные строки, поэтому глубокие страницы медленные; решение — keyset-пагинация «после последней увиденной строки».'
 - h: Разбор
-- p: LIMIT без ORDER BY возвращает произвольные строки, так что сортировка обязательна. Для страницы номер k размером n используют OFFSET (k-1)*n. При OFFSET 100000 база всё равно сортирует и отбрасывает сто тысяч строк. Keyset-подход запоминает последнее увиденное значение сортировки и берёт WHERE (salary, id) < (последняя зарплата, последний id), тогда индекс по этим колонкам позволяет сразу перейти к нужному месту.
+- p: 'LIMIT без ORDER BY возвращает произвольные строки: порядок в таблице не гарантирован и меняется после UPDATE и VACUUM. Сортировка только по salary тоже ненадёжна: у Бориса и Веры по 200, и при повторном запросе они могут поменяться местами — одна запись повторится на двух страницах, а другая пропадёт. Поэтому в конец ORDER BY добавляют уникальный ключ.'
+- p: |
+    Отсортированные данные и разбиение на страницы по 2 записи:
+
+    | # | name | salary | id | страница |
+    |---|---|---|---|---|
+    | 1 | Анна | 300 | 1 | 1 |
+    | 2 | Борис | 200 | 2 | 1 |
+    | 3 | Вера | 200 | 3 | 2 |
+    | 4 | Дарья | 180 | 5 | 2 |
+    | 5 | Глеб | 150 | 4 | 3 |
+- p: 'Цена OFFSET растёт линейно с номером страницы: `OFFSET 100000 LIMIT 20` читает 100 020 строк ради 20. Кроме того, если между запросами страниц кто-то вставил или удалил строку, всё «съезжает»: запись повторяется или теряется. Keyset (seek) запоминает ключ последней строки страницы и продолжает строго после него. С индексом, порядок которого совпадает с ORDER BY (здесь `(salary DESC, id)`), база спускается по дереву сразу к нужному месту, и любая страница стоит почти как первая.'
 - code: |
-    WITH employees(id, name, dept_id, salary, manager_id) AS (
-      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
-             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
-             (7, 'Жанна', NULL, 100, 2)
-    )
-    SELECT 'top3' AS kind, name, salary FROM (
-      SELECT name, salary FROM employees ORDER BY salary DESC, id LIMIT 3
-    ) t
-    UNION ALL
-    SELECT 'page2', name, salary FROM (
-      SELECT name, salary FROM employees ORDER BY salary DESC, id LIMIT 2 OFFSET 2
-    ) p;
+    CREATE TEMP TABLE employees(id int PRIMARY KEY, name text, dept_id int,
+                                salary int, manager_id int);
+    INSERT INTO employees VALUES
+      (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+      (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+      (7, 'Жанна', NULL, 100, 2);
+    -- топ-3
+    SELECT 'top3', name, salary FROM employees ORDER BY salary DESC, id LIMIT 3;
+    -- страница 2 по 2 записи: OFFSET (2 - 1) * 2
+    SELECT 'offset', name, salary FROM employees
+    ORDER BY salary DESC, id LIMIT 2 OFFSET 2;
+    -- та же страница через keyset: последняя строка страницы 1 — (200, id 2)
+    SELECT 'keyset', name, salary FROM employees
+    WHERE salary < 200 OR (salary = 200 AND id > 2)
+    ORDER BY salary DESC, id LIMIT 2;
+    -- топ-2 с ничьими: все, у кого зарплата не ниже второй (PostgreSQL 13+)
+    SELECT 'ties', name, salary FROM (
+      SELECT id, name, salary FROM employees
+      ORDER BY salary DESC FETCH FIRST 2 ROWS WITH TIES
+    ) t ORDER BY salary DESC, id;
   lang: sql
   runnable: true
   expect: |
     top3|Анна|300
     top3|Борис|200
     top3|Вера|200
-    page2|Вера|200
-    page2|Дарья|180
-- warning: Если сортировать по неуникальной колонке, добавьте уникальный ключ (id), иначе строки могут повторяться или теряться между страницами.
+    offset|Вера|200
+    offset|Дарья|180
+    keyset|Вера|200
+    keyset|Дарья|180
+    ties|Анна|300
+    ties|Борис|200
+    ties|Вера|200
+- p: 'Условие keyset зависит от направлений сортировки. Здесь salary идёт по убыванию, а id — по возрастанию, поэтому пишется развёрнутое условие `salary < s OR (salary = s AND id > i)`. Такое OR планировщик не превращает в границу диапазона и проверяет как Filter, поэтому добавляют избыточное `salary <= s AND (…)`: оно становится Index Cond, и чтение начинается сразу с нужного места индекса `(salary DESC, id)`. Если оба столбца сортируются в одну сторону (`ORDER BY salary DESC, id DESC`), его можно записать сравнением строк `WHERE (salary, id) < (s, i)` — такое условие PostgreSQL отдаёт прямо в индекс (salary, id).'
+- warning: 'Сравнение строк `(salary, id) < (s, i)` верно только при одинаковом направлении сортировки всех столбцов. При ORDER BY salary DESC, id оно вернёт неверную страницу: строки с той же зарплатой и большим id будут пропущены.'
+- info: 'Уточняющие вопросы: как показать номер страницы и «перейти на страницу 50» при keyset (никак напрямую — keyset подходит для ленты «дальше/назад», для прыжков остаётся OFFSET с ограничением глубины); что такое «топ-3 сотрудника», если есть ничьи (LIMIT отрежет произвольно, `FETCH FIRST … WITH TIES` или `dense_rank()` вернут всех равных); как считать общее число страниц (`count(*)` — отдельный, часто дорогой запрос).'
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/queries-limit.html
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
+- https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON

@@ -16,25 +16,103 @@ question:
     - потоки-читатели не должны удерживать внутренние структуры после возврата из метода'
 - p: Как проверить, что события не теряются, если читатель работает одновременно с писателями? Сформулируйте инвариант, который можно проверить в тесте.
 answer:
-- p: 'Одна блокировка, словарь счётчиков и «подмена» словаря при сбросе. Главный инвариант: сумма всех срезов плюс остаток в конце равна числу сделанных `inc`. Для проверки в тесте он идеален, потому что не зависит от расписания потоков.'
+- p: 'Одна блокировка, словарь счётчиков и подмена словаря при сбросе: под lock старый словарь забирается целиком, а на его место кладётся пустой. Чтение и обнуление становятся одной атомарной операцией, поэтому ни одно событие не теряется и не попадает в два среза. Проверяемый инвариант: сумма всех срезов плюс остаток в конце равна числу сделанных `inc` — он не зависит от расписания потоков.'
+- h: Почему чтение и сброс должны быть одной операцией
+- p: |-
+    Наивный вариант «прочитать, потом очистить» двумя вызовами теряет события, пришедшие между ними:
+
+    | Шаг | Читатель | Писатель | hit |
+    |---|---|---|---|
+    | 1 | snap = 5 | | 5 |
+    | 2 | | inc → 6 | 6 |
+    | 3 | clear() | | 0 |
+
+    Срез вернул 5, шестое событие исчезло без следа.
+- diagram: |
+    sequenceDiagram
+      participant W as Писатель
+      participant M as Metrics
+      participant R as Читатель
+      W->>M: inc под lock
+      R->>M: lock: old, counts = counts, {}
+      W->>M: inc уже в новый словарь
+      R->>R: dict(old) вне lock
+  caption: 'Под lock только обмен ссылками за O(1). Старый словарь после обмена никто не пишет, его можно спокойно копировать и отдавать.'
 - h: Интерфейс и состояние
-- p: 'Состояние: `Counter` и `Lock`. `inc` делает `counts[name] += n` под lock. `snapshot_and_reset` под lock берёт копию и заменяет словарь пустым, а возвращает копию уже вне lock: вызывающий код может спокойно обрабатывать срез, не мешая писателям.'
+- p: 'Состояние: `Counter` и `Lock`. `inc` делает `counts[name] += n` под lock. `snapshot_and_reset` под lock только меняет ссылку на новый пустой `Counter` — это O(1), писатели почти не ждут. Копия в обычный `dict` делается уже вне lock: после обмена старый словарь недоступен писателям, а вызывающий получает собственный объект и не держит внутренние структуры. `get` неизвестного имени даёт 0: `Counter` не создаёт ключ при чтении.'
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: счётчики неотрицательны и не убывают между срезами; срезы не пересекаются по событиям. Почему нужен lock, если `+=` на `int` в CPython «почти атомарен»? Потому что `x += 1` — это чтение, сложение и запись, потоки могут переключиться между ними; кроме того, для чтения и обнуления нужна атомарная пара, которой у отдельных операций нет. Ошибка контракта (`n < 0`) — `ValueError`, неизвестный счётчик — это 0, а не `KeyError`.'
+- p: 'Инварианты: счётчики неотрицательны и не убывают между срезами; срезы не пересекаются по событиям. Почему нужен lock, если `+=` на `int` в CPython «почти атомарен»? `d[k] += 1` — это чтение, сложение и запись несколькими байткод-инструкциями, и поток может переключиться между ними; кроме того, паре «прочитать и обнулить» атомарность нужна в любом случае. Ошибка контракта (`n < 0`) — `ValueError`, неизвестный счётчик — 0, а не `KeyError`.'
 - h: Конкурентность
-- p: Простой `Lock` достаточен; блокировка держится считанные микросекунды. Если писателей очень много, используйте шардированные счётчики (по одному на поток) и суммируйте при срезе, но сначала измерьте, что lock действительно узкое место. Не вызывайте под lock логирование или сеть.
+- p: 'Простого `Lock` достаточно: он держится доли микросекунды. Если писателей очень много и lock стал узким местом (это надо измерить), используют шардированные счётчики — по одному словарю на поток или на шард со своим lock — и суммируют их при срезе. Под lock нельзя вызывать логирование, сеть и чужие колбэки.'
 - h: Тесты
-- p: 'Базовые проверки: `inc`, `get`, повторный сброс возвращает `{}`, отрицательное значение отклоняется. Главный тест: 8 писателей по 20 000 `inc`, параллельно читатель в цикле вызывает `snapshot_and_reset`; в конце собираем последний срез и сравниваем сумму срезов с `8 * 20 000`. Не пишите тест, который «доказывает» гонку у нелоченой версии: результат зависит от версии интерпретатора и расписания.'
-- code: "import threading\nfrom collections import Counter\n\n\nclass Metrics:\n    \"\"\"Именованные счётчики. inc и snapshot_and_reset атомарны относительно друг друга.\"\"\"\n\n    def __init__(self):\n        self._counts = Counter()\n        self._lock = threading.Lock()\n\n    def inc(self, name, n=1):\n        if n < 0:\n            raise ValueError(\"счётчик монотонный: n >= 0\")\n        with self._lock:\n            self._counts[name] += n\n\n    def get(self, name):\n        with self._lock:\n            return self._counts[name]\n\n    def snapshot_and_reset(self):\n        with self._lock:\n            snap, self._counts = dict(self._counts), Counter()\n        return snap  # копия, поэтому читающий не держит наш lock\n\n\nm = Metrics()\nm.inc(\"hit\"); m.inc(\"hit\", 4); m.inc(\"miss\", 0)\nassert m.get(\"hit\") == 5 and m.get(\"nope\") == 0\nassert m.snapshot_and_reset() == {\"hit\": 5, \"miss\": 0}\nassert m.snapshot_and_reset() == {}\ntry:\n    m.inc(\"x\", -1); raise SystemExit(\"\
-    no error\")\nexcept ValueError:\n    pass\n\nN_THREADS, N_INC = 8, 20000\nstop = threading.Event()\nsnapshots = []\n\ndef writer():\n    for _ in range(N_INC):\n        m.inc(\"req\")\n\ndef reader():\n    while not stop.is_set():\n        snapshots.append(m.snapshot_and_reset())\n\nrd = threading.Thread(target=reader)\nws = [threading.Thread(target=writer) for _ in range(N_THREADS)]\nrd.start(); [w.start() for w in ws]; [w.join() for w in ws]\nstop.set(); rd.join()\nsnapshots.append(m.snapshot_and_reset())\n# Ничего не потеряно и не посчитано дважды: сумма срезов равна числу инкрементов.\nassert sum(s.get(\"req\", 0) for s in snapshots) == N_THREADS * N_INC\nprint(\"ok\")\n"
+- p: 'Базовые проверки: `inc`, `get`, повторный сброс возвращает `{}`, отрицательное значение отклоняется. Главный тест: 8 писателей по 20 000 `inc`, параллельно читатель в цикле вызывает `snapshot_and_reset`; в конце забираем последний срез и сравниваем сумму всех срезов с `8 * 20 000`. Не пишите тест, который «доказывает» гонку у версии без lock: результат зависит от версии интерпретатора и расписания.'
+- code: |
+    import threading
+    from collections import Counter
+
+
+    class Metrics:
+        """Именованные счётчики; inc и snapshot_and_reset атомарны друг к другу."""
+
+        def __init__(self):
+            self._counts = Counter()
+            self._lock = threading.Lock()
+
+        def inc(self, name, n=1):
+            if n < 0:
+                raise ValueError("счётчик монотонный: n >= 0")
+            with self._lock:
+                self._counts[name] += n
+
+        def get(self, name):
+            with self._lock:
+                return self._counts[name]
+
+        def snapshot_and_reset(self):
+            with self._lock:  # O(1) под lock: просто подменяем словарь
+                old, self._counts = self._counts, Counter()
+            return dict(old)  # старый словарь больше никто не пишет
+
+
+    m = Metrics()
+    m.inc("hit"); m.inc("hit", 4); m.inc("miss", 0)
+    assert m.get("hit") == 5 and m.get("nope") == 0
+    assert m.snapshot_and_reset() == {"hit": 5, "miss": 0}
+    assert m.snapshot_and_reset() == {}
+    try:
+        m.inc("x", -1); raise SystemExit("no error")
+    except ValueError:
+        pass
+
+    N_THREADS, N_INC = 8, 20000
+    stop = threading.Event()
+    snapshots = []
+
+    def writer():
+        for _ in range(N_INC):
+            m.inc("req")
+
+    def reader():
+        while not stop.is_set():
+            snapshots.append(m.snapshot_and_reset())
+
+    rd = threading.Thread(target=reader)
+    ws = [threading.Thread(target=writer) for _ in range(N_THREADS)]
+    rd.start(); [w.start() for w in ws]; [w.join() for w in ws]
+    stop.set(); rd.join()
+    snapshots.append(m.snapshot_and_reset())
+    # Ничего не потеряно и не посчитано дважды: сумма срезов равна числу инкрементов.
+    assert sum(s.get("req", 0) for s in snapshots) == N_THREADS * N_INC
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - h: Варианты и вопросы интервьюера
-- p: 'Вопросы: что изменится в free-threaded сборке Python (никаких допущений про GIL быть не должно)? Как отдавать метрики в формате Prometheus (счётчик не сбрасывается, сбрасывается только дельта)? Чем отличаются gauge, counter и histogram? Как сделать `inc` без lock через `itertools.count` — и почему это плохая идея, когда нужен сброс.'
-- warning: 'Типичная ошибка: читать счётчики и потом отдельно очищать их двумя операциями. События, пришедшие между ними, пропадают без следа.'
+- p: 'Что изменится в free-threaded сборке CPython 3.13+ (никаких допущений про GIL быть не должно — код с lock корректен и там)? Как отдавать метрики в Prometheus: там counter накопительный и клиент его не сбрасывает, а приращение за интервал сервер считает сам через `rate()`/`increase()`; схема «срез и сброс» подходит для push-моделей вроде StatsD, где отправляются дельты. Чем отличаются counter, gauge и histogram? Почему трюк с `itertools.count` (атомарный `next` под GIL) не годится, когда нужен сброс?'
+- warning: 'Типичная ошибка: читать счётчики и потом отдельно очищать их двумя операциями — события между ними пропадают. Вторая ошибка: копировать весь словарь под lock на каждом срезе вместо обмена ссылки — при тысячах метрик писатели заметно ждут.'
 sources:
 - https://docs.python.org/3/library/threading.html#lock-objects
 - https://docs.python.org/3/library/collections.html#collections.Counter
+- https://prometheus.io/docs/concepts/metric_types/

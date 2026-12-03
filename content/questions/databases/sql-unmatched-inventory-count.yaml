@@ -6,29 +6,73 @@ companies: []
 question:
 - p: 'Таблицы products(id int primary key, needed int not null) и inventory(product_id int, qty int) содержат потребность и строки остатков по складам. Верните id и сумму остатков товаров, у которых она меньше needed. Несколько строк inventory суммируются; NULL qty и отсутствие строк дают вклад 0. Пример: товар 1 нужен 10, остатки 4 и 3 → попадает; товар 2 нужен 5, остатки 2 и 3 → нет; товар 3 нужен 1 без остатков → попадает. Сортировка по id.'
 answer:
-- p: Агрегируйте остатки по product_id, соедините агрегат с products через LEFT JOIN и сравните COALESCE(sum_qty, 0) с needed.
+- p: |
+    Суммируем остатки по `product_id`, присоединяем агрегат к `products` через `LEFT JOIN` и сравниваем `coalesce(total, 0)` с `needed`. `LEFT JOIN` сохраняет товары без строк в `inventory`, а `coalesce` превращает отсутствующую сумму в 0, как требует условие.
 - h: Ход решения
-- p: Агрегирование до соединения гарантирует одну строку результата на товар. SUM игнорирует NULL; если для товара известны только NULL или строки отсутствуют, результат агрегата отсутствует и COALESCE переводит его в ноль согласно условию. Фильтр недостатка ставим после LEFT JOIN, иначе товары без строк остатков потеряются. Использование INNER JOIN пропустило бы товар 3. При отрицательных qty выражение вычисляет алгебраический итог; в настоящей системе смысл отрицательных остатков нужно согласовать. Индекс по inventory(product_id) может помочь группировке или соединению, но план зависит от объёма данных.
-- code: 'CREATE TEMP TABLE products(id int primary key, needed int not null);
-
+- p: |
+    - `sum(qty)` пропускает NULL, но если в группе **все** значения NULL (товар 4), результат — NULL, а не 0. Товара без строк в `inventory` (товар 3) в агрегате нет вовсе, и после `LEFT JOIN` его `total` тоже NULL. Оба случая по условию означают «остаток 0», поэтому сравниваем `coalesce(s.total, 0) < p.needed`.
+    - Без `coalesce` условие `NULL < 1` даёт NULL, и `WHERE` потеряет товары 3 и 4 — ровно те, у которых остатка точно не хватает.
+    - `INNER JOIN` потерял бы товар 3 ещё на этапе соединения.
+    - Строки `inventory` с `product_id`, которого нет в `products`, или с NULL просто не находят пары и в ответ не попадают.
+- p: |
+    | id | needed | строки qty | сумма | не хватает |
+    |---|---|---|---|---|
+    | 1 | 10 | 4, 3 | 7 | да |
+    | 2 | 5 | 2, 3 | 5 | нет |
+    | 3 | 1 | — | 0 | да |
+    | 4 | 1 | NULL | 0 | да |
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE products(id int PRIMARY KEY, needed int NOT NULL);
     CREATE TEMP TABLE inventory(product_id int, qty int);
+    INSERT INTO products VALUES (1, 10), (2, 5), (3, 1), (4, 1);
+    INSERT INTO inventory VALUES (1, 4), (1, 3), (2, 2), (2, 3), (4, NULL);
 
-    INSERT INTO products VALUES (1,10),(2,5),(3,1),(4,1);
-
-    INSERT INTO inventory VALUES (1,4),(1,3),(2,2),(2,3),(4,NULL);
-
-    WITH stock AS (SELECT product_id,sum(qty) total FROM inventory GROUP BY product_id)
-
-    SELECT p.id,coalesce(s.total,0) FROM products p LEFT JOIN stock s ON s.product_id=p.id
-
-    WHERE coalesce(s.total,0)<p.needed ORDER BY p.id;'
+    WITH stock AS (
+      SELECT product_id, sum(qty) AS total
+      FROM inventory
+      GROUP BY product_id
+    )
+    SELECT p.id, coalesce(s.total, 0) AS total
+    FROM products p
+    LEFT JOIN stock s ON s.product_id = p.id
+    WHERE coalesce(s.total, 0) < p.needed
+    ORDER BY p.id;
   lang: sql
   runnable: true
-  expect: '1|7
-
+  expect: |
+    1|7
     3|0
+    4|0
+- p: |
+    Эквивалент без CTE: соединить, затем сгруппировать по товару и фильтровать в `HAVING`. Здесь это безопасно, потому что к `products` присоединяется одна «многая» таблица. Если же присоединить ещё и, например, `orders`, строки остатков размножатся на число заказов и сумма завысится — поэтому агрегировать до соединения надёжнее.
+- code: |
+    CREATE TEMP TABLE products(id int PRIMARY KEY, needed int NOT NULL);
+    CREATE TEMP TABLE inventory(product_id int, qty int);
+    INSERT INTO products VALUES (1, 10), (2, 5), (3, 1), (4, 1);
+    INSERT INTO inventory VALUES (1, 4), (1, 3), (2, 2), (2, 3), (4, NULL);
 
-    4|0'
-- warning: SUM игнорирует NULL, но само отсутствие строки и группа только с NULL различаются; здесь оба случая специально обозначены нулём.
+    SELECT p.id, coalesce(sum(i.qty), 0) AS total
+    FROM products p
+    LEFT JOIN inventory i ON i.product_id = p.id
+    GROUP BY p.id                       -- needed доступен: p.id — первичный ключ
+    HAVING coalesce(sum(i.qty), 0) < p.needed
+    ORDER BY p.id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|7
+    3|0
+    4|0
+- warning: |
+    Подводные камни:
+    - Сравнение `s.total < p.needed` без `coalesce` теряет товары без остатков или только с NULL.
+    - Условие на правую таблицу в `WHERE` после `LEFT JOIN` (например, `WHERE i.qty > 0`) превращает его во внутреннее соединение; такие фильтры ставят в `ON` или в подзапрос.
+    - Соединение нескольких «многих» таблиц до агрегации размножает строки и завышает суммы.
+    - Отрицательные `qty` (списания, резерв) сумма учтёт алгебраически; смысл таких строк нужно согласовать.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вывести размер дефицита? `p.needed - coalesce(s.total, 0)` в списке выборки.
+    - Какой индекс поможет? `inventory(product_id)` или покрывающий `inventory(product_id) INCLUDE (qty)`; но при полном отчёте по всем товарам планировщик обычно выберет последовательное чтение и хеш-агрегацию.
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html

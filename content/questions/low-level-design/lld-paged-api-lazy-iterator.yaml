@@ -18,23 +18,117 @@ question:
     - Память — O(размер страницы + число курсоров), а не O(число элементов).'
 answer:
 - p: 'Решение — функция-генератор: цикл «запросить страницу, отдать элементы, перейти к следующему курсору». Генераторы Python ленивы по природе: код до первого `yield` не исполняется до первого `next()`, а следующий `fetch` выполнится лишь когда потребитель попросит элемент после последнего из текущей страницы.'
+- h: Как работает ленивость
+- diagram: |
+    sequenceDiagram
+      participant C as Потребитель
+      participant G as paginate
+      participant A as API
+      C->>G: next()
+      G->>A: fetch(None, 3)
+      A-->>G: [0, 1, 2], c1
+      G-->>C: 0
+      C->>G: next() ×2
+      G-->>C: 1, 2 (без запросов)
+      C->>G: next()
+      G->>A: fetch(c1, 3)
+      A-->>G: [3, 4, 5], c2
+      G-->>C: 3
+  caption: 'Генератор замирает на yield; следующий fetch случается только когда текущая страница отдана целиком и потребитель просит ещё.'
 - h: Состояние и инварианты
 - p: 'Состояние итератора — текущий курсор и множество увиденных курсоров. Инвариант: каждая страница запрашивается не более одного раза, элементы отдаются в порядке страниц и внутри страницы. Защита от зацикливания хранит все прошлые курсоры, а не только предыдущий: сервер с ошибкой может ходить по кругу из двух-трёх страниц. Цена — O(число страниц) памяти, что почти всегда приемлемо.'
 - h: Краевые случаи
-- p: 'Пустой результат: первая страница пуста, курсор `None` — итератор завершается без элементов. Размер страницы не обязан совпадать с запрошенным: сервер вправе вернуть меньше. Пустая промежуточная страница не означает конец — признак конца только `None`. Ошибка сети на третьей странице: два уже обработанных элемента потребитель получил, а исключение возникнет при запросе очередного. Повтор запроса при временных сбоях лучше вынести в `fetch` (декоратор), а не смешивать с итерацией.'
+- p: 'Пустой результат: первая страница пуста, курсор `None` — итератор завершается без элементов. Размер страницы не обязан совпадать с запрошенным: сервер вправе вернуть меньше. Пустая промежуточная страница не означает конец — признак конца только `None`. Ошибка сети на третьей странице: элементы первых двух страниц потребитель уже получил, а исключение возникнет при запросе очередного. После исключения генератор завершён навсегда (дальше `StopIteration`), поэтому для продолжения нужен новый итератор с сохранённого курсора. Повтор запроса при временных сбоях лучше вынести в `fetch` (декоратор), а не смешивать с итерацией.'
 - h: Вариации
 - p: Параллельная предвыборка следующей страницы (ограниченная буферизация), `Retry-After` и ограничение частоты запросов, асинхронный итератор (`async for`), закрытие итератора с очисткой ресурсов (`close()` у генератора бросает `GeneratorExit` в точку `yield`), возобновление с сохранённого курсора после падения.
 - h: Тесты
 - p: Подсчёт запросов при частичном потреблении (`islice`); полный обход; пустые страницы; цикл курсоров; ошибка на второй странице; сравнение со списком на случайных размерах страниц.
 - h: Реализация и тесты
-- code: "import itertools, random\ndef paginate(fetch, page_size=100):\n    cursor, seen = None, set()\n    while True:\n        items, cursor = fetch(cursor, page_size)\n        yield from items\n        if cursor is None: return\n        if cursor in seen: raise RuntimeError(f\"cursor loop at {cursor!r}\")\n        seen.add(cursor)\ndef make_api(data, calls, empty_after=()):\n    def fetch(cursor, limit):\n        calls.append(cursor)\n        start, passed = cursor or (0, 0)\n        if start in empty_after and not passed: return [], (start, 1)\n        nxt = start + limit\n        return data[start:nxt], ((nxt, 0) if nxt < len(data) else None)\n    return fetch\ncalls = []; it = paginate(make_api(list(range(10)), calls), 3)\nassert calls == []\nassert list(itertools.islice(it, 5)) == [0, 1, 2, 3, 4] and calls == [None, (3, 0)]\nassert next(it) == 5 and len(calls) == 2 and list(it) == [6, 7, 8, 9] and calls == [None, (3, 0), (6, 0), (9, 0)]\ncalls = []; assert list(paginate(make_api([],\
-    \ calls), 3)) == [] and len(calls) == 1\ncalls = []; assert list(paginate(make_api(list(range(4)), calls, empty_after=(2,)), 1)) == [0, 1, 2, 3] and len(calls) == 5\ndef loop(cursor, limit): return [1], (\"a\" if cursor != \"a\" else \"b\") if cursor in (None, \"a\") else \"a\"\ngot = []\ntry:\n    for x in paginate(loop): got.append(x)\n    assert False\nexcept RuntimeError: pass\nassert len(got) >= 3\ndef broken(cursor, limit):\n    if cursor == 2: raise IOError(\"net\")\n    return [cursor or 0, (cursor or 0) + 1], (cursor or 0) + 2\ngot = []\ntry:\n    for x in paginate(broken, 2): got.append(x)\n    assert False\nexcept IOError: pass\nassert got == [0, 1]\nrandom.seed(2)\nfor _ in range(200):\n    data = list(range(random.randint(0, 25))); size = random.randint(1, 6)\n    assert list(paginate(make_api(data, [], empty_after=(size,)), size)) == data\n    assert list(paginate(make_api(data, []), size)) == data\nprint(\"ok\")\n"
+- code: |
+    import itertools, random
+
+    def paginate(fetch, page_size=100):
+        cursor, seen = None, set()
+        while True:                          # тело не выполнится до первого next()
+            items, cursor = fetch(cursor, page_size)
+            yield from items
+            if cursor is None:
+                return
+            if cursor in seen:
+                raise RuntimeError(f"cursor loop at {cursor!r}")
+            seen.add(cursor)
+
+    def make_api(data, calls, empty_after=()):
+        """Курсор — (смещение, флаг); после смещений из empty_after одна пустая страница."""
+        def fetch(cursor, limit):
+            calls.append(cursor)
+            start, passed = cursor or (0, 0)
+            if start in empty_after and not passed:
+                return [], (start, 1)
+            nxt = start + limit
+            return data[start:nxt], ((nxt, 0) if nxt < len(data) else None)
+        return fetch
+
+    calls = []
+    it = paginate(make_api(list(range(10)), calls), 3)
+    assert calls == []                                       # ленивость: ни одного запроса
+    assert list(itertools.islice(it, 5)) == [0, 1, 2, 3, 4]
+    assert calls == [None, (3, 0)]                           # 5 элементов = 2 запроса
+    assert next(it) == 5 and len(calls) == 2
+    assert list(it) == [6, 7, 8, 9] and calls == [None, (3, 0), (6, 0), (9, 0)]
+
+    calls = []
+    assert list(paginate(make_api([], calls), 3)) == [] and len(calls) == 1
+    calls = []
+    api = make_api(list(range(4)), calls, empty_after=(2,))
+    assert list(paginate(api, 1)) == [0, 1, 2, 3] and len(calls) == 5  # пустая страница
+
+    def loop(cursor, limit):                 # сервер ходит по кругу: a -> b -> a
+        return [1], {None: "a", "a": "b", "b": "a"}[cursor]
+    got = []
+    try:
+        for x in paginate(loop):
+            got.append(x)
+        assert False
+    except RuntimeError:
+        pass
+    assert got == [1, 1, 1]
+
+    def broken(cursor, limit):
+        if cursor == 2:
+            raise IOError("net")
+        c = cursor or 0
+        return [c, c + 1], c + 2
+    got = []
+    try:
+        for x in paginate(broken, 2):
+            got.append(x)
+        assert False
+    except IOError:
+        pass
+    assert got == [0, 1]                     # отданное не потерялось и не повторится
+
+    random.seed(2)
+    for _ in range(200):
+        data = list(range(random.randint(0, 25)))
+        size = random.randint(1, 6)
+        assert list(paginate(make_api(data, [], empty_after=(size,)), size)) == data
+        assert list(paginate(make_api(data, []), size)) == data
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не собирайте все страницы в список заранее: теряется ленивость, а память растёт с объёмом. Не считайте пустую страницу концом данных: признак конца — только отсутствие следующего курсора. Не полагайтесь на то, что сервер всегда прогрессирует, и храните уже встреченные курсоры.'
+- warning: 'Не собирайте все страницы в список заранее: теряется ленивость, а память растёт с объёмом. Не считайте пустую страницу концом данных: признак конца — только отсутствие следующего курсора. Не полагайтесь на то, что сервер всегда прогрессирует, и храните уже встреченные курсоры. Генератор не потокобезопасен: два потока, читающих один итератор, получат `ValueError: generator already executing`.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Почему курсор лучше смещения (`offset`), если данные меняются во время обхода? (Смещение пропускает или дублирует записи при вставках и удалениях.)
+
+    - Как возобновить обход после падения процесса? (Сохранять последний курсор после обработки страницы и передавать его как начальный.)
+
+    - Как ускорить обход, не теряя ленивости? (Предвыборка одной следующей страницы в фоне с ограниченным буфером.)
+
+    - Как сделать то же для `async for`? (Асинхронный генератор с `await fetch(...)`.)'
 sources:
 - https://docs.python.org/3/reference/expressions.html#yield-expressions
 - https://docs.python.org/3/library/itertools.html#itertools.islice

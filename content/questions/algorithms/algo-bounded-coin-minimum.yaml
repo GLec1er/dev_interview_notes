@@ -6,13 +6,112 @@ companies: []
 question:
 - p: Даны положительные номиналы coins и соответствующие количества limits, а также сумма target ≥ 0. Найдите минимальное число монет для точной суммы или −1, если это невозможно. Каждый запас относится к своей позиции, одинаковые номиналы допускаются. Пример coins=[1,3], limits=[2,1], target=5 → 3; coins=[2], limits=[1], target=4 → −1. Для target=0 ответ 0.
 answer:
-- p: Обрабатывайте виды монет по одному. Для каждого вида стройте новый массив DP из предыдущего, перебирая допустимое число монет данного вида.
-- h: Инвариант и сложность
-- p: 'Перед обработкой вида old[s] содержит минимальное число монет первых видов для суммы s. Для нового вида номинала c и запаса limit перебираем t от 0 до limit и переход old[s] + t к сумме s+t·c, не превышающей target. Отдельный массив next не позволяет использовать тот же запас повторно в рамках текущего вида. После обработки всех видов значение для target оптимально по индукции: каждое допустимое решение использует некоторое t монет последнего вида и оптимальный остаток для предыдущих. Время O(target × сумма(limit+1)) в грубой оценке, память O(target). Для больших запасов возможны более быстрые оптимизации, но важно сохранить ограничение количества.'
-- code: "def min_coins(coins,limits,target):\n    inf = float('inf')\n    dp = [0]+[inf]*target\n    for coin,limit in zip(coins,limits):\n        nxt = [inf]*(target+1)\n        for s in range(target+1):\n            if dp[s] == inf:\n                continue\n            for count in range(min(limit,(target-s)//coin)+1):\n                dst = s+count*coin\n                nxt[dst] = min(nxt[dst],dp[s]+count)\n        dp = nxt\n    return -1 if dp[target] == inf else dp[target]\n\nassert min_coins([1,3],[2,1],5) == 3\nassert min_coins([2],[1],4) == -1\nassert min_coins([2,2],[1,1],4) == 2\nassert min_coins([],[],0) == 0\nprint('ok')"
+- p: |-
+    Это ограниченный рюкзак на минимум. Обрабатываем виды монет по одному: dp[s] — минимальное число монет из уже обработанных видов для суммы s, и для очередного вида строим новый массив, перебирая, сколько монет этого вида взять (от 0 до limit). Время O(target · Σ(limitᵢ + 1)), память O(target); двоичное разбиение запаса ускоряет до O(target · Σ log limitᵢ).
+- h: Переход и инвариант
+- p: |-
+    Перед обработкой вида old[s] — минимум монет первых видов для суммы s (∞, если сумма недостижима). Для номинала c с запасом limit:
+
+    new[s + t·c] = min(new[s + t·c], old[s] + t) для t = 0…limit, пока s + t·c ≤ target.
+
+    Отдельный массив new обязателен. Если обновлять dp на месте по возрастанию s, ячейка, уже улучшенная монетой этого вида, может улучшить следующую ещё раз, и монета «возьмётся» больше limit раз — получится неограниченный размен. Корректность по индукции: любое решение берёт какое-то t монет последнего вида и набирает остаток предыдущими видами, а мы перебрали все допустимые t.
+- h: DP-таблица на примере
+- p: |-
+    coins = [1, 3], limits = [2, 1], target = 5. Столбцы — состояние dp после обработки вида:
+
+    | s | старт | 1 × 2 шт. | 3 × 1 шт. |
+    |---|---|---|---|
+    | 0 | 0 | 0 | 0 |
+    | 1 | ∞ | 1 | 1 |
+    | 2 | ∞ | 2 | 2 |
+    | 3 | ∞ | ∞ | 1 |
+    | 4 | ∞ | ∞ | 2 |
+    | 5 | ∞ | ∞ | 3 |
+
+    Ответ dp[5] = 3 (3 + 1 + 1). Ограничение запаса меняет результат, например, для coins = [2], limits = [1], target = 4: неограниченный DP вернул бы 2 (2 + 2), правильный ответ −1.
+- h: Двоичное разбиение запаса
+- p: |-
+    Запас limit режем на пачки 1, 2, 4, …, 2ᵏ и остаток. Любое количество 0…limit представляется суммой различных пачек, поэтому вид монеты превращается в O(log limit) предметов обычного 0/1-рюкзака: пачка из m монет весит m·c и стоит m. 0/1-рюкзак обновляют на месте справа налево, чтобы каждая пачка бралась не больше раза. Есть и вариант O(target · число видов) через минимум в скользящем окне (монотонная очередь по остаткам s mod c), но на собеседовании обычно хватает двоичного разбиения.
+
+    Сравнение (T = target, L = запас вида, m = число видов):
+
+    | подход | время | память |
+    |---|---|---|
+    | перебор t | O(T · Σ(L + 1)) | O(T) |
+    | двоичные пачки | O(T · Σ log L) | O(T) |
+    | монотонная очередь | O(T · m) | O(T) |
+- h: Код
+- code: |
+    import itertools
+    import random
+
+    INF = float("inf")
+
+
+    def min_coins(coins, limits, target):
+        dp = [0] + [INF] * target
+        for coin, limit in zip(coins, limits):
+            nxt = [INF] * (target + 1)
+            for s in range(target + 1):
+                if dp[s] == INF:
+                    continue
+                for t in range(min(limit, (target - s) // coin) + 1):
+                    dst = s + t * coin
+                    nxt[dst] = min(nxt[dst], dp[s] + t)
+            dp = nxt
+        return -1 if dp[target] == INF else dp[target]
+
+
+    def min_coins_binary(coins, limits, target):
+        # запас режем на пачки 1, 2, 4, ..., остаток и решаем 0/1-рюкзак
+        dp = [0] + [INF] * target
+        for coin, limit in zip(coins, limits):
+            k = 1
+            while limit > 0:
+                take = min(k, limit)
+                limit -= take
+                k *= 2
+                weight = take * coin
+                for s in range(target, weight - 1, -1):  # справа налево
+                    if dp[s - weight] + take < dp[s]:
+                        dp[s] = dp[s - weight] + take
+        return -1 if dp[target] == INF else dp[target]
+
+
+    def brute(coins, limits, target):
+        best = INF
+        for counts in itertools.product(*(range(lim + 1) for lim in limits)):
+            if sum(c * t for c, t in zip(coins, counts)) == target:
+                best = min(best, sum(counts))
+        return -1 if best == INF else best
+
+
+    assert min_coins([1, 3], [2, 1], 5) == 3
+    assert min_coins([2], [1], 4) == -1
+    assert min_coins([2, 2], [1, 1], 4) == 2
+    assert min_coins([], [], 0) == 0
+    random.seed(3)
+    for _ in range(400):
+        m = random.randint(0, 3)
+        coins = [random.randint(1, 6) for _ in range(m)]
+        limits = [random.randint(0, 4) for _ in range(m)]
+        target = random.randint(0, 15)
+        expected = brute(coins, limits, target)
+        assert min_coins(coins, limits, target) == expected
+        assert min_coins_binary(coins, limits, target) == expected
+    print("ok")
   lang: python
   runnable: true
-  expect: ok
-- warning: Обычный DP для неограниченного числа монет нарушает запас. Длины coins и limits равны, номиналы положительны, запасы неотрицательны.
+  expect: |
+    ok
+- warning: |-
+    Типичные ошибки:
+    - взять DP для неограниченного размена (внутренний цикл по возрастанию s на месте) — запас нарушается;
+    - жадно брать крупные монеты: даже без ограничений [1, 3, 4] на сумму 6 даёт 4+1+1 вместо 3+3, а с запасами жадность ломается и на «удобных» номиналах;
+    - забыть, что ∞ + t остаётся ∞ только для float; при целочисленной «бесконечности» вроде 10⁹ следите за переполнением в других языках.
+- info: |-
+    Уточняющие вопросы: восстановить, какие монеты взяты (храните для каждой суммы, из какого s и с каким t пришли); посчитать число способов вместо минимума (тот же перебор t, но сумма вместо min); что делать при запасах до 10⁶ (двоичные пачки или монотонная очередь).
 sources:
 - https://docs.python.org/3/library/functions.html#min
+- https://en.wikipedia.org/wiki/Knapsack_problem
+- https://en.wikipedia.org/wiki/Change-making_problem

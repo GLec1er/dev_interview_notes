@@ -6,13 +6,53 @@ companies: []
 question:
 - p: 'В DataFrame колонка category имеет тип string (есть NA), price — float64. Нужно снизить цену на 10% только там, где category == ''sale''. Строки с NA в category должны остаться без изменений. Пример: category [sale, new, NA, sale], price [100, 50, 80, 40] → [90, 50, 80, 36]. Покажите, почему прямой вызов mask с условием, содержащим NA, даёт неверный результат.'
 answer:
-- p: 'Сравнение строковой колонки с литералом возвращает boolean с NA. Series.mask и Series.where трактуют NA в условии как True и заменяют значение, поэтому строка с пропуском в category получает скидку (72). Приведите условие к обычному булевому: (df.category == ''sale'').fillna(False).'
-- h: Идея и инвариант
-- p: 'Расширяемые типы (string, boolean) используют NA вместо NaN и сохраняют трёхзначную логику: сравнение с NA даёт NA. Но не каждая операция её уважает: mask/where превращают NA в True и тем самым молча меняют данные, а df.loc[cond] с NA трактует пропуск как False. Поэтому разные способы записи одной и той же идеи дают разный результат. Надёжное правило: перед использованием условия как маски явно решить, чему равен пропуск, и вызвать fillna(False) или fillna(True). После fillna тип остаётся boolean без NA, и этого достаточно. Проверку полезно закрепить тестом на строке с NA, ведь типовые тестовые данные пропусков не содержат.'
+- p: 'Сравнение колонки типа `string` с литералом возвращает `boolean` с NA: для пропуска результат неизвестен. `Series.mask` и `Series.where` не сохраняют исходное значение там, где условие NA, а **заменяют** его: mask трактует NA как True, where — как False. Поэтому строка с пропуском в category получает скидку (72 вместо 80). Решение — явно привести условие к булеву без пропусков: `(df.category == "sale").fillna(False)`.'
+- h: Откуда берётся NA и куда он уходит
+- p: 'Расширяемые типы с NA-семантикой (`string`, `Int64`, `boolean`, `Float64`) используют трёхзначную логику Клини: `NA == "sale"` даёт NA, `~NA` тоже NA. Дальше каждая операция решает по-своему. `where(cond, other)` оставляет значение, где cond истинно, и перед этим заполняет NA в условии значением False, то есть пропуск ведёт к замене. `mask(cond, other)` реализован как `where(~cond, other)`, а `~NA` — снова NA, поэтому и здесь пропуск ведёт к замене. Индексация `price[cond]`, `.loc[cond]` и присваивание `.loc[cond] = ...` трактуют NA как False и строку не трогают. NumPy вовсе отказывается: `np.where(cond, ...)` бросает `TypeError: boolean value of NA is ambiguous`.'
+- p: |
+    Одна и та же идея, разные результаты для строки с NA (исходная цена 80):
+
+    | Запись | NA в условии | Итог |
+    |---|---|---|
+    | mask(cond, new) | замена | 72 |
+    | where(~cond, new) | замена | 72 |
+    | price[cond], loc[cond] | не выбрана | 80 |
+    | mask(cond.fillna(False), new) | False | 80 |
+    | np.where(cond, ...) | TypeError | — |
+- p: 'Надёжное правило: прежде чем использовать условие как маску, явно решить, чему равен пропуск, и вызвать `fillna(False)` или `fillna(True)`. После fillna тип остаётся `boolean`, но без NA, и все способы дают одинаковый результат. `astype(bool)` не поможет: на NA он бросает ValueError. Закрепите поведение тестом со строкой NA: типовые тестовые данные пропусков обычно не содержат, и ошибка доживает до продакшена.'
 - h: Код
-- code: "import pandas as pd\n\ndf = pd.DataFrame({\n    \"category\": pd.Series([\"sale\", \"new\", None, \"sale\"], dtype=\"string\"),\n    \"price\": [100.0, 50.0, 80.0, 40.0],\n})\ncond = df[\"category\"] == \"sale\"\nassert cond.tolist()[2] is pd.NA\nwrong = df[\"price\"].mask(cond, df[\"price\"] * 0.9)\nassert wrong.tolist() == [90.0, 50.0, 72.0, 36.0]\nsafe = df[\"price\"].mask(cond.fillna(False), df[\"price\"] * 0.9)\nassert safe.tolist() == [90.0, 50.0, 80.0, 36.0]\nassert df.loc[cond.fillna(False), \"price\"].tolist() == [100.0, 40.0]\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+
+    df = pd.DataFrame({
+        "category": pd.array(["sale", "new", None, "sale"], dtype="string"),
+        "price": [100.0, 50.0, 80.0, 40.0],
+    })
+    price, cond = df["price"], df["category"] == "sale"
+    print(cond.tolist())
+
+    print(price.mask(cond, price * 0.9).tolist())    # NA → замена
+    print(price.where(~cond, price * 0.9).tolist())  # NA → тоже замена
+    safe = cond.fillna(False)
+    print(price.mask(safe, price * 0.9).tolist())
+    print(price[cond].tolist())                      # NA → строка не выбрана
+    try:
+        cond.astype(bool)
+    except ValueError:
+        print("astype(bool): ValueError")
   lang: python
-- warning: 'mask и where молча считают NA истинным условием. Не полагайтесь на поведение по умолчанию: явно заполняйте пропуски в условии.'
+  runnable: true
+  expect: |-
+    [True, False, <NA>, True]
+    [90.0, 50.0, 72.0, 36.0]
+    [90.0, 50.0, 72.0, 36.0]
+    [90.0, 50.0, 80.0, 36.0]
+    [100.0, 40.0]
+    astype(bool): ValueError
+- info: 'Проблема характерна именно для NA-семантики. В pandas 3.0 строковый тип по умолчанию `str` хранит пропуски как NaN, и сравнение возвращает обычный `bool`, где пропуск даёт False; то же у `object` и `float64`. Но колонки с явным `dtype="string"`, а также `Int64` и `boolean` (например, после `convert_dtypes()`) дают NA, и ловушка возвращается. Поэтому `fillna` в условии полезен независимо от типа.'
+- warning: 'mask и where молча заменяют значения там, где условие NA, — без ошибки и предупреждения. Не полагайтесь на поведение по умолчанию: явно заполняйте пропуски в условии, а для составных условий (`(a == x) & (b > y)`) делайте fillna после комбинирования: `NA & False` даёт False, но `NA | False` и `NA & True` дают NA.'
+- p: '**Уточняющие вопросы интервьюера.** Чему равно `NA | True` и `NA & False`? (True и False: результат определён независимо от неизвестного операнда.) Почему `if pd.NA:` бросает ошибку? (Истинность NA не определена, `bool(pd.NA)` — TypeError.) Как найти все такие места в коде? (Тест на данных с NA в каждом столбце и поиск `mask(`/`where(` с условиями по nullable-колонкам.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.mask.html
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.where.html
+- https://pandas.pydata.org/docs/user_guide/boolean.html
