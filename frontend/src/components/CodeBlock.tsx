@@ -87,7 +87,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, language = 'text' })
             mode={mode}
             fontSize={fontSize}
             padding={padding}
-            showLineNumbers={!isMobile}
+            showLineNumbers={!isMobile && code.split('\n').length > 3}
             lineNumberColor={c.textSubtle}
           />
         </Suspense>

@@ -1,17 +1,69 @@
 import React from 'react';
-import { Box, Typography } from '@mui/material';
+import { Box, Typography, alpha } from '@mui/material';
 import {
   InfoOutlined as InfoIcon,
+  LinkRounded as AnchorIcon,
+  NorthEast as ExternalIcon,
   WarningAmberOutlined as WarningIcon,
 } from '@mui/icons-material';
 import { CodeBlock } from './CodeBlock';
 import { FormattedText } from './FormattedText';
-import { radius, useTokens } from '../theme/tokens';
+import { SOURCES_HEADING, blockText, describeUrl, headingId, parseSources, plainText } from './contentOutline';
+import { fonts, layout, radius, useTokens } from '../theme/tokens';
 import type { ContentBlock, ProgrammingLanguage } from '../types';
 
 interface ContentRendererProps {
   blocks: ContentBlock[];
+  /** Префикс id заголовков: по ним строится оглавление и ссылки на разделы. */
+  anchorPrefix?: string;
+  /** Подпись для первого абзаца перед первым заголовком (краткий ответ), например «Коротко». */
+  leadLabel?: string;
 }
+
+/** Отступ при прокрутке к якорю: липкая шапка не должна закрывать заголовок. */
+const SCROLL_MARGIN = layout.headerHeight + 24;
+
+const SourcesList = ({ text }: { text: string }) => {
+  const { c } = useTokens();
+  const links = parseSources(text);
+  if (!links) return <FormattedText text={text} variant="body1" component="div" sx={{ mb: 2, color: c.text }} />;
+  return (
+    <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gap: 1 }}>
+      {links.map(({ label, url }) => {
+        const { host, path } = describeUrl(url);
+        return (
+          <li key={url}>
+            <Box
+              component="a"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={{
+                display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0, px: 1.75, py: 1.25,
+                border: `1px solid ${c.border}`, borderRadius: `${radius.md}px`, bgcolor: c.surface,
+                color: c.text, textDecoration: 'none', transition: 'border-color 150ms ease, background-color 150ms ease',
+                '&:hover': { borderColor: c.accentBorder, bgcolor: c.surfaceHover },
+                '&:focus-visible': { outline: `2px solid ${c.accent}`, outlineOffset: 2 },
+              }}
+            >
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Box sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
+                  {label ? `${label} · ` : ''}{host}
+                </Box>
+                {path && (
+                  <Box sx={{ fontFamily: fonts.mono, fontSize: '0.75rem', color: c.textSubtle, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {path}
+                  </Box>
+                )}
+              </Box>
+              <ExternalIcon sx={{ fontSize: 16, color: c.textSubtle, flexShrink: 0 }} />
+            </Box>
+          </li>
+        );
+      })}
+    </Box>
+  );
+};
 
 // Редактор и старые записи используют разные поля, поэтому описываем их все как необязательные.
 interface BlockData {
@@ -37,7 +89,7 @@ const extractData = (block: ContentBlock): BlockData => {
   return raw;
 };
 
-export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks }) => {
+export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks, anchorPrefix, leadLabel }) => {
   const { c } = useTokens();
 
   if (!blocks || !Array.isArray(blocks) || blocks.length === 0) {
@@ -48,6 +100,11 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks }) => {
     );
   }
 
+  // Краткий ответ: первый абзац, за которым дальше идут разделы с заголовками
+  const hasLead = Boolean(leadLabel)
+    && ['paragraph', 'text'].includes(blocks[0]?.type as string)
+    && blocks.some((block) => block?.type === 'heading');
+
   return (
     <Box>
       {blocks.map((block, index) => {
@@ -57,37 +114,79 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks }) => {
 
         const data = extractData(block);
         const text: string = data.text || data.content || '';
+        const prev = index > 0 ? blocks[index - 1] : undefined;
 
         // API отдаёт и устаревшие типы блоков (text, list, quote, delimiter), которых нет в ContentType.
         switch (block.type as string) {
           case 'heading': {
             const level = data.level || 1;
+            const id = anchorPrefix ? headingId(anchorPrefix, index) : undefined;
             return (
-              <FormattedText
+              <Box
                 key={index}
-                text={text}
-                variant={level === 1 ? 'h5' : 'h6'}
-                component="div"
-                sx={{ mt: level === 1 ? 3.5 : 2.5, mb: 1.5, color: c.text }}
-              />
+                id={id}
+                component={level === 1 ? 'h2' : 'h3'}
+                sx={{
+                  display: 'flex', alignItems: 'center', gap: 1, scrollMarginTop: SCROLL_MARGIN,
+                  mt: index === 0 ? 0 : { xs: 4, md: 5 }, mb: 1.5,
+                  fontSize: { xs: '1.1875rem', md: '1.3125rem' }, fontWeight: 650, lineHeight: 1.3, letterSpacing: '-0.015em',
+                  color: c.text,
+                  '&:hover .heading-anchor, & .heading-anchor:focus-visible': { opacity: 1 },
+                }}
+              >
+                <FormattedText text={text} variant="inherit" component="span" />
+                {id && (
+                  <Box
+                    component="a"
+                    href={`#${id}`}
+                    className="heading-anchor"
+                    aria-label={`Ссылка на раздел «${plainText(text)}»`}
+                    sx={{
+                      display: { xs: 'none', md: 'inline-flex' }, alignItems: 'center', flexShrink: 0,
+                      color: c.textSubtle, opacity: 0, transition: 'opacity 150ms ease', '&:hover': { color: c.accent },
+                    }}
+                  >
+                    <AnchorIcon sx={{ fontSize: 18 }} />
+                  </Box>
+                )}
+              </Box>
             );
           }
 
           case 'paragraph':
           case 'text':
+            if (prev?.type === 'heading' && plainText(blockText(prev)) === SOURCES_HEADING) {
+              return <SourcesList key={index} text={text} />;
+            }
+            if (index === 0 && hasLead) {
+              return (
+                <Box
+                  key={index}
+                  sx={{
+                    mb: { xs: 3, md: 4 }, px: { xs: 2, md: 2.5 }, py: { xs: 1.75, md: 2 },
+                    borderRadius: `${radius.lg}px`, border: `1px solid ${c.accentBorder}`, bgcolor: alpha(c.accent, 0.05),
+                  }}
+                >
+                  <Box sx={{ mb: 0.75, fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: c.accent }}>
+                    {leadLabel}
+                  </Box>
+                  <FormattedText text={text} variant="body1" component="div" sx={{ color: c.text, fontSize: '1rem', lineHeight: 1.7, fontWeight: 500 }} />
+                </Box>
+              );
+            }
             return (
               <FormattedText
                 key={index}
                 text={text}
                 variant="body1"
                 component="div"
-                sx={{ mb: 2, color: c.text, lineHeight: 1.75 }}
+                sx={{ mb: 2, color: c.text, fontSize: { xs: '0.9375rem', md: '1rem' }, lineHeight: 1.75 }}
               />
             );
 
           case 'code':
             return (
-              <Box key={index} sx={{ mb: 2.5 }}>
+              <Box key={index} sx={{ my: 2.5 }}>
                 <CodeBlock
                   code={data.code || data.text || ''}
                   language={data.language || 'text'}
@@ -99,27 +198,29 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks }) => {
           case 'warning': {
             const isInfo = block.type === 'info';
             const color = isInfo ? c.info : c.warning;
+            const Icon = isInfo ? InfoIcon : WarningIcon;
             return (
               <Box
                 key={index}
+                role="note"
                 sx={{
                   display: 'flex',
                   gap: 1.5,
-                  mb: 2.5,
+                  my: 2.5,
                   px: 2,
-                  py: 1.5,
-                  borderRadius: `${radius.md}px`,
-                  borderLeft: `2px solid ${color}`,
+                  py: 1.75,
+                  borderRadius: `${radius.lg}px`,
+                  border: `1px solid ${isInfo ? c.infoSoft : c.warningSoft}`,
+                  boxShadow: `inset 3px 0 0 ${color}`,
                   backgroundColor: isInfo ? c.infoSoft : c.warningSoft,
                 }}
               >
-                {isInfo ? (
-                  <InfoIcon sx={{ fontSize: 18, color, flexShrink: 0, mt: '1px' }} />
-                ) : (
-                  <WarningIcon sx={{ fontSize: 18, color, flexShrink: 0, mt: '1px' }} />
-                )}
-                <Box sx={{ minWidth: 0, fontSize: '0.875rem', lineHeight: 1.65, color: c.text }}>
-                  <FormattedText text={text} variant="body2" component="div" />
+                <Icon sx={{ fontSize: 19, color, flexShrink: 0, mt: '2px' }} />
+                <Box sx={{ minWidth: 0, color: c.text }}>
+                  <Box sx={{ mb: 0.25, fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color }}>
+                    {isInfo ? 'На заметку' : 'Важно'}
+                  </Box>
+                  <FormattedText text={text} variant="body2" component="div" sx={{ fontSize: '0.9375rem', lineHeight: 1.7 }} />
                 </Box>
               </Box>
             );

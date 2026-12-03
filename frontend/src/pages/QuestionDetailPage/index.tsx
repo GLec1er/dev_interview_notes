@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Box, Button, CircularProgress, Container, IconButton, Snackbar, Stack } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, FormControlLabel, IconButton, Snackbar, Stack, Switch, Typography } from '@mui/material';
 import {
   Add as AddIcon,
   ArrowBack as ArrowBackIcon,
   ArrowForward as ArrowForwardIcon,
+  CheckCircle as CheckCircleIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
   KeyboardArrowUp as ScrollTopIcon,
@@ -17,9 +18,15 @@ import { useProgress, useToggleCompleted, useToggleFavorite } from '../../querie
 import { isUuid, useCategories, useQuestionDetail } from '../../queries/questions';
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';
 import { ConfirmDialog, PageHeader } from '../../components/ui';
-import { layout, useTokens } from '../../theme/tokens';
+import { collectOutline } from '../../components/contentOutline';
+import { layout, radius, useTokens } from '../../theme/tokens';
 import { AdminMenu } from './AdminMenu';
 import { AnswersSection } from './AnswersSection';
+import { ANSWER_ANCHOR, QUESTION_ANCHOR, answerAnchorPrefix } from './anchors';
+import { useActiveSection, useHotkeys, usePracticeMode } from './hooks';
+import { QuestionRail } from './QuestionRail';
+import type { RailOutlineItem } from './QuestionRail';
+import { ReadingProgress } from './ReadingProgress';
 import { AnswerDialog, QuestionEditDialog } from './EditDialogs';
 import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
@@ -42,7 +49,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const detail = useQuestionDetail(slugOrId);
   const question = detail.data ?? null;
-  const answers = question?.answers ?? [];
+  const answers = useMemo(() => question?.answers ?? [], [question]);
   const categories = useCategories({ includeInactive: true }).data ?? [];
   const category = question?.category ?? categories.find((cat) => cat.id === question?.category_id) ?? null;
   const prevSlug = question?.prev_slug ?? question?.prev_id ?? null;
@@ -64,6 +71,24 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const [expandedSolutions, setExpandedSolutions] = useState<number[]>([0]);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const practice = usePracticeMode();
+  const [revealed, setRevealed] = useState(false);
+  const answerHidden = practice.enabled && !revealed && answers.length > 0;
+
+  const outline = useMemo<RailOutlineItem[]>(() => {
+    if (!question) return [];
+    const items: RailOutlineItem[] = [{ id: QUESTION_ANCHOR, title: 'Условие', depth: 0 }];
+    if (answers.length === 0) return items;
+    items.push({ id: ANSWER_ANCHOR, title: answers.length > 1 ? 'Ответы' : 'Ответ', depth: 0 });
+    if (answerHidden) return items;
+    if (answers.length === 1) {
+      items.push(...collectOutline(answers[0].content, answerAnchorPrefix(0)).map((item) => ({ ...item, depth: 1 as const })));
+    } else {
+      items.push(...answers.map((_, i) => ({ id: `${ANSWER_ANCHOR}-${i + 1}`, title: `Решение ${i + 1}`, depth: 1 as const })));
+    }
+    return items;
+  }, [question, answers, answerHidden]);
+  const activeSection = useActiveSection(useMemo(() => outline.map((item) => item.id), [outline]));
 
   const admin = useQuestionAdmin({
     question,
@@ -140,6 +165,23 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
     }
   };
 
+  const goNext = () => nextSlug && navigate(`/questions/${nextSlug}`);
+  const handleCompleteAndNext = () => {
+    if (question && !isCompleted) toggleCompleted.mutate({ id: question.id, on: true });
+    goNext();
+  };
+
+  useHotkeys(
+    {
+      KeyN: nextSlug ? goNext : undefined,
+      KeyP: prevSlug ? () => navigate(`/questions/${prevSlug}`) : undefined,
+      KeyD: question && !(isAuthenticated && !progress.isSuccess) ? handleToggleCompletion : undefined,
+      KeyB: question ? handleBookmarkToggle : undefined,
+      KeyA: answerHidden ? () => setRevealed(true) : undefined,
+    },
+    Boolean(question),
+  );
+
   if (detail.isPending) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
@@ -168,91 +210,180 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
     onToggleBookmark: handleBookmarkToggle,
     onShare: handleShareQuestion,
     hasNext: Boolean(nextSlug),
-    onNext: () => nextSlug && navigate(`/questions/${nextSlug}`),
+    onNext: goNext,
     onAll: () => navigate('/questions'),
   };
 
+  const practiceSwitch = (
+    <FormControlLabel
+      sx={{ display: { lg: 'none' }, mr: 0, '& .MuiFormControlLabel-label': { fontSize: '0.8125rem', color: c.textMuted } }}
+      control={<Switch size="small" checked={practice.enabled} onChange={practice.toggle} />}
+      label="Тренировка"
+      labelPlacement="start"
+    />
+  );
+
   return (
     <Box sx={{ pb: { xs: 0, md: 10 } }}>
-      <Container maxWidth="lg">
-        <Box sx={{ maxWidth: layout.readingWidth, mx: 'auto', minWidth: 0 }}>
-          <QuestionHeader
-            question={question}
-            category={category}
-            isCompleted={isCompleted}
-            answersCount={answers.length}
-            menu={
-              isAdmin ? (
-                <AdminMenu
-                  label="Действия с вопросом"
-                  items={[
-                    {
-                      key: 'edit',
-                      label: 'Редактировать вопрос',
-                      icon: <EditIcon fontSize="small" />,
-                      onClick: admin.openQuestionEdit,
-                    },
-                    {
-                      key: 'add-answer',
-                      label: 'Добавить ответ',
-                      icon: <AddIcon fontSize="small" />,
-                      onClick: admin.openAnswerAdd,
-                    },
-                    {
-                      key: 'delete',
-                      label: 'Удалить вопрос',
-                      icon: <DeleteIcon fontSize="small" />,
-                      onClick: admin.openQuestionDelete,
-                      danger: true,
-                      dividerBefore: true,
-                    },
-                  ]}
-                />
-              ) : undefined
-            }
-          />
+      <ReadingProgress />
+      <Container maxWidth={false} sx={{ maxWidth: 1200, px: { xs: 2, sm: 3, md: 4 } }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 272px' },
+            columnGap: { lg: 7 },
+            alignItems: 'start',
+          }}
+        >
+          <Box sx={{ minWidth: 0, maxWidth: { md: layout.readingWidth + 80, lg: 'none' }, mx: { md: 'auto', lg: 0 }, width: '100%' }}>
+            <QuestionHeader
+              question={question}
+              category={category}
+              isCompleted={isCompleted}
+              answersCount={answers.length}
+              menu={
+                isAdmin ? (
+                  <AdminMenu
+                    label="Действия с вопросом"
+                    items={[
+                      {
+                        key: 'edit',
+                        label: 'Редактировать вопрос',
+                        icon: <EditIcon fontSize="small" />,
+                        onClick: admin.openQuestionEdit,
+                      },
+                      {
+                        key: 'add-answer',
+                        label: 'Добавить ответ',
+                        icon: <AddIcon fontSize="small" />,
+                        onClick: admin.openAnswerAdd,
+                      },
+                      {
+                        key: 'delete',
+                        label: 'Удалить вопрос',
+                        icon: <DeleteIcon fontSize="small" />,
+                        onClick: admin.openQuestionDelete,
+                        danger: true,
+                        dividerBefore: true,
+                      },
+                    ]}
+                  />
+                ) : undefined
+              }
+            />
 
-          <DesktopActions {...actionProps} />
+            <DesktopActions {...actionProps} />
 
-          <Box sx={{ mt: { xs: 3, md: 4 }, pt: { xs: 3, md: 4 }, borderTop: `1px solid ${c.border}`, minWidth: 0 }}>
-            <ContentRendererQuestion blocks={question.content} />
+            <Box
+              component="section"
+              id={QUESTION_ANCHOR}
+              aria-label="Условие"
+              sx={{
+                mt: { xs: 2.5, md: 3.5 },
+                px: { xs: 2, md: 3 },
+                pt: { xs: 1.75, md: 2.25 },
+                pb: { xs: 0.5, md: 1 },
+                minWidth: 0,
+                border: `1px solid ${c.border}`,
+                borderRadius: `${radius.xl}px`,
+                bgcolor: c.panel,
+                scrollMarginTop: layout.headerHeight + 24,
+              }}
+            >
+              <Typography sx={{ mb: 1, fontSize: '0.75rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: c.textSubtle }}>
+                Условие
+              </Typography>
+              <ContentRendererQuestion blocks={question.content} />
+            </Box>
+
+            <AnswersSection
+              answers={answers}
+              onRetry={() => void detail.refetch()}
+              expanded={expandedSolutions}
+              onToggle={handleSolutionToggle}
+              isAdmin={isAdmin}
+              onAdd={admin.openAnswerAdd}
+              onEdit={admin.openAnswerEdit}
+              onDelete={admin.openAnswerDelete}
+              hidden={answerHidden}
+              onReveal={() => setRevealed(true)}
+              headerExtra={answers.length > 0 ? practiceSwitch : undefined}
+            />
+
+            {answers.length > 0 && !answerHidden && (
+              <Box
+                sx={{
+                  mt: { xs: 5, md: 6 },
+                  p: { xs: 2, md: 2.5 },
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 1.5,
+                  border: `1px solid ${isCompleted ? c.success : c.border}`,
+                  borderRadius: `${radius.xl}px`,
+                  bgcolor: isCompleted ? c.successSoft : c.surface,
+                }}
+              >
+                {isCompleted && <CheckCircleIcon sx={{ color: c.success }} />}
+                <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 650 }}>{isCompleted ? 'Вопрос разобран' : 'Разобрались с вопросом?'}</Typography>
+                  <Typography variant="body2" sx={{ color: c.textMuted }}>
+                    {isCompleted ? 'Отметка сохранена в вашем прогрессе.' : 'Отметьте его выполненным: прогресс виден в списке вопросов и роадмапах.'}
+                  </Typography>
+                </Box>
+                {!isCompleted && (
+                  <Button variant="outlined" onClick={handleToggleCompletion} disabled={actionProps.completionLoading}>
+                    Отметить
+                  </Button>
+                )}
+                {nextSlug ? (
+                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={isCompleted ? goNext : handleCompleteAndNext} disabled={!isCompleted && actionProps.completionLoading}>
+                    {isCompleted ? 'Следующий вопрос' : 'Выполнено, дальше'}
+                  </Button>
+                ) : (
+                  <Button variant="contained" component={RouterLink} to="/questions">
+                    Ко всем вопросам
+                  </Button>
+                )}
+              </Box>
+            )}
+
+            {(prevSlug || nextSlug) && (
+              <Stack
+                component="nav"
+                aria-label="Соседние вопросы"
+                direction="row"
+                justifyContent="space-between"
+                sx={{ mt: 3, pt: 2, borderTop: `1px solid ${c.border}` }}
+              >
+                {prevSlug ? (
+                  <Button component={RouterLink} to={`/questions/${prevSlug}`} color="inherit" startIcon={<ArrowBackIcon />}>
+                    Предыдущий
+                  </Button>
+                ) : (
+                  <span />
+                )}
+                {nextSlug && (
+                  <Button component={RouterLink} to={`/questions/${nextSlug}`} color="inherit" endIcon={<ArrowForwardIcon />}>
+                    Следующий
+                  </Button>
+                )}
+              </Stack>
+            )}
+
+            <MobileActionBar {...actionProps} />
           </Box>
 
-          <AnswersSection
-            answers={answers}
-            onRetry={() => void detail.refetch()}
-            expanded={expandedSolutions}
-            onToggle={handleSolutionToggle}
-            isAdmin={isAdmin}
-            onAdd={admin.openAnswerAdd}
-            onEdit={admin.openAnswerEdit}
-            onDelete={admin.openAnswerDelete}
-          />
-
-          {(prevSlug || nextSlug) && (
-            <Stack
-              component="nav"
-              aria-label="Соседние вопросы"
-              direction="row"
-              justifyContent="space-between"
-              sx={{ mt: 4, pt: 2, borderTop: `1px solid ${c.border}` }}
-            >
-              {prevSlug ? (
-                <Button component={RouterLink} to={`/questions/${prevSlug}`} color="inherit" startIcon={<ArrowBackIcon />}>
-                  Предыдущий
-                </Button>
-              ) : (
-                <span />
-              )}
-              {nextSlug && (
-                <Button component={RouterLink} to={`/questions/${nextSlug}`} color="inherit" endIcon={<ArrowForwardIcon />}>
-                  Следующий
-                </Button>
-              )}
-            </Stack>
-          )}
-
-          <MobileActionBar {...actionProps} />
+          <Box sx={{ display: { xs: 'none', lg: 'block' }, alignSelf: 'stretch', pt: { lg: 6.5 } }}>
+            <QuestionRail
+              {...actionProps}
+              hasPrev={Boolean(prevSlug)}
+              outline={outline}
+              activeId={activeSection}
+              practice={practice.enabled}
+              onTogglePractice={practice.toggle}
+            />
+          </Box>
         </Box>
       </Container>
 
