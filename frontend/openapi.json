@@ -4119,7 +4119,8 @@
                 "created_at",
                 "updated_at",
                 "title",
-                "difficulty"
+                "difficulty",
+                "position"
               ],
               "title": "Sort By",
               "type": "string"

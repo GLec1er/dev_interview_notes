@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Box, Typography, alpha } from '@mui/material';
 import {
   InfoOutlined as InfoIcon,
@@ -7,6 +7,8 @@ import {
   WarningAmberOutlined as WarningIcon,
 } from '@mui/icons-material';
 import { CodeBlock } from './CodeBlock';
+import { ContentImage } from './content/MediaFigure';
+import { resolveMediaUrl } from './content/mediaUrl';
 import { FormattedText } from './FormattedText';
 import { SOURCES_HEADING, blockText, describeUrl, headingId, parseSources, plainText } from './contentOutline';
 import { fonts, layout, radius, useTokens } from '../theme/tokens';
@@ -19,6 +21,9 @@ interface ContentRendererProps {
   /** Подпись для первого абзаца перед первым заголовком (краткий ответ), например «Коротко». */
   leadLabel?: string;
 }
+
+// Mermaid (~1 МБ) грузится отдельным чанком и только на страницах, где есть схема
+const MermaidDiagram = lazy(() => import('./content/MermaidDiagram'));
 
 /** Отступ при прокрутке к якорю: липкая шапка не должна закрывать заголовок. */
 const SCROLL_MARGIN = layout.headerHeight + 24;
@@ -227,30 +232,20 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks, anchor
           }
 
           case 'image':
+            return <ContentImage key={index} src={resolveMediaUrl(data.url)} alt={data.alt} caption={data.caption} />;
+
+          case 'diagram': {
+            const code = (data.code || data.text || '').trim();
+            if (!code) return null;
             return (
-              <Box key={index} sx={{ mb: 2.5 }}>
-                <Box
-                  component="img" loading="lazy" decoding="async"
-                  src={data.url}
-                  alt={data.alt || 'Изображение'}
-                  sx={{
-                    display: 'block',
-                    maxWidth: '100%',
-                    height: 'auto',
-                    borderRadius: `${radius.lg}px`,
-                    border: `1px solid ${c.border}`,
-                  }}
-                  onError={(e: React.SyntheticEvent<HTMLImageElement>) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-                {data.caption && (
-                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                    {data.caption}
-                  </Typography>
-                )}
-              </Box>
+              <Suspense
+                key={index}
+                fallback={<Box aria-busy sx={{ my: 3, height: 180, borderRadius: `${radius.lg}px`, border: `1px solid ${c.border}`, bgcolor: c.surface }} />}
+              >
+                <MermaidDiagram code={code} caption={data.caption} />
+              </Suspense>
             );
+          }
 
           case 'list': {
             const items: string[] = data.items || [];

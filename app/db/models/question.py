@@ -43,6 +43,7 @@ class ContentType(str, Enum):
     INFO = "info"
     WARNING = "warning"
     IMAGE = "image"
+    DIAGRAM = "diagram"
 
 
 class ProgrammingLanguage(str, Enum):

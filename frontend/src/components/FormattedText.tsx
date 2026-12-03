@@ -69,8 +69,17 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
         </Box>
       ),
       table: ({ children }) => (
-        <Box sx={{ overflowX: 'auto', my: 1 }}>
-          <Box component="table" sx={{ borderCollapse: 'collapse', '& th, & td': { border: `1px solid ${c.border}`, px: 1, py: 0.5 } }}>
+        <Box sx={{ overflowX: 'auto', my: 2, border: `1px solid ${c.border}`, borderRadius: '10px' }}>
+          <Box
+            component="table"
+            sx={{
+              width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem', lineHeight: 1.5,
+              '& th, & td': { px: 1.5, py: 1, textAlign: 'left', verticalAlign: 'top', borderBottom: `1px solid ${c.border}` },
+              '& th': { bgcolor: c.panelHead, fontWeight: 600, whiteSpace: 'nowrap', color: c.text },
+              '& tbody tr:nth-of-type(even)': { bgcolor: c.panel },
+              '& tbody tr:last-of-type td': { borderBottom: 0 },
+            }}
+          >
             {children}
           </Box>
         </Box>
