@@ -40,15 +40,40 @@ for key, value in {
 _container = None
 
 
+def _worker_database(url: str, worker: str) -> str:
+    """pytest-xdist: у каждого воркера своя БД ``<имя>_<gw0>`` на том же сервере.
+
+    Тесты чистят таблицы TRUNCATE после себя, поэтому одна общая БД на несколько
+    процессов дала бы гонки. БД пересоздаётся с нуля: схему строит ``build_schema``.
+    """
+    from sqlalchemy import create_engine
+
+    base, name = url.rsplit("/", 1)
+    worker_name = f"{name}_{worker}"
+    admin = create_engine(
+        f"{base}/postgres".replace("+asyncpg", "+psycopg"), isolation_level="AUTOCOMMIT"
+    )
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{worker_name}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{worker_name}"'))
+    finally:
+        admin.dispose()
+    return f"{base}/{worker_name}"
+
+
 def _start_database() -> str:
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
+        # без TEST_DATABASE_URL каждый процесс (и каждый воркер xdist) поднимает свой контейнер
         from testcontainers.postgres import PostgresContainer
 
         global _container
         _container = PostgresContainer("postgres:15-alpine", driver="asyncpg")
         _container.start()
         url = _container.get_connection_url()
+    elif worker := os.environ.get("PYTEST_XDIST_WORKER"):
+        url = _worker_database(url, worker)
     parsed = urlparse(url.replace("+asyncpg", ""))
     os.environ["DB_HOST"] = parsed.hostname or "localhost"
     os.environ["DB_PORT"] = str(parsed.port or 5432)
