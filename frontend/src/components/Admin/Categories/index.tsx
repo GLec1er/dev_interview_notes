@@ -216,7 +216,7 @@ export const AdminCategories: React.FC = () => {
           <Typography
             variant="body2"
             color="text.secondary"
-            sx={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            sx={{ maxWidth: { xs: 280, lg: 560 }, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
             {category.description || '—'}
           </Typography>

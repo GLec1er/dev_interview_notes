@@ -241,7 +241,7 @@ export const AdminUsers: React.FC = () => {
       const isSelf = user.id === currentUser?.id;
       return (
       <TableRow key={user.id} hover>
-        <TableCell>
+        <TableCell sx={{ minWidth: 260 }}>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
             <Avatar
               src={user.avatar_url}

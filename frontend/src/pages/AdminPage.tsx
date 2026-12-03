@@ -27,7 +27,7 @@ import {
   QuestionAnswer as QuestionsIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../context/auth-context';
-import { layout, radius, useTokens } from '../theme/tokens';
+import { layout, radius, useTokens, wideFrame } from '../theme/tokens';
 import { PageHeader } from '../components/ui';
 import { NotFoundPage } from './NotFoundPage';
 import { AdminQuestions } from '../components/Admin/Questions';
@@ -99,7 +99,7 @@ export const AdminPage: React.FC = () => {
   if (tab === -1) return <NotFoundPage />;
 
   return (
-    <Container maxWidth="lg" sx={{ pb: 6 }}>
+    <Container maxWidth={false} sx={{ ...wideFrame, pb: 6 }}>
       <PageHeader
         title="Админка"
         description="Управление вопросами, ответами, категориями, компаниями, роадмапами и пользователями."
