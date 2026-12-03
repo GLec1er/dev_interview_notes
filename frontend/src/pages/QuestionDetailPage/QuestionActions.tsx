@@ -50,7 +50,7 @@ export const DesktopActions = ({
   const { c, completedSx, squareSx } = useActionStyles(isCompleted);
 
   return (
-    <Stack direction="row" spacing={1} alignItems="center" sx={{ display: { xs: 'none', md: 'flex' }, mt: 3 }}>
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ display: { xs: 'none', md: 'flex', lg: 'none' }, mt: 3 }}>
       <Button
         variant="outlined"
         onClick={onToggleCompletion}

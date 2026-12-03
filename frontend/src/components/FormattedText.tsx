@@ -9,7 +9,7 @@ import { remarkSafeText } from '../lib/remarkSafeText';
 
 interface FormattedTextProps {
   text: string;
-  variant?: 'body1' | 'body2' | 'caption' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+  variant?: 'inherit' | 'body1' | 'body2' | 'caption' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
   component?: React.ElementType;
   sx?: SxProps<Theme>;
 }
