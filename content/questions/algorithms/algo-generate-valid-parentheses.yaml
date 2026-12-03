@@ -2,7 +2,11 @@ slug: algo-generate-valid-parentheses
 title: Сгенерировать все правильные скобочные последовательности
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: walmart-labs
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Walmart%20Labs/5.%20All.csv
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
 question:
 - p: 'Для числа n сгенерируйте все правильные скобочные последовательности из n пар круглых скобок. Верните список строк в любом порядке. Пример: n=3 → ["((()))", "(()())", "(())()", "()(())", "()()()"]; n=1 → ["()"]; n=0 → [""]. Количество результатов равно числу Каталана Cₙ, поэтому для n=10 их 16796.'
 answer:

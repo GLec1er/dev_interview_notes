@@ -2,7 +2,11 @@ slug: algo-spiral-order-matrix
 title: Обход матрицы по спирали
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: amd
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/AMD/5.%20All.csv
+- company: robinhood
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/robinhood_alltime.csv
 question:
 - p: 'Дана прямоугольная матрица m × n. Верните все её элементы в порядке обхода по спирали по часовой стрелке, начиная с левого верхнего угла: вправо по верхней строке, вниз по правому столбцу, влево по нижней строке, вверх по левому столбцу и так далее внутрь. Пример: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] → [1, 2, 3, 6, 9, 8, 7, 4, 5]; [[1, 2, 3, 4], [5, 6, 7, 8]] → [1, 2, 3, 4, 8, 7, 6, 5]; пустая матрица → [].'
 answer:

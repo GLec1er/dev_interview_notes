@@ -2,7 +2,9 @@ slug: algo-maximum-sum-nonadjacent-circular
 title: Максимальная сумма несоседних элементов на кольце
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: datadog
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Datadog/5.%20All.csv
 question:
 - p: Дан массив целых чисел, расположенных по кольцу. Выберите подмножество без соседних позиций с максимальной суммой; первая и последняя позиции соседствуют. Пустой выбор разрешён. Пример [2,3,2] → 3; [1,2,3,1] → 4; [-1,-2] → 0. Для одного элемента соседства с самим собой нет.
 answer:

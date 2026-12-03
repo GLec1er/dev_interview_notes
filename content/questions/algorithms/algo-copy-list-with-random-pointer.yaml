@@ -2,7 +2,9 @@ slug: algo-copy-list-with-random-pointer
 title: Копия списка со случайной ссылкой
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: intel
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Intel/5.%20All.csv
 question:
 - p: 'Каждый узел односвязного списка содержит значение, ссылку next и ссылку random на любой узел списка или None. Постройте глубокую копию: новые узлы с теми же значениями и той же структурой ссылок; ни одна ссылка копии не должна вести к узлу оригинала. Желательно обойтись O(1) дополнительной памяти кроме самой копии. Пример: значения [7, 3, 9], random: 7 → 9, 3 → None, 9 → 7; в копии те же связи между новыми узлами.'
 answer:

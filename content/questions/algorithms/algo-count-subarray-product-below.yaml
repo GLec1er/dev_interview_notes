@@ -2,7 +2,11 @@ slug: algo-count-subarray-product-below
 title: Число участков с произведением меньше порога
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: akuna-capital
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/akuna-capital_alltime.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
 question:
 - p: 'Дан массив строго положительных целых чисел и целый k. Посчитайте непустые непрерывные участки с произведением строго меньше k. Пример [2,3,2], k=7 → 5: три отдельных элемента и пары [2,3], [3,2]. [1,1], k=2 → 3. При k ≤ 1 ответ 0.'
 answer:

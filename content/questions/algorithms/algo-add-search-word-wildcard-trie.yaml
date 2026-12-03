@@ -2,7 +2,9 @@ slug: algo-add-search-word-wildcard-trie
 title: Словарь слов с поиском по шаблону с точкой
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: datadog
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Datadog/5.%20All.csv
 question:
 - p: 'Реализуйте словарь с операциями add_word(word) и search(pattern). Шаблон состоит из строчных букв и символов ".", где точка обозначает любую одну букву; шаблон должен совпасть со словом целиком, то есть длины равны. Пример: после add_word для "bad", "dad", "mad": search("pad") → False, search("bad") → True, search(".ad") → True, search("b..") → True, search("b.") → False (длина другая), search("") → False.'
 answer:

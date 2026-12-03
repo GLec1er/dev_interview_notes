@@ -2,7 +2,19 @@ slug: algo-best-time-to-buy-sell-stock
 title: "Максимальная прибыль от одной покупки и продажи акции"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+  - company: accenture
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+  - company: nvidia
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+  - company: bloomberg
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Bloomberg/5.%20All.csv
+  - company: coinbase
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Coinbase/5.%20All.csv
+  - company: amazon
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Amazon/5.%20All.csv
+  - company: google
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Google/5.%20All.csv
 question:
   - p: "Дан массив цен акции по дням. Можно один раз купить и позже один раз продать. Нужно найти максимальную прибыль или вернуть 0, если прибыли нет."
 answer:

@@ -2,7 +2,9 @@ slug: algo-sum-of-subarray-minimums
 title: Сумма минимумов по всем подмассивам
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
 question:
 - p: 'Дан массив положительных целых чисел arr. Для каждого непустого непрерывного подмассива возьмите его минимум и найдите сумму всех этих минимумов по модулю 10⁹ + 7. Пример: [3, 1, 2, 4] → 17; [11, 81, 94, 43, 3] → 444; [5] → 5; [2, 2] → 6 (2 + 2 + 2).'
 answer:

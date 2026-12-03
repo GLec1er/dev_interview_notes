@@ -2,7 +2,9 @@ slug: algo-decode-nested-string
 title: Раскодировать строку с вложенными повторами
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: flexport
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Flexport/5.%20All.csv
 question:
 - p: 'Строка закодирована правилом k[фрагмент]: фрагмент повторяется k раз, k — положительное целое, возможно многозначное; фрагменты могут быть вложены. Вне скобок буквы идут как есть, других символов нет, скобки сбалансированы. Верните раскодированную строку. Пример: "3[a]2[bc]" → "aaabcbc"; "3[a2[c]]" → "accaccacc"; "2[ab]x" → "ababx"; "10[z]" → "zzzzzzzzzz".'
 answer:

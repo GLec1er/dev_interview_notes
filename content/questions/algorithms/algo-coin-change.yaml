@@ -2,7 +2,11 @@ slug: algo-coin-change
 title: "Минимальное число монет для суммы"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: datadog
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Datadog/5.%20All.csv
+  - company: pinterest
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
 question:
   - p: "Есть набор номиналов монет (каждого номинала сколько угодно) и целевая сумма. Найти наименьшее число монет, которым можно набрать сумму, или сообщить, что это невозможно."
 answer:

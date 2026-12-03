@@ -2,7 +2,9 @@ slug: algo-word-search-grid-backtracking
 title: 'Слово в сетке букв: обход с возвратом'
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
 question:
 - p: 'Дана сетка букв и слово. Можно начинать с любой клетки и переходить к соседям по сторонам (вверх, вниз, влево, вправо); одна клетка в одном пути не используется дважды. Определите, можно ли составить слово. Пример на сетке [«ABC», «DEF», «GHI»]: слово ABEFI → да; ABA → нет (A пришлось бы взять второй раз); AEI → нет (диагональ не считается). Пустое слово всегда составляется.'
 answer:

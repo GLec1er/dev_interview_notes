@@ -2,7 +2,11 @@ slug: algo-nested-list-iterator
 title: "Итератор по вложенным спискам"
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+  - company: airbnb
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/airbnb_alltime.csv
+  - company: openai
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/OpenAI/5.%20All.csv
 question:
   - p: "Дан список, элементы которого числа или такие же вложенные списки произвольной глубины. Реализуйте итератор с методами has_next и next, который по одному отдаёт числа в порядке обхода, не разворачивая всё заранее."
 answer:

@@ -9,6 +9,10 @@ companies:
   source: https://www.fastprep.io/problems/oracle-meeting-rooms-ii
 - company: jpmorgan
   source: https://www.fastprep.io/problems/jpmorgan-minimum-meeting-rooms
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: atlassian
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Atlassian/5.%20All.csv
 question:
   - p: "Дан список встреч с временем начала и конца. Сколько переговорных комнат нужно, чтобы провести все встречи?"
 answer:

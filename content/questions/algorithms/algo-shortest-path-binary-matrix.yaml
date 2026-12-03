@@ -2,7 +2,9 @@ slug: algo-shortest-path-binary-matrix
 title: Кратчайший путь по свободным клеткам с диагоналями
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: anduril
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
 question:
 - p: 'Дана квадратная матрица из 0 и 1, где 0 — свободная клетка, 1 — препятствие. Из клетки можно перейти в любую из восьми соседних (включая диагонали), если она свободна. Найдите длину кратчайшего пути из левого верхнего угла в правый нижний, считая число клеток пути, или −1. Пример: [[0, 1], [1, 0]] → 2; [[0, 0, 0], [1, 1, 0], [1, 1, 0]] → 4; [[1, 0], [0, 0]] → −1; [[0]] → 1.'
 answer:

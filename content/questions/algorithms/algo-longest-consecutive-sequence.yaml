@@ -2,7 +2,9 @@ slug: algo-longest-consecutive-sequence
 title: "Самая длинная последовательность подряд идущих чисел"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: spotify
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/spotify_alltime.csv
 question:
   - p: "Дан неотсортированный массив целых чисел. Найдите длину самой длинной цепочки значений вида x, x+1, x+2 и так далее. Нужно уложиться в O(n)."
 answer:

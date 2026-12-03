@@ -2,7 +2,11 @@ slug: algo-container-with-most-water
 title: "Контейнер с наибольшим количеством воды"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: workday
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Workday/5.%20All.csv
+  - company: goldman-sachs
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Goldman%20Sachs/5.%20All.csv
 question:
   - p: "Дан массив высот вертикальных линий, стоящих на равных расстояниях. Нужно выбрать две линии так, чтобы вместе с осью они удерживали максимальную площадь воды."
 answer:

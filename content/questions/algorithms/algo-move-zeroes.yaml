@@ -15,6 +15,10 @@ companies:
     source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
   - company: yandex
     source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+  - company: epam
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/EPAM%20Systems/5.%20All.csv
+  - company: amd
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/AMD/5.%20All.csv
 question:
   - p: |-
       Дан массив целых чисел. Нужно переместить все нули в конец, сохранив относительный порядок ненулевых элементов, и сделать это на месте, без копии массива. Пример: [0, 1, 0, 3, 12] превращается в [1, 3, 12, 0, 0].

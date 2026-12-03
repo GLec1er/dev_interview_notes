@@ -2,7 +2,9 @@ slug: algo-remove-duplicate-letters-smallest
 title: Наименьшая подпоследовательность с каждой буквой один раз
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: bytedance
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/ByteDance/5.%20All.csv
 question:
 - p: 'Дана строка из строчных латинских букв. Удалите повторяющиеся буквы так, чтобы каждая различная буква осталась ровно один раз, а результат был лексикографически наименьшим среди всех таких подпоследовательностей (порядок оставшихся букв — как в исходной строке). Пример: «bcabc» → «abc». Пример 2: «cbacdcbc» → «acdb». Пример 3: «aaa» → «a». Длина до 10^4.'
 answer:

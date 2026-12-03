@@ -5,6 +5,10 @@ difficulty: easy
 companies:
 - company: upstart
   source: https://www.fastprep.io/problems/upstart-maximum-subarray
+- company: accenture
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+- company: asana
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/asana_alltime.csv
 question:
   - p: "Дан массив целых чисел (возможно, с отрицательными). Найдите непрерывный подмассив с наибольшей суммой и верните эту сумму."
 answer:

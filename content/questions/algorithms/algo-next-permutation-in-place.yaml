@@ -2,7 +2,9 @@ slug: algo-next-permutation-in-place
 title: Следующая перестановка на месте
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: stripe
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Stripe/5.%20All.csv
 question:
 - p: 'Преобразуйте массив в лексикографически следующую перестановку на месте. Если текущая — наибольшая, превратите её в наименьшую (по возрастанию). Элементы могут повторяться; следующая перестановка берётся среди различных. Пример: [1, 2, 3] → [1, 3, 2]; [3, 2, 1] → [1, 2, 3]; [1, 1, 5] → [1, 5, 1]; [1, 3, 2] → [2, 1, 3].'
 answer:

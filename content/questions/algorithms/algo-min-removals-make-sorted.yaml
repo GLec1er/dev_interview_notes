@@ -2,7 +2,9 @@ slug: algo-min-removals-make-sorted
 title: Минимум удалений для неубывающей последовательности
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: paypal
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
 question:
 - p: 'Дан массив целых чисел. Найдите минимальное число элементов, которые нужно удалить, чтобы оставшиеся элементы в исходном порядке образовали неубывающую последовательность. Удалять все элементы разрешено. Пример: [3, 1, 2, 2] → 1; [4, 3, 2] → 2; пустой массив → 0.'
 answer:

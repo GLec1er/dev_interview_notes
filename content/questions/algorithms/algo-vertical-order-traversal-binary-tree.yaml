@@ -2,7 +2,13 @@ slug: algo-vertical-order-traversal-binary-tree
 title: Вертикальный обход бинарного дерева
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: reddit
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/reddit_alltime.csv
+- company: databricks
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/databricks_alltime.csv
+- company: meta
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Meta/5.%20All.csv
 question:
 - p: 'Каждой вершине бинарного дерева присваивается координата (строка, столбец): корень — (0, 0), левый ребёнок вершины (r, c) — (r + 1, c − 1), правый — (r + 1, c + 1). Верните значения вершин, сгруппированные по столбцам слева направо; внутри столбца сверху вниз, а при одинаковой строке — по возрастанию значения. Пример: дерево [3, 9, 20, null, null, 15, 7] → [[9], [3, 15], [20], [7]]. Пример 2: [1, 2, 3, 4, 5, 6, 7] → [[4], [2], [1, 5, 6], [3], [7]].'
 answer:

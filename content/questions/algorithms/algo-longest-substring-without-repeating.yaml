@@ -7,6 +7,22 @@ companies:
   source: https://www.fastprep.io/problems/google-longest-substring-without-repeating-characters
 - company: akuna-capital
   source: https://www.fastprep.io/problems/akuna-longest-substring-without-repeating-characters
+- company: walmart-labs
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Walmart%20Labs/5.%20All.csv
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: bloomberg
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Bloomberg/5.%20All.csv
+- company: epam
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/EPAM%20Systems/5.%20All.csv
+- company: oracle
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Oracle/5.%20All.csv
+- company: spotify
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Spotify/5.%20All.csv
+- company: amazon
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Amazon/5.%20All.csv
+- company: accenture
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
 question:
   - p: "Дана строка. Найдите длину наибольшей подстроки, в которой все символы различны."
 answer:

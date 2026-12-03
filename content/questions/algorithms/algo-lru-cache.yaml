@@ -9,6 +9,14 @@ companies:
   source: https://www.fastprep.io/problems/goldman-sachs-lru-cache
 - company: amd
   source: https://www.fastprep.io/problems/amd-lru-cache
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: oracle
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Oracle/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
+- company: amazon
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Amazon/5.%20All.csv
 question:
   - p: "Спроектируйте кэш фиксированной ёмкости с операциями get(key) и put(key, value), работающими за O(1). При переполнении вытесняется элемент, к которому дольше всего не обращались."
 answer:

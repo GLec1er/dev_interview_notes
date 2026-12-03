@@ -2,7 +2,11 @@ slug: algo-minimum-window-substring
 title: "Минимальное окно, содержащее все символы заданной строки"
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+  - company: lyft
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
+  - company: snowflake
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
 question:
   - p: "Даны строки s и t. Найдите самую короткую подстроку s, в которой есть все символы t с учётом кратности. Если такой нет, верните пустую строку."
 answer:

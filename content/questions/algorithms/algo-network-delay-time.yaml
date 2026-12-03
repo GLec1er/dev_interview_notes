@@ -9,6 +9,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
 - company: salesforce
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: akuna-capital
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Akuna%20Capital/5.%20All.csv
 question:
 - p: Есть сеть из n узлов и направленные рёбра с временем передачи. Сигнал отправляют из узла k. За какое время он дойдёт до всех узлов? Если дойдёт не до всех, верните -1.
 answer:

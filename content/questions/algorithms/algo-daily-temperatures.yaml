@@ -2,7 +2,11 @@ slug: algo-daily-temperatures
 title: "Сколько дней ждать более тёплой погоды"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: anduril
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+  - company: grab
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Grab/5.%20All.csv
 question:
   - p: "Дан массив температур по дням. Для каждого дня нужно узнать, через сколько дней будет температура выше, или 0, если такого дня нет."
 answer:

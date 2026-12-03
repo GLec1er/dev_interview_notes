@@ -2,7 +2,15 @@ slug: algo-subarray-sum-equals-k
 title: "Количество подмассивов с суммой k"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: amd
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/AMD/5.%20All.csv
+  - company: accenture
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Accenture/5.%20All.csv
+  - company: yandex
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+  - company: meta
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Meta/5.%20All.csv
 question:
   - p: "Дан массив целых чисел (возможно, отрицательных) и число k. Посчитайте, сколько непрерывных подмассивов имеют сумму ровно k."
 answer:

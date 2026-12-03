@@ -2,7 +2,9 @@ slug: algo-min-cost-triangle-path
 title: Минимальная стоимость пути по треугольнику
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: upstart
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Upstart/5.%20All.csv
 question:
 - p: 'Дан треугольник чисел: строка i содержит i+1 элементов. Старт в верхней клетке; из позиции j строки i можно перейти в j или j+1 следующей строки. Найдите минимальную сумму пути до нижней строки. Пример [[2],[3,4],[6,1,5]] → 6; [[-2]] → −2. Пустой треугольник даёт 0.'
 answer:

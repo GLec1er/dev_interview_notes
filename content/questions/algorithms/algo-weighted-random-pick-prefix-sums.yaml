@@ -2,7 +2,9 @@ slug: algo-weighted-random-pick-prefix-sums
 title: Случайный выбор индекса с весами
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: coinbase
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Coinbase/5.%20All.csv
 question:
 - p: 'Дан массив положительных целых весов. Нужно выбирать индекс i с вероятностью wᵢ / сумма весов. Источник случайности даёт целое r равномерно из [0, сумма весов). Реализуйте построение структуры и выбор индекса по r за O(log n). Пример: веса [1, 3] → r=0 даёт индекс 0, а r=1, 2, 3 — индекс 1; веса [2] всегда дают 0; веса [1, 1, 2] → r=3 даёт индекс 2.'
 answer:
