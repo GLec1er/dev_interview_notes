@@ -5,10 +5,12 @@
 1. PR вливается в `main`.
 2. Workflow **CI** проверяет `main`: тесты, сборка образов, trivy, gitleaks.
 3. Если CI зелёный, запускается workflow **Deploy** (`.github/workflows/deploy.yml`). Он ждёт подтверждения в окружении `production`, если оно включено.
-4. Deploy заходит на сервер по SSH отдельным ключом. Этот ключ умеет запускать только `deploy/deploy.sh` и передаёт ему sha коммита.
-5. `deploy/deploy.sh` на сервере выполняет шаги по порядку:
+4. Deploy собирает фронт на раннере GitHub (`yarn build`). На сервере это делать нельзя: сборке с mermaid нужно около 1,5 ГБ памяти Node, и там она падала с `JavaScript heap out of memory`. Сборка упаковывается в архив вместе с файлом `build-sha`.
+5. Deploy заходит на сервер по SSH отдельным ключом. Этот ключ умеет запускать только `deploy/deploy.sh`: командой передаётся sha коммита, архив с фронтом — через stdin.
+6. `deploy/deploy.sh` на сервере выполняет шаги по порядку:
    - проверяет, что `.env` есть, а `SECRET_KEY` и `REFRESH_SECRET_KEY` длиной от 32 символов и различаются;
    - проверяет, что коммит есть в `origin/main`;
+   - распаковывает архив с фронтом в `.web-dist/` и сверяет `build-sha` с выкатываемым коммитом. Образ `web` собирается из этой готовой сборки (`WEB_DIST=prebuilt`), без Node. Прошлая сборка остаётся в `.web-dist/prev` на случай отката;
    - снимает и проверяет бэкап базы (`~/backups/predeploy/`, хранятся последние 5);
    - переключает код на этот коммит и собирает образы. Старая версия продолжает работать;
    - запускает job `migrations`: миграции и импорт контента;
@@ -102,8 +104,8 @@ PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
    $C exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner < ~/backups/predeploy/<файл>.dump
    ```
 3. Верни код на прошлый коммит: `git reset --hard <прошлый sha>`.
-4. Пересобери и запусти: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`.
+4. Пересобери и запусти: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`. Если в `.web-dist/current/build-sha` лежит этот же коммит, фронт можно не собирать на сервере: `WEB_DIST=prebuilt docker compose -f docker-compose.prod.yml build`.
 
-Прямо на сервере тот же деплой запускается так: `deploy/deploy.sh <sha>`. `DEPLOY_FORCE=1` повторяет выкат текущего коммита.
+Прямо на сервере тот же деплой запускается так: `deploy/deploy.sh <sha>`. `DEPLOY_FORCE=1` повторяет выкат текущего коммита. Без архива в stdin фронт собирается на самом сервере с лимитом кучи Node 2 ГБ. Если памяти не хватит, выкатывай через Actions → Deploy → Run workflow.
 
 Коммит старше уже выкаченного скрипт пропускает, ничего не меняя. Так запоздавшее событие CI или ручной запуск со старым sha не перезапишут новую версию. Чтобы откатить код намеренно, запусти на сервере `DEPLOY_ALLOW_OLDER=1 deploy/deploy.sh <старый sha>` и восстанови базу, как описано выше.

@@ -8,6 +8,8 @@
 !alembic.ini
 !frontend/
 !deploy/Caddyfile
+# готовая сборка фронта от Deploy workflow (Dockerfile.frontend.prod, WEB_DIST=prebuilt)
+!.web-dist/current/dist/
 **/__pycache__
 **/*.pyc
 frontend/node_modules

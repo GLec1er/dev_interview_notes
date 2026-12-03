@@ -1,7 +1,9 @@
 name: Deploy
 
 # Деплой на прод после зелёного CI на main (или вручную: Actions → Deploy → Run workflow).
-# Сервер сам делает бэкап, сборку, миграции и переключение: deploy/deploy.sh.
+# Фронт собирается здесь, на раннере: на сервере сборке с mermaid не хватает памяти.
+# Готовый архив уходит на сервер через stdin того же SSH; остальное (бэкап, образы, миграции,
+# переключение) делает deploy/deploy.sh.
 # Настройка (ключ, секреты, окружение production с подтверждением): docs/deploy.md.
 
 on:
@@ -47,6 +49,36 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Deploying $sha"
 
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api/v1  # как ARG в Dockerfile.frontend.prod
+        run: |
+          yarn install --frozen-lockfile
+          yarn build
+
+      - name: Pack frontend
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          # build-sha лежит рядом с dist/, а не внутри: Caddy отдаёт всё из dist
+          mkdir -p "$RUNNER_TEMP/web"
+          cp -R frontend/dist "$RUNNER_TEMP/web/dist"
+          printf '%s\n' "$SHA" > "$RUNNER_TEMP/web/build-sha"
+          tar -czf "$RUNNER_TEMP/web-dist.tgz" -C "$RUNNER_TEMP/web" build-sha dist
+          ls -lh "$RUNNER_TEMP/web-dist.tgz"
+
       - name: Deploy over SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -62,10 +94,11 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          # ключ на сервере привязан к deploy/deploy.sh (forced command), поэтому передаётся только sha
+          # ключ на сервере привязан к deploy/deploy.sh (forced command): команда — только sha,
+          # собранный фронт идёт в stdin
           ssh -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$SHA"
+            "$DEPLOY_USER@$DEPLOY_HOST" "$SHA" < "$RUNNER_TEMP/web-dist.tgz"
 
       - name: Clean up key
         if: always()

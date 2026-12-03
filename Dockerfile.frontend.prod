@@ -1,3 +1,10 @@
+# WEB_DIST выбирает, откуда берётся собранный фронт:
+#   build    — собрать здесь из frontend/ (по умолчанию: CI, ручной деплой на сервере);
+#   prebuilt — взять готовую сборку из .web-dist/current/dist (deploy.sh распаковывает её из архива,
+#              который собрал Deploy workflow в GitHub Actions: сборке с mermaid нужно ~1,5 ГБ памяти Node).
+# BuildKit собирает только нужную стадию, поэтому в режиме build каталог .web-dist не нужен.
+ARG WEB_DIST=build
+
 FROM node:22.23-alpine AS build
 WORKDIR /app
 RUN corepack enable
@@ -6,8 +13,15 @@ RUN yarn install --frozen-lockfile
 COPY frontend/ .
 ARG VITE_API_URL=/api/v1
 ENV VITE_API_URL=$VITE_API_URL
-RUN yarn build
+# Стандартный лимит кучи Node (~1/4 памяти машины) сборке с mermaid мал: на сервере она падала с heap OOM
+RUN NODE_OPTIONS=--max-old-space-size=2048 yarn build
+
+FROM scratch AS prebuilt
+COPY .web-dist/current/dist/ /app/dist/
+
+# hadolint ignore=DL3006
+FROM ${WEB_DIST} AS dist
 
 FROM caddy:2.11-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
-COPY --from=build /app/dist /srv
+COPY --from=dist /app/dist /srv

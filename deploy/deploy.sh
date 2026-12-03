@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Production deploy: backup -> code at <sha> -> build -> migrations -> switch -> health check.
 #
-#   deploy/deploy.sh <40-char commit sha on origin/main>
+#   deploy/deploy.sh <40-char commit sha on origin/main> [< web-dist.tgz]
+#
+# The frontend is built by the Deploy workflow (a mermaid build needs ~1.5 GB of Node heap, too much
+# for a small VPS) and arrives on stdin as a tar.gz with `build-sha` and `dist/`. Without it (a manual
+# run from a terminal) the web image is built here, as before.
 #
 # GitHub Actions runs it over SSH. The CI key in authorized_keys is pinned to this script:
 #   command="/path/to/project/deploy/deploy.sh",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA... github-deploy
@@ -78,6 +82,27 @@ if [ "$PREV" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$PREV" && [ -z 
 fi
 log "deploying ${SHA:0:12} (current ${PREV:0:12})"
 
+# --- prebuilt frontend from stdin: unpacked to .web-dist/incoming, checked, activated after the code switch ---
+WEB_DIR="$PROJECT_DIR/.web-dist"
+WEB_DIST=build
+if [ ! -t 0 ]; then
+  mkdir -p "$WEB_DIR"
+  rm -rf "$WEB_DIR/incoming" "$WEB_DIR/incoming.tgz"
+  head -c 209715201 > "$WEB_DIR/incoming.tgz"  # 200 MB cap; a real bundle is ~10 MB
+  if [ -s "$WEB_DIR/incoming.tgz" ]; then
+    [ "$(stat -c %s "$WEB_DIR/incoming.tgz")" -le 209715200 ] || die "web bundle on stdin is larger than 200 MB"
+    mkdir "$WEB_DIR/incoming"
+    tar -xzf "$WEB_DIR/incoming.tgz" -C "$WEB_DIR/incoming" --no-same-owner || die "web bundle on stdin is not a valid tar.gz"
+    [ "$(cat "$WEB_DIR/incoming/build-sha" 2>/dev/null)" = "$SHA" ] || die "web bundle was built for another commit"
+    [ -f "$WEB_DIR/incoming/dist/index.html" ] || die "web bundle has no dist/index.html"
+    WEB_DIST=prebuilt
+    log "frontend: prebuilt by CI"
+  fi
+  rm -f "$WEB_DIR/incoming.tgz"
+fi
+[ "$WEB_DIST" = prebuilt ] || log "frontend: no bundle on stdin, building on this server"
+export WEB_DIST
+
 # --- backup before anything changes ---
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
@@ -108,12 +133,29 @@ build_images() {
     return 1
   done
 }
+web_sha() { cat "$WEB_DIR/$1/build-sha" 2>/dev/null || true; }
+# current -> prev, incoming -> current
+activate_web_dist() {
+  [ "$WEB_DIST" = prebuilt ] || return 0
+  rm -rf "$WEB_DIR/prev"
+  if [ -d "$WEB_DIR/current" ]; then mv "$WEB_DIR/current" "$WEB_DIR/prev"; fi
+  mv "$WEB_DIR/incoming" "$WEB_DIR/current"
+}
 rollback_code() {
   log "returning code to ${PREV:0:12}; the running containers were not switched"
   git reset --quiet --hard "$PREV"
+  # the previous commit's prebuilt frontend if we still have it, otherwise a build here
+  if [ "$WEB_DIST" = prebuilt ] && [ "$(web_sha prev)" = "$PREV" ]; then
+    rm -rf "$WEB_DIR/current" && mv "$WEB_DIR/prev" "$WEB_DIR/current"
+  elif [ "$(web_sha current)" = "$PREV" ]; then
+    WEB_DIST=prebuilt
+  else
+    WEB_DIST=build
+  fi
   build_images || log "warning: rebuild of previous images failed; run '${COMPOSE[*]} build' by hand"
 }
 git reset --quiet --hard "$SHA"
+activate_web_dist
 log "build (log: $BUILD_LOG)"
 if ! build_images; then rollback_code; die "build failed"; fi
 log "migrations + content import (old version still serving)"
