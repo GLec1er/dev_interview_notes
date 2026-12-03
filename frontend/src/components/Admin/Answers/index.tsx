@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
 import { Add as AddIcon } from '@mui/icons-material';
 import { useAdminAnswers, useDeleteAnswer, useSaveAnswer } from '../../../queries/admin';
@@ -35,16 +35,17 @@ export const AdminAnswers: React.FC = () => {
 
   const loadError = answersQuery.isError ? 'Не удалось загрузить ответы' : null;
 
-  // Визуальный редактор — источник истины, JSON-вкладка показывает его снимок.
-  useEffect(() => {
-    if (contentTab === 0 && content.length > 0) {
+  // Визуальный редактор — источник истины: при переходе на JSON-вкладку показываем его снимок.
+  const handleContentTabChange = (tab: number) => {
+    if (tab === 1 && content.length > 0) {
       try {
         setJsonContent(JSON.stringify(content, null, 2));
       } catch (err) {
         console.error('Error converting content to JSON:', err);
       }
     }
-  }, [content, contentTab]);
+    setContentTab(tab);
+  };
 
   const handleOpenDialog = async (answer?: Answer) => {
     if (answer) {
@@ -222,7 +223,7 @@ export const AdminAnswers: React.FC = () => {
         isPublished={isPublished}
         onPublishedChange={setIsPublished}
         contentTab={contentTab}
-        onContentTabChange={setContentTab}
+        onContentTabChange={handleContentTabChange}
         content={content}
         onContentChange={setContent}
         jsonContent={jsonContent}

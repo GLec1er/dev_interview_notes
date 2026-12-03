@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -57,8 +57,11 @@ export const QuestionsPage = () => {
   const state = useMemo(() => parseListState(searchParams), [searchParams]);
   const { page, limit, sort: sortBy, dir: sortDir, difficulty, completed: isCompletedFilter } = state;
   const debouncedSearch = state.q;
+  // Свежие параметры для update(), которую зовут и из отложенных эффектов; обновляем после рендера, а не во время него.
   const latestParams = useRef(searchParams);
-  latestParams.current = searchParams;
+  useLayoutEffect(() => {
+    latestParams.current = searchParams;
+  }, [searchParams]);
 
   // Любое изменение, кроме номера страницы, сбрасывает page. Скролл при смене фильтра не сбрасываем.
   const update = (patch: Partial<ListState>, opts: { replace?: boolean } = {}) => {

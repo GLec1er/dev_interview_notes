@@ -49,24 +49,40 @@ export const AdminCategories: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const applyCategories = useCallback((data: Awaited<ReturnType<typeof categoryService.getCategories>>) => {
+    setCategories(data.items);
+    setTotal(data.total ?? data.items.length);
+    setError(null);
+  }, []);
+  const failCategories = useCallback((err: unknown) => {
+    console.error('Failed to load categories:', err);
+    setError('Не удалось загрузить категории');
+  }, []);
+
+  // Повторная загрузка после сохранения или удаления.
   const loadCategories = useCallback(async () => {
     try {
       setIsLoading(true);
-      const data = await categoryService.getCategories(1, ITEMS_PER_PAGE, true);
-      setCategories(data.items);
-      setTotal(data.total ?? data.items.length);
-      setError(null);
+      applyCategories(await categoryService.getCategories(1, ITEMS_PER_PAGE, true));
     } catch (err) {
-      console.error('Failed to load categories:', err);
-      setError('Не удалось загрузить категории');
+      failCategories(err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [applyCategories, failCategories]);
 
+  // Первая загрузка: state меняется только в колбэках запроса; ответ после размонтирования игнорируется.
   useEffect(() => {
-    loadCategories();
-  }, [loadCategories]);
+    let ignore = false;
+    categoryService
+      .getCategories(1, ITEMS_PER_PAGE, true)
+      .then((data) => !ignore && applyCategories(data))
+      .catch((err) => !ignore && failCategories(err))
+      .finally(() => !ignore && setIsLoading(false));
+    return () => {
+      ignore = true;
+    };
+  }, [applyCategories, failCategories]);
 
   const handleOpenDialog = (category?: Category) => {
     if (category) {

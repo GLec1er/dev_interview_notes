@@ -47,6 +47,32 @@ const formatDate = (dateString: string | null) => {
   return new Date(dateString).toLocaleDateString('ru-RU', { year: 'numeric', month: 'short', day: 'numeric' });
 };
 
+interface ItemsData {
+  roadmap: RoadmapResponse;
+  categories: Category[];
+  questions: Question[];
+}
+
+// Роадмап обязателен; категории и вопросы для выбора необязательны: при ошибке будут пустые списки.
+const fetchItemsData = async (slug: string): Promise<ItemsData> => {
+  const roadmap = await roadmapService.getRoadmapBySlug(slug);
+  let categories: Category[] = [];
+  try {
+    const data = await categoryService.getCategories();
+    categories = Array.isArray(data) ? data : data?.items || [];
+  } catch (err) {
+    console.error('Failed to load categories:', err);
+  }
+  let questions: Question[] = [];
+  try {
+    const data = await questionService.getQuestions(1, 1000, true);
+    questions = Array.isArray(data) ? data : data?.items || [];
+  } catch (err) {
+    console.error('Failed to load questions:', err);
+  }
+  return { roadmap, categories, questions };
+};
+
 interface ItemsManagerProps {
   roadmap: RoadmapListResponse;
   onBack: () => void;
@@ -72,41 +98,42 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
   const [deleteTarget, setDeleteTarget] = useState<RoadmapItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const applyData = useCallback((data: ItemsData) => {
+    setRoadmapDetail(data.roadmap);
+    setItems(data.roadmap.roadmap_items || []);
+    setCategories(data.categories);
+    setQuestions(data.questions);
+    setError(null);
+  }, []);
+  const failData = useCallback((err: unknown) => {
+    console.error('Failed to load data:', err);
+    setError('Не удалось загрузить данные. Попробуйте ещё раз.');
+  }, []);
+
+  // Повторная загрузка после изменений.
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
       setError(null);
-
-      const roadmapData = await roadmapService.getRoadmapBySlug(roadmap.slug);
-      setRoadmapDetail(roadmapData);
-      setItems(roadmapData.roadmap_items || []);
-
-      try {
-        const categoriesData = await categoryService.getCategories();
-        setCategories(Array.isArray(categoriesData) ? categoriesData : categoriesData?.items || []);
-      } catch (catErr) {
-        console.error('Failed to load categories:', catErr);
-        setCategories([]);
-      }
-
-      try {
-        const questionsData = await questionService.getQuestions(1, 1000, true);
-        setQuestions(Array.isArray(questionsData) ? questionsData : questionsData?.items || []);
-      } catch (qErr) {
-        console.error('Failed to load questions:', qErr);
-        setQuestions([]);
-      }
+      applyData(await fetchItemsData(roadmap.slug));
     } catch (err) {
-      console.error('Failed to load data:', err);
-      setError('Не удалось загрузить данные. Попробуйте ещё раз.');
+      failData(err);
     } finally {
       setIsLoading(false);
     }
-  }, [roadmap.slug]);
+  }, [roadmap.slug, applyData, failData]);
 
+  // Первая загрузка: state меняется только в колбэках запроса; ответ после размонтирования игнорируется.
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    let ignore = false;
+    fetchItemsData(roadmap.slug)
+      .then((data) => !ignore && applyData(data))
+      .catch((err) => !ignore && failData(err))
+      .finally(() => !ignore && setIsLoading(false));
+    return () => {
+      ignore = true;
+    };
+  }, [roadmap.slug, applyData, failData]);
 
   const filteredQuestions = useMemo(() => {
     let filtered = questions;
