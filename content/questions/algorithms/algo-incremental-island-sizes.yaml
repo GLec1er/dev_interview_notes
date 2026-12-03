@@ -2,7 +2,9 @@ slug: algo-incremental-island-sizes
 title: Размер острова после добавления земли
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: uber
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Uber/5.%20All.csv
 question:
 - p: Есть сетка rows × cols, изначально вода, и последовательность координат. После каждой операции превращения клетки в землю верните размер её острова по четырём сторонам. Повторное добавление не меняет сетку, но возвращает текущий размер. Для сетки 2×2 и операций [(0,0),(1,1),(0,1),(0,0)] ответ [1,1,3,3]. Для одного добавления в сетку 1×1 ответ [1]. Координаты корректны.
 answer:

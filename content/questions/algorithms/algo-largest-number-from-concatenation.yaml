@@ -2,7 +2,9 @@ slug: algo-largest-number-from-concatenation
 title: Наибольшее число из склейки
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: salesforce
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/salesforce_alltime.csv
 question:
 - p: 'Дан список неотрицательных целых чисел. Расположите их в таком порядке, чтобы десятичная запись, полученная склейкой, была максимальным числом; верните её строкой. Если все числа нулевые, верните "0". Пример: [10, 2] → "210"; [3, 30, 34, 5, 9] → "9534330"; [0, 0] → "0"; [12, 121] → "12121".'
 answer:

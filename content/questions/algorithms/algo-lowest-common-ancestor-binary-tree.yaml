@@ -9,6 +9,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
 - company: amd
   source: https://www.fastprep.io/problems/amd-lowest-common-ancestor-binary-tree
+- company: atlassian
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Atlassian/5.%20All.csv
 question:
 - p: 'Для двух узлов бинарного дерева найдите их наименьшего общего предка: самый глубокий узел, у которого оба заданных узла лежат в поддереве (узел считается предком самого себя).'
 answer:

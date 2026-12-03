@@ -2,7 +2,9 @@ slug: algo-reverse-nodes-in-k-group
 title: Разворот связного списка группами по k узлов
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: bytedance
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/bytedance_alltime.csv
 question:
 - p: 'Дан односвязный список и целое k ≥ 1. Разверните каждые k подряд идущих узлов; последняя группа короче k остаётся как есть. Меняйте связи, а не значения в узлах, и используйте O(1) дополнительной памяти. Примеры для списка [1, 2, 3, 4, 5]: k = 2 → [2, 1, 4, 3, 5]; k = 3 → [3, 2, 1, 4, 5]; k = 1 → [1, 2, 3, 4, 5]; k = 5 → [5, 4, 3, 2, 1].'
 answer:

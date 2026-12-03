@@ -2,7 +2,9 @@ slug: algo-reverse-linked-list
 title: "Разворот односвязного списка"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+  - company: intel
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/intel_alltime.csv
 question:
   - p: "Дана голова односвязного списка. Нужно развернуть его и вернуть новую голову."
 answer:

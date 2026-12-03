@@ -2,7 +2,9 @@ slug: algo-encode-decode-strings-length-prefix
 title: Кодирование списка строк в одну строку
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: openai
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/OpenAI/5.%20All.csv
 question:
 - p: 'Нужно упаковать список строк в одну строку и однозначно распаковать обратно. Строки могут содержать любые символы, включая цифры, пробелы, разделители, быть пустыми; список может быть пустым. Реализуйте encode(list) → str и decode(str) → list. Пример: ["ab", "", "c#d"] должен после кодирования и декодирования дать тот же список; [""] и [] должны различаться после кодирования.'
 answer:

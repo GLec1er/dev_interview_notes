@@ -2,7 +2,9 @@ slug: algo-k-closest-points-to-origin
 title: k ближайших точек к началу координат
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: asana
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Asana/5.%20All.csv
 question:
 - p: 'Дан список точек на плоскости (x, y) и число k, 1 ≤ k ≤ len(points). Верните любые k точек, ближайших к началу координат (0, 0) по евклидову расстоянию; порядок точек в ответе произвольный, при равных расстояниях допустим любой выбор. Пример: [(1, 3), (-2, 2)], k=1 → [(-2, 2)]; [(3, 3), (5, -1), (-2, 4)], k=2 → (3, 3) и (-2, 4). Корень извлекать не нужно.'
 answer:

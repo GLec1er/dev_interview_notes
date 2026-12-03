@@ -2,7 +2,9 @@ slug: algo-longest-palindromic-substring
 title: "Самая длинная палиндромная подстрока"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: cisco
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
 question:
   - p: "Дана строка. Найдите самую длинную подстроку, которая читается одинаково слева направо и справа налево."
 answer:

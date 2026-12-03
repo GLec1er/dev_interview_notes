@@ -5,6 +5,12 @@ difficulty: medium
 companies:
 - company: walmart-labs
   source: https://www.fastprep.io/problems/walmart-labs-product-of-array-except-self
+- company: asana
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Asana/5.%20All.csv
+- company: intel
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/intel_alltime.csv
+- company: lyft
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/lyft_alltime.csv
 question:
   - p: "Для массива чисел постройте массив, где i-й элемент равен произведению всех остальных элементов исходного. Делить нельзя."
 answer:

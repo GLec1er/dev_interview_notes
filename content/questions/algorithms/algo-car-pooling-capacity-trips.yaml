@@ -2,7 +2,9 @@ slug: algo-car-pooling-capacity-trips
 title: 'Автомобиль с попутчиками: хватит ли мест на все поездки'
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: lyft
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
 question:
 - p: 'Машина вместимостью capacity едет строго в одну сторону по прямой. Дан список поездок (people, start, end): people пассажиров садятся в точке start и выходят в точке end (start < end). В точке, где одни выходят, а другие садятся, сначала выходят. Верните True, если в любой момент пути число пассажиров в машине не превышает capacity, иначе False.
 

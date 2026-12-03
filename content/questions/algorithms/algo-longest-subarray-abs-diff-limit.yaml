@@ -2,7 +2,9 @@ slug: algo-longest-subarray-abs-diff-limit
 title: Подмассив с разницей максимума и минимума не больше limit
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: uber
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Uber/5.%20All.csv
 question:
 - p: 'Дан массив целых nums и число limit ≥ 0. Найдите длину самого длинного непрерывного подмассива, в котором разность между максимумом и минимумом не превышает limit. Пример: nums = [8, 2, 4, 7], limit = 4 → 2 ([2, 4] или [4, 7]). Пример 2: nums = [10, 1, 2, 4, 7, 2], limit = 5 → 4 ([2, 4, 7, 2]). Ограничение: длина до 10^5.'
 answer:

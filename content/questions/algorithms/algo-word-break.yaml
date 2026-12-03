@@ -2,7 +2,9 @@ slug: algo-word-break
 title: "Можно ли разбить строку на слова из словаря"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: mongodb
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
 question:
   - p: "Дана строка и словарь слов. Можно ли разрезать строку на части так, чтобы каждая часть была словом из словаря (слова можно использовать повторно)?"
 answer:

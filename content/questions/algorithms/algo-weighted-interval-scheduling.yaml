@@ -2,7 +2,11 @@ slug: algo-weighted-interval-scheduling
 title: Максимальная награда за непересекающиеся задания
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+- company: cisco
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/cisco_alltime.csv
 question:
 - p: Даны задания (start,end,reward), интервалы полуоткрытые, start < end. Можно выполнять непересекающиеся задания; найдите максимальную сумму наград. Отрицательные награды разрешены, пустой выбор даёт 0. Пример [(0,3,5),(2,5,8),(3,6,6)] → 11; [(0,2,-1)] → 0. Задания, касающиеся концами, совместимы.
 answer:

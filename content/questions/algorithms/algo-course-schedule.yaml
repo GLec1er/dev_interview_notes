@@ -21,6 +21,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/PayPal/5.%20All.csv
 - company: anduril
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+- company: bytedance
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/ByteDance/5.%20All.csv
 question:
 - p: Есть n курсов и список пар «чтобы пройти курс a, нужно сначала пройти курс b». Определите, можно ли пройти все курсы.
 answer:

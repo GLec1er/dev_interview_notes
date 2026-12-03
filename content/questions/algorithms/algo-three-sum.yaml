@@ -7,6 +7,10 @@ companies:
   source: https://www.fastprep.io/problems/google-three-sum-zero-unique-triplets
 - company: optimus-information
   source: https://www.fastprep.io/problems/optimus-information-three-sum
+- company: cloudflare
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cloudflare/5.%20All.csv
+- company: autodesk
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
 question:
   - p: "Дан массив целых чисел. Найдите все уникальные тройки элементов, дающие в сумме ноль. Повторяющиеся тройки в ответе быть не должны."
 answer:

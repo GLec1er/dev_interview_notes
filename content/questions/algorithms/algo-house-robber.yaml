@@ -2,7 +2,15 @@ slug: algo-house-robber
 title: "Максимальная сумма из ряда домов без соседних"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: cisco
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
+  - company: datadog
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Datadog/5.%20All.csv
+  - company: grab
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Grab/5.%20All.csv
+  - company: databricks
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Databricks/5.%20All.csv
 question:
   - p: "Дан массив неотрицательных чисел: сколько денег лежит в каждом доме на улице. Нельзя брать из двух соседних домов. Какую наибольшую сумму можно собрать?"
 answer:

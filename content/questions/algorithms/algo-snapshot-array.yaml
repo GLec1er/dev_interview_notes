@@ -2,7 +2,9 @@ slug: algo-snapshot-array
 title: Массив со снимками состояния
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: mongodb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
 question:
 - p: 'Реализуйте массив фиксированной длины, изначально заполненный нулями, с операциями set(i, v), snap() и get(i, snap_id). snap() запоминает текущее состояние и возвращает его номер (0, 1, 2, …), get возвращает значение элемента на момент снимка. Копировать весь массив при каждом снимке нельзя: снимков и обновлений много. Пример: длина 2; set(0, 5); snap() → 0; set(0, 6); get(0, 0) → 5; snap() → 1; get(0, 1) → 6; get(1, 0) → 0.'
 answer:

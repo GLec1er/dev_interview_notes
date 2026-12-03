@@ -2,7 +2,11 @@ slug: algo-basic-calculator-parentheses
 title: Калькулятор со сложением, вычитанием и скобками
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: robinhood
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/robinhood_alltime.csv
+- company: paypal
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/paypal_alltime.csv
 question:
 - p: 'Строка содержит выражение из неотрицательных целых, знаков + и −, круглых скобок и пробелов; унарный минус допустим в начале выражения или сразу после открывающей скобки, например "-(2+3)". Вычислите значение без использования встроенного вычисления выражений. Пример: "1 + 1" → 2; "2-(5-6)" → 3; "(1+(4+5+2)-3)+(6+8)" → 23; "-(2+3)" → -5.'
 answer:

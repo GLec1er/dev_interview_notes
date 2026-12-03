@@ -2,7 +2,9 @@ slug: algo-merge-accounts-shared-email
 title: Склеить профили с общими email
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: grab
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Grab/5.%20All.csv
 question:
 - p: 'Даны профили; каждый профиль — непустой список email, возможно с повторами внутри списка. Два профиля относятся к одному человеку, если у них есть хотя бы один общий email, причём связь транзитивна: профили A и C склеиваются, если A делит email с B, а B — с C. Верните список людей: для каждого — отсортированный список его уникальных email; сами списки отсортируйте по первому email. Пример: [["a","b"],["b","c"],["d"]] → [["a","b","c"],["d"]]. Пример: [["x","y"],["y"],["x","z"]] → [["x","y","z"]].'
 answer:

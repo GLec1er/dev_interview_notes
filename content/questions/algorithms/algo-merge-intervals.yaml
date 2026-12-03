@@ -5,6 +5,20 @@ difficulty: medium
 companies:
 - company: atlassian
   source: https://www.fastprep.io/problems/atlassian-merge-overlapping-intervals
+- company: bloomberg
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Bloomberg/5.%20All.csv
+- company: stripe
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Stripe/5.%20All.csv
+- company: amd
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/AMD/5.%20All.csv
+- company: salesforce
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Salesforce/5.%20All.csv
+- company: yandex
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: bytedance
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/ByteDance/5.%20All.csv
+- company: walmart-labs
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Walmart%20Labs/5.%20All.csv
 question:
   - p: "Дан список интервалов [начало, конец]. Объедините все пересекающиеся интервалы и верните минимальный набор непересекающихся."
 answer:

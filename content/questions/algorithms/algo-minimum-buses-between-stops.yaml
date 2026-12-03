@@ -2,7 +2,13 @@ slug: algo-minimum-buses-between-stops
 title: Минимальное число автобусов между остановками
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: uber
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Uber/5.%20All.csv
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: snap
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snap/5.%20All.csv
 question:
 - p: 'Даны маршруты автобусов: каждый — список остановок, которые автобус посещает; на одной остановке можно пересесть. Найдите минимальное число автобусов от source до target или −1, если добраться нельзя. Каждый автобус можно использовать между любыми двумя его остановками. Если source=target, ответ 0. Пример маршруты [[1,2,7],[3,6,7]], 1→6 → 2; 1→9 → −1.'
 answer:

@@ -2,7 +2,9 @@ slug: algo-range-sum-query-2d-prefix
 title: Сумма в прямоугольнике по двумерным префиксным суммам
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: upstart
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Upstart/5.%20All.csv
 question:
 - p: 'Дана матрица целых чисел. Нужно отвечать на множество запросов sum_region(r1, c1, r2, c2) — сумма элементов в прямоугольнике с углами (r1, c1) и (r2, c2) включительно. Пример: матрица [[3, 0, 1], [5, 6, 3], [1, 2, 0]]: sum_region(1, 1, 2, 2) = 11, sum_region(0, 0, 0, 2) = 4, sum_region(2, 0, 2, 0) = 1. Построение — один раз за O(nm), каждый запрос за O(1).'
 answer:

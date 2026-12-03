@@ -2,7 +2,11 @@ slug: algo-first-missing-positive
 title: Наименьшее отсутствующее положительное число
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: databricks
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/databricks_alltime.csv
+- company: grab
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/grab_alltime.csv
 question:
 - p: Дан массив целых чисел. Найдите наименьшее положительное число, отсутствующее в массиве. Требуется O(n) времени и O(1) дополнительной памяти; вход разрешено изменять. Пример [3,4,-1,1] → 2; [1,2,0] → 3; пустой массив → 1.
 answer:

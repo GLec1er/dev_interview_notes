@@ -2,7 +2,17 @@ slug: algo-text-justification
 title: Выравнивание текста по ширине
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+- company: twilio
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/twilio_alltime.csv
+- company: mongodb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/MongoDB/5.%20All.csv
+- company: robinhood
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Robinhood/5.%20All.csv
+- company: atlassian
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Atlassian/5.%20All.csv
 question:
 - p: 'Дан список слов и ширина строки W (каждое слово не длиннее W). Разместите слова жадно: в каждую строку помещаем как можно больше слов, между соседними словами не менее одного пробела. Все строки, кроме последней, выравниваются по ширине: лишние пробелы распределяются между словами поровну, а остаток — слева направо по одному; строка из одного слова прижимается влево с добавлением пробелов справа. Последняя строка выравнивается влево с одним пробелом между словами и добивается справа. Пример (· — пробел): words = [«This», «is», «an», «example»], W = 16 → [«This····is····an», «example·········»]. Пример 2: [«a», «b», «c»], W = 5 → [«a·b·c»].'
 answer:

@@ -5,6 +5,22 @@ difficulty: medium
 companies:
 - company: epam
   source: https://www.fastprep.io/problems/epam-group-anagrams
+- company: avito
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
+- company: workday
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Workday/5.%20All.csv
+- company: autodesk
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
+- company: oracle
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Oracle/5.%20All.csv
+- company: amazon
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Amazon/5.%20All.csv
+- company: anduril
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Anduril/5.%20All.csv
+- company: nvidia
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
+- company: twilio
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Twilio/5.%20All.csv
 question:
   - p: "Дан список слов. Нужно сгруппировать слова так, чтобы в каждой группе были только анаграммы друг друга."
 answer:

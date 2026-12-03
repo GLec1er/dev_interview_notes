@@ -5,6 +5,22 @@ difficulty: hard
 companies:
   - company: bloomberg
     source: https://www.fastprep.io/problems/bloomberg-trapping-rain-water
+  - company: amazon
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Amazon/5.%20All.csv
+  - company: goldman-sachs
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Goldman%20Sachs/5.%20All.csv
+  - company: google
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Google/5.%20All.csv
+  - company: airbnb
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
+  - company: grab
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/grab_alltime.csv
+  - company: snowflake
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+  - company: walmart-labs
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Walmart%20Labs/5.%20All.csv
+  - company: openai
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/OpenAI/5.%20All.csv
 question:
   - p: "Дан профиль местности в виде высот столбцов шириной 1. После дождя вода собирается между столбцами. Нужно посчитать общий объём воды."
 answer:

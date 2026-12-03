@@ -2,7 +2,9 @@ slug: algo-constrained-subsequence-sum
 title: Подпоследовательность с ограничением шага
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: akuna-capital
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Akuna%20Capital/5.%20All.csv
 question:
 - p: 'Дан массив целых nums и число k. Выберите непустую подпоследовательность, у которой любые два соседних выбранных индекса i < j удовлетворяют j − i ≤ k, и найдите максимально возможную сумму. Пример: nums = [10, 2, −10, 5, 20], k = 2 → 37 (10, 2, 5, 20). Пример 2: nums = [−1, −2, −3], k = 1 → −1. Ограничение: длина до 10^5.'
 answer:

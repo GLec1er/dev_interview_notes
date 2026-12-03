@@ -2,7 +2,11 @@ slug: algo-reconstruct-itinerary-lexicographic
 title: Маршрут по всем билетам в лексикографическом порядке
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: pinterest
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Pinterest/5.%20All.csv
+- company: twilio
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/twilio_alltime.csv
 question:
 - p: Даны направленные билеты (from,to) и стартовый аэропорт. Используйте каждый билет ровно один раз и верните последовательность аэропортов; если решений несколько, выберите лексикографически наименьшую последовательность. Гарантируется существование маршрута, повторные билеты допустимы. Пример [('A','B'),('A','C'),('B','A')] со стартом A → ['A','B','A','C']; без билетов → [start].
 answer:

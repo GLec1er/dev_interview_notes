@@ -2,7 +2,13 @@ slug: algo-merge-sorted-array
 title: "Слияние двух отсортированных массивов на месте"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: avito
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Avito/5.%20All.csv
+  - company: amd
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/AMD/5.%20All.csv
+  - company: epam
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/EPAM%20Systems/5.%20All.csv
 question:
   - p: "Есть два отсортированных массива. Первый имеет в конце свободное место под все элементы второго. Нужно объединить их в первом массиве, не создавая нового."
 answer:

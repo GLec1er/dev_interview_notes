@@ -2,7 +2,11 @@ slug: algo-valid-word-abbreviation
 title: Проверка сокращения слова с числами
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: meta
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Meta/5.%20All.csv
+- company: datadog
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Datadog/5.%20All.csv
 question:
 - p: 'Сокращение слова получается заменой непересекающихся непрерывных подстрок их длиной числом (без ведущих нулей, число — не менее 1). Например, у "internationalization" сокращения "i12iz4n" (i + 12 символов + iz + 4 символа + n) и "20". Даны слово word и строка abbr из строчных букв и цифр. Верните true, если abbr — корректное сокращение word. Пример: ("internationalization", "i12iz4n") → true; ("apple", "a2e") → false (3 ≠ 2); ("substitution", "s010n") → false (ведущий ноль); ("a", "01") → false; ("a", "1") → true. Время O(|word| + |abbr|), память O(1).'
 answer:

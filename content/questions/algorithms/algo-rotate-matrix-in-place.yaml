@@ -2,7 +2,11 @@ slug: algo-rotate-matrix-in-place
 title: Повернуть квадратную матрицу на месте
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: akuna-capital
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/akuna-capital_alltime.csv
+- company: cisco
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cisco/5.%20All.csv
 question:
 - p: 'Дана квадратная матрица n × n. Поверните её на 90° по часовой стрелке на месте, без выделения второй матрицы такого же размера. Пример: [[1, 2, 3], [4, 5, 6], [7, 8, 9]] → [[7, 4, 1], [8, 5, 2], [9, 6, 3]]; [[1, 2], [3, 4]] → [[3, 1], [4, 2]]; матрица [[5]] и пустая матрица остаются без изменений.'
 answer:

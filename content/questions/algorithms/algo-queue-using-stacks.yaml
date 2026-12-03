@@ -2,7 +2,9 @@ slug: algo-queue-using-stacks
 title: "Очередь на двух стеках"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+  - company: salesforce
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/salesforce_alltime.csv
 question:
   - p: "Реализуйте очередь (FIFO) с операциями push, pop и peek, имея в распоряжении только стеки (LIFO)."
 answer:

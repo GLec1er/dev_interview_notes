@@ -2,7 +2,9 @@ slug: algo-four-sum-two-pointers
 title: 'Четвёрки с заданной суммой: два указателя'
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: cloudflare
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Cloudflare/5.%20All.csv
 question:
 - p: 'Дан массив целых чисел и число target. Найдите все различные четвёрки значений (по значениям, не по позициям) с суммой target. Каждая четвёрка выводится по возрастанию, список четвёрок — в лексикографическом порядке. Примеры: [1, 0, −1, 0, −2, 2], target 0 → [[−2, −1, 1, 2], [−2, 0, 0, 2], [−1, 0, 0, 1]]; [2, 2, 2, 2, 2], target 8 → [[2, 2, 2, 2]]; меньше четырёх элементов → [].'
 answer:

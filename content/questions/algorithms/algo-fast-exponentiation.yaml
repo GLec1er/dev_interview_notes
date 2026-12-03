@@ -2,7 +2,9 @@ slug: algo-fast-exponentiation
 title: "Быстрое возведение в степень"
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+  - company: asana
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/asana_alltime.csv
 question:
   - p: "Реализуйте возведение числа в целую степень быстрее, чем n умножений. Как считать степень по модулю?"
 answer:

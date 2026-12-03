@@ -2,7 +2,9 @@ slug: algo-sliding-window-maximum
 title: "Максимум в каждом окне фиксированной длины"
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+  - company: oracle
+    source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Oracle/5.%20All.csv
 question:
   - p: "Дан массив и размер окна k. Окно сдвигается по массиву слева направо на один шаг. Нужно выдать максимум для каждого положения окна."
 answer:

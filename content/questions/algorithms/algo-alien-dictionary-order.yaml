@@ -2,7 +2,13 @@ slug: algo-alien-dictionary-order
 title: Восстановить порядок букв чужого алфавита
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: uber
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Uber/5.%20All.csv
+- company: pinterest
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/pinterest_alltime.csv
+- company: airbnb
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Airbnb/5.%20All.csv
 question:
 - p: 'Дан список слов, отсортированных лексикографически по порядку букв неизвестного алфавита. Восстановите порядок всех встречающихся букв. Если подходящих порядков несколько, верните лексикографически наименьший в обычном алфавите; если слова противоречат друг другу (цикл) или более длинное слово стоит перед своим префиксом, верните пустую строку. Пример: ["wrt", "wrf", "er", "ett", "rftt"] → "wertf"; ["z", "x", "z"] → ""; ["abc", "ab"] → ""; ["a"] → "a".'
 answer:

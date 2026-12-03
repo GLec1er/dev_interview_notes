@@ -5,6 +5,8 @@ difficulty: medium
 companies:
 - company: epam
   source: https://www.fastprep.io/problems/epam-permutations
+- company: workday
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Workday/5.%20All.csv
 question:
   - p: "Дан массив различных чисел. Верните все возможные перестановки."
 answer:

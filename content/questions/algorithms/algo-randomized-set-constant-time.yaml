@@ -2,7 +2,11 @@ slug: algo-randomized-set-constant-time
 title: Множество с вставкой, удалением и случайным элементом за O(1)
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: databricks
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/databricks_alltime.csv
+- company: bloomberg
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Bloomberg/5.%20All.csv
 question:
 - p: 'Реализуйте структуру с операциями insert(x), remove(x) и get_random(). insert и remove возвращают True, если множество изменилось, и False иначе. get_random возвращает случайный элемент, причём все элементы равновероятны. Все операции — за O(1) в среднем. Примеры: insert(1) → True, insert(1) → False, remove(2) → False, insert(2) → True, get_random ∈ {1, 2}, remove(1) → True, get_random → 2.'
 answer:
