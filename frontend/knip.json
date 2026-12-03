@@ -11,10 +11,7 @@
   ],
   "ignoreDependencies": [
     "@fontsource-variable/inter",
-    "@fontsource-variable/jetbrains-mono",
-    "@hookform/resolvers",
-    "date-fns",
-    "react-hook-form"
+    "@fontsource-variable/jetbrains-mono"
   ],
   "rules": {
     "exports": "off",
