@@ -1,0 +1,116 @@
+import type { AIReview, Question } from '../../types';
+
+/** Самооценка, когда ИИ не используется (или в дополнение к нему). */
+export type SelfMark = 'knew' | 'partial' | 'missed';
+
+export interface QuestionResult {
+  answer: string;
+  review?: AIReview;
+  /** Текст, который проверял ИИ: если ответ потом правили, оценка относится к старой версии. */
+  reviewedAnswer?: string;
+  self?: SelfMark;
+}
+
+export interface InterviewOptions {
+  /** 0 — все подходящие вопросы. */
+  count: number;
+  order: 'random' | 'sequential';
+  difficulty: '' | 'easy' | 'medium' | 'hard';
+  onlyNew: boolean;
+}
+
+export interface InterviewSession {
+  v: 1;
+  ids: string[];
+  startedAt: number;
+  finishedAt?: number;
+  options: InterviewOptions;
+  results: Record<string, QuestionResult>;
+}
+
+export const DEFAULT_OPTIONS: InterviewOptions = { count: 10, order: 'random', difficulty: '', onlyNew: true };
+/** Порог «вопрос освоен» по шкале ИИ 0..10. */
+export const STRONG_SCORE = 8;
+export const WEAK_SCORE = 7;
+
+const storageKey = (companyId: string) => `interview:v1:${companyId}`;
+
+/** Сессия переживает перезагрузку и выход со страницы; хранилище может быть недоступно. */
+export const loadSession = (companyId: string | undefined): InterviewSession | null => {
+  if (!companyId) return null;
+  try {
+    const raw = window.localStorage.getItem(storageKey(companyId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as InterviewSession;
+    return parsed?.v === 1 && Array.isArray(parsed.ids) && parsed.results ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveSession = (companyId: string | undefined, session: InterviewSession | null) => {
+  if (!companyId) return;
+  try {
+    if (session) window.localStorage.setItem(storageKey(companyId), JSON.stringify(session));
+    else window.localStorage.removeItem(storageKey(companyId));
+  } catch {
+    /* приватный режим или переполнение: сессия живёт только в памяти */
+  }
+};
+
+/** Вопросы, подходящие под фильтры (без ограничения количества). */
+export const eligibleQuestions = (questions: Question[], options: InterviewOptions, completed: Set<string>) =>
+  questions.filter(
+    (q) => (!options.difficulty || q.difficulty === options.difficulty) && (!options.onlyNew || !completed.has(q.id)),
+  );
+
+export const buildPlan = (
+  questions: Question[],
+  options: InterviewOptions,
+  completed: Set<string>,
+  random: () => number = Math.random,
+): string[] => {
+  const ids = eligibleQuestions(questions, options, completed).map((q) => q.id);
+  if (options.order === 'random') {
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+  }
+  return options.count > 0 ? ids.slice(0, options.count) : ids;
+};
+
+export const newSession = (ids: string[], options: InterviewOptions, now = Date.now()): InterviewSession => ({
+  v: 1,
+  ids,
+  startedAt: now,
+  options,
+  results: {},
+});
+
+export type Outcome = 'strong' | 'ok' | 'weak' | 'skipped';
+
+/** Итог по вопросу: оценка ИИ важнее самооценки. */
+export const outcomeOf = (result: QuestionResult | undefined): Outcome => {
+  if (result?.review) {
+    if (result.review.score >= STRONG_SCORE) return 'strong';
+    return result.review.score >= WEAK_SCORE ? 'ok' : 'weak';
+  }
+  if (result?.self === 'knew') return 'strong';
+  if (result?.self === 'partial') return 'weak';
+  if (result?.self === 'missed') return 'weak';
+  return result?.answer.trim() ? 'ok' : 'skipped';
+};
+
+export const summarize = (session: InterviewSession) => {
+  const results = session.ids.map((id) => ({ id, result: session.results[id], outcome: outcomeOf(session.results[id]) }));
+  const scores = results.map((r) => r.result?.review?.score).filter((s): s is number => typeof s === 'number');
+  return {
+    results,
+    answered: results.filter((r) => r.result?.answer.trim() || r.result?.self).length,
+    reviewed: scores.length,
+    average: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
+    weakIds: results.filter((r) => r.outcome === 'weak' || r.outcome === 'skipped').map((r) => r.id),
+    strongIds: results.filter((r) => r.outcome === 'strong').map((r) => r.id),
+  };
+};

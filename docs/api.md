@@ -49,6 +49,8 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
 | `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
 | `GET` | `/me/progress` | Authenticated | Выполненные и избранные вопросы текущего пользователя (только видимые ему) |
+| `GET` | `/me/ai-review/status` | Authenticated | Включена ли ИИ-проверка и сколько проверок осталось на сегодня (UTC) |
+| `POST` | `/questions/{question_id}/ai-review` | Authenticated | Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |

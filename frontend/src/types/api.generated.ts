@@ -274,6 +274,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ai-review/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Review Status
+         * @description Включена ли ИИ-проверка и сколько проверок осталось на сегодня (UTC)
+         */
+        get: operations["get_ai_review_status_api_v1_me_ai_review_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -473,6 +493,26 @@ export interface paths {
          * @description Удаление вопроса по ID
          */
         delete: operations["delete_question_api_v1_questions__question_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/questions/{question_id}/ai-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Answer
+         * @description Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется.
+         */
+        post: operations["review_answer_api_v1_questions__question_id__ai_review_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -906,6 +946,51 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AIReviewRequest */
+        AIReviewRequest: {
+            /**
+             * Answer
+             * @description Ответ кандидата
+             */
+            answer: string;
+        };
+        /** AIReviewResponse */
+        AIReviewResponse: {
+            /** Daily Limit */
+            daily_limit: number;
+            /** Follow Up */
+            follow_up: string;
+            /** Gaps */
+            gaps: string[];
+            /** Improved Answer */
+            improved_answer: string;
+            /** Mistakes */
+            mistakes: string[];
+            /** Model */
+            model: string;
+            /**
+             * Score
+             * @description Оценка 0..10
+             */
+            score: number;
+            /** Strengths */
+            strengths: string[];
+            /** Summary */
+            summary: string;
+            /** Used Today */
+            used_today: number;
+        };
+        /** AIReviewStatus */
+        AIReviewStatus: {
+            /** Daily Limit */
+            daily_limit: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Model */
+            model: string | null;
+            /** Used Today */
+            used_today: number;
+        };
         /**
          * AnswerCreate
          * @description Схема для создания ответа.
@@ -2966,6 +3051,26 @@ export interface operations {
             };
         };
     };
+    get_ai_review_status_api_v1_me_ai_review_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReviewStatus"];
+                };
+            };
+        };
+    };
     get_my_progress_api_v1_me_progress_get: {
         parameters: {
             query?: never;
@@ -3422,6 +3527,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    review_answer_api_v1_questions__question_id__ai_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIReviewResponse"];
+                };
+            };
+            /** @description Предыдущая проверка ещё идёт */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Суточный лимит исчерпан */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Провайдер ИИ не ответил или вернул неполный ответ */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ИИ-проверка не настроена */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

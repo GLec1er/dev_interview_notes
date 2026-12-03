@@ -49,6 +49,8 @@ MATRIX = {
     ("GET", "/api/v1/questions/{question_id}/is-favorited"): (401, 200, 200),
     ("GET", "/api/v1/questions/favorites/list"): (401, 200, 200),
     ("GET", "/api/v1/me/progress"): (401, 200, 200),
+    ("GET", "/api/v1/me/ai-review/status"): (401, 200, 200),
+    ("POST", "/api/v1/questions/{question_id}/ai-review"): (401, 422, 422),
     ("GET", "/api/v1/roadmaps/"): (200, 200, 200),
     ("GET", "/api/v1/roadmaps/professions"): (200, 200, 200),
     ("GET", "/api/v1/roadmaps/profession/{profession}"): (200, 200, 200),

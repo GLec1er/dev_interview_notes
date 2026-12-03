@@ -1,61 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Container,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Divider,
-  LinearProgress,
-  Rating,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Box, Button, Chip, CircularProgress, Container, Divider, LinearProgress, Stack, Typography } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
   ArrowForward as ArrowForwardIcon,
   CheckCircle as CheckCircleIcon,
   QuizOutlined as QuizIcon,
   ScheduleOutlined as ScheduleIcon,
-  VisibilityOffOutlined as VisibilityOffIcon,
-  VisibilityOutlined as VisibilityIcon,
 } from '@mui/icons-material';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { CategoryChip, DifficultyChip, EmptyState } from '../components/ui';
 import { ContentRenderer } from '../components/ContentRenderer';
-import { useCompanyQuestionsWithContent, useInterviewCard, usePrefetchQuestion } from '../queries/interview';
-import { useProgress } from '../queries/progress';
+import { AnswerPanel } from '../components/interview/AnswerPanel';
+import { InterviewResults } from '../components/interview/InterviewResults';
+import { InterviewSetup } from '../components/interview/InterviewSetup';
+import { ScoreBadge } from '../components/interview/ScoreBadge';
+import {
+  buildPlan,
+  DEFAULT_OPTIONS,
+  type InterviewOptions,
+  type InterviewSession,
+  loadSession,
+  newSession,
+  type QuestionResult,
+  saveSession,
+} from '../components/interview/session';
+import { formatElapsed } from '../components/interview/time';
+import { useAIReviewStatus, useCompanyQuestionsWithContent, useInterviewCard, usePrefetchQuestion } from '../queries/interview';
+import { useProgress, useToggleCompleted } from '../queries/progress';
 import { radius, useTokens } from '../theme/tokens';
 import type { Question } from '../types';
 
-const RATING_HINTS: Record<number, string> = {
-  1: 'Нужно больше практики — рекомендуем пересмотреть теорию',
-  2: 'Есть пробелы — продолжайте практиковаться',
-  3: 'Хороший уровень — нужна шлифовка',
-  4: 'Отличная подготовка — осталось совсем чуть-чуть',
-  5: 'Превосходно! Вы готовы к собеседованию',
-};
-
-const formatElapsed = (totalSeconds: number) => {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const mm = String(minutes).padStart(2, '0');
-  const ss = String(seconds).padStart(2, '0');
-  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
-};
-
-/** Время с начала собеседования. Только для отображения, никуда не сохраняется. */
-const ElapsedTimer = () => {
+/** Время с начала собеседования: считается от startedAt сессии, переживает перезагрузку. */
+const ElapsedTimer = ({ startedAt }: { startedAt: number }) => {
   const { c } = useTokens();
-  const [seconds, setSeconds] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -79,51 +60,28 @@ const ElapsedTimer = () => {
       }}
     >
       <ScheduleIcon sx={{ fontSize: 16 }} />
-      {formatElapsed(seconds)}
+      {formatElapsed(Math.floor((now - startedAt) / 1000))}
     </Box>
   );
 };
 
 interface QuestionViewProps {
   question: Question;
-  /** Полный вопрос с ответами: приходит лениво, пока null — показываем загрузку. */
-  full: Question | undefined;
-  answersLoading: boolean;
-  answersFailed: boolean;
+  result: QuestionResult | undefined;
+  onChange: (patch: Partial<QuestionResult>) => void;
 }
 
-/** Состояние «ответ открыт» живёт внутри и сбрасывается при смене вопроса через `key`. */
-const QuestionView = ({ question, full, answersLoading, answersFailed }: QuestionViewProps) => {
+const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   const { c } = useTokens();
-  const [showAnswer, setShowAnswer] = useState(false);
-  const [isAnswered, setIsAnswered] = useState(false);
-  const answerBlocks = full?.answers?.[0]?.content;
-
-  const handleToggleAnswer = () => {
-    setShowAnswer((prev) => !prev);
-    if (!showAnswer && !isAnswered) setIsAnswered(true);
-  };
+  const card = useInterviewCard(question.id);
+  const ai = useAIReviewStatus();
 
   return (
-    <Box
-      sx={{
-        p: { xs: 2.5, sm: 4 },
-        border: `1px solid ${c.border}`,
-        borderRadius: `${radius.lg}px`,
-        backgroundColor: c.surface,
-      }}
-    >
+    <Box sx={{ p: { xs: 2.5, sm: 4 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}>
       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, mb: 2 }}>
         <DifficultyChip difficulty={question.difficulty} />
         {question.category?.name && <CategoryChip name={question.category.name} />}
-        {isAnswered && (
-          <Chip
-            size="small"
-            icon={<CheckCircleIcon />}
-            label="Ответ просмотрен"
-            sx={{ color: c.success, backgroundColor: c.successSoft, borderColor: 'transparent', '& .MuiChip-icon': { color: c.success, fontSize: 14 } }}
-          />
-        )}
+        {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
       </Stack>
 
       <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere', mb: 3 }}>
@@ -142,147 +100,165 @@ const QuestionView = ({ question, full, answersLoading, answersFailed }: Questio
 
       <Divider sx={{ my: 3 }} />
 
-      <Button
-        variant="outlined"
-        onClick={handleToggleAnswer}
-        startIcon={showAnswer ? <VisibilityOffIcon /> : <VisibilityIcon />}
-        aria-expanded={showAnswer}
-        sx={{ width: { xs: '100%', sm: 'auto' } }}
-      >
-        {showAnswer ? 'Скрыть ответ' : 'Показать ответ'}
-      </Button>
-
-      {showAnswer && (
-        <Box sx={{ mt: 3 }}>
-          <Typography variant="overline" component="div" sx={{ color: c.textSubtle, mb: 1 }}>
-            Рекомендуемый ответ
-          </Typography>
-          <Box sx={{ color: c.text }}>
-            {answersLoading ? (
-              <CircularProgress size={20} aria-label="Загрузка ответа" />
-            ) : answersFailed ? (
-              <Typography variant="body2" color="error">
-                Не удалось загрузить ответ. Закройте и откройте его ещё раз.
-              </Typography>
-            ) : answerBlocks && answerBlocks.length > 0 ? (
-              <ContentRenderer blocks={answerBlocks} />
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                Ответ пока не добавлен. Попробуйте найти рекомендуемый ответ самостоятельно.
-              </Typography>
-            )}
-          </Box>
-        </Box>
-      )}
+      <AnswerPanel
+        questionId={question.id}
+        result={result}
+        onChange={onChange}
+        ai={ai.data}
+        answerBlocks={card.data?.answers?.[0]?.content}
+        answersLoading={card.isPending}
+        answersFailed={card.isError}
+      />
     </Box>
   );
 };
 
+const Frame = ({ children }: { children: ReactNode }) => (
+  <Container maxWidth="md" sx={{ pt: { xs: 2, md: 4 }, pb: { xs: 6, md: 10 } }}>
+    {children}
+  </Container>
+);
+
+/**
+ * Режим собеседования по компании.
+ * `/interview/setup` — параметры, `/interview/<n>` — n-й вопрос плана, `/interview/results` — итоги.
+ * План и ответы лежат в localStorage по компании: перезагрузка и выход не теряют прогресс.
+ */
 export const InterviewModePage = () => {
   const navigate = useNavigate();
   const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
   const { c } = useTokens();
 
-  const [ratingDialogOpen, setRatingDialogOpen] = useState(false);
-  const [userRating, setUserRating] = useState<number | null>(null);
-  const [ratingSubmitted, setRatingSubmitted] = useState(false);
-  const ratingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearRatingTimer = () => {
-    if (ratingTimerRef.current) {
-      clearTimeout(ratingTimerRef.current);
-      ratingTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => clearRatingTimer, []);
-
   const questionsQuery = useCompanyQuestionsWithContent(companyId);
   const { completed } = useProgress();
+  const toggleCompleted = useToggleCompleted();
+  const ai = useAIReviewStatus();
   const prefetchQuestion = usePrefetchQuestion();
-  const isLoading = questionsQuery.isPending;
   const questions = useMemo(() => questionsQuery.data ?? [], [questionsQuery.data]);
-  const parsedIndex = parseInt(questionIndex ?? '', 10);
-  // Нечисловой индекс (например `start`) означает «продолжить с первого непройденного».
-  const resumeIndex = Math.max(0, questions.findIndex((q) => !completed.has(q.id)));
-  const currentIndex = Number.isNaN(parsedIndex) ? resumeIndex : parsedIndex;
-  const currentQuestion = questions[currentIndex];
-  const isLast = currentIndex === questions.length - 1;
+  const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
+
+  const [session, setSession] = useState<InterviewSession | null>(() => loadSession(companyId));
+  useEffect(() => saveSession(companyId, session), [companyId, session]);
+
+  const base = `/companies/${companyId}/interview`;
   const questionsUrl = `/companies/${companyId}/questions`;
-  const card = useInterviewCard(currentQuestion?.id);
-  const nextId = questions[currentIndex + 1]?.id;
+  // Старые ссылки /interview/<n> без сессии: весь список компании по порядку
+  const plan = useMemo(
+    () => (session?.ids ?? questions.map((q) => q.id)).filter((id) => byId.has(id)),
+    [session, questions, byId],
+  );
+  const parsedIndex = parseInt(questionIndex ?? '', 10);
+  const currentIndex = Number.isNaN(parsedIndex) ? -1 : parsedIndex;
+  const currentQuestion = byId.get(plan[currentIndex]);
+  const nextId = plan[currentIndex + 1];
 
   useEffect(() => {
     prefetchQuestion(nextId);
   }, [nextId, prefetchQuestion]);
 
-  const handleNextQuestion = () => {
-    if (currentIndex < questions.length - 1) {
-      navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
-    } else {
-      setUserRating(null);
-      setRatingSubmitted(false);
-      setRatingDialogOpen(true);
-    }
+  const updateResult = useCallback(
+    (id: string, patch: Partial<QuestionResult>) =>
+      setSession((prev) => {
+        const s = prev ?? newSession(plan, { ...DEFAULT_OPTIONS, count: 0, order: 'sequential', onlyNew: false });
+        const old = s.results[id] ?? { answer: '' };
+        return { ...s, finishedAt: undefined, results: { ...s.results, [id]: { ...old, ...patch } } };
+      }),
+    [plan],
+  );
+
+  const start = (options: InterviewOptions) => {
+    setSession(newSession(buildPlan(questions, options, completed), options));
+    navigate(`${base}/0`);
   };
 
-  const handlePreviousQuestion = () => {
-    if (currentIndex > 0) {
-      navigate(`/companies/${companyId}/interview/${currentIndex - 1}`);
-    }
+  const finish = () => {
+    setSession((prev) => (prev ? { ...prev, finishedAt: Date.now() } : newSession(plan, DEFAULT_OPTIONS)));
+    navigate(`${base}/results`);
   };
 
-  const closeRatingDialog = () => {
-    clearRatingTimer();
-    setRatingDialogOpen(false);
-  };
-
-  const handleSubmitRating = () => {
-    if (userRating === null) return;
-    setRatingSubmitted(true);
-    clearRatingTimer();
-    ratingTimerRef.current = setTimeout(() => {
-      ratingTimerRef.current = null;
-      setRatingDialogOpen(false);
-      if (currentIndex < questions.length - 1) {
-        navigate(`/companies/${companyId}/interview/${currentIndex + 1}`);
-      } else {
-        navigate(questionsUrl);
-      }
-    }, 1000);
-  };
-
-  if (isLoading) {
+  if (questionsQuery.isPending) {
     return (
-      <Container maxWidth="md" sx={{ pb: { xs: 6, md: 10 } }}>
+      <Frame>
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
           <CircularProgress size={28} />
         </Box>
-      </Container>
+      </Frame>
+    );
+  }
+
+  const backButton = (
+    <Button variant="text" startIcon={<ArrowBackIcon />} onClick={() => navigate(questionsUrl)} sx={{ ml: -1.5, mb: 2, minWidth: 0 }}>
+      К вопросам компании
+    </Button>
+  );
+
+  if (questionIndex === 'setup' || questionIndex === 'start') {
+    return (
+      <Frame>
+        {backButton}
+        {questions.length === 0 ? (
+          <EmptyState icon={<QuizIcon />} title="Нет вопросов" description="У этой компании пока нет вопросов для собеседования." />
+        ) : (
+          <InterviewSetup
+            questions={questions}
+            completed={completed}
+            ai={ai.data}
+            current={session}
+            onStart={start}
+            onResume={() => {
+              const firstOpen = session ? session.ids.findIndex((id) => !session.results[id]?.answer?.trim() && !session.results[id]?.self) : -1;
+              navigate(`${base}/${Math.max(0, firstOpen)}`);
+            }}
+          />
+        )}
+      </Frame>
+    );
+  }
+
+  if (questionIndex === 'results') {
+    if (!session) return <Navigate to={`${base}/setup`} replace />;
+    return (
+      <Frame>
+        <InterviewResults
+          session={session}
+          questions={byId}
+          completed={completed}
+          backTo={questionsUrl}
+          onOpen={(i) => navigate(`${base}/${i}`)}
+          onNew={() => navigate(`${base}/setup`)}
+          onRetry={(ids) => {
+            setSession(newSession(ids, { ...session.options, count: 0 }));
+            navigate(`${base}/0`);
+          }}
+          onMarkCompleted={(ids) => ids.forEach((id) => toggleCompleted.mutate({ id, on: true }))}
+        />
+      </Frame>
     );
   }
 
   if (!currentQuestion) {
     return (
-      <Container maxWidth="md" sx={{ pt: { xs: 3, md: 5 }, pb: { xs: 6, md: 10 } }}>
+      <Frame>
         <EmptyState
           icon={<QuizIcon />}
           title="Вопрос не найден"
           description={questions.length === 0 ? 'У этой компании пока нет вопросов для собеседования.' : undefined}
           action={
-            <Button variant="outlined" onClick={() => navigate(questionsUrl)}>
-              Вернуться к списку
+            <Button variant="outlined" onClick={() => navigate(`${base}/setup`)}>
+              Настроить собеседование
             </Button>
           }
         />
-      </Container>
+      </Frame>
     );
   }
 
-  const progress = ((currentIndex + 1) / questions.length) * 100;
+  const isLast = currentIndex === plan.length - 1;
+  const progress = ((currentIndex + 1) / plan.length) * 100;
+  const currentResult = session?.results[currentQuestion.id];
 
   return (
-    <Container maxWidth="md" sx={{ pt: { xs: 2, md: 4 }, pb: { xs: 6, md: 10 } }}>
+    <Frame>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 2.5 }}>
         <Button
           variant="text"
@@ -292,7 +268,7 @@ export const InterviewModePage = () => {
         >
           Выйти из собеседования
         </Button>
-        <ElapsedTimer />
+        {session && <ElapsedTimer startedAt={session.startedAt} />}
       </Stack>
 
       <Box sx={{ mb: 3 }}>
@@ -301,100 +277,72 @@ export const InterviewModePage = () => {
             Вопрос
           </Typography>
           <Typography variant="body2" sx={{ color: c.text, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-            {currentIndex + 1} / {questions.length}
+            {currentIndex + 1} / {plan.length}
           </Typography>
         </Stack>
         <LinearProgress
           variant="determinate"
           value={progress}
-          aria-label={`Вопрос ${currentIndex + 1} из ${questions.length}`}
+          aria-label={`Вопрос ${currentIndex + 1} из ${plan.length}`}
           sx={{ height: 4, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }}
         />
+        {session && plan.length <= 30 && (
+          <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.5 }} aria-label="Навигация по вопросам">
+            {plan.map((id, i) => {
+              const r = session.results[id];
+              const done = Boolean(r?.answer?.trim() || r?.self);
+              return (
+                <Box
+                  key={id}
+                  component="button"
+                  type="button"
+                  aria-label={`Вопрос ${i + 1}${done ? ', есть ответ' : ''}`}
+                  aria-current={i === currentIndex ? 'step' : undefined}
+                  onClick={() => navigate(`${base}/${i}`)}
+                  sx={{
+                    all: 'unset',
+                    cursor: 'pointer',
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    border: `1px solid ${i === currentIndex ? c.accent : c.borderStrong}`,
+                    backgroundColor: done ? c.accent : 'transparent',
+                    '&:focus-visible': { outline: `2px solid ${c.accent}`, outlineOffset: 2 },
+                  }}
+                />
+              );
+            })}
+          </Stack>
+        )}
       </Box>
 
       <QuestionView
-        key={currentIndex}
+        key={currentQuestion.id}
         question={currentQuestion}
-        full={card.data}
-        answersLoading={card.isPending}
-        answersFailed={card.isError}
+        result={currentResult}
+        onChange={(patch) => updateResult(currentQuestion.id, patch)}
       />
 
-      <Stack direction="row" spacing={1.5} justifyContent="space-between" sx={{ mt: 3 }}>
+      <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ mt: 3 }}>
         <Button
           variant="outlined"
           size="large"
           startIcon={<ArrowBackIcon />}
-          onClick={handlePreviousQuestion}
+          onClick={() => navigate(`${base}/${currentIndex - 1}`)}
           disabled={currentIndex === 0}
         >
           Назад
         </Button>
+        {currentResult?.review && <ScoreBadge score={currentResult.review.score} size="sm" />}
         <Button
           variant="contained"
           size="large"
           endIcon={isLast ? <CheckCircleIcon /> : <ArrowForwardIcon />}
-          onClick={handleNextQuestion}
+          onClick={() => (isLast ? finish() : navigate(`${base}/${currentIndex + 1}`))}
         >
-          {isLast ? 'Завершить' : 'Далее'}
+          {isLast ? 'Итоги' : 'Далее'}
         </Button>
       </Stack>
-
-      <Dialog open={ratingDialogOpen} onClose={closeRatingDialog} maxWidth="xs" fullWidth>
-        <DialogTitle>{ratingSubmitted ? 'Спасибо за оценку!' : 'Оцените вашу подготовку'}</DialogTitle>
-        <DialogContent>
-          {!ratingSubmitted ? (
-            <Stack spacing={2.5}>
-              <Typography variant="body2" color="text.secondary">
-                Как, по вашему мнению, вы ответили на все вопросы этой компании?
-              </Typography>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                <Rating
-                  value={userRating}
-                  onChange={(_, value) => setUserRating(value)}
-                  size="large"
-                  sx={{
-                    '& .MuiRating-iconFilled': { color: c.warning },
-                    '& .MuiRating-iconEmpty': { color: c.borderStrong },
-                  }}
-                />
-              </Box>
-              <Box
-                sx={{
-                  p: 1.5,
-                  border: `1px solid ${c.border}`,
-                  borderRadius: `${radius.md}px`,
-                  backgroundColor: c.surface2,
-                }}
-              >
-                <Typography variant="body2" color="text.secondary">
-                  {userRating ? RATING_HINTS[userRating] : 'Выберите оценку вашей подготовки'}
-                </Typography>
-              </Box>
-            </Stack>
-          ) : (
-            <Box sx={{ textAlign: 'center', py: 2 }}>
-              <CheckCircleIcon sx={{ fontSize: 40, color: c.success, mb: 1.5 }} />
-              <Typography variant="h6" sx={{ mb: 0.5 }}>
-                Ваша оценка: {userRating} / 5
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Возвращаемся к списку вопросов…
-              </Typography>
-            </Box>
-          )}
-        </DialogContent>
-        {!ratingSubmitted && (
-          <DialogActions>
-            <Button variant="outlined" onClick={closeRatingDialog}>
-              Отмена
-            </Button>
-            <Button variant="contained" onClick={handleSubmitRating} disabled={userRating === null}>
-              Оценить
-            </Button>
-          </DialogActions>
-        )}
-      </Dialog>
-    </Container>
+    </Frame>
   );
 };

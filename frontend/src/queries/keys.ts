@@ -3,6 +3,7 @@ export const keys = {
   me: ['auth', 'me'] as const,
   progress: ['progress'] as const,
   stats: ['stats'] as const,
+  aiReviewStatus: ['ai-review', 'status'] as const,
   categories: (opts: object = {}) => ['categories', opts] as const,
   questions: {
     all: ['questions'] as const,

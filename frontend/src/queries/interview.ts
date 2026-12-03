@@ -1,7 +1,8 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import api from '../services/api';
-import type { Question, QuestionListResponse } from '../types';
+import type { AIReview, AIReviewStatus, Question, QuestionListResponse } from '../types';
 import { keys } from './keys';
 
 const PAGE_SIZE = 100;
@@ -41,4 +42,34 @@ export const usePrefetchQuestion = () => {
   return useCallback((id: string | undefined) => {
     if (id) void qc.prefetchQuery({ ...questionQuery(id), staleTime: 60_000 });
   }, [qc]);
+};
+
+/** Включена ли ИИ-проверка и сколько проверок осталось на сегодня. */
+export const useAIReviewStatus = () =>
+  useQuery({
+    queryKey: keys.aiReviewStatus,
+    staleTime: 30_000,
+    queryFn: async ({ signal }): Promise<AIReviewStatus> => (await api.get<AIReviewStatus>('/me/ai-review/status', { signal })).data,
+  });
+
+/** ИИ-оценка ответа. Модель думает до ~45 с, поэтому таймаут больше общего. */
+export const useAIReview = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ questionId, answer }: { questionId: string; answer: string }): Promise<AIReview> =>
+      (await api.post<AIReview>(`/questions/${questionId}/ai-review`, { answer }, { timeout: 70_000 })).data,
+    onSuccess: (review) =>
+      qc.setQueryData<AIReviewStatus>(keys.aiReviewStatus, (old) => (old ? { ...old, used_today: review.used_today, daily_limit: review.daily_limit } : old)),
+    onError: () => void qc.invalidateQueries({ queryKey: keys.aiReviewStatus }),
+  });
+};
+
+export const aiReviewErrorMessage = (err: unknown): string => {
+  if (isAxiosError(err)) {
+    const detail = (err.response?.data as { detail?: unknown } | undefined)?.detail;
+    if (typeof detail === 'string' && err.response && err.response.status !== 422) return detail;
+    if (err.response?.status === 422) return 'Ответ пустой или длиннее 5000 символов.';
+    if (err.code === 'ECONNABORTED') return 'ИИ отвечает слишком долго. Попробуйте ещё раз.';
+  }
+  return 'Не удалось проверить ответ. Попробуйте ещё раз.';
 };
