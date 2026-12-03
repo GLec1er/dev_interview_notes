@@ -5,6 +5,8 @@ difficulty: easy
 companies:
   - company: intel
     source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/intel_alltime.csv
+  - company: tripadvisor
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
   - p: "Дана голова односвязного списка. Нужно развернуть его и вернуть новую голову."
 answer:

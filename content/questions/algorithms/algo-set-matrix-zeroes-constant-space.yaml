@@ -2,7 +2,9 @@ slug: algo-set-matrix-zeroes-constant-space
 title: Обнулить строки и столбцы с нулями за O(1) памяти
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: tripadvisor
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
 - p: 'Если в матрице есть элемент 0, обнулите всю его строку и весь его столбец. Изменение выполняется на месте; дополнительная память должна быть O(1), то есть множества строк и столбцов с нулями использовать нельзя. Нули, появившиеся в результате обнуления, на другие строки и столбцы не влияют. Пример: [[1, 1, 1], [1, 0, 1], [1, 1, 1]] → [[1, 0, 1], [0, 0, 0], [1, 0, 1]]; [[0, 1], [1, 1]] → [[0, 0], [0, 1]].'
 answer:

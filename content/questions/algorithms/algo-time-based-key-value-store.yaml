@@ -13,6 +13,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/OpenAI/5.%20All.csv
 - company: lyft
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
+- company: instacart
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Instacart/5.%20All.csv
 question:
 - p: 'Реализуйте структуру с двумя операциями: set(key, value, timestamp) сохраняет значение ключа на момент времени, get(key, timestamp) возвращает значение, сохранённое с наибольшей отметкой времени не больше запрошенной; если такой нет, верните пустую строку. Отметки времени для одного ключа при вызовах set не убывают; равные отметки перезаписывают друг друга (побеждает последняя запись). Пример: set("a", "x", 1), set("a", "y", 4): get("a", 3) → "x", get("a", 4) → "y", get("a", 0) → "", get("b", 9) → "".'
 answer:

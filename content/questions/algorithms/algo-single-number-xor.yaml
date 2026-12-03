@@ -2,7 +2,9 @@ slug: algo-single-number-xor
 title: "Найти число без пары с помощью XOR"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: revolut
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Revolut/5.%20All.csv
 question:
   - p: "В массиве каждое число встречается дважды, кроме одного. Найдите это число за линейное время и константную память."
 answer:

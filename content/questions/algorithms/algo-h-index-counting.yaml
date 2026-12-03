@@ -2,7 +2,9 @@ slug: algo-h-index-counting
 title: h-индекс по счётчикам цитирований
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: tripadvisor
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
 - p: 'Дан массив citations: число цитирований каждой из n статей автора (неотрицательные целые, до 10^9). h-индекс — наибольшее h, такое что хотя бы h статей имеют не менее h цитирований каждая. Верните h-индекс. Пример: [3,0,6,1,5] → 3; [1,3,1] → 1; [0,0] → 0; [10,10,10,10] → 4; [] → 0. Решите за O(n) без сортировки.'
 answer:

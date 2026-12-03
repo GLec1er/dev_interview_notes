@@ -9,6 +9,8 @@ companies:
   source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/goldman-sachs_alltime.csv
 - company: dropbox
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Dropbox/5.%20All.csv
+- company: applied-intuition
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Applied%20Intuition/5.%20All.csv
 question:
 - p: 'Дано прямоугольное поле из 0 (мёртвая клетка) и 1 (живая). За один шаг все клетки обновляются одновременно: живая клетка с двумя или тремя живыми соседями (из восьми) остаётся живой, иначе умирает; мёртвая клетка ровно с тремя живыми соседями оживает. За границей поля клетки считаются мёртвыми. Обновите поле на месте без копии всего поля. Пример: [[0, 1, 0], [0, 0, 1], [1, 1, 1], [0, 0, 0]] → [[0, 0, 0], [1, 0, 1], [0, 1, 1], [0, 1, 0]].'
 answer:

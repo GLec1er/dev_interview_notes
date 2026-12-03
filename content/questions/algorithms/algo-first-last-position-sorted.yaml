@@ -2,7 +2,11 @@ slug: algo-first-last-position-sorted
 title: Первая и последняя позиция значения в отсортированном массиве
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: instacart
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Instacart/5.%20All.csv
+- company: applied-intuition
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Applied%20Intuition/5.%20All.csv
 question:
 - p: 'Дан отсортированный по неубыванию массив целых чисел и число target. Верните индексы первого и последнего вхождения target в виде [first, last]; если значения нет, верните [-1, -1]. Решение должно работать за O(log n). Пример: [5, 7, 7, 8, 8, 10], target=8 → [3, 4]; target=6 → [-1, -1]; [] → [-1, -1]; [2, 2, 2], target=2 → [0, 2].'
 answer:

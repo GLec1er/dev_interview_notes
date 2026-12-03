@@ -2,7 +2,9 @@ slug: algo-climbing-stairs
 title: "Сколько способов подняться по лестнице за 1 или 2 шага?"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: tripadvisor
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
   - p: "Лестница из n ступенек. За один ход можно подняться на 1 или на 2 ступеньки. Сколькими способами можно добраться до верха?"
 answer:

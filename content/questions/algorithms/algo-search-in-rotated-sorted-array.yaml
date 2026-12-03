@@ -5,6 +5,8 @@ difficulty: hard
 companies:
   - company: autodesk
     source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Autodesk/5.%20All.csv
+  - company: tripadvisor
+    source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
   - p: "Отсортированный массив без дубликатов был циклически сдвинут на неизвестное число позиций. Найдите индекс заданного значения за O(log n)."
 answer:
