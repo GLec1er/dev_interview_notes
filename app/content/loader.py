@@ -28,6 +28,14 @@ CODE_LANGUAGES = {
 }
 # Короче этого ответ считается заготовкой, а не разбором.
 MIN_ANSWER_CHARS = 600
+# Картинки лежат в content/images/ и отдаются API по адресу {API_PREFIX}/media/<путь>.
+IMAGES_DIR = "images"
+MEDIA_URL_PREFIX = "media/"
+IMAGE_PATH_RE = re.compile(
+    r"^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*\.(png|jpe?g|webp|svg|gif)$"
+)
+BLOCK_KINDS = ("p", "h", "code", "info", "warning", "image", "diagram")
+TEXT_KINDS = ("p", "h", "code", "info", "warning")
 
 
 class Strict(BaseModel):
@@ -50,27 +58,44 @@ class CompanyEntry(Strict):
 
 
 class Block(Strict):
-    """Блок контента в авторском формате: ровно одно из p / h / code / info / warning."""
+    """Блок контента в авторском формате: ровно одно из p / h / code / info / warning / image / diagram."""
 
     p: str | None = None
     h: str | None = None
     code: str | None = None
     info: str | None = None
     warning: str | None = None
+    # image: путь внутри content/images/ (например python/names-and-objects.svg), alt обязателен
+    image: str | None = None
+    # diagram: схема в синтаксисе Mermaid (flowchart, sequenceDiagram, ...), рисуется в браузере
+    diagram: str | None = None
+    alt: str | None = None
+    caption: str | None = None
     lang: str | None = None
     runnable: bool = False
     expect: str | None = None
 
     @model_validator(mode="after")
     def check_kind(self) -> Block:
-        kinds = [k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None]
+        kinds = [k for k in BLOCK_KINDS if getattr(self, k) is not None]
         if len(kinds) != 1:
             raise ValueError(
-                f"блок должен содержать ровно один из p/h/code/info/warning, найдено: {kinds}"
+                f"блок должен содержать ровно один из {'/'.join(BLOCK_KINDS)}, найдено: {kinds}"
             )
         text = getattr(self, kinds[0])
         if not text.strip():
             raise ValueError(f"пустой блок {kinds[0]}")
+        if self.image is not None:
+            if not IMAGE_PATH_RE.match(self.image):
+                raise ValueError(
+                    "image: путь внутри content/images/ из a-z, 0-9, -, _ и расширение png/jpg/webp/svg/gif"
+                )
+            if not (self.alt and self.alt.strip()):
+                raise ValueError("image: нужен alt — текстовое описание картинки")
+        elif self.alt is not None:
+            raise ValueError("alt допустим только в image-блоке")
+        if self.caption is not None and self.image is None and self.diagram is None:
+            raise ValueError("caption допустим только в image- и diagram-блоках")
         if self.code is not None:
             if self.lang not in CODE_LANGUAGES:
                 raise ValueError(f"code-блок: lang должен быть одним из {sorted(CODE_LANGUAGES)}")
@@ -84,9 +109,12 @@ class Block(Strict):
 
     @property
     def kind(self) -> str:
-        return next(
-            k for k in ("p", "h", "code", "info", "warning") if getattr(self, k) is not None
-        )
+        return next(k for k in BLOCK_KINDS if getattr(self, k) is not None)
+
+    @property
+    def text_chars(self) -> int:
+        """Длина текста блока для проверки объёма ответа (картинки и схемы не считаются)."""
+        return len(getattr(self, self.kind)) if self.kind in TEXT_KINDS else 0
 
     def to_api(self) -> dict[str, Any]:
         if self.p is not None:
@@ -97,6 +125,16 @@ class Block(Strict):
             return {"type": "code", "data": {"code": self.code.rstrip("\n"), "language": self.lang}}
         if self.info is not None:
             return {"type": "info", "data": {"text": self.info.strip()}}
+        if self.image is not None:
+            data = {"url": MEDIA_URL_PREFIX + self.image, "alt": self.alt.strip()}
+            if self.caption:
+                data["caption"] = self.caption.strip()
+            return {"type": "image", "data": data}
+        if self.diagram is not None:
+            data = {"code": self.diagram.strip()}
+            if self.caption:
+                data["caption"] = self.caption.strip()
+            return {"type": "diagram", "data": data}
         return {"type": "warning", "data": {"text": self.warning.strip()}}
 
 
@@ -140,6 +178,7 @@ class Content:
     questions: list[QuestionEntry] = field(default_factory=list)
     roadmaps: list[RoadmapEntry] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    root: Path | None = None
 
     def company_names(self) -> dict[str, str]:
         return {c.slug: c.name for c in self.companies}
@@ -172,7 +211,7 @@ def _parse(model, data, where: str, errors: list[str]):
 
 
 def load_content(root: Path = CONTENT_DIR) -> Content:
-    content = Content()
+    content = Content(root=root)
     errors = content.errors
 
     for i, raw in enumerate(_load_yaml_safe(root / "categories.yaml", root, errors) or []):
@@ -257,12 +296,15 @@ def _cross_check(content: Content) -> None:
                 errors.append(f"{where}: неизвестная компания {c}")
         if q.answer[0].kind != "p":
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
-        answer_chars = sum(len(getattr(b, b.kind)) for b in q.answer)
+        answer_chars = sum(b.text_chars for b in q.answer)
         if answer_chars < MIN_ANSWER_CHARS:
             errors.append(
                 f"{where}: ответ слишком короткий ({answer_chars} < {MIN_ANSWER_CHARS} символов)"
             )
         for part, blocks in (("question", q.question), ("answer", q.answer)):
+            for b in blocks:
+                if b.image and content.root and not (content.root / IMAGES_DIR / b.image).is_file():
+                    errors.append(f"{where}: {part}: нет файла {IMAGES_DIR}/{b.image}")
             try:
                 validate_content_structure([b.to_api() for b in blocks])
             except ValueError as e:
