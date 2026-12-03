@@ -58,6 +58,7 @@ def make_catalog(root: Path, *, title="Что такое GIL в Python?", extra_
             answer:
               - p: "{LONG}"
               - h: Детали
+              - p: "| Было | Стало |\\n|---|---|\\n| 1 | 2 |"
             """,
         )
     write(

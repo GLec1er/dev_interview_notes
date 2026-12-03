@@ -56,6 +56,21 @@ describe('image and diagram blocks', () => {
     expect(screen.getByRole('img', { name: 'Поток' })).toBeInTheDocument();
   });
 
+  it('keeps a wide diagram readable: scrolls instead of shrinking below 70%', async () => {
+    render_.mockResolvedValueOnce({ svg: '<svg data-testid="wide-svg" viewBox="0 0 1000 120"><text>A</text></svg>' });
+    renderBlocks([{ type: 'diagram', data: { code: 'flowchart LR\n  A --> B --> C --> D' } }]);
+    const svg = await screen.findByTestId('wide-svg', {}, { timeout: 5000 });
+    expect(getComputedStyle(svg).minWidth).toBe('700px');
+    expect(getComputedStyle(screen.getByRole('img', { name: 'Схема' })).overflowX).toBe('auto');
+  });
+
+  it('does not stretch a narrow diagram beyond its natural width', async () => {
+    render_.mockResolvedValueOnce({ svg: '<svg data-testid="narrow-svg" viewBox="0 0 168 615"><text>A</text></svg>' });
+    renderBlocks([{ type: 'diagram', data: { code: 'flowchart TB\n  A --> B --> C' } }]);
+    const svg = await screen.findByTestId('narrow-svg', {}, { timeout: 5000 });
+    expect(getComputedStyle(svg).maxWidth).toMatch(/min\(100%, 168px\)/);
+  });
+
   it('falls back to the diagram source when mermaid cannot parse it', async () => {
     render_.mockRejectedValueOnce(new Error('Parse error'));
     renderBlocks([{ type: 'diagram', data: { code: 'flowchart ??' } }]);

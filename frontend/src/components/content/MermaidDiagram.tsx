@@ -46,6 +46,18 @@ const renderSvg = async (id: string, code: string, mode: ThemeMode) => {
   return svg;
 };
 
+/** Минимальный масштаб схемы в статье: шрифт 15px не мельче ~10.5px. */
+const MIN_SCALE = 0.7;
+/** Во весь экран схема увеличивается не больше чем в MAX_ZOOM раз от натуральной ширины. */
+const MAX_ZOOM = 1.6;
+
+/** Ширина схемы в её собственных единицах (viewBox), по ней считаем допустимое сжатие. */
+const svgNaturalWidth = (svg: string): number | undefined => {
+  const m = svg.match(/viewBox="[\d.-]+[\s,]+[\d.-]+[\s,]+([\d.]+)/);
+  const w = m ? Number(m[1]) : NaN;
+  return Number.isFinite(w) && w > 0 ? w : undefined;
+};
+
 interface MermaidDiagramProps {
   code: string;
   caption?: string;
@@ -81,12 +93,26 @@ const MermaidDiagram = ({ code, caption }: MermaidDiagramProps) => {
     return <Box aria-busy sx={{ my: 3, height: 180, borderRadius: `${radius.lg}px`, border: `1px solid ${c.border}`, bgcolor: c.surface }} />;
   }
 
+  // Широкую схему не ужимаем до нечитаемого шрифта: ниже MIN_SCALE она прокручивается по горизонтали.
+  // Узкую не растягиваем шире натуральной ширины: вертикальная схема иначе вырастает в разы по высоте.
+  const naturalWidth = svgNaturalWidth(svg);
+  const minWidth = naturalWidth ? Math.round(naturalWidth * MIN_SCALE) : undefined;
+  const maxWidth = naturalWidth ? `min(100%, ${Math.round(naturalWidth)}px) !important` : '100% !important';
+  const bigWidth = naturalWidth ? `min(${Math.round(naturalWidth * MAX_ZOOM)}px, 1200px, 90vw)` : 'min(1200px, 90vw)';
+
   // SVG собран Mermaid в режиме securityLevel: 'strict' (подписи очищаются DOMPurify).
   const render = (big: boolean) => (
     <Box
       role="img"
       aria-label={caption || 'Схема'}
-      sx={{ display: 'flex', justifyContent: 'center', '& svg': big ? { width: 'min(1200px, 90vw)', maxWidth: 'none !important', height: 'auto' } : { maxWidth: '100% !important', height: 'auto' } }}
+      sx={
+        big
+          ? { display: 'flex', justifyContent: 'center', '& svg': { width: bigWidth, maxWidth: 'none !important', height: 'auto' } }
+          : {
+              overflowX: 'auto', overscrollBehaviorX: 'contain',
+              '& svg': { display: 'block', mx: 'auto', width: '100%', maxWidth, minWidth, height: 'auto' },
+            }
+      }
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );

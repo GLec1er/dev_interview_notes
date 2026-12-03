@@ -101,3 +101,26 @@ async def test_media_is_served_with_restrictive_headers(tmp_path, monkeypatch):
         assert ok.headers["cache-control"] == "public, max-age=86400"
         assert (await client.get("/api/v1/media/python/missing.svg")).status_code == 404
         assert (await client.get("/api/v1/media/../loader.py")).status_code == 404
+
+
+def test_answer_without_visual_is_rejected(tmp_path):
+    make_catalog(tmp_path)
+    add_question(tmp_path, "- warning: Только текст без схемы.\n")
+    errors = load_content(tmp_path).errors
+    assert any("media.yaml" in e and "нет схемы, картинки или таблицы" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "block, visual",
+    [
+        ({"diagram": "flowchart LR\n  A --> B"}, True),
+        ({"image": "python/a.svg", "alt": "Схема"}, True),
+        ({"p": "Сравнение:\n\n| list | tuple |\n|---|:---:|\n| да | нет |"}, True),
+        ({"p": "| a | b |\n| --- | --- |"}, True),
+        ({"p": "Просто текст с символом | внутри"}, False),
+        ({"code": "| a | b |\n|---|---|", "lang": "text"}, False),
+        ({"info": "| a | b |\n|---|---|\n| 1 | 2 |"}, False),
+    ],
+)
+def test_visual_blocks_are_detected(block, visual):
+    assert Block.model_validate(block).is_visual is visual

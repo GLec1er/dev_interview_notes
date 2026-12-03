@@ -43,6 +43,8 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
             fontSize: '0.85em',
             color: c.text,
             border: `1px solid ${c.border}`,
+            // длинный идентификатор (test_some_long_name) переносится, а не вылезает за колонку на телефоне
+            overflowWrap: 'anywhere',
           }}
         >
           {children}
@@ -78,6 +80,8 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
               '& th': { bgcolor: c.panelHead, fontWeight: 600, whiteSpace: 'nowrap', color: c.text },
               '& tbody tr:nth-of-type(even)': { bgcolor: c.panel },
               '& tbody tr:last-of-type td': { borderBottom: 0 },
+              // в ячейке код не рвём посимвольно: широкая таблица прокручивается целиком
+              '& code': { overflowWrap: 'normal' },
             }}
           >
             {children}
@@ -91,7 +95,7 @@ export const FormattedText: React.FC<FormattedTextProps> = ({
   if (!text) return null;
 
   return (
-    <Typography variant={variant} component={component} sx={sx}>
+    <Typography variant={variant} component={component} sx={[{ overflowWrap: 'break-word' }, ...(Array.isArray(sx) ? sx : [sx])]}>
       <Markdown
         remarkPlugins={REMARK_PLUGINS}
         allowedElements={ALLOWED_ELEMENTS}

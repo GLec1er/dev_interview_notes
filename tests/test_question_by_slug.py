@@ -149,6 +149,7 @@ def _catalog_with_three(tmp_path):
             answer:
               - p: "{"Развёрнутое объяснение механизма и его границ применимости. " * 14}"
               - h: Детали
+              - p: "| Было | Стало |\\n|---|---|\\n| 1 | 2 |"
             """,
         )
     return load_content(tmp_path)
@@ -185,6 +186,7 @@ async def test_import_sets_positions_and_is_stable_on_reimport(engine, session, 
         answer:
           - p: "%s"
           - h: Детали
+          - p: "| Было | Стало |\\n|---|---|\\n| 1 | 2 |"
         """
         % ("Развёрнутое объяснение механизма и его границ применимости. " * 14),
     )

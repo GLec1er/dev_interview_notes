@@ -17,7 +17,8 @@
     "format:check": "prettier --check src",
     "gen:api": "cd .. && poetry run python scripts/dump_openapi.py > frontend/openapi.json && cd frontend && openapi-typescript openapi.json -o src/types/api.generated.ts",
     "knip": "knip",
-    "size": "size-limit"
+    "size": "size-limit",
+    "check:diagrams": "node scripts/check-diagrams.mjs"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -64,7 +65,8 @@
     "typescript-eslint": "^8.74.0",
     "vite": "^7.3.7",
     "vite-plugin-compression2": "^2.5.4",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   },
   "resolutions": {
     "cosmiconfig/yaml": "^1.10.3"
