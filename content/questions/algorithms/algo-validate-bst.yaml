@@ -11,6 +11,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Lyft/5.%20All.csv
 - company: asana
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Asana/5.%20All.csv
+- company: tripadvisor
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
 - p: 'Определите, является ли заданное бинарное дерево корректным деревом поиска: все значения в левом поддереве строго меньше узла, в правом строго больше, и это верно для каждого узла.'
 answer:

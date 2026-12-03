@@ -5,6 +5,8 @@ difficulty: easy
 companies:
 - company: yandex
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Yandex/5.%20All.csv
+- company: tripadvisor
+  source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/tripadvisor_alltime.csv
 question:
 - p: Проверьте, что бинарное дерево является зеркальным отражением самого себя относительно центра.
 answer:

@@ -21,6 +21,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Nvidia/5.%20All.csv
 - company: twilio
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Twilio/5.%20All.csv
+- company: instacart
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Instacart/5.%20All.csv
 question:
   - p: "Дан список слов. Нужно сгруппировать слова так, чтобы в каждой группе были только анаграммы друг друга."
 answer:

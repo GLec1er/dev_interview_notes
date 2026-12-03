@@ -2,7 +2,9 @@ slug: lld-token-bucket-exact-refill
 title: Токен-бакет с точным пополнением и подсказкой retry_after
 category: low-level-design
 difficulty: medium
-companies: []
+companies:
+- company: plaid
+  source: https://www.fastprep.io/problems/plaid-token-bucket-rate-limiter
 question:
 - p: Реализуйте ограничитель частоты на токен-бакете для одного клиента. Бакет вмещает `capacity` токенов и пополняется со скоростью `rate` токенов в секунду. Время даёт внедряемая функция `clock`.
 - p: '- `TokenBucket(capacity, rate, clock)`; `try_acquire(n=1) -> bool`; `retry_after(n=1)` — через сколько секунд запрос на `n` токенов пройдёт.

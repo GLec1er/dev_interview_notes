@@ -19,6 +19,8 @@ companies:
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/ByteDance/5.%20All.csv
 - company: walmart-labs
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Walmart%20Labs/5.%20All.csv
+- company: applied-intuition
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Applied%20Intuition/5.%20All.csv
 question:
   - p: "Дан список интервалов [начало, конец]. Объедините все пересекающиеся интервалы и верните минимальный набор непересекающихся."
 answer:

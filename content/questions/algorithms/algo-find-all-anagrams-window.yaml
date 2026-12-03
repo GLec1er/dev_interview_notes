@@ -9,6 +9,8 @@ companies:
   source: https://github.com/krishnadey30/LeetCode-Questions-CompanyWise/blob/master/robinhood_alltime.csv
 - company: snowflake
   source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Snowflake/5.%20All.csv
+- company: revolut
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Revolut/5.%20All.csv
 question:
 - p: 'Даны строки s и p. Верните начальные индексы всех подстрок s, которые являются анаграммами p (содержат те же буквы с теми же кратностями), по возрастанию. Подстроки могут перекрываться. Пример: s="cbaebabacd", p="abc" → [0, 6]; s="abab", p="ab" → [0, 1, 2]; s="a", p="ab" → []. Пустой p считайте недопустимым и возвращайте [].'
 answer:

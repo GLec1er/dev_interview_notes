@@ -2,7 +2,9 @@ slug: algo-min-stack
 title: "Стек с получением минимума за O(1)"
 category: algorithms
 difficulty: easy
-companies: []
+companies:
+- company: tripadvisor
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Tripadvisor/5.%20All.csv
 question:
   - p: "Спроектируйте стек с операциями push, pop, top и get_min, все за O(1). get_min возвращает наименьший элемент стека на текущий момент."
 answer:

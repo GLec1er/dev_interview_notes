@@ -2,7 +2,9 @@ slug: lld-bank-transfer-lock-order
 title: Параллельные переводы между счетами без взаимной блокировки
 category: low-level-design
 difficulty: hard
-companies: []
+companies:
+- company: revolut
+  source: https://www.fastprep.io/project-coding/revolut-concurrency-safe-account-transfer
 question:
 - p: В приложении много потоков одновременно переводят деньги между счетами; каждый счёт защищён собственным замком, чтобы переводы между непересекающимися парами шли параллельно. Нужно исключить взаимную блокировку и потерю денег, а также уметь получить согласованную сумму по всем счетам.
 - p: '- `Bank({acc: balance})`; `transfer(src, dst, amount)`; `total() -> int`.

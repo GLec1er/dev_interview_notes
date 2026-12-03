@@ -2,7 +2,9 @@ slug: algo-sliding-window-rate-limiter
 title: Ограничитель частоты запросов со скользящим окном
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: ramp
+  source: https://www.fastprep.io/problems/ramp-accept-or-decline-queries
 question:
 - p: 'Реализуйте ограничитель: не более N разрешённых запросов за любое окно длиной W секунд. Метод allow(t) получает время запроса (не убывает между вызовами) и возвращает True, если запрос разрешён, и False, если лимит исчерпан; отклонённые запросы лимит не расходуют. Окно для запроса в момент t — полуинтервал (t − W, t]. Пример: N=2, W=10: запросы в 1, 2 разрешены, в 3 отклонён, в 11 разрешён (запрос в момент 1 вышел из окна), в 12 разрешён, в 13 отклонён.'
 answer:

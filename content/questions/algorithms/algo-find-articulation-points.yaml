@@ -2,7 +2,9 @@ slug: algo-find-articulation-points
 title: Точки сочленения неориентированного графа
 category: algorithms
 difficulty: hard
-companies: []
+companies:
+- company: renesas
+  source: https://prachub.com/interview-guide/renesas-software-engineer-interview-questions-guide-2026
 question:
 - p: Дан простой неориентированный граф из n вершин. Найдите все вершины, удаление которых вместе с инцидентными рёбрами увеличивает число компонент связности; верните их по возрастанию. Пример рёбра [(0,1),(1,2),(1,3)] → [1]; треугольник → []. Граф может быть несвязным.
 answer:

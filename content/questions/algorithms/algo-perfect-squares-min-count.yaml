@@ -2,7 +2,9 @@ slug: algo-perfect-squares-min-count
 title: Наименьшее число полных квадратов в сумме
 category: algorithms
 difficulty: medium
-companies: []
+companies:
+- company: revolut
+  source: https://github.com/liquidslr/leetcode-company-wise-problems/blob/main/Revolut/5.%20All.csv
 question:
 - p: 'Для целого n ≥ 0 найдите наименьшее число полных квадратов (1, 4, 9, 16, …), сумма которых равна n; квадрат можно использовать несколько раз. Пример: 12 → 3 (4 + 4 + 4); 13 → 2 (4 + 9); 1 → 1; 0 → 0; 7 → 4 (4 + 1 + 1 + 1).'
 answer:
