@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Box, Button, CircularProgress, Container, FormControlLabel, IconButton, Snackbar, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, FormControlLabel, IconButton, Snackbar, Stack, Switch, Typography, useMediaQuery } from '@mui/material';
+import type { Theme } from '@mui/material';
 import {
   Add as AddIcon,
   ArrowBack as ArrowBackIcon,
@@ -19,7 +20,7 @@ import { isUuid, useCategories, useQuestionDetail } from '../../queries/question
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';
 import { ConfirmDialog, PageHeader } from '../../components/ui';
 import { collectOutline } from '../../components/contentOutline';
-import { layout, radius, useTokens } from '../../theme/tokens';
+import { layout, radius, useTokens, wideFrame } from '../../theme/tokens';
 import { AdminMenu } from './AdminMenu';
 import { AnswersSection } from './AnswersSection';
 import { ANSWER_ANCHOR, QUESTION_ANCHOR, answerAnchorPrefix } from './anchors';
@@ -27,6 +28,7 @@ import { useActiveSection, useHotkeys, usePracticeMode } from './hooks';
 import { QuestionRail } from './QuestionRail';
 import type { RailOutlineItem } from './QuestionRail';
 import { ReadingProgress } from './ReadingProgress';
+import { TopicNav } from './TopicNav';
 import { AnswerDialog, QuestionEditDialog } from './EditDialogs';
 import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
@@ -45,6 +47,8 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const qc = useQueryClient();
   const { user, isAuthenticated } = useAuth();
   const { c } = useTokens();
+  // Левая колонка с вопросами темы помещается только на широком экране
+  const wide = useMediaQuery((theme: Theme) => theme.breakpoints.up('xl'));
   const isAdmin = Boolean(user?.is_admin);
 
   const detail = useQuestionDetail(slugOrId);
@@ -226,15 +230,21 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   return (
     <Box sx={{ pb: { xs: 0, md: 10 } }}>
       <ReadingProgress />
-      <Container maxWidth={false} sx={{ maxWidth: 1200, px: { xs: 2, sm: 3, md: 4 } }}>
+      {/* Ширина как у шапки сайта. На широком экране три колонки: вопросы темы, статья, действия. */}
+      <Container maxWidth={false} sx={wideFrame}>
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 272px' },
-            columnGap: { lg: 7 },
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 288px', xl: '280px minmax(0, 1fr) 288px' },
+            columnGap: { lg: 6, xl: 7 },
             alignItems: 'start',
           }}
         >
+          {wide && category && question && (
+            <Box sx={{ alignSelf: 'stretch', pt: 6.5, minWidth: 0 }}>
+              <TopicNav category={category} currentId={question.id} completed={progress.completed} />
+            </Box>
+          )}
           <Box sx={{ minWidth: 0, maxWidth: { md: layout.readingWidth + 80, lg: 'none' }, mx: { md: 'auto', lg: 0 }, width: '100%' }}>
             <QuestionHeader
               question={question}
