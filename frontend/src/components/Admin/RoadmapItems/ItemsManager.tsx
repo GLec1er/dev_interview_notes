@@ -340,7 +340,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
             </Tooltip>
           </Stack>
         </TableCell>
-        <TableCell sx={{ maxWidth: 420 }}>
+        <TableCell sx={{ maxWidth: { xs: 420, lg: 640 } }}>
           <Stack spacing={0.5}>
             {item.question_ids?.map((questionId, qIndex) => {
               const question = questions.find((q) => q.id === questionId);

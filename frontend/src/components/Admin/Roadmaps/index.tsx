@@ -230,13 +230,13 @@ export const AdminRoadmaps = () => {
     }
     return roadmaps.map((roadmap) => (
       <TableRow key={roadmap.id} hover>
-        <TableCell sx={{ maxWidth: 320 }}>
+        <TableCell sx={{ maxWidth: { xs: 320, lg: 560 } }}>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
             {roadmap.title}
           </Typography>
           {roadmap.description && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-              {roadmap.description.length > 100 ? `${roadmap.description.substring(0, 100)}…` : roadmap.description}
+              {roadmap.description.length > 200 ? `${roadmap.description.substring(0, 200)}…` : roadmap.description}
             </Typography>
           )}
         </TableCell>
