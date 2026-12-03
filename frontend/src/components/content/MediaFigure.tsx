@@ -39,16 +39,22 @@ export const MediaFigure = ({ children, zoomed, caption, label, canvas = 'light'
         }}
       >
         {children}
+        {/* На десктопе значок появляется поверх картинки при наведении; на телефоне наведения нет,
+            поэтому подсказка стоит отдельной строкой под картинкой и не закрывает содержимое. */}
         <Box
           className="zoom-hint"
           aria-hidden
           sx={{
-            position: 'absolute', top: 8, right: 8, display: 'grid', placeItems: 'center', width: 30, height: 30,
-            borderRadius: `${radius.sm}px`, bgcolor: 'rgba(9, 9, 11, 0.6)', color: '#fff',
-            opacity: { xs: 0.85, md: 0 }, transition: 'opacity 150ms ease',
+            position: { xs: 'static', md: 'absolute' }, top: 8, right: 8,
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 0.5,
+            width: { xs: 'fit-content', md: 30 }, height: { xs: 'auto', md: 30 }, mt: { xs: 1, md: 0 }, ml: 'auto',
+            borderRadius: `${radius.sm}px`, fontSize: '0.75rem',
+            bgcolor: { xs: 'transparent', md: 'rgba(9, 9, 11, 0.6)' }, color: { xs: c.textMuted, md: '#fff' },
+            opacity: { xs: 1, md: 0 }, transition: 'opacity 150ms ease',
           }}
         >
-          <ZoomIcon sx={{ fontSize: 17 }} />
+          <ZoomIcon sx={{ fontSize: { xs: 14, md: 17 } }} />
+          <Box component="span" sx={{ display: { md: 'none' } }}>Увеличить</Box>
         </Box>
       </ButtonBase>
       {caption && (
