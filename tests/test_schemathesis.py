@@ -58,9 +58,48 @@ def admin_headers(engine):
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture
+def fake_ai(monkeypatch):
+    """ИИ включён, провайдер подменён: без ключа эндпоинт честно отвечает 503 (не настроено),
+    а сеть в тестах недоступна. Так fuzz проверяет саму ручку, а не отсутствие конфигурации."""
+    import json
+
+    import httpx
+
+    from app.core.configs import settings as app_settings
+    from app.core.configs.ai import AISettings
+    from app.routers.ai_review import get_ai_client
+
+    review = {
+        "summary": "ok",
+        "strengths": [],
+        "gaps": [],
+        "mistakes": [],
+        "score": 5,
+        "improved_answer": "",
+        "follow_up": "",
+    }
+    reply = {
+        "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(review)}}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+    }
+
+    async def client():
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, json=reply))
+        async with httpx.AsyncClient(transport=transport) as c:
+            yield c
+
+    monkeypatch.setattr(
+        app_settings, "ai", AISettings(AI_API_KEY="fuzz", AI_DAILY_LIMIT_PER_USER=1000)
+    )
+    application.dependency_overrides[get_ai_client] = client
+    yield
+    application.dependency_overrides.pop(get_ai_client, None)
+
+
 @schema.parametrize()
 @settings(max_examples=15, deadline=None, suppress_health_check=list(HealthCheck))
-def test_no_server_errors(case, admin_headers, no_smtp):
+def test_no_server_errors(case, admin_headers, no_smtp, fake_ai):
     _check(case, admin_headers)
 
 
