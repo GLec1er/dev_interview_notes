@@ -63,6 +63,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.frontend.prod
+      args:
+        # deploy/deploy.sh ставит prebuilt, когда получил сборку от Deploy workflow; иначе Node-сборка здесь
+        WEB_DIST: ${WEB_DIST:-build}
     restart: unless-stopped
     ports:
       - "80:80"

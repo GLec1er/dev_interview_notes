@@ -225,3 +225,6 @@ frontend/openapi.json.tmp
 
 # local visual-check screenshots and lint logs
 docs/superpowers/verification/
+
+# готовая сборка фронта, которую deploy/deploy.sh получает от Deploy workflow
+/.web-dist/
