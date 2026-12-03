@@ -70,6 +70,12 @@ if [ "$PREV" = "$SHA" ] && [ -z "${DEPLOY_FORCE:-}" ]; then
   log "already at ${SHA:0:12}, nothing to do"
   exit 0
 fi
+# Never go back by accident: a late CI event or a manual run with an old sha must not overwrite a newer deploy.
+# A deliberate code rollback is DEPLOY_ALLOW_OLDER=1 (and the database usually has to be restored too, see docs/deploy.md).
+if [ "$PREV" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$PREV" && [ -z "${DEPLOY_ALLOW_OLDER:-}" ]; then
+  log "${SHA:0:12} is older than the deployed ${PREV:0:12}, skipping (DEPLOY_ALLOW_OLDER=1 to roll back on purpose)"
+  exit 0
+fi
 log "deploying ${SHA:0:12} (current ${PREV:0:12})"
 
 # --- backup before anything changes ---
@@ -82,6 +88,7 @@ log "backup -> $DUMP"
 "${COMPOSE[@]}" exec -T db pg_restore --list "$REMOTE_TMP" >/dev/null
 "${COMPOSE[@]}" cp "db:$REMOTE_TMP" "$DUMP"
 "${COMPOSE[@]}" exec -T db rm -f "$REMOTE_TMP"
+chmod 600 "$DUMP"  # docker cp keeps the container's permissions
 [ "$(stat -c %s "$DUMP")" -gt 1024 ] || die "backup looks empty: $DUMP"
 ls -1t "$BACKUP_DIR"/predeploy-*.dump 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
 ls -1t "$BACKUP_DIR"/build-*.log 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f || true  # no logs on the first run

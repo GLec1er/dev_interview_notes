@@ -76,7 +76,7 @@ export const RoadmapSelect = ({ roadmaps, isLoading, error, onSelectRoadmap }: R
         }}
         sx={{ cursor: 'pointer', '&:focus-visible': { outline: 'none', backgroundColor: 'action.hover' } }}
       >
-        <TableCell sx={{ maxWidth: 360 }}>
+        <TableCell sx={{ maxWidth: { xs: 360, lg: 640 } }}>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
             {roadmap.title}
           </Typography>
@@ -86,7 +86,7 @@ export const RoadmapSelect = ({ roadmaps, isLoading, error, onSelectRoadmap }: R
               color="text.secondary"
               sx={{
                 display: '-webkit-box',
-                WebkitLineClamp: 1,
+                WebkitLineClamp: 2,
                 WebkitBoxOrient: 'vertical',
                 overflow: 'hidden',
                 mt: 0.25,

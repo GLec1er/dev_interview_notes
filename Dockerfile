@@ -4,12 +4,14 @@ ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
 FROM ${PYTHON_IMAGE} AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 POETRY_NO_INTERACTION=1
-# poetry живёт отдельно от venv приложения и в финальный образ не попадает
-RUN python -m venv /opt/poetry && /opt/poetry/bin/pip install poetry==2.2.1 \
-    && python -m venv --without-pip /opt/venv
 WORKDIR /build
-# Сборка строго по poetry.lock; poetry ставит в активный venv (/opt/venv)
 COPY pyproject.toml poetry.lock ./
+# poetry той же версии, что сгенерировала poetry.lock (её пишет заголовок файла): иначе lock может не пройти проверку.
+# poetry живёт отдельно от venv приложения и в финальный образ не попадает.
+RUN v="$(sed -n '1s/.*by Poetry \([0-9][0-9.]*\) .*/\1/p' poetry.lock)" && test -n "$v" \
+    && python -m venv /opt/poetry && /opt/poetry/bin/pip install "poetry==$v" \
+    && python -m venv --without-pip /opt/venv
+# Сборка строго по poetry.lock; poetry ставит в активный venv (/opt/venv)
 RUN VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH /opt/poetry/bin/poetry install --only main --no-root --no-ansi \
     && find /opt/venv -name '__pycache__' -prune -exec rm -rf {} + \
     && find /opt/venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} +

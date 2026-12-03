@@ -65,33 +65,43 @@ export const AdminRoadmaps = () => {
   const [deleteTarget, setDeleteTarget] = useState<RoadmapListResponse | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const applyRoadmaps = useCallback((data: RoadmapListResponse[]) => {
+    setRoadmaps(data);
+    setError(null);
+  }, []);
+  const failRoadmaps = useCallback((err: unknown) => {
+    console.error('Failed to load roadmaps:', err);
+    setError('Не удалось загрузить роадмапы. Попробуйте ещё раз.');
+  }, []);
+
+  // Повторная загрузка после сохранения или удаления.
   const loadRoadmaps = useCallback(async () => {
     try {
       setIsLoading(true);
-      const data = await roadmapService.getAllRoadmaps();
-      setRoadmaps(data);
-      setError(null);
+      applyRoadmaps(await roadmapService.getAllRoadmaps());
     } catch (err) {
-      console.error('Failed to load roadmaps:', err);
-      setError('Не удалось загрузить роадмапы. Попробуйте ещё раз.');
+      failRoadmaps(err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [applyRoadmaps, failRoadmaps]);
 
-  const loadProfessions = useCallback(async () => {
-    try {
-      const data = await roadmapService.getProfessions();
-      setProfessions(data);
-    } catch (err) {
-      console.error('Failed to load professions:', err);
-    }
-  }, []);
-
+  // Первая загрузка: state меняется только в колбэках запросов; ответы после размонтирования игнорируются.
   useEffect(() => {
-    loadRoadmaps();
-    loadProfessions();
-  }, [loadRoadmaps, loadProfessions]);
+    let ignore = false;
+    roadmapService
+      .getAllRoadmaps()
+      .then((data) => !ignore && applyRoadmaps(data))
+      .catch((err) => !ignore && failRoadmaps(err))
+      .finally(() => !ignore && setIsLoading(false));
+    roadmapService
+      .getProfessions()
+      .then((data) => !ignore && setProfessions(data))
+      .catch((err) => console.error('Failed to load professions:', err));
+    return () => {
+      ignore = true;
+    };
+  }, [applyRoadmaps, failRoadmaps]);
 
   const handleOpenDialog = (roadmap?: RoadmapListResponse) => {
     if (roadmap) {
@@ -220,13 +230,13 @@ export const AdminRoadmaps = () => {
     }
     return roadmaps.map((roadmap) => (
       <TableRow key={roadmap.id} hover>
-        <TableCell sx={{ maxWidth: 320 }}>
+        <TableCell sx={{ maxWidth: { xs: 320, lg: 560 } }}>
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
             {roadmap.title}
           </Typography>
           {roadmap.description && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
-              {roadmap.description.length > 100 ? `${roadmap.description.substring(0, 100)}…` : roadmap.description}
+              {roadmap.description.length > 200 ? `${roadmap.description.substring(0, 200)}…` : roadmap.description}
             </Typography>
           )}
         </TableCell>

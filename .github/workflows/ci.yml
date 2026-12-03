@@ -34,7 +34,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pipx install poetry==2.2.1
+      - name: Install Poetry (the version that generated poetry.lock)
+        run: |
+          v="$(sed -n '1s/.*by Poetry \([0-9][0-9.]*\) .*/\1/p' poetry.lock)"
+          [ -n "$v" ] || { echo "::error::no Poetry version in the poetry.lock header"; exit 1; }
+          pipx install "poetry==$v"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -86,7 +90,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pipx install poetry==2.2.1
+      - name: Install Poetry (the version that generated poetry.lock)
+        run: |
+          v="$(sed -n '1s/.*by Poetry \([0-9][0-9.]*\) .*/\1/p' poetry.lock)"
+          [ -n "$v" ] || { echo "::error::no Poetry version in the poetry.lock header"; exit 1; }
+          pipx install "poetry==$v"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -147,7 +155,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pipx install poetry==2.2.1
+      - name: Install Poetry (the version that generated poetry.lock)
+        run: |
+          v="$(sed -n '1s/.*by Poetry \([0-9][0-9.]*\) .*/\1/p' poetry.lock)"
+          [ -n "$v" ] || { echo "::error::no Poetry version in the poetry.lock header"; exit 1; }
+          pipx install "poetry==$v"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
