@@ -163,7 +163,9 @@ if ! "${COMPOSE[@]}" run --rm migrations; then rollback_code; die "migrations fa
 
 # --- switch ---
 log "switch"
-"${COMPOSE[@]}" up -d --remove-orphans
+# --no-deps and an explicit list: a plain `up -d` would start the one-shot `migrations` service again
+# (api depends on it), repeating init_db + content import (~1 min) right after the `run` above
+"${COMPOSE[@]}" up -d --no-deps --remove-orphans db api web
 
 # --- health: api inside the network, then the public URL through Caddy ---
 ok=""
