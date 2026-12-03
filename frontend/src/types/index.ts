@@ -281,3 +281,23 @@ export interface FavoritesResponse {
   items: FavoriteItem[];
   total: number;
 }
+/** ИИ-оценка ответа на собеседовании (POST /questions/{id}/ai-review). */
+export interface AIReview {
+  score: number;
+  summary: string;
+  strengths: string[];
+  gaps: string[];
+  mistakes: string[];
+  improved_answer: string;
+  follow_up: string;
+  model: string;
+  used_today: number;
+  daily_limit: number;
+}
+
+export interface AIReviewStatus {
+  enabled: boolean;
+  model: string | null;
+  daily_limit: number;
+  used_today: number;
+}

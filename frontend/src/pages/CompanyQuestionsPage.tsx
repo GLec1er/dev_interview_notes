@@ -81,8 +81,8 @@ export const CompanyQuestionsPage = () => {
   const completedCount = questions.filter((q) => completed.has(q.id)).length;
   const completionPercent = questions.length > 0 ? Math.round((completedCount / questions.length) * 100) : 0;
 
-  const handleStartInterview = (index: number) => {
-    navigate(`/companies/${companyId}/interview/${index}`);
+  const handleStartInterview = () => {
+    navigate(`/companies/${companyId}/interview/setup`);
   };
 
   const handleToggleCompletion = async (questionId: string) => {
@@ -144,7 +144,7 @@ export const CompanyQuestionsPage = () => {
         <Box sx={{ p: 2, bgcolor: c.panelHead, borderLeft: { md: `1px solid ${c.border}` }, borderTop: { xs: `1px solid ${c.border}`, md: 0 } }}>
           <Stack direction="row" justifyContent="space-between" gap={2}><Typography variant="caption" color="text.secondary">Прогресс</Typography><Typography variant="caption" sx={{ fontWeight: 700 }}>{completedCount} из {questions.length}</Typography></Stack>
           <LinearProgress variant="determinate" value={completionPercent} aria-label={`Пройдено ${completedCount} из ${questions.length}`} sx={{ my: 1.25, height: 5, bgcolor: c.track, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }} />
-          <Button variant="contained" fullWidth startIcon={<PlayArrowIcon />} disabled={!questions.length || statusesError} onClick={() => handleStartInterview(Math.max(0, questions.findIndex(q => !completed.has(q.id))))} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Начать собеседование</Button>
+          <Button variant="contained" fullWidth startIcon={<PlayArrowIcon />} disabled={!questions.length || statusesError} onClick={handleStartInterview} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Начать собеседование</Button>
         </Box>
       </Box>
       <Stack direction="row" alignItems="baseline" gap={1.5} flexWrap="wrap" sx={{ mb: 1.5 }}><Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>Вопросы</Typography>{commonCategory && <Typography variant="caption" color="text.secondary">{commonCategory}</Typography>}</Stack>

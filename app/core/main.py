@@ -18,6 +18,7 @@ from app.core.middleware import (
     ServerTimingMiddleware,
 )
 from app.db.database import engine
+from app.routers.ai_review import router as ai_review_router
 from app.routers.answers import router as answer_router
 from app.routers.auth import router as auth_router
 from app.routers.category import router as category_router
@@ -49,6 +50,7 @@ ROUTERS = (
     question_completion_router,
     question_favorite_router,
     progress_router,
+    ai_review_router,
     roadmap_router,
     auth_router,
     users_router,
