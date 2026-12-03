@@ -32,6 +32,9 @@ def mask_email(text: str) -> str:
 
 def _patcher(record) -> None:
     record["message"] = mask_email(record["message"])
+    # loguru >= 0.8 хранит ещё и исходный текст в record["template"] и пишет его в JSON (serialize=True)
+    if "template" in record:
+        record["template"] = mask_email(record["template"])
     record["extra"].setdefault("request_id", "-")
 
 

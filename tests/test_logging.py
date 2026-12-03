@@ -37,6 +37,8 @@ def test_json_logs_have_request_id_no_ansi_and_masked_email(capsys, restore_logg
     assert inside["record"]["extra"]["request_id"] == "req-123"
     assert "ivan@" not in inside["text"]
     assert "i***@mail.ru" in inside["record"]["message"]
+    # email не должен попадать ни в одно поле JSON (в loguru 0.8 есть ещё record.template)
+    assert not any("ivan@mail.ru" in ln for ln in lines)
     outside = next(r for r in records if r["record"]["message"] == "outside request")
     assert outside["record"]["extra"]["request_id"] == "-"
     assert not any(ANSI.search(ln) for ln in lines)
