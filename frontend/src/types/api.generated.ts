@@ -2998,7 +2998,7 @@ export interface operations {
                 q?: string | null;
                 is_completed?: boolean | null;
                 exclude_inactive_categories?: boolean | null;
-                sort_by?: "created_at" | "updated_at" | "title" | "difficulty";
+                sort_by?: "created_at" | "updated_at" | "title" | "difficulty" | "position";
                 sort_dir?: components["schemas"]["SortDirection"];
                 limit?: number;
                 page_number?: number;

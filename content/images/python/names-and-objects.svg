@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" width="720" height="300" font-family="Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif">
+  <title>Имена ссылаются на объекты</title>
+  <desc>Имена a и b указывают на один и тот же объект-список, имя n указывает на объект int. У каждого объекта есть идентичность, тип и значение.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#93411F"/>
+    </marker>
+  </defs>
+  <rect width="720" height="300" fill="#FFFDFA"/>
+  <text x="40" y="38" font-size="13" font-weight="700" fill="#71717A" letter-spacing="1.2">ИМЕНА</text>
+  <text x="330" y="38" font-size="13" font-weight="700" fill="#71717A" letter-spacing="1.2">ОБЪЕКТЫ</text>
+
+  <g font-family="'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="18" font-weight="600" fill="#09090B">
+    <rect x="40" y="62" width="96" height="44" rx="10" fill="#F7F1E9" stroke="#D4C4B0"/>
+    <text x="88" y="90" text-anchor="middle">a</text>
+    <rect x="40" y="122" width="96" height="44" rx="10" fill="#F7F1E9" stroke="#D4C4B0"/>
+    <text x="88" y="150" text-anchor="middle">b</text>
+    <rect x="40" y="214" width="96" height="44" rx="10" fill="#F7F1E9" stroke="#D4C4B0"/>
+    <text x="88" y="242" text-anchor="middle">n</text>
+  </g>
+
+  <path d="M136 84 C 220 84, 240 112, 326 112" fill="none" stroke="#93411F" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M136 144 C 220 144, 240 120, 326 120" fill="none" stroke="#93411F" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M136 236 C 220 236, 240 236, 326 236" fill="none" stroke="#93411F" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="330" y="62" width="350" height="112" rx="14" fill="#FFFFFF" stroke="#93411F" stroke-width="1.5"/>
+    <text x="350" y="90" font-size="13" fill="#71717A">id <tspan font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" fill="#09090B">0x7f3a…10</tspan></text>
+    <text x="350" y="116" font-size="13" fill="#71717A">type <tspan font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" fill="#09090B">list</tspan></text>
+    <text x="350" y="148" font-size="13" fill="#71717A">value</text>
+    <text x="400" y="149" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" font-weight="600" fill="#09090B">[1, 2, 3]</text>
+    <text x="664" y="90" font-size="12" fill="#B45309" text-anchor="end">изменяемый</text>
+  </g>
+
+  <g>
+    <rect x="330" y="194" width="350" height="84" rx="14" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="1.5"/>
+    <text x="350" y="222" font-size="13" fill="#71717A">id <tspan font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" fill="#09090B">0x7f3a…a8</tspan>   type <tspan font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" fill="#09090B">int</tspan></text>
+    <text x="350" y="256" font-size="13" fill="#71717A">value</text>
+    <text x="400" y="257" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" font-weight="600" fill="#09090B">5</text>
+    <text x="664" y="222" font-size="12" fill="#15803D" text-anchor="end">неизменяемый</text>
+  </g>
+</svg>

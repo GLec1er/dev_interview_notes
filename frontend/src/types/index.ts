@@ -183,7 +183,7 @@ export interface CompanyListResponse {
 }
 
 // Content block types
-export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image';
+export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram';
 export type ProgrammingLanguage = 'python' | 'sql' | 'bash' | 'html' | 'css' | 'json' | 'yaml' | 'markdown' | 'text' | 'other';
 
 interface BlockBase {
@@ -202,7 +202,14 @@ export interface CodeContentBlock extends BlockBase {
 
 export interface ImageBlock extends BlockBase {
   type: 'image';
-  data?: { url?: string; alt?: string };
+  /** url: абсолютный адрес или путь `media/...` относительно API (картинки из content/images/). */
+  data?: { url?: string; alt?: string; caption?: string };
+}
+
+/** Схема в синтаксисе Mermaid: рисуется в браузере. */
+export interface DiagramBlock extends BlockBase {
+  type: 'diagram';
+  data?: { code?: string; caption?: string };
 }
 
 /** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
@@ -214,12 +221,13 @@ export interface ContentBlock {
     language?: ProgrammingLanguage;
     url?: string;
     alt?: string;
+    caption?: string;
   };
   order?: number;
 }
 
 /** Строгая форма блока для новых компонентов и сгенерированных типов (union по type). */
-export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock;
+export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock;
 
 export const isCodeBlock = (b: ContentBlock): b is ContentBlock & { type: 'code' } =>
   b.type === 'code';

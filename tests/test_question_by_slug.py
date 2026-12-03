@@ -68,6 +68,25 @@ async def test_equal_positions_are_ordered_by_id_deterministically(user_client, 
     assert (r["prev_id"], r["next_id"]) == (str(ordered[0].id), str(ordered[2].id))
 
 
+async def test_list_sorted_by_position_matches_neighbors_order(user_client, session):
+    """Навигатор темы на странице вопроса берёт список в том же порядке, что и prev/next."""
+    cat = await make_category(session)
+    made = [
+        await make_question(session, cat, f"Pos {i}", position=p)
+        for i, p in enumerate([3, 1, 2, 1])
+    ]
+    expected = [q.slug for q in sorted(made, key=lambda q: (q.position, q.id))]
+    r = await user_client.get(
+        "/api/v1/questions/",
+        params={"category_id": str(cat.id), "sort_by": "position", "sort_dir": "asc"},
+    )
+    assert r.status_code == 200, r.text
+    assert [q["slug"] for q in r.json()["items"]] == expected
+    for prev, cur in zip(expected, expected[1:], strict=False):
+        body = (await user_client.get(f"/api/v1/questions/by-slug/{cur}")).json()
+        assert body["prev_slug"] == prev
+
+
 async def test_by_slug_hides_drafts_and_unknown(user_client, admin_client, session):
     cat = await make_category(session)
     draft = await make_question(session, cat, published=False)

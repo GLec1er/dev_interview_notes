@@ -1,7 +1,7 @@
 import axios, { AxiosError, isAxiosError } from 'axios';
 import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8888/api/v1';
+export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8888/api/v1';
 
 // Эти эндпоинты не должны запускать refresh: 401 здесь — штатный ответ («неверный пароль» и т.п.).
 // /auth/me намеренно НЕ в списке: на нём refresh нужен при истёкшем access-токене.

@@ -11,6 +11,7 @@ from app.core.auth import check_password_backend
 from app.core.configs import settings
 from app.core.errors import register_exception_handlers
 from app.core.loggers import configure_logger, log
+from app.core.media import media_app
 from app.core.middleware import (
     CookieAuthMiddleware,
     RequestIdMiddleware,
@@ -82,6 +83,7 @@ def create_app(app_settings=None) -> FastAPI:
     register_exception_handlers(application)
     for router in ROUTERS:
         application.include_router(router)
+    application.mount(f"{cfg.app.api_prefix}/media", media_app(), name="media")
 
     @application.get("/", response_model=dict[str, str])
     async def root():
