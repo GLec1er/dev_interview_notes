@@ -105,3 +105,5 @@ PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
 4. Пересобери и запусти: `docker compose -f docker-compose.prod.yml build && docker compose -f docker-compose.prod.yml up -d`.
 
 Прямо на сервере тот же деплой запускается так: `deploy/deploy.sh <sha>`. `DEPLOY_FORCE=1` повторяет выкат текущего коммита.
+
+Коммит старше уже выкаченного скрипт пропускает, ничего не меняя. Так запоздавшее событие CI или ручной запуск со старым sha не перезапишут новую версию. Чтобы откатить код намеренно, запусти на сервере `DEPLOY_ALLOW_OLDER=1 deploy/deploy.sh <старый sha>` и восстанови базу, как описано выше.

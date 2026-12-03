@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: "Коммит main для выката (пусто = текущий main)"
+        description: "Коммит main для выката (пусто = текущий main). Коммит старше уже выкаченного сервер пропустит"
         required: false
         default: ""
 
