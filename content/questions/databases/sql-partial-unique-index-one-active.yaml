@@ -6,31 +6,51 @@ companies: []
 question:
 - p: 'В subscriptions(user_id, plan, active) у пользователя может быть много неактивных подписок, но не больше одной активной. Реализуйте это ограничение средствами базы без триггеров и покажите, что вторая активная подписка отвергается, а ещё одна неактивная принимается. Выведите результаты двух попыток вставки и число активных и всех строк по пользователям. Пример: у пользователя 1 уже есть активная подписка, поэтому попытка добавить вторую завершается ошибкой уникальности.'
 answer:
-- p: Создайте частичный уникальный индекс CREATE UNIQUE INDEX … ON subscriptions (user_id) WHERE active. Он индексирует только активные строки, поэтому уникальность user_id действует лишь среди них, а неактивных подписок можно хранить сколько угодно.
+- p: 'Создайте частичный уникальный индекс `CREATE UNIQUE INDEX … ON subscriptions (user_id) WHERE active`. В него попадают только активные строки, поэтому уникальность user_id действует лишь среди них: вторая активная подписка получает unique_violation, а неактивных можно хранить сколько угодно.'
 - h: Ход решения
-- p: 'Частичный индекс содержит только строки, удовлетворяющие предикату, а уникальность проверяется по индексу, поэтому ограничение «одна активная» выражается как уникальность среди активных. Обычное UNIQUE (user_id, active) не подходит: оно запретит и вторую неактивную подписку. Проверка выполняется самой базой в момент вставки, в том числе при гонке двух транзакций, чего не гарантирует проверка в приложении «сначала SELECT, потом INSERT». В примере попытки ловятся блоком EXCEPTION с unique_violation, чтобы показать исход без обрыва скрипта. Для смены активной подписки нужно в одной транзакции сначала деактивировать старую, затем активировать новую. Предикат индекса должен быть детерминированным выражением по строке, поэтому WHERE active подходит, а WHERE now() > … нет.'
+- p: 'Уникальность в PostgreSQL проверяется по индексу, а частичный индекс содержит только строки, для которых предикат истинен. Значит, правило «не больше одной активной» превращается в «user_id уникален среди строк с active = true». Обычное `UNIQUE (user_id, active)` не подходит: оно разрешит одну активную и только одну неактивную подписку, а история из нескольких неактивных уже нарушит его.'
+- p: |
+    Что видит индекс для пользователя 1:
+
+    | plan | active | В индексе | Попытка вставки |
+    |---|---|---|---|
+    | basic | true | да | — |
+    | old, older | false | нет | — |
+    | pro | true | конфликт с basic | отклонена |
+    | ancient | false | нет | принята |
+- h: Запрос
 - code: |
-    CREATE TEMP TABLE subscriptions(user_id int NOT NULL, plan text NOT NULL, active boolean NOT NULL);
+    CREATE TEMP TABLE subscriptions(user_id int NOT NULL, plan text NOT NULL,
+                                    active boolean NOT NULL);
     CREATE UNIQUE INDEX one_active_per_user ON subscriptions (user_id) WHERE active;
     CREATE TEMP TABLE attempts(label text, outcome text);
-    INSERT INTO subscriptions VALUES (1,'basic',true),(1,'old',false),(1,'older',false),(2,'pro',true);
+    INSERT INTO subscriptions VALUES
+      (1, 'basic', true), (1, 'old', false), (1, 'older', false), (2, 'pro', true);
     DO $$
     BEGIN
       BEGIN
-        INSERT INTO subscriptions VALUES (1,'pro',true);
-        INSERT INTO attempts VALUES ('second active for user 1','inserted');
+        INSERT INTO subscriptions VALUES (1, 'pro', true);
+        INSERT INTO attempts VALUES ('second active for user 1', 'inserted');
       EXCEPTION WHEN unique_violation THEN
-        INSERT INTO attempts VALUES ('second active for user 1','rejected');
+        INSERT INTO attempts VALUES ('second active for user 1', 'rejected');
       END;
       BEGIN
-        INSERT INTO subscriptions VALUES (1,'ancient',false);
-        INSERT INTO attempts VALUES ('another inactive for user 1','inserted');
+        INSERT INTO subscriptions VALUES (1, 'ancient', false);
+        INSERT INTO attempts VALUES ('another inactive for user 1', 'inserted');
       EXCEPTION WHEN unique_violation THEN
-        INSERT INTO attempts VALUES ('another inactive for user 1','rejected');
+        INSERT INTO attempts VALUES ('another inactive for user 1', 'rejected');
       END;
     END $$;
     SELECT label, outcome FROM attempts ORDER BY label DESC;
-    SELECT user_id, count(*) FILTER (WHERE active) AS active_rows, count(*) AS all_rows FROM subscriptions GROUP BY user_id ORDER BY user_id;
+    SELECT user_id, count(*) FILTER (WHERE active) AS active_rows, count(*) AS all_rows
+    FROM subscriptions GROUP BY user_id ORDER BY user_id;
+    -- смена плана: сначала погасить старую активную, затем вставить новую
+    UPDATE subscriptions SET active = false WHERE user_id = 2 AND active;
+    INSERT INTO subscriptions VALUES (2, 'max', true);
+    -- ON CONFLICT по частичному индексу требует того же предиката
+    INSERT INTO subscriptions VALUES (2, 'ultra', true)
+    ON CONFLICT (user_id) WHERE active DO NOTHING;
+    SELECT user_id, plan FROM subscriptions WHERE active ORDER BY user_id;
   lang: sql
   runnable: true
   expect: |
@@ -38,7 +58,30 @@ answer:
     another inactive for user 1|inserted
     1|1|4
     2|1|1
-- warning: Ограничение UNIQUE (user_id, active) запрещает и вторую неактивную подписку. Проверка в приложении без индекса не защищает от гонки двух одновременных запросов.
+    1|basic
+    2|max
+- p: 'Попытки обёрнуты во вложенные BEGIN … EXCEPTION, чтобы показать исход без обрыва скрипта: каждый такой блок — подтранзакция, и ошибка откатывает только её. Для upsert частичный индекс указывают через `ON CONFLICT (user_id) WHERE active`: без WHERE PostgreSQL не найдёт подходящий arbiter-индекс и выдаст ошибку.'
+- h: Гонка двух транзакций
+- diagram: |
+    sequenceDiagram
+      participant A as Транзакция A
+      participant DB as PostgreSQL
+      participant B as Транзакция B
+      A->>DB: INSERT (1, pro, true)
+      Note over DB: запись в индексе,<br/>A ещё не закоммичена
+      B->>DB: INSERT (1, max, true)
+      Note over B: ждёт исхода A
+      A->>DB: COMMIT
+      DB-->>B: unique_violation
+  caption: 'Индекс видит незакоммиченную запись A: B ждёт её исхода и получает ошибку после COMMIT (или проходит, если A откатилась).'
+- p: 'Именно поэтому ограничение в базе надёжнее проверки в приложении «SELECT, нет активной — INSERT»: при READ COMMITTED обе транзакции увидят «нет активной» и обе вставят строку. Уникальный индекс сериализует такие вставки сам.'
+- warning: |
+    Подводные камни:
+    - **Порядок при смене подписки.** Уникальный индекс проверяется сразу для каждой строки и не бывает отложенным (DEFERRABLE доступно только ограничениям, а частичное ограничение UNIQUE создать нельзя). Поэтому сначала деактивируют старую, потом активируют новую — в одной транзакции. Если порядок операций не контролируется, вместо индекса ставят частичное ограничение исключения: `EXCLUDE USING btree (user_id WITH =) WHERE (active) DEFERRABLE INITIALLY DEFERRED` — оно проверяется при COMMIT, но ON CONFLICT не может использовать отложенное ограничение как arbiter.
+    - **Статус строкой.** Если вместо boolean хранится status text, предикат пишут `WHERE status = 'active'`, и в ON CONFLICT нужно повторить именно его.
+    - **Детерминированный предикат.** В WHERE индекса можно использовать только IMMUTABLE-выражения по строке: `WHERE active` подходит, `WHERE ends_at > now()` — нет.
+- info: 'Уточняющие вопросы: как сделать «одна активная подписка на пользователя и тариф» (индекс по (user_id, plan) WHERE active); чем это отличается от EXCLUDE (EXCLUDE обобщает уникальность на произвольные операторы, например пересечение периодов); как найти нарушения в старых данных перед созданием индекса (GROUP BY user_id HAVING count(*) FILTER (WHERE active) > 1).'
 sources:
 - https://www.postgresql.org/docs/15/indexes-partial.html
 - https://www.postgresql.org/docs/15/plpgsql-control-structures.html#PLPGSQL-ERROR-TRAPPING
+- https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT

@@ -6,21 +6,54 @@ companies: []
 question:
 - p: Таблица orders(user_id int not null,id int primary key,ts int not null,amount numeric not null) содержит неотрицательные суммы заказов. Для каждого клиента верните ID последнего заказа по (ts,id) и его долю в сумме всех заказов клиента. При нулевой общей сумме доля NULL. Пример суммы 2,3 → последний ID и 0.6; единственный заказ на 0 → NULL. Сортировка по user_id.
 answer:
-- p: В одном уровне вычислите ROW_NUMBER в обратном порядке и SUM(amount) по пользователю, затем для номера 1 разделите amount на NULLIF(total,0).
-- h: Ход решения
-- p: ROW_NUMBER выбирает один последний заказ, включая правило разрешения одинакового времени по id. Оконная сумма вычисляется по всем строкам пользователя до внешней фильтрации, поэтому знаменатель не теряет предыдущие заказы. NULLIF(total,0) предотвращает деление на ноль и возвращает NULL по заданному контракту. Поскольку amount non-null и неотрицателен, нулевой итог означает отсутствие положительных сумм. Пользователь без заказов не представлен; отдельный справочник клиентов не задан. Порядок внутри окна выбора и итоговая сортировка решают разные задачи.
-- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,ts int not null,amount numeric not null CHECK(amount>=0));
+- p: "В одном проходе посчитайте два окна по пользователю: `row_number() OVER (PARTITION BY user_id ORDER BY ts DESC, id DESC)` находит последний заказ, а `sum(amount) OVER (PARTITION BY user_id)` — общую сумму всех заказов. Во внешнем запросе оставьте `rn = 1` и разделите `amount / nullif(total, 0)`: при нулевой сумме получится NULL вместо ошибки деления на ноль."
+- h: Что видит внешний запрос
+- p: |
+    Оба окна посчитаны до фильтрации, поэтому `total` помнит все заказы пользователя:
 
-    INSERT INTO orders VALUES (1,1,1,2),(1,2,2,3),(2,3,1,0);
+    | user | id | amount | rn | total |
+    |---|---|---|---|---|
+    | 1 | 1 | 2 | 2 | 5 |
+    | 1 | 2 | 3 | 1 | 5 |
+    | 2 | 3 | 0 | 1 | 0 |
+- p: "Для пользователя 1 остаётся строка заказа 2: 3 / 5 = 0.60. Для пользователя 2 знаменатель 0, `nullif(0, 0)` даёт NULL, деление на NULL — NULL, что и требует условие. Поскольку `amount` не NULL и неотрицателен, нулевой итог возможен, только если все заказы на 0."
+- p: "**Почему фильтр снаружи.** Оконные функции вычисляются после WHERE, поэтому написать `WHERE row_number() ... = 1` на том же уровне нельзя, нужен подзапрос или CTE. И наоборот: если отфильтровать последний заказ до подсчёта суммы, `total` станет суммой одного заказа, и доля у всех будет 1. Здесь же `ORDER BY` внутри `row_number` нужен для выбора последнего заказа, а внешний `ORDER BY user_id` — для порядка вывода: это разные задачи."
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE orders(
+      user_id int NOT NULL, id int PRIMARY KEY, ts int NOT NULL,
+      amount numeric NOT NULL CHECK (amount >= 0)
+    );
+    INSERT INTO orders VALUES (1, 1, 1, 2), (1, 2, 2, 3), (2, 3, 1, 0);
 
-    WITH x AS (SELECT *,row_number() OVER (PARTITION BY user_id ORDER BY ts DESC,id DESC) rn,sum(amount) OVER (PARTITION BY user_id) total FROM orders)
+    WITH x AS (
+      SELECT *,
+             row_number() OVER (PARTITION BY user_id ORDER BY ts DESC, id DESC) AS rn,
+             sum(amount) OVER (PARTITION BY user_id) AS total
+      FROM orders
+    )
+    SELECT user_id, id, round(amount / nullif(total, 0), 2) AS share
+    FROM x
+    WHERE rn = 1
+    ORDER BY user_id;
 
-    SELECT user_id,id,coalesce(round(amount/nullif(total,0),2)::text,''<NULL>'') FROM x WHERE rn=1 ORDER BY user_id;'
+    -- Ошибка: ORDER BY в окне суммы делает её нарастающей
+    SELECT user_id, id,
+           round(amount / nullif(sum(amount) OVER (PARTITION BY user_id
+                                                   ORDER BY ts DESC, id DESC), 0), 2)
+    FROM orders
+    ORDER BY user_id, ts DESC, id DESC;
   lang: sql
   runnable: true
-  expect: '1|2|0.60
-
-    2|3|<NULL>'
-- warning: Если фильтровать до SUM, знаменатель станет суммой одного последнего заказа и доля ошибочно будет равна 1.
+  expect: |
+    1|2|0.60
+    2|3|
+    1|2|1.00
+    1|1|0.40
+    2|3|
+- p: "Второй запрос показывает частую ошибку: если в окно `sum` добавить `ORDER BY`, рамка по умолчанию становится «от начала раздела до текущей строки», и сумма превращается в нарастающую. При сортировке `DESC` последний заказ стоит в разделе первым, сумма «до него» равна его собственной, и доля получается 1.00 вместо 0.60. Заказ 1 случайно получает верные 0.40: он последний в рамке и видит весь раздел."
+- warning: "`amount` здесь `numeric`, поэтому 3 / 5 = 0.6. Если суммы хранятся в `int`, деление целочисленное и даст 0 — приведите числитель: `amount::numeric / nullif(total, 0)`. Не путайте `nullif` с `coalesce`: подстановка 0 вместо NULL нарушит контракт задачи."
+- info: "Альтернативы: `DISTINCT ON (user_id) ... ORDER BY user_id, ts DESC, id DESC` вместе с отдельным `GROUP BY user_id` для суммы, или `first_value(id)` и `first_value(amount)` по окну `(PARTITION BY user_id ORDER BY ts DESC, id DESC)` рядом с той же оконной суммой и `SELECT DISTINCT`. Уточняющие вопросы: как включить пользователей без заказов (LEFT JOIN от справочника клиентов, доля NULL); что изменится, если заказы могут быть отменены (фильтр по статусу должен действовать на оба окна одинаково)."
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS

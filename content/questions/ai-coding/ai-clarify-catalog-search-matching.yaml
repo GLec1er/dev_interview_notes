@@ -20,7 +20,7 @@ question:
 - p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
 - code: "def test_exact_still_found():\n    assert search([\"Tea\", \"Coffee\"], \"Tea\") == [\"Tea\"]\n\n\ndef test_prefix_of_word_case_insensitive():\n    assert search([\"Steak House\", \"Green Tea\"], \"ste\") == [\"Steak House\"]\n\n\ndef test_not_inside_word():\n    assert search([\"Steak House\", \"Green Tea\"], \"tea\") == [\"Green Tea\"]\n\n\ndef test_all_query_words_required():\n    names = [\"Green Tea\", \"Tea Green\", \"Green Salad\", \"Tea House\"]\n    assert search(names, \"green tea\") == [\"Green Tea\", \"Tea Green\"]\n\n\ndef test_empty_query():\n    assert search([\"Tea\"], \"\") == []\n    assert search([\"Tea\"], \"   \") == []\n"
   lang: python
-- p: Задайте вопросы, реализуйте поиск и объясните, какие два теста отвергают самый короткий вариант `query in name`.
+- p: Задайте вопросы, реализуйте поиск и объясните, какие тесты отвергают самый короткий вариант `query in name`.
 answer:
 - p: '«Поиск» — слово с десятком значений: подстрока в названии, начало слова, поиск по нескольким словам в любом порядке, с опечатками, с морфологией. Самое короткое решение (`query in name`) задаёт молчаливо первое, и пользователи начинают получать `Steak House` на запрос `tea`. Вопросы к владельцу задачи занимают минуту, а ответы превращаются в тесты.'
 - h: Контракт вместо расплывчатой фразы
@@ -30,11 +30,27 @@ answer:
 
     - Пустой запрос возвращает `[]`, а не весь каталог: иначе случайно пустое поле поиска показывает всё.
 
-    - Сложность O(N · W) по числу названий и слов; для больших каталогов этот контракт потом переносят в индекс, поэтому его стоит сначала зафиксировать.
+    - Сложность O(N · W · T): названия × слова в названии × слова запроса; для больших каталогов этот контракт потом переносят в индекс, поэтому его стоит сначала зафиксировать.
 
     - Опечатки, морфология и транслитерация — вне контракта; об этом должен знать заказчик.'
+- h: Данные, на которых контракты расходятся
+- p: 'Одни и те же пары «запрос — название» при двух правилах:
+
+
+    | Запрос | Название | Подстрока | Префикс слова |
+
+    |---|---|---|---|
+
+    | `ste` | Steak House | да | да |
+
+    | `tea` | Steak House | да | нет |
+
+    | `green tea` | Tea Green | нет | да |
+
+    | пустой | Tea | да | нет |'
+- p: 'Первая строка — самый очевидный пример, который проверят первым: на нём правила неотличимы. Остальные три строки и есть вопросы к владельцу задачи, превращённые в тесты.'
 - h: Сначала падающий тест
-- p: 'На исходнике красные три теста нового поведения; `test_exact_still_found` и `test_empty_query` зелёные (пустой запрос случайно не совпадает ни с чем). Для варианта `query in name` красными станут тест «не внутри слова», тест «все слова запроса» (`green tea` не найдёт `Tea Green`: целая подстрока не встречается при другом порядке слов) и тест пустого запроса (`""` содержится везде).'
+- p: 'На исходнике красные три теста нового поведения; `test_exact_still_found` и `test_empty_query` зелёные (пустой запрос случайно не совпадает ни с чем). Для варианта `query.lower() in name.lower()` красными станут тест «не внутри слова», тест «все слова запроса» (`green tea` не найдёт `Tea Green`: целая подстрока не встречается при другом порядке слов) и тест пустого запроса (`""` содержится везде).'
 - h: Минимальный патч
 - p: Названия разбиваются на слова, запрос — на токены; условие `all(any(startswith))` выражает «каждое слово запроса — начало какого-то слова». Нормализация регистра одна на всю функцию.
 - code: "def search(names, query):\n    tokens = query.casefold().split()\n    if not tokens:\n        return []\n    out = []\n    for name in names:\n        words = name.casefold().split()\n        if all(any(w.startswith(t) for w in words) for t in tokens):\n            out.append(name)\n    return out\n"
@@ -46,7 +62,7 @@ answer:
 - h: Проверка запуском
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
 - code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef search(names, query):\n    return [n for n in names if n == query]\n'''\n\n# --- верный патч\nGOOD = r'''\ndef search(names, query):\n    tokens = query.casefold().split()\n    if not tokens:\n        return []\n    out = []\n    for name in names:\n        words = name.casefold().split()\n        if all(any(w.startswith(t) for w in words) for t in tokens):\n            out.append(name)\n    return out\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef search(names, query):\n    return [n for n in names if query.lower() in n.lower()]\n'''\n\n# --- тесты, определяющие готовность\n\
-    TESTS = r'''\ndef test_exact_still_found():\n    assert search([\"Tea\", \"Coffee\"], \"Tea\") == [\"Tea\"]\n\n\ndef test_prefix_of_word_case_insensitive():\n    assert search([\"Steak House\", \"Green Tea\"], \"ste\") == [\"Steak House\"]\n\n\ndef test_not_inside_word():\n    assert search([\"Steak House\", \"Green Tea\"], \"tea\") == [\"Green Tea\"]\n\n\ndef test_all_query_words_required():\n    names = [\"Green Tea\", \"Tea Green\", \"Green Salad\", \"Tea House\"]\n    assert search(names, \"green tea\") == [\"Green Tea\", \"Tea Green\"]\n\n\ndef test_empty_query():\n    assert search([\"Tea\"], \"\") == []\n    assert search([\"Tea\"], \"   \") == []\n'''\n\nassert failed(ORIG, TESTS) == {'test_not_inside_word', 'test_prefix_of_word_case_insensitive', 'test_all_query_words_required'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_not_inside_word', 'test_empty_query', 'test_all_query_words_required'}\nprint(\"ok\")\n"
+    TESTS = r'''\ndef test_exact_still_found():\n    assert search([\"Tea\", \"Coffee\"], \"Tea\") == [\"Tea\"]\n\n\ndef test_prefix_of_word_case_insensitive():\n    assert search([\"Steak House\", \"Green Tea\"], \"ste\") == [\"Steak House\"]\n\n\ndef test_not_inside_word():\n    assert search([\"Steak House\", \"Green Tea\"], \"tea\") == [\"Green Tea\"]\n\n\ndef test_all_query_words_required():\n    names = [\"Green Tea\", \"Tea Green\", \"Green Salad\", \"Tea House\"]\n    assert search(names, \"green tea\") == [\"Green Tea\", \"Tea Green\"]\n\n\ndef test_empty_query():\n    assert search([\"Tea\"], \"\") == []\n    assert search([\"Tea\"], \"   \") == []\n'''\n\nassert failed(ORIG, TESTS) == {\n    'test_all_query_words_required',\n    'test_not_inside_word',\n    'test_prefix_of_word_case_insensitive',\n}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {\n    'test_all_query_words_required',\n    'test_empty_query',\n    'test_not_inside_word',\n}\nprint(\"ok\")\n"
   lang: python
   runnable: true
   expect: 'ok
@@ -60,6 +76,12 @@ answer:
     - Нет скрытого ранжирования: порядок результата задан и проверен.
 
     - Крайние входы (пусто, пробелы, один символ) описаны в контракте.'
+- h: Уточняющие вопросы интервьюера
+- p: '- **Чем `casefold` лучше `lower`?** Он приводит больше символов к общей форме: `"Straße".casefold()` даёт `strasse`, а `lower()` оставляет `ß`. Для ё/е нужна отдельная нормализация, если её попросят.
+
+    - **Что считать словом?** `split()` делит только по пробелам: `Coca-Cola` на запрос `cola` не найдётся. Деление по дефисам и пунктуации — ещё один вопрос в контракт.
+
+    - **Как это делается в БД?** В PostgreSQL префиксный поиск по словам даёт полнотекстовый поиск: `to_tsquery(''simple'', ''ste:*'')`; подстроки и опечатки — расширение `pg_trgm`. Парсер `tsvector` делит слова иначе, чем `split()` (например, по дефису), поэтому при переносе в БД те же тесты контракта прогоняют уже против SQL-реализации.'
 - info: 'Промпт после уточнения: «Реализуй search(names, query): запрос делится на слова, название подходит, если каждое слово запроса является началом какого-либо слова названия (casefold). Совпадение внутри слова не считается. Пустой запрос — []. Порядок как во входном списке. Тесты приложены».'
 - warning: Типичная ошибка — выбрать реализацию по одному примеру из тикета. Один пример совместим с несколькими контрактами; различия видны только на данных, подобранных так, чтобы контракты расходились.
 sources:

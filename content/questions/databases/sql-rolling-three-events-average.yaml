@@ -6,25 +6,51 @@ companies: []
 question:
 - p: Таблица events(user_id int not null, event_id int primary key, ts int not null, value numeric) содержит события. Для каждого события найдите среднее value текущей и двух предыдущих строк того же пользователя по (ts,event_id), игнорируя NULL. Если все значения окна NULL, результат NULL. Пример значения 2,NULL,4,6 → 2,2,3,5. Для единственного NULL результат NULL. Верните user_id, event_id и среднее, сортировка по ним.
 answer:
-- p: Используйте AVG(value) OVER (PARTITION BY user_id ORDER BY ts,event_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW).
-- h: Ход решения
-- p: 'Рамка ROWS определяет три физические строки в заданном детерминированном порядке, а не временной диапазон и не три последних непустых значения. AVG игнорирует NULL внутри рамки; если известных значений нет, возвращает NULL. Уникальный event_id разрешает совпадение времён. Явное указание ROWS важно: стандартная рамка при ORDER BY без него учитывает группу равных значений порядка и не соответствует окну из трёх строк. Сортировка результата отдельно задаёт порядок выдачи; порядок внутри OVER определяет только вычисление.'
-- code: 'CREATE TEMP TABLE events(user_id int not null,event_id int primary key,ts int not null,value numeric);
+- p: 'Нужна оконная функция avg(value) с рамкой ROWS BETWEEN 2 PRECEDING AND CURRENT ROW внутри PARTITION BY user_id ORDER BY ts, event_id. Рамка ROWS берёт ровно текущую и две предыдущие строки пользователя, avg сам пропускает NULL, а если известных значений в рамке нет, возвращает NULL — именно это требует условие.'
+- h: Как считается рамка
+- p: |
+    Значения пользователя 1 по порядку: 2, NULL, 4, 6.
 
+    | event | value | Рамка (3 строки) | ROWS 2 | Без рамки |
+    |---|---|---|---|---|
+    | 1 | 2 | 2 | 2 | 2 |
+    | 2 | NULL | 2, NULL | 2 | 2 |
+    | 3 | 4 | 2, NULL, 4 | 3 | 3 |
+    | 4 | 6 | NULL, 4, 6 | 5 | 4 |
+
+    Рамка состоит из физических строк: NULL занимает в ней место, но не участвует в среднем. Поэтому для event 4 среднее (4 + 6) / 2 = 5, а не среднее трёх последних известных значений (2, 4, 6). У пользователя 2 единственное значение NULL, и avg даёт NULL. Столбец «Без рамки» — что получится, если забыть ROWS (см. ниже).
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE events(
+      user_id int NOT NULL, event_id int PRIMARY KEY, ts int NOT NULL, value numeric
+    );
     INSERT INTO events VALUES (1,1,1,2),(1,2,2,NULL),(1,3,3,4),(1,4,4,6),(2,5,1,NULL);
-
-    SELECT user_id,event_id,coalesce(round(avg(value) OVER (PARTITION BY user_id ORDER BY ts,event_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),2)::text,''<NULL>'') FROM events ORDER BY user_id,event_id;'
+    SELECT user_id, event_id,
+           coalesce(round(avg(value) OVER w, 2)::text, '<NULL>') AS avg3
+    FROM events
+    WINDOW w AS (PARTITION BY user_id ORDER BY ts, event_id
+                 ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+    ORDER BY user_id, event_id;
   lang: sql
   runnable: true
-  expect: '1|1|2.00
-
+  expect: |
+    1|1|2.00
     1|2|2.00
-
     1|3|3.00
-
     1|4|5.00
-
-    2|5|<NULL>'
-- warning: Фильтр value IS NOT NULL до окна изменит состав строк. Округление здесь только форматирует результат примера.
+    2|5|<NULL>
+- p: 'round и coalesce здесь только форматируют вывод примера: NULL печатается как `<NULL>`, чтобы его было видно. В рабочем запросе возвращайте avg(value) OVER w как есть.'
+- h: Почему важна каждая часть окна
+- p: |
+    - **ROWS, а не рамка по умолчанию.** С ORDER BY и без явной рамки PostgreSQL использует RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW: накопительное среднее от начала раздела, к тому же включающее все строки с тем же значением ключа сортировки. Для event 4 это avg(2, 4, 6) = 4.
+    - **ROWS, а не RANGE с числом.** RANGE BETWEEN 2 PRECEDING означает «ts от текущего минус 2», то есть диапазон значений (и допускает только один столбец в ORDER BY): при пропусках ts в нём окажется меньше трёх строк, при одинаковых ts — больше.
+    - **event_id в ORDER BY.** При совпадающих ts порядок строк иначе не определён, и «две предыдущие» могут меняться от запуска к запуску; уникальный event_id делает порядок детерминированным.
+    - **Первые строки.** Для первой и второй строки пользователя рамка короче трёх строк, и среднее считается по тому, что есть. Если в таком случае нужен NULL, добавьте CASE WHEN count(*) OVER w = 3 THEN avg(value) OVER w END.
+- warning: 'Фильтр WHERE value IS NOT NULL до окна меняет смысл задачи: тогда рамка возьмёт три последних непустых значения (для event 4 — 2, 4, 6, среднее 4), а строка с NULL исчезнет из результата. Это другая метрика; уточните у интервьюера, какая нужна.'
+- h: Уточняющие вопросы интервьюера
+- p: |
+    - Как посчитать среднее за последние 3 часа, а не 3 события? Рамка RANGE BETWEEN interval '3 hours' PRECEDING AND CURRENT ROW по столбцу timestamp.
+    - Как учесть NULL как ноль? avg(coalesce(value, 0)) OVER w — тогда для event 2 среднее (2 + 0) / 2 = 1.
+    - Можно ли использовать окно w для нескольких функций? Да: WINDOW объявляет окно один раз, и sum, count, avg считаются за одну сортировку.
 sources:
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS

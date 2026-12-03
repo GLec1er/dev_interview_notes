@@ -6,11 +6,57 @@ companies: []
 question:
 - p: Дан DataFrame ts типа datetime64[ns, UTC] и amount типа Float64. Времена заполнены, amount может быть NA. Посчитайте сумму известных amount по календарной дате в зоне Europe/Warsaw; для дня только с NA верните NA. Результат содержит day типа string YYYY-MM-DD и total типа Float64, отсортирован по дате. Пример 2026-01-01 23:30 UTC и 2026-01-02 00:30 UTC относятся к 2 января в Варшаве; суммы 2 и 3 дают 5. Один NA в другой день даёт NA.
 answer:
-- p: Преобразуйте UTC-время в Europe/Warsaw через dt.tz_convert, затем получите местную дату и сгруппируйте с sum(min_count=1).
-- h: Ход решения
-- p: 'Календарный день зависит от часового пояса: обрезка UTC-времени до даты до преобразования ошибочно разделит события примера. tz_convert преобразует уже известные моменты времени с учётом правил зоны, включая переходы летнего времени. Формат YYYY-MM-DD задаёт удобный сортируемый ключ местной даты. sum(min_count=1) оставляет NA для группы без известных сумм, а не выдаёт ноль. Пустая таблица даёт пустой результат. При наивных локальных временах потребовалась бы отдельная политика неоднозначных и несуществующих значений; здесь вход уже UTC.'
-- code: "import pandas as pd\n\ndef local_daily(df):\n    local=df['ts'].dt.tz_convert('Europe/Warsaw')\n    x=df.assign(day=local.dt.strftime('%Y-%m-%d').astype('string'))\n    out=x.groupby('day',as_index=False)['amount'].sum(min_count=1).rename(columns={'amount':'total'})\n    return out.sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'ts':pd.to_datetime(['2026-01-01 23:30Z','2026-01-02 00:30Z','2026-01-03 12:00Z'],utc=True),'amount':pd.Series([2,3,None],dtype='Float64')})\nout=local_daily(df)\nassert out['day'].tolist()==['2026-01-02','2026-01-03']\nassert out.loc[0,'total']==5 and pd.isna(out.loc[1,'total'])\nassert local_daily(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Сначала переведите моменты времени в местную зону `dt.tz_convert("Europe/Warsaw")`, и только потом берите календарную дату (`dt.strftime("%Y-%m-%d")`). Затем `groupby("day")["amount"].sum(min_count=1)`: день, где известных сумм нет, получит NA, а не 0.'
+- h: Почему порядок «зона → дата» важен
+- p: 'Момент времени один и тот же в любой зоне, а календарная дата — нет. 23:30 UTC 1 января в Варшаве зимой (UTC+1) уже 00:30 2 января. Если взять дату из UTC, события одного местного дня разъедутся по двум группам. `tz_convert` меняет только представление уже известного момента и учитывает правила зоны, включая летнее время: летом смещение +2, и граница суток проходит в 22:00 UTC. Поэтому сдвигать время вручную на «+1 час» нельзя — полгода результат будет неверным, а местные сутки в дни перевода часов длятся 23 или 25 часов.'
+- p: |
+    Пример до → после:
+
+    | ts (UTC) | Варшава | day | amount |
+    |---|---|---|---|
+    | 01-01 23:30 | 01-02 00:30 | 2026-01-02 | 2 |
+    | 01-02 00:30 | 01-02 01:30 | 2026-01-02 | 3 |
+    | 01-03 12:00 | 01-03 13:00 | 2026-01-03 | NA |
+
+    Итог: 2026-01-02 → 5, 2026-01-03 → NA (`min_count=1`).
+- p: 'Ключ `YYYY-MM-DD` строкой сортируется лексикографически так же, как календарно, и не тащит в результат часовой пояс. Группировка выдаёт только дни, в которых есть хотя бы одна строка; если нужны и пустые дни, используют `resample("D")` по локальному времени или `reindex` по календарю. Пустой вход даёт пустую таблицу с теми же столбцами.'
+- h: Код
+- code: |
+    import pandas as pd
+
+    TZ = "Europe/Warsaw"
+
+
+    def local_daily(df):
+        local = df["ts"].dt.tz_convert(TZ)
+        day = local.dt.strftime("%Y-%m-%d").astype("string")
+        out = (df.assign(day=day)
+                 .groupby("day", as_index=False)["amount"].sum(min_count=1)
+                 .rename(columns={"amount": "total"}))
+        return out.sort_values("day").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "ts": pd.to_datetime(
+            ["2026-01-01 23:30", "2026-01-02 00:30", "2026-01-03 12:00"], utc=True),
+        "amount": pd.array([2, 3, None], dtype="Float64"),
+    })
+    print(local_daily(df).values.tolist())
+    # ошибка: дата из UTC, события 2 января разъехались
+    print(df["ts"].dt.strftime("%Y-%m-%d").tolist())
+    print(len(local_daily(df.iloc[:0])))
+    # летом смещение +2: 22:30 UTC 30 июня — уже 1 июля в Варшаве
+    summer = pd.Series(pd.to_datetime(["2026-06-30 22:30"], utc=True))
+    print(summer.dt.tz_convert(TZ).dt.strftime("%Y-%m-%d %H:%M").tolist())
   lang: python
-- warning: 'tz_localize и tz_convert решают разные задачи: вход уже содержит UTC и требует именно преобразования зоны.'
+  runnable: true
+  expect: |-
+    [['2026-01-02', 5.0], ['2026-01-03', <NA>]]
+    ['2026-01-01', '2026-01-02', '2026-01-03']
+    0
+    ['2026-07-01 00:30']
+- warning: '`tz_localize` и `tz_convert` решают разные задачи: первый приписывает зону наивному времени (часы не меняются), второй переводит уже привязанный момент в другую зону. `tz_localize` на UTC-столбце упадёт с TypeError, а на наивном столбце, где на самом деле UTC, молча сдвинет все события на час-два. `dt.date` после `tz_convert` тоже даёт местную дату, но как object-столбец Python-объектов: это медленнее, и для `day` типа string его всё равно придётся форматировать.'
+- p: '**Уточняющие вопросы интервьюера.** Что делать, если вход — наивное местное время? (`tz_localize(TZ, ambiguous=..., nonexistent=...)` с явной политикой для повторяющегося часа осенью и пропущенного весной.) Как сделать отчёт для пользователей в разных зонах? (Хранить зону пользователя и конвертировать построчно, например группируя по зоне.) Почему не `resample("D")` по UTC? (Он режет сутки по полуночи UTC, а не по местной.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.tz_convert.html
+- https://pandas.pydata.org/docs/user_guide/timeseries.html#time-zone-handling

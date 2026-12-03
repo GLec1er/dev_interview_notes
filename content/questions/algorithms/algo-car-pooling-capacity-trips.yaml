@@ -10,20 +10,109 @@ question:
 
     Пример 1: trips=[(2,1,5),(3,3,7)], capacity=4 → False (на участке 3..5 едут 5 человек). Пример 2: trips=[(2,1,5),(3,5,7)], capacity=3 → True (в точке 5 сначала выходят двое). Пример 3: trips=[], capacity=1 → True.'
 answer:
-- p: 'Каждая поездка даёт два события: +people в точке start и −people в точке end. Отсортируйте события и пройдите слева направо, поддерживая текущую загрузку; если она хоть раз превысила capacity, ответ False.'
+- p: |-
+    Каждая поездка даёт два события: +people в точке start и −people в точке end. Сортируем события по координате (высадки раньше посадок в той же точке) и идём слева направо, поддерживая текущую загрузку; если она хоть раз превысила capacity, ответ False. Время O(n log n), память O(n).
 - h: Идея и инвариант
-- p: Загрузка машины в точке x равна сумме people по поездкам, у которых start ≤ x < end. Это кусочно-постоянная функция, меняющаяся только в точках событий, поэтому максимум достаточно проверить сразу после каждого события. Это та же идея разностного массива, только вместо индексов по километрам используются отсортированные события, что нужно при координатах до 10^9.
-- p: 'Крайние случаи: пустой список; поездка, у которой люди помещаются только по одному (people = capacity); несколько поездок с одинаковыми start и end; capacity меньше people одной поездки (ответ False уже на первом событии). Типичные ошибки: сравнивать загрузку только в конце, проверять загрузку до применения высадок в той же точке, использовать координаты как индексы массива при значениях до 10^9. Варианты: найти максимальную загрузку и точку, где она достигается; найти минимальную вместимость, которая подходит всем поездкам (это просто максимум префиксных сумм); версия с «отложенной» высадкой, где passengers выходят в end + 1, то есть закрытые отрезки: тогда сортировка по (pos, delta) уже не нужна, но end надо сдвигать.'
+- p: |-
+    Загрузка в точке x — сумма people по поездкам с start ≤ x < end (полуинтервал: в точке end человек уже вышел). Это кусочно-постоянная функция, которая меняется только в точках событий, поэтому максимум достаточно проверять сразу после применения всех событий в каждой точке. Инвариант прохода: после обработки всех событий с координатой ≤ x переменная load равна загрузке на участке сразу за x.
+
+    Это та же идея, что разностный массив (diff[start] += p, diff[end] −= p, затем префиксные суммы), только вместо массива по всем километрам используются отсортированные события. При координатах до 10⁹ массив не создать, а событий всего 2n.
+- h: Трассировка
+- p: |-
+    Пример 2: trips = [(2, 1, 5), (3, 5, 7)], capacity = 3. События после сортировки:
+
+    | точка | событие | загрузка | ≤ 3? |
+    |---|---|---|---|
+    | 1 | +2 | 2 | да |
+    | 5 | −2 | 0 | да |
+    | 5 | +3 | 3 | да |
+    | 7 | −3 | 0 | да |
+
+    Если в точке 5 сначала посадить, загрузка на мгновение станет 5 и ответ ошибочно будет False. В примере 1 (вторая поездка садится в 3, capacity = 4) загрузка после события в точке 3 равна 2 + 3 = 5 > 4 — ответ False.
+- diagram: |
+    flowchart TB
+      A["события в любом порядке:<br/>(1,+2) (5,+3) (5,−2) (7,−3)"]
+      B["сортировка по (точка, Δ):<br/>(1,+2) (5,−2) (5,+3) (7,−3)"]
+      C["префиксная сумма Δ:<br/>2, 0, 3, 0"]
+      D["максимум 3 ≤ capacity<br/>ответ True"]
+      A --> B --> C --> D
+  caption: "Кортежи сортируются по второму полю при равной точке, поэтому −2 встаёт раньше +3."
 - h: Код
-- code: "import random\n\ndef can_carpool(trips, capacity):\n    events = []\n    for people, start, end in trips:\n        events.append((start, people))\n        events.append((end, -people))\n    events.sort()  # при равной точке сначала идут отрицательные: высадка раньше посадки\n    load = 0\n    for _, delta in events:\n        load += delta\n        if load > capacity:\n            return False\n    return True\n\ndef brute(trips, capacity):\n    last = max((e for _, _, e in trips), default=0)\n    for x in range(last + 1):\n        if sum(p for p, s, e in trips if s <= x < e) > capacity:\n            return False\n    return True\n\nassert can_carpool([(2, 1, 5), (3, 3, 7)], 4) is False\nassert can_carpool([(2, 1, 5), (3, 5, 7)], 3) is True\nassert can_carpool([], 1) is True\nrandom.seed(1)\nfor _ in range(3000):\n    trips = []\n    for _ in range(random.randint(0, 6)):\n        s = random.randint(0, 8)\n        trips.append((random.randint(1, 4), s, random.randint(s + 1, 10)))\n\
-    \    cap = random.randint(1, 8)\n    assert can_carpool(trips, cap) == brute(trips, cap), (trips, cap)\nprint('ok')\n"
+- code: |
+    import random
+
+
+    def can_carpool(trips, capacity):
+        events = []
+        for people, start, end in trips:
+            events.append((start, people))
+            events.append((end, -people))
+        events.sort()  # в одной точке отрицательные (высадки) раньше посадок
+        load = 0
+        for _, delta in events:
+            load += delta
+            if load > capacity:
+                return False
+        return True
+
+
+    def can_carpool_diff(trips, capacity, max_coord):
+        # разностный массив: годится, когда координаты малы
+        diff = [0] * (max_coord + 2)
+        for people, start, end in trips:
+            diff[start] += people
+            diff[end] -= people
+        load = 0
+        for d in diff:
+            load += d
+            if load > capacity:
+                return False
+        return True
+
+
+    def brute(trips, capacity):
+        last = max((e for _, _, e in trips), default=0)
+        return all(
+            sum(p for p, s, e in trips if s <= x < e) <= capacity
+            for x in range(last + 1)
+        )
+
+
+    assert can_carpool([(2, 1, 5), (3, 3, 7)], 4) is False
+    assert can_carpool([(2, 1, 5), (3, 5, 7)], 3) is True
+    assert can_carpool([], 1) is True
+    random.seed(1)
+    for _ in range(3000):
+        trips = []
+        for _ in range(random.randint(0, 6)):
+            s = random.randint(0, 8)
+            trips.append((random.randint(1, 4), s, random.randint(s + 1, 10)))
+        cap = random.randint(1, 8)
+        expected = brute(trips, cap)
+        assert can_carpool(trips, cap) == expected, (trips, cap)
+        assert can_carpool_diff(trips, cap, 10) == expected
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n log n) на сортировку 2n событий, память O(n). Если координаты малы, можно взять массив разностей за O(n + max_coord) без сортировки.
-- warning: Порядок событий в одной точке решает всё. Кортежи (pos, delta) сортируются по delta по возрастанию, поэтому отрицательная высадка идёт раньше посадки; если отсортировать по (pos, -delta) или обработать посадку первой, получите ложный отказ на примере 2.
+- p: |-
+    | подход | время | память |
+    |---|---|---|
+    | события + сортировка | O(n log n) | O(n) |
+    | разностный массив | O(n + C) | O(C) |
+    | куча по end | O(n log n) | O(n) |
+
+    C — максимальная координата. Разностный массив выгоден, когда C мало (в классической версии задачи до 1000); при C до 10⁹ — только события. Вариант с кучей: сортируем поездки по start и держим мин-кучу по end, перед каждой посадкой высаживая всех с end ≤ start — так же O(n log n).
+- warning: |-
+    Типичные ошибки:
+    - порядок событий в одной точке: если посадка обработается раньше высадки, получите ложный отказ на примере 2. Кортежи (pos, delta) сортируются по delta по возрастанию — отрицательные первыми; сортировка по (pos, −delta) ломает это;
+    - проверять загрузку только в конце или только в точках start;
+    - использовать координаты как индексы массива при значениях до 10⁹;
+    - считать отрезки закрытыми [start, end]: в условии человек выходит в end и места уже не занимает.
+- info: |-
+    Уточняющие вопросы: найти максимальную загрузку и где она достигается (это же минимальная вместимость, которой хватит на все поездки); вернуть первую поездку, на которой случилось переполнение; онлайн-версия, где поездки приходят по одной и надо отвечать сразу, — дерево отрезков с прибавлением на отрезке и максимумом.
 sources:
+- https://leetcode.com/problems/car-pooling/
 - https://docs.python.org/3/howto/sorting.html

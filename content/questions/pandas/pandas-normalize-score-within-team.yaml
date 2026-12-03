@@ -6,11 +6,59 @@ companies: []
 question:
 - p: 'Дан DataFrame team типа string и score типа Float64. team заполнен, score может быть NA. Добавьте z=(score−среднее команды)/стандартное отклонение команды с ddof=0. Для NA score, группы без известных значений или нулевого отклонения верните NA. Сохраните порядок и индекс. Пример A: 1,3,NA → −1,1,NA; B: 5,5 → NA,NA.'
 answer:
-- p: Используйте groupby.transform для среднего и стандартного отклонения с ddof=0, замените нулевой знаменатель на NA и разделите.
+- p: 'Посчитайте среднее и стандартное отклонение команды через `groupby("team")["score"].transform(...)` с явным `ddof=0` — transform возвращает значения с исходным индексом, по одному на строку. Нулевое отклонение замените на NA (`mask(std.eq(0))`) и разделите `(score − mean) / std`. NA в score, команды без известных оценок и команды с одинаковыми оценками получают NA автоматически.'
 - h: Ход решения
-- p: Transform возвращает групповые показатели с исходным индексом, поэтому каждой строке сопоставляется статистика её команды. Среднее и стандартное отклонение игнорируют NA. Параметр ddof=0 явно задаёт деление дисперсии на число известных значений; значение по умолчанию ddof=1 дало бы иной результат. Если разброс равен нулю, стандартизация не определена по контракту, поэтому нулевой знаменатель маскируется. Пропущенная оценка остаётся NA. Группа без известных значений получает отсутствующие статистики. Пустой вход даёт пустой результат.
-- code: "import pandas as pd\n\ndef standardize(df):\n    g=df.groupby('team')['score']\n    mean=g.transform('mean');std=g.transform('std',ddof=0)\n    z=((df['score']-mean)/std.mask(std.eq(0))).astype('Float64')\n    return df.assign(z=z)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B','B'],dtype='string'),'score':pd.Series([1,3,None,5,5],dtype='Float64')})\nout=standardize(df)['z']\nassert out.iloc[:2].tolist()==[-1,1] and out.iloc[2:].isna().all()\nassert standardize(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    `transform` — ключ задачи: в отличие от `agg`, он не сворачивает группу, а «растягивает» статистику обратно на каждую строку с тем же индексом. Поэтому деление идёт построчно, без merge, а порядок и индекс входа сохраняются. `mean` и `std` пропускают NA, так что статистика считается только по известным оценкам.
+
+    | team | score | mean | std | z |
+    |---|---|---|---|---|
+    | A | 1 | 2 | 1 | −1 |
+    | A | 3 | 2 | 1 | 1 |
+    | A | NA | 2 | 1 | NA |
+    | B | 5 | 5 | 0 → NA | NA |
+    | B | 5 | 5 | 0 → NA | NA |
+    | C | NA | NA | NA | NA |
+- p: '**Почему ddof=0 явно.** В pandas `std` по умолчанию выборочное (`ddof=1`, деление на n − 1), а в NumPy `np.std` — генеральное (`ddof=0`). Для A с ddof=1 отклонение было бы √2 ≈ 1.414 и z = ±0.707. Это частый вопрос «почему pandas и numpy дают разное». **Почему маска на ноль.** Деление ненулевого числа на 0 в nullable Float64 даёт inf, а 0/0 — NA; явная маска делает поведение не зависящим от этих деталей и от того, как точно совпали числа.'
+- code: |
+    import pandas as pd
+
+
+    def standardize(df):
+        g = df.groupby("team")["score"]
+        mean = g.transform("mean")
+        std = g.transform("std", ddof=0)
+        z = (df["score"] - mean) / std.mask(std.eq(0))
+        return df.assign(z=z.astype("Float64"))
+
+
+    df = pd.DataFrame(
+        {
+            "team": pd.array(["A", "A", "A", "B", "B", "C"], dtype="string"),
+            "score": pd.array([1, 3, None, 5, 5, None], dtype="Float64"),
+        },
+        index=[7, 3, 9, 1, 2, 4],
+    )
+    out = standardize(df)
+    print(out.index.tolist(), out["z"].tolist())
+    print(df.groupby("team")["score"].std().tolist())
+    print(standardize(df.iloc[:0]).empty)
   lang: python
-- warning: Не вычисляйте статистику по всей таблице вместо команды. Для единственной известной оценки отклонение при ddof=0 равно нулю и результат NA.
+  runnable: true
+  expect: |-
+    [7, 3, 9, 1, 2, 4] [-1.0, 1.0, <NA>, <NA>, <NA>, <NA>]
+    [1.4142135623730951, 0.0, <NA>]
+    True
+- h: Подводные камни
+- warning: |-
+    - Статистика по всей таблице вместо команды — самая частая ошибка: `df["score"].mean()` смешивает команды.
+    - Одна известная оценка в команде при ddof=0 даёт std = 0, то есть NA; при ddof=1 std сам будет NA (делить не на что).
+    - На реальных float почти одинаковые значения могут дать std порядка 1e-17 вместо нуля, и z взлетит до 1e16. Если такое возможно, сравнивайте с порогом: `std.mask(std.lt(1e-12))`.
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Как сделать то же через apply?» — `groupby(...).apply(lambda g: (g - g.mean()) / g.std(ddof=0))` работает, но медленнее: transform со строковым именем функции использует быстрые cython-агрегации.
+    - «Устойчивая к выбросам версия?» — медиана и MAD вместо среднего и std.
+    - «В SQL?» — `(score - AVG(score) OVER w) / NULLIF(STDDEV_POP(score) OVER w, 0)` с `w AS (PARTITION BY team)`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.std.html

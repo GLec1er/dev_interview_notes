@@ -6,13 +6,58 @@ companies: []
 question:
 - p: 'В колонке message (string, возможны NA) нужно отметить строки, содержащие литерал «disk (sda)» без учёта регистра. NA считать «не найдено». Пример: [«Error: disk (sda)», «warn: disk sda», «ok», NA, «DISK (SDA) failed»] → [True, False, False, False, True]. Покажите, как по умолчанию regex=True меняет результат: скобки становятся группой.'
 answer:
-- p: Используйте Series.str.contains(литерал, case=False, na=False, regex=False). regex=False трактует шаблон буквально, case=False убирает различие регистров, na=False превращает пропуски в False. С regex=True скобки задают группу, и шаблон «disk (sda)» совпадает со строкой «disk sda», но не с «disk (sda)».
-- h: Идея и инвариант
-- p: 'По умолчанию contains использует регулярные выражения, поэтому спецсимволы ( ) . + * ? [ ] требуют экранирования; для литерала проще передать regex=False. Параметр na задаёт результат для пропусков: без него для строкового типа в маске остаётся NA, и дальнейшая фильтрация может вести себя неожиданно. case=False работает и в литеральном режиме. Если искомая строка приходит от пользователя, regex=True опасен: можно получить ошибку шаблона или чрезмерно дорогое выражение, а re.escape решает проблему. Для нескольких вариантов собирают шаблон через «|» из экранированных строк. Предупреждение об использовании групп захвата (UserWarning) тоже подсказывает, что шаблон вышел не таким, как задумано.'
+- p: 'Используйте `message.str.contains("disk (sda)", case=False, regex=False, na=False)`: `regex=False` ищет строку буквально, `case=False` убирает различие регистров, `na=False` превращает пропуски в False. По умолчанию `regex=True`, и тогда скобки — это группа: шаблон ищет «disk sda» и находит не те строки.'
+- h: Что меняет каждый параметр
+- p: 'Шаблон по умолчанию интерпретируется как регулярное выражение (модуль `re`), поэтому символы `( ) . + * ? [ ] | ^ $ \` имеют особый смысл. В «disk (sda)» скобки ничего не требуют от текста — они лишь группируют `sda`, и выражение совпадает с подстрокой «disk sda». pandas даже предупреждает об этом `UserWarning` про группы захвата: это сигнал, что шаблон вышел не таким, как задумано. Для литерала проще `regex=False`, если же регулярка нужна (например, несколько вариантов через `|`), каждую часть экранируют `re.escape`.'
+- p: |
+    Результат на примере при разных настройках:
+
+    | message | literal | regex | без na |
+    |---|---|---|---|
+    | Error: disk (sda) | True | False | True |
+    | warn: disk sda | False | True | False |
+    | ok | False | False | False |
+    | NA | False | False | NA |
+    | DISK (SDA) failed | True | False | True |
+
+    literal — `regex=False, case=False, na=False`; regex — то же, но с `regex=True`; «без na» — literal без `na=False`.
+- p: 'Что происходит с пропусками, зависит от dtype. Для `string` (nullable) маска получается типа `boolean` с `<NA>`: фильтр `s[mask]` трактует NA как False, но `~mask` тоже NA, и строка с пропуском выпадает из обеих выборок. Для `object` маска содержит None/NaN, и `s[mask]` падает с `ValueError: Cannot mask with non-boolean array containing NA`. Явный `na=False` делает поведение одинаковым для всех типов.'
 - h: Код
-- code: "import pandas as pd\n\nmessage = pd.Series([\"Error: disk (sda)\", \"warn: disk sda\", \"ok\", None, \"DISK (SDA) failed\"], dtype=\"string\")\nliteral = message.str.contains(\"disk (sda)\", case=False, na=False, regex=False)\nassert literal.tolist() == [True, False, False, False, True]\nimport warnings\nwith warnings.catch_warnings():\n    warnings.simplefilter(\"ignore\")\n    as_regex = message.str.contains(\"disk (sda)\", case=False, na=False)\nassert as_regex.tolist() == [False, True, False, False, False]\nassert message.str.contains(\"disk\", na=False).sum() == 2\nprint(\"ok\")\n"
+- code: |
+    import re
+    import warnings
+
+    import pandas as pd
+
+    msg = pd.Series(
+        ["Error: disk (sda)", "warn: disk sda", "ok", None, "DISK (SDA) failed"],
+        dtype="string",
+    )
+    needle = "disk (sda)"
+
+    literal = msg.str.contains(needle, case=False, regex=False, na=False)
+    print(literal.tolist())
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        as_regex = msg.str.contains(needle, case=False, na=False)  # regex=True
+    print(as_regex.tolist(), caught[0].category.__name__)
+
+    escaped = msg.str.contains(re.escape(needle), case=False, na=False)
+    print(escaped.tolist())
+
+    raw = msg.str.contains(needle, case=False, regex=False)  # без na=False
+    print(raw.tolist(), raw.dtype)
   lang: python
-- warning: Спецсимволы в шаблоне при regex=True меняют смысл; для пользовательского ввода экранируйте или выключайте regex. Без na=False в маске остаются NA.
+  runnable: true
+  expect: |-
+    [True, False, False, False, True]
+    [False, True, False, False, False] UserWarning
+    [True, False, False, False, True]
+    [True, False, False, <NA>, True] boolean
+- warning: 'Пользовательский ввод с `regex=True` опасен: незакрытая скобка даёт `re.error`, а выражение вроде `(a+)+$` на длинной строке работает экспоненциально долго (ReDoS). Экранируйте `re.escape` или выключайте regex. `case=False` с `regex=True` эквивалентен флагу `re.IGNORECASE`, передавать оба не нужно. Без `na=False` в маске остаются NA, и инверсия маски ведёт себя неочевидно.'
+- p: '**Уточняющие вопросы интервьюера.** Как искать любое из списка слов? (`"|".join(map(re.escape, words))` с `regex=True`.) Чем `contains` отличается от `match` и `fullmatch`? (`match` якорит шаблон в начале строки, `fullmatch` — целиком; `contains` ищет где угодно.) Как ускорить поиск на миллионах строк? (dtype `string[pyarrow]` выполняет литеральный поиск в Arrow без Python-цикла; для префиксов — `startswith`.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.str.contains.html
-- https://pandas.pydata.org/docs/reference/api/pandas.Series.str.html
+- https://pandas.pydata.org/docs/user_guide/text.html
+- https://docs.python.org/3/library/re.html#re.escape

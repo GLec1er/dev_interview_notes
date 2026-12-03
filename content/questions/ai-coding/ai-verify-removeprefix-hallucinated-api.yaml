@@ -13,34 +13,108 @@ question:
 
     - Готово, когда: все случаи зелёные, у каждого вызываемого метода есть проверка его существования (`hasattr`, документация, интерпретатор проекта).'
 answer:
-- p: '`lstrip(chars)` удаляет любые символы из набора, а не префикс: `tea/party -> /party`. Правильный метод - `str.removeprefix` (Python 3.9+). Предложенный ассистентом `strip_prefix` в Python не существует, он выдаёт `AttributeError` во время выполнения. Проверка занимает пять секунд: `hasattr(str, ''removeprefix'')`, `help(str.removeprefix)` и запуск в интерпретаторе проекта.'
+- p: '`lstrip(chars)` удаляет с начала строки любые символы из набора, а не префикс: `tea/party` превращается в `party`. Правильный метод — `str.removeprefix` (Python 3.9+). Предложенного ассистентом `strip_prefix` в Python нет: это имя из другого языка (в Rust есть `str::strip_prefix`), и код упадёт с `AttributeError` при первом вызове. Проверка занимает секунды: `hasattr(str, "removeprefix")`, `help(str.removeprefix)` и запуск в интерпретаторе проекта.'
 - h: Воспроизведение
-- p: 'Исходный код падает на `feature/feature/x` (срезаются все повторы префикса, остаётся `x`), на `tea/party` (символы `t`, `e`, `a` входят в набор `f, e, a, t, u, r, /`, получается `party` с потерянным началом) и на `release/feature/x` (срезаются `r`, `e`, остаётся `lease/feature/x`). Это классическая ловушка: на строках, начинающихся с приставки, всё выглядит нормально.'
+- p: |-
+    Набор символов для `lstrip("feature/")` — `{f, e, a, t, u, r, /}`. Метод срезает слева всё, что входит в набор, пока не встретит чужой символ:
+
+    | Вход | `lstrip` | `replace` | `removeprefix` |
+    |---|---|---|---|
+    | `feature/login` | login | login | login |
+    | `feature/feature/x` | x ✗ | x ✗ | feature/x |
+    | `tea/party` | party ✗ | tea/party | tea/party |
+    | `release/feature/x` | lease/… ✗ | release/x ✗ | без изменений |
+    | `feature/` | пусто | пусто | пусто |
+- p: 'Исходный код ломается на `feature/feature/x` (срезаются оба префикса, остаётся `x`), на `tea/party` (`t`, `e`, `a`, `/` входят в набор, остаётся `party`) и на `release/feature/x` (срезаются `r` и `e`, остаётся `lease/feature/x`). Это классическая ловушка: на обычных именах вроде `feature/login` всё выглядит нормально, потому что следующий символ `l` в набор не входит.'
 - h: Как проверять предложенный API
-- p: 'Три шага, выполняйте их до принятия патча. 1) Запуск: `python -c "print(str.removeprefix)"` в интерпретаторе проекта; в песочнице ассистента версия может быть иной. 2) Документация нужной версии: `docs.python.org/3/library/stdtypes.html` с датой «добавлено в 3.9». 3) Тест с реальным вызовом: ассистент часто уверенно называет методы по аналогии с другим языком или другой библиотекой, и без запуска ошибка живёт до первого вызова в проде.'
+- diagram: |
+    flowchart TB
+      N["новое имя в патче:<br/>str.strip_prefix"] --> H["hasattr / help<br/>в интерпретаторе проекта"]
+      H -->|нет такого| A["вернуть: выдуманный API"]
+      H -->|есть| D["документация:<br/>Added in version ≤ минимальной?"]
+      D -->|нет| A
+      D -->|да| T["тест с реальным вызовом,<br/>а не с моком"]
+  caption: Три быстрых шага до принятия патча; первый отсекает выдуманные имена, второй — слишком новые.
+- p: |-
+    1. Запуск: `python -c "print(str.removeprefix)"` в интерпретаторе проекта — в песочнице ассистента версия может быть другой.
+    2. Документация нужной версии: в описании метода стоит пометка «Added in version 3.9»; она должна быть не новее минимальной версии из `requires-python`.
+    3. Тест с реальным вызовом: ассистент уверенно называет методы по аналогии с другим языком или библиотекой, и без запуска ошибка живёт до первого вызова в проде.
 - h: Минимальный патч и неверные патчи
-- p: 'Патч: `name.removeprefix(''feature/'')`. Неверные: (а) `strip_prefix` - нет такого метода, ошибка на каждом вызове; (б) `name.replace(''feature/'', '''')` удаляет также вхождения в середине и повторные (`release/feature/x -> release/x`); (в) `re.sub(''feature/'', '''', name)` страдает тем же. Если проект должен поддерживать 3.8, придётся написать `name[len(p):] if name.startswith(p) else name`: то же поведение без метода.'
+- code: |
+    def branch_name(name):
+        return name.removeprefix("feature/")
+  lang: python
+- p: |-
+    Неверные варианты:
+
+    - `strip_prefix` — метода нет, `AttributeError` на каждом вызове.
+    - `name.replace("feature/", "")` удаляет и вхождения в середине, и повторные: `release/feature/x → release/x`.
+    - `re.sub("feature/", "", name)` страдает тем же; с якорем `^feature/` уже корректен, но тяжелее нужного.
+    - `name.split("/", 1)[1]` отрезает любой первый сегмент, не только `feature`.
+
+    Если проект должен поддерживать 3.8, где `removeprefix` нет, то же поведение даёт `name[len(p):] if name.startswith(p) else name`.
 - h: Чеклист ревью патча от ИИ
-- p: '- Каждый новый метод и функция существует в версии Python проекта (проверено запуском)?
-
-    - Совпадают ли имена с реальной документацией, а не с другой библиотекой?
-
+- p: |-
+    - Каждый новый метод и функция существует в версии Python проекта (проверено запуском)?
+    - Совпадают ли имена с реальной документацией, а не с другой библиотекой или языком?
     - Нет ли выдуманных параметров у существующих функций?
-
     - Есть ли тест, который реально вызывает новый код, а не мок?
-
-    - Указана ли минимальная версия в `requires-python`?'
+    - Указана ли минимальная версия в `requires-python`?
 - h: Исполняемая демонстрация
-- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
-- code: "def branch_v0(name):                     # original: lstrip takes a SET of characters, not a prefix\n    return name.lstrip(\"feature/\")\n\ndef branch_v2(name):                     # assistant patch #1: a method that does not exist\n    return name.strip_prefix(\"feature/\")\n\ndef branch_v3(name):                     # assistant patch #2: replace() hits the middle of the string too\n    return name.replace(\"feature/\", \"\")\n\ndef branch_v1(name):                     # fix: removeprefix exists since Python 3.9 (checked by hasattr below)\n    return name.removeprefix(\"feature/\")\n\nCASES = [(\"feature/login\", \"login\"), (\"feature/feature/x\", \"feature/x\"), (\"tea/party\", \"tea/party\"),\n         (\"release/feature/x\", \"release/feature/x\"), (\"feature/\", \"\"), (\"\", \"\")]\ndef failing(f):\n    out = []\n    for s, want in CASES:\n        try:\n            if f(s) != want: out.append(s)\n        except AttributeError: out.append(s)\n    return out\n\nassert hasattr(str,\
-    \ \"removeprefix\") and not hasattr(str, \"strip_prefix\")   # 5-second check of the claimed API\nassert failing(branch_v0) == [\"feature/feature/x\", \"tea/party\", \"release/feature/x\"]  # 'tea/party' -> '/party'!\nassert failing(branch_v2) == [s for s, _ in CASES]                         # AttributeError everywhere\nassert failing(branch_v3) == [\"feature/feature/x\", \"release/feature/x\"]\nassert failing(branch_v1) == []\nprint(\"ok\")\n"
+- p: 'Блок ниже прогоняет все случаи из условия через исходный код, два неверных патча и исправление, а заодно проверяет существование методов через `hasattr`.'
+- code: |
+    def branch_v0(name):  # исходник: lstrip берёт НАБОР символов, не префикс
+        return name.lstrip("feature/")
+
+
+    def branch_v2(name):  # патч ассистента №1: такого метода нет
+        return name.strip_prefix("feature/")
+
+
+    def branch_v3(name):  # патч ассистента №2: replace бьёт и по середине
+        return name.replace("feature/", "")
+
+
+    def branch_v1(name):  # фикс: removeprefix есть с Python 3.9
+        return name.removeprefix("feature/")
+
+
+    CASES = [
+        ("feature/login", "login"),
+        ("feature/feature/x", "feature/x"),
+        ("tea/party", "tea/party"),
+        ("release/feature/x", "release/feature/x"),
+        ("feature/", ""),
+        ("", ""),
+    ]
+
+
+    def failing(f):
+        out = []
+        for s, want in CASES:
+            try:
+                if f(s) != want:
+                    out.append(s)
+            except AttributeError:
+                out.append(s)
+        return out
+
+
+    assert hasattr(str, "removeprefix") and not hasattr(str, "strip_prefix")
+    assert branch_v0("tea/party") == "party"  # «/» тоже входит в набор
+    assert failing(branch_v0) == ["feature/feature/x", "tea/party",
+                                  "release/feature/x"]
+    assert failing(branch_v2) == [s for s, _ in CASES]  # AttributeError везде
+    assert failing(branch_v3) == ["feature/feature/x", "release/feature/x"]
+    assert failing(branch_v1) == []
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: Уверенный тон ассистента не доказывает существования метода. Любое новое имя из патча проверяется запуском в интерпретаторе проекта и документацией нужной версии.
+  expect: |
+    ok
+- warning: 'Уверенный тон ассистента не доказывает существования метода. Любое новое имя из патча проверяется запуском в интерпретаторе проекта и документацией нужной версии. Уточняющий вопрос интервьюера: а `rstrip(".git")` для `repo.git`? Та же ловушка: `"digit.git".rstrip(".git")` даёт `"d"`, нужен `removesuffix`.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#str.removeprefix
 - https://docs.python.org/3/library/stdtypes.html#str.lstrip
 - https://docs.python.org/3/whatsnew/3.9.html
+- https://peps.python.org/pep-0616/

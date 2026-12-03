@@ -6,27 +6,61 @@ companies: []
 question:
 - p: Таблицы customers(id int primary key) и orders(id int primary key, customer_id int, amount numeric not null) содержат клиентов и неотрицательные суммы заказов. Разделите всех клиентов на диапазоны total=0, 0<total<100 и total≥100; верните число клиентов в каждом диапазоне, включая пустые диапазоны с нулём. Заказы с неизвестным customer_id игнорируются. Пример totals 0,50,100 → по одному клиенту в каждой группе.
 answer:
-- p: Агрегируйте заказы по клиенту, присоедините сумму к customers слева, определите диапазон CASE и присоедините подсчёты к фиксированному списку диапазонов.
+- p: 'Три шага: суммируем заказы по клиенту, присоединяем суммы к `customers` через `LEFT JOIN` (клиенты без заказов получают 0) и раскладываем клиентов по диапазонам `CASE`. Чтобы пустой диапазон не пропал, считаем от фиксированного списка диапазонов: `VALUES` с тремя строками `LEFT JOIN` клиенты и `count(cb.id)`.'
 - h: Ход решения
-- p: Левое соединение сохраняет клиентов без заказов и даёт им нулевую сумму. CASE задаёт непересекающиеся границы; сумма ровно 100 относится к верхней группе. Агрегирование заказов до соединения сохраняет по одной строке клиента. Фиксированный список диапазонов с LEFT JOIN обеспечивает вывод нулевого счётчика для пустой группы, в том числе когда нет клиентов вообще. Неизвестные customer_id не связываются с customers. Неотрицательность сумм необходима для исчерпывающего разбиения на эти три диапазона.
-- code: 'CREATE TEMP TABLE customers(id int primary key);
+- diagram: |
+    flowchart TB
+      A["orders: GROUP BY customer_id<br/>total по клиенту"] --> B["customers LEFT JOIN totals<br/>нет заказов → total = 0"]
+      B --> C["CASE: band 1, 2 или 3"]
+      D["VALUES: три диапазона"] --> E["bands LEFT JOIN клиенты<br/>count(cb.id)"]
+      C --> E
+  caption: 'Список диапазонов стоит слева в соединении: пустой диапазон остаётся строкой с нулём.'
+- p: |
+    Тестовые данные из кода ниже: у клиента 2 два заказа, клиент 9 не существует, диапазон «0 < total < 100» пуст.
 
-    CREATE TEMP TABLE orders(id int primary key,customer_id int,amount numeric not null CHECK(amount>=0));
+    | Клиент | Заказы | total | Диапазон |
+    |---|---|---|---|
+    | 1 | — | 0 | total = 0 |
+    | 2 | 60 + 40 | 100 | total ≥ 100 |
+    | 3 | 250 | 250 | total ≥ 100 |
+    | 9 | 500 | — | не клиент, пропуск |
+- p: 'Почему так. Заказы агрегируются **до** соединения: иначе пришлось бы группировать заново, а клиент с несколькими заказами размножился бы в строках. `LEFT JOIN` от `customers` сохраняет клиентов без заказов: их `total` равен NULL и через `coalesce` становится 0. Заказы клиента 9 не находят пары в `customers` и отбрасываются, как требует условие. `CASE` проверяет ветки сверху вниз, поэтому границы не пересекаются: ровно 100 уходит в верхний диапазон. Разбиение полное только потому, что суммы неотрицательны: отрицательный `total` попал бы во вторую ветку `t.total < 100`.'
+- code: |
+    CREATE TEMP TABLE customers(id int PRIMARY KEY);
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, customer_id int,
+                             amount numeric NOT NULL CHECK (amount >= 0));
+    INSERT INTO customers VALUES (1), (2), (3);
+    INSERT INTO orders VALUES (1, 2, 60), (2, 2, 40), (3, 3, 250), (4, 9, 500);
 
-    INSERT INTO customers VALUES (1),(2),(3);
-
-    INSERT INTO orders VALUES (1,2,50),(2,3,100),(3,9,500);
-
-    WITH totals AS (SELECT customer_id,sum(amount) total FROM orders GROUP BY customer_id), bands AS (SELECT c.id,CASE WHEN coalesce(t.total,0)=0 THEN 0 WHEN t.total<100 THEN 1 ELSE 2 END band FROM customers c LEFT JOIN totals t ON t.customer_id=c.id), counts AS (SELECT band,count(*) n FROM bands GROUP BY band)
-
-    SELECT b.band,coalesce(c.n,0) FROM (VALUES (0),(1),(2)) b(band) LEFT JOIN counts c USING(band) ORDER BY b.band;'
+    WITH totals AS (
+      SELECT customer_id, sum(amount) AS total
+      FROM orders
+      GROUP BY customer_id
+    ), customer_bands AS (
+      SELECT c.id,
+             CASE WHEN coalesce(t.total, 0) = 0 THEN 1
+                  WHEN t.total < 100 THEN 2
+                  ELSE 3 END AS band
+      FROM customers c
+      LEFT JOIN totals t ON t.customer_id = c.id
+    )
+    SELECT b.label, count(cb.id) AS customers
+    FROM (VALUES (1, 'total = 0'), (2, '0 < total < 100'), (3, 'total >= 100'))
+         AS b(band, label)
+    LEFT JOIN customer_bands cb USING (band)
+    GROUP BY b.band, b.label
+    ORDER BY b.band;
   lang: sql
   runnable: true
-  expect: '0|1
-
-    1|1
-
-    2|1'
-- warning: Фиксированный список диапазонов нужен, чтобы пустая группа не исчезла из результата. Заказы неизвестных клиентов не создают клиентов.
+  expect: |
+    total = 0|1
+    0 < total < 100|0
+    total >= 100|2
+- warning: 'После `LEFT JOIN` от списка диапазонов считайте `count(cb.id)`, а не `count(*)`: для пустого диапазона соединение даёт одну строку с NULL справа, и `count(*)` вернёт 1 вместо 0. Если диапазоны брать из самих клиентов (`GROUP BY band` по `customer_bands`), пустой диапазон просто исчезнет из ответа.'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Что изменится, если в `orders.customer_id` бывает NULL? (Такие заказы образуют группу с `customer_id IS NULL` в `totals`, но ни к кому не присоединятся — ответ не меняется.)
+    - Как сделать границы настраиваемыми? (Хранить диапазоны в таблице `(band, lo, hi)` и соединять по `total >= lo AND total < hi`; для равных интервалов есть `width_bucket`.)
+    - Как ускорить на больших данных? (Индекс `orders (customer_id) INCLUDE (amount)` или заранее посчитанная сумма в витрине.)
 sources:
 - https://www.postgresql.org/docs/15/functions-conditional.html

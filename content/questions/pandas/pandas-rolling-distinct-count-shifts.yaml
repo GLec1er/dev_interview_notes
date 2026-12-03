@@ -6,27 +6,67 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонкой item (string, возможны NA), порядок строк — порядок событий. Для каждой строки посчитайте число различных известных значений item среди последних трёх строк, включая текущую; NA не учитываются. Верните колонку distinct_3 типа int64 в исходном порядке. Пример: [a, a, b, NA, b, c] → [1, 1, 2, 2, 1, 2]. Встроенное rolling не умеет считать различные значения, поэтому нужен другой приём.'
 answer:
-- p: Постройте сдвиги колонки на 0, 1 и 2 строки в один DataFrame и посчитайте число уникальных ненулевых значений по строке через nunique(axis=1). Для окна длины w нужно w сдвигов.
+- p: 'Встроенного `rolling().nunique()` нет, а `rolling().apply` на строковом столбце падает с `DataError: No numeric types to aggregate`. Для маленького окна w соберите в один DataFrame сдвиги `shift(0)`, `shift(1)`, …, `shift(w − 1)` и посчитайте `nunique(axis=1)`: он по умолчанию не учитывает NA. Для большого окна — один проход со словарём счётчиков за O(n).'
 - h: Ход решения
-- p: rolling().apply работает с числами и медленно, а nunique по скользящему окну не реализован. Сдвиги shift(k) выстраивают в одной строке значения текущего и предыдущих событий, и DataFrame.nunique(axis=1) по умолчанию игнорирует NA, как требует условие. Для первых строк недостающие значения — NA, поэтому окно автоматически укорачивается. Результат приводим к int64. Приём пригоден для малых окон; для больших окон поддерживают словарь счётчиков при проходе по строкам, что даёт O(n) независимо от размера окна, но выполняется в Python-цикле. Пустой вход даёт пустой столбец.
+- p: |
+    Каждая строка таблицы сдвигов — это окно из трёх последних событий:
+
+    | item | shift(1) | shift(2) | distinct_3 |
+    |---|---|---|---|
+    | a | NA | NA | 1 |
+    | a | a | NA | 1 |
+    | b | a | a | 2 |
+    | NA | b | a | 2 |
+    | b | NA | b | 1 |
+    | c | b | NA | 2 |
+- p: 'Для первых строк сдвиги дают NA, поэтому окно там автоматически короче, и это совпадает с ожидаемым поведением. `DataFrame.nunique(axis=1, dropna=True)` считает различные известные значения в строке, тип результата — int64. Цена приёма — O(n·w) по времени и памяти: при w = 3 это мелочь, а при n = 10⁶ и w = 10 000 таблица сдвигов — это 10¹⁰ ячеек, и в память она не поместится.'
+- h: Окно любой длины за O(n)
+- p: 'Идём по строкам и держим `Counter` значений в текущем окне: новое значение увеличивает счётчик, значение, выпавшее из окна (позиция i − w), уменьшает, а ключ с нулём удаляем. Число ключей словаря и есть ответ. Каждая строка добавляется и удаляется ровно один раз — O(n) независимо от w, но цикл на Python, поэтому на малых окнах векторный вариант быстрее. Третий путь — `pd.factorize` в целые коды (NA → −1) и `rolling(w, min_periods=1).apply(..., raw=True)`: он корректен, но вызывает Python-функцию на каждое окно и обычно самый медленный.'
 - code: |
+    from collections import Counter
+
     import pandas as pd
 
 
-    def distinct_in_window(df, w=3):
+    def distinct_shifts(df, w=3):
         shifted = pd.concat({k: df["item"].shift(k) for k in range(w)}, axis=1)
-        counts = shifted.astype("object").nunique(axis=1).astype("int64")
-        return pd.DataFrame({"distinct_3": counts})
+        counts = shifted.nunique(axis=1).astype("int64")  # NA не считаются
+        return pd.DataFrame({f"distinct_{w}": counts}, index=df.index)
 
 
-    df = pd.DataFrame({"item": pd.Series(["a", "a", "b", None, "b", "c"], dtype="string")})
-    res = distinct_in_window(df)
+    def distinct_stream(items, w=3):
+        counts, out = Counter(), []
+        for i, x in enumerate(items):
+            if not pd.isna(x):
+                counts[x] += 1
+            if i >= w and not pd.isna(items[i - w]):
+                old = items[i - w]
+                counts[old] -= 1
+                if counts[old] == 0:
+                    del counts[old]
+            out.append(len(counts))
+        return out
+
+
+    df = pd.DataFrame({"item": pd.Series(["a", "a", "b", None, "b", "c"],
+                                         dtype="string")})
+    res = distinct_shifts(df)
     assert res["distinct_3"].tolist() == [1, 1, 2, 2, 1, 2]
     assert str(res["distinct_3"].dtype) == "int64"
-    assert distinct_in_window(df.iloc[:0]).empty
+    assert distinct_stream(df["item"].tolist()) == [1, 1, 2, 2, 1, 2]
+
+    codes, _ = pd.factorize(df["item"])  # NA -> -1
+    via_apply = pd.Series(codes).rolling(3, min_periods=1).apply(
+        lambda a: len(set(a[a >= 0])), raw=True)
+    assert via_apply.astype("int64").tolist() == [1, 1, 2, 2, 1, 2]
+    assert distinct_shifts(df.iloc[:0]).empty
     print("ok")
   lang: python
-- warning: 'Для строк с NA в первых позициях окно короче w; это ожидаемо. Не используйте rolling().apply со строками: он требует числовые значения.'
+  runnable: true
+  expect: ok
+- warning: '`rolling().apply` со строками не работает: агрегаты rolling требуют числовых данных, поэтому строки сначала переводят в коды через `factorize`. Следите, чтобы NA не стал отдельным «значением»: у `factorize` он получает код −1, и его надо отфильтровать, а `nunique` и `Counter`-вариант с проверкой `pd.isna` его пропускают.'
+- info: 'Уточняющие вопросы интервьюера: как сделать окно по времени («за последние 10 минут»), а не по строкам? как посчитать то же внутри групп (`groupby` + сдвиги внутри группы)? как изменится ответ, если NA нужно считать отдельным значением (`nunique(dropna=False)`)?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.nunique.html
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.shift.html
+- https://pandas.pydata.org/docs/reference/api/pandas.factorize.html

@@ -19,7 +19,20 @@ question:
 answer:
 - p: У занятой ячейки хранятся хэш кода, срок годности и счётчик неверных попыток. Верный код сбрасывает ячейку, неверный увеличивает счётчик, и на пороге ячейка блокируется. Просрочка проверяется по внедряемым часам в момент `pickup`, без фонового процесса, поэтому правило «после `ttl` — нельзя» выполняется точно.
 - h: Состояние и интерфейс
-- p: '`slots[i] = None | {hash, exp, fails}` — и есть «занята/свободна». Хэш (`sha256`) вместо самого кода: если дамп состояния утечёт, коды не раскрываются. Сравнение через `hmac.compare_digest` устраняет утечку по времени. Генератор кода внедряется (`gen`) — в тестах он детерминирован, в боевой среде это `secrets` с достаточной энтропией (шесть цифр дают лишь 10⁶ вариантов, поэтому защита держится на блокировке перебора, а не на длине кода).'
+- p: '`slots[i] = None | {hash, exp, fails}` — и есть «занята/свободна». Вместо кода хранится его HMAC-SHA256 с секретным ключом сервиса. Простой `sha256` здесь не спасает: у шестизначного кода всего 10⁶ вариантов, и по утёкшему дампу их все переберут за секунду; без ключа, который лежит отдельно от данных, перебор невозможен. Сравнение через `hmac.compare_digest` устраняет утечку по времени. Генератор кода внедряется (`gen`) — в тестах он детерминирован, в боевой среде это `secrets.randbelow`, а не `random`. Длина кода сама по себе от перебора не спасает, поэтому онлайн-защита держится на блокировке после нескольких ошибок.'
+- h: Жизненный цикл ячейки
+- diagram: |
+    stateDiagram-v2
+      [*] --> Free
+      Free --> Occupied: deposit
+      Occupied --> Free: верный код
+      Occupied --> Occupied: неверный код, fails + 1
+      Occupied --> Locked: fails = max_attempts
+      Locked --> Occupied: unlock оператором
+      Occupied --> Expired: now ≥ exp
+      Locked --> Expired: now ≥ exp
+      Expired --> Free: collect_expired
+  caption: 'Locked и Expired не хранятся отдельным полем: они вычисляются из fails и exp при каждом pickup.'
 - h: Инварианты
 - p: '1) Ячейка занята тогда и только тогда, когда в ней лежит посылка. 2) Код действует один раз: после успеха ячейка очищена. 3) Счётчик неудач растёт только на неверных кодах и сбрасывается лишь при `unlock` или новой посылке. 4) Заблокированная ячейка не открывается даже верным кодом: иначе перебор можно продолжать, ловя «успех».'
 - h: Контракт ошибок
@@ -29,15 +42,124 @@ answer:
 - h: Тесты
 - p: Выдача по возрастанию номеров; верный код дважды; три неверных и блокировка с верным кодом; `unlock`; граница TTL (ровно `ttl` — уже просрочено); `collect_expired`; гонка двух получателей.
 - h: Реализация и тесты
-- code: "import hashlib, hmac, threading\n\nclass LockerError(Exception): pass\nclass NoFreeLocker(LockerError): pass\nclass EmptyLocker(LockerError): pass\nclass WrongCode(LockerError): pass\nclass LockedOut(LockerError): pass\nclass Expired(LockerError): pass\n\ndef digest(code):\n    return hashlib.sha256(code.encode()).hexdigest()\n\nclass Lockers:\n    def __init__(self, count, ttl, clock, gen, max_attempts=3):\n        self.slots, self.ttl, self.clock = [None] * count, ttl, clock\n        self.gen, self.max = gen, max_attempts\n        self._lock = threading.Lock()\n\n    def deposit(self):\n        with self._lock:\n            for i, s in enumerate(self.slots):\n                if s is None:\n                    code = self.gen()\n                    self.slots[i] = {\"h\": digest(code), \"exp\": self.clock() + self.ttl, \"fails\": 0}\n                    return i, code\n            raise NoFreeLocker()\n\n    def pickup(self, i, code):\n        with self._lock:\n            s =\
-    \ self.slots[i]\n            if s is None:\n                raise EmptyLocker(i)\n            if s[\"fails\"] >= self.max:\n                raise LockedOut(i)\n            if self.clock() >= s[\"exp\"]:\n                raise Expired(i)\n            if not hmac.compare_digest(s[\"h\"], digest(code)):\n                s[\"fails\"] += 1\n                raise WrongCode(self.max - s[\"fails\"])\n            self.slots[i] = None\n\n    def collect_expired(self):\n        with self._lock:\n            now = self.clock()\n            out = [i for i, s in enumerate(self.slots) if s and now >= s[\"exp\"]]\n            for i in out:\n                self.slots[i] = None\n            return out\n\n    def unlock(self, i):\n        with self._lock:\n            if self.slots[i]:\n                self.slots[i][\"fails\"] = 0\n\nt, codes = [0], iter([\"111\", \"222\", \"333\", \"444\"])\nL = Lockers(2, 100, lambda: t[0], lambda: next(codes))\nassert L.deposit() == (0, \"111\") and L.deposit() ==\
-    \ (1, \"222\")\ntry: L.deposit(); assert False\nexcept NoFreeLocker: pass\nL.pickup(0, \"111\")\ntry: L.pickup(0, \"111\"); assert False\nexcept EmptyLocker: pass\nfor left in (2, 1, 0):\n    try: L.pickup(1, \"bad\"); assert False\n    except WrongCode as e: assert e.args == (left,)\ntry: L.pickup(1, \"222\"); assert False\nexcept LockedOut: pass\nL.unlock(1); t[0] = 99\ntry: L.pickup(1, \"000\"); assert False\nexcept WrongCode: pass\nt[0] = 100\ntry: L.pickup(1, \"222\"); assert False\nexcept Expired: pass\nassert L.collect_expired() == [1] and L.slots == [None, None]\nassert L.deposit() == (0, \"333\")\ndone = []\ndef w(i):\n    try: L.pickup(0, \"333\"); done.append(i)\n    except EmptyLocker: pass\nts = [threading.Thread(target=w, args=(i,)) for i in range(5)]\n[x.start() for x in ts]; [x.join() for x in ts]\nassert len(done) == 1\nprint(\"ok\")\n"
+- code: |
+    import hashlib, hmac, secrets, threading
+
+    class LockerError(Exception): pass
+    class NoFreeLocker(LockerError): pass
+    class EmptyLocker(LockerError): pass
+    class WrongCode(LockerError): pass
+    class LockedOut(LockerError): pass
+    class Expired(LockerError): pass
+
+    SECRET = secrets.token_bytes(32)         # в бою — из хранилища секретов, не из БД
+
+    def digest(code):
+        # HMAC с секретом: перебрать 10⁶ кодов по утёкшему дампу без ключа нельзя
+        return hmac.new(SECRET, code.encode(), hashlib.sha256).hexdigest()
+
+    class Lockers:
+        def __init__(self, count, ttl, clock, gen, max_attempts=3):
+            self.slots, self.ttl, self.clock = [None] * count, ttl, clock
+            self.gen, self.max = gen, max_attempts
+            self._lock = threading.Lock()
+
+        def deposit(self):
+            with self._lock:
+                for i, s in enumerate(self.slots):
+                    if s is None:
+                        code = self.gen()
+                        exp = self.clock() + self.ttl
+                        self.slots[i] = {"h": digest(code), "exp": exp, "fails": 0}
+                        return i, code
+                raise NoFreeLocker()
+
+        def pickup(self, i, code):
+            with self._lock:
+                s = self.slots[i]
+                if s is None:
+                    raise EmptyLocker(i)
+                if s["fails"] >= self.max:           # блокировка важнее верного кода
+                    raise LockedOut(i)
+                if self.clock() >= s["exp"]:
+                    raise Expired(i)
+                if not hmac.compare_digest(s["h"], digest(code)):
+                    s["fails"] += 1
+                    raise WrongCode(self.max - s["fails"])
+                self.slots[i] = None                 # код одноразовый
+
+        def collect_expired(self):
+            with self._lock:
+                now = self.clock()
+                out = [i for i, s in enumerate(self.slots) if s and now >= s["exp"]]
+                for i in out:
+                    self.slots[i] = None
+                return out
+
+        def unlock(self, i):
+            with self._lock:
+                if self.slots[i]:
+                    self.slots[i]["fails"] = 0
+
+    t, codes = [0], iter(["111", "222", "333", "444"])
+    L = Lockers(2, 100, lambda: t[0], lambda: next(codes))
+    assert L.deposit() == (0, "111") and L.deposit() == (1, "222")
+    try:
+        L.deposit(); assert False
+    except NoFreeLocker:
+        pass
+    L.pickup(0, "111")
+    try:
+        L.pickup(0, "111"); assert False
+    except EmptyLocker:
+        pass
+    for left in (2, 1, 0):
+        try:
+            L.pickup(1, "bad"); assert False
+        except WrongCode as e:
+            assert e.args == (left,)
+    try:
+        L.pickup(1, "222"); assert False             # верный код, но ячейка заблокирована
+    except LockedOut:
+        pass
+    L.unlock(1); t[0] = 99
+    try:
+        L.pickup(1, "000"); assert False
+    except WrongCode:
+        pass
+    t[0] = 100                                       # ровно ttl — уже просрочено
+    try:
+        L.pickup(1, "222"); assert False
+    except Expired:
+        pass
+    assert L.collect_expired() == [1] and L.slots == [None, None]
+    assert L.deposit() == (0, "333")
+    assert "333" not in str(L.slots)                 # в состоянии нет открытого кода
+    done = []
+    def w(i):
+        try:
+            L.pickup(0, "333"); done.append(i)
+        except EmptyLocker:
+            pass
+    ts = [threading.Thread(target=w, args=(i,)) for i in range(5)]
+    [x.start() for x in ts]; [x.join() for x in ts]
+    assert len(done) == 1
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не сбрасывайте счётчик неудач при каждой правильной попытке чужой ячейки и не давайте верному коду открывать заблокированную ячейку: иначе перебор шестизначного кода занимает минуты. Не логируйте и не храните код в открытом виде — достаточно хэша.'
+- warning: 'Не сбрасывайте счётчик неудач по таймеру или после успеха в другой ячейке и не давайте верному коду открывать заблокированную ячейку: иначе перебор шестизначного кода занимает минуты. Блокировка по ячейке не защищает от «широкого» перебора: 3 попытки по каждой из 500 ячеек дают шанс угадать около 0,15%, поэтому нужен ещё лимит попыток на терминал или пользователя. Не логируйте и не храните код в открытом виде — достаточно HMAC.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Почему проверки идут в порядке «пусто → блокировка → срок → код»? Что можно узнать, если поменять порядок?
+
+    - Как доставить код получателю и что делать, если SMS не дошло? (Перевыпуск кода меняет HMAC в ячейке, старый код перестаёт работать.)
+
+    - Как поддержать ячейки разных размеров? (Свободные ячейки по размерам, как в задаче о парковке.)
+
+    - Что хранить в журнале аудита, не раскрывая коды?'
 sources:
 - https://docs.python.org/3/library/hmac.html#hmac.compare_digest
 - https://docs.python.org/3/library/hashlib.html
+- https://docs.python.org/3/library/secrets.html

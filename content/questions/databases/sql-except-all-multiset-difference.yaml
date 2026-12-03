@@ -6,39 +6,67 @@ companies: []
 question:
 - p: 'В expected(sku) лежит ожидаемый состав склада с повторами (a, a, b, c), в scanned(sku) — результат инвентаризации (a, b, b, d). Найдите недостающие единицы (ожидались, но не отсканированы) и лишние (отсканированы сверх ожидания) с учётом количества, а не только наличия артикула. Покажите также, что обычный EXCEPT теряет кратности. Ожидаемый вывод: недостают a и c, лишние b и d.'
 answer:
-- p: 'EXCEPT ALL вычитает мультимножества: если артикул встречается 2 раза слева и 1 раз справа, в результате останется 1 строка. Обычный EXCEPT сначала убирает дубликаты и вернёт только артикулы, которых нет справа вовсе.'
+- p: "`EXCEPT ALL` вычитает мультимножества: строка, которая встречается m раз слева и n раз справа, попадает в результат max(m − n, 0) раз. Два вызова в разные стороны дают недостачу (`expected EXCEPT ALL scanned`) и излишек (`scanned EXCEPT ALL expected`). Обычный `EXCEPT` сначала убирает дубликаты и показывает только артикулы, которых справа нет вовсе."
 - h: Ход решения
-- p: 'Семантика EXCEPT ALL — для каждой строки количество вхождений слева минус количество справа, не меньше нуля. Поэтому два вызова в разных направлениях дают полный отчёт расхождений: недостача и излишек. Для сравнения с NULL: в операциях над множествами NULL считаются равными между собой, в отличие от JOIN. Альтернатива без EXCEPT ALL — агрегировать count(*) по артикулу в обе стороны и сравнить через FULL OUTER JOIN, это заодно показывает размер расхождения. Обычный EXCEPT удобен, когда важно только наличие, но в инвентаризации он спрячет недостачу второй единицы артикула a.'
-- h: Запрос
-- code: 'CREATE TEMP TABLE expected(sku text);
+- p: |
+    Подсчёт по артикулам (m — ожидалось, n — отсканировано):
 
+    | sku | m | n | missing | extra |
+    |---|---|---|---|---|
+    | a | 2 | 1 | 1 | 0 |
+    | b | 1 | 2 | 0 | 1 |
+    | c | 1 | 0 | 1 | 0 |
+    | d | 0 | 1 | 0 | 1 |
+- p: "Для `a` недостаёт одной единицы из двух. Обычный `EXCEPT` её потеряет: он сравнивает множества {a, b, c} и {a, b, d}, видит, что `a` есть в обоих, и вернёт только `c`. В инвентаризации это спрятанная недостача, поэтому нужна версия `ALL`."
+- code: |
+    CREATE TEMP TABLE expected(sku text);
     CREATE TEMP TABLE scanned(sku text);
+    INSERT INTO expected VALUES ('a'), ('a'), ('b'), ('c');
+    INSERT INTO scanned VALUES ('a'), ('b'), ('b'), ('d');
 
-    INSERT INTO expected VALUES (''a''),(''a''),(''b''),(''c'');
-
-    INSERT INTO scanned VALUES (''a''),(''b''),(''b''),(''d'');
-
-    SELECT ''missing'' AS kind, sku FROM (SELECT sku FROM expected EXCEPT ALL SELECT sku FROM scanned) m ORDER BY sku;
-
-    SELECT ''extra'' AS kind, sku FROM (SELECT sku FROM scanned EXCEPT ALL SELECT sku FROM expected) x ORDER BY sku;
-
-    SELECT ''plain_except'' AS kind, sku FROM (SELECT sku FROM expected EXCEPT SELECT sku FROM scanned) p ORDER BY sku;
-
-    '
+    SELECT 'missing' AS kind, sku FROM (
+      SELECT sku FROM expected EXCEPT ALL SELECT sku FROM scanned
+    ) m ORDER BY sku;
+    SELECT 'extra' AS kind, sku FROM (
+      SELECT sku FROM scanned EXCEPT ALL SELECT sku FROM expected
+    ) x ORDER BY sku;
+    SELECT 'plain_except' AS kind, sku FROM (
+      SELECT sku FROM expected EXCEPT SELECT sku FROM scanned
+    ) p ORDER BY sku;
   lang: sql
   runnable: true
-  expect: 'missing|a
-
+  expect: |
+    missing|a
     missing|c
-
     extra|b
-
     extra|d
-
     plain_except|c
+- h: Вариант со счётчиками
+- p: "Если нужен не список единиц, а размер расхождения по артикулу, агрегируйте обе стороны по `sku` и сравните через FULL JOIN. Это же решение подходит для СУБД без `EXCEPT ALL` (например, в SQL Server есть только `EXCEPT`)."
+- code: |
+    CREATE TEMP TABLE expected(sku text);
+    CREATE TEMP TABLE scanned(sku text);
+    INSERT INTO expected VALUES ('a'), ('a'), ('b'), ('c');
+    INSERT INTO scanned VALUES ('a'), ('b'), ('b'), ('d');
 
-    '
-- warning: Обычный EXCEPT и UNION убирают дубликаты, и количество теряется. Порядок строк результата без ORDER BY не определён.
+    SELECT coalesce(e.sku, s.sku) AS sku,
+           coalesce(e.n, 0) AS expected_n,
+           coalesce(s.n, 0) AS scanned_n,
+           coalesce(s.n, 0) - coalesce(e.n, 0) AS diff
+    FROM (SELECT sku, count(*) AS n FROM expected GROUP BY sku) e
+    FULL JOIN (SELECT sku, count(*) AS n FROM scanned GROUP BY sku) s
+      ON s.sku = e.sku
+    WHERE coalesce(e.n, 0) <> coalesce(s.n, 0)
+    ORDER BY 1;
+  lang: sql
+  runnable: true
+  expect: |
+    a|2|1|-1
+    b|1|2|1
+    c|1|0|-1
+    d|0|1|1
+- warning: "NULL ведёт себя по-разному: в `EXCEPT`, `INTERSECT` и `UNION` строки с NULL считаются одинаковыми, а в условии JOIN `NULL = NULL` не истинно. Если в данных бывает `sku IS NULL`, вариант с FULL JOIN покажет такие строки дважды как «недостачу» и «излишек»; используйте `ON s.sku IS NOT DISTINCT FROM e.sku`. Порядок строк результата без ORDER BY не определён, а `INTERSECT` связывает сильнее, чем `EXCEPT` и `UNION`, — при смешивании ставьте скобки."
+- info: "Уточняющие вопросы интервьюера: чем `EXCEPT` отличается от `NOT EXISTS` (первый сравнивает строки целиком и NULL-безопасно, второй — по произвольному условию); сколько раз попадёт в результат строка, которая слева встречается 3 раза, а справа 1 (два раза); как получить расхождение одним запросом (вариант со счётчиками)."
 sources:
 - https://www.postgresql.org/docs/15/queries-union.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-EXCEPT

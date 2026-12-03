@@ -13,56 +13,140 @@ question:
   lang: python
 - p: 'Критерии: длина суток считается как разность реальных моментов (в UTC) между локальными полуночами; корректна для переходов на летнее время, получасовых сдвигов и смены стандартного смещения.'
 answer:
-- p: '**Кратко (20 секунд).** Вычитание двух aware-значений с одним и тем же `tzinfo` в Python выполняется по «настенному» времени, смещения игнорируются. Чтобы получить реальную длительность, оба момента нужно сперва перевести в UTC (или взять `timestamp()`).'
+- p: |
+    **Кратко (20 секунд).** Если у двух aware-значений `datetime` один и тот же объект `tzinfo`, Python вычитает их по «настенному» времени и смещения не учитывает. Полночь и следующая полночь в одном `ZoneInfo` всегда отличаются на 24 часа «на часах». Чтобы получить реальную длительность, оба момента нужно сначала перевести в UTC (или вычесть `timestamp()`).
 - h: Почему это ломается
-- p: 'Для двух `datetime` с общим объектом `tzinfo` Python вычитает поля как naive. Для `ZoneInfo` это означает: разность полуночи 31 марта и полуночи 1 апреля равна ровно 24 часам на часах, хотя между ними прошло 23 реальных часа. Код выглядит корректно, потому что оба значения aware, и именно этим вводит в заблуждение. Поведение описано в документации `datetime`, но не интуитивно.'
+- p: |
+    Документация `datetime` прямо описывает это правило: при общем `tzinfo` вычитание и сравнение работают как для naive-значений, а `utcoffset()` вызывается, только если `tzinfo` разные. `ZoneInfo` кэширует экземпляры, так что даже два вызова `ZoneInfo("Europe/Berlin")` вернут один объект. Код выглядит корректным, потому что оба значения aware, и именно этим вводит в заблуждение.
+- p: |
+    Длина суток равна 24 минус изменение смещения за день:
+
+    | День, пояс | Смещение 00:00 → 24:00 | Исходник | AI: `dst()` | Верно |
+    |---|---|---|---|---|
+    | 31.03.2024, Берлин | +1 → +2 | 24 | 23 | 23 |
+    | 27.10.2024, Берлин | +2 → +1 | 24 | 25 | 25 |
+    | 06.10.2024, Lord Howe | +10:30 → +11 | 24 | 23,5 | 23,5 |
+    | 26.10.2014, Москва | +4 → +3 | 24 | 24 | 25 |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_spring_forward_and_fall_back`, `test_half_hour_shift`, `test_standard_offset_change_without_dst`. `test_regular_day` проходит, поэтому дефект не виден «в обычный день». Три остальных теста содержат реальные данные базы часовых поясов: переход в Берлине, сдвиг на 30 минут на Lord Howe и смену стандартного смещения в Москве. Для этих дат тесты зависят от версии `tzdata`: ожидаемые значения исторические и стабильны.'
-- h: Минимальный патч
-- code: '- from datetime import datetime, time, timedelta
+- p: |
+    На исходном модуле падают `test_spring_forward_and_fall_back`, `test_half_hour_shift` и `test_standard_offset_change_without_dst`; `test_regular_day` проходит, поэтому в обычный день дефект не виден. Три падающих теста берут реальные переходы из базы часовых поясов: летнее время в Берлине, сдвиг на 30 минут на острове Lord Howe и смену стандартного смещения в Москве. Даты исторические, поэтому ожидания не меняются от версии `tzdata` к версии.
+- h: Исправление
+- code: |
+    from datetime import datetime, time, timedelta, timezone
+    from zoneinfo import ZoneInfo
 
-    + from datetime import datetime, time, timedelta, timezone
 
-
-    -     return (end - start).total_seconds() / 3600
-
-    +     return (end.astimezone(timezone.utc) - start.astimezone(timezone.utc)).total_seconds() / 3600
-
-    '
-  lang: text
-- p: 'Инвариант: длительность это разность абсолютных моментов. `astimezone(timezone.utc)` переводит локальное время в UTC (с учётом `fold` по умолчанию 0), после чего вычитание не зависит от зоны. Граничный риск: если полночь в зоне не существует (например, переход в полночь в некоторых зонах), `datetime.combine` вернёт значение с «пропущенным» временем, и это нужно проверять отдельным тестом.'
+    def hours_in_local_day(d, tz_name):
+        tz = ZoneInfo(tz_name)
+        start = datetime.combine(d, time(0), tzinfo=tz)
+        end = datetime.combine(d + timedelta(days=1), time(0), tzinfo=tz)
+        utc_span = end.astimezone(timezone.utc) - start.astimezone(timezone.utc)
+        return utc_span.total_seconds() / 3600
+  lang: python
+- p: |
+    Инвариант: длительность это разность абсолютных моментов. После `astimezone(timezone.utc)` у значений разные `tzinfo` уже не играют роли, и вычитание даёт реальное время. Эквивалент короче: `(end.timestamp() - start.timestamp()) / 3600`. Неоднозначное или несуществующее локальное время разрешается по `fold=0`; если в зоне переход приходится ровно на полночь, это нужно закрыть отдельным тестом.
 - h: Типичный неверный патч от AI
-- p: 'Ассистент знает про летнее время и использует `dst()`: `24 - (end.dst() - start.dst())`. Для Берлина и Lord Howe результат верный, и тесты на переход зелёные. Но `dst()` описывает только летнюю составляющую смещения: в Москве 26 октября 2014 смещение изменилось, а `dst()` в обеих точках ноль, поэтому получается 24 вместо 25. Падает `test_standard_offset_change_without_dst`. Обходной путь через «особый случай» DST хрупок: законодательство меняет стандартные смещения чаще, чем кажется.'
-- code: "SRC = r'''from datetime import datetime, time, timedelta\nfrom zoneinfo import ZoneInfo\n\n\ndef hours_in_local_day(d, tz_name):\n    tz = ZoneInfo(tz_name)\n    start = datetime.combine(d, time(0), tzinfo=tz)\n    end = datetime.combine(d + timedelta(days=1), time(0), tzinfo=tz)\n    return (end - start).total_seconds() / 3600\n'''\nfrom datetime import date\n\n\ndef test_regular_day(ns):\n    f = ns[\"hours_in_local_day\"]\n    assert f(date(2024, 6, 1), \"Europe/Berlin\") == 24\n    assert f(date(2024, 6, 1), \"UTC\") == 24\n\n\ndef test_spring_forward_and_fall_back(ns):\n    f = ns[\"hours_in_local_day\"]\n    assert f(date(2024, 3, 31), \"Europe/Berlin\") == 23\n    assert f(date(2024, 10, 27), \"Europe/Berlin\") == 25\n\n\ndef test_half_hour_shift(ns):\n    assert ns[\"hours_in_local_day\"](date(2024, 10, 6), \"Australia/Lord_Howe\") == 23.5\n\n\ndef test_standard_offset_change_without_dst(ns):\n    # Москва 26.10.2014 перешла с UTC+4 на UTC+3 (не летнее время)\n    assert\
-    \ ns[\"hours_in_local_day\"](date(2014, 10, 26), \"Europe/Moscow\") == 25\n\n\nALL = [test_regular_day, test_spring_forward_and_fall_back, test_half_hour_shift, test_standard_offset_change_without_dst]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''from datetime import datetime, time, timedelta''', r'''from datetime import datetime, time, timedelta, timezone'''),\n    (r'''    return (end - start).total_seconds() / 3600''', r'''    return (end.astimezone(timezone.utc) - start.astimezone(timezone.utc)).total_seconds() / 3600'''),\n]\nBAD = [\n    (r'''    return (end - start).total_seconds() / 3600''', r'''    return 24 - (end.dst() - start.dst()).total_seconds() / 3600'''),\n\
-    ]\nassert failing(SRC) == {'test_half_hour_shift', 'test_spring_forward_and_fall_back', 'test_standard_offset_change_without_dst'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_standard_offset_change_without_dst'}\nprint(\"ok\")\n"
+- p: |
+    Ассистент знает про летнее время и считает `24 - (end.dst() - start.dst())`. Для Берлина и Lord Howe результат верный, тесты на переходы зелёные. Но `dst()` описывает только летнюю добавку к смещению: в Москве 26 октября 2014 года изменилось стандартное смещение, а `dst()` в обеих точках ноль, поэтому получается 24 вместо 25. Падает `test_standard_offset_change_without_dst`. «Особый случай для DST» хрупок: стандартные смещения законодательство меняет чаще, чем кажется.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    from datetime import date, datetime, time, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+
+    def local_midnights(d, tz_name):
+        tz = ZoneInfo(tz_name)
+        start = datetime.combine(d, time(0), tzinfo=tz)
+        end = datetime.combine(d + timedelta(days=1), time(0), tzinfo=tz)
+        return start, end
+
+
+    def buggy(d, tz_name):
+        start, end = local_midnights(d, tz_name)
+        return (end - start).total_seconds() / 3600
+
+
+    def fixed(d, tz_name):
+        start, end = local_midnights(d, tz_name)
+        utc_span = end.astimezone(timezone.utc) - start.astimezone(timezone.utc)
+        return utc_span.total_seconds() / 3600
+
+
+    def ai_patch(d, tz_name):  # учитывает только летнюю составляющую смещения
+        start, end = local_midnights(d, tz_name)
+        return 24 - (end.dst() - start.dst()).total_seconds() / 3600
+
+
+    def test_regular_day(ns):
+        f = ns["hours_in_local_day"]
+        assert f(date(2024, 6, 1), "Europe/Berlin") == 24
+        assert f(date(2024, 6, 1), "UTC") == 24
+
+
+    def test_spring_forward_and_fall_back(ns):
+        f = ns["hours_in_local_day"]
+        assert f(date(2024, 3, 31), "Europe/Berlin") == 23
+        assert f(date(2024, 10, 27), "Europe/Berlin") == 25
+
+
+    def test_half_hour_shift(ns):
+        assert ns["hours_in_local_day"](date(2024, 10, 6), "Australia/Lord_Howe") == 23.5
+
+
+    def test_standard_offset_change_without_dst(ns):
+        # Москва 26.10.2014 перешла с UTC+4 на UTC+3 (не летнее время)
+        assert ns["hours_in_local_day"](date(2014, 10, 26), "Europe/Moscow") == 25
+
+
+    TESTS = [
+        test_regular_day,
+        test_spring_forward_and_fall_back,
+        test_half_hour_shift,
+        test_standard_offset_change_without_dst,
+    ]
+
+
+    def failing(impl):
+        bad = []
+        for test in TESTS:
+            try:
+                test({"hours_in_local_day": impl})
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for impl in (buggy, fixed, ai_patch):
+        print(f"{impl.__name__}: {failing(impl)}")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_spring_forward_and_fall_back`, `test_half_hour_shift`, `test_standard_offset_change_without_dst`; патч проходит все тесты; неверный патч не проходит `test_standard_offset_change_without_dst`.'
+  expect: |
+    buggy: test_spring_forward_and_fall_back, test_half_hour_shift, test_standard_offset_change_without_dst
+    fixed: все тесты зелёные
+    ai_patch: test_standard_offset_change_without_dst
+- p: |
+    Тест на смену стандартного смещения единственный отличает правильное решение от решения через `dst()`. Без него AI-патч прошёл бы ревью.
 - h: Крайние случаи и варианты
-- p: '- Зоны, где переход происходит в полночь (например, ряд зон Южной Америки): локальной полуночи может не быть.
-
-    - Дни, которых нет в календаре зоны (Самоа 2011-12-30): длина 0, а `combine` не поможет.
-
-    - Всегда используйте IANA-имя зоны, а не фиксированное смещение.
-
-    - `pytz` требует `localize`, `zoneinfo` нет: не смешивайте подходы.
-
-    - Версия базы `tzdata` влияет на исторические даты и на будущие правила.'
+- p: |
+    - Зоны, где переход приходится на полночь (бывало в Южной Америке и на Ближнем Востоке): локальной полуночи может не существовать.
+    - Дни, которых нет в календаре зоны: в `Pacific/Apia` пропущено 30.12.2011, у такого дня длина 0.
+    - Берите IANA-имя зоны, а не фиксированное смещение.
+    - `pytz` требует `localize` и `normalize`, `zoneinfo` нет: не смешивайте подходы в одном коде.
+    - Версия `tzdata` влияет на будущие правила: закрепите её в окружении тестов.
 - h: Чеклист ревью AI-патча
-- p: '- Не вычитаются ли aware-значения с одним `tzinfo` как есть.
-
+- p: |
+    - Не вычитаются ли aware-значения с общим `tzinfo` как есть.
     - Есть ли тесты на реальные переходы, включая смену стандартного смещения, а не только летнее время.
-
-    - Зафиксирована ли версия базы часовых поясов в окружении теста.
-
+    - Зафиксирована ли версия базы часовых поясов в окружении тестов.
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
-- warning: Разность aware-значений с общим `tzinfo` игнорирует смещение. Перед вычитанием длительности переведите оба момента в UTC.
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Почему `end - start` работает, если поясов два? При разных `tzinfo` Python вычитает через `utcoffset()`, то есть по UTC.
+    - Как прибавить «одни сутки» к локальному времени? Календарно (`date + timedelta(days=1)` и новый `combine`), а не `+ 24 ч`.
+    - Где хранить моменты? В UTC; локальное время вычислять на границе показа.
+- warning: Разность aware-значений с общим `tzinfo` игнорирует смещение. Перед вычислением длительности переведите оба момента в UTC.
 sources:
 - https://docs.python.org/3/library/datetime.html#datetime-timezone
+- https://docs.python.org/3/library/datetime.html#datetime.datetime
 - https://docs.python.org/3/library/zoneinfo.html

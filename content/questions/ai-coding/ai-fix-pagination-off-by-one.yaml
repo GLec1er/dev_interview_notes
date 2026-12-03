@@ -13,57 +13,142 @@ question:
   lang: python
 - p: 'Критерии: страницы с 1; последняя неполная страница возвращается; страница за концом даёт пустой список; `page < 1` или `size < 1` дают `ValueError`; `page_count` округляет вверх.'
 answer:
-- p: '**Кратко (20 секунд).** Классический off-by-one: страницы нумеруются с 1, а смещение считается как для нумерации с 0. Плюс деление вниз теряет неполную последнюю страницу. Исправление: `(page - 1) * size`, потолок в `page_count` и явная валидация.'
+- p: |
+    **Кратко (20 секунд).** Классический off-by-one: страницы нумеруются с 1, а смещение считается как для нумерации с 0, поэтому выдача сдвинута на страницу. Плюс деление вниз в `page_count` теряет неполную последнюю страницу. Исправление: смещение `(page - 1) * size`, деление с округлением вверх и явная проверка аргументов.
 - h: Почему это ломается
-- p: '`page * size` для первой страницы даёт смещение `size`, то есть первая страница пропускается, а последняя запрашиваемая становится пустой. `total // size` округляет вниз: 10 элементов по 3 дают 3 страницы вместо 4. Ещё скрытый дефект: `page=0` не падает, а молча возвращает данные, потому что срез допускает любые индексы, и клиентский баг с неверной нумерацией не заметят.'
+- p: |
+    `page * size` для первой страницы даёт смещение `size`: первая страница пропускается, а последняя запрошенная оказывается пустой. `total // size` округляет вниз: 10 элементов по 3 дают 3 страницы вместо 4, и UI никогда не покажет ссылку на хвост. Третий, тихий дефект: `page=0` не падает, а возвращает первую страницу, потому что срез принимает любые индексы, и ошибку нумерации на клиенте никто не заметит.
+- p: |
+    Список `0..9`, `size=3`:
+
+    | Запрос | Исходник | Патч |
+    |---|---|---|
+    | `page=1` | `[3, 4, 5]` | `[0, 1, 2]` |
+    | `page=4` | `[]` | `[9]` |
+    | `page=5` | `[]` | `[]` |
+    | `page=0` | `[0, 1, 2]` молча | `ValueError` |
+    | `page_count(10, 3)` | 3 | 4 |
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_first_page`, `test_last_partial_page`, `test_invalid_arguments`, `test_page_count`. Тесты `test_first_page` и `test_last_partial_page` показывают сдвиг на страницу, `test_page_count` показывает потерю хвоста, `test_invalid_arguments` показывает, что мусорные аргументы принимаются. `test_page_beyond_end_is_empty` проходит и на исходном коде, что нормально: он фиксирует поведение, которое менять нельзя.'
-- h: Минимальный патч
-- code: '-     start = page * size
+- p: |
+    На исходном модуле падают `test_first_page`, `test_last_partial_page`, `test_invalid_arguments` и `test_page_count`. Первые два показывают сдвиг на страницу, `test_page_count` показывает потерю хвоста, `test_invalid_arguments` показывает, что мусорные аргументы принимаются. `test_page_beyond_end_is_empty` проходит и на исходнике: он фиксирует поведение, которое после правки меняться не должно.
+- h: Исправление
+- code: |
+    def paginate(items, page, size):
+        if page < 1 or size < 1:
+            raise ValueError("page and size must be >= 1")
+        start = (page - 1) * size
+        return items[start:start + size]
 
-    +     if page < 1 or size < 1:
 
-    +         raise ValueError("page and size must be >= 1")
-
-    +     start = (page - 1) * size
-
-
-    -     return total // size
-
-    +     return -(-total // size)
-
-    '
-  lang: text
-- p: 'Инвариант: объединение всех страниц от 1 до `page_count` равно исходному списку без пропусков и повторов. Потолок целочисленного деления записан как `-(-a // b)` без `math.ceil` и float. Валидация нужна на границе функции, иначе `page=0` превращается в `items[-size:0]`, то есть пустой список без ошибки.'
+    def page_count(total, size):
+        return -(-total // size)  # деление с округлением вверх, без float
+  lang: python
+- p: |
+    Инвариант: страницы с 1 по `page_count` вместе дают исходный список без пропусков и повторов. Округление вверх записано как `-(-a // b)`: это целочисленная арифметика без `math.ceil` и `float`, точная для любых больших чисел; эквивалент `(a + b - 1) // b`. Валидация стоит на границе функции, иначе после исправления среза `page=0` превратится в `items[-size:0]`, то есть в тихий пустой список.
 - h: Типичный неверный патч от AI
-- p: 'Ассистент часто чинит только срез: `(page - 1) * size`. Основные тесты зеленеют, но `page=0` и отрицательные страницы по-прежнему принимаются и возвращают `[]` или странные срезы (для `page=-1` получится `items[-2*size:-size]`). Это ловит `test_invalid_arguments`. Чуть хуже вариант, когда ассистент подставляет `max(page, 1)`: ошибка превращается в тихую подмену страницы.'
-- code: "SRC = r'''def paginate(items, page, size):\n    start = page * size\n    return items[start:start + size]\n\n\ndef page_count(total, size):\n    return total // size\n'''\ndef test_first_page(ns):\n    assert ns[\"paginate\"](list(range(10)), 1, 3) == [0, 1, 2]\n\n\ndef test_last_partial_page(ns):\n    assert ns[\"paginate\"](list(range(10)), 4, 3) == [9]\n\n\ndef test_page_beyond_end_is_empty(ns):\n    assert ns[\"paginate\"](list(range(10)), 5, 3) == []\n\n\ndef test_invalid_arguments(ns):\n    for page, size in ((0, 3), (-1, 3), (1, 0)):\n        try:\n            ns[\"paginate\"]([1, 2, 3], page, size)\n        except ValueError:\n            continue\n        raise AssertionError((page, size))\n\n\ndef test_page_count(ns):\n    f = ns[\"page_count\"]\n    assert (f(10, 3), f(9, 3), f(0, 3), f(1, 3)) == (4, 3, 0, 1)\n\n\nALL = [test_first_page, test_last_partial_page, test_page_beyond_end_is_empty, test_invalid_arguments, test_page_count]\n\n\ndef failing(src):\n    ns = {}\n\
-    \    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''    start = page * size''', r'''    if page < 1 or size < 1:\n        raise ValueError(\"page and size must be >= 1\")\n    start = (page - 1) * size'''),\n    (r'''    return total // size''', r'''    return -(-total // size)'''),\n]\nBAD = [\n    (r'''    start = page * size''', r'''    start = (page - 1) * size'''),\n    (r'''    return total // size''', r'''    return -(-total // size)'''),\n]\nassert failing(SRC) == {'test_first_page', 'test_invalid_arguments', 'test_last_partial_page', 'test_page_count'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_invalid_arguments'}\nprint(\"ok\")\n"
+- p: |
+    Ассистент чаще всего чинит только срез и счётчик. Основные тесты зеленеют, но `page=0` и отрицательные страницы по-прежнему принимаются: `page=0` даёт `[]`, а `page=-1` даёт срез `items[-2*size:-size]` из конца списка. Это ловит `test_invalid_arguments`. Вариант хуже: ассистент подставляет `max(page, 1)`, и ошибка клиента превращается в тихую подмену страницы.
+- h: 'Проверка: исходник, патч и AI-патч на тех же тестах'
+- code: |
+    def buggy_paginate(items, page, size):
+        start = page * size
+        return items[start:start + size]
+
+
+    def buggy_page_count(total, size):
+        return total // size
+
+
+    def paginate(items, page, size):
+        if page < 1 or size < 1:
+            raise ValueError("page and size must be >= 1")
+        start = (page - 1) * size
+        return items[start:start + size]
+
+
+    def page_count(total, size):
+        return -(-total // size)  # потолок без float и math.ceil
+
+
+    def ai_paginate(items, page, size):  # починен срез, но нет проверки аргументов
+        start = (page - 1) * size
+        return items[start:start + size]
+
+
+    def test_first_page(ns):
+        assert ns["paginate"](list(range(10)), 1, 3) == [0, 1, 2]
+
+
+    def test_last_partial_page(ns):
+        assert ns["paginate"](list(range(10)), 4, 3) == [9]
+
+
+    def test_page_beyond_end_is_empty(ns):
+        assert ns["paginate"](list(range(10)), 5, 3) == []
+
+
+    def test_invalid_arguments(ns):
+        for page, size in ((0, 3), (-1, 3), (1, 0)):
+            try:
+                ns["paginate"]([1, 2, 3], page, size)
+            except ValueError:
+                continue
+            raise AssertionError((page, size))
+
+
+    def test_page_count(ns):
+        f = ns["page_count"]
+        assert (f(10, 3), f(9, 3), f(0, 3), f(1, 3)) == (4, 3, 0, 1)
+
+
+    TESTS = [test_first_page, test_last_partial_page, test_page_beyond_end_is_empty,
+             test_invalid_arguments, test_page_count]
+    VARIANTS = {
+        "buggy": {"paginate": buggy_paginate, "page_count": buggy_page_count},
+        "fixed": {"paginate": paginate, "page_count": page_count},
+        "ai_patch": {"paginate": ai_paginate, "page_count": page_count},
+    }
+
+
+    def failing(ns):
+        bad = []
+        for test in TESTS:
+            try:
+                test(ns)
+            except Exception:
+                bad.append(test.__name__)
+        return ", ".join(bad) or "все тесты зелёные"
+
+
+    for name, ns in VARIANTS.items():
+        print(f"{name}: {failing(ns)}")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_first_page`, `test_last_partial_page`, `test_invalid_arguments`, `test_page_count`; патч проходит все тесты; неверный патч не проходит `test_invalid_arguments`.'
+  expect: |
+    buggy: test_first_page, test_last_partial_page, test_invalid_arguments, test_page_count
+    fixed: все тесты зелёные
+    ai_patch: test_invalid_arguments
+- p: |
+    Тест на невалидные аргументы единственный отличает полный патч от «почти правильного»: без него неполное исправление выглядело бы готовым.
 - h: Крайние случаи и варианты
-- p: '- `total=0`: ноль страниц, а первая страница пустая, не ошибка.
-
-    - Большие `size`: страница 1 возвращает всё.
-
-    - Нумерация с 0 в API: решение должно быть одно на проект, а тест фиксирует его.
-
-    - Вариант: курсорная пагинация вместо номеров страниц, когда данные меняются между запросами.'
+- p: |
+    - `total=0`: ноль страниц, а запрос первой страницы возвращает пустой список, а не ошибку.
+    - `size` больше длины списка: первая страница возвращает всё.
+    - Нумерация с 0 или с 1 в API: решение одно на проект, и тест его закрепляет.
+    - Если данные меняются между запросами, номера страниц дают пропуски и дубли: нужна курсорная пагинация.
 - h: Чеклист ревью AI-патча
-- p: '- Все ли места, где используется нумерация, согласованы (срез, счётчик, ссылки).
-
-    - Граничные значения: 0, 1, размер-1, размер, размер+1.
-
-    - Падают ли некорректные аргументы, а не молча меняются.
-
+- p: |
+    - Согласована ли нумерация во всех местах: срез, счётчик, ссылки «далее».
+    - Проверены ли граничные значения: 0, 1, размер−1, размер, размер+1.
+    - Падают ли некорректные аргументы, а не исправляются молча.
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
-- warning: 'Если после правки среза «основные тесты зелёные», это ещё не готово: проверьте границы (`page=0`, неполная последняя страница) и отдельный счётчик страниц.'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- info: |
+    Уточняющие вопросы интервьюера:
+    - Что вернуть на `page` за пределами списка: `[]` или 404? Решение API, но одно и с тестом.
+    - Как это выглядит в SQL? `LIMIT :size OFFSET (:page - 1) * :size`, и `OFFSET` дорожает с номером страницы.
+    - Почему не `math.ceil(total / size)`? `float` теряет точность на целых больше 2⁵³.
+- warning: 'Если после правки среза «основные тесты зелёные», это ещё не готово: проверьте границы (`page=0`, неполная последняя страница) и отдельно счётчик страниц.'
 sources:
 - https://docs.python.org/3/tutorial/introduction.html#lists
 - https://docs.python.org/3/library/stdtypes.html#common-sequence-operations

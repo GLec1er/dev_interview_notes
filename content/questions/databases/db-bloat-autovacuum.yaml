@@ -6,13 +6,61 @@ companies: []
 question:
   - p: "Таблица в PostgreSQL распухла, а autovacuum «не помогает». Назовите причины и меры."
 answer:
-  - p: "Bloat — место, занятое мёртвыми версиями строк и пустотами, которое не используется полезно. Причины: autovacuum не успевает или не может удалить версии. Главный враг — долгие транзакции и забытые слоты репликации, которые держат горизонт `xmin`: пока старый снимок мог бы увидеть версию, её удалять нельзя."
+  - p: "Bloat — место в таблице и индексах, занятое мёртвыми версиями строк и пустотами, которое не используется полезно. Он растёт, когда autovacuum не успевает или не может удалить версии. Главный враг — долгие транзакции и забытые слоты репликации, которые держат горизонт `xmin`: пока хоть один снимок мог бы увидеть старую версию, удалять её нельзя."
+  - h: "Откуда берутся мёртвые версии"
+  - p: "В MVCC `UPDATE` не меняет строку на месте, а создаёт новую версию; старая помечается удалённой транзакцией и остаётся в странице. `DELETE` тоже лишь помечает строку. VACUUM находит версии, которые уже не видны ни одному снимку (они старше горизонта `xmin`), и отдаёт их место под новые строки. Если горизонт застрял, VACUUM отрабатывает, но ничего не может убрать: в его выводе это видно как `dead row versions cannot be removed yet`."
+  - diagram: |
+      flowchart TB
+        A["Долгая транзакция,<br/>слот репликации,<br/>запрос на реплике"] --> B["Горизонт xmin<br/>не двигается"]
+        B --> C["VACUUM не может<br/>удалить мёртвые версии"]
+        D["UPDATE и DELETE<br/>продолжаются"] --> E["Новые версии ищут<br/>место в конце файла"]
+        C --> E
+        E --> F["Таблица и индексы<br/>растут: bloat"]
+    caption: "Причина почти всегда не в самом autovacuum, а в том, что кто-то держит старый снимок."
+  - h: "Причины и меры"
+  - p: |-
+      | Причина | Как увидеть | Что делать |
+      |---|---|---|
+      | Долгая или зависшая транзакция | `pg_stat_activity`, `backend_xmin` | таймауты, завершить сессию |
+      | Неактивный слот репликации | `pg_replication_slots`, `xmin` | удалить слот |
+      | Долгие запросы на реплике с `hot_standby_feedback` | `backend_xmin` в `pg_stat_replication` | таймауты на реплике |
+      | Забытая prepared-транзакция | `pg_prepared_xacts` | `COMMIT/ROLLBACK PREPARED` |
+      | Autovacuum поздно стартует | `n_dead_tup`, `last_autovacuum` | снизить scale factor |
+      | Autovacuum медленный | долгие `autovacuum:` в activity | поднять cost limit, workers |
   - h: "Диагностика"
-  - code: "SELECT pid, state, now() - xact_start AS age, query\nFROM pg_stat_activity\nWHERE xact_start IS NOT NULL\nORDER BY xact_start\nLIMIT 5;\n\nSELECT slot_name, active, restart_lsn FROM pg_replication_slots;\nSELECT relname, n_dead_tup, last_autovacuum\nFROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;\n"
+  - code: |
+      -- кто держит горизонт: самые старые транзакции
+      SELECT pid, state, backend_xmin, now() - xact_start AS age, left(query, 60)
+      FROM pg_stat_activity
+      WHERE backend_xmin IS NOT NULL
+      ORDER BY age(backend_xmin) DESC
+      LIMIT 5;
+
+      SELECT slot_name, active, xmin, catalog_xmin, restart_lsn
+      FROM pg_replication_slots;
+
+      SELECT gid, prepared FROM pg_prepared_xacts;
+
+      SELECT relname, n_live_tup, n_dead_tup, last_autovacuum
+      FROM pg_stat_user_tables ORDER BY n_dead_tup DESC LIMIT 10;
     lang: sql
-  - p: "Типичные причины: транзакция в состоянии `idle in transaction`; неиспользуемый слот репликации; `hot_standby_feedback`; подготовленные транзакции (`pg_prepared_xacts`); autovacuum слишком медленный из-за `autovacuum_vacuum_cost_limit`; один процесс на таблицу, пока он занят другой."
-  - p: "Меры: завершить зависшие сессии и задать `idle_in_transaction_session_timeout`; уменьшить `autovacuum_vacuum_scale_factor` для горячих таблиц; увеличить cost limit; планово перепаковывать через `pg_repack`; понизить fillfactor, чтобы работал HOT update."
-  - warning: "Обычный VACUUM делает место пригодным для повторного использования, но размер файла уменьшает только если свободен хвост. Для возврата места на диск нужна перепаковка."
+  - p: "Почему autovacuum стартует поздно: таблица обрабатывается, когда мёртвых строк больше чем `autovacuum_vacuum_threshold + autovacuum_vacuum_scale_factor * reltuples`, по умолчанию 50 + 20% строк. Для таблицы в 100 млн строк это 20 млн мёртвых версий до первого запуска. Для горячих таблиц порог задают на уровне таблицы. Медленный он потому, что дросселируется (`autovacuum_vacuum_cost_limit`, `cost_delay`), а воркеров по умолчанию всего три: пока они долго чистят огромные таблицы, остальные ждут очереди. Общий `autovacuum_vacuum_cost_limit` делится между работающими воркерами, поэтому добавить воркеров (`autovacuum_max_workers`, требует рестарта) без повышения лимита — почти не ускорить очистку. Ещё autovacuum уступает конфликтующей блокировке и прерывается, если кто-то часто берёт тяжёлые блокировки на таблицу."
+  - code: |
+      ALTER TABLE events SET (
+        autovacuum_vacuum_scale_factor = 0.01,
+        autovacuum_vacuum_cost_limit = 2000
+      );
+      ALTER SYSTEM SET idle_in_transaction_session_timeout = '5min';
+      SELECT pg_reload_conf();
+    lang: sql
+  - p: |-
+      Меры по шагам:
+      1. Найти и устранить то, что держит горизонт: зависшие сессии, мёртвые слоты, prepared-транзакции, долгие отчёты на реплике.
+      2. Настроить autovacuum: меньший scale factor для горячих таблиц, больший cost limit, больше воркеров.
+      3. Уменьшить производство мёртвых версий: HOT update работает, когда не меняются индексированные столбцы и в странице есть место, поэтому помогает `fillfactor` 70–90 и отказ от лишних индексов.
+      4. Вернуть уже потерянное место: `pg_repack` или `VACUUM FULL` для таблицы, `REINDEX CONCURRENTLY` для индексов.
+  - warning: "Обычный VACUUM делает место пригодным для повторного использования, но размер файла уменьшает, только если освободился хвост таблицы. `VACUUM FULL` переписывает таблицу под блокировкой `ACCESS EXCLUSIVE`, которая останавливает даже чтение, поэтому на проде используют `pg_repack`: он перестраивает таблицу онлайн и берёт тяжёлую блокировку лишь на короткое переключение."
+  - info: "Застрявший горизонт опасен не только раздуванием: без заморозки строк счётчик транзакций приближается к wraparound, и PostgreSQL в итоге перестаёт выдавать новые XID. Поэтому мониторят `age(datfrozenxid)` и длительность самых старых транзакций."
 sources:
   - https://www.postgresql.org/docs/15/routine-vacuuming.html
   - https://www.postgresql.org/docs/15/runtime-config-autovacuum.html

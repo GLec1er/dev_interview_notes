@@ -6,21 +6,113 @@ companies: []
 question:
 - p: 'Дано бинарное дерево с различными значениями в вершинах, значение target и число k. Верните значения всех вершин, находящихся ровно на k рёбер от вершины target (расстояние считается в любом направлении: вниз и вверх через родителей), в отсортированном виде. Пример: дерево [3, 5, 1, 6, 2, 0, 8, null, null, 7, 4] (обход по уровням), target = 5, k = 2 → [1, 4, 7]. Пример 2: k = 0 → [5]. Пример 3: target = 5, k = 3 → [0, 8]. Решение за O(n).'
 answer:
-- p: Дерево не хранит ссылок на родителей, поэтому сначала обходом строим словарь parent. Затем от target запускаем поиск в ширину по трём направлениям (левый, правый, родитель) с множеством посещённых; вершины, достигнутые на k-м уровне, — ответ.
-- h: Идея и инвариант
-- p: 'Добавление ссылки на родителя превращает дерево в неориентированный граф, в котором BFS по уровням даёт расстояния напрямую. Множество посещённых нужно, чтобы не вернуться к только что покинутой вершине. Альтернатива — рекурсия, возвращающая расстояние до target и разбирающая «другую» ветвь для предков; она не требует словаря, но сложнее. Для k = 0 ответ — сама вершина. Если k больше диаметра, результат пуст. Проверка: расстояния между всеми парами по формуле depth[u] + depth[v] − 2·depth[lca(u, v)], вычисленной по спискам предков, на случайных деревьях.'
+- p: 'Дерево хранит ссылки только вниз, а расстояние считается и вверх, поэтому сначала одним обходом строим словарь parent. После этого дерево становится неориентированным графом, и BFS от target по трём направлениям (левый ребёнок, правый ребёнок, родитель) с множеством посещённых даёт расстояния напрямую: ответ это вершины k-го уровня BFS. Время O(n), память O(n).'
+- h: Как это работает
+- p: 'BFS обходит граф слоями: на слое d лежат ровно вершины на расстоянии d от старта, потому что в невзвешенном графе первый раз вершина достигается кратчайшим путём. Множество посещённых нужно, чтобы не вернуться к только что покинутой вершине: без него из ребёнка мы снова шагнём в родителя. Дойдя до слоя k, дальше не расширяемся.'
+- diagram: |
+    flowchart TB
+      T["5 (target, d=0)"] --> A["6 (d=1)"]
+      T --> B["2 (d=1)"]
+      T -->|родитель| C["3 (d=1)"]
+      B --> D["7 (d=2)"]
+      B --> E["4 (d=2)"]
+      C --> F["1 (d=2)"]
+      F --> G["0 (d=3)"]
+      F --> H["8 (d=3)"]
+  caption: 'Дерево [3, 5, 1, 6, 2, 0, 8, null, null, 7, 4], перерисованное слоями BFS от вершины 5. При k = 2 ответ [1, 4, 7], при k = 3 — [0, 8].'
+- p: 'Альтернатива без словаря: рекурсия возвращает расстояние от текущей вершины до target (или -1, если target не в поддереве). Если левый ребёнок сообщил, что target от него на расстоянии d, то сама вершина на расстоянии d + 1 (она в ответе при d + 1 = k), а в правом поддереве ищем вершины на глубине k − d − 2 от правого ребёнка. Дополнительная память O(h) на стек рекурсии вместо словаря на n вершин, но код сложнее и в нём легко ошибиться на единицу, поэтому на собеседовании обычно начинают с parent + BFS.'
 - h: Код
-- code: "import random\nfrom collections import deque\n\n\nclass Node:\n    def __init__(self, val):\n        self.val, self.left, self.right = val, None, None\n\n\ndef build(vals):\n    nodes = [None if v is None else Node(v) for v in vals]\n    kids = nodes[::-1]\n    root = kids.pop()\n    for n in nodes:\n        if n:\n            if kids:\n                n.left = kids.pop()\n            if kids:\n                n.right = kids.pop()\n    return root\n\n\ndef at_distance(root, target, k):\n    parent, by_val = {root: None}, {}\n    st = [root]\n    while st:\n        n = st.pop()\n        by_val[n.val] = n\n        for c in (n.left, n.right):\n            if c:\n                parent[c] = n\n                st.append(c)\n    start = by_val[target]\n    seen, q = {start}, deque([(start, 0)])\n    out = []\n    while q:\n        n, d = q.popleft()\n        if d == k:\n            out.append(n.val)\n            continue\n        for nb in (n.left, n.right, parent[n]):\n            if\
-    \ nb and nb not in seen:\n                seen.add(nb)\n                q.append((nb, d + 1))\n    return sorted(out)\n\n\ndef brute(nodes, par, target, k):\n    def anc(v):\n        a = [v]\n        while par[a[-1]] is not None:\n            a.append(par[a[-1]])\n        return a\n\n    def dist(u, v):\n        au, av = anc(u), anc(v)\n        common = next(x for x in au if x in av)\n        return au.index(common) + av.index(common)\n\n    return sorted(v for v in nodes if dist(target, v) == k)\n\n\nt = build([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4])\nassert at_distance(t, 5, 2) == [1, 4, 7] and at_distance(t, 5, 0) == [5] and at_distance(t, 5, 3) == [0, 8]\nfor _ in range(500):\n    n = random.randint(1, 12)\n    objs = [Node(i) for i in range(n)]\n    par = {0: None}\n    for i in range(1, n):\n        while True:\n            p = random.randrange(i)\n            side = random.choice([\"left\", \"right\"])\n            if getattr(objs[p], side) is None:\n                setattr(objs[p],\
-    \ side, objs[i])\n                par[i] = p\n                break\n            if objs[p].left and objs[p].right:\n                continue\n    tgt, k = random.randrange(n), random.randint(0, 6)\n    assert at_distance(objs[0], tgt, k) == brute(list(range(n)), par, tgt, k)\nprint(\"ok\")\n"
+- code: |
+    import random
+    from collections import deque
+
+
+    class Node:
+        def __init__(self, val):
+            self.val, self.left, self.right = val, None, None
+
+
+    def build(vals):
+        nodes = [None if v is None else Node(v) for v in vals]
+        kids = nodes[::-1]
+        root = kids.pop()
+        for n in nodes:
+            if n:
+                if kids:
+                    n.left = kids.pop()
+                if kids:
+                    n.right = kids.pop()
+        return root
+
+
+    def at_distance(root, target, k):
+        parent, by_val = {root: None}, {}
+        st = [root]
+        while st:
+            n = st.pop()
+            by_val[n.val] = n
+            for c in (n.left, n.right):
+                if c:
+                    parent[c] = n
+                    st.append(c)
+        start = by_val[target]
+        seen, q = {start}, deque([(start, 0)])
+        out = []
+        while q:
+            n, d = q.popleft()
+            if d == k:
+                out.append(n.val)
+                continue
+            for nb in (n.left, n.right, parent[n]):
+                if nb and nb not in seen:
+                    seen.add(nb)
+                    q.append((nb, d + 1))
+        return sorted(out)
+
+
+    def brute(nodes, par, target, k):
+        def anc(v):
+            a = [v]
+            while par[a[-1]] is not None:
+                a.append(par[a[-1]])
+            return a
+
+        def dist(u, v):
+            au, av = anc(u), anc(v)
+            common = next(x for x in au if x in av)  # LCA
+            return au.index(common) + av.index(common)
+
+        return sorted(v for v in nodes if dist(target, v) == k)
+
+
+    t = build([3, 5, 1, 6, 2, 0, 8, None, None, 7, 4])
+    assert at_distance(t, 5, 2) == [1, 4, 7]
+    assert at_distance(t, 5, 0) == [5]
+    assert at_distance(t, 5, 3) == [0, 8]
+    for _ in range(500):
+        n = random.randint(1, 12)
+        objs = [Node(i) for i in range(n)]
+        par = {0: None}
+        for i in range(1, n):
+            while True:
+                p = random.randrange(i)
+                side = random.choice(["left", "right"])
+                if getattr(objs[p], side) is None:
+                    setattr(objs[p], side, objs[i])
+                    par[i] = p
+                    break
+        tgt, k = random.randrange(n), random.randint(0, 6)
+        assert at_distance(objs[0], tgt, k) == brute(list(range(n)), par, tgt, k)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
+- p: 'Проверка сравнивает BFS с независимым подсчётом расстояния по формуле через наименьшего общего предка: dist(u, v) = глубина u + глубина v − 2 · глубина LCA, на 500 случайных деревьях.'
 - h: Сложность
-- p: Время O(n), память O(n).
-- warning: Без множества посещённых BFS бесконечно ходит между родителем и ребёнком. Значения должны быть уникальными, иначе target нельзя найти по значению.
+- p: 'Время O(n): построение parent обходит каждую вершину один раз, BFS тоже. Память O(n) на словари parent и by_val, множество посещённых и очередь. Если target передан как ссылка на узел (как на LeetCode), словарь by_val не нужен.'
+- warning: 'Частые ошибки: BFS без множества посещённых бесконечно ходит между родителем и ребёнком; ответ k-го слоя собирают, но продолжают расширять очередь дальше (лишняя работа); забывают случай k = 0 (ответ — сама вершина). Поиск target по значению корректен только при уникальных значениях, это стоит уточнить.'
+- info: 'Уточняющие вопросы интервьюера: можно ли без словаря родителей (рекурсия с возвратом расстояния до target); как ответить на много запросов (target, k) по одному дереву (предподсчёт родителей и глубин, LCA двоичными подъёмами); что изменится для дерева общего вида и для графа с циклами (тот же BFS, множество посещённых становится обязательным).'
 sources:
 - https://leetcode.com/problems/all-nodes-distance-k-in-binary-tree/
 - https://cp-algorithms.com/graph/breadth-first-search.html

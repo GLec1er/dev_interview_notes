@@ -6,19 +6,56 @@ companies: []
 question:
 - p: Таблица readings(sensor int not null, value numeric) содержит значения и NULL. Для каждого датчика верните число известных значений и число пропусков. Пример датчик 1 имеет 2,NULL,3 → 2 и 1; датчик 2 имеет NULL → 0 и 1. Датчик без строк не представлен. Сортируйте по sensor.
 answer:
-- p: 'Группируйте по sensor: COUNT(value) считает известные значения, COUNT(*)−COUNT(value) — пропуски.'
+- p: 'Группируем по `sensor`: `COUNT(value)` даёт число известных значений, а `COUNT(*) - COUNT(value)` — число пропусков. Работает, потому что `COUNT(*)` считает каждую строку группы, а `COUNT(value)` пропускает NULL.'
 - h: Ход решения
-- p: COUNT(*) учитывает каждую строку группы, включая отсутствующее измерение, а COUNT(value) учитывает только непустые значения. Их разность равна числу NULL независимо от фактических чисел, в том числе нулей. Для группы только с NULL известный счётчик равен нулю, но группа сохраняется. Пустая таблица не создаёт строк результата. Если датчики без наблюдений также должны появляться с нулями, потребуется отдельная таблица датчиков и аккуратное внешнее соединение; здесь её нет.
-- code: 'CREATE TEMP TABLE readings(sensor int not null,value numeric);
+- p: |
+    Как группы превращаются в результат:
 
-    INSERT INTO readings VALUES (1,2),(1,NULL),(1,3),(2,NULL);
+    | sensor | value в группе | COUNT(*) | known | missing |
+    |---|---|---|---|---|
+    | 1 | 2, NULL, 3 | 3 | 2 | 1 |
+    | 2 | NULL | 1 | 0 | 1 |
+- p: 'Разность `COUNT(*) - COUNT(value)` равна числу NULL независимо от самих чисел: значение 0 — известное, оно попадёт в `COUNT(value)`. Группа, где все значения NULL, не исчезает: `GROUP BY` создаёт её по `sensor`, просто известный счётчик равен 0. Пустая таблица не даёт ни одной строки результата. Тот же счёт пропусков можно записать явно: `count(*) FILTER (WHERE value IS NULL)` или `sum((value IS NULL)::int)`. FILTER читается лучше и не требует арифметики.'
+- code: |
+    CREATE TEMP TABLE readings(sensor int NOT NULL, value numeric);
+    INSERT INTO readings VALUES (1, 2), (1, NULL), (1, 3), (2, NULL);
 
-    SELECT sensor,count(value),count(*)-count(value) FROM readings GROUP BY sensor ORDER BY sensor;'
+    SELECT sensor,
+           count(value) AS known,
+           count(*) - count(value) AS missing
+    FROM readings
+    GROUP BY sensor
+    ORDER BY sensor;
   lang: sql
   runnable: true
-  expect: '1|2|1
+  expect: |
+    1|2|1
+    2|0|1
+- h: Если нужны датчики без строк
+- p: 'По условию датчик без строк не выводится. Если интервьюер попросит показать все датчики с нулями, понадобится справочник датчиков и `LEFT JOIN`. Здесь легко ошибиться: для датчика без данных соединение даёт одну строку, где все столбцы `readings` равны NULL, и `COUNT(*)` вернёт 1. Считать нужно по столбцу правой таблицы, который в настоящих строках NOT NULL, например `count(r.sensor)`.'
+- code: |
+    CREATE TEMP TABLE readings(sensor int NOT NULL, value numeric);
+    INSERT INTO readings VALUES (1, 2), (1, NULL), (1, 3), (2, NULL);
 
-    2|0|1'
-- warning: COUNT(*) и COUNT(value) различаются именно на NULL. Нулевое значение numeric является известным.
+    WITH sensors(id) AS (VALUES (1), (2), (3))
+    SELECT s.id,
+           count(r.value) AS known,
+           count(r.sensor) - count(r.value) AS missing,
+           count(*) AS wrong_rows
+    FROM sensors s
+    LEFT JOIN readings r ON r.sensor = s.id
+    GROUP BY s.id
+    ORDER BY s.id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|2|1|3
+    2|0|1|1
+    3|0|0|1
+- warning: 'Не путайте «пропуск» и «ноль»: `value = 0` — известное измерение. И не считайте пропуски через `COUNT(*)` после `LEFT JOIN`: строка-заглушка внешнего соединения выглядит как один пропуск (датчик 3 в колонке `wrong_rows`).'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вывести долю пропусков? (`round(100.0 * (count(*) - count(value)) / count(*), 1)`; `count(*)` в группе всегда больше 0, деления на ноль нет.)
+    - Что вернёт `avg(value)` для датчика 2? (NULL: среднее по пустому набору известных значений.)
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html

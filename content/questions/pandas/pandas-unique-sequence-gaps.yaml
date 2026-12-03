@@ -6,11 +6,78 @@ companies: []
 question:
 - p: Дан DataFrame seq типа Int64, допускающий NA и дубли. Верните отсортированный Series типа Int64 с отсутствующими числами из включительного диапазона [lo,hi]. Если lo>hi, результат пуст. Пример seq=[1,2,2,5,NA], диапазон 1…5 → [3,4]; seq=[] и 2…3 → [2,3].
 answer:
-- p: Создайте диапазон целых и исключите значения, присутствующие в непустых seq, через isin; результат приведите к Int64.
+- p: |-
+    Постройте ожидаемый диапазон `range(lo, hi + 1)` и оставьте значения, которых нет среди известных `seq`: `expected[~expected.isin(seen)]`. Ожидаемое множество задают границы, а не наблюдаемые min и max, поэтому пропуски у краёв тоже находятся; дубли и NA на результат не влияют. Время и память — O(n + (hi − lo)).
 - h: Ход решения
-- p: 'Множество ожидаемых значений задаётся границами, а не минимальным и максимальным наблюдаемыми номерами: поэтому пропуски на концах также обнаруживаются. isin проверяет наличие и не размножает значения диапазона из-за дублей входа. Пропущенный ключ NA не соответствует целому номеру и исключается из множества наблюдений. Для обратного диапазона range естественно пуст. Размер результата и вычислений пропорционален длине диапазона, поэтому для очень большого диапазона лучше возвращать интервалы пропусков или использовать потоковую обработку.'
-- code: "import pandas as pd\n\ndef missing_numbers(df,lo,hi):\n    expected=pd.Series(range(lo,hi+1),dtype='Int64')\n    return expected.loc[~expected.isin(df['seq'].dropna())].reset_index(drop=True)\n\ndf=pd.DataFrame({'seq':pd.Series([1,2,2,5,None],dtype='Int64')})\nassert missing_numbers(df,1,5).tolist()==[3,4]\nassert missing_numbers(df.iloc[:0],2,3).tolist()==[2,3]\nassert missing_numbers(df,3,2).empty\nprint('ok')"
+- p: |-
+    1. `expected = pd.Series(range(lo, hi + 1), dtype='Int64')` — все номера, которые должны быть. При lo > hi `range` пуст, и результат пуст без отдельной проверки.
+    2. `seen = df['seq'].dropna()` — NA не равен ни одному номеру, его просто убираем.
+    3. `isin` проверяет членство через хеш-таблицу: дубли в seq не размножают строки результата (в отличие от merge), а значения за пределами [lo, hi] ни на что не влияют.
+    4. Результат уже отсортирован, потому что отсортирован `range`.
+- p: |-
+    Трассировка для seq=[1, 2, 2, 5, NA] и диапазона 1…5:
+
+    | номер | есть в seq | в ответ |
+    |---|---|---|
+    | 1 | да | нет |
+    | 2 | да (дважды) | нет |
+    | 3 | нет | да |
+    | 4 | нет | да |
+    | 5 | да | нет |
+- code: |
+    import pandas as pd
+
+
+    def missing_numbers(df, lo, hi):
+        expected = pd.Series(range(lo, hi + 1), dtype="Int64")
+        seen = df["seq"].dropna()
+        return expected[~expected.isin(seen)].reset_index(drop=True)
+
+
+    df = pd.DataFrame({"seq": pd.Series([1, 2, 2, 5, None], dtype="Int64")})
+    print(missing_numbers(df, 1, 5).tolist())
+    print(missing_numbers(df.iloc[:0], 2, 3).tolist())
+    print(len(missing_numbers(df, 3, 2)), missing_numbers(df, 1, 5).dtype)
   lang: python
-- warning: Границы включительные. Генерация каждого числа может быть слишком дорогой для очень больших диапазонов.
+  runnable: true
+  expect: |-
+    [3, 4]
+    [2, 3]
+    0 Int64
+- h: Огромный диапазон — возвращаем интервалы
+- p: |-
+    Если диапазон 1…10⁹, а номеров мало, список пропусков сам займёт гигабайты. Тогда контракт меняют на интервалы пропусков, и работа зависит только от n: оставляем уникальные номера внутри [lo, hi], сортируем, добавляем стражей `lo − 1` и `hi + 1` и ищем соседей с разницей больше 1. Каждая такая пара даёт интервал `[prev + 1, cur − 1]`. Сложность O(n log n) независимо от ширины диапазона.
+- code: |
+    import pandas as pd
+
+
+    def missing_ranges(df, lo, hi):
+        s = df["seq"].dropna()
+        s = s[s.between(lo, hi)].drop_duplicates().sort_values().astype("int64")
+        edges = pd.concat([pd.Series([lo - 1]), s, pd.Series([hi + 1])],
+                          ignore_index=True)
+        prev = edges.shift()
+        gap = edges - prev > 1  # между соседями есть хотя бы одно число
+        out = pd.DataFrame({"start": prev[gap] + 1, "end": edges[gap] - 1})
+        return out.astype("Int64").reset_index(drop=True)
+
+
+    big = pd.DataFrame({"seq": pd.Series([5, 1_000_000, 7, None], dtype="Int64")})
+    print(missing_ranges(big, 1, 10**9).values.tolist())
+    df = pd.DataFrame({"seq": pd.Series([1, 2, 2, 5, None], dtype="Int64")})
+    print(missing_ranges(df, 1, 5).values.tolist(), len(missing_ranges(df, 3, 2)))
+  lang: python
+  runnable: true
+  expect: |-
+    [[1, 4], [6, 6], [8, 999999], [1000001, 1000000000]]
+    [[3, 4]] 0
+- warning: |-
+    Частые ошибки: строить диапазон от `seq.min()` до `seq.max()` — тогда пропуски до первого и после последнего номера теряются (для пустого seq и 2…3 ответ был бы пуст вместо [2, 3]); писать `range(lo, hi)` и терять hi; делать `merge` с дублями в seq — строки размножаются. Если seq прочитан как float64 (NaN вместо NA), `isin` всё равно сработает, но результат легко получить в float — приведите тип явно.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Нужно только число пропусков? `max(0, hi - lo + 1) - seq[seq.between(lo, hi)].nunique()` за O(n) без материализации диапазона.
+    - Как найти заодно дубли? `seq.value_counts()` и отбор `> 1`.
+    - Как то же сделать в SQL? `generate_series(lo, hi)` и `EXCEPT` или `NOT EXISTS`; интервалы — через `LEAD` по отсортированным номерам.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.isin.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.shift.html

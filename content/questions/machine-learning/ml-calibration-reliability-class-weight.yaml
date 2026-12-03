@@ -8,17 +8,72 @@ question:
 - p: Проверьте, что с вероятностями не так, покажите как оценивать калибровку (reliability-кривая, Brier score, ECE), и объясните, почему class_weight ломает вероятности, но почти не меняет ранжирование.
 - info: 'Ориентир из проверки: доля положительных 0.06, средняя вероятность простой модели 0.059, у модели с class_weight=balanced — 0.28; Brier и ECE у второй модели хуже. Уровень: middle.'
 answer:
-- p: 'Модель калибрована, если среди объектов с предсказанием p доля положительных примерно равна p. Для проверки строят reliability-кривую (доля положительных по корзинам против средней вероятности), смотрят Brier score и сводную меру вроде ECE. class_weight="balanced" искусственно повышает вес редкого класса и поднимает вероятности: средняя оценка 0.28 при реальной доле 0.06 делает расчёт ожидаемой выручки неверным в разы.'
+- p: 'Модель калибрована, если среди объектов с прогнозом p доля положительных примерно равна p. Проверяют это reliability-кривой (фактическая доля по корзинам против средней вероятности), Brier score и сводной мерой вроде ECE. class_weight="balanced" искусственно повышает вес редкого класса и сдвигает вероятности вверх: средний прогноз 0.28 при реальной доле 0.06 завышает ожидаемую выручку от оттока почти в 5 раз, хотя ранжирование клиентов почти не меняется.'
 - h: Что проверять
-- p: 'Первая быстрая проверка: средняя предсказанная вероятность на отложенной выборке должна совпадать с долей положительных (калибровка «в большом»). Вторая: reliability-кривая по квантильным корзинам; при дисбалансе равные по ширине корзины почти пусты, поэтому берут strategy="quantile". Третья: Brier score = среднее (p−y)², он разлагается на надёжность, разрешающую способность и неопределённость, то есть падает и от лучшей калибровки, и от лучшего ранжирования.'
-- p: ECE — простое среднее (или среднее со взвешиванием по размеру корзины) расхождений по корзинам. Это грубая мера, зависящая от числа корзин, поэтому сопровождайте её графиком и доверительными интервалами.
+- p: |-
+    1. **Калибровка «в большом»**: средняя предсказанная вероятность на отложенной выборке должна совпадать с долей положительных. Самая быстрая проверка, ловит class_weight и пересэмплирование сразу.
+    2. **Reliability-кривая** по квантильным корзинам (strategy="quantile"): при 6% положительных равные по ширине корзины в правой части почти пусты, и точки кривой — шум.
+    3. **Brier score** = среднее (p − y)². Он раскладывается на надёжность (калибровку), разрешающую способность и неопределённость, поэтому падает и от лучшей калибровки, и от лучшего ранжирования. Сравнивать Brier имеет смысл между моделями на одной выборке.
+    4. **ECE** = Σ (n_b / N) · |доля_b − p̄_b| по корзинам. Грубая мера: зависит от числа и способа выбора корзин, поэтому её сопровождают графиком.
+- h: Reliability-таблица на примере
+- p: |-
+    Тест 10 000 клиентов, группы по квантилям прогноза обычной модели; в каждой группе средний прогноз обеих моделей и фактическая доля ушедших:
+
+    | Группа | n | p без весов | p balanced | Факт |
+    |---|---|---|---|---|
+    | нижние 50% | 5000 | 0.005 | 0.114 | 0.013 |
+    | 50–80% | 3000 | 0.025 | 0.313 | 0.017 |
+    | 80–90% | 1000 | 0.070 | 0.506 | 0.046 |
+    | 90–95% | 500 | 0.151 | 0.665 | 0.084 |
+    | верхние 5% | 500 | 0.681 | 0.907 | 0.784 |
+- p: 'Модель без весов ошибается на единицы процентных пунктов (до 10 п.п. в верхних 5%), взвешенная — в разы: для клиентов из середины списка она обещает уход с вероятностью 0.3–0.5 при факте 2–5%. Итоговые меры: Brier 0.026 против 0.100, ECE по 10 квантильным корзинам 0.011 против 0.22. При этом ROC AUC почти одинаков: 0.881 и 0.887.'
 - h: Почему class_weight ломает вероятности
-- p: 'Взвешивание классов эквивалентно смене априорной вероятности: логит смещается на константу ln(вес), а порядок объектов почти не меняется. Поэтому AUC и PR-кривая остаются прежними, а вероятности — нет. Если вероятности нужны для денег, обучайте без весов и подбирайте порог под стоимость ошибок (см. карточку про матрицу стоимости) либо калибруйте после взвешивания на выборке с естественным распределением. Для редких событий калибровку проверяйте отдельно по значимым срезам: общая калибровка не гарантирует калибровку по сегментам.'
+- p: 'Взвешивание классов эквивалентно смене априорной вероятности: модель учится так, будто положительных столько же, сколько отрицательных. Для хорошо специфицированной логистической регрессии это сдвигает логит на константу ln(w₁/w₀) = ln(n₀/n₁) ≈ 2.75 при доле 6%; в примере интерсепт сдвинулся на 2.0, остальное ушло в коэффициенты. Порядок объектов почти не меняется, поэтому ROC AUC и PR AUC почти те же (0.881 → 0.887 и 0.725 → 0.723), а вероятности — нет.'
+- p: |-
+    Что делать, если вероятности нужны для денег:
+    - обучать без весов, а нужный recall получать порогом, подобранным по стоимости ошибок;
+    - либо оставить веса и откалибровать модель (Platt или isotonic) на выборке с естественной долей классов;
+    - для логистической регрессии можно аналитически вернуть интерсепт, вычтя ln(w₁/w₀).
+
+    Калибровку проверяют и по значимым срезам (сегменты, регионы): общая калибровка не гарантирует калибровку внутри сегмента.
 - h: Проверка в коде
-- code: "import numpy as np\nfrom sklearn.datasets import make_classification\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.model_selection import train_test_split\nfrom sklearn.metrics import brier_score_loss\nfrom sklearn.calibration import calibration_curve\n\nX, y = make_classification(n_samples=20000, n_features=10, n_informative=5,\n                           weights=[0.95], flip_y=0.02, random_state=0)\nXtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0, stratify=y)\nplain = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\nbal = LogisticRegression(max_iter=1000, class_weight=\"balanced\").fit(Xtr, ytr)\np_plain, p_bal = plain.predict_proba(Xte)[:, 1], bal.predict_proba(Xte)[:, 1]\n\nbase = yte.mean()\nprint(round(base, 3), round(p_plain.mean(), 3), round(p_bal.mean(), 3))\nassert abs(p_plain.mean() - base) < 0.01      # plain LR is calibrated in the large\nassert p_bal.mean() > 2 * base                # class_weight inflates probabilities\n\
-    assert brier_score_loss(yte, p_plain) < brier_score_loss(yte, p_bal)\n\ndef ece(y, p, bins=10):\n    frac, mean_p = calibration_curve(y, p, n_bins=bins, strategy=\"quantile\")\n    return np.abs(frac - mean_p).mean()       # unweighted mean of bin gaps (equal-size quantile bins)\n\nassert ece(yte, p_plain) < ece(yte, p_bal)\nprint(\"ok\")\n"
+- code: |
+    import numpy as np
+    from sklearn.datasets import make_classification
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import train_test_split
+    from sklearn.metrics import brier_score_loss
+    from sklearn.calibration import calibration_curve
+
+    X, y = make_classification(n_samples=20000, n_features=10, n_informative=5,
+                               weights=[0.95], flip_y=0.02, random_state=0)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.5, random_state=0,
+                                          stratify=y)
+    plain = LogisticRegression(max_iter=1000).fit(Xtr, ytr)
+    bal = LogisticRegression(max_iter=1000, class_weight="balanced").fit(Xtr, ytr)
+    p_plain, p_bal = plain.predict_proba(Xte)[:, 1], bal.predict_proba(Xte)[:, 1]
+
+    base = yte.mean()
+    print(round(base, 3), round(p_plain.mean(), 3), round(p_bal.mean(), 3))
+    assert abs(p_plain.mean() - base) < 0.01   # plain LR is calibrated in the large
+    assert p_bal.mean() > 2 * base             # class_weight inflates probabilities
+    assert brier_score_loss(yte, p_plain) < brier_score_loss(yte, p_bal)
+
+    def ece(y, p, bins=10):
+        # quantile bins have equal size, so the plain mean ~ the weighted ECE
+        frac, mean_p = calibration_curve(y, p, n_bins=bins, strategy="quantile")
+        return np.abs(frac - mean_p).mean()
+
+    print(round(ece(yte, p_plain), 3), round(ece(yte, p_bal), 3))   # 0.011 0.22
+    assert ece(yte, p_plain) < ece(yte, p_bal)
+    print("ok")
   lang: python
-- warning: 'Оценивать калибровку на тех же данных, на которых модель обучалась или калибровалась: кривая получится красивой и бесполезной. Также ошибка — использовать равные по ширине корзины на редком классе, где в большинстве корзин нет положительных объектов.'
+- warning: 'Оценивать калибровку на тех же данных, на которых модель обучалась или калибровалась: кривая получится красивой и бесполезной. Использовать равные по ширине корзины на редком классе, где в большинстве корзин нет положительных. Умножать вероятности модели с class_weight или после пересэмплирования на деньги без калибровки.'
+- h: Уточняющие вопросы интервьюера
+- p: |-
+    - *Можно ли сравнивать Brier двух моделей на разных выборках?* Нет: он зависит от доли положительных; для сравнения используют Brier skill score относительно константы на той же выборке.
+    - *Как получить нужный recall без class_weight?* Снизить порог у обычной модели: при почти том же ранжировании это даёт почти тот же recall и не портит вероятности.
+    - *Калибровка хорошая в целом, плохая в сегменте. Что делать?* Добавить сегмент в признаки или калибровать по сегментам, если в каждом достаточно данных.
 sources:
 - https://scikit-learn.org/stable/modules/calibration.html
 - https://scikit-learn.org/stable/modules/generated/sklearn.calibration.calibration_curve.html

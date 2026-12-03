@@ -31,9 +31,54 @@ answer:
       2 error bad
       1 1
       0 0
+  - p: "Задача с `n=2` спит меньше всех, поэтому `as_completed` отдаёт её первой, а её исключение аккуратно достаётся через `fut.result()` в `try`. Словарь `future → входные данные` — стандартный приём: по Future понятно, к какому аргументу относится результат."
+  - h: "Жизненный цикл Future"
+  - diagram: |
+      stateDiagram-v2
+        [*] --> PENDING: submit()
+        PENDING --> RUNNING: воркер взял задачу
+        PENDING --> CANCELLED: cancel() вернул True
+        RUNNING --> FINISHED: return или raise
+        CANCELLED --> [*]
+        FINISHED --> [*]
+    caption: "cancel() срабатывает только в PENDING. Результат или исключение лежат в FINISHED, пока их не заберут через result()/exception()."
+  - p: "`submit(fn, *args)` кладёт задачу во внутреннюю очередь и сразу возвращает `Future`. Свободный воркер (поток или процесс) забирает задачу, переводит Future в RUNNING и по завершении записывает в него результат или исключение. `result(timeout=None)` блокирует до FINISHED; `done()`, `running()`, `cancelled()` проверяют состояние без ожидания; `add_done_callback(fn)` вызывает `fn(future)` по завершении: в потоке, который завершил задачу (у `ThreadPoolExecutor` это воркер, у `ProcessPoolExecutor` — служебный поток родителя), а если Future уже готов — сразу в вызывающем потоке."
+  - h: "map, as_completed и wait"
+  - p: "| Инструмент | Порядок | Ошибка задачи |\n|---|---|---|\n| `map` | как во входе | при итерации до неё |\n| `as_completed` | по готовности | при `fut.result()` |\n| `wait` | два множества: done/not_done | при `fut.result()` |"
+  - code: |
+      from concurrent.futures import ThreadPoolExecutor
+      import time
+
+      done_order = []
+
+      def slow_square(n):
+          time.sleep(0.03 * (4 - n))
+          done_order.append(n)
+          if n == 2:
+              raise ValueError("bad 2")
+          return n * n
+
+      with ThreadPoolExecutor(max_workers=4) as pool:
+          results = pool.map(slow_square, range(4))
+          try:
+              for r in results:
+                  print("result", r)
+          except ValueError as e:
+              print("map stopped:", e)
+
+      print("finished in order", done_order)
+    lang: python
+    runnable: true
+    expect: |
+      result 0
+      result 1
+      map stopped: bad 2
+      finished in order [3, 2, 1, 0]
+  - p: "Задачи завершились в обратном порядке, но `map` отдаёт результаты строго по входу: он ждёт `0`, хотя `3` давно готово. Исключение задачи всплывает в цикле на её позиции и обрывает итерацию; остальные результаты потеряны, если не перейти на `submit` + `as_completed`. Поэтому `map` хорош для однородных задач, где любая ошибка фатальна, а `as_completed` — когда нужно обрабатывать результаты и ошибки по одной."
   - h: "Что важно знать"
-  - p: "- Контекстный менеджер вызывает `shutdown(wait=True)`: дожидается всех задач.\n- Исключение внутри задачи хранится во Future и всплывает только при `result()` или `exception()`; если не вызвать, ошибка пропадёт незамеченной.\n- `fut.cancel()` отменяет только ещё не начавшуюся задачу.\n- `wait(futures, return_when=FIRST_COMPLETED)` даёт более гибкое ожидание, а `timeout` в `result()` бросает `TimeoutError`."
-  - warning: "Тип пула выбирают по нагрузке: для CPU-кода `ThreadPoolExecutor` не даст ускорения из-за GIL. А для `ProcessPoolExecutor` на spawn-платформах нужен `__main__`-guard и сериализуемые аргументы."
-  - info: "В asyncio к пулу обращаются через `loop.run_in_executor`: он оборачивает concurrent Future в awaitable."
+  - p: "- Выход из `with` вызывает `shutdown(wait=True)`: дожидается всех задач. `shutdown(cancel_futures=True)` (3.9+) отменяет ещё не начатые.\n- Исключение внутри задачи хранится во Future и всплывает только при `result()` или `exception()`; если их не вызвать, ошибка пропадёт незамеченной.\n- `fut.cancel()` отменяет только задачу в PENDING; запущенный поток прервать нельзя.\n- `map` отправляет в пул сразу весь вход (до 3.14, где появился `buffersize`): для миллиона элементов это миллион Future в памяти.\n- `wait(futures, return_when=FIRST_COMPLETED)` гибче `as_completed`; `timeout` в `result()` бросает `TimeoutError`.\n- `max_workers` по умолчанию: `min(32, cpu + 4)` для потоков и число CPU для процессов."
+  - warning: "Тип пула выбирают по нагрузке: для CPU-кода `ThreadPoolExecutor` не даст ускорения из-за GIL, нужен `ProcessPoolExecutor`. У него аргументы, функция и результат передаются через pickle: лямбды и вложенные функции не подойдут, а большие данные дорого копировать. При старте процессов через spawn (Windows, macOS) или forkserver (Linux с 3.14) обязателен `if __name__ == \"__main__\":`, иначе дочерний процесс при импорте модуля снова начнёт создавать пул."
+  - info: "В asyncio к пулу обращаются через `loop.run_in_executor(pool, fn, *args)` или `asyncio.to_thread(fn)` (3.9+): concurrent Future оборачивается в awaitable, и event loop не блокируется. Готовый concurrent Future превращают в asyncio-future через `asyncio.wrap_future`."
+  - p: "Уточняющие вопросы интервьюера: как ограничить число одновременных запросов к внешнему API (размер пула или семафор); что будет с исключением, если результат никто не читает; почему ProcessPoolExecutor с лямбдой падает с `PicklingError`; чем `as_completed` отличается от `asyncio.as_completed`."
 sources:
   - https://docs.python.org/3/library/concurrent.futures.html

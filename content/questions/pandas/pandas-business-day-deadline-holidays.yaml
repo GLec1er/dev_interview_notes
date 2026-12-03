@@ -6,13 +6,64 @@ companies: []
 question:
 - p: 'В orders(order_date) лежат даты заказов (могут быть пропуски NaT). Срок выполнения — через 3 рабочих дня, выходные суббота и воскресенье, праздник 9 марта 2026 нерабочий. Если заказ оформлен в нерабочий день, отсчёт идёт от ближайшего следующего рабочего дня. Пример: пятница 6 марта → четверг 12 марта; среда 4 марта → вторник 10 марта; суббота 7 марта → пятница 13 марта; NaT остаётся NaT.'
 answer:
-- p: 'Используйте numpy.busday_offset с параметрами holidays и roll=''forward'': функция векторно прибавляет рабочие дни к массиву дат datetime64[D], а roll сдвигает нерабочие даты вперёд до рабочего дня перед отсчётом. Пропуски NaT исключаем маской и возвращаем на место.'
-- h: Идея
-- p: 'pandas.offsets.BDay умеет пропускать выходные, но праздники и правило roll удобнее задать в numpy.busday_offset; CustomBusinessDay из pandas тоже поддерживает holidays, но поведение для нерабочего старта нужно проверять отдельно. Для даты в субботу roll=''forward'' переносит старт на понедельник, а если понедельник праздничный — на вторник; затем прибавляются три рабочих дня. Тип должен быть datetime64[D] (без времени): при наличии времени суток значения усекаются. NaT numpy не принимает, поэтому считаем только для непустых и присваиваем результат по маске. Для количества рабочих дней между двумя датами есть numpy.busday_count.'
+- p: |-
+    Используйте `numpy.busday_offset(dates, 3, roll="forward", holidays=[...])`: функция векторно прибавляет рабочие дни к массиву `datetime64[D]`, по умолчанию считая рабочими понедельник–пятницу. `roll="forward"` сначала переносит нерабочую дату старта на ближайший рабочий день, и только потом начинается отсчёт. NaT проходит насквозь и остаётся NaT.
+- h: Как считает busday_offset
+- p: |-
+    Расчёт идёт в два шага:
+    1. **roll** — если дата нерабочая (выходной по `weekmask` или дата из `holidays`), она сдвигается. По умолчанию `roll="raise"`, и для субботы функция бросает `ValueError`; `"forward"` переносит на следующий рабочий день, `"backward"` — на предыдущий.
+    2. **offset** — к получившемуся рабочему дню прибавляется `n` рабочих дней, нерабочие пропускаются.
+- diagram: |
+    flowchart TB
+      A["order_date"] --> B["Отбросить время:<br/>datetime64[D]"]
+      B --> C["Рабочий день?"]
+      C -->|да| E["+3 рабочих дня,<br/>пропуская выходные и праздники"]
+      C -->|нет| D["roll forward:<br/>ближайший рабочий день"]
+      D --> E
+      E --> F["due_date"]
+  caption: "Сначала нерабочий старт переносится вперёд, затем отсчитываются рабочие дни."
+- p: |-
+    Трассировка примеров (9 марта — праздник):
+
+    | Заказ | Старт | +1 | +2 | +3 |
+    |---|---|---|---|---|
+    | Ср 04.03 | Ср 04.03 | Чт 05.03 | Пт 06.03 | Вт 10.03 |
+    | Пт 06.03 | Пт 06.03 | Вт 10.03 | Ср 11.03 | Чт 12.03 |
+    | Сб 07.03 | Вт 10.03 | Ср 11.03 | Чт 12.03 | Пт 13.03 |
+- p: |-
+    NumPy работает с `datetime64[D]`, поэтому столбец pandas переводим через `.to_numpy().astype("datetime64[D]")`: время суток при этом усекается до даты. Результат возвращаем в Series с исходным индексом и типом. Для повторных вызовов удобно один раз собрать `np.busdaycalendar(weekmask=..., holidays=...)` и передавать его через `busdaycal`. Число рабочих дней между двумя датами считает `np.busday_count`, проверку «рабочий ли день» — `np.is_busday`.
 - h: Код
-- code: "import numpy as np\nimport pandas as pd\n\norders = pd.Series(pd.to_datetime([\"2026-03-06\", \"2026-03-04\", \"2026-03-07\", None]))\nmask = orders.notna()\ndue = pd.Series(pd.NaT, index=orders.index, dtype=\"datetime64[ns]\")\ndue[mask] = pd.to_datetime(\n    np.busday_offset(orders[mask].values.astype(\"datetime64[D]\"), 3, roll=\"forward\", holidays=[\"2026-03-09\"])\n)\nassert due.iloc[0] == pd.Timestamp(\"2026-03-12\")\nassert due.iloc[1] == pd.Timestamp(\"2026-03-10\")\nassert due.iloc[2] == pd.Timestamp(\"2026-03-13\")\nassert pd.isna(due.iloc[3])\nprint(\"ok\")\n"
+- code: |
+    import numpy as np
+    import pandas as pd
+
+    HOLIDAYS = ["2026-03-09"]
+
+
+    def due_date(order_date: pd.Series, days: int = 3) -> pd.Series:
+        start = order_date.to_numpy().astype("datetime64[D]")  # время суток отброшено
+        due = np.busday_offset(start, days, roll="forward", holidays=HOLIDAYS)
+        return pd.Series(due, index=order_date.index).astype(order_date.dtype)
+
+
+    orders = pd.Series(pd.to_datetime(["2026-03-06", "2026-03-04", "2026-03-07", None]))
+    for d in due_date(orders):
+        print(d.date() if pd.notna(d) else "NaT")
+
+    # у pandas-оффсета другой смысл для нерабочего старта: на день раньше
+    cbd = pd.offsets.CustomBusinessDay(3, holidays=HOLIDAYS)
+    print((pd.Timestamp("2026-03-07") + cbd).date())
   lang: python
-- warning: Без roll функция выбросит ошибку для даты в выходной день. Время суток в датах нужно отбросить заранее; NaT нужно обработать отдельно.
+  runnable: true
+  expect: "2026-03-12\n2026-03-10\n2026-03-13\nNaT\n2026-03-12"
+- warning: |-
+    `pd.offsets.CustomBusinessDay` с теми же праздниками даёт для субботы **12 марта**, а не 13-е: pandas-оффсет считает сам перенос на ближайший рабочий день первым шагом. Для нерабочих дат это другая семантика, поэтому выбирайте инструмент под правило из условия и покрывайте выходные тестом. Кроме того, такой оффсет применяется к Series поэлементно, без векторизации.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Даты с часовым поясом: сначала `tz_convert` в часовой пояс бизнеса, затем отбросить время — иначе вечерний заказ по UTC попадёт на другой день.
+    - Другая рабочая неделя: `weekmask="Sun Mon Tue Wed Thu"` или строкой `"1111100"`.
+    - Рабочая суббота при переносе праздников: через `holidays` её не добавить, понадобится свой список рабочих дней (например, позиция в отсортированном массиве рабочих дат и `searchsorted`).
 sources:
 - https://numpy.org/doc/stable/reference/generated/numpy.busday_offset.html
+- https://numpy.org/doc/stable/reference/generated/numpy.busdaycalendar.html
 - https://pandas.pydata.org/docs/reference/api/pandas.tseries.offsets.CustomBusinessDay.html

@@ -4,7 +4,7 @@ category: ai-coding
 difficulty: medium
 companies: []
 question:
-- p: Скрипт дедупликации оставляет по каждому `id` самую свежую запись. В отчёте видны устаревшие данные за октябрь. Ассистент переписал сортировку, и теперь при равных датах побеждает не та запись.
+- p: Скрипт дедупликации оставляет по каждому `id` самую свежую запись. В отчёте вместо октябрьских данных видны устаревшие сентябрьские. Ассистент переписал сортировку, и теперь при равных датах побеждает не та запись.
 - code: "def latest_per_id(rows):\n    best = {}\n    for r in sorted(rows, key=lambda r: r[\"updated\"]):\n        best[r[\"id\"]] = r\n    return [best[k] for k in sorted(best)]\n"
   lang: python
 - p: '- Строки: `{"id": int, "updated": "Г-М-Д" без обязательных нулей, "v": ...}`. Из каждой группы по `id` остаётся запись с наибольшей датой.
@@ -13,33 +13,124 @@ question:
 
     - Пример: id 2 с `2024-9-5` и `2024-10-1` -> остаётся вторая; id 1 с двумя записями `2024-3-3` -> вторая по порядку во входе.'
 answer:
-- p: 'Даты без нулей сортируются как строки: `"2024-9-5" > "2024-10-1"`. Правильный ключ - кортеж чисел. Второй риск связан с ничьёй: `sorted` устойчив, поэтому при записи в словарь «последний выигрывает» побеждает более поздняя строка входа. Рефакторинг `reverse=True` с `setdefault` формально тоже оставляет одну запись, но выбирает раннюю.'
-- h: Воспроизведение
-- p: 'Тест с пятью строками: две записи id 2 за сентябрь и октябрь, две с одинаковой датой у id 1, одна запись за декабрь прошлого года. Исходная функция возвращает старую запись id 2 (текстовое сравнение), что и есть баг из отчёта. Данные с ничьёй обязательны в тесте: без них сортировка и выбор победителя выглядят одинаково корректными.'
+- p: |-
+    Даты без ведущих нулей сортируются как строки посимвольно: `"2024-9-5" > "2024-10-1"`, потому что `"9" > "1"`, — отсюда устаревшие записи за сентябрь. Правильный ключ — кортеж чисел `(год, месяц, день)` или `date`. Второй риск — ничья: `sorted` устойчив, поэтому при перезаписи в словаре «последний выигрывает» побеждает строка, стоящая во входе позже. Рефакторинг ассистента `reverse=True` + `setdefault` тоже оставляет одну запись на `id`, но при равных датах выбирает раннюю.
+- h: Почему строковый ключ врёт
+- p: |-
+    Строки сравниваются слева направо до первого различия, длина чисел не учитывается:
+
+    | Запись id 2 | Ключ-строка | Ключ-кортеж |
+    |---|---|---|
+    | old | `"2024-9-5"` | `(2024, 9, 5)` |
+    | new | `"2024-10-1"` | `(2024, 10, 1)` |
+    | Больше | old: `"9" > "1"` | new: `10 > 9` |
+- p: 'Строки ISO 8601 с ведущими нулями (`2024-09-05`) сортируются правильно и как текст — именно поэтому баг не виден на «аккуратных» тестовых данных. Входной формат без нулей ломает это допущение.'
+- h: Как разрешается ничья
+- p: |-
+    Для двух записей id 1 с датой `2024-3-3` (во входе сначала `first`, потом `second`):
+
+    | Вариант | Победитель | По контракту |
+    |---|---|---|
+    | `sorted` + перезапись | second | да |
+    | `reverse=True` + `setdefault` | first | нет |
+    | `max(group, key=...)` | first | нет |
+- p: '`reverse=True` не переворачивает порядок равных элементов: устойчивость сохраняется, поэтому первой в обходе оказывается ранняя запись, и `setdefault` её фиксирует. `max` при равенстве ключей тоже возвращает первый максимальный элемент. Если нужна последняя из равных, к ключу добавляют позицию: `max(enumerate(group), key=lambda t: (key(t[1]), t[0]))`.'
 - h: Минимальный патч
-- p: 'Заменить ключ на `tuple(int(x) for x in r[''updated''].split(''-''))`. Остальной код остаётся: устойчивая сортировка и перезапись в словаре дают правило «позже в списке выигрывает». Альтернативы: `datetime.strptime(..., ''%Y-%m-%d'')`, он принимает и однозначные месяцы, или разбор ISO только после нормализации. Тип `updated` лучше зафиксировать на входе, а не бороться с форматами в каждом скрипте.'
+- p: 'Заменить ключ на числовой; остальной код остаётся, потому что устойчивая сортировка и перезапись в словаре уже дают правило «позже во входе — выигрывает». Сложность O(n log n). Альтернатива — `datetime.strptime(s, "%Y-%m-%d")`: он принимает однозначные месяц и день. А `date.fromisoformat` такой формат не принимает.'
+- code: |
+    def date_key(r):
+        return tuple(int(x) for x in r["updated"].split("-"))
+
+
+    def latest_per_id(rows):
+        best = {}
+        for r in sorted(rows, key=date_key):  # stable: later row wins a tie
+            best[r["id"]] = r
+        return [best[k] for k in sorted(best)]
+  lang: python
 - h: Неверный патч ассистента
-- p: '`sorted(rows, key=key, reverse=True)` и `best.setdefault(...)`: сортировка по убыванию с разбором дат корректна, но разворот сохраняет исходный порядок равных элементов, значит побеждает первая из равных, а контракт требует последнюю. Другой типовой вариант: `max(group, key=...)` на группе, где `max` при равенстве тоже берёт первый. Третий: `rows.sort(...)` на месте, из-за чего меняется порядок входа у вызывающего кода.'
+- p: '`sorted(rows, key=key, reverse=True)` и `best.setdefault(...)`: разбор дат верный, но побеждает первая из равных, а контракт требует последнюю. Другой типовой вариант — `max(group, key=...)` на группе, с той же проблемой. Третий — `rows.sort(...)` на месте: результат верный, но у вызывающего кода меняется порядок входа.'
+- h: Тот же запрос в SQL
+- p: 'В PostgreSQL задачу решает `DISTINCT ON`: он берёт первую строку каждой группы в порядке `ORDER BY`. У строк таблицы нет «порядка во входе», поэтому правило ничьей нужно выразить явным столбцом (`seq`, id события, время вставки) — иначе при равных датах результат не детерминирован.'
+- code: |
+    WITH r(seq, id, updated, v) AS (
+      VALUES (1, 2, '2024-9-5', 'old'), (2, 2, '2024-10-1', 'new'),
+             (3, 1, '2024-3-3', 'first'), (4, 1, '2024-3-3', 'second'),
+             (5, 3, '2023-12-31', 'x')
+    )
+    SELECT DISTINCT ON (id) id, v
+    FROM r
+    ORDER BY id, updated::date DESC, seq DESC;
+  lang: sql
+  runnable: true
+  expect: |
+    1|second
+    2|new
+    3|x
 - h: Чеклист ревью патча от ИИ
-- p: '- Есть ли тест на ничью и проверка, какая запись выигрывает?
-
+- p: |-
+    - Есть ли тест на ничью и проверка, какая запись выигрывает?
     - Сортируются ли даты как даты, а не строки?
-
     - Не мутируется ли входной список?
-
     - Правило устойчивости и порядок результата описаны в контракте и в тесте?
-
-    - Что при отсутствующей или пустой дате?'
+    - Что при отсутствующей или пустой дате?
 - h: Исполняемая демонстрация
-- p: Блок ниже воспроизводит падение на исходном коде, показывает зелёный патч и неверный патч, который ассистенты предлагают чаще всего. Тесты-ловушки названы в словарях и ассертах.
-- code: "def latest_v0(rows):                 # original: ISO-like strings without zero padding are sorted as text\n    best = {}\n    for r in sorted(rows, key=lambda r: r[\"updated\"]):\n        best[r[\"id\"]] = r\n    return [best[k] for k in sorted(best)]\n\ndef key(r): return tuple(int(x) for x in r[\"updated\"].split(\"-\"))\n\ndef latest_v2(rows):                 # assistant patch: parses dates, but flips the tie rule with reverse+setdefault\n    best = {}\n    for r in sorted(rows, key=key, reverse=True):\n        best.setdefault(r[\"id\"], r)\n    return [best[k] for k in sorted(best)]\n\ndef latest_v1(rows):                 # fix: numeric key, stable sort, the last of equal timestamps wins\n    best = {}\n    for r in sorted(rows, key=key):\n        best[r[\"id\"]] = r\n    return [best[k] for k in sorted(best)]\n\nROWS = [{\"id\": 2, \"updated\": \"2024-9-5\", \"v\": \"old\"}, {\"id\": 2, \"updated\": \"2024-10-1\", \"v\": \"new\"},\n        {\"id\": 1, \"updated\": \"2024-3-3\"\
-    , \"v\": \"first\"}, {\"id\": 1, \"updated\": \"2024-3-3\", \"v\": \"second\"},\n        {\"id\": 3, \"updated\": \"2023-12-31\", \"v\": \"x\"}]\ndef vals(f): return [r[\"v\"] for r in f(ROWS)]\n\nassert vals(latest_v1) == [\"second\", \"new\", \"x\"]\nassert vals(latest_v0) == [\"second\", \"old\", \"x\"]            # \"2024-9-5\" > \"2024-10-1\" as text\nassert vals(latest_v2) == [\"first\", \"new\", \"x\"]             # tie goes to the earlier row\nassert latest_v1([]) == [] and ROWS[0][\"v\"] == \"old\"        # input not mutated or reordered\nprint(\"ok\")\n"
+- p: Скрипт воспроизводит текстовое сравнение дат в исходном коде, показывает зелёный патч и патч ассистента, который при ничьей выбирает раннюю запись.
+- code: |
+    def latest_v0(rows):  # original: dates without zero padding compared as text
+        best = {}
+        for r in sorted(rows, key=lambda r: r["updated"]):
+            best[r["id"]] = r
+        return [best[k] for k in sorted(best)]
+
+
+    def key(r):
+        return tuple(int(x) for x in r["updated"].split("-"))
+
+
+    def latest_v2(rows):  # assistant patch: parses dates, flips the tie rule
+        best = {}
+        for r in sorted(rows, key=key, reverse=True):
+            best.setdefault(r["id"], r)
+        return [best[k] for k in sorted(best)]
+
+
+    def latest_v1(rows):  # fix: numeric key, stable sort, last of equal dates wins
+        best = {}
+        for r in sorted(rows, key=key):
+            best[r["id"]] = r
+        return [best[k] for k in sorted(best)]
+
+
+    ROWS = [
+        {"id": 2, "updated": "2024-9-5", "v": "old"},
+        {"id": 2, "updated": "2024-10-1", "v": "new"},
+        {"id": 1, "updated": "2024-3-3", "v": "first"},
+        {"id": 1, "updated": "2024-3-3", "v": "second"},
+        {"id": 3, "updated": "2023-12-31", "v": "x"},
+    ]
+
+
+    def vals(f):
+        return [r["v"] for r in f(ROWS)]
+
+
+    assert vals(latest_v1) == ["second", "new", "x"]
+    assert vals(latest_v0) == ["second", "old", "x"]  # "2024-9-5" > "2024-10-1"
+    assert vals(latest_v2) == ["first", "new", "x"]  # tie goes to the earlier row
+    assert latest_v1([]) == [] and ROWS[0]["v"] == "old"  # input not reordered
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
+- h: Вопросы интервьюера
+- p: |-
+    - *Почему не нормализовать даты в строки с нулями?* Можно, но это вторая копия правила формата; надёжнее один раз распарсить вход в `date` на границе системы.
+    - *А если `updated` содержит время и часовой пояс?* Сравнивать нужно моменты в UTC (`datetime` с `tzinfo`), иначе ничьи и порядок зависят от пояса записи.
+    - *Данных миллионы и они не помещаются в память?* Сортировка всех строк не нужна: один потоковый проход со словарём `id -> лучшая запись` и сравнением `(дата, позиция)`, O(n), плюс сортировка уникальных `id` для вывода. В памяти — только по одной записи на `id`.
 - warning: Строки-даты без нулей сортируются неправильно, а `reverse=True`, `max` и `min` по-разному разрешают ничьи. Если контракт говорит «последний выигрывает», пишите тест с равными ключами.
 sources:
 - https://docs.python.org/3/howto/sorting.html#sort-stability-and-complex-sorts
 - https://docs.python.org/3/library/functions.html#max
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT

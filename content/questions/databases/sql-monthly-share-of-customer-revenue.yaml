@@ -6,23 +6,65 @@ companies: []
 question:
 - p: 'Таблица orders(user_id int not null,id int primary key,day date not null,amount numeric not null) содержит неотрицательные суммы. Для каждого пользователя и месяца с заказами найдите долю месячной суммы в общей сумме его заказов. Если общая сумма равна нулю, доля NULL. Пример пользователь 1: январь 2+3, февраль 5 → доли 0.5 и 0.5; пользователь 2: один заказ 0 → NULL. Сортировка по пользователю и месяцу.'
 answer:
-- p: Сначала агрегируйте сумму по пользователю и месяцу, затем оконной SUM получите общую сумму пользователя и разделите месячную сумму на NULLIF(total,0).
+- p: |
+    Сначала агрегируем сумму по паре (пользователь, месяц), затем оконной `sum(...) OVER (PARTITION BY user_id)` получаем общую сумму пользователя рядом с каждой месячной строкой и делим месячную сумму на `nullif(total, 0)`. Окно не схлопывает строки, поэтому в одном проходе есть и часть, и целое.
 - h: Ход решения
-- p: Агрегирование до окна создаёт одну строку на месяц; оконная сумма по пользователю складывает эти месячные значения. Деление на NULLIF(total,0) возвращает NULL для нулевого знаменателя вместо ошибки. Date_trunc('month',day) включает год, поэтому месяцы разных лет не объединяются. Неотрицательность сумм делает нулевую общую сумму однозначной по заданному контракту. Результат округляется только на выводе; месяцы без заказов отсутствуют, поскольку календарь не задан.
-- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,day date not null,amount numeric not null CHECK(amount>=0));
+- p: |
+    Порядок важен: `GROUP BY` выполняется раньше оконных функций, поэтому окно суммирует уже месячные итоги, а не отдельные заказы. На примере:
 
-    INSERT INTO orders VALUES (1,1,''2026-01-01'',2),(1,2,''2026-01-02'',3),(1,3,''2026-02-01'',5),(2,4,''2026-01-01'',0);
-
-    WITH monthly AS (SELECT user_id,date_trunc(''month'',day::timestamp)::date AS month,sum(amount) amount FROM orders GROUP BY user_id,month), x AS (SELECT *,sum(amount) OVER (PARTITION BY user_id) total FROM monthly)
-
-    SELECT user_id,month,coalesce(round(amount/nullif(total,0),2)::text,''<NULL>'') FROM x ORDER BY user_id,month;'
+    | user | месяц | сумма | total | доля |
+    |---|---|---|---|---|
+    | 1 | 2026-01 | 2 + 3 = 5 | 10 | 0.50 |
+    | 1 | 2026-02 | 5 | 10 | 0.50 |
+    | 2 | 2026-01 | 0 | 0 | NULL |
+- p: |
+    - `nullif(total, 0)` превращает нулевой знаменатель в NULL, и деление возвращает NULL вместо ошибки `division by zero`.
+    - `date_trunc('month', ...)` сохраняет год, поэтому январь 2025 и январь 2026 не склеиваются (в отличие от `extract(month ...)`).
+    - `day::timestamp` перед `date_trunc` выбран намеренно: для голого `date` PostgreSQL выберет версию с `timestamptz`, и результат начнёт зависеть от часового пояса сессии.
+    - `amount` имеет тип `numeric`, поэтому деление точное. Для `int` вышло бы целочисленное деление и доли 0 — тогда нужно `::numeric`.
+    - Округляем только итоговую долю: округление промежуточных сумм накапливает погрешность.
+    - Месяцы без заказов не выводятся: календаря в задаче нет. Если они нужны с долей 0, генерируют месяцы через `generate_series` и соединяют `LEFT JOIN`.
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE orders(
+      user_id int NOT NULL, id int PRIMARY KEY,
+      day date NOT NULL, amount numeric NOT NULL CHECK (amount >= 0)
+    );
+    INSERT INTO orders VALUES
+      (1, 1, '2026-01-01', 2), (1, 2, '2026-01-02', 3),
+      (1, 3, '2026-02-01', 5), (2, 4, '2026-01-01', 0);
+    WITH monthly AS (
+      SELECT user_id, date_trunc('month', day::timestamp)::date AS month,
+             sum(amount) AS amount
+      FROM orders
+      GROUP BY user_id, month
+    ), x AS (
+      SELECT *, sum(amount) OVER (PARTITION BY user_id) AS total FROM monthly
+    )
+    SELECT user_id, month,
+           coalesce(round(amount / nullif(total, 0), 2)::text, '<NULL>') AS share
+    FROM x
+    ORDER BY user_id, month;
   lang: sql
   runnable: true
-  expect: '1|2026-01-01|0.50
-
+  expect: |
+    1|2026-01-01|0.50
     1|2026-02-01|0.50
-
-    2|2026-01-01|<NULL>'
-- warning: Если общая сумма равна нулю, деление без NULLIF приведёт к ошибке. Здесь доля не определяется и возвращается NULL.
+    2|2026-01-01|<NULL>
+- p: |
+    То же можно записать одним уровнем: окно поверх агрегата, `sum(sum(amount)) OVER (PARTITION BY user_id)`. Внутренний `sum` — обычная агрегатная функция группы, внешний — оконная над результатами группировки.
+- code: |
+    SELECT user_id, date_trunc('month', day::timestamp)::date AS month,
+           round(sum(amount)
+                 / nullif(sum(sum(amount)) OVER (PARTITION BY user_id), 0), 2) AS share
+    FROM orders
+    GROUP BY user_id, month
+    ORDER BY user_id, month;
+  lang: sql
+- warning: |
+    Частая ошибка — повесить окно на исходные заказы без предварительного `GROUP BY`: тогда строк будет по числу заказов, и одна и та же доля месяца повторится несколько раз. Вторая ошибка — делить без `nullif`: один пользователь с нулевыми заказами роняет весь запрос.
+- info: |
+    Уточняющие вопросы: как посчитать долю месяца в выручке всей компании (`sum(...) OVER ()` без `PARTITION BY`); как учесть возвраты с отрицательными суммами (нулевой total перестаёт значить «нет выручки», и контракт нужно переопределить); как вывести нарастающую долю (`ORDER BY month` в окне).
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-TRUNC

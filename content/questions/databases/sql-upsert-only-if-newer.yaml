@@ -6,23 +6,68 @@ companies: []
 question:
 - p: 'Таблица prices(sku, price, updated_at) принимает пакеты изменений из таблицы incoming. Для существующего sku строка обновляется только если updated_at во входящей записи строго больше сохранённого; новые sku вставляются; устаревшие записи игнорируются. Нужно узнать, какие ключи реально изменились. Пример: a (в базе 10.00, вход 12.00 с более ранним временем) не меняется, b (20.00 → 25.00 новее) обновляется, c вставляется.'
 answer:
-- p: INSERT … ON CONFLICT (ключ) DO UPDATE SET … WHERE условие. Условие в WHERE пропускает конфликтные строки, не удовлетворяющие ему; такие строки не обновляются и не попадают в RETURNING. Остальные вставляются или обновляются атомарно.
-- h: Ход решения
-- p: 'В EXCLUDED доступна входящая версия строки, в имени таблицы — существующая. Условие prices.updated_at < EXCLUDED.updated_at защищает от перезаписи свежих данных старыми при повторной или перемешанной доставке: операция становится идемпотентной и устойчивой к порядку. RETURNING выдаёт только вставленные и обновлённые строки, поэтому по нему легко узнать, что изменилось, а пропущенные устаревшие строки в результат не попадают. Если во входном наборе один ключ повторяется, PostgreSQL выдаёт ошибку «cannot affect row a second time»: перед вставкой нужно оставить по одной записи на ключ (DISTINCT ON с сортировкой по времени). Равные метки времени условие пропускает; если нужно обновлять и при равенстве, используйте <=, но тогда повтор той же доставки изменит строку без смысла.'
+- p: 'Используйте `INSERT … ON CONFLICT (sku) DO UPDATE SET … WHERE prices.updated_at < EXCLUDED.updated_at`. Новые ключи вставляются, конфликтные обновляются только при более свежей метке, а устаревшие строки пропускаются — без ошибки и без записи. `RETURNING` возвращает лишь вставленные и обновлённые строки, поэтому по нему видно, какие ключи реально изменились.'
+- h: Как это работает
+- p: |
+    - В ветке `DO UPDATE` имя таблицы (`prices.updated_at`) — сохранённая строка, `EXCLUDED` — входящая.
+    - Условие `WHERE` в `DO UPDATE` превращает upsert в «последняя запись по времени побеждает». Повторная доставка того же пакета ничего не меняет, а перемешанный порядок пакетов даёт тот же итог — операция идемпотентна и не зависит от порядка прихода (если метки у разных версий одного ключа не совпадают).
+    - **Один ключ дважды в пакете** — ошибка «ON CONFLICT DO UPDATE command cannot affect row a second time», причём даже если вторая строка не прошла бы WHERE. Поэтому пакет сначала сворачивают: `DISTINCT ON (sku) … ORDER BY sku, updated_at DESC` оставляет самую свежую запись.
+    - **Равные метки** условие `<` пропускает. `<=` обновит строку и при равенстве, но тогда повтор той же доставки будет переписывать строку впустую. В обоих случаях две разные версии с одной меткой разрешаются порядком прихода: с `<` побеждает первая, с `<=` — последняя. Нужен строгий порядок — добавьте тайбрейкер: `(prices.updated_at, prices.version) < (EXCLUDED.updated_at, EXCLUDED.version)`.
+- p: |
+    Что происходит с каждым ключом:
+
+    | sku | в базе | во входе (свежая) | итог |
+    |---|---|---|---|
+    | a | 10.00, 10:00 | 12.00, 09:00 | пропуск: старее |
+    | b | 20.00, 10:00 | 25.00, 11:00 | обновлён |
+    | c | — | 5.00, 08:00 | вставлен |
+- diagram: |
+    flowchart TB
+      A["incoming"] --> B["DISTINCT ON sku:<br/>самая свежая запись на ключ"]
+      B --> C["INSERT INTO prices"]
+      C -->|ключа нет| D["вставка → RETURNING"]
+      C -->|конфликт| E["WHERE: входящая запись<br/>новее сохранённой?"]
+      E -->|true| F["UPDATE → RETURNING"]
+      E -->|false| G["пропуск, строка заблокирована"]
+  caption: "Три исхода для каждой строки пакета: вставка, обновление или тихий пропуск устаревшей записи."
 - h: Запрос
-- code: "CREATE TEMP TABLE prices(sku text PRIMARY KEY, price numeric(8,2), updated_at timestamp);\nINSERT INTO prices VALUES ('a',10,'2026-05-01 10:00'),('b',20,'2026-05-01 10:00');\nCREATE TEMP TABLE incoming(sku text, price numeric(8,2), updated_at timestamp);\nINSERT INTO incoming VALUES ('a',12,'2026-05-01 09:00'),('b',25,'2026-05-01 11:00'),('c',5,'2026-05-01 08:00');\nWITH up AS (\n  INSERT INTO prices SELECT * FROM incoming\n  ON CONFLICT (sku) DO UPDATE SET price = EXCLUDED.price, updated_at = EXCLUDED.updated_at\n  WHERE prices.updated_at < EXCLUDED.updated_at\n  RETURNING sku\n)\nSELECT 'changed|' || string_agg(sku, ',' ORDER BY sku) FROM up;\nSELECT sku || '|' || price FROM prices ORDER BY sku;\n"
+- code: |
+    CREATE TEMP TABLE prices(sku text PRIMARY KEY, price numeric(8,2) NOT NULL,
+                             updated_at timestamp NOT NULL);
+    INSERT INTO prices VALUES ('a', 10, '2026-05-01 10:00'), ('b', 20, '2026-05-01 10:00');
+    CREATE TEMP TABLE incoming(sku text, price numeric(8,2), updated_at timestamp);
+    INSERT INTO incoming VALUES
+      ('a', 12, '2026-05-01 09:00'),   -- старее, чем в базе: игнор
+      ('b', 24, '2026-05-01 10:30'),   -- дубль ключа в пакете
+      ('b', 25, '2026-05-01 11:00'),   -- новее: обновить
+      ('c', 5,  '2026-05-01 08:00');   -- новый ключ: вставить
+    WITH batch AS (
+      SELECT DISTINCT ON (sku) sku, price, updated_at
+      FROM incoming
+      ORDER BY sku, updated_at DESC
+    ), up AS (
+      INSERT INTO prices (sku, price, updated_at)
+      SELECT sku, price, updated_at FROM batch
+      ON CONFLICT (sku) DO UPDATE
+        SET price = EXCLUDED.price, updated_at = EXCLUDED.updated_at
+        WHERE prices.updated_at < EXCLUDED.updated_at
+      RETURNING sku
+    )
+    SELECT 'changed|' || string_agg(sku, ',' ORDER BY sku) FROM up;
+    SELECT sku || '|' || price FROM prices ORDER BY sku;
   lang: sql
   runnable: true
-  expect: 'changed|b,c
-
+  expect: |
+    changed|b,c
     a|10.00
-
     b|25.00
-
     c|5.00
-
-    '
-- warning: 'Дубли ключа во входном пакете приводят к ошибке. Строки, не прошедшие WHERE, молча пропускаются и не видны в RETURNING: сверяйте число обработанных строк при необходимости.'
+- warning: |
+    - Строки, не прошедшие `WHERE`, молча пропускаются и не видны в `RETURNING`. Если нужен полный отчёт (обновлено / проигнорировано), сравните пакет с результатом RETURNING.
+    - Конфликтная строка блокируется, даже если `WHERE` её не пропустил: параллельные пакеты с теми же ключами будут ждать друг друга.
+    - NULL в `updated_at` ломает сравнение: `<` с NULL даёт NULL, и строка навсегда перестанет обновляться. Объявляйте колонку `NOT NULL`.
+    - Перечисляйте колонки явно (`INSERT INTO prices (sku, price, updated_at)`), а не `SELECT *`: порядок колонок двух таблиц может разойтись.
+- info: 'Уточняющие вопросы интервьюера: что если метки времени приходят от разных серверов с рассинхроном часов (лучше монотонная версия от источника); как различить вставку и обновление в RETURNING; что изменится при обработке пакетов параллельно.'
 sources:
 - https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
 - https://www.postgresql.org/docs/15/dml-returning.html

@@ -6,34 +6,63 @@ companies: []
 question:
 - p: В orders(id, placed_at, amount) 26 280 строк (часовой шаг с 2023-01-01) и индекс по placed_at. Запрос «заказы за февраль 2024» написан через extract(year FROM placed_at) = 2024 AND extract(month FROM placed_at) = 2. Покажите планы этого запроса и эквивалентного диапазонного условия на границах месяца и убедитесь, что оба возвращают одинаковое число строк.
 answer:
-- p: 'Условие, где столбец обёрнут функцией, не может использовать обычный индекс по этому столбцу: планировщик делает Seq Scan. Эквивалентный диапазон placed_at >= ''2024-02-01'' AND placed_at < ''2024-03-01'' использует индекс (здесь даже Index Only Scan) и читает только нужный отрезок.'
+- p: 'Условие, где столбец обёрнут функцией, не может использовать обычный индекс по этому столбцу: планировщик делает Seq Scan и вычисляет функцию для каждой строки. Эквивалентный полуоткрытый диапазон `placed_at >= ''2024-02-01'' AND placed_at < ''2024-03-01''` использует индекс (здесь даже Index Only Scan) и читает только нужный отрезок. Оба запроса возвращают 696 строк (29 дней × 24 часа).'
 - h: Ход решения
-- p: 'B-дерево по placed_at умеет искать по значениям самого столбца. Выражение extract(year FROM placed_at) = 2024 для планировщика — непрозрачная функция: он не знает, как значения соотносятся с порядком индекса, и вынужден вычислять функцию для каждой строки таблицы. Переписывание на полуоткрытый диапазон [начало, конец) сохраняет смысл и приводит условие к виду «столбец сравнивается с константой», что называется sargable. Верхнюю границу нужно задавать как строго меньше первого момента следующего месяца: так не теряются значения вроде 2024-02-29 23:30. Результаты совпадают, что и проверяет последний запрос; планы взяты из реального запуска после VACUUM ANALYZE (VACUUM нужен, чтобы карта видимости позволила Index Only Scan). Альтернатива, когда запрос менять нельзя, — индекс по выражению CREATE INDEX ON orders (extract(year FROM placed_at), extract(month FROM placed_at)), но он обслуживает только это выражение.'
-- p: 'Что искать в плане: для переписанного запроса видим Index Cond с обеими границами; для исходного — Filter с вызовом EXTRACT поверх Seq Scan, то есть вычисление на каждую строку. Тот же приём работает для date_trunc(''month'', col) = ''2024-02-01'', col::date = ''2024-02-10'' (приведение типа тоже скрывает столбец; пишите col >= ''2024-02-10'' AND col < ''2024-02-11''), lower(email) = … (нужен индекс по выражению), и col + interval ''1 day'' > now() (переносите арифметику на константу: col > now() - interval ''1 day''). Не забывайте про типы констант: сравнение timestamp с константой timestamptz допустимо, но может привести к другому плану. После переписывания полезно проверять EXPLAIN на реальных объёмах: на малой таблице планировщик может всё равно выбрать Seq Scan, потому что это дешевле.'
+- p: 'B-дерево по placed_at хранит значения самого столбца в отсортированном порядке и умеет находить в нём отрезок по условиям вида «столбец оператор константа». Выражение `extract(year FROM placed_at) = 2024` для планировщика — непрозрачная функция: он не знает, как её значения соотносятся с порядком индекса, и вынужден вычислять её для каждой строки таблицы. Переписывание на полуоткрытый диапазон [начало, конец) сохраняет смысл и приводит условие к виду «голый столбец сравнивается с константой» — такое условие называют **sargable** (Search ARGument ABLE).
+
+
+    Верхнюю границу задают как строго меньше первого момента следующего месяца: так не теряются значения вроде 2024-02-29 23:30 и не важно, какая точность у timestamp. Планы ниже взяты из реального запуска после VACUUM ANALYZE. VACUUM заполняет карту видимости: без неё план может показать тот же Index Only Scan, но за каждой строкой придётся сходить в таблицу (Heap Fetches в EXPLAIN ANALYZE), и выигрыш пропадёт.'
+- p: 'Типичные несаргабельные условия и их замена (запись `c` в [a, b) означает `c >= a AND c < b`):
+
+
+    | Плохо | Хорошо |
+
+    |---|---|
+
+    | `extract(year FROM c) = 2024` | `c` в [2024-01-01, 2025-01-01) |
+
+    | `date_trunc(''month'', c) = ''2024-02-01''` | `c` в [2024-02-01, 2024-03-01) |
+
+    | `c::date = ''2024-02-10''` | `c` в [2024-02-10, 2024-02-11) |
+
+    | `c + interval ''1 day'' > now()` | `c > now() - interval ''1 day''` |
+
+    | `lower(email) = ''a@b.c''` | индекс по `lower(email)` |'
 - h: Запрос
-- code: 'CREATE TEMP TABLE orders(id serial PRIMARY KEY, placed_at timestamp NOT NULL, amount int NOT NULL);
-
+- code: |
+    CREATE TEMP TABLE orders(
+      id serial PRIMARY KEY, placed_at timestamp NOT NULL, amount int NOT NULL
+    );
     INSERT INTO orders(placed_at, amount)
-
-    SELECT timestamp ''2023-01-01'' + g * interval ''1 hour'', g % 100 FROM generate_series(0, 26279) g;
-
+    SELECT timestamp '2023-01-01' + g * interval '1 hour', g % 100
+    FROM generate_series(0, 26279) g;
     CREATE INDEX orders_placed_idx ON orders(placed_at);
-
     VACUUM ANALYZE orders;
-
-    EXPLAIN (COSTS OFF) SELECT count(*) FROM orders WHERE extract(year FROM placed_at) = 2024 AND extract(month FROM placed_at) = 2;
-
-    EXPLAIN (COSTS OFF) SELECT count(*) FROM orders WHERE placed_at >= ''2024-02-01'' AND placed_at < ''2024-03-01'';
-
-    SELECT count(*) FROM orders WHERE extract(year FROM placed_at) = 2024 AND extract(month FROM placed_at) = 2;
-
-    SELECT count(*) FROM orders WHERE placed_at >= ''2024-02-01'' AND placed_at < ''2024-03-01'';
-
-    '
+    EXPLAIN (COSTS OFF) SELECT count(*) FROM orders
+    WHERE extract(year FROM placed_at) = 2024 AND extract(month FROM placed_at) = 2;
+    EXPLAIN (COSTS OFF) SELECT count(*) FROM orders
+    WHERE placed_at >= '2024-02-01' AND placed_at < '2024-03-01';
+    SELECT count(*) FROM orders
+    WHERE extract(year FROM placed_at) = 2024 AND extract(month FROM placed_at) = 2;
+    SELECT count(*) FROM orders
+    WHERE placed_at >= '2024-02-01' AND placed_at < '2024-03-01';
   lang: sql
   runnable: true
   expect: "Aggregate\n  ->  Seq Scan on orders\n        Filter: ((EXTRACT(year FROM placed_at) = '2024'::numeric) AND (EXTRACT(month FROM placed_at) = '2'::numeric))\nAggregate\n  ->  Index Only Scan using orders_placed_idx on orders\n        Index Cond: ((placed_at >= '2024-02-01 00:00:00'::timestamp without time zone) AND (placed_at < '2024-03-01 00:00:00'::timestamp without time zone))\n696\n696\n"
-- warning: 'BETWEEN ''2024-02-01'' AND ''2024-02-29'' для timestamp теряет всё после полуночи 29 февраля, а BETWEEN с 23:59:59 теряет доли секунды. Используйте полуоткрытые диапазоны. Для timestamptz границы зависят от часового пояса сессии: задавайте их явно.'
+- p: 'Что искать в плане: у переписанного запроса — `Index Cond` с обеими границами, то есть индекс сам отсекает лишнее. У исходного — `Filter` с вызовом EXTRACT поверх Seq Scan: прочитаны все 26 280 строк, отброшено 25 584. На маленькой таблице разница — доли миллисекунды, на сотнях миллионов строк — секунды против миллисекунд.'
+- diagram: |
+    flowchart TB
+      A["WHERE extract(...) = 2024"] --> B["Seq Scan: все 26 280 строк"]
+      B --> C["Filter: extract на каждой строке"]
+      C --> R["696 строк"]
+      D["WHERE c >= 02-01 AND c < 03-01"] --> E["Спуск по B-дереву к 02-01"]
+      E --> F["Чтение листьев до 03-01"]
+      F --> R
+  caption: 'Функция над столбцом прячет его от индекса; диапазон по голому столбцу превращается в спуск по дереву и чтение соседних листьев.'
+- p: 'Если запрос менять нельзя (сторонний код, ORM), помогает индекс по выражению: `CREATE INDEX ON orders ((extract(year FROM placed_at)), (extract(month FROM placed_at)))`. Он обслуживает только запросы с точно таким же выражением, занимает место и замедляет вставки. Для `timestamptz` так не получится: `extract` от него зависит от часового пояса сессии, функция не IMMUTABLE, и PostgreSQL откажется строить индекс — придётся фиксировать зону, например `extract(year FROM placed_at AT TIME ZONE ''UTC'')`.'
+- warning: '`BETWEEN ''2024-02-01'' AND ''2024-02-29''` для timestamp теряет всё после полуночи 29 февраля, а `BETWEEN ... AND ''2024-02-29 23:59:59''` теряет доли секунды. Используйте полуоткрытые диапазоны. Для `timestamptz` границы-строки трактуются в часовом поясе сессии: задавайте зону явно (`''2024-02-01 00:00+00''`), иначе «февраль» у разных клиентов будет разным.'
+- info: 'Что спросит интервьюер: почему на маленькой таблице после переписывания всё равно может быть Seq Scan (при большой доле строк последовательное чтение дешевле); чем Index Only Scan отличается от Index Scan и при чём тут карта видимости; поможет ли индекс, если тип константы не совпадает с типом столбца (литерал в кавычках получает тип столбца, и индекс работает; приведение самого столбца к типу константы — нет).'
 sources:
 - https://www.postgresql.org/docs/15/indexes-expressional.html
 - https://www.postgresql.org/docs/15/functions-datetime.html
+- https://www.postgresql.org/docs/15/indexes-index-only-scans.html

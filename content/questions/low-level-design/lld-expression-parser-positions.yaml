@@ -15,19 +15,144 @@ question:
 
     - Примеры: `1+2*3 = 7`; `(1+2)*3 = 9`; `2*(3` -> `ParseError(pos=4)`; `2 $ 3` -> `ParseError(pos=2)`.'
 answer:
-- p: 'Токенайзер превращает строку в список токенов с позициями, а парсер методом «повышения приоритета» (precedence climbing) читает выражение за один проход: функция `expr(min_prec)` берёт операнд и пока видит оператор с приоритетом не ниже `min_prec`, рекурсивно разбирает правую часть. Сложность O(n), глубина рекурсии равна вложенности скобок.'
+- p: 'Токенайзер превращает строку в список токенов с позициями, а парсер методом «повышения приоритета» (precedence climbing) читает выражение за один проход: функция `expr(min_prec)` берёт операнд и пока видит оператор с приоритетом не ниже `min_prec`, рекурсивно разбирает правую часть. Сложность O(n) по числу токенов; глубина рекурсии растёт со вложенностью скобок и с цепочками `^` и унарных минусов.'
 - h: Идея и инварианты
 - p: 'Таблица `BIN` хранит для каждого оператора пару «приоритет, правоассоциативность». Правая часть разбирается с `min_prec = prec` для правоассоциативных и `prec + 1` для левоассоциативных операторов: именно эта единица даёт `1-2-3 = (1-2)-3`, а отсутствие единицы у `^` даёт `2^3^2 = 2^(3^2)`. Унарный минус разбирает свой операнд как `expr(3)`: приоритет 3 выше `* /`, но не выше `^` (4), поэтому `-2^2` равно `-(2^2)`, а `-2*3` равно `(-2)*3`, что численно то же, что `-(2*3)`. Инвариант: после возврата из `expr(p)` текущий токен — либо конец, либо `)`, либо оператор с приоритетом меньше `p`.'
+- p: |-
+    Вся грамматика сводится к таблице; последний столбец — с каким `min_prec` разбирается правый операнд:
+
+    | Оператор | Приоритет | Ассоц. | Правая часть |
+    |---|---|---|---|
+    | `+ -` | 1 | левая | `expr(2)` |
+    | `* /` | 2 | левая | `expr(3)` |
+    | унарный `-` | 3 | — | `expr(3)` |
+    | `^` | 4 | правая | `expr(4)` |
+- diagram: |
+    flowchart TB
+      P["+ → 8"] --> N["унарный − → −4"]
+      P --> M["* → 12"]
+      N --> E["^ → 4"]
+      M --> C["3"]
+      M --> D["4"]
+      E --> A["2"]
+      E --> B["2"]
+  caption: 'Дерево, которое неявно строит разбор `-2^2 + 3*4`: унарный минус забирает `2^2` целиком, потому что `^` сильнее, а на `+` его `expr(3)` останавливается.'
 - h: Ошибки и позиции
 - p: 'Каждый токен хранит индекс начала в исходной строке, а токен конца ввода имеет позицию `len(text)`. Тогда `2*(3` даёт ошибку в позиции 4 («ожидалась `)`»), а `2 3` — в позиции 2 («лишний токен»). Неизвестный символ ловится в токенайзере. Пустой ввод — ошибка на позиции 0: атом не найден.'
 - h: Типичные ошибки
-- p: 'Рекурсивное правило «выражение = терм ((+|-) терм)*» без таблицы приоритетов быстро обрастает уровнями и ломается при добавлении `^`; левая рекурсия в грамматике приводит к бесконечной рекурсии; проверка «весь ввод потреблён» забывается и `2 3` молча вычисляется как `2`. Вариации: функции `max(a, b)`, переменные, вывод дерева разбора, восстановление после ошибки для подсветки нескольких проблем.'
+- p: 'Классический спуск «выражение = терм ((+|-) терм)*» тоже корректен, но требует отдельную функцию на каждый уровень приоритета, и каждый новый оператор перекраивает цепочку; таблица меняется одной строкой. Частые ошибки: левая рекурсия в грамматике приводит к бесконечной рекурсии; проверка «весь ввод потреблён» забывается и `2 3` молча вычисляется как `2`; ввод вида `((((…))))` из тысяч скобок даёт `RecursionError`, поэтому глубину ограничивают явно и превращают в `ParseError`. Вариации: функции `max(a, b)`, переменные, вывод дерева разбора, восстановление после ошибки для подсветки нескольких проблем.'
 - h: Тесты
 - p: Таблица примеров с приоритетами и ассоциативностью, ошибки с позициями, деление на ноль и сравнение с `eval` Python на случайных выражениях без деления (в Python `**` тоже правоассоциативна и унарный минус слабее степени, поэтому результаты обязаны совпасть).
 - h: Реализация и тесты
-- code: "import re, random\nclass ParseError(Exception):\n    def __init__(self, msg, pos): super().__init__(f\"{msg} at {pos}\"); self.pos = pos\nBIN = {\"+\": (1, False), \"-\": (1, False), \"*\": (2, False), \"/\": (2, False), \"^\": (4, True)}\ndef tokenize(s):\n    toks, i = [], 0\n    for m in re.finditer(r\"\\s*(?:(\\d+(?:\\.\\d+)?)|(\\S))\", s):\n        if m.group(1): toks.append((\"num\", float(m.group(1)), m.start(1)))\n        elif m.group(2) in \"+-*/^()\": toks.append((\"op\", m.group(2), m.start(2)))\n        else: raise ParseError(\"unexpected character\", m.start(2))\n    return toks + [(\"end\", None, len(s))]\ndef evaluate(s):\n    toks, i = tokenize(s), 0\n    def eat():\n        nonlocal i; i += 1; return toks[i - 1]\n    def expr(minp):\n        left = atom()\n        while True:\n            k, v, _ = toks[i]\n            if k != \"op\" or v not in BIN or BIN[v][0] < minp: return left\n            prec, right = BIN[v]; eat()\n            rhs = expr(prec if right else\
-    \ prec + 1)\n            left = {\"+\": lambda: left + rhs, \"-\": lambda: left - rhs, \"*\": lambda: left * rhs,\n                    \"/\": lambda: left / rhs, \"^\": lambda: left ** rhs}[v]()\n    def atom():\n        k, v, p = eat()\n        if k == \"num\": return v\n        if (k, v) == (\"op\", \"-\"): return -expr(3)\n        if (k, v) == (\"op\", \"(\"):\n            r = expr(1)\n            if toks[i][1] != \")\": raise ParseError(\"expected )\", toks[i][2])\n            eat(); return r\n        raise ParseError(\"unexpected token\", p)\n    r = expr(1)\n    if toks[i][0] != \"end\": raise ParseError(\"trailing input\", toks[i][2])\n    return r\nfor s, want in [(\"1+2*3\", 7), (\"(1+2)*3\", 9), (\"-2^2\", -4), (\"2^3^2\", 512), (\"2^-1\", 0.5), (\"10-4-3\", 3), (\" 8 / 2 / 2 \", 2), (\"-(1+2)*3\", -9)]:\n    assert evaluate(s) == want, s\nfor s, pos in [(\"2*(3\", 4), (\"2 $ 3\", 2), (\"2 3\", 2), (\"\", 0), (\"1+\", 2), (\")\", 0)]:\n    try: evaluate(s); assert False, s\n\
-    \    except ParseError as e: assert e.pos == pos, (s, e.pos)\ntry: evaluate(\"1/(2-2)\"); assert False\nexcept ZeroDivisionError: pass\nrandom.seed(5)\ndef gen(d):\n    if d == 0 or random.random() < .3: return str(random.randint(0, 4))\n    if random.random() < .15: return \"-\" + gen(d - 1)\n    if random.random() < .2: return \"(\" + gen(d - 1) + \")\"\n    return gen(d - 1) + random.choice(\"+-*^\") + gen(d - 1)\nfor _ in range(400):\n    e = gen(3)\n    try: want = eval(e.replace(\"^\", \"**\"))\n    except ZeroDivisionError: continue\n    if abs(want) > 1e12 or isinstance(want, complex): continue\n    assert abs(evaluate(e) - want) < 1e-9 * max(1, abs(want)), e\nprint(\"ok\")\n"
+- code: |
+    import operator
+    import random
+    import re
+
+
+    class ParseError(Exception):
+        def __init__(self, msg, pos):
+            super().__init__(f"{msg} at {pos}")
+            self.pos = pos
+
+
+    # оператор -> (приоритет, правоассоциативный, функция)
+    BIN = {"+": (1, False, operator.add), "-": (1, False, operator.sub),
+           "*": (2, False, operator.mul), "/": (2, False, operator.truediv),
+           "^": (4, True, operator.pow)}
+    UNARY_MINUS = 3                              # выше * /, ниже ^
+    TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|(\S))")
+
+
+    def tokenize(s):
+        toks = []
+        for m in TOKEN.finditer(s):
+            if m.group(1):
+                toks.append(("num", float(m.group(1)), m.start(1)))
+            elif m.group(2) in "+-*/^()":
+                toks.append(("op", m.group(2), m.start(2)))
+            else:
+                raise ParseError("unexpected character", m.start(2))
+        return toks + [("end", None, len(s))]   # конец ввода тоже имеет позицию
+
+
+    def evaluate(s):
+        toks, i = tokenize(s), 0
+
+        def eat():
+            nonlocal i
+            i += 1
+            return toks[i - 1]
+
+        def expr(min_prec):
+            left = atom()
+            while True:
+                kind, v, _ = toks[i]
+                if kind != "op" or v not in BIN or BIN[v][0] < min_prec:
+                    return left
+                prec, right_assoc, fn = BIN[v]
+                eat()
+                rhs = expr(prec if right_assoc else prec + 1)
+                left = fn(left, rhs)
+
+        def atom():
+            kind, v, pos = eat()
+            if kind == "num":
+                return v
+            if v == "-":
+                return -expr(UNARY_MINUS)
+            if v == "(":
+                r = expr(1)
+                if toks[i][1] != ")":
+                    raise ParseError("expected )", toks[i][2])
+                eat()
+                return r
+            raise ParseError("unexpected token", pos)
+
+        r = expr(1)
+        if toks[i][0] != "end":
+            raise ParseError("trailing input", toks[i][2])
+        return r
+
+
+    cases = [("1+2*3", 7), ("(1+2)*3", 9), ("-2^2", -4), ("2^3^2", 512),
+             ("2^-1", 0.5), ("10-4-3", 3), (" 8 / 2 / 2 ", 2), ("-(1+2)*3", -9)]
+    for s, want in cases:
+        assert evaluate(s) == want, s
+    errors = [("2*(3", 4), ("2 $ 3", 2), ("2 3", 2), ("", 0), ("1+", 2), (")", 0)]
+    for s, pos in errors:
+        try:
+            evaluate(s); assert False, s
+        except ParseError as e:
+            assert e.pos == pos, (s, e.pos)
+    try:
+        evaluate("1/(2-2)"); assert False
+    except ZeroDivisionError:
+        pass
+
+    random.seed(5)                               # сверка с Python: ** тоже справа
+
+
+    def gen(d):
+        if d == 0 or random.random() < .3:
+            return str(random.randint(0, 4))
+        if random.random() < .15:
+            return "-" + gen(d - 1)
+        if random.random() < .2:
+            return "(" + gen(d - 1) + ")"
+        return gen(d - 1) + random.choice("+-*^") + gen(d - 1)
+
+
+    for _ in range(400):
+        e = gen(3)
+        try:
+            want = eval(e.replace("^", "**"))     # только в тесте и только на своих строках
+        except ZeroDivisionError:
+            continue
+        if isinstance(want, complex) or abs(want) > 1e12:
+            continue
+        assert abs(evaluate(e) - want) < 1e-9 * max(1, abs(want)), e
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

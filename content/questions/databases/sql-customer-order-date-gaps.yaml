@@ -6,19 +6,45 @@ companies: []
 question:
 - p: Таблица orders(user_id int not null,id int primary key,day date not null) содержит заказы. Для каждого пользователя с заказами минимум в два разных дня найдите максимальное число дней между соседними различными днями покупок. Несколько заказов одного дня считаются одним днём. Пример дни 1,1,3,8 января → максимум 5; только один день → пользователь не выводится.
 answer:
-- p: Получите DISTINCT (user_id,day), затем LAG(day) по пользователю и возьмите MAX разности дат.
+- p: 'Сначала убираем повторы дня: `SELECT DISTINCT user_id, day`. Затем для каждого дня берём предыдущий день того же пользователя через `lag(day) OVER (PARTITION BY user_id ORDER BY day)` и считаем максимум разности `day - prev`. Пользователи с единственным днём отсекаются, потому что у них нет ни одной пары соседних дней.'
 - h: Ход решения
-- p: Дедупликация до окна исключает нулевые разрывы между заказами одного дня и соответствует условию о разных днях. LAG по возрастающей дате выдаёт предыдущий представленный день, а вычитание date в PostgreSQL даёт целое число дней. Первая строка имеет NULL предшественника; MAX игнорирует его. HAVING COUNT(prev)>0 исключает пользователей с единственным днём. Пустая таблица даёт пустой результат. Если нужны пропущенные дни между покупками без самих границ, из разницы следует вычесть единицу, но здесь требуется расстояние между датами.
-- code: 'CREATE TEMP TABLE orders(user_id int not null,id int primary key,day date not null);
+- p: |
+    Трассировка для пользователя 1 (заказы 1, 1, 3 и 8 января):
 
-    INSERT INTO orders VALUES (1,1,''2026-01-01''),(1,2,''2026-01-01''),(1,3,''2026-01-03''),(1,4,''2026-01-08''),(2,5,''2026-01-01'');
+    | day (после DISTINCT) | prev = lag(day) | day − prev |
+    |---|---|---|
+    | 01-01 | NULL | NULL |
+    | 01-03 | 01-01 | 2 |
+    | 01-08 | 01-03 | 5 |
+    | | **max** | **5** |
 
-    WITH days AS (SELECT DISTINCT user_id,day FROM orders), x AS (SELECT *,lag(day) OVER (PARTITION BY user_id ORDER BY day) prev FROM days)
+    Без DISTINCT между двумя заказами 1 января появилась бы лишняя пара с разрывом 0. На максимум она здесь не влияет, но для минимума или среднего разрыва ответ стал бы неверным.
+- p: 'Почему именно так: дедупликация до окна делает соседями различные дни, как требует условие. Вычитание `date - date` в PostgreSQL даёт `integer` — число дней, без `interval` и `extract`. У первого дня пользователя `prev` равен NULL, разность тоже NULL, и `max` её игнорирует. Пользователь с одним днём (2) даёт только строку с `prev IS NULL`; чтобы он не попал в ответ с NULL, такие строки отфильтровываем в `WHERE` — тогда группа просто не образуется. Сложность — одна сортировка по `(user_id, day)`, O(n log n); индекс `(user_id, day)` позволит её избежать.'
+- code: |
+    CREATE TEMP TABLE orders(user_id int NOT NULL, id int PRIMARY KEY, day date NOT NULL);
+    INSERT INTO orders VALUES
+      (1, 1, '2026-01-01'), (1, 2, '2026-01-01'), (1, 3, '2026-01-03'),
+      (1, 4, '2026-01-08'), (2, 5, '2026-01-01');
 
-    SELECT user_id,max(day-prev) FROM x GROUP BY user_id HAVING count(prev)>0 ORDER BY user_id;'
+    WITH days AS (
+      SELECT DISTINCT user_id, day FROM orders
+    ), x AS (
+      SELECT user_id, day, lag(day) OVER (PARTITION BY user_id ORDER BY day) AS prev
+      FROM days
+    )
+    SELECT user_id, max(day - prev) AS max_gap
+    FROM x
+    WHERE prev IS NOT NULL
+    GROUP BY user_id
+    ORDER BY user_id;
   lang: sql
   runnable: true
   expect: 1|5
-- warning: 'Не используйте LAG по исходным заказам, если требуется соседство различных дней: сначала устраните повторы дня.'
+- p: 'Равноценная запись без `WHERE`: оставить все строки и добавить `HAVING count(prev) > 0` — `count(prev)` не считает NULL. Если нужен не разрыв между датами, а число дней **без** покупок между ними, из разности вычитают 1 (между 3 и 8 января — 4 пустых дня).'
+- warning: 'Не применяйте `lag` к исходным заказам: соседом окажется заказ того же дня. Дедуплицировать можно и без CTE — окна вычисляются после `GROUP BY`, поэтому `SELECT user_id, day, lag(day) OVER (...) FROM orders GROUP BY user_id, day` тоже корректен. Если вместо `date` хранится `timestamptz`, сначала приведите момент к дню в нужном часовом поясе: `(paid_at AT TIME ZONE ''Europe/Moscow'')::date`.'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вывести и сами даты, между которыми максимальный разрыв? (Ранжировать пары по `day - prev DESC` через `rank()` и взять rank = 1 — с учётом ничьих.)
+    - Как учесть разрыв от последней покупки до сегодня? (Добавить пару `(max(day), current_date)` или посчитать `current_date - max(day)` отдельно.)
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html

@@ -6,19 +6,44 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонками group (string) и value (Float64, возможны NA). Внутри каждой группы ограничьте значения снизу и сверху 10-м и 90-м перцентилями этой группы (winsorize); NA остаются NA. Верните исходные колонки в исходном порядке строк, value типа Float64. Пример: в группе из значений 1, 2, 3, 4, 100 значение 100 заменяется на 90-й перцентиль группы, равный 61.6, а 1 на 1.4.'
 answer:
-- p: 'Вычислите границы через groupby(...).transform(lambda s: s.quantile(...)) либо двумя transform и примените clip с аргументами lower и upper как Series, выровненными по индексу.'
+- p: |-
+    Границы считаем как квантили группы и «растягиваем» их на каждую строку через `groupby("group")["value"].transform("quantile", q)`. Затем `Series.clip(lower=..., upper=...)` принимает границы-Series и сравнивает построчно по индексу. Так как transform сохраняет исходный индекс, порядок строк не меняется, а NA остаются NA.
 - h: Ход решения
-- p: transform возвращает результат того же размера и индекса, что исходные данные, поэтому границы можно использовать построчно. quantile по умолчанию использует линейную интерполяцию и игнорирует NA, поэтому для группы 1, 2, 3, 4, 100 10-й перцентиль равен 1.4, а 90-й — 61.6. Series.clip(lower=..., upper=..., axis=0) принимает границы в виде Series и сравнивает построчно. Группа, где все значения NA, получает NA в границах, и значения остаются NA. Приведение к Float64 нужно, чтобы nullable-тип сохранился после clip. Границы вычисляйте на обучающей части данных, если потом применяются к новым (иначе утечка).
+- diagram: |
+    flowchart TB
+      A["df: group, value"] --> B["groupby group"]
+      B --> C["transform quantile 0.1:<br/>lower на каждой строке"]
+      B --> D["transform quantile 0.9:<br/>upper на каждой строке"]
+      C --> E["value.clip lower, upper"]
+      D --> E
+      E --> F["тот же индекс и порядок строк"]
+  caption: "transform возвращает Series той же длины, что и df, поэтому границы выровнены с исходными строками."
+- p: |-
+    - **transform, а не agg**: `agg`/`quantile` дают одну строку на группу, и их пришлось бы мержить обратно. `transform` сразу возвращает значение группы для каждой её строки.
+    - **Как считается квантиль**: по умолчанию `interpolation="linear"`, позиция в отсортированных значениях равна (n − 1)·q. Для 1, 2, 3, 4, 100: 10-й перцентиль — позиция 0.4, то есть 1 + 0.4·(2 − 1) = 1.4; 90-й — позиция 3.6, то есть 4 + 0.6·(100 − 4) = 61.6. NA при расчёте игнорируются.
+    - **clip с NA-границей** не ограничивает значение. Группа из одних NA получает NA-границы, и её значения остаются NA. Группа из одного значения получает границы, равные ему самому.
+    - Тип `Float64` сохраняется: и границы, и результат — nullable.
+- p: |-
+    До и после для примера (группа b: NA и 5):
+
+    | group | value | lower | upper | после clip |
+    |---|---|---|---|---|
+    | a | 1 | 1.4 | 61.6 | 1.4 |
+    | a | 2…4 | 1.4 | 61.6 | 2…4 |
+    | a | 100 | 1.4 | 61.6 | 61.6 |
+    | b | NA | 5 | 5 | NA |
+    | b | 5 | 5 | 5 | 5 |
+- h: Код
 - code: |
     import pandas as pd
 
 
-    def winsorize(df, lo=0.1, hi=0.9):
+    def winsorize(df: pd.DataFrame, lo: float = 0.1, hi: float = 0.9) -> pd.DataFrame:
         g = df.groupby("group")["value"]
-        lower = g.transform(lambda s: s.astype("float64").quantile(lo))
-        upper = g.transform(lambda s: s.astype("float64").quantile(hi))
+        lower = g.transform("quantile", lo)  # граница группы на каждой строке
+        upper = g.transform("quantile", hi)
         out = df.copy()
-        out["value"] = df["value"].astype("float64").clip(lower=lower, upper=upper).astype("Float64")
+        out["value"] = df["value"].clip(lower=lower, upper=upper).astype("Float64")
         return out
 
 
@@ -27,13 +52,19 @@ answer:
         "value": pd.Series([1, 2, 3, 4, 100, None, 5], dtype="Float64"),
     })
     res = winsorize(df)
-    assert abs(res["value"].iloc[4] - 61.6) < 1e-9 and abs(res["value"].iloc[0] - 1.4) < 1e-9
-    assert pd.isna(res["value"].iloc[5]) and res["value"].iloc[6] == 5.0
-    assert str(res["value"].dtype) == "Float64"
-    assert res["group"].tolist() == df["group"].tolist()
-    print("ok")
+    print(res["value"].round(2).tolist())
+    print(res["value"].dtype, res.index.equals(df.index))
   lang: python
-- warning: Границы по всему столбцу, а не по группе, дают другой результат. Вычисляйте перцентили только на обучающей выборке, иначе возникает утечка.
+  runnable: true
+  expect: "[1.4, 2.0, 3.0, 4.0, 61.6, <NA>, 5.0]\nFloat64 True"
+- warning: |-
+    Квантили по всему столбцу, а не по группе, дают другой результат: в группе с маленькими значениями ничего не обрежется, а в группе с большими обрежется всё. В ML-задачах границы считают только на обучающей выборке и затем применяют к тестовой, иначе статистика теста «утекает» в признаки. Строки с NA в `group` groupby по умолчанию отбрасывает: transform вернёт для них NA-границы, и они останутся необрезанными.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Маленькие группы: квантили по 2–3 точкам почти ничего не значат. Размер группы берут через `transform("size")` и для малых групп используют глобальные границы.
+    - Если граница должна быть реально наблюдавшимся значением, используйте `interpolation="lower"`/`"higher"`/`"nearest"`.
+    - Удалить выбросы вместо замены: `df[value.between(lower, upper) | value.isna()]`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.clip.html
+- https://pandas.pydata.org/docs/reference/api/pandas.Series.quantile.html
 - https://pandas.pydata.org/docs/user_guide/groupby.html#transformation

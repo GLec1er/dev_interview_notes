@@ -6,11 +6,61 @@ companies: []
 question:
 - p: 'В DataFrame есть user типа string, event_id типа Int64, ts типа datetime64[ns, UTC] и amount типа Float64. user, event_id и ts заполнены; event_id уникален внутри пользователя. Отсутствующий amount считайте нулём для накопления, исходный amount сохраняйте. Добавьте running типа Float64 — сумму по пользователю в порядке (ts, event_id), затем верните исходный порядок и индекс. Для A: (id 2, 10:10, 3), (id 1, 10:00, 2), (id 3, 10:10, NA) результат в исходном порядке 5, 2, 5. Отдельный пользователь с одной суммой 4 получает 4.'
 answer:
-- p: Добавьте позицию исходной строки, отсортируйте по user, ts и event_id и вычислите groupby.cumsum для временного столбца с заполненными нулями. Затем отсортируйте по позиции и восстановите исходный индекс.
-- h: Ход решения
-- p: 'Суммировать прямо в исходном порядке неверно, если события загружены не по времени. Сортировка по event_id разрешает одинаковые метки времени и определяет, какая сумма относится к каждой строке. Заменяем NA нулём только во временной серии, поэтому исходный amount остаётся неизвестным: ноль означает вклад в расчёт по заданному контракту, а не изменение исходного наблюдения. Groupby.cumsum сбрасывает накопленное значение на границе пользователя. Временная позиция надёжнее сортировки по индексу, поскольку индекс может повторяться; после восстановления порядка возвращаем исходный индекс. Пустая таблица поддерживается без специальной ветки.'
-- code: "import pandas as pd\n\ndef running_total(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['user', 'ts', 'event_id'])\n    ordered['running'] = ordered['amount'].fillna(0).groupby(ordered['user']).cumsum().astype('Float64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'user': pd.Series(['A','A','A','B'], dtype='string'),\n 'event_id': pd.Series([2,1,3,1], dtype='Int64'),\n 'ts': pd.to_datetime(['2026-01-01 10:10Z','2026-01-01 10:00Z','2026-01-01 10:10Z','2026-01-01 10:00Z'], utc=True),\n 'amount': pd.Series([3,2,None,4], dtype='Float64')})\nout = running_total(df)\nassert out['running'].tolist() == [5,2,5,4]\nassert pd.isna(out.loc[2, 'amount'])\nassert running_total(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Запомните исходную позицию строки, отсортируйте по (user, ts, event_id) и посчитайте groupby("user").cumsum() по временной серии amount.fillna(0). Затем верните строки в исходный порядок по позиции и восстановите исходный индекс; сам amount при этом не меняется.'
+- h: Как это работает
+- p: 'Нарастающая сумма зависит от порядка, поэтому его нужно задать явно: данные могут быть загружены не по времени. event_id разрешает одинаковые ts и делает порядок детерминированным. groupby.cumsum сбрасывает накопление на границе пользователя. NA заменяется нулём только во временной серии contrib: так NA вносит 0 в сумму по контракту, но исходное наблюдение остаётся неизвестным.'
+- p: |
+    Пользователь A в порядке (ts, event_id):
+
+    | ts | event_id | amount | running |
+    |---|---|---|---|
+    | 10:00 | 1 | 2 | 2 |
+    | 10:10 | 2 | 3 | 5 |
+    | 10:10 | 3 | NA | 5 |
+
+    В исходном порядке строк (id 2, 1, 3) это 5, 2, 5.
+- diagram: |
+    flowchart TB
+      A["df + _pos = 0..n−1"] --> B["sort_values: user, ts, event_id"]
+      B --> C["amount.fillna(0)<br/>groupby user, cumsum"]
+      C --> D["sort_values: _pos"]
+      D --> E["drop _pos, index = df.index"]
+  caption: Считаем в хронологическом порядке, отдаём в исходном.
+- p: 'Почему fillna(0) обязателен: groupby.cumsum пропускает NA, но в самой строке с NA возвращает NA, а не накопленное значение (для 3, NA, 8 получится 3, NA, 11). По условию строка с пропуском должна показать 5. Исходный порядок возвращается по временной позиции _pos, а не через sort_index: индекс может быть неуникальным или неупорядоченным. Альтернатива без _pos — посчитать running на отсортированной копии и присвоить обратно по индексу, но это работает только при уникальном индексе.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def running_total(df):
+        x = df.assign(_pos=range(len(df)))
+        x = x.sort_values(["user", "ts", "event_id"])
+        contrib = x["amount"].fillna(0)  # NA = 0 только для расчёта
+        x["running"] = contrib.groupby(x["user"]).cumsum().astype("Float64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "A", "B"], dtype="string"),
+        "event_id": pd.Series([2, 1, 3, 1], dtype="Int64"),
+        "ts": pd.to_datetime(
+            ["2026-01-01 10:10Z", "2026-01-01 10:00Z",
+             "2026-01-01 10:10Z", "2026-01-01 10:00Z"], utc=True),
+        "amount": pd.Series([3, 2, None, 4], dtype="Float64"),
+    })
+    out = running_total(df)
+    print(out["running"].tolist())
+    assert out["running"].tolist() == [5, 2, 5, 4]
+    assert pd.isna(out.loc[2, "amount"])
+    assert running_total(df.iloc[:0]).empty
   lang: python
-- warning: Предполагается, что имя _pos не занято. Если пропуски должны прерывать накопление, а не считаться нулём, потребуется другой контракт и иное решение.
+- warning: 'Если пропуск должен прерывать или сбрасывать накопление, а не считаться нулём, это другой контракт и другое решение. Для денег float может накопить ошибку округления: в реальных расчётах храните суммы в копейках (Int64) или Decimal. Предполагается, что во входе нет столбца _pos.'
+- h: Что спросит интервьюер
+- p: |
+    - **Сумма за скользящее окно, например 1 час?** groupby(user).rolling("1h", on="ts") по отсортированным данным.
+    - **Первый момент, когда сумма превысила порог?** Отфильтровать running ≥ порога и взять первую строку на пользователя.
+    - **То же в SQL?** sum(coalesce(amount, 0)) OVER (PARTITION BY user ORDER BY ts, event_id).
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumsum.html

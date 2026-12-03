@@ -6,43 +6,66 @@ companies: []
 question:
 - p: 'В posts(id, created, title) нужна лента «новые сверху» постранично по 2 записи. Покажите, что OFFSET при вставке новой записи между запросами страниц повторяет строку, а выборка «после курсора» по паре (created, id) — нет. Порядок: created по убыванию, затем id по убыванию. Пример: страница 1 = 6, 2; после вставки записи 7 страница 2 через OFFSET = 2, 1 (повтор 2), а через курсор после (2026-01-05, 2) = 1, 4.'
 answer:
-- p: 'Keyset-пагинация запоминает последнюю увиденную строку и запрашивает строки строго после неё в том же порядке: WHERE (created, id) < (курсор) ORDER BY created DESC, id DESC LIMIT n. Результат устойчив к вставкам, а при подходящем индексе стоимость не растёт с номером страницы.'
-- h: Ход решения
-- p: 'OFFSET заставляет базу прочитать и выбросить все пропущенные строки, поэтому глубокие страницы медленные; кроме того, номер страницы привязан к позиции, и вставка или удаление ранее оставляют повтор или пропуск. Курсор привязан к значению ключа сортировки. Ключ обязан быть уникальным, поэтому к столбцу created добавлен id: при равных датах порядок определён однозначно. Сравнение строк (a, b) < (x, y) в PostgreSQL выполняется лексикографически и работает с одним направлением сортировки; для смешанных ASC/DESC нужно раскрывать условие вручную. Индекс по (created DESC, id DESC) позволяет читать нужный диапазон без сортировки. Недостаток подхода: нельзя перейти на произвольную страницу, только вперёд и назад.'
+- p: "Keyset-пагинация (seek method) запоминает ключ последней показанной строки и просит строки строго после него в том же порядке: `WHERE (created, id) < (:created, :id) ORDER BY created DESC, id DESC LIMIT n`. Курсор привязан к значению, а не к позиции, поэтому вставки и удаления не дают повторов и пропусков, а с индексом по ключу сортировки глубокая страница стоит столько же, сколько первая."
+- h: Почему OFFSET повторяет строку
+- p: |
+    OFFSET отсчитывает позиции. Новый пост 7 встал в начало ленты, и всё сдвинулось на одну позицию:
+
+    | позиция | до вставки | после вставки |
+    |---|---|---|
+    | 1 | 6 | 7 |
+    | 2 | 2 | 6 |
+    | 3 | 1 | 2 (OFFSET 2 начнёт тут) |
+    | 4 | 4 | 1 |
+    | 5 | 3 | 4 |
+- p: "Страница 2 через `OFFSET 2` вернёт 2, 1 — пост 2 пользователь уже видел. При удалении строки выше курсора эффект обратный: одна строка будет пропущена. Keyset-запрос спрашивает «что идёт после (2026-01-05, 2)», и ответ 1, 4 не зависит от того, сколько строк добавили сверху. Вторая проблема OFFSET — производительность: база всё равно читает и выбрасывает все пропущенные строки, поэтому страница 10 000 читает 20 000 строк."
+- p: "**Ключ должен быть уникальным.** По одному `created` курсор неоднозначен: на границе страницы с одинаковой датой строки потеряются или повторятся. Поэтому к дате добавлен `id` как тайбрейкер. Сравнение строк `(a, b) < (x, y)` в PostgreSQL лексикографическое: `a < x OR (a = x AND b < y)`, и B-tree индекс по `(created, id)` (или `(created DESC, id DESC)`) использует его как границу диапазона: план — Index Scan + Limit без сортировки."
 - h: Запрос
-- code: 'CREATE TEMP TABLE posts(id int PRIMARY KEY, created date NOT NULL, title text);
+- code: |
+    CREATE TEMP TABLE posts(id int PRIMARY KEY, created date NOT NULL, title text);
+    CREATE INDEX ON posts (created DESC, id DESC);
+    INSERT INTO posts VALUES
+      (1, '2026-01-05', 'a'), (2, '2026-01-05', 'b'), (3, '2026-01-04', 'c'),
+      (4, '2026-01-04', 'd'), (5, '2026-01-03', 'e'), (6, '2026-01-05', 'f');
 
-    INSERT INTO posts VALUES (1,''2026-01-05'',''a''),(2,''2026-01-05'',''b''),(3,''2026-01-04'',''c''),(4,''2026-01-04'',''d''),(5,''2026-01-03'',''e''),(6,''2026-01-05'',''f'');
+    -- Страница 1; клиент запоминает последнюю строку: (2026-01-05, 2)
+    SELECT 'page1', string_agg(id::text, ',' ORDER BY created DESC, id DESC)
+    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2) p;
 
-    CREATE TEMP TABLE log(n serial, step text, ids text);
+    -- Между запросами появился новый пост
+    INSERT INTO posts VALUES (7, '2026-01-05', 'g');
 
-    INSERT INTO log(step, ids) SELECT ''page1'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
+    -- OFFSET считает позиции: всё сдвинулось на 1, пост 2 повторится
+    SELECT 'offset page2', string_agg(id::text, ',' ORDER BY created DESC, id DESC)
+    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2 OFFSET 2) p;
 
-    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2) t;
-
-    INSERT INTO posts VALUES (7,''2026-01-05'',''g'');
-
-    INSERT INTO log(step, ids) SELECT ''offset page2'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
-
-    FROM (SELECT * FROM posts ORDER BY created DESC, id DESC LIMIT 2 OFFSET 2) t;
-
-    INSERT INTO log(step, ids) SELECT ''keyset page2'', string_agg(id::text, '','' ORDER BY created DESC, id DESC)
-
-    FROM (SELECT * FROM posts WHERE (created, id) < (''2026-01-05''::date, 2) ORDER BY created DESC, id DESC LIMIT 2) t;
-
-    SELECT step || ''|'' || ids FROM log ORDER BY n;
-
-    '
+    -- Keyset: строго «после» последней увиденной строки
+    SELECT 'keyset page2', string_agg(id::text, ',' ORDER BY created DESC, id DESC)
+    FROM (
+      SELECT * FROM posts
+      WHERE (created, id) < (DATE '2026-01-05', 2)
+      ORDER BY created DESC, id DESC
+      LIMIT 2
+    ) p;
   lang: sql
   runnable: true
-  expect: 'page1|6,2
-
+  expect: |
+    page1|6,2
     offset page2|2,1
-
     keyset page2|1,4
+- p: "Курсор отдают клиенту непрозрачным токеном (например, base64 от `created` и `id`), клиент возвращает его в запросе следующей страницы. Шаг назад — то же условие с обратным знаком и обратной сортировкой относительно **первой** строки текущей страницы (`(created, id) > курсор ORDER BY created, id LIMIT n`), после чего страницу разворачивают в приложении. Общее число страниц не даёт ни один из способов: для него нужен отдельный `count(*)`."
+- p: |
+    Когда что выбирать:
 
-    '
-- warning: Курсор по неуникальному столбцу пропускает строки с равным значением. Если порядок смешанный (created DESC, id ASC), сравнение строкой неприменимо, условие нужно раскрыть через OR.
+    | | OFFSET | keyset |
+    |---|---|---|
+    | Глубокая страница | читает все пропущенные | Index Scan + LIMIT |
+    | Вставки между запросами | повторы и пропуски | устойчив |
+    | Переход на страницу N | да | нет, только вперёд/назад |
+    | Удаления выше курсора | пропуск строки | устойчив |
+    | Реализация | проще | курсор + тайбрейкер |
+- warning: "Сравнение строкой работает, только если все столбцы сортируются в одном направлении. Для `ORDER BY created DESC, id ASC` условие раскрывают вручную: `created < :c OR (created = :c AND id > :id)`. Если столбец сортировки допускает NULL, кортежное сравнение с NULL даёт NULL и строки выпадают — делайте ключ `NOT NULL` или обрабатывайте NULL отдельно."
+- info: "Уточняющие вопросы: какой индекс нужен под этот запрос и как проверить это в EXPLAIN; почему курсор по одному `created` теряет строки; как сделать кнопку «назад»; как совместить keyset с фильтрами (фильтр должен быть в индексе перед ключом сортировки, например `(author_id, created, id)`)."
 sources:
 - https://www.postgresql.org/docs/15/queries-limit.html
 - https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON

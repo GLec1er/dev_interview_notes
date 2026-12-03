@@ -6,29 +6,52 @@ companies: []
 question:
 - p: 'В таблице price_feed(sku, price, currency, source) цены пришли из двух источников, ключ sku не уникален. Для каждого sku, встречающегося более одного раза, определите вид: exact_duplicate, если все строки с этим sku совпадают по (price, currency), и conflict, если есть различия. NULL считается значением: цена NULL в одной строке и 30 в другой — конфликт, две пары (NULL, NULL) — точная копия. Выведите sku, число строк, число различных price (наивный count DISTINCT), число различных пар (price, currency) и вид. Данные: A1 — две одинаковые строки; B2 — цены 20 и 25; C3 — цены 30 и NULL; D4 — одна строка; E5 — две строки с NULL и NULL.'
 answer:
-- p: 'Наивный count(DISTINCT price) игнорирует NULL: для C3 он покажет 1 и скроет конфликт. Если считать различные составные значения count(DISTINCT (price, currency)), строка целиком является ненулевым значением, и NULL-поля внутри участвуют в сравнении как равные друг другу. C3 получает 2 и попадает в conflict, E5 получает 1 и остаётся exact_duplicate.'
+- p: "Группируем по `sku`, оставляем ключи с `count(*) > 1` и считаем различные **составные** значения `count(DISTINCT (price, currency))`: 1 — точные копии, больше 1 — конфликт. Наивный `count(DISTINCT price)` не годится: он пропускает NULL, и для C3 (30 и NULL) покажет одно значение, скрыв конфликт."
 - h: Разбор
-- p: 'В агрегатах NULL ведёт себя необычно: count(expr) и count(DISTINCT expr) пропускают строки, где expr равно NULL. Для price у C3 есть значения 30 и NULL, различных значений «видно» одно, и запрос решит, что конфликта нет. Это типичная причина ложных «чистых» отчётов по дублям.
+- p: "В агрегатах `count(expr)` и `count(DISTINCT expr)` пропускают строки, где `expr` равно NULL. У C3 цены 30 и NULL, «видимое» различное значение одно, и запрос решит, что конфликта нет. Это типичная причина ложно чистых отчётов по дублям."
+- p: "Составное значение `(price, currency)` для агрегата — один непустой объект, даже если все его поля NULL, поэтому `count` такие строки учитывает. При сравнении в DISTINCT (как и в GROUP BY) NULL-поля считаются равными друг другу: две пары (NULL, NULL) сливаются в одну, а (30, RUB) и (NULL, RUB) остаются разными. Ровно это и нужно для проверки «все строки одинаковы»."
+- p: |
+    Результат на данных задачи (naive — `count(DISTINCT price)`, pairs — по паре; жирным — где naive вводит в заблуждение):
 
-
-    Составное значение (price, currency) само по себе не NULL, даже если все его поля NULL, поэтому count(DISTINCT (price, currency)) учитывает такие строки. При сравнении для DISTINCT поля NULL считаются равными друг другу (как в GROUP BY), так что две пары (NULL, NULL) сливаются в одну, а пары (30, RUB) и (NULL, RUB) остаются разными. Именно такое поведение нужно для проверки «все строки одинаковы». В выводе рядом стоят оба счётчика, чтобы различие было видно.
-
-
-    Вариант без составных значений: count(DISTINCT price) + (bool_or(price IS NULL) AND bool_or(price IS NOT NULL))::int, но он громоздок и растёт с числом колонок. Ещё один путь — сравнение min и max, но он неприменим к NULL и неупорядочиваемым типам. Поэтому для широких таблиц используют DISTINCT по строке или по хешу строки. Для действия над конфликтами (выбор источника, приоритет) нужна бизнес-логика: запрос лишь классифицирует ключи.'
+    | sku | Строк | naive | pairs | Вид |
+    |---|---|---|---|---|
+    | A1 | 2 | 1 | 1 | exact_duplicate |
+    | B2 | 2 | 2 | 2 | conflict |
+    | C3 | 2 | **1** | 2 | conflict |
+    | E5 | 2 | **0** | 1 | exact_duplicate |
 - h: Запрос
-- code: "CREATE TEMP TABLE price_feed (sku text, price numeric, currency text, source text);\nINSERT INTO price_feed VALUES\n  ('A1', 10, 'RUB', 'feed1'), ('A1', 10, 'RUB', 'feed2'),\n  ('B2', 20, 'RUB', 'feed1'), ('B2', 25, 'RUB', 'feed2'),\n  ('C3', 30, 'RUB', 'feed1'), ('C3', NULL, 'RUB', 'feed2'),\n  ('D4', 40, 'RUB', 'feed1'),\n  ('E5', NULL, NULL, 'feed1'), ('E5', NULL, NULL, 'feed2');\n\nSELECT sku,\n       count(*) AS rows,\n       count(DISTINCT price) AS naive_distinct_prices,\n       count(DISTINCT (price, currency)) AS distinct_rows,\n       CASE\n         WHEN count(DISTINCT (price, currency)) = 1 THEN 'exact_duplicate'\n         ELSE 'conflict'\n       END AS kind\nFROM price_feed\nGROUP BY sku\nHAVING count(*) > 1\nORDER BY sku;\n"
+- code: |
+    CREATE TEMP TABLE price_feed (sku text, price numeric, currency text, source text);
+    INSERT INTO price_feed VALUES
+      ('A1', 10, 'RUB', 'feed1'), ('A1', 10, 'RUB', 'feed2'),
+      ('B2', 20, 'RUB', 'feed1'), ('B2', 25, 'RUB', 'feed2'),
+      ('C3', 30, 'RUB', 'feed1'), ('C3', NULL, 'RUB', 'feed2'),
+      ('D4', 40, 'RUB', 'feed1'),
+      ('E5', NULL, NULL, 'feed1'), ('E5', NULL, NULL, 'feed2');
+
+    SELECT sku,
+           count(*) AS rows,
+           count(DISTINCT price) AS naive_distinct_prices,
+           count(DISTINCT (price, currency)) AS distinct_rows,
+           CASE
+             WHEN count(DISTINCT (price, currency)) = 1 THEN 'exact_duplicate'
+             ELSE 'conflict'
+           END AS kind
+    FROM price_feed
+    GROUP BY sku
+    HAVING count(*) > 1
+    ORDER BY sku;
   lang: sql
   runnable: true
-  expect: 'A1|2|1|1|exact_duplicate
-
+  expect: |
+    A1|2|1|1|exact_duplicate
     B2|2|2|2|conflict
-
     C3|2|1|2|conflict
-
     E5|2|0|1|exact_duplicate
-
-    '
-- warning: 'Не рассчитывайте на count(DISTINCT col) там, где в колонке возможен NULL: NULL-значение и ненулевое сочтутся одним. Если колонка не входит в составное значение, различие в ней останется незамеченным, поэтому состав кортежа должен совпадать со всем набором сравниваемых полей.'
+- h: Другие способы
+- p: "- Сравнение с эталонной строкой группы: `bool_and((price, currency) IS NOT DISTINCT FROM (first_price, first_currency))`, где эталон взят оконной функцией `first_value`. Это явно выражает NULL-безопасное равенство, но длиннее.\n- Для одной колонки без составных значений: `count(DISTINCT price) + bool_or(price IS NULL)::int` (NULL добавляется как ещё одно значение: для C3 это 1 + 1 = 2, для E5 — 0 + 1 = 1). Формула громоздкая и растёт с числом колонок.\n- `min(price) = max(price)` не работает: min и max тоже пропускают NULL, а для неупорядочиваемых типов их нет.\n- Для широких таблиц сравнивают хеш всей строки без служебных полей: `count(DISTINCT md5(row(price, currency)::text))`. Сравнение идёт по тексту, поэтому равные numeric 10 и 10.0 окажутся разными — нормализуйте значения заранее."
+- warning: "Не путайте агрегат и предикат: `(NULL, NULL) IS NULL` возвращает true (проверка «все поля NULL»), но `count` всё равно считает такое составное значение, потому что само значение строки существует. Состав кортежа должен совпадать со всем набором сравниваемых полей: колонка, не попавшая в кортеж, может отличаться незаметно. Поле `source` сюда намеренно не входит — оно по определению разное у разных источников."
+- info: "Запрос только классифицирует ключи. Что делать с конфликтами (приоритет источника, свежесть данных, ручной разбор), решает бизнес-логика. Уточняющие вопросы интервьюера: почему NULL ведёт себя по-разному в `WHERE price = NULL`, в `count` и в `GROUP BY`; как вывести сами конфликтующие строки (оконный `count(DISTINCT …)` в PostgreSQL не поддерживается, поэтому соединяют с результатом группировки по `sku`)."
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/queries-select-lists.html#QUERIES-DISTINCT

@@ -9,25 +9,69 @@ question:
     logins(user_id, day)
   lang: text
 answer:
-- p: Если из даты вычесть номер строки row_number, у подряд идущих дней получится одно и то же значение. По нему группируют.
-- h: Разбор
-- p: Приём называют gaps and islands. Внутри серии дата растёт на единицу и номер строки растёт на единицу, поэтому разность постоянна. После пропуска дата прыгает, а номер нет, и разность меняется, значит начинается новая группа. Повторяющиеся входы за день перед этим убирают через DISTINCT.
+- p: "Классический приём gaps and islands: пронумеруем дни пользователя по порядку `row_number()` и вычтем номер из даты. У дней одной серии получится одна и та же дата-«якорь», а после пропуска якорь сдвигается. Остаётся сгруппировать по `(user_id, якорь)` и взять `min(day)`, `max(day)` и `count(*)`."
+- h: Почему разность постоянна
+- p: "Внутри серии и дата, и номер строки растут ровно на 1 за шаг, поэтому их разность не меняется. На пропуске дата прыгает сразу на 2 и больше, а номер — всё так же на 1, и разность становится другой: начинается новая группа. Само значение якоря смысла не несёт, это просто метка группы. Важно, чтобы каждый день встречался один раз: повторный вход за тот же день увеличит номер без роста даты и разорвёт серию, поэтому сначала убираем дубликаты `DISTINCT`."
+- p: |
+    Трассировка для пользователя 1:
+
+    | day | row_number | day − rn | серия |
+    |---|---|---|---|
+    | 2024-01-01 | 1 | 2023-12-31 | A |
+    | 2024-01-02 | 2 | 2023-12-31 | A |
+    | 2024-01-03 | 3 | 2023-12-31 | A |
+    | 2024-01-05 | 4 | 2024-01-01 | B |
+    | 2024-01-06 | 5 | 2024-01-01 | B |
 - code: |
     WITH logins(user_id, day) AS (
-      VALUES (1, DATE '2024-01-01'), (1, '2024-01-02'), (1, '2024-01-03'), (1, '2024-01-05'), (1, '2024-01-06'), (2, '2024-01-02')
+      VALUES (1, DATE '2024-01-01'), (1, DATE '2024-01-02'), (1, DATE '2024-01-02'),
+             (1, DATE '2024-01-03'), (1, DATE '2024-01-05'), (1, DATE '2024-01-06'),
+             (2, DATE '2024-01-02')
+    ),
+    days AS (                 -- один вход в день: дубликаты ломают разность
+      SELECT DISTINCT user_id, day FROM logins
     ),
     grp AS (
-      SELECT user_id, day, day - (row_number() OVER (PARTITION BY user_id ORDER BY day))::int AS g
-      FROM (SELECT DISTINCT user_id, day FROM logins) d
+      SELECT user_id, day,
+             day - row_number() OVER (PARTITION BY user_id ORDER BY day)::int AS g
+      FROM days
     )
     SELECT user_id, min(day) AS start_day, max(day) AS end_day, count(*) AS len
-    FROM grp GROUP BY user_id, g ORDER BY user_id, start_day;
+    FROM grp
+    GROUP BY user_id, g
+    ORDER BY user_id, start_day;
   lang: sql
   runnable: true
   expect: |
     1|2024-01-01|2024-01-03|3
     1|2024-01-05|2024-01-06|2
     2|2024-01-02|2024-01-02|1
-- warning: Разность date - integer работает именно с типом date. Для timestamp сначала приводите значение к дате через ::date.
+- h: Вариант через LAG
+- p: "Второй стандартный способ — отметить начало каждой серии и пронумеровать серии накопительной суммой. День начинает серию, если предыдущий день пользователя был не вчера (или его нет). Затем `sum(is_start) OVER (ORDER BY day)` даёт номер серии. Этот вариант гибче: условие разрыва можно поменять на любое, например «перерыв больше 2 дней» или «сессии с паузой больше 30 минут» для timestamp."
+- code: |
+    WITH days AS (
+      SELECT DISTINCT user_id, day FROM logins
+    ),
+    flags AS (
+      SELECT user_id, day,
+             CASE WHEN day - lag(day) OVER w = 1 THEN 0 ELSE 1 END AS is_start
+      FROM days
+      WINDOW w AS (PARTITION BY user_id ORDER BY day)
+    ),
+    grp AS (
+      SELECT user_id, day,
+             sum(is_start) OVER (PARTITION BY user_id ORDER BY day) AS g
+      FROM flags
+    )
+    SELECT user_id, min(day) AS start_day, max(day) AS end_day, count(*) AS len
+    FROM grp
+    GROUP BY user_id, g
+    ORDER BY user_id, start_day;
+  lang: sql
+- warning: "Вычитание `date - integer` даёт дату только для типа `date`. Если в журнале `timestamp` или `timestamptz`, сначала приведите к дате (`ts::date`), и для `timestamptz` помните, что граница суток зависит от часового пояса сессии: явно задайте зону через `ts AT TIME ZONE 'Europe/Moscow'`."
+- warning: "Без `DISTINCT` два входа 2024-01-02 дадут номера 2 и 3 при одной дате, и серия 01-01…01-03 развалится на две. Альтернатива `DISTINCT` — `dense_rank()` вместо `row_number()`: у одинаковых дат будет одинаковый ранг и одинаковый якорь, но длину серии тогда считают как `count(DISTINCT day)`."
+- info: "Уточняющие вопросы интервьюера: как найти самую длинную серию каждого пользователя (`rank()` поверх результата или `DISTINCT ON (user_id) … ORDER BY user_id, len DESC`); как узнать текущую серию на сегодня; как обобщить на интервалы с перекрытиями (слияние интервалов тем же приёмом через `lag` и `max(end) OVER`)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/tutorial-window.html

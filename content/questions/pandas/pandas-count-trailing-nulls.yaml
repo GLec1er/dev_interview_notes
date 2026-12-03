@@ -6,11 +6,58 @@ companies: []
 question:
 - p: 'Даны sensor типа string, seq типа Int64, value типа Float64. sensor и seq заполнены, пара уникальна. Для каждого датчика посчитайте число идущих подряд NA в конце последовательности по seq. Пример A: 1,NA,2,NA,NA → 2; B: NA,NA → 2; C: 3 → 0. Верните sensor и trailing_na типа Int64, сортировка по sensor.'
 answer:
-- p: Отсортируйте по sensor и убыванию seq, пометьте строки до первого известного значения через групповой накопительный максимум признака notna и посчитайте такие NA.
-- h: Ход решения
-- p: При обратном порядке хвост исходной последовательности становится её началом. Пока не встретилось известное значение, накопительный максимум notna равен False; после первого известного значения он остаётся True, поэтому более ранние пропуски не попадают в хвост. Если все значения NA, весь набор строк считается хвостом; если последнее значение известно, хвост пуст. Группировка по sensor сохраняет отдельные последовательности. Сортировка по уникальному seq внутри датчика задаёт порядок. Пустая таблица даёт пустой результат.
-- code: "import pandas as pd\n\ndef trailing_nulls(df):\n    x=df.sort_values(['sensor','seq'],ascending=[True,False]).copy()\n    seen=x['value'].notna().groupby(x['sensor']).cummax()\n    x['trailing_na']=(~seen).astype('Int64')\n    return x.groupby('sensor',as_index=False)['trailing_na'].sum().sort_values('sensor').reset_index(drop=True)\n\ndf=pd.DataFrame({'sensor':pd.Series(['A','A','A','A','A','B','B','C'],dtype='string'),'seq':pd.Series([1,2,3,4,5,1,2,1],dtype='Int64'),'value':pd.Series([1,None,2,None,None,None,None,3],dtype='Float64')})\nassert trailing_nulls(df).values.tolist()==[['A',2],['B',2],['C',0]]\nassert trailing_nulls(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Отсортируйте строки по `sensor` и по **убыванию** `seq`: хвост последовательности станет её началом. Групповой накопительный максимум `notna().cummax()` остаётся False, пока не встретилось первое известное значение, — именно эти строки и образуют хвост из NA. Сумма `~seen` по датчику даёт `trailing_na`.
+- h: Трассировка
+- p: |-
+    Датчик A (значения 1, NA, 2, NA, NA) в обратном порядке:
+
+    | seq | value | notna | cummax | в хвосте |
+    |---|---|---|---|---|
+    | 5 | NA | False | False | да |
+    | 4 | NA | False | False | да |
+    | 3 | 2 | True | True | нет |
+    | 2 | NA | False | True | нет |
+    | 1 | 1 | True | True | нет |
+
+    После первого известного значения `cummax` навсегда остаётся True, поэтому пропуск seq 2 в хвост не попадает: trailing_na = 2.
+- p: |-
+    - Если все значения датчика NA (B), `cummax` ни разу не станет True — весь датчик считается хвостом: 2.
+    - Если последнее значение известно (C), уже первая строка в обратном порядке даёт True — хвост 0. Датчик при этом всё равно попадает в результат, потому что группа существует.
+    - `cummax` считается внутри группы (`groupby(sensor)`), поэтому True одного датчика не «перетекает» в следующий.
+    - Сортировка — O(n log n), сам проход — O(n).
+
+    Альтернатива без обратной сортировки: последний известный `seq` датчика `seq.where(value.notna()).groupby(sensor).max()` и число строк с `seq` больше него (если известных нет — все строки).
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def trailing_nulls(df: pd.DataFrame) -> pd.DataFrame:
+        x = df.sort_values(["sensor", "seq"], ascending=[True, False])  # хвост -> начало
+        seen = x["value"].notna().groupby(x["sensor"]).cummax()
+        tail = (~seen).groupby(x["sensor"]).sum()
+        return tail.astype("Int64").rename("trailing_na").reset_index()
+
+
+    df = pd.DataFrame({
+        "sensor": pd.Series(list("AAAAABBC"), dtype="string"),
+        "seq": pd.Series([1, 2, 3, 4, 5, 1, 2, 1], dtype="Int64"),
+        "value": pd.Series([1, None, 2, None, None, None, None, 3], dtype="Float64"),
+    })
+    res = trailing_nulls(df)
+    print(res.to_dict("split")["data"], res["trailing_na"].dtype)
+    print(len(trailing_nulls(df.iloc[:0])))
   lang: python
-- warning: Общее количество NA не равно длине завершающей серии. Обратная сортировка должна учитывать порядок seq внутри каждой группы.
+  runnable: true
+  expect: "[['A', 2], ['B', 2], ['C', 0]] Int64\n0"
+- warning: |-
+    Общее число NA датчика (`isna().sum()`) не равно длине завершающей серии: у A пропусков три, а в хвосте два. Сортировать нужно по `seq` внутри каждого датчика, а не полагаться на порядок строк в файле.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Пропуски в начале — то же самое без разворота порядка.
+    - Самая длинная серия NA где угодно: номер серии `notna().groupby(sensor).cumsum()`, затем размер групп по (sensor, номер серии) среди NA-строк.
+    - Как это используют: датчик с длинным хвостом NA «замолчал»; `ffill(limit=k)` заполнит только короткие пропуски.
 sources:
-- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cummax.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.SeriesGroupBy.cummax.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.sort_values.html

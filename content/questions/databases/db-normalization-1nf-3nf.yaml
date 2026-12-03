@@ -6,13 +6,82 @@ companies: []
 question:
   - p: "Объясните нормальные формы 1NF, 2NF, 3NF на примере."
 answer:
-  - p: "Нормализация — устранение избыточности и аномалий обновления через разбиение данных на связанные таблицы. **1NF**: значения атомарны, нет повторяющихся групп. **2NF**: нет зависимости от части составного ключа. **3NF**: неключевые столбцы зависят только от ключа, а не друг от друга (нет транзитивных зависимостей)."
-  - h: "Пример"
-  - p: "Таблица `orders(order_id, customer_id, customer_city, items)`. Нарушение 1NF: `items` хранит список через запятую. Нарушение 3NF: `customer_city` зависит от `customer_id`, а не от заказа; при смене города придётся менять много строк и можно получить рассинхрон. Решение: вынести клиентов в `customers`, позиции в `order_items`."
-  - code: "CREATE TABLE customers (id serial PRIMARY KEY, name text, city text);\nCREATE TABLE orders (id serial PRIMARY KEY, customer_id int REFERENCES customers(id));\nCREATE TABLE order_items (\n  order_id int REFERENCES orders(id),\n  product_id int,\n  qty int NOT NULL,\n  PRIMARY KEY (order_id, product_id)\n);\n"
+  - p: "Нормализация — устранение избыточности и аномалий обновления через разбиение данных на связанные таблицы так, чтобы каждый факт хранился ровно в одном месте. **1NF**: значения атомарны, нет списков в ячейке и повторяющихся групп. **2NF**: 1NF плюс ни один неключевой столбец не зависит от части составного ключа. **3NF**: 2NF плюс неключевые столбцы зависят только от ключа, а не друг от друга (нет транзитивных зависимостей)."
+  - h: "Зачем: три аномалии"
+  - p: "Если один факт повторяется во многих строках, таблица начинает противоречить сама себе:\n- **обновления**: город клиента записан в каждом его заказе; поменяли в одной строке, забыли в другой — данные рассинхронизировались;\n- **вставки**: нельзя завести товар, пока его никто не купил, потому что товар живёт только внутри строки заказа;\n- **удаления**: удалили единственный заказ клиента — вместе с ним пропал и сам клиент с его городом."
+  - h: "Разбор на примере"
+  - p: |-
+      Исходная «плоская» таблица заказов:
+
+      | order | customer | city | items |
+      |---|---|---|---|
+      | 1 | Ann | Kazan | pen×2, cup×1 |
+      | 2 | Ann | Kazan | pen×1 |
+      | 3 | Bob | Omsk | cup×3 |
+  - p: |-
+      Приводим по шагам:
+
+      | Форма | Нарушение | Что делаем |
+      |---|---|---|
+      | 1NF | `items` — список в ячейке | строка на позицию, ключ `(order, product)` |
+      | 2NF | `customer` и `city` зависят от части ключа — `order` | шапку в `orders`, позиции в `order_items` |
+      | 3NF | в `orders` `city` зависит от `customer`, а не от заказа | клиентов в `customers` |
+  - p: "Ориентир для 2NF: вопрос возникает только при составном ключе. Если все потенциальные ключи из одного столбца, частичной зависимости быть не может, и таблица в 1NF автоматически в 2NF. По той же причине выносят справочник `products`: название и цена зависят только от `product`, то есть от части ключа `(order, product)`. Для 3NF спрашиваем: «можно ли вычислить этот столбец по другому неключевому столбцу?» Если да — это транзитивная зависимость, её выносят в отдельную таблицу."
+  - diagram: |
+      erDiagram
+        CUSTOMERS ||--o{ ORDERS : "делает"
+        ORDERS ||--|{ ORDER_ITEMS : "содержит"
+        PRODUCTS ||--o{ ORDER_ITEMS : "входит в"
+        CUSTOMERS {
+          int id PK
+          text name
+          text city
+        }
+        ORDERS {
+          int id PK
+          int customer_id FK
+        }
+        ORDER_ITEMS {
+          int order_id PK
+          int product_id PK
+          int qty
+        }
+        PRODUCTS {
+          int id PK
+          text title
+        }
+    caption: "После нормализации каждый факт хранится один раз: город — у клиента, название — у товара, количество — у позиции заказа."
+  - p: "Теперь смена города — это одна строка в `customers`, а исходная «плоская» картина собирается обратно через `JOIN`:"
+  - code: |
+      CREATE TEMP TABLE customers (id int PRIMARY KEY, name text, city text);
+      CREATE TEMP TABLE products (id int PRIMARY KEY, title text NOT NULL);
+      CREATE TEMP TABLE orders (id int PRIMARY KEY,
+                                customer_id int NOT NULL REFERENCES customers);
+      CREATE TEMP TABLE order_items (
+        order_id int REFERENCES orders,
+        product_id int REFERENCES products,
+        qty int NOT NULL CHECK (qty > 0),
+        PRIMARY KEY (order_id, product_id)
+      );
+      INSERT INTO customers VALUES (1, 'Ann', 'Kazan'), (2, 'Bob', 'Omsk');
+      INSERT INTO products VALUES (10, 'pen'), (20, 'cup');
+      INSERT INTO orders VALUES (1, 1), (2, 1), (3, 2);
+      INSERT INTO order_items VALUES (1, 10, 2), (1, 20, 1), (2, 10, 1), (3, 20, 3);
+
+      UPDATE customers SET city = 'Samara' WHERE id = 1;  -- одна строка, а не две
+
+      SELECT o.id, c.name, c.city, p.title, i.qty
+      FROM order_items i
+      JOIN orders o ON o.id = i.order_id
+      JOIN customers c ON c.id = o.customer_id
+      JOIN products p ON p.id = i.product_id
+      ORDER BY o.id, p.title;
     lang: sql
-  - p: "Нормализация защищает от трёх аномалий: вставки (нельзя добавить факт без другого), обновления (нужно менять в нескольких местах) и удаления (вместе с одним фактом теряется другой)."
-  - info: "Короткий ориентир для собеседования: «каждый неключевой атрибут зависит от ключа, всего ключа и ничего, кроме ключа». На практике обычно останавливаются на 3NF или BCNF."
+    runnable: true
+    expect: "1|Ann|Samara|cup|1\n1|Ann|Samara|pen|2\n2|Ann|Samara|pen|1\n3|Bob|Omsk|cup|3\n"
+  - info: "Короткий ориентир для собеседования: «каждый неключевой атрибут зависит от ключа, от всего ключа и ни от чего, кроме ключа». Дальше идёт **BCNF**: в любой нетривиальной функциональной зависимости X → Y левая часть X — суперключ (3NF допускает исключение, когда Y входит в какой-то потенциальный ключ). На практике обычно останавливаются на 3NF или BCNF."
+  - warning: "Не всякое «повторение» нарушает 3NF. Цена в `order_items` на момент покупки — это отдельный исторический факт, а не копия `products.price`: если товар подорожает, старые заказы не должны измениться. И наоборот, нормализация не бесплатна: больше `JOIN`, поэтому для отчётов и горячих чтений сознательно денормализуют (материализованные представления, счётчики), но с механизмом синхронизации."
+  - info: "Что могут спросить дальше: чем BCNF строже 3NF; приведите пример денормализации, которая оправдана; нарушает ли 1NF столбец `jsonb` или массив (формально да, если по элементам нужно искать, связывать или ставить ограничения; если значение читается целиком как документ — допустимо)."
 sources:
   - https://en.wikipedia.org/wiki/Database_normalization
   - https://learn.microsoft.com/en-us/office/troubleshoot/access/database-normalization-description

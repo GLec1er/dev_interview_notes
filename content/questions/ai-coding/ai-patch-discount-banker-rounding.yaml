@@ -21,37 +21,107 @@ question:
   lang: python
 - p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
 answer:
-- p: 'Встроенный `round` в Python 3 округляет половины к ближайшему чётному (банковское округление): `round(2.5) == 2`, `round(3.5) == 4`. Патч молча меняет сумму на копейку в половине всех «половинных» случаев. Видимые тесты на круглых числах и значениях ниже половины этого не замечают. Для неотрицательных целых достаточно целочисленной формулы без плавающей точки.'
-- h: Почему патч не годится
-- p: 'Две независимые проблемы. Первая — режим округления: `round` использует round-half-even, а контракт требует half-up. Вторая — плавающая точка: `amount * pct / 100` для дробных pct (0.1, 1.15) даст неточные половины, поэтому `round` может уйти в неожиданную сторону. Деньги всегда ломаются на границах, поэтому тест должен включать ровно половину (x.5), значения чуть ниже и выше и сумму, дающую чётный и нечётный результат. Ошибка стоит ровно копейку на операцию, и её сложно заметить без явных ожиданий, но она накапливается в отчётности.'
-- h: Тест, который это показывает
-- p: 'Три значения из ровно половинных случаев: 2.5 (банковское даёт 2), 2.5 снова с другой комбинацией (`5 * 50 / 100`), и 4.5 (банковское даёт 4). Все три должны округляться вверх.'
-- code: "def test_half_goes_up():\n    assert percent_of(250, 1) == 3\n    assert percent_of(5, 50) == 3\n    assert percent_of(450, 1) == 5\n"
-  lang: python
-- h: Минимальный правильный патч
-- p: 'Целочисленная формула `(a * p + 50) // 100` — это round-half-up без плавающей точки для неотрицательных чисел. Для дробных процентов и отрицательных значений оставляйте `Decimal` с явным `ROUND_HALF_UP`: его убирать нельзя. Скрипт ниже сверяет формулу с исходной `Decimal`-версией на 2000 случайных входах.'
-- code: "def percent_of(amount_cents, pct):\n    return (amount_cents * pct + 50) // 100\n"
-  lang: python
-- h: Проверка прогоном
-- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nfrom decimal import Decimal, ROUND_HALF_UP\n\ndef percent_of_before(amount_cents, pct):\n    v = Decimal(amount_cents) * Decimal(pct) / Decimal(100)\n    return int(v.quantize(Decimal(1), rounding=ROUND_HALF_UP))\n\ndef percent_of_ai(amount_cents, pct):\n    return round(amount_cents * pct / 100)\n\ndef percent_of_fixed(amount_cents, pct):\n    return (amount_cents * pct + 50) // 100\n\ndef test_round_numbers(impl):\n    assert impl(1000, 10) == 100\n    assert impl(200, 25) == 50\n\n\ndef test_rounds_down_below_half(impl):\n    assert impl(333, 10) == 33\n\ndef test_half_goes_up(impl):\n    assert impl(250, 1) == 3\n    assert impl(5, 50) == 3\n    assert impl(450, 1) == 5\n\nVIS = [test_round_numbers, test_rounds_down_below_half]\nHID = [test_half_goes_up]\n\
-    # исходный код: видимые тесты проходят, скрытые проходят\nassert all(passes(t, percent_of_before) for t in VIS) is True\nassert all(passes(t, percent_of_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, percent_of_ai) for t in VIS)\nassert not all(passes(t, percent_of_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, percent_of_fixed) for t in VIS + HID)\nimport random\n\nrng = random.Random(7)\nfor _ in range(2000):\n    a, p = rng.randrange(0, 10**6), rng.randrange(0, 101)\n    assert percent_of_fixed(a, p) == percent_of_before(a, p)\nprint(\"ok\")\n"
-  lang: python
+- p: "Встроенный `round` в Python 3 округляет половины к ближайшему чётному (банковское округление): `round(2.5) == 2`, `round(3.5) == 4`. Патч молча меняет сумму на копейку в половине всех «половинных» случаев. Видимые тесты на круглых числах и значениях ниже половины этого не замечают. Для неотрицательных целых достаточно целочисленной формулы без плавающей точки."
+- h: "Почему патч не годится"
+- p: "Две независимые проблемы. Первая — режим округления: `round` использует round-half-even, а контракт требует half-up. Вторая — плавающая точка. Для целых аргументов половина вида `n.5` пока представима в float точно, но если произведение `amount * pct` больше 2⁵³, деление `/` переводит его во float и младшие разряды теряются, а стоит кому-то передать дробный процент, как половины перестают быть точными: `round(2.675, 2) == 2.67`, потому что в памяти лежит `2.67499999…`. Ошибка стоит копейку на операцию и не видна без явных ожиданий, но накапливается в отчётности."
+- p: |-
+    Где расходятся два режима (точное значение `amount * pct / 100`):
+
+    | Значение | half-up | `round` | Разница |
+    |---|---|---|---|
+    | 0.5 | 1 | 0 | −1 |
+    | 1.5 | 2 | 2 | 0 |
+    | 2.5 | 3 | 2 | −1 |
+    | 3.5 | 4 | 4 | 0 |
+    | 4.5 | 5 | 4 | −1 |
+- p: "Расхождение возникает только на точных половинах с чётной целой частью. Поэтому тест обязан содержать ровно половину, причём с чётной целой частью, и значения чуть ниже и выше. Видимые тесты ИИ (100, 50, 33.3) половин не содержат вовсе."
+- h: "Тест, который это показывает"
+- p: "Три значения из ровно половинных случаев: 2.5 (банковское даёт 2), 2.5 снова с другой комбинацией (`5 * 50 / 100`), и 4.5 (банковское даёт 4). Все три должны округляться вверх."
+- code: |
+    def test_half_goes_up():
+        assert percent_of(250, 1) == 3
+        assert percent_of(5, 50) == 3
+        assert percent_of(450, 1) == 5
+  lang: "python"
+- h: "Минимальный правильный патч"
+- p: "Самый честный ответ ревьюера — отклонить патч: `Decimal` здесь не избыточен, он и есть спецификация режима округления. Если от него всё же хотят избавиться, для неотрицательных целых подходит целочисленная формула `(a * p + 50) // 100`: прибавить половину делителя и взять целую часть — это и есть round-half-up, и всё вычисляется в точных целых Python любой длины. Для `250 * 1`: `(250 + 50) // 100 = 3`. Для дробных процентов и отрицательных сумм формула не годится (`//` округляет к минус бесконечности), там оставляйте `Decimal` с явным `ROUND_HALF_UP`. Скрипт ниже сверяет формулу с исходной `Decimal`-версией на 2000 случайных входах."
+- code: |
+    def percent_of(amount_cents, pct):
+        return (amount_cents * pct + 50) // 100
+  lang: "python"
+- h: "Проверка прогоном"
+- p: "Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром."
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    from decimal import Decimal, ROUND_HALF_UP
+
+    def percent_of_before(amount_cents, pct):
+        v = Decimal(amount_cents) * Decimal(pct) / Decimal(100)
+        return int(v.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    def percent_of_ai(amount_cents, pct):
+        return round(amount_cents * pct / 100)
+
+    def percent_of_fixed(amount_cents, pct):
+        return (amount_cents * pct + 50) // 100
+
+    def test_round_numbers(impl):
+        assert impl(1000, 10) == 100
+        assert impl(200, 25) == 50
+
+
+    def test_rounds_down_below_half(impl):
+        assert impl(333, 10) == 33
+
+    def test_half_goes_up(impl):
+        assert impl(250, 1) == 3
+        assert impl(5, 50) == 3
+        assert impl(450, 1) == 5
+
+    VIS = [test_round_numbers, test_rounds_down_below_half]
+    HID = [test_half_goes_up]
+    # исходный код: видимые тесты проходят, скрытые проходят
+    assert all(passes(t, percent_of_before) for t in VIS) is True
+    assert all(passes(t, percent_of_before) for t in HID) is True
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, percent_of_ai) for t in VIS)
+    assert not all(passes(t, percent_of_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, percent_of_fixed) for t in VIS + HID)
+    import random
+
+    rng = random.Random(7)
+    for _ in range(2000):
+        a, p = rng.randrange(0, 10**6), rng.randrange(0, 101)
+        assert percent_of_fixed(a, p) == percent_of_before(a, p)
+    print("ok")
+  lang: "python"
   runnable: true
-  expect: 'ok
-
-    '
-- h: Чек-лист ревью
-- p: '- Для денег проверьте режим округления и тип (float или Decimal/int).
-
+  expect: |
+    ok
+- h: "Чек-лист ревью"
+- p: |-
+    - Для денег проверьте режим округления и тип (float или Decimal/int).
     - В тесте всегда есть точная половина и значения по обе стороны.
-
     - Сравнение нового кода со старым на случайных входах, если старый кодирует контракт.
-
     - Не принимайте `round`, `int()` и `//` как взаимозаменяемые.
-
-    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
-- warning: 'Типичная ошибка: считать `round` школьным округлением. В Python 3 это банковское округление, и оно отличается от «половина вверх» ровно на тех значениях, где важны деньги.'
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.
+- info: "Уточняющий вопрос интервьюера: почему в Python по умолчанию банковское округление? Half-up систематически завышает сумму (все половины уходят вверх), а half-even на больших объёмах даёт нулевое среднее смещение, поэтому его любят статистика и многие финансовые стандарты. Но выбирает режим не разработчик и не ассистент, а контракт с бухгалтерией: если там half-up, код обязан делать half-up."
+- warning: "Типичная ошибка: считать `round` школьным округлением. В Python 3 это банковское округление, и оно отличается от «половина вверх» ровно на тех значениях, где важны деньги."
 sources:
 - https://docs.python.org/3/library/functions.html#round
 - https://docs.python.org/3/library/decimal.html#decimal.ROUND_HALF_UP

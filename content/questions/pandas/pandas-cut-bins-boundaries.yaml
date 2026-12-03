@@ -6,13 +6,64 @@ companies: []
 question:
 - p: 'Series age (Int64, возможны NA) нужно разбить на группы: minor — до 18 лет, young — от 18 до 34, mid — от 35 до 64, senior — от 65. Границы относятся к верхней группе (18 уже young, 35 уже mid, 65 уже senior). NA остаётся NA. Пример: [17, 18, 25, 34, 35, 64, 65, NA] → [minor, young, young, young, mid, mid, senior, NA]. Результат — упорядоченный categorical.'
 answer:
-- p: Используйте pd.cut с bins = [0, 18, 35, 65, inf], right=False и labels. При right=False интервалы имеют вид [a, b), так что значение на границе уходит в верхнюю группу. NA не попадает ни в один интервал и остаётся NA.
-- h: Идея и инвариант
-- p: 'По умолчанию right=True: интервалы (a, b], и 18 попало бы в minor. Параметр include_lowest=True добавляет в первый интервал левую границу, но это нужно только при right=True: иначе значение, равное минимальной границе, не попадёт никуда и станет NA. Значения вне границ тоже дают NA, поэтому верхняя граница np.inf страхует от неожиданных больших значений, а нижняя 0 — от отрицательных, которые стоит считать ошибкой данных. labels делает категории читаемыми; ordered=True сохраняет порядок для сортировки и сравнения. Для квантильных групп применяют qcut, но у него границы определяются данными, а при совпадающих квантилях нужен duplicates=''drop''. Контроль: число NA в результате равно числу NA в исходных данных плюс число значений вне границ.'
-- h: Код
-- code: "import numpy as np\nimport pandas as pd\n\nLABELS = [\"minor\", \"young\", \"mid\", \"senior\"]\n\n\ndef age_group(age):\n    return pd.cut(age, bins=[0, 18, 35, 65, np.inf], right=False, labels=LABELS)\n\n\nage = pd.Series([17, 18, 25, 34, 35, 64, 65, None], dtype=\"Int64\")\ngroup = age_group(age)\nassert [None if pd.isna(v) else v for v in group] == [\"minor\", \"young\", \"young\", \"young\", \"mid\", \"mid\", \"senior\", None]\nassert group.dtype.ordered and list(group.cat.categories) == LABELS\nassert group.isna().sum() == age.isna().sum()\nright_closed = pd.cut(pd.Series([18]), bins=[0, 18, 35], labels=[\"a\", \"b\"])\nassert right_closed.iloc[0] == \"a\"\nprint(\"ok\")\n"
+- p: |-
+    Используйте `pd.cut(age, bins=[0, 18, 35, 65, np.inf], right=False, labels=[...])`. При `right=False` интервалы полуоткрыты справа — [a, b), поэтому значение, равное границе, уходит в верхнюю группу: 18 → young, 35 → mid, 65 → senior. NA не попадает ни в один интервал и остаётся NA, а с labels результат — упорядоченный categorical.
+- h: Как pd.cut выбирает интервал
+- p: |-
+    По умолчанию `right=True` и интервалы имеют вид (a, b]: граница относится к **нижней** группе, что противоречит условию «18 уже young». Те же значения при двух настройках:
+
+    | age | right=True | right=False |
+    |---|---|---|
+    | 0 | NA | minor |
+    | 17 | minor | minor |
+    | 18 | minor | young |
+    | 35 | young | mid |
+    | 65 | mid | senior |
+    | NA | NA | NA |
+- p: |-
+    Детали, о которых спрашивают:
+    - **Края.** Значение вне [первая граница, последняя граница) молча становится NA. Верхняя граница `np.inf` нужна, чтобы возраст 120 не превратился в NA; нижняя 0 оставляет отрицательный возраст NA — это ошибка данных, и её лучше поймать проверкой.
+    - **include_lowest.** При `right=True` первая граница не входит в первый интервал (0 → NA в таблице выше); `include_lowest=True` это исправляет. При `right=False` левая граница и так включена, параметр здесь не нужен.
+    - **labels и порядок.** С `labels` результат — categorical с `ordered=True` (по умолчанию), поэтому работают сортировка по старшинству группы и сравнения вида `group >= 'mid'`. Меток должно быть на одну меньше, чем границ.
+    - **Контроль.** Число NA в результате равно числу NA во входе плюс число значений вне границ — удобная проверка в пайплайне.
+- code: |
+    import numpy as np
+    import pandas as pd
+
+    BINS = [0, 18, 35, 65, np.inf]
+    LABELS = ["minor", "young", "mid", "senior"]
+
+
+    def age_group(age):
+        return pd.cut(age, bins=BINS, right=False, labels=LABELS)
+
+
+    age = pd.Series([17, 18, 25, 34, 35, 64, 65, None], dtype="Int64")
+    group = age_group(age)
+    expected = ["minor", "young", "young", "young", "mid", "mid", "senior", None]
+    assert [None if pd.isna(v) else v for v in group] == expected
+    assert group.dtype.ordered and list(group.cat.categories) == LABELS
+    assert group.isna().sum() == age.isna().sum()
+    # упорядоченная категория сравнивается по старшинству
+    assert (group >= "mid").tolist() == [False] * 4 + [True] * 3 + [False]
+
+    # по умолчанию (right=True) граница 18 уходит в нижнюю группу, а 0 — в NA
+    default = pd.cut(pd.Series([0, 18]), bins=[0, 18, 35], labels=["a", "b"])
+    assert pd.isna(default.iloc[0]) and default.iloc[1] == "a"
+    print("ok")
   lang: python
-- warning: 'При right=True значение на границе уходит в нижнюю группу. Значения вне [первая граница, последняя граница) молча становятся NA: проверяйте число NA.'
+- h: Альтернативы
+- p: |-
+    - `pd.qcut` режет по квантилям: границы задают данные, а не бизнес-правило; при совпадающих квантилях нужен `duplicates='drop'`.
+    - `np.searchsorted(bins, age, side='right')` или `np.select` дают номер группы без categorical, но проверку меток и NA придётся писать самому.
+    - Готовые интервалы можно передать как `pd.IntervalIndex.from_breaks(BINS, closed='left')` — тогда результатом будут сами интервалы, а не метки.
+- warning: |-
+    При `right=True` значение на границе уходит в нижнюю группу, а значение, равное первой границе, — в NA. Значения вне [первая граница, последняя граница) тоже молча становятся NA: всегда сверяйте число NA до и после.
+- info: |-
+    Уточняющие вопросы:
+    - Что делать с возрастом −1 или 150: NA, ошибка или отдельная категория unknown через `cat.add_categories`?
+    - Зачем categorical, а не строки? Порядок групп и меньше памяти.
+    - Как показать пустые группы при groupby? В pandas 3 у groupby по categorical по умолчанию `observed=True`, и пустые категории не выводятся; для них нужен `observed=False`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.cut.html
 - https://pandas.pydata.org/docs/reference/api/pandas.qcut.html

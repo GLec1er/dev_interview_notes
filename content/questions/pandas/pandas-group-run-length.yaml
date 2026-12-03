@@ -6,11 +6,60 @@ companies: []
 question:
 - p: 'Даны user типа string, seq типа Int64 и state типа string; user, seq и state заполнены, пара (user,seq) уникальна. Для каждой строки добавьте run_length — длину текущей серии одинаковых state по seq внутри user, включая текущую строку. Верните исходные порядок и индекс. Пример A: x,x,y,x → 1,2,1,1; B: y,y → 1,2.'
 answer:
-- p: Отсортируйте по user и seq, отметьте первую строку и смену state, вычислите накопительный номер серии внутри пользователя и используйте cumcount по (user, номер серии).
-- h: Ход решения
-- p: Shift внутри пользователя находит предыдущее состояние; первая строка всегда начинает новую серию. Накопительная сумма признаков начала присваивает разным сериям одного пользователя разные номера, даже если позже значение повторится. Cumcount внутри пары user,номер серии начинается с нуля, поэтому прибавляем единицу. Временная позиция восстанавливает исходный порядок и индекс. Пустой вход даёт пустой результат. Если state допускает NA, необходимо отдельно определить равенство пропусков и дополнить сравнение.
-- code: "import pandas as pd\n\ndef run_lengths(df):\n    x=df.assign(_pos=range(len(df))).sort_values(['user','seq'])\n    g=x.groupby('user');first=g.cumcount().eq(0);prev=g['state'].shift()\n    start=first | x['state'].ne(prev).fillna(False)\n    run=start.groupby(x['user']).cumsum()\n    x['run_length']=(x.groupby([x['user'],run]).cumcount()+1).astype('Int64')\n    out=x.sort_values('_pos').drop(columns='_pos');out.index=df.index\n    return out\n\ndf=pd.DataFrame({'user':pd.Series(['A','A','A','A','B','B'],dtype='string'),'seq':pd.Series([1,2,3,4,1,2],dtype='Int64'),'state':pd.Series(['x','x','y','x','y','y'],dtype='string')})\nassert run_lengths(df)['run_length'].tolist()==[1,2,1,1,1,2]\nassert run_lengths(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Отсортируйте по (user, seq), отметьте строки, где начинается новая серия (первая строка пользователя или state отличается от предыдущего), и накопительной суммой этих отметок получите номер серии. Тогда run_length — это порядковый номер строки внутри своей серии: groupby(run_id).cumcount() + 1. В конце верните исходный порядок и индекс.'
+- h: Как это работает
+- p: 'Это классический приём «gaps and islands»: флаг начала серии равен True на границах, а cumsum превращает флаги в номер серии, который растёт на каждой границе и не меняется внутри серии. Поэтому две раздельные серии x у одного пользователя получают разные номера, хотя значение одно. Первая строка каждого пользователя всегда начинает серию, так что сквозной номер можно считать по всей таблице: серии разных пользователей не склеятся, даже если последний state одного совпадает с первым state следующего. cumcount нумерует строки группы с нуля, отсюда + 1.'
+- p: |
+    Трассировка на примере:
+
+    | user | state | новая серия | run_id | run_length |
+    |---|---|---|---|---|
+    | A | x | да | 1 | 1 |
+    | A | x | нет | 1 | 2 |
+    | A | y | да | 2 | 1 |
+    | A | x | да | 3 | 1 |
+    | B | y | да | 4 | 1 |
+    | B | y | нет | 4 | 2 |
+- diagram: |
+    flowchart TB
+      A["sort_values: user, seq"] --> B["start = первая строка user<br/>или state ≠ предыдущий"]
+      B --> C["run_id = start.cumsum()"]
+      C --> D["groupby(run_id).cumcount() + 1"]
+      D --> E["вернуть порядок по _pos"]
+  caption: Флаги границ → номер серии → позиция внутри серии.
+- p: 'Предыдущий state берётся через groupby("user")["state"].shift(): у первой строки пользователя он пустой, и сравнение с пропуском может дать NA, поэтому результат ne дополняется fillna(False), а начало серии всё равно гарантирует флаг first. Если нужна длина всей серии, а не текущая позиция в ней, вместо cumcount используйте groupby(run_id).transform("size"). Сложность O(n log n) из-за сортировки, остальное — O(n).'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def run_lengths(df):
+        x = df.assign(_pos=range(len(df))).sort_values(["user", "seq"])
+        g = x.groupby("user")
+        first = g.cumcount().eq(0)
+        changed = x["state"].ne(g["state"].shift()).fillna(False)
+        run_id = (first | changed).cumsum()  # сквозной номер серии
+        x["run_length"] = (x.groupby(run_id).cumcount() + 1).astype("Int64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.Series(["A", "A", "A", "A", "B", "B"], dtype="string"),
+        "seq": pd.Series([1, 2, 3, 4, 1, 2], dtype="Int64"),
+        "state": pd.Series(["x", "x", "y", "x", "y", "y"], dtype="string"),
+    })
+    res = run_lengths(df)
+    print(res["run_length"].tolist())
+    assert res["run_length"].tolist() == [1, 2, 1, 1, 1, 2]
+    assert run_lengths(df.iloc[:0]).empty
   lang: python
-- warning: Группировка только по state объединит раздельные серии одного значения. Имена _pos зарезервировано.
+- warning: 'Группировка только по state склеит раздельные серии: для A третья x получит 3 вместо 1. Сравнение с предыдущей строкой без группировки по user перенесёт state одного пользователя на другого. Если state может быть NA, заранее договоритесь, считаются ли два пропуска подряд одной серией. Предполагается, что во входе нет столбца _pos.'
+- h: Что спросит интервьюер
+- p: |
+    - **Самая длинная серия каждого состояния у пользователя?** Длина серии через transform("size"), затем groupby([user, state]).max().
+    - **Серия по датам без пропусков дней?** Начало серии — когда разница с предыдущей датой больше одного дня.
+    - **То же в SQL?** row_number() OVER (PARTITION BY user ORDER BY seq) минус row_number() по (user, state) даёт ключ серии.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumcount.html

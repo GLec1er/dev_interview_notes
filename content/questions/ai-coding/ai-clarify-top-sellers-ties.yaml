@@ -22,9 +22,9 @@ question:
   lang: python
 - p: Перечислите вопросы, реализуйте функцию и объясните, что ассистент выберет «по умолчанию» и какие тесты это покажут.
 answer:
-- p: 'В «топ-N» четыре скрытых вопроса: что делать при равенстве на границе (включать всех, обрезать произвольно или по правилу), суммировать ли повторные строки, что значит `n` больше числа товаров и меньше нуля. Особенно коварны ничьи: без явного правила результат зависит от порядка входа и меняется между запусками. Решение здесь — детерминированный ключ сортировки и тест, который его фиксирует.'
+- p: 'В «топ-N» четыре скрытых вопроса: что делать при равенстве на границе (включать всех, обрезать произвольно или по правилу), суммировать ли повторные строки, что значит `n` больше числа товаров и меньше нуля. Особенно коварны ничьи: без явного правила результат зависит от порядка входных строк, а он часто не гарантирован (например, выборка из БД без `ORDER BY`), и отчёт меняется между запусками. Решение здесь — детерминированный ключ сортировки и тест, который его фиксирует.'
 - h: Контракт вместо расплывчатой фразы
-- p: '- Ничьи: при равной сумме выше стоит название, меньшее по алфавиту; результат всегда ровно `n` элементов (ничьи на границе не раздувают список).
+- p: '- Ничьи: при равной сумме выше стоит название, меньшее по алфавиту; результат содержит ровно `min(n, число товаров)` элементов (ничьи на границе не раздувают список).
 
     - Суммирование по названию — до сортировки.
 
@@ -33,10 +33,25 @@ answer:
     - Сложность O(m log m) по числу товаров; для очень больших `m` и малых `n` подойдёт `heapq.nsmallest` с тем же ключом.
 
     - Если продукту нужно «все, кто делит последнее место», это другой контракт, и вопрос о нём надо задать явно.'
+- h: Контракт против сортировки «только по сумме»
+- p: 'Вход `[("pear", 5), ("apple", 5), ("fig", 9)]`:
+
+
+    | Случай | Контракт | Только по сумме |
+
+    |---|---|---|
+
+    | n = 2 | fig 9, apple 5 | fig 9, pear 5 |
+
+    | n = 5 | fig, apple, pear | fig, pear, apple |
+
+    | n = 0 | `[]` | `[]` |
+
+    | n = −1 | `ValueError` | fig, pear |'
 - h: Сначала падающий тест
 - p: Здесь `top_sellers` отсутствует, поэтому все тесты красные; после реализации главными становятся `test_ties_break_by_name` и тест на отрицательное `n`. Если запускать вариант без тай-брейка, результат может зависеть от порядка строк, то есть тест на ничью проходит или нет в зависимости от входа — это и есть признак недоопределённости.
 - h: Минимальный патч
-- p: Ключ `(-сумма, название)` делает сортировку полностью детерминированной. Проверка `n < 0` перед срезом нужна, потому что `ranked[:-1]` отрицательный срез молча вернёт почти весь список.
+- p: Ключ `(-сумма, название)` делает сортировку полностью детерминированной. Проверка `n < 0` перед срезом нужна, потому что отрицательный срез `ranked[:-1]` молча вернёт почти весь список.
 - code: "def totals(sales):\n    out = {}\n    for name, qty in sales:\n        out[name] = out.get(name, 0) + qty\n    return out\n\n\ndef top_sellers(sales, n):\n    if n < 0:\n        raise ValueError(\"n must be >= 0\")\n    ranked = sorted(totals(sales).items(), key=lambda kv: (-kv[1], kv[0]))\n    return ranked[:n]\n"
   lang: python
 - h: Типичный неверный патч ассистента
@@ -46,8 +61,8 @@ answer:
 - h: Проверка запуском
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
 - code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef totals(sales):\n    out = {}\n    for name, qty in sales:\n        out[name] = out.get(name, 0) + qty\n    return out\n'''\n\n# --- верный патч\nGOOD = r'''\ndef totals(sales):\n    out = {}\n    for name, qty in sales:\n        out[name] = out.get(name, 0) + qty\n    return out\n\n\ndef top_sellers(sales, n):\n    if n < 0:\n        raise ValueError(\"n must be >= 0\")\n    ranked = sorted(totals(sales).items(), key=lambda kv: (-kv[1], kv[0]))\n    return ranked[:n]\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef totals(sales):\n    out = {}\n    for name, qty in sales:\n\
-    \        out[name] = out.get(name, 0) + qty\n    return out\n\n\ndef top_sellers(sales, n):\n    ranked = sorted(totals(sales).items(), key=lambda kv: -kv[1])\n    return ranked[:n]\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_sums_rows_per_product():\n    sales = [(\"pear\", 2), (\"fig\", 9), (\"pear\", 5)]\n    assert top_sellers(sales, 2) == [(\"fig\", 9), (\"pear\", 7)]\n\n\ndef test_ties_break_by_name():\n    sales = [(\"pear\", 5), (\"apple\", 5), (\"fig\", 9)]\n    assert top_sellers(sales, 2) == [(\"fig\", 9), (\"apple\", 5)]\n\n\ndef test_n_larger_than_products():\n    assert top_sellers([(\"a\", 1)], 5) == [(\"a\", 1)]\n\n\ndef test_n_zero_and_negative():\n    assert top_sellers([(\"a\", 1)], 0) == []\n    assert raises(ValueError, top_sellers, [(\"a\", 1)], -1)\n'''\n\nassert failed(ORIG, TESTS) == {'test_n_zero_and_negative',\
-    \ 'test_n_larger_than_products', 'test_sums_rows_per_product', 'test_ties_break_by_name'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_n_zero_and_negative', 'test_ties_break_by_name'}\nprint(\"ok\")\n"
+    \        out[name] = out.get(name, 0) + qty\n    return out\n\n\ndef top_sellers(sales, n):\n    ranked = sorted(totals(sales).items(), key=lambda kv: -kv[1])\n    return ranked[:n]\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_sums_rows_per_product():\n    sales = [(\"pear\", 2), (\"fig\", 9), (\"pear\", 5)]\n    assert top_sellers(sales, 2) == [(\"fig\", 9), (\"pear\", 7)]\n\n\ndef test_ties_break_by_name():\n    sales = [(\"pear\", 5), (\"apple\", 5), (\"fig\", 9)]\n    assert top_sellers(sales, 2) == [(\"fig\", 9), (\"apple\", 5)]\n\n\ndef test_n_larger_than_products():\n    assert top_sellers([(\"a\", 1)], 5) == [(\"a\", 1)]\n\n\ndef test_n_zero_and_negative():\n    assert top_sellers([(\"a\", 1)], 0) == []\n    assert raises(ValueError, top_sellers, [(\"a\", 1)], -1)\n'''\n\nassert failed(ORIG, TESTS) == {\n    'test_n_larger_than_products',\n\
+    \    'test_n_zero_and_negative',\n    'test_sums_rows_per_product',\n    'test_ties_break_by_name',\n}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_n_zero_and_negative', 'test_ties_break_by_name'}\nprint(\"ok\")\n"
   lang: python
   runnable: true
   expect: 'ok
@@ -61,6 +76,12 @@ answer:
     - Срезы с параметром от пользователя защищены от отрицательных значений.
 
     - Результат не зависит от порядка строк во входе.'
+- h: Уточняющие вопросы интервьюера
+- p: '- **А `Counter.most_common`?** Он упорядочивает равные значения по первому появлению — та же зависимость от порядка входа, что и у сортировки только по сумме.
+
+    - **Что если нужны все, кто делит последнее место?** Это другой контракт: список может быть длиннее `n`. В SQL это `RANK()` или `FETCH FIRST n ROWS WITH TIES` (PostgreSQL 13+).
+
+    - **Как быть, если товаров миллионы, а `n` маленькое?** `heapq.nsmallest(n, items, key=lambda kv: (-kv[1], kv[0]))` работает за O(m log n) и даёт тот же порядок, что полная сортировка.'
 - info: 'Промпт после уточнения: «Напиши top_sellers(sales, n): суммируй количества по названию, сортируй по убыванию суммы, при равенстве по названию по возрастанию, верни первые n пар (название, сумма). n=0 — пустой список, n<0 — ValueError. Тесты в файле».'
 - warning: Типичная ошибка — не спрашивать про ничьи. Тесты на «красивых» данных без равных значений проходят у любой реализации, а в проде ничьи случаются сразу и дают недетерминированные отчёты.
 sources:

@@ -6,31 +6,46 @@ companies: []
 question:
 - p: 'Таблица jobs(id, status, created_at) содержит 100 000 строк, из которых только каждая тысячная в статусе pending. Очередь читает самые старые ожидающие задания: WHERE status = ''pending'' ORDER BY created_at LIMIT 5. Создайте индекс, оптимальный для этого запроса, покажите план (EXPLAIN (COSTS OFF)) и проверьте, что частичный индекс более чем в 20 раз меньше обычного индекса по created_at.'
 answer:
-- p: Частичный индекс CREATE INDEX … (created_at) WHERE status = 'pending' содержит только 100 из 100 000 строк, поэтому крошечный и быстрый, и планировщик использует его для запросов, в WHERE которых есть такое же условие. Для запроса про статус done такой индекс не применим вообще.
-- h: Ход решения
-- p: 'Планировщик может использовать частичный индекс, только если условие запроса логически следует из предиката индекса; здесь это точное совпадение status = ''pending''. Индекс сразу возвращает строки в порядке created_at, поэтому LIMIT 5 останавливается после пяти элементов без сортировки. Для done частичный индекс бесполезен: он не хранит эти строки, и такой запрос обслуживается другим индексом либо последовательным сканированием. Размер полного индекса по created_at в сотни раз больше, значит, больше записей в кэше и дороже поддержка при вставках. После загрузки данных нужен ANALYZE, иначе статистика пустая и план может отличаться. Условие запроса с параметром ($1) не всегда подходит частичному индексу: при общем плане планировщик не знает значения, поэтому литерал в WHERE надёжнее.'
+- p: 'Нужен частичный индекс `CREATE INDEX … ON jobs (created_at) WHERE status = ''pending''`. В нём только 100 из 100 000 строк, причём уже в порядке created_at, поэтому план — Index Scan под Limit без сортировки и без фильтрации, а сам индекс в сотню с лишним раз меньше полного. Использовать его планировщик может только для запросов, условие которых гарантирует status = ''pending''.'
+- h: Как планировщик выбирает частичный индекс
+- p: 'Частичный индекс хранит только строки, для которых предикат истинен. Планировщик применит его, если сможет доказать, что WHERE запроса влечёт предикат индекса: здесь это буквальное совпадение `status = ''pending''`. Дальше индекс отдаёт ожидающие задания уже упорядоченными по created_at, и Limit останавливает чтение после пятой записи. Запрос про done этим индексом воспользоваться не может — таких строк в нём просто нет, — и уходит на полный индекс с фильтром.'
+- p: |
+    Сравнение индексов на этих данных:
+
+    | Индекс | Записей | Размер | Обслуживает |
+    |---|---|---|---|
+    | (created_at) | 100 000 | ≈ 2,2 МБ | любой status |
+    | (created_at) WHERE pending | 100 | 16 КБ | только pending |
+- p: 'Почему частичный индекс выгоден для очереди: он помещается в одну-две страницы и всегда в кэше; вставка выполненного задания (done) его не трогает; поиск «самых старых ожидающих» не проходит по миллионам завершённых записей. Для полного индекса по (status, created_at) план был бы тем же Index Scan, но индекс содержал бы все 100 000 строк.'
 - h: Запрос
-- code: 'CREATE TEMP TABLE jobs(id serial PRIMARY KEY, status text NOT NULL, created_at int NOT NULL);
-
+- code: |
+    CREATE TEMP TABLE jobs(id serial PRIMARY KEY, status text NOT NULL,
+                           created_at int NOT NULL);
     INSERT INTO jobs(status, created_at)
-
-    SELECT CASE WHEN g % 1000 = 0 THEN ''pending'' ELSE ''done'' END, g FROM generate_series(1, 100000) g;
-
-    CREATE INDEX jobs_pending_idx ON jobs(created_at) WHERE status = ''pending'';
-
+    SELECT CASE WHEN g % 1000 = 0 THEN 'pending' ELSE 'done' END, g
+    FROM generate_series(1, 100000) g;
+    CREATE INDEX jobs_pending_idx ON jobs(created_at) WHERE status = 'pending';
     CREATE INDEX jobs_full_idx ON jobs(created_at);
-
     ANALYZE jobs;
-
-    EXPLAIN (COSTS OFF) SELECT id FROM jobs WHERE status = ''pending'' ORDER BY created_at LIMIT 5;
-
-    SELECT pg_relation_size(''jobs_pending_idx'') * 20 < pg_relation_size(''jobs_full_idx'') AS partial_much_smaller;
-
-    '
+    EXPLAIN (COSTS OFF)
+    SELECT id FROM jobs WHERE status = 'pending' ORDER BY created_at LIMIT 5;
+    SELECT pg_relation_size('jobs_pending_idx') * 20 < pg_relation_size('jobs_full_idx')
+           AS partial_much_smaller;
+    -- запрос про done частичный индекс использовать не может
+    EXPLAIN (COSTS OFF)
+    SELECT id FROM jobs WHERE status = 'done' ORDER BY created_at LIMIT 5;
   lang: sql
   runnable: true
-  expect: "Limit\n  ->  Index Scan using jobs_pending_idx on jobs\nt\n"
-- warning: 'Частичный индекс не подходит запросам, чьё условие не следует из предиката индекса. Не полагайтесь на планы без ANALYZE: статистика влияет на выбор между индексом и последовательным сканированием.'
+  expect: "Limit\n  ->  Index Scan using jobs_pending_idx on jobs\nt\nLimit\n  ->  Index Scan using jobs_full_idx on jobs\n        Filter: (status = 'done'::text)\n"
+- p: 'В первом плане нет строки Filter: условие status = ''pending'' уже обеспечено предикатом индекса, перепроверять нечего. Во втором плане полный индекс отдаёт строки по created_at, а Filter отбрасывает редкие pending; done почти все, поэтому пять строк находятся сразу.'
+- warning: |
+    Ловушки частичных индексов:
+    - **Параметры.** `WHERE status = $1` в подготовленном запросе: для generic plan значение неизвестно, и доказать совпадение с предикатом нельзя. Надёжнее литерал в тексте запроса.
+    - **Другая запись условия.** `lower(status) = 'pending'` планировщик с предикатом не свяжет: он доказывает импликацию по простым правилам для операторов, а не вычисляет выражения.
+    - **UPDATE status.** Столбец из предиката индекса участвует в HOT-проверке: смена pending → done не может быть HOT-обновлением, требует новых записей во всех индексах таблицы и оставляет мёртвые версии для VACUUM.
+    - **Статистика.** Без ANALYZE после загрузки планировщик оценивает селективность наугад и может выбрать другой план.
+- info: 'Уточняющие вопросы: как несколько воркеров берут задания без двойной обработки (`SELECT … FOR UPDATE SKIP LOCKED LIMIT 5` поверх того же индекса); почему не индекс по status (низкая селективность у done, а для pending частичный индекс компактнее); чем частичный уникальный индекс отличается от обычного (уникальность только среди строк предиката).'
 sources:
 - https://www.postgresql.org/docs/15/indexes-partial.html
 - https://www.postgresql.org/docs/15/sql-explain.html
+- https://www.postgresql.org/docs/15/sql-select.html#SQL-FOR-UPDATE-SHARE

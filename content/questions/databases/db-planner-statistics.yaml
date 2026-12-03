@@ -6,13 +6,72 @@ companies: []
 question:
   - p: "Откуда планировщик знает, сколько строк вернёт условие? Что делать, если оценки неверны?"
 answer:
-  - p: "Планировщик не выполняет запрос, а оценивает его по статистике таблиц: общее число строк, доля NULL, число различных значений, наиболее частые значения (MCV), гистограмма значений и корреляция с физическим порядком. Статистику собирает `ANALYZE` (вручную или autovacuum). Неточная статистика ведёт к плохим планам."
-  - h: "Как считается селективность"
-  - p: "Для `col = const` берётся доля из MCV-списка либо 1/n_distinct; для диапазона используется гистограмма. Условия по нескольким столбцам по умолчанию считаются независимыми, и селективности перемножаются. Для коррелированных столбцов (город и индекс, страна и язык) это даёт сильное занижение оценки."
-  - code: "SELECT attname, n_distinct, most_common_vals\nFROM pg_stats\nWHERE tablename = 'orders' AND attname = 'status';\n\n-- статистика по связанным столбцам\nCREATE STATISTICS orders_city_zip (dependencies) ON city, zip FROM orders;\nANALYZE orders;\n"
+  - p: "Планировщик PostgreSQL не выполняет запрос заранее, а **оценивает** его: по статистике таблицы считает селективность условий (какая доля строк пройдёт), из неё — ожидаемое число строк, а затем стоимость каждого варианта плана в условных единицах. Статистику собирает `ANALYZE` (вручную или через autovacuum) по случайной выборке строк. Если статистика устарела или не учитывает связь между столбцами, оценка строк ошибается в разы, и планировщик выбирает не тот индекс, не тот порядок или не тот алгоритм соединения."
+  - h: "Путь от статистики до плана"
+  - diagram: |
+      flowchart TB
+        A["ANALYZE: выборка<br/>300 × statistics_target строк"] --> B["pg_statistic<br/>(смотреть через pg_stats)"]
+        B --> C["Селективность условий"]
+        D["pg_class: reltuples, relpages"] --> E["Оценка числа строк"]
+        C --> E
+        E --> F["Стоимость каждого пути:<br/>seq scan, index scan, join"]
+        F --> G["План с минимальной стоимостью"]
+        G --> H["EXPLAIN ANALYZE:<br/>rows оценка vs факт"]
+    caption: "Ошибка в оценке строк на нижнем уровне плана умножается на каждом соединении выше."
+  - h: "Что лежит в статистике"
+  - p: |-
+      По каждому столбцу `ANALYZE` сохраняет несколько характеристик (видны в `pg_stats`), а размер таблицы берётся из `pg_class`:
+
+      | Поле | Что хранит | Для каких условий |
+      |---|---|---|
+      | `null_frac` | доля NULL | `IS NULL` |
+      | `n_distinct` | число различных | `=` вне MCV, `GROUP BY` |
+      | `most_common_vals` | частые значения и доли | `=`, `IN` |
+      | `histogram_bounds` | границы корзин | `<`, `>`, `BETWEEN` |
+      | `correlation` | порядок на диске | цена index scan |
+  - p: "Как из этого получается число строк:\n- `col = const`: если значение есть в MCV — берётся его частота; иначе остаток долей делится поровну на прочие различные значения: (1 − Σ частот MCV − null_frac) / (n_distinct − число MCV).\n- `col < const`: доля корзин гистограммы левее константы (с интерполяцией внутри корзины) плюс вклад MCV.\n- `A AND B`: селективности **перемножаются**, как будто столбцы независимы; `A OR B` = s(A) + s(B) − s(A)·s(B).\n- Нет статистики или условие по выражению (`lower(email) = ...`): подставляются константы по умолчанию, например 0,5% строк для равенства и треть для неравенства.\n\nСтоимость считается в единицах «последовательное чтение страницы = 1»: `random_page_cost` = 4, `cpu_tuple_cost` = 0,01 и т. д. Поэтому `seq scan` стоит примерно relpages + 0,01 × reltuples, а индексный доступ дешевле только при малой доле строк или хорошей `correlation`."
+  - h: "Пример: коррелированные столбцы"
+  - p: "В таблице адресов почтовый индекс однозначно определяет город. Планировщик этого не знает и перемножает доли: 1% × 1% = 0,01%, то есть 1 строка вместо 100. Расширенная статистика `dependencies` сообщает ему о функциональной зависимости:"
+  - code: |
+      CREATE TEMP TABLE addr AS
+      SELECT g AS id, g % 100 AS city, g % 100 AS zip
+      FROM generate_series(1, 10000) g;
+      -- достаём оценку строк из EXPLAIN
+      CREATE FUNCTION pg_temp.est(q text) RETURNS int LANGUAGE plpgsql AS $$
+      DECLARE plan json;
+      BEGIN
+        EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan;
+        RETURN (plan -> 0 -> 'Plan' ->> 'Plan Rows')::int;
+      END $$;
+      SELECT 'no stats', pg_temp.est('SELECT * FROM addr WHERE city = 1');
+      ANALYZE addr;
+      SELECT 'city=1', pg_temp.est('SELECT * FROM addr WHERE city = 1');
+      SELECT 'city=1 and zip=1',
+             pg_temp.est('SELECT * FROM addr WHERE city = 1 AND zip = 1');
+      CREATE STATISTICS addr_city_zip (dependencies) ON city, zip FROM addr;
+      ANALYZE addr;
+      SELECT 'with dependencies',
+             pg_temp.est('SELECT * FROM addr WHERE city = 1 AND zip = 1');
+      SELECT 'actual', count(*) FROM addr WHERE city = 1 AND zip = 1;
     lang: sql
-  - p: "Что делать при плохих оценках: выполнить `ANALYZE`; увеличить `default_statistics_target` или `ALTER TABLE ... ALTER COLUMN ... SET STATISTICS` для столбца с неравномерным распределением; создать расширенную статистику (`CREATE STATISTICS`); упростить условия."
-  - warning: "После массовой загрузки или изменения доли данных запустите `ANALYZE` вручную: autovacuum может не успеть, а новая временная таблица вообще не имеет статистики до первого ANALYZE."
+    runnable: true
+    expect: "no stats|56\ncity=1|100\ncity=1 and zip=1|1\nwith dependencies|100\nactual|100\n"
+  - p: |-
+      Итог прогона:
+
+      | Ситуация | Оценка | Факт |
+      |---|---|---|
+      | без ANALYZE, `city = 1` | 56 | 100 |
+      | после ANALYZE, `city = 1` | 100 | 100 |
+      | `city = 1 AND zip = 1` | 1 | 100 |
+      | + `CREATE STATISTICS` | 100 | 100 |
+  - p: "Ошибка «1 вместо 100» безобидна в одиночном запросе, но если эта таблица участвует в соединении, планировщик выберет Nested Loop в расчёте на одну строку и выполнит внутреннюю часть сто раз (а на реальных объёмах — миллион)."
+  - h: "Что делать, если оценки неверны"
+  - p: "1. Сравнить `rows` (оценка) и `actual rows` в `EXPLAIN (ANALYZE, BUFFERS)` и найти **самый нижний** узел, где они расходятся в разы.\n2. Выполнить `ANALYZE` таблицы: статистика могла устареть после массовой загрузки или удаления.\n3. Для неравномерного распределения увеличить выборку: `ALTER TABLE t ALTER COLUMN c SET STATISTICS 1000` (по умолчанию `default_statistics_target` = 100) и снова `ANALYZE`.\n4. Для связанных столбцов — `CREATE STATISTICS` с видами `dependencies`, `ndistinct` (для `GROUP BY` по нескольким столбцам) или `mcv` (частые комбинации, с PostgreSQL 12).\n5. Для условий по выражению — индекс по выражению или статистика по выражению (`CREATE STATISTICS ... ON (lower(email)) FROM t`, с PostgreSQL 14): обе собирают статистику для `lower(email)`.\n6. Если `n_distinct` оценивается плохо (большие таблицы, выборка мала), его можно задать вручную: `ALTER COLUMN ... SET (n_distinct = ...)`."
+  - warning: "Autovacuum не анализирует временные таблицы вовсе, а для партиционированной таблицы не собирает статистику по родителю — только по партициям. После массовой загрузки, создания временной таблицы или резкой смены распределения данных запускайте `ANALYZE` вручную, иначе запросы будут планироваться по устаревшим или дефолтным оценкам. Отключать методы через `enable_nestloop = off` — диагностический приём, а не лечение: он ломает и те запросы, где Nested Loop правильный."
+  - info: "Уточняющие вопросы: почему `ORDER BY created_at LIMIT 10` с фильтром может выбрать скан индекса по `created_at` и читать всю таблицу (планировщик считает, что подходящие строки распределены равномерно); чем generic-план подготовленного запроса отличается от custom (оценки без знания параметров); как оцениваются соединения (по `n_distinct` и MCV обоих столбцов); сколько строк читает `ANALYZE` (300 × statistics_target, то есть 30 000 при значении по умолчанию)."
 sources:
   - https://www.postgresql.org/docs/15/planner-stats.html
+  - https://www.postgresql.org/docs/15/row-estimation-examples.html
   - https://www.postgresql.org/docs/15/sql-createstatistics.html
+  - https://www.postgresql.org/docs/15/view-pg-stats.html

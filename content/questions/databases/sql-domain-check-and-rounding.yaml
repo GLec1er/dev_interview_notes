@@ -6,35 +6,71 @@ companies: []
 question:
 - p: 'Нужен переиспользуемый тип «процент» от 0 до 100 с двумя знаками. Создайте домен над numeric(5,2) с проверкой диапазона, используйте его в таблице discounts и проверьте вставки 15.5, 120, NULL и 100.004. Покажите, что именно сохранено. Пример: значение 100.004 принимается и хранится как 100.00, потому что округление выполняется до проверки; а NULL проходит проверку.'
 answer:
-- p: CREATE DOMAIN percent AS numeric(5,2) CHECK (VALUE >= 0 AND VALUE <= 100) задаёт тип с ограничением, которое применяется везде, где домен используется. CHECK не отвергает NULL, для запрета NULL нужен NOT NULL в домене или столбце.
+- p: "`CREATE DOMAIN percent AS numeric(5,2) CHECK (VALUE >= 0 AND VALUE <= 100)` создаёт тип с ограничением, которое проверяется везде, где домен используется: в столбцах, приведениях, параметрах функций. Две ловушки: значение сначала округляется до двух знаков и только потом проверяется (поэтому 100.004 проходит как 100.00), а CHECK не отвергает NULL."
 - h: Ход решения
-- p: Домен — тип с общим набором ограничений, поэтому правило объявляется один раз и применяется во всех таблицах. Приведение значения к numeric(5,2) выполняется до проверки CHECK, поэтому 100.004 округляется до 100.00 и проходит, а 100.006 стало бы 100.01 и было бы отвергнуто. CHECK возвращает истину для NULL (неизвестно не нарушает ограничение), поэтому NULL принимается, если не добавлен NOT NULL. Изменение домена затрагивает все столбцы, поэтому для эволюции правил его меняют через ALTER DOMAIN … ADD CONSTRAINT … NOT VALID с последующей проверкой. Альтернатива — отдельные CHECK в каждой таблице, которые проще, но размножаются.
+- diagram: |
+    flowchart TB
+      A["Входное значение"] --> B["Приведение к numeric(5,2):<br/>100.004 → 100.00"]
+      B -->|"больше 999.99"| E["Ошибка 22003:<br/>numeric field overflow"]
+      B --> C["CHECK домена:<br/>0 ≤ VALUE ≤ 100"]
+      C -->|"true или NULL"| D["Значение принято"]
+      C -->|"false"| F["Ошибка 23514:<br/>check_violation"]
+  caption: "Сначала базовый тип с точностью и масштабом, затем ограничения домена."
+- p: "Почему так:\n- При записи значения в домен PostgreSQL сначала приводит его к базовому типу с модификатором `numeric(5,2)`, а это округление до двух знаков после запятой. Ограничение видит уже округлённое значение: 100.004 → 100.00 проходит, 100.006 → 100.01 отвергается.\n- Слишком большое число (1000) не доходит до CHECK: `numeric(5,2)` вмещает не больше 999.99, и ошибка будет другой — переполнение (SQLSTATE 22003), а не нарушение CHECK (23514). Обработчик ошибок должен ловить обе.\n- CHECK считается выполненным, если выражение истинно **или NULL**. Сравнение `NULL >= 0` даёт NULL, поэтому NULL проходит. Запрет NULL — отдельным `NOT NULL`."
+- p: |
+    Что происходит с тестовыми значениями:
+
+    | Ввод | После округления | Итог |
+    |---|---|---|
+    | 15.5 | 15.50 | сохранено |
+    | 120 | 120.00 | CHECK: отказ |
+    | NULL | NULL | сохранено |
+    | 100.004 | 100.00 | сохранено |
+    | 100.006 | 100.01 | CHECK: отказ |
+    | 1000 | — | переполнение |
 - code: |
     CREATE DOMAIN percent AS numeric(5,2) CHECK (VALUE >= 0 AND VALUE <= 100);
     CREATE TEMP TABLE discounts(id int PRIMARY KEY, pct percent);
-    CREATE TEMP TABLE log(id serial, step text, result text);
+    CREATE TEMP TABLE log(n serial, step text, result text);
+
     DO $$
+    DECLARE
+      inputs text[] := ARRAY['15.5', '120', NULL, '100.004', '100.006', '1000'];
+      i int;
     BEGIN
-      BEGIN INSERT INTO discounts VALUES (1, 15.5); INSERT INTO log(step, result) VALUES ('15.5', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('15.5', 'rejected'); END;
-      BEGIN INSERT INTO discounts VALUES (2, 120); INSERT INTO log(step, result) VALUES ('120', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('120', 'rejected'); END;
-      BEGIN INSERT INTO discounts VALUES (3, NULL); INSERT INTO log(step, result) VALUES ('NULL', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('NULL', 'rejected'); END;
-      BEGIN INSERT INTO discounts VALUES (4, 100.004); INSERT INTO log(step, result) VALUES ('100.004', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('100.004', 'rejected'); END;
+      FOR i IN 1 .. array_length(inputs, 1) LOOP
+        BEGIN
+          INSERT INTO discounts VALUES (i, inputs[i]::numeric);
+          INSERT INTO log(step, result)
+          VALUES (coalesce(inputs[i], 'NULL'), 'inserted');
+        EXCEPTION
+          WHEN check_violation THEN
+            INSERT INTO log(step, result) VALUES (inputs[i], 'rejected: check');
+          WHEN numeric_value_out_of_range THEN
+            INSERT INTO log(step, result) VALUES (inputs[i], 'rejected: overflow');
+        END;
+      END LOOP;
     END $$;
-    INSERT INTO log(step, result) SELECT 'stored', string_agg(id || '=' || coalesce(pct::text,'null'), ',' ORDER BY id) FROM discounts;
-    SELECT step, result FROM log ORDER BY id;
+
+    INSERT INTO log(step, result)
+    SELECT 'stored',
+           string_agg(id || '=' || coalesce(pct::text, 'null'), ',' ORDER BY id)
+    FROM discounts;
+    SELECT step, result FROM log ORDER BY n;
   lang: sql
   runnable: true
   expect: |
     15.5|inserted
-    120|rejected
+    120|rejected: check
     NULL|inserted
     100.004|inserted
+    100.006|rejected: check
+    1000|rejected: overflow
     stored|1=15.50,3=null,4=100.00
-- warning: 'Округление numeric(p, s) происходит до CHECK: пограничные значения могут проходить. CHECK не запрещает NULL.'
+- h: Домен или CHECK в каждой таблице
+- p: "Домен объявляет правило один раз: все столбцы типа `percent` во всех таблицах проверяются одинаково, а функция с параметром `percent` отвергнет 120 ещё при вызове. Отдельные CHECK в таблицах проще читать и менять точечно, но правило размножается и со временем расходится. Менять правило домена безопаснее в два шага: `ALTER DOMAIN percent ADD CONSTRAINT … NOT VALID` (проверяются только новые значения), затем `ALTER DOMAIN percent VALIDATE CONSTRAINT …` для существующих данных во всех столбцах."
+- warning: "Если нужна строгая проверка без молчаливого округления (100.004 должно отвергаться), объявите домен над `numeric` без модификатора и добавьте в CHECK условие `VALUE = round(VALUE, 2)`. NOT NULL внутри домена документация не рекомендует: например, внешнее соединение может выдать NULL в столбце доменного типа, обойдя ограничение. Надёжнее ставить NOT NULL на столбец."
+- info: "Уточняющие вопросы интервьюера: почему 100.004 прошло, а 1000 упало с другой ошибкой; как запретить NULL; что произойдёт с уже сохранёнными данными при добавлении ограничения в домен (без NOT VALID PostgreSQL проверит все столбцы домена и откажет при первом нарушении)."
 sources:
 - https://www.postgresql.org/docs/15/sql-createdomain.html
 - https://www.postgresql.org/docs/15/datatype-numeric.html

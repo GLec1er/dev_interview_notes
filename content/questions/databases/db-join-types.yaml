@@ -6,13 +6,57 @@ companies: []
 question:
   - p: "Объясните INNER, LEFT, RIGHT, FULL и CROSS JOIN на примере."
 answer:
-  - p: "JOIN объединяет строки двух таблиц по условию. `INNER JOIN` возвращает только совпавшие пары. `LEFT JOIN` сохраняет все строки левой таблицы, подставляя NULL, если справа пары нет. `RIGHT` симметричен ему. `FULL JOIN` сохраняет строки обеих сторон. `CROSS JOIN` даёт декартово произведение без условия."
-  - h: "Пример"
-  - code: "CREATE TABLE a (id int);\nCREATE TABLE b (id int);\nINSERT INTO a VALUES (1), (2), (3);\nINSERT INTO b VALUES (2), (3), (4);\nSELECT kind, n FROM (\n  SELECT 'inner' AS kind, count(*) AS n FROM a JOIN b USING (id)\n  UNION ALL SELECT 'left', count(*) FROM a LEFT JOIN b USING (id)\n  UNION ALL SELECT 'full', count(*) FROM a FULL JOIN b USING (id)\n  UNION ALL SELECT 'cross', count(*) FROM a CROSS JOIN b\n) s ORDER BY n, kind;\n"
+  - p: "JOIN объединяет строки двух таблиц по условию. `INNER JOIN` возвращает только пары, для которых условие истинно. `LEFT JOIN` сохраняет все строки левой таблицы и подставляет NULL, если справа пары нет; `RIGHT JOIN` — то же для правой. `FULL JOIN` сохраняет строки обеих сторон, а `CROSS JOIN` даёт декартово произведение без условия."
+  - h: "Как это работает"
+  - p: "Удобно думать так: `CROSS JOIN` строит все пары строк, `INNER JOIN` оставляет из них те, где условие `ON` истинно. Внешние соединения (`LEFT`, `RIGHT`, `FULL`) после этого **добавляют обратно** строки, которые не нашли ни одной пары, заполняя столбцы другой стороны значениями NULL. Отсюда главное правило: строк в `LEFT JOIN` не меньше, чем в левой таблице, но может быть больше, если у строки несколько пар."
+  - p: |
+      Таблица `a` содержит id 1, 2, 3, таблица `b` — id 2, 3, 4. Соединяем по `id` (∅ — NULL):
+
+      | JOIN | Пары (a.id, b.id) | Строк |
+      |---|---|---|
+      | INNER | 2-2, 3-3 | 2 |
+      | LEFT | 1-∅, 2-2, 3-3 | 3 |
+      | RIGHT | 2-2, 3-3, ∅-4 | 3 |
+      | FULL | 1-∅, 2-2, 3-3, ∅-4 | 4 |
+      | CROSS | все 3 × 3 пары | 9 |
+  - code: |
+      CREATE TABLE a (id int);
+      CREATE TABLE b (id int);
+      INSERT INTO a VALUES (1), (2), (3);
+      INSERT INTO b VALUES (2), (3), (4);
+      SELECT kind, n FROM (
+        SELECT 'inner' AS kind, count(*) AS n FROM a JOIN b USING (id)
+        UNION ALL SELECT 'left', count(*) FROM a LEFT JOIN b USING (id)
+        UNION ALL SELECT 'full', count(*) FROM a FULL JOIN b USING (id)
+        UNION ALL SELECT 'cross', count(*) FROM a CROSS JOIN b
+      ) s ORDER BY n, kind;
     lang: sql
     runnable: true
     expect: "inner|2\nleft|3\nfull|4\ncross|9\n"
-  - p: "Частые задачи: «найти строки без пары» решается `LEFT JOIN ... WHERE b.id IS NULL` (anti-join), либо `NOT EXISTS`. Условие на правую таблицу в `WHERE` превращает `LEFT JOIN` фактически в `INNER`, поэтому такие условия переносят в `ON`."
-  - warning: "JOIN по неуникальному ключу умножает строки: сумма по результату может быть завышена. Перед агрегацией проверяйте кардинальность связи или агрегируйте в подзапросе."
+  - h: "Условие в ON или в WHERE"
+  - p: "Для `INNER JOIN` разницы нет. Для `LEFT JOIN` есть: условие в `ON` решает, какие строки справа считать парой, а `WHERE` фильтрует уже готовый результат. Строки без пары имеют NULL в правых столбцах, и условие вида `o.status = 'paid'` в `WHERE` их отбрасывает — `LEFT JOIN` молча превращается в `INNER`."
+  - code: |
+      CREATE TABLE customers (id int PRIMARY KEY, name text);
+      CREATE TABLE orders (id int, customer_id int, status text);
+      INSERT INTO customers VALUES (1, 'Ann'), (2, 'Bob');
+      INSERT INTO orders VALUES (10, 1, 'paid'), (11, 1, 'new'), (12, 2, 'new');
+      -- условие в ON: клиент без оплаченных заказов остаётся с нулём
+      SELECT c.name, count(o.id) AS paid
+      FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'paid'
+      GROUP BY c.name ORDER BY c.name;
+      -- условие в WHERE: строка Bob с NULL отсеивается, LEFT стал INNER
+      SELECT c.name, count(o.id) AS paid
+      FROM customers c LEFT JOIN orders o ON o.customer_id = c.id
+      WHERE o.status = 'paid'
+      GROUP BY c.name ORDER BY c.name;
+    lang: sql
+    runnable: true
+    expect: "Ann|1\nBob|0\nAnn|1\n"
+  - p: "Обратите внимание на `count(o.id)`, а не `count(*)`: у Bob строка соединения есть, но `o.id` в ней NULL, поэтому `count(*)` дал бы 1."
+  - h: "Частые приёмы"
+  - p: "- **Anti-join** — «строки без пары»: `LEFT JOIN b ... WHERE b.id IS NULL` или `NOT EXISTS (SELECT 1 FROM b WHERE b.id = a.id)`.\n- **Semi-join** — «есть хотя бы одна пара», без размножения строк: `EXISTS` или `IN`.\n- **Self join**: таблица соединяется сама с собой через разные алиасы, например сотрудник и его руководитель.\n- `USING (id)` склеивает одноимённые столбцы в один, `NATURAL JOIN` соединяет по всем одноимённым столбцам сразу и ломается, когда в таблицу добавят столбец с совпавшим именем.\n- `RIGHT JOIN` всегда можно переписать как `LEFT`, поменяв таблицы местами; на практике пишут `LEFT`, так легче читать."
+  - warning: "JOIN по неуникальному ключу умножает строки: если у клиента три заказа и два адреса, `JOIN` обеих таблиц даст шесть строк, и `sum(total)` окажется завышен вдвое. Перед агрегацией проверяйте кардинальность связи или агрегируйте каждую таблицу в подзапросе. Ещё одна ловушка: `NOT IN (SELECT b.id ...)` не вернёт ни одной строки, если среди `b.id` есть NULL; для anti-join надёжнее `NOT EXISTS`."
+  - info: "Уточняющие вопросы интервьюера: сколько строк даст `LEFT JOIN`, если справа у строки три пары (три, а не одна); чем `JOIN` отличается от `UNION` (склеивает столбцы, а не строки); как найти клиентов без заказов тремя способами и какой из них безопасен при NULL."
 sources:
   - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-JOIN
+  - https://www.postgresql.org/docs/15/functions-subquery.html

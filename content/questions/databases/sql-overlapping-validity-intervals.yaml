@@ -6,19 +6,55 @@ companies: []
 question:
 - p: 'В contracts(contract_id int primary key, customer_id int not null, starts date not null, ends date not null) хранятся полуоткрытые интервалы [starts, ends), starts < ends. Найдите пары разных договоров одного клиента, которые имеют непустое пересечение; возвращайте меньший ID первым, сортировка по двум ID. Пример: [1,5) и [4,7) пересекаются; [1,5) и [5,8) только соприкасаются и не пересекаются. Договоры разных клиентов не сравниваются.'
 answer:
-- p: Соедините таблицу саму с собой по customer_id и условию a.contract_id < b.contract_id. Полуоткрытые интервалы пересекаются именно тогда, когда a.starts < b.ends и b.starts < a.ends.
+- p: 'Соедините таблицу саму с собой по customer_id с условием a.contract_id < b.contract_id: оно убирает пару договора с собой и зеркальный дубль (2,1). Полуоткрытые интервалы [s1, e1) и [s2, e2) пересекаются ровно тогда, когда s1 < e2 и s2 < e1; то же самое коротко записывается оператором диапазонов `daterange(...) && daterange(...)`.'
 - h: Ход решения
-- p: 'Порядок идентификаторов убирает пару договора с самим собой и зеркальные дубликаты. Неравенства исключают ситуацию, когда один интервал заканчивается до начала другого или ровно в его начале. Строгий знак существенен для полуоткрытого контракта: общая граница не содержит общей точки. Вложенный интервал и одинаковые границы также правильно считаются пересечением. Поля дат и клиента по условию NOT NULL; если вместо ends разрешён NULL как бесконечность, необходимо явно изменить выражение, поскольку сравнение с NULL не истинно. Для крупных таблиц можно исследовать индекс диапазонов GiST и план выполнения, но приведённое решение ясно выражает правило.'
-- code: 'CREATE TEMP TABLE contracts(contract_id int primary key, customer_id int not null, starts date not null, ends date not null, CHECK(starts < ends));
+- p: 'Интервалы не пересекаются, только если один заканчивается не позже начала другого: e1 ≤ s2 или e2 ≤ s1. Отрицание даёт s1 < e2 и s2 < e1. Строгий знак важен для полуоткрытых интервалов: договор [1, 5) действует до конца 4-го числа, а [5, 8) начинается 5-го, общей точки у них нет. Вложенные интервалы и интервалы с одинаковыми границами корректно считаются пересечением — отдельно их разбирать не нужно.'
+- p: |
+    Пары договоров клиента 1 (даты — числа января):
 
-    INSERT INTO contracts VALUES (1,1,''2026-01-01'',''2026-01-05''),(2,1,''2026-01-04'',''2026-01-07''),(3,1,''2026-01-05'',''2026-01-08''),(4,2,''2026-01-01'',''2026-01-06'');
+    | Пара | Интервалы | s1 < e2 | s2 < e1 | Итог |
+    |---|---|---|---|---|
+    | 1, 2 | [1,5) и [4,7) | 1 < 7 | 4 < 5 | да |
+    | 1, 3 | [1,5) и [5,8) | 1 < 8 | 5 < 5 нет | нет |
+    | 2, 3 | [4,7) и [5,8) | 4 < 8 | 5 < 7 | да |
 
-    SELECT a.contract_id,b.contract_id FROM contracts a JOIN contracts b ON a.customer_id=b.customer_id AND a.contract_id<b.contract_id AND a.starts<b.ends AND b.starts<a.ends ORDER BY a.contract_id,b.contract_id;'
+    Договор 4 принадлежит клиенту 2 и ни с кем не сравнивается.
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE contracts(
+      contract_id int PRIMARY KEY, customer_id int NOT NULL,
+      starts date NOT NULL, ends date NOT NULL, CHECK (starts < ends)
+    );
+    INSERT INTO contracts VALUES
+      (1, 1, '2026-01-01', '2026-01-05'), (2, 1, '2026-01-04', '2026-01-07'),
+      (3, 1, '2026-01-05', '2026-01-08'), (4, 2, '2026-01-01', '2026-01-06');
+    SELECT a.contract_id, b.contract_id
+    FROM contracts a
+    JOIN contracts b
+      ON a.customer_id = b.customer_id
+     AND a.contract_id < b.contract_id
+     AND a.starts < b.ends AND b.starts < a.ends
+    ORDER BY a.contract_id, b.contract_id;
+    -- то же через диапазоны: daterange по умолчанию полуоткрытый [)
+    SELECT 'range', a.contract_id, b.contract_id
+    FROM contracts a
+    JOIN contracts b
+      ON a.customer_id = b.customer_id
+     AND a.contract_id < b.contract_id
+     AND daterange(a.starts, a.ends) && daterange(b.starts, b.ends)
+    ORDER BY 2, 3;
+    -- NULL как верхняя граница диапазона означает «бессрочно»
+    SELECT daterange('2026-01-01', NULL) && daterange('2030-01-01', '2030-02-01');
   lang: sql
   runnable: true
-  expect: '1|2
-
-    2|3'
-- warning: Условие <= вместо < ошибочно включит соприкасающиеся интервалы. Самосоединение может породить квадратичное число пар, если все интервалы одного клиента перекрываются.
+  expect: |
+    1|2
+    2|3
+    range|1|2
+    range|2|3
+    t
+- p: 'Бессрочные договоры — частый уточняющий вопрос. Если ends может быть NULL («действует до отмены»), то `a.starts < b.ends` для NULL даёт NULL, и бессрочный договор молча выпадает из всех пар. Варианты: сравнивать с `coalesce(ends, ''infinity'')` (у типа date есть значение infinity) или перейти на диапазоны, где NULL в границе означает неограниченность, — `daterange(starts, ends) && …` обработает его правильно.'
+- warning: 'Условие `<=` вместо `<` ошибочно засчитает соприкасающиеся договоры, а `a.contract_id <> b.contract_id` выведет каждую пару дважды. Самосоединение квадратично по числу договоров одного клиента; на больших данных помогает индекс по (customer_id, starts) или GiST-индекс по `daterange(starts, ends)`, а запретить пересечения можно ограничением `EXCLUDE USING gist (customer_id WITH =, daterange(starts, ends) WITH &&)` (нужно расширение btree_gist).'
 sources:
 - https://www.postgresql.org/docs/15/rangetypes.html
+- https://www.postgresql.org/docs/15/functions-range.html

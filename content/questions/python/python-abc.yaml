@@ -7,18 +7,51 @@ question:
   - p: "Что такое abc.ABC и @abstractmethod? Чем ABC отличается от Protocol?"
 answer:
   - p: "Класс с метаклассом `ABCMeta` (проще: наследник `abc.ABC`) может объявлять абстрактные методы. Нельзя создать экземпляр, пока подкласс не переопределит их все: ошибка возникает при инстанцировании, а не при определении. Так фиксируют обязательный контракт для наследников."
-  - code: "from abc import ABC, abstractmethod\n\nclass Storage(ABC):\n    @abstractmethod\n    def save(self, key, value): ...\n\n    @abstractmethod\n    def load(self, key): ...\n\n    def save_many(self, items):\n        for k, v in items.items():\n            self.save(k, v)\n\nclass Memory(Storage):\n    def __init__(self):\n        self.d = {}\n    def save(self, key, value):\n        self.d[key] = value\n    def load(self, key):\n        return self.d[key]\n\nclass Half(Storage):\n    def save(self, key, value): ...\n\nm = Memory()\nm.save_many({\"a\": 1})\nprint(m.load(\"a\"))\ntry:\n    Half()\nexcept TypeError as e:\n    print(\"cannot instantiate\")\n"
+  - h: "Как это устроено"
+  - p: "При создании класса `ABCMeta` собирает имена методов с флагом `__isabstractmethod__` (его ставит `@abstractmethod`), добавляет к ним не переопределённые абстрактные методы родителей и кладёт результат в `cls.__abstractmethods__`. `object.__new__` проверяет это множество: если оно не пустое, вызов `Cls()` падает с `TypeError`. Поэтому «недоделанный» подкласс объявить можно, а создать его объект нельзя."
+  - diagram: |
+      classDiagram
+        class Storage {
+          <<abstract>>
+          +save(key, value)*
+          +load(key)*
+          +save_many(items)
+        }
+        class Memory {
+          +save(key, value)
+          +load(key)
+        }
+        class Half {
+          +save(key, value)
+        }
+        Storage <|-- Memory
+        Storage <|-- Half
+    caption: "Memory реализует оба абстрактных метода и инстанцируется. У Half в __abstractmethods__ остался load, поэтому Half() падает с TypeError."
+  - code: "from abc import ABC, abstractmethod\n\nclass Storage(ABC):\n    @abstractmethod\n    def save(self, key, value): ...\n\n    @abstractmethod\n    def load(self, key): ...\n\n    def save_many(self, items):\n        for k, v in items.items():\n            self.save(k, v)\n\nclass Memory(Storage):\n    def __init__(self):\n        self.d = {}\n    def save(self, key, value):\n        self.d[key] = value\n    def load(self, key):\n        return self.d[key]\n\nclass Half(Storage):\n    def save(self, key, value): ...\n\nm = Memory()\nm.save_many({\"a\": 1})\nprint(m.load(\"a\"))\nprint(sorted(Half.__abstractmethods__))\ntry:\n    Half()\nexcept TypeError as e:\n    print(\"cannot instantiate\")\n"
     lang: python
     runnable: true
-    expect: "1\ncannot instantiate"
+    expect: "1\n['load']\ncannot instantiate"
+  - p: "Конкретный метод `save_many` в базовом классе опирается на абстрактные: это паттерн «шаблонный метод». ABC задаёт и обязательную часть контракта, и общую реализацию поверх неё."
   - h: "Виртуальные подклассы и протоколы"
-  - p: "`ABC.register(cls)` объявляет класс «виртуальным» подклассом без наследования, и `isinstance` начинает возвращать `True`. Многие ABC из `collections.abc` (`Iterable`, `Sized`) проверяют структуру через `__subclasshook__`."
+  - p: "`Storage.register(cls)` объявляет класс «виртуальным» подклассом без наследования, и `isinstance`/`issubclass` начинают возвращать `True`. Проверки наличия методов при этом нет, и методы ABC такой класс не получает. Многие ABC из `collections.abc` (`Iterable`, `Sized`, `Hashable`) проверяют структуру через `__subclasshook__`: класс с `__len__` считается `Sized` без всякого наследования."
   - code: "from collections.abc import Sized, Iterable\n\nclass Bag:\n    def __len__(self):\n        return 3\n\nprint(isinstance(Bag(), Sized), isinstance(Bag(), Iterable))\nprint(isinstance([], Iterable))\n"
     lang: python
     runnable: true
     expect: "True False\nTrue"
-  - info: "`typing.Protocol` даёт структурную типизацию для статических анализаторов: достаточно иметь нужные методы, без наследования. ABC это номинальная типизация и проверка в рантайме; Protocol с `@runtime_checkable` проверяет только наличие атрибутов."
-  - warning: "Абстрактный метод может иметь реализацию, и потомок вызовет её через `super()`. Абстрактными можно делать и `property`, и `classmethod` (порядок декораторов: `@classmethod` сверху, `@abstractmethod` ниже)."
+  - p: |
+      Сравнение ABC и `typing.Protocol`:
+
+      | | ABC | Protocol |
+      |---|---|---|
+      | Типизация | номинальная | структурная |
+      | Наследование | нужно или `register` | не нужно |
+      | Где проверка | рантайм, при `Cls()` | mypy/pyright |
+      | `isinstance` | да | с `@runtime_checkable` |
+      | Общий код | можно дать в базе | обычно нет |
+  - info: "`typing.Protocol` удобен, когда классы чужие и наследовать их от вашей базы нельзя: достаточно иметь нужные методы. Protocol с `@runtime_checkable` в `isinstance` проверяет только наличие атрибутов, а не сигнатуры и типы."
+  - warning: "Абстрактный метод может иметь реализацию, и потомок вызовет её через `super()`. Абстрактными можно делать и `property`, и `classmethod`: `@abstractmethod` должен быть самым внутренним декоратором (`@property` или `@classmethod` сверху). Старые `abstractproperty` и `abstractclassmethod` устарели. Без метакласса `ABCMeta` декоратор `@abstractmethod` ничего не запрещает."
+  - p: "Уточняющие вопросы интервьюера: почему ошибка возникает при создании объекта, а не класса; что даёт `register` и чем он опасен; когда выбрать Protocol вместо ABC; можно ли добавить абстрактный метод классу после его создания (нет, `__abstractmethods__` уже вычислен, нужен `abc.update_abstractmethods` из 3.10)."
 sources:
   - https://docs.python.org/3/library/abc.html
   - https://peps.python.org/pep-3119/
+  - https://peps.python.org/pep-0544/

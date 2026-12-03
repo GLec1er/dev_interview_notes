@@ -15,24 +15,118 @@ question:
 
     - Пример: `[db]\nhost = a\nurl = x\n  y` -> `{''db'': {''host'': ''a'', ''url'': ''x y''}}`.'
 answer:
-- p: 'Построчный проход с двумя переменными состояния — текущая секция и последний ключ. Каждая строка классифицируется по первому символу: комментарий, продолжение, заголовок секции, пара ключ-значение. Время O(длина текста), память O(результат); номер строки берётся из `enumerate(..., 1)`.'
+- p: |-
+    Один построчный проход с двумя переменными состояния: текущая секция `sec` и последний ключ `last`, к которому может прилипнуть продолжение. Каждая строка классифицируется по первому символу (пусто, комментарий, продолжение, секция, пара), номер строки берётся из `enumerate(lines, 1)` по исходному тексту. Время O(длина текста), память O(результат).
+- h: Классификация строк
+- p: |-
+    Порядок проверок важен: пустые строки и комментарии отсеиваются раньше продолжения, поэтому строка `  # note` с отступом — комментарий, а не часть значения.
+
+    | Строка | Вид | Действие |
+    |---|---|---|
+    | пустая или пробелы | пусто | пропустить |
+    | `#` или `;` | комментарий | пропустить |
+    | отступ пробелом/табом | продолжение | дописать к `last` |
+    | `[name]` | секция | `sec = name`, `last = None` |
+    | `key = value` | пара | записать, `last = key` |
+    | всё остальное | ошибка | `IniError(n, ...)` |
 - h: Состояние и инварианты
-- p: '`sec` — имя текущей секции или `None` до первой секции, `last` — последний ключ текущей секции, к которому может присоединиться продолжение. Заголовок секции сбрасывает `last`, чтобы продолжение не прилипло к ключу прошлой секции. Инвариант: каждое значение в результате принадлежит ровно одной секции и ключу, а ошибка всегда содержит номер строки в исходном тексте, а не в очищенном от комментариев.'
-- h: Краевые случаи
-- p: 'Значение с `=` внутри (`a = b=c`): делите по первому `=` через `partition`. Пустое значение (`key =`) допустимо. Строка из одних пробелов — пустая. Файл без завершающего перевода строки и с `\r\n` (`splitlines` справляется). Комментарии в середине многострочного значения не должны рвать продолжение. Регистр ключей — решение, которое нужно проговорить (здесь сохраняется как есть).'
-- h: Типичные ошибки
-- p: 'Номера строк считаются после фильтрации пустых — сообщение указывает не туда. Дубликат ключа молча перетирает значение: в конфигурации это скрытая ошибка. `split(''='')` ломает значения со знаком равенства. Продолжение определяется по `strip()` вместо первого символа, и отступ перестаёт быть признаком.'
-- h: Вариации
-- p: 'Встроенные комментарии `key = v  # note`, кавычки и экранирование, интерполяция `%(name)s`, секции по умолчанию, режим сбора всех ошибок вместо первой. Для настоящих задач есть `configparser`, но в интервью проверяют именно умение аккуратно вести состояние.'
+- p: |-
+    `sec` — имя текущей секции или `None` до первой секции; `last` — последний ключ текущей секции. Заголовок секции сбрасывает `last`, иначе продолжение после `[b]` прилипнет к ключу из `[a]`. Инварианты: каждое значение принадлежит ровно одной паре «секция, ключ»; номер в ошибке — номер строки в исходном тексте, а не в очищенном от комментариев.
+
+    Трассировка примера `[db]`, `host = a`, `url = x`, `  y`:
+
+    | № | Строка | sec | last | Эффект |
+    |---|---|---|---|---|
+    | 1 | `[db]` | db | — | `db = {}` |
+    | 2 | `host = a` | db | host | host = a |
+    | 3 | `url = x` | db | url | url = x |
+    | 4 | отступ и `y` | db | url | url = x y |
+- h: Краевые случаи и решения
+- p: |-
+    - Значение со знаком равенства (`name = my=app`): делим по первому `=` через `partition`, а не `split('=')`.
+    - Пустое значение (`key =`) допустимо; продолжение пустого значения не должно начинаться с пробела: `k =` и `  x` дают `x`, а не ` x`.
+    - `\r\n` нормализуем в `\n`. Делим через `split('\n')`, а не `splitlines()`: тот режет ещё и по `\x0c`, `\x1c`, U+2028 и сбивает нумерацию относительно редактора.
+    - Пустая строка и комментарий внутри многострочного значения его не обрывают — это решение, его стоит проговорить.
+    - Регистр ключей сохраняется как есть (`configparser` по умолчанию приводит ключи к нижнему регистру).
 - h: Реализация и тесты
-- code: "class IniError(Exception):\n    def __init__(self, line, msg): super().__init__(f\"line {line}: {msg}\"); self.line = line\ndef parse_ini(text):\n    data, sec, last = {}, None, None\n    for n, raw in enumerate(text.splitlines(), 1):\n        if not raw.strip() or raw.lstrip()[0] in \"#;\": continue\n        if raw[0] in \" \\t\":\n            if last is None: raise IniError(n, \"continuation without key\")\n            data[sec][last] += \" \" + raw.strip(); continue\n        line = raw.strip()\n        if line.startswith(\"[\"):\n            name = line[1:-1].strip() if line.endswith(\"]\") else \"\"\n            if not name: raise IniError(n, \"bad section header\")\n            if name in data: raise IniError(n, \"duplicate section\")\n            sec, last = name, None; data[sec] = {}; continue\n        if sec is None: raise IniError(n, \"key outside section\")\n        k, eq, v = line.partition(\"=\")\n        k = k.strip()\n        if not eq or not k: raise IniError(n, \"\
-    expected key = value\")\n        if k in data[sec]: raise IniError(n, f\"duplicate key {k}\")\n        data[sec][k] = v.strip(); last = k\n    return data\nsrc = \"# top\\n[db]\\nhost = a\\nurl = x\\n  y\\n\\n; c\\n[app]\\nname = my=app\\nempty =\\n\"\nassert parse_ini(src) == {\"db\": {\"host\": \"a\", \"url\": \"x y\"}, \"app\": {\"name\": \"my=app\", \"empty\": \"\"}}\nassert parse_ini(\"\") == {} and parse_ini(\"[a]\\r\\nk=v\\r\\n\") == {\"a\": {\"k\": \"v\"}}\nfor text, line in [(\"k = v\", 1), (\"[a]\\n[a]\", 2), (\"[a]\\nk=1\\nk=2\", 3), (\"[a]\\nnovalue\", 2),\n                   (\"[]\", 1), (\"[a\", 1), (\"[a]\\n= v\", 2), (\"  cont\", 1), (\"[a]\\nk=1\\n[b]\\n  cont\", 4), (\"[a]\\n\\n# c\\n\\nbad\", 5)]:\n    try: parse_ini(text); assert False, text\n    except IniError as e: assert e.line == line, (text, e.line)\nprint(\"ok\")\n"
+- code: |
+    class IniError(Exception):
+        def __init__(self, line, msg):
+            super().__init__(f"line {line}: {msg}")
+            self.line = line
+
+
+    def parse_ini(text):
+        data, sec, last = {}, None, None
+        lines = text.replace("\r\n", "\n").split("\n")  # не splitlines(): см. выше
+        for n, raw in enumerate(lines, 1):  # n — номер строки в исходном тексте
+            stripped = raw.strip()
+            if not stripped or stripped[0] in "#;":
+                continue  # пустая строка или комментарий
+            if raw[0] in " \t":  # продолжение значения
+                if last is None:
+                    raise IniError(n, "continuation without key")
+                cur = data[sec][last]
+                data[sec][last] = f"{cur} {stripped}" if cur else stripped
+                continue
+            if stripped.startswith("["):
+                closed = stripped.endswith("]") and len(stripped) > 1
+                name = stripped[1:-1].strip() if closed else ""
+                if not name:
+                    raise IniError(n, "bad section header")
+                if name in data:
+                    raise IniError(n, "duplicate section")
+                sec, last = name, None  # новая секция обрывает продолжение
+                data[sec] = {}
+                continue
+            if sec is None:
+                raise IniError(n, "key outside section")
+            key, eq, value = stripped.partition("=")  # делим по первому '='
+            key = key.strip()
+            if not eq or not key:
+                raise IniError(n, "expected key = value")
+            if key in data[sec]:
+                raise IniError(n, f"duplicate key {key}")
+            data[sec][key] = value.strip()
+            last = key
+        return data
+
+
+    src = "# top\n[db]\nhost = a\nurl = x\n  y\n\n; c\n[app]\nname = my=app\nempty =\n"
+    assert parse_ini(src) == {
+        "db": {"host": "a", "url": "x y"},
+        "app": {"name": "my=app", "empty": ""},
+    }
+    assert parse_ini("") == {}
+    assert parse_ini("[a]\r\nk=v\r\n") == {"a": {"k": "v"}}
+    assert parse_ini("[a]\nk =\n  x\n  # note\n\ty") == {"a": {"k": "x y"}}
+
+    bad = [
+        ("k = v", 1), ("[a]\n[a]", 2), ("[a]\nk=1\nk=2", 3), ("[a]\nnovalue", 2),
+        ("[]", 1), ("[a", 1), ("[a]\n= v", 2), ("  cont", 1),
+        ("[a]\nk=1\n[b]\n  cont", 4), ("[a]\n\n# c\n\nbad", 5),
+    ]
+    for text, line in bad:
+        try:
+            parse_ini(text)
+            raise AssertionError(text)
+        except IniError as e:
+            assert e.line == line, (text, e.line)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- warning: 'Не считайте номера строк после удаления пустых и комментариев, не разбивайте по `=` без ограничения числа делений и не позволяйте повторному ключу молча затирать прежний. Отдельная ловушка — продолжение значения после заголовка новой секции: `last` обязан сбрасываться.'
+  expect: |
+    ok
+- p: |-
+    Тесты покрывают каждую ветку классификации: значение со знаком `=`, пустое значение и его продолжение, `\r\n`, комментарий внутри многострочного значения и по одной ошибке каждого вида. Последний случай (`bad` на 5-й строке после пустых строк и комментария) ловит подсчёт номеров после фильтрации.
+- warning: |-
+    Типичные ошибки: считать номера строк после удаления пустых и комментариев (сообщение указывает не туда); делить по `=` без ограничения; позволять повторному ключу молча затирать прежний — в конфигурации это скрытый баг; определять продолжение по `strip()` вместо первого символа; не сбрасывать `last` на заголовке новой секции.
+- h: Вопросы интервьюера
+- p: |-
+    - Как поддержать встроенные комментарии `key = v  # note`, кавычки и экранирование?
+    - Как собрать все ошибки, а не падать на первой (список ошибок и продолжение разбора)?
+    - Интерполяция `%(name)s` и секция по умолчанию, как в `configparser`.
+    - Почему в реальном коде лучше взять `configparser`: в интервью проверяют именно аккуратное ведение состояния, а не знание библиотеки.
 sources:
 - https://docs.python.org/3/library/configparser.html
 - https://docs.python.org/3/library/stdtypes.html#str.partition

@@ -6,13 +6,117 @@ companies: []
 question:
 - p: Дан неориентированный граф из n вершин и список разных рёбер без петель; затем перечислены различные рёбра, которые по одному удаляются. После каждого удаления верните число компонент связности. Все удаляемые рёбра присутствуют во входе, порядок концов не важен. Пример n=3, edges=[(0,1),(1,2)], removals=[(0,1),(1,2)] → [2,3]. При пустом списке удалений верните [].
 answer:
-- p: 'Обработайте удаления в обратном порядке: сначала объедините рёбра, оставшиеся после всех удалений, затем перед добавлением каждого удалённого ребра запишите текущее число компонент.'
-- h: Инвариант и сложность
-- p: DSU легко объединяет компоненты, но не умеет эффективно разделять их при удалении. Если мысленно начать с графа после всех удалений и возвращать рёбра в обратном порядке, перед возвратом i-го ребра состояние совпадает с графом после первых i удалений исходного порядка. Записываем число компонент до каждого обратного добавления и переворачиваем ответы. Объединение разных корней уменьшает число компонент на один, ребро внутри компоненты его не меняет. Нормализация пары концов делает (u,v) и (v,u) одним неориентированным ребром. Время O((n+m+q) α(n)) амортизированно, память O(n+m+q).
-- code: "def after_removals(n,edges,removals):\n    def key(edge):\n        return tuple(sorted(edge))\n    removed = {key(e) for e in removals}\n    parent = list(range(n))\n    size = [1]*n\n    count = n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n    def union(a,b):\n        nonlocal count\n        a,b = find(a),find(b)\n        if a != b:\n            if size[a] < size[b]:\n                a,b = b,a\n            parent[b] = a\n            size[a] += size[b]\n            count -= 1\n    for edge in edges:\n        if key(edge) not in removed:\n            union(*edge)\n    out = []\n    for edge in reversed(removals):\n        out.append(count)\n        union(*edge)\n    return out[::-1]\n\nassert after_removals(3,[(0,1),(1,2)],[(0,1),(1,2)]) == [2,3]\nassert after_removals(3,[(0,1),(1,2),(0,2)],[(1,0)]) == [1]\nassert after_removals(2,[(0,1)],[]) == []\nprint('ok')"
+- p: 'Удалять рёбра из DSU нельзя, зато добавлять — почти бесплатно, поэтому обрабатываем запросы офлайн в обратном порядке. Строим DSU по рёбрам, которые останутся после всех удалений, затем идём по удалениям с конца: записываем текущее число компонент и возвращаем ребро объединением. Перевёрнутый список записей и есть ответ; время O((n + m + q)·α(n)).'
+- h: Почему это работает
+- p: 'Пусть G_i — граф после первых i удалений. Обратный проход начинается с G_q (все удаления выполнены) и, возвращая удалённые рёбра с конца, проходит G_q → G_(q−1) → … → G_0. Перед возвратом i-го удалённого ребра мы находимся ровно в G_i, поэтому записанное в этот момент число компонент — ответ на i-й запрос. Объединение двух разных корней уменьшает счётчик на один, ребро внутри одной компоненты его не меняет. Нормализация пары концов (sorted) делает (u, v) и (v, u) одним ребром.'
+- diagram: |
+    flowchart TB
+      A["Рёбра минус удаляемые:<br/>union для каждого"] --> B["Берём удаление с конца"]
+      B --> C["Записываем count"]
+      C --> D["union(u, v): count − 1,<br/>если корни разные"]
+      D -->|ещё есть| B
+      D -->|все обработаны| E["Переворачиваем записи"]
+  caption: 'Обратный проход: удаление в прямом времени — это добавление в обратном, а добавление DSU умеет за α(n).'
+- p: |
+    Трассировка: n = 4, рёбра (0,1), (1,2), (2,3), удаления (1,2), затем (0,1). После всех удалений остаётся только (2,3), компонент 3.
+
+    | обратный шаг | записали | вернули ребро | count после |
+    |---|---|---|---|
+    | старт | — | (2,3) | 3 |
+    | 1 | 3 | (0,1) | 2 |
+    | 2 | 2 | (1,2) | 1 |
+
+    Записи [3, 2], после переворота ответ [2, 3]: после первого удаления две компоненты {0,1} и {2,3}, после второго — три.
+- h: Код
+- code: |
+    import random
+
+
+    def after_removals(n, edges, removals):
+        def key(e):
+            return tuple(sorted(e))
+
+        removed = {key(e) for e in removals}
+        parent = list(range(n))
+        size = [1] * n
+        count = n
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]  # сжатие пути (halving)
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            nonlocal count
+            a, b = find(a), find(b)
+            if a == b:
+                return
+            if size[a] < size[b]:  # меньшее дерево под большее
+                a, b = b, a
+            parent[b] = a
+            size[a] += size[b]
+            count -= 1
+
+        for e in edges:  # граф после всех удалений
+            if key(e) not in removed:
+                union(*e)
+        out = []
+        for e in reversed(removals):
+            out.append(count)  # состояние до возврата ребра
+            union(*e)
+        return out[::-1]
+
+
+    def brute(n, edges, removals):  # пересчёт DFS после каждого удаления
+        alive = {tuple(sorted(e)) for e in edges}
+        res = []
+        for e in removals:
+            alive.discard(tuple(sorted(e)))
+            g = [[] for _ in range(n)]
+            for u, v in alive:
+                g[u].append(v)
+                g[v].append(u)
+            seen, comps = set(), 0
+            for s in range(n):
+                if s in seen:
+                    continue
+                comps += 1
+                stack = [s]
+                seen.add(s)
+                while stack:
+                    for v in g[stack.pop()]:
+                        if v not in seen:
+                            seen.add(v)
+                            stack.append(v)
+            res.append(comps)
+        return res
+
+
+    assert after_removals(3, [(0, 1), (1, 2)], [(0, 1), (1, 2)]) == [2, 3]
+    assert after_removals(3, [(0, 1), (1, 2), (0, 2)], [(1, 0)]) == [1]
+    assert after_removals(2, [(0, 1)], []) == []
+    for _ in range(500):
+        n = random.randint(1, 7)
+        pairs = [(u, v) for u in range(n) for v in range(u + 1, n)]
+        edges = random.sample(pairs, random.randint(0, len(pairs)))
+        rem = random.sample(edges, random.randint(0, len(edges)))
+        assert after_removals(n, edges, rem) == brute(n, edges, rem)
+    print(after_removals(4, [(0, 1), (1, 2), (2, 3)], [(1, 2), (0, 1)]))
   lang: python
   runnable: true
-  expect: ok
-- warning: Алгоритм предполагает разные исходные рёбра и удаления. При кратных рёбрах необходимо учитывать их количество, а не только множество.
+  expect: |
+    [2, 3]
+- h: Сложность
+- p: |
+    | подход | время | память |
+    |---|---|---|
+    | BFS/DFS после каждого удаления | O(q·(n + m)) | O(n + m) |
+    | DSU в обратном порядке | O((n + m + q)·α(n)) | O(n + m + q) |
+
+    Оценка α(n) требует обеих эвристик: сжатия пути и объединения по размеру (или рангу). Только со сжатием пути получается амортизированно O(log n) на операцию.
+- warning: 'Алгоритм предполагает разные исходные рёбра и разные удаления. При кратных рёбрах нужно хранить кратность (Counter) и исключать ребро из начального графа, только если удаляются все его копии. Приём работает лишь офлайн: все запросы должны быть известны заранее.'
+- info: 'Частые продолжения: если добавления и удаления перемешаны и известны заранее, используют офлайн «разделяй и властвуй» по времени с DSU с откатами (без сжатия пути) за O(q log q log n). Полностью онлайн-связность с удалениями решается сложными структурами (Holm—de Lichtenberg—Thorup, O(log² n) амортизированно) и на собеседовании обычно только упоминается.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset
+- https://cp-algorithms.com/data_structures/disjoint_set_union.html

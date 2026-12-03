@@ -6,30 +6,69 @@ companies: []
 question:
 - p: 'В staging(customer, sku, qty) лежат строки будущих заказов: у клиента может быть несколько позиций. Создайте по одному заказу на клиента в orders(id serial, customer) и позиции в order_items(order_id, sku, qty) одним оператором, получив сгенерированные id через RETURNING, затем выведите число созданных заказов и позиций и итоги по клиентам. Пример: у клиента ann две позиции, у bob одна — два заказа и три позиции.'
 answer:
-- p: 'Используйте модифицирующие CTE: первый INSERT … RETURNING id, customer создаёт заказы, второй INSERT … SELECT соединяет staging с new_orders по клиенту и вставляет позиции с полученными id.'
-- h: Ход решения
-- p: 'Модифицирующие CTE выполняются в одном снимке данных, и результат RETURNING первого оператора доступен следующим, поэтому сгенерированные serial-значения можно использовать без отдельных запросов и без гонок. DISTINCT в первом INSERT гарантирует один заказ на клиента. Соединение USING (customer) связывает позиции с нужным заказом; если клиент в staging не уникален по смыслу (два заказа одного клиента), нужен отдельный ключ группировки. Всё выполняется атомарно: при ошибке откатывается и родитель, и дети. Внешний SELECT должен ссылаться на CTE, иначе его результат нельзя прочитать, хотя оператор всё равно будет выполнен.'
+- p: 'Используйте модифицирующие CTE (writable CTE): первый `INSERT … RETURNING id, customer` создаёт заказы и отдаёт сгенерированные id, второй `INSERT … SELECT` соединяет staging с этим результатом по клиенту и вставляет позиции. Всё выполняется одним оператором — атомарно и без отдельного запроса за id.'
+- h: Поток данных
+- diagram: |
+    flowchart TB
+      S["staging: ann pen, ann ink, bob pad"] --> A["new_orders: INSERT INTO orders<br/>SELECT DISTINCT customer"]
+      A -->|RETURNING id, customer| B["new_items: INSERT INTO order_items<br/>staging JOIN new_orders"]
+      S --> B
+      B --> C["главный SELECT:<br/>счётчики из обоих CTE"]
+  caption: "Id заказов передаются во вторую вставку только через RETURNING, а не через чтение таблицы orders."
+- h: Как это работает
+- p: |
+    - **RETURNING как источник данных.** Результат `RETURNING` первого CTE доступен следующим CTE и главному запросу как обычная таблица. Сгенерированные `serial`-значения берутся оттуда — без `currval`, без повторного поиска заказа по клиенту.
+    - **Один снимок.** Все части оператора видят один и тот же снимок данных и не видят изменений друг друга в таблицах. Поэтому `SELECT count(*) FROM orders` внутри того же оператора вернёт 0: новые заказы видны только через `new_orders`.
+    - **Внешний ключ** `order_items → orders` проверяется в конце оператора, когда родительские строки уже вставлены, поэтому вставка детей не падает.
+    - **Атомарность.** При ошибке в любой части откатывается весь оператор — и заказы, и позиции.
+    - **Выполнение гарантировано.** Модифицирующий CTE выполняется ровно один раз, даже если главный запрос его не читает; но без ссылки на него результат RETURNING никуда не попадёт.
+- p: |
+    Что получится на данных из примера:
+
+    | таблица | строки |
+    |---|---|
+    | orders | (1, ann), (2, bob) — порядок id не гарантирован |
+    | order_items | (1, pen, 2), (1, ink, 1), (2, pad, 5) |
+    | итог по клиентам | ann: 2 позиции, 3 шт.; bob: 1 позиция, 5 шт. |
+- h: Запрос
 - code: |
     CREATE TEMP TABLE orders(id serial PRIMARY KEY, customer text NOT NULL);
-    CREATE TEMP TABLE order_items(order_id int NOT NULL REFERENCES orders(id), sku text NOT NULL, qty int NOT NULL);
+    CREATE TEMP TABLE order_items(order_id int NOT NULL REFERENCES orders(id),
+                                  sku text NOT NULL, qty int NOT NULL);
     CREATE TEMP TABLE staging(customer text, sku text, qty int);
-    INSERT INTO staging VALUES ('ann','pen',2),('ann','ink',1),('bob','pad',5);
+    INSERT INTO staging VALUES ('ann','pen',2), ('ann','ink',1), ('bob','pad',5);
     WITH new_orders AS (
-      INSERT INTO orders(customer) SELECT DISTINCT customer FROM staging RETURNING id, customer
+      INSERT INTO orders(customer)
+      SELECT DISTINCT customer FROM staging
+      RETURNING id, customer
     ), new_items AS (
       INSERT INTO order_items(order_id, sku, qty)
-      SELECT o.id, s.sku, s.qty FROM staging s JOIN new_orders o USING (customer)
+      SELECT o.id, s.sku, s.qty
+      FROM staging s
+      JOIN new_orders o USING (customer)
       RETURNING order_id
     )
-    SELECT (SELECT count(*) FROM new_orders) AS orders_created, (SELECT count(*) FROM new_items) AS items_created;
-    SELECT o.customer, count(*) AS items, sum(i.qty) AS qty FROM orders o JOIN order_items i ON i.order_id = o.id GROUP BY o.customer ORDER BY o.customer;
+    SELECT (SELECT count(*) FROM new_orders) AS orders_created,
+           (SELECT count(*) FROM new_items)  AS items_created,
+           (SELECT count(*) FROM orders)     AS seen_in_orders;  -- снимок до вставки
+    SELECT o.customer, count(*) AS items, sum(i.qty) AS qty
+    FROM orders o
+    JOIN order_items i ON i.order_id = o.id
+    GROUP BY o.customer
+    ORDER BY o.customer;
   lang: sql
   runnable: true
   expect: |
-    2|3
+    2|3|0
     ann|2|3
     bob|1|5
-- warning: Если клиент в staging должен получить несколько заказов, соединение по клиенту размножит позиции. Результат RETURNING доступен только внутри того же оператора.
+- h: Когда ключа для связи нет
+- p: 'Связь детей с родителем здесь держится на том, что `customer` уникален среди новых заказов. Если одному клиенту нужно несколько заказов (например, по полю batch_id), соединяйте по этому составному ключу. Если естественного ключа нет вовсе, `INSERT … RETURNING` не поможет: он возвращает только колонки вставленной строки, а не колонки источника. Тогда заранее выдайте id из последовательности (`nextval(''orders_id_seq'')` в отдельном CTE с явным id для каждой группы) и вставляйте обе таблицы с уже известными id. В PostgreSQL 17+ можно также использовать `MERGE … RETURNING`, которому доступны колонки источника.'
+- warning: |
+    - Если клиент в staging должен получить несколько заказов, соединение только по `customer` размножит позиции: каждая позиция попадёт в каждый заказ клиента.
+    - Не пытайтесь во втором CTE читать `orders` напрямую — новых строк там не будет; используйте результат RETURNING.
+    - Порядок выполнения частей оператора не определён. Если две части меняют одну и ту же строку, итог непредсказуем; связь через RETURNING задаёт зависимость по данным и этой проблемы не создаёт.
+- info: 'Уточняющие вопросы интервьюера: почему внутри оператора не видно только что вставленных строк; когда проверяется внешний ключ; как связать детей с родителем без естественного ключа; чем это лучше цикла «вставить заказ, получить id, вставить позиции» в приложении (один round-trip, атомарность).'
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING
 - https://www.postgresql.org/docs/15/dml-returning.html

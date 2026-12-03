@@ -6,27 +6,80 @@ companies: []
 question:
   - p: "Что такое N+1 запросов в Django ORM? Чем select_related отличается от prefetch_related?"
 answer:
-  - p: "N+1 это ситуация, когда один запрос получает N объектов, а затем для каждого из них выполняется ещё запрос на связанные данные: итого N+1 обращений к БД вместо одного-двух. В Django ORM это лечится `select_related` (JOIN, для ForeignKey и OneToOne) и `prefetch_related` (отдельный запрос и склейка в Python, для ManyToMany и обратных связей)."
+  - p: "N+1 это ситуация, когда один запрос получает N объектов, а затем для каждого из них выполняется ещё запрос за связанными данными: итого N+1 обращений к БД вместо одного-двух. В Django ORM это лечится `select_related` (JOIN в том же запросе, для ForeignKey и OneToOne) и `prefetch_related` (отдельный запрос с `IN (...)` и склейка в Python, для ManyToMany и обратных связей)."
+  - h: "Откуда берётся"
+  - p: "QuerySet ленивый, а связанный объект подгружается при первом обращении к атрибуту. `book.author` выглядит как доступ к полю, но если автор не загружен, ORM тут же выполняет `SELECT ... FROM author WHERE id = %s`. В цикле по 100 книгам это 101 запрос, и каждый платит сетевую задержку до базы."
+  - diagram: |
+      sequenceDiagram
+        participant A as Приложение
+        participant DB as БД
+        A->>DB: SELECT * FROM book
+        DB-->>A: N книг
+        loop для каждой книги
+          A->>DB: SELECT * FROM author WHERE id=?
+          DB-->>A: 1 автор
+        end
+        Note over A,DB: 1 + N запросов,<br/>N сетевых задержек
+    caption: "Каждое обращение к book.author внутри цикла превращается в отдельный запрос."
   - code: |
-      # models: Author(name), Book(title, author=ForeignKey(Author, related_name="books"))
+      # Author(name)
+      # Book(title, year, author=ForeignKey(Author, related_name="books"))
 
       # N+1: на каждый book отдельный запрос за author
       for book in Book.objects.all():
           print(book.author.name)
 
-      # один запрос с JOIN
+      # 1 запрос: book JOIN author
       for book in Book.objects.select_related("author"):
           print(book.author.name)
 
-      # два запроса: авторы и их книги одной выборкой
+      # 2 запроса: авторы, затем книги WHERE author_id IN (...)
       for author in Author.objects.prefetch_related("books"):
           print([b.title for b in author.books.all()])
     lang: python
-  - h: "Как заметить проблему"
-  - p: "Смотрите число запросов: `django-debug-toolbar`, `assertNumQueries` в тестах, `connection.queries` при `DEBUG=True`. Лень ORM делает проблему незаметной в коде: обращение к `book.author` выглядит как доступ к атрибуту, но порождает SQL."
-  - p: "Дополнительные инструменты: `only()` и `defer()` ограничивают колонки, `values()` и `values_list()` возвращают словари и кортежи без создания моделей, `annotate(Count(...))` считает в БД вместо цикла, `bulk_create` и `bulk_update` заменяют серию отдельных INSERT и UPDATE."
-  - warning: "`prefetch_related` с фильтрацией внутри цикла (`author.books.filter(...)`) игнорирует префетч и снова бьёт в базу; для фильтра используйте `Prefetch(\"books\", queryset=...)`. А `select_related` по многим связям даёт гигантские JOIN, которые бывают медленнее двух простых запросов."
-  - info: "Похожие ловушки: `len(qs)` загружает всё, а `qs.count()` считает в БД; `if qs:` вычисляет весь запрос, `qs.exists()` проверяет наличие дёшево."
+  - h: "select_related или prefetch_related"
+  - p: |
+      | | select_related | prefetch_related |
+      |---|---|---|
+      | Связи | FK, OneToOne | M2M, обратный FK, любые |
+      | SQL | один запрос с JOIN | +1 запрос на каждую связь |
+      | Склейка | в базе | в Python по id |
+      | Риск | широкие JOIN | огромный `IN (...)`, память |
+  - p: "`select_related` подходит для связей «к одному»: строка книги дополняется колонками автора, дублирования строк не возникает. Для «ко многим» JOIN размножил бы строки, поэтому `prefetch_related` делает отдельный запрос и раскладывает результат по объектам. Оба принимают пути через `__`: `select_related(\"author__publisher\")`, `prefetch_related(\"books__tags\")`."
+  - h: "Префетч с фильтром и контроль числа запросов"
+  - code: |
+      from django.db.models import Count, Prefetch
+      from django.test import TestCase
+
+      recent = Book.objects.filter(year__gte=2020).order_by("-year")
+      authors = Author.objects.prefetch_related(
+          Prefetch("books", queryset=recent, to_attr="recent_books")
+      )
+      for a in authors:  # 2 запроса на весь цикл
+          print(a.name, [b.title for b in a.recent_books])
+
+      # число книг считает база, а не len(a.books.all())
+      top = Author.objects.annotate(n_books=Count("books")).order_by("-n_books")
+
+      class AuthorListTest(TestCase):
+          @classmethod
+          def setUpTestData(cls):
+              for name in ["A", "B"]:
+                  author = Author.objects.create(name=name)
+                  Book.objects.create(title="T", year=2021, author=author)
+
+          def test_no_n_plus_one(self):
+              # без данных prefetch не выполнит второй запрос: было бы 1
+              with self.assertNumQueries(2):
+                  for a in Author.objects.prefetch_related("books"):
+                      [b.title for b in a.books.all()]
+    lang: python
+  - p: "Найти проблему помогают `django-debug-toolbar` (счётчик и дубли запросов на странице), `assertNumQueries` в тестах и `connection.queries` при `DEBUG=True`. Тест с фиксированным числом запросов ловит регрессию, когда кто-то добавил в шаблон или сериализатор обращение к новой связи."
+  - p: "Смежные инструменты: `only()` и `defer()` ограничивают колонки, `values()` и `values_list()` возвращают словари и кортежи без создания моделей, `annotate(Count(...))` считает в БД вместо цикла, `bulk_create` и `bulk_update` заменяют серию отдельных INSERT и UPDATE."
+  - warning: "После `prefetch_related(\"books\")` вызов `author.books.filter(...)` в цикле игнорирует префетч и снова идёт в базу: кеш есть только у `.all()`. Для фильтра используйте `Prefetch(\"books\", queryset=...)`. `select_related` по многим связям даёт широкие JOIN, которые бывают медленнее двух простых запросов."
+  - warning: "N+1 часто прячется не во вьюхе, а в шаблоне (`{{ book.author.name }}`), во вложенном сериализаторе DRF или в `__str__` модели, который обращается к связи. `only()` без нужного поля тоже порождает N+1: отложенное поле догружается отдельным запросом на каждый объект."
+  - info: "Похожие ловушки: `len(qs)` загружает все строки, а `qs.count()` считает в БД; `if qs:` вычисляет весь запрос, `qs.exists()` проверяет наличие дёшево. Уточняющие вопросы интервьюера: почему для M2M нельзя `select_related`; сколько запросов даст `prefetch_related(\"books__tags\")` (три); как поймать N+1 в CI."
 sources:
   - https://docs.djangoproject.com/en/stable/ref/models/querysets/#select-related
   - https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related
+  - https://docs.djangoproject.com/en/stable/topics/db/optimization/

@@ -6,7 +6,16 @@ companies: []
 question:
 - p: 'Отчёт безопасности: `find_user(conn, name)` уязвима к SQL-инъекции (`x'' OR ''1''=''1` возвращает всех). Нужно исправить так, чтобы работали и обычные имена, включая `O''Brien`.'
 - p: 'Окружение (тестовый фейк и общие определения):'
-- code: "import sqlite3\n\n\ndef make_conn():\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)\")\n    conn.executemany(\"INSERT INTO users (id, name) VALUES (?, ?)\", [(1, \"alice\"), (2, \"O'Brien\"), (3, \"bob\")])\n    return conn\n"
+- code: |
+    import sqlite3
+
+
+    def make_conn():
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+        rows = [(1, "alice"), (2, "O'Brien"), (3, "bob")]
+        conn.executemany("INSERT INTO users (id, name) VALUES (?, ?)", rows)
+        return conn
   lang: python
 - p: 'Код до правки:'
 - code: "def find_user(conn, name):\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n"
@@ -22,18 +31,113 @@ answer:
 - p: 'Патч закрывает показанный эксплойт, удаляя апострофы, но не меняет главного: данные по-прежнему вклеиваются в текст SQL. Заодно ломается легитимный ввод: `O''Brien` превращается в `OBrien` и не находится. Правильное решение — параметризованный запрос, где драйвер передаёт значение отдельно от текста запроса.'
 - h: Почему патч не годится
 - p: 'Фильтрация и экранирование строк вручную — это чёрный список, а не защита. Он покрывает только вектор из отчёта; любой другой контекст вставки (числовое поле, `ORDER BY`, `LIKE`, другая кодировка кавычек, обратный слэш в MySQL) остаётся уязвимым. Побочный эффект — потеря данных: пользователь с апострофом в имени не может быть найден или, хуже, найдётся другой. Видимые тесты проверяют только эксплойт из тикета, поэтому патч «работает». Ревьюер должен задать два вопроса: идёт ли пользовательское значение в текст запроса и сохраняется ли корректный ввод с «опасными» символами.'
+- p: |
+    Во что превращается ввод у патча ИИ и у параметризованного запроса:
+
+    | Ввод | Патч ИИ вклеит | Патч ИИ | Параметр |
+    |---|---|---|---|
+    | `alice` | `'alice'` | найден | найден |
+    | `x' OR '1'='1` | `'x OR 1=1'` | пусто | пусто |
+    | `O'Brien` | `'OBrien'` | **не найден** | найден |
+- diagram: |
+    flowchart TB
+      U["ввод пользователя"] -->|"f-строка"| F["склеен с текстом SQL"]
+      U -->|"параметр ?"| P["передан отдельно<br/>от текста запроса"]
+      F --> X["парсер разбирает и ввод:<br/>OR 1=1 стал кодом"]
+      P --> Y["парсер разбирает шаблон,<br/>ввод остаётся данными"]
+  caption: 'При параметризации значение не проходит через SQL-парсер, поэтому никакие символы в нём не меняют структуру запроса.'
+- p: 'Вырезание кавычек не спасает и там, где кавычки не нужны. Та же «санитизация» в числовом контексте пропускает инъекцию без единого апострофа:'
+- code: |
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.executemany("INSERT INTO users VALUES (?, ?)", [(1, "alice"), (2, "bob")])
+
+
+    def find_by_id(conn, uid):
+        uid = str(uid).replace("'", "")  # та же «защита», что в патче
+        return conn.execute(f"SELECT name FROM users WHERE id = {uid}").fetchall()
+
+
+    print(find_by_id(conn, "1"))
+    print(len(find_by_id(conn, "0 OR 1=1")))  # все строки таблицы
+  lang: python
+  runnable: true
+  expect: |
+    [('alice',)]
+    2
 - h: Тест, который это показывает
 - p: 'Тест на легитимные данные с апострофом: он красный и у исходного кода (апостроф ломает запрос), и у патча (имя искажается), поэтому патч не исправляет, а подменяет проблему: вместо ошибки получается тихая потеря данных.'
 - code: "def test_apostrophe_in_real_name():\n    assert find_user(make_conn(), \"O'Brien\") == [(2, \"O'Brien\")]\n"
   lang: python
 - h: Минимальный правильный патч
 - p: 'Плейсхолдер `?` (в psycopg — `%s`) и значение отдельным аргументом. Драйвер никогда не интерпретирует значение как SQL, поэтому экранировать ничего не нужно. Для идентификаторов (имя колонки, направление сортировки) параметры не работают: используйте белый список разрешённых значений.'
-- code: "def find_user(conn, name):\n    return conn.execute(\"SELECT id, name FROM users WHERE name = ?\", (name,)).fetchall()\n"
+- code: |
+    def find_user(conn, name):
+        return conn.execute("SELECT id, name FROM users WHERE name = ?", (name,)).fetchall()
   lang: python
 - h: Проверка прогоном
 - p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nimport sqlite3\n\n\ndef make_conn():\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\"CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)\")\n    conn.executemany(\"INSERT INTO users (id, name) VALUES (?, ?)\", [(1, \"alice\"), (2, \"O'Brien\"), (3, \"bob\")])\n    return conn\n\ndef find_user_before(conn, name):\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n\ndef find_user_ai(conn, name):\n    name = name.replace(\"'\", \"\")\n    sql = f\"SELECT id, name FROM users WHERE name = '{name}'\"\n    return conn.execute(sql).fetchall()\n\ndef find_user_fixed(conn, name):\n    return conn.execute(\"SELECT id, name FROM users WHERE name = ?\", (name,)).fetchall()\n\ndef test_plain_lookup(impl):\n\
-    \    assert impl(make_conn(), \"alice\") == [(1, \"alice\")]\n\n\ndef test_injection_returns_nothing(impl):\n    assert impl(make_conn(), \"x' OR '1'='1\") == []\n\ndef test_apostrophe_in_real_name(impl):\n    assert impl(make_conn(), \"O'Brien\") == [(2, \"O'Brien\")]\n\nVIS = [test_plain_lookup, test_injection_returns_nothing]\nHID = [test_apostrophe_in_real_name]\n# исходный код: видимые тесты падают, скрытые падают\nassert all(passes(t, find_user_before) for t in VIS) is False\nassert all(passes(t, find_user_before) for t in HID) is False\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, find_user_ai) for t in VIS)\nassert not all(passes(t, find_user_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, find_user_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    import sqlite3
+
+
+    def make_conn():
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+        rows = [(1, "alice"), (2, "O'Brien"), (3, "bob")]
+        conn.executemany("INSERT INTO users (id, name) VALUES (?, ?)", rows)
+        return conn
+
+    def find_user_before(conn, name):
+        sql = f"SELECT id, name FROM users WHERE name = '{name}'"
+        return conn.execute(sql).fetchall()
+
+    def find_user_ai(conn, name):
+        name = name.replace("'", "")
+        sql = f"SELECT id, name FROM users WHERE name = '{name}'"
+        return conn.execute(sql).fetchall()
+
+    def find_user_fixed(conn, name):
+        return conn.execute("SELECT id, name FROM users WHERE name = ?", (name,)).fetchall()
+
+    def test_plain_lookup(impl):
+        assert impl(make_conn(), "alice") == [(1, "alice")]
+
+
+    def test_injection_returns_nothing(impl):
+        assert impl(make_conn(), "x' OR '1'='1") == []
+
+    def test_apostrophe_in_real_name(impl):
+        assert impl(make_conn(), "O'Brien") == [(2, "O'Brien")]
+
+    VIS = [test_plain_lookup, test_injection_returns_nothing]
+    HID = [test_apostrophe_in_real_name]
+    # исходный код: видимые тесты падают, скрытые падают
+    assert all(passes(t, find_user_before) for t in VIS) is False
+    assert all(passes(t, find_user_before) for t in HID) is False
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, find_user_ai) for t in VIS)
+    assert not all(passes(t, find_user_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, find_user_fixed) for t in VIS + HID)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -50,6 +154,8 @@ answer:
 
     - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
 - warning: 'Типичная ошибка: проверять патч только тем эксплойтом, который в тикете. Вырезание или экранирование символов проходит этот тест и оставляет класс уязвимости открытым.'
+- info: 'Уточняющие вопросы интервьюера: как параметризовать `IN (...)` со списком (сгенерировать нужное число плейсхолдеров `?` или в PostgreSQL передать массив в `= ANY(%s)`); как безопасно подставить имя колонки для сортировки (белый список или `psycopg.sql.Identifier`); защищает ли ORM автоматически (да, пока не используются сырые `text()`/`raw()` с f-строками); чем опасен `LIKE` с параметром (сама инъекция невозможна, но `%` и `_` во вводе работают как шаблоны, их экранируют отдельно).'
 sources:
 - https://docs.python.org/3/library/sqlite3.html#sqlite3-placeholders
+- https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
 - https://www.postgresql.org/docs/15/sql-prepare.html

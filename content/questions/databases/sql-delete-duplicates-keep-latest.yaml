@@ -6,27 +6,46 @@ companies: []
 question:
 - p: 'В contacts(id serial, email, name, updated_at) для некоторых email есть несколько записей. Удалите лишние так, чтобы для каждого email осталась одна запись с наибольшим updated_at; при равных updated_at остаётся запись с большим id. Верните число удалённых строк и затем оставшиеся записи, отсортированные по email. Пример: у a@x.io три записи, две из них с одинаковой датой — остаётся запись с большим id.'
 answer:
-- p: Пронумеруйте записи внутри email оконной функцией ROW_NUMBER() по (updated_at DESC, id DESC) и удалите все строки с номером больше 1. В PostgreSQL это удобно сделать через DELETE … USING ранжированного CTE с RETURNING, чтобы сразу посчитать удалённые.
+- p: "Нумеруем записи внутри каждого `email` через `row_number() OVER (PARTITION BY email ORDER BY updated_at DESC, id DESC)`: номер 1 получает самая свежая запись, а при равных `updated_at` — запись с большим `id`. Удаляем все строки с номером больше 1 одной командой `DELETE ... USING` ранжированного CTE, а `RETURNING` в модифицирующем CTE сразу даёт число удалённых."
 - h: Ход решения
-- p: 'Сначала ранжирование: строка с номером 1 — «победитель» группы. Тайбрейкер id DESC обязателен, иначе при равных updated_at победитель выбирается произвольно и результат может отличаться между запусками. DELETE … USING соединяет таблицу с CTE по id и удаляет только строки с rn > 1. Предложение RETURNING внутри CTE даёт набор удалённых строк, и внешний запрос считает их количество в той же команде. Модифицирующие CTE выполняются всегда, даже если на них нет ссылки, но чтобы увидеть счётчик, на CTE нужно сослаться. До удаления полезно выполнить тот же ранжирующий запрос как SELECT и просмотреть список; удаление выполняйте в транзакции. После очистки добавьте уникальное ограничение на email, чтобы дубли не возвращались.'
+- p: |
+    Ранжирование на данных примера:
+
+    | id | email | updated_at | rn | итог |
+    |---|---|---|---|---|
+    | 3 | a@x.io | 02-01 10:00 | 1 | остаётся |
+    | 2 | a@x.io | 02-01 10:00 | 2 | удалить |
+    | 1 | a@x.io | 01-01 10:00 | 3 | удалить |
+    | 4 | b@x.io | 01-05 09:00 | 1 | остаётся |
+    | 5 | c@x.io | 01-07 09:00 | 1 | остаётся |
+    | 6 | c@x.io | 01-06 09:00 | 2 | удалить |
+- p: "**Тайбрейкер обязателен.** У записей 2 и 3 одинаковый `updated_at`; без `id DESC` в `ORDER BY` победитель среди равных выбирается произвольно, и два запуска на одинаковых данных могут оставить разные строки. Ключ сортировки окна должен быть уникальным внутри раздела."
+- p: "**Как устроена команда.** `DELETE FROM contacts c USING ranked r WHERE r.id = c.id AND r.rn > 1` соединяет таблицу с ранжированием по первичному ключу и удаляет только проигравших. Ранжирование вычисляется по снимку данных на начало команды, поэтому удаление строк не влияет на нумерацию. `RETURNING c.id` внутри CTE `gone` отдаёт удалённые строки, и внешний `SELECT count(*)` считает их в той же команде. Модифицирующий CTE выполняется всегда, даже если на него не ссылаются, но чтобы увидеть счётчик, ссылка нужна."
 - code: |
-    CREATE TEMP TABLE contacts(id serial PRIMARY KEY, email text NOT NULL, name text NOT NULL, updated_at timestamp NOT NULL);
+    CREATE TEMP TABLE contacts(id serial PRIMARY KEY, email text NOT NULL,
+                               name text NOT NULL, updated_at timestamp NOT NULL);
     INSERT INTO contacts(email, name, updated_at) VALUES
-    ('a@x.io','Ann','2026-01-01 10:00'),
-    ('a@x.io','Ann B','2026-02-01 10:00'),
-    ('a@x.io','Ann C','2026-02-01 10:00'),
-    ('b@x.io','Bob','2026-01-05 09:00'),
-    ('c@x.io','Cy','2026-01-07 09:00'),
-    ('c@x.io','Cy Two','2026-01-06 09:00');
+      ('a@x.io', 'Ann',    '2026-01-01 10:00'),
+      ('a@x.io', 'Ann B',  '2026-02-01 10:00'),
+      ('a@x.io', 'Ann C',  '2026-02-01 10:00'),
+      ('b@x.io', 'Bob',    '2026-01-05 09:00'),
+      ('c@x.io', 'Cy',     '2026-01-07 09:00'),
+      ('c@x.io', 'Cy Two', '2026-01-06 09:00');
+
     WITH ranked AS (
-      SELECT id, row_number() OVER (PARTITION BY email ORDER BY updated_at DESC, id DESC) AS rn
+      SELECT id,
+             row_number() OVER (PARTITION BY email
+                                ORDER BY updated_at DESC, id DESC) AS rn
       FROM contacts
-    ), gone AS (
-      DELETE FROM contacts c USING ranked r
+    ),
+    gone AS (
+      DELETE FROM contacts c
+      USING ranked r
       WHERE r.id = c.id AND r.rn > 1
       RETURNING c.id
     )
     SELECT 'deleted' AS what, count(*)::text AS value FROM gone;
+
     SELECT id, email, name FROM contacts ORDER BY email;
   lang: sql
   runnable: true
@@ -35,7 +54,19 @@ answer:
     3|a@x.io|Ann C
     4|b@x.io|Bob
     5|c@x.io|Cy
-- warning: Без тайбрейкера порядок среди равных updated_at недетерминирован. Удаление без предварительного просмотра и транзакции рискованно. Без уникального ограничения дубли вернутся.
+- p: "**Без оконных функций.** Строку можно удалить, если в той же группе есть «более сильная»: сравнение строк-кортежей `(updated_at, id)` задаёт тот же порядок, что `ORDER BY updated_at DESC, id DESC`. С индексом `(email, updated_at, id)` такой `EXISTS` работает быстро и не требует сортировки всей таблицы."
+- code: |
+    DELETE FROM contacts c
+    WHERE EXISTS (
+      SELECT 1 FROM contacts b
+      WHERE b.email = c.email
+        AND (b.updated_at, b.id) > (c.updated_at, c.id)
+    );
+  lang: sql
+- p: "**Порядок работы в проде.** Сначала тот же ранжирующий запрос запускают как `SELECT` и проверяют, кто будет удалён; удаление делают в транзакции и сверяют счётчик. На больших таблицах удаляют пачками (например, по 10 000 `id` за транзакцию), чтобы не держать долгие блокировки и не раздувать WAL. После очистки создают `UNIQUE` по `email` — иначе дубли вернутся со следующей загрузкой; если email сравнивается без учёта регистра, индекс строят по `lower(email)`."
+- warning: "Пока уникального ограничения нет, параллельная вставка может создать новый дубль прямо во время очистки: её строка не видна снимку `DELETE`. Поэтому порядок такой: удалить дубли, создать уникальный индекс (`CREATE UNIQUE INDEX CONCURRENTLY`). Если за это время успел появиться новый дубль, построение упадёт и оставит индекс в состоянии INVALID: его удаляют, повторяют очистку и создают индекс заново. Если на `contacts` ссылаются другие таблицы, сначала переведите ссылки на победителя, иначе `DELETE` упрётся во внешний ключ или каскадом удалит связанные данные."
+- info: "Уточняющие вопросы: как сохранить данные проигравших (слить поля в победителя до удаления); как найти дубли, если email отличается регистром или пробелами (ключ `lower(btrim(email))`); чем `DISTINCT ON (email)` поможет при выборке, но не при удалении; как оценить объём удаления заранее (`count(*) FILTER (WHERE rn > 1)`)."
 sources:
 - https://www.postgresql.org/docs/15/sql-delete.html
 - https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING
+- https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON

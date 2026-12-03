@@ -6,20 +6,101 @@ companies: []
 question:
 - p: 'Дано неориентированное дерево из n вершин (рёбра заданы парами). Для каждой вершины i найдите сумму расстояний до всех остальных вершин. Пример: n = 4, рёбра 0–1, 0–2, 0–3 → [3, 5, 5, 5]. Пример 2: цепочка 0–1–2 → [3, 2, 3]. Решение должно работать за O(n), n до 10^5, без рекурсии.'
 answer:
-- p: 'Переподвешивание корня (rerooting): за один проход считаем размеры поддеревьев и сумму расстояний для корня 0, затем одним проходом сверху вниз переносим ответ: при переходе корня из p в ребёнка c все cnt[c] вершин поддерева c приближаются на 1, остальные n − cnt[c] удаляются на 1.'
+- p: 'Переподвешивание корня (rerooting) за два прохода. Сначала для корня 0 считаем размеры поддеревьев cnt и ответ ans[0] = сумма глубин. Потом сверху вниз переносим ответ по ребру: когда корень переезжает из p в ребёнка c, cnt[c] вершин его поддерева становятся ближе на 1, а остальные n − cnt[c] — дальше на 1, поэтому ans[c] = ans[p] + n − 2·cnt[c].'
 - h: Идея и инвариант
-- p: 'Формула: ans[c] = ans[p] − cnt[c] + (n − cnt[c]). Для корня ans[0] = сумма глубин вершин, их получаем обходом в ширину. Размеры cnt считаем, обрабатывая вершины в порядке, обратном порядку обхода, и добавляя размер ребёнка к родителю. Затем идём в прямом порядке обхода: к моменту посещения c его родитель уже обработан. Порядок обхода в ширину даёт сразу и родителей, поэтому рекурсия не нужна. Вариант перебора из каждой вершины O(n²) годится только как проверка — по нему мы и сверяем решение. Тот же приём применим к задачам «максимум по всем корням» (например, высота дерева от каждой вершины).'
+- p: 'Наивно — BFS из каждой вершины, O(n²): при n = 10⁵ это 10¹⁰ операций. Ключевое наблюдение: ответы соседних вершин отличаются на величину, которую можно посчитать за O(1). Если знать ans[p] и размер поддерева c (при корне 0), то ans[c] = ans[p] − cnt[c] + (n − cnt[c]). Так все ответы выводятся из одного ans[0].'
+- p: |-
+    Порядок вычислений без рекурсии:
+
+    1. BFS от 0 даёт порядок обхода order, родителя parent и глубину depth каждой вершины; ans[0] = Σ depth.
+    2. Идём по order с конца: каждая вершина добавляет свой cnt родителю. Дети в BFS-порядке всегда правее родителя, поэтому к моменту обработки cnt ребёнка уже окончателен.
+    3. Идём по order с начала: родитель посещается раньше ребёнка, значит ans[parent] уже готов.
+- h: Пример
+- p: 'Дерево: рёбра 0–1, 1–2, 1–3, 3–4, n = 5. При корне 0 глубины 0, 1, 2, 2, 3, значит ans[0] = 8.'
+- diagram: |
+    flowchart TB
+      V0["0: cnt=5, ans=8"] -->|"8 + 5 − 2·4"| V1["1: cnt=4, ans=5"]
+      V1 -->|"5 + 5 − 2·1"| V2["2: cnt=1, ans=8"]
+      V1 -->|"5 + 5 − 2·2"| V3["3: cnt=2, ans=6"]
+      V3 -->|"6 + 5 − 2·1"| V4["4: cnt=1, ans=9"]
+  caption: 'Второй проход: ответ ребёнка = ответ родителя + n − 2·cnt[ребёнка]. Проверка вручную для вершины 4: 1 + 2 + 3 + 3 = 9.'
 - h: Код
-- code: "import random\nfrom collections import deque\n\n\ndef sum_dist(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n        g[v].append(u)\n    parent, depth, order = [-1] * n, [0] * n, []\n    q = deque([0])\n    seen = [False] * n\n    seen[0] = True\n    while q:\n        v = q.popleft()\n        order.append(v)\n        for w in g[v]:\n            if not seen[w]:\n                seen[w] = True\n                parent[w] = v\n                depth[w] = depth[v] + 1\n                q.append(w)\n    cnt = [1] * n\n    for v in reversed(order):\n        if parent[v] != -1:\n            cnt[parent[v]] += cnt[v]\n    ans = [0] * n\n    ans[0] = sum(depth)\n    for v in order[1:]:\n        ans[v] = ans[parent[v]] - cnt[v] + (n - cnt[v])\n    return ans\n\n\ndef brute(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n        g[v].append(u)\n    res = []\n    for s in range(n):\n        dist = {s: 0}\n\
-    \        q = deque([s])\n        while q:\n            v = q.popleft()\n            for w in g[v]:\n                if w not in dist:\n                    dist[w] = dist[v] + 1\n                    q.append(w)\n        res.append(sum(dist.values()))\n    return res\n\n\nassert sum_dist(4, [(0, 1), (0, 2), (0, 3)]) == [3, 5, 5, 5]\nassert sum_dist(3, [(0, 1), (1, 2)]) == [3, 2, 3]\nassert sum_dist(1, []) == [0]\nfor _ in range(2000):\n    n = random.randint(1, 9)\n    e = [(random.randrange(i), i) for i in range(1, n)]\n    assert sum_dist(n, e) == brute(n, e), (n, e)\nprint(\"ok\")\n"
+- code: |
+    import random
+    from collections import deque
+
+
+    def sum_dist(n, edges):
+        g = [[] for _ in range(n)]
+        for u, v in edges:
+            g[u].append(v)
+            g[v].append(u)
+        parent, depth, order = [-1] * n, [0] * n, []
+        seen = [False] * n
+        seen[0] = True
+        q = deque([0])
+        while q:  # проход 0: BFS-порядок, родители, глубины
+            v = q.popleft()
+            order.append(v)
+            for w in g[v]:
+                if not seen[w]:
+                    seen[w] = True
+                    parent[w] = v
+                    depth[w] = depth[v] + 1
+                    q.append(w)
+        cnt = [1] * n
+        for v in reversed(order):  # проход 1: снизу вверх
+            if parent[v] != -1:
+                cnt[parent[v]] += cnt[v]
+        ans = [0] * n
+        ans[0] = sum(depth)
+        for v in order[1:]:  # проход 2: сверху вниз
+            ans[v] = ans[parent[v]] + n - 2 * cnt[v]
+        return ans
+
+
+    def brute(n, edges):
+        g = [[] for _ in range(n)]
+        for u, v in edges:
+            g[u].append(v)
+            g[v].append(u)
+        res = []
+        for s in range(n):
+            dist = {s: 0}
+            q = deque([s])
+            while q:
+                v = q.popleft()
+                for w in g[v]:
+                    if w not in dist:
+                        dist[w] = dist[v] + 1
+                        q.append(w)
+            res.append(sum(dist.values()))
+        return res
+
+
+    assert sum_dist(4, [(0, 1), (0, 2), (0, 3)]) == [3, 5, 5, 5]
+    assert sum_dist(3, [(0, 1), (1, 2)]) == [3, 2, 3]
+    assert sum_dist(5, [(0, 1), (1, 2), (1, 3), (3, 4)]) == [8, 5, 8, 6, 9]
+    assert sum_dist(1, []) == [0]
+    for _ in range(2000):
+        n = random.randint(1, 9)
+        e = [(random.randrange(i), i) for i in range(1, n)]
+        assert sum_dist(n, e) == brute(n, e), (n, e)
+    chain = sum_dist(10**5, [(i, i + 1) for i in range(10**5 - 1)])
+    assert chain[0] == (10**5 - 1) * 10**5 // 2
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n), память O(n).
-- warning: 'Сдвигайте ответ по ребру в правильную сторону: cnt[c] вершин ближе на 1, остальные дальше на 1. Не считайте размеры до построения порядка обхода, а на цепочке из 10^5 вершин не используйте рекурсивный DFS.'
+- p: |-
+    | Подход | Время | Память |
+    |---|---|---|
+    | BFS из каждой вершины | O(n²) | O(n) |
+    | Rerooting, два прохода | O(n) | O(n) |
+- warning: 'Знак сдвига — частая ошибка: ближе становятся именно cnt[c] вершин поддерева ребёнка, дальше — остальные n − cnt[c]. cnt нужен «при корне 0», поэтому считать его надо до второго прохода и не пересчитывать при переподвешивании. Рекурсивный DFS на цепочке из 10⁵ вершин упрётся в лимит рекурсии Python (по умолчанию 1000) — отсюда BFS-порядок вместо рекурсии.'
+- info: 'Rerooting — общий приём «посчитать что-то для каждого корня»: высота дерева от каждой вершины, число вершин на расстоянии ≤ d, лучший корень по метрике. Если функция не обратима так просто, как сумма (например, максимум), для каждой вершины хранят два лучших значения среди детей.'
 sources:
 - https://leetcode.com/problems/sum-of-distances-in-tree/
 - https://cp-algorithms.com/graph/breadth-first-search.html

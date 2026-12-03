@@ -6,20 +6,85 @@ companies: []
 question:
 - p: 'Дан односвязный список и целое k ≥ 1. Разверните каждые k подряд идущих узлов; последняя группа короче k остаётся как есть. Меняйте связи, а не значения в узлах, и используйте O(1) дополнительной памяти. Примеры для списка [1, 2, 3, 4, 5]: k = 2 → [2, 1, 4, 3, 5]; k = 3 → [3, 2, 1, 4, 5]; k = 1 → [1, 2, 3, 4, 5]; k = 5 → [5, 4, 3, 2, 1].'
 answer:
-- p: 'Перед каждой группой проверьте, что впереди есть k узлов: найдите k-й. Если нет, остановитесь. Иначе разверните ровно k узлов, подключив хвост развёрнутой части к началу следующей группы, и сдвиньте опорный указатель на новый хвост группы.'
+- p: "Идём группами. Перед каждой группой ищем её k-й узел: если до него не дошли, остаток короче k, и работа окончена. Иначе разворачиваем ровно k узлов, сразу подвешивая бывший первый узел группы к началу следующей, ставим развёрнутую группу после опорного узла prev и делаем prev её новым хвостом. Время O(n), память O(1)."
 - h: Идея и инвариант
-- p: 'Инвариант: prev — последний узел уже обработанной части, prev.next — начало текущей группы, kth — её последний узел. Разворот идёт с «хвостом» group_next = kth.next: стартовый указатель p = group_next означает, что первый узел группы станет ссылаться на начало следующей группы, и дополнительное склеивание не нужно. После разворота prev.next = kth (новая голова группы), а старая голова становится хвостом и новым prev. Предварительный поиск k-го узла защищает остаток: без него неполную группу пришлось бы разворачивать обратно. Фиктивная голова убирает отдельный случай первой группы. Рекурсивное решение короче, но использует стек глубины n / k.'
+- p: "Инвариант: prev — последний узел уже обработанной части, prev.next — первый узел текущей группы, kth — её последний узел. Разворот начинается с rev = group_next = kth.next: первый узел группы после разворота станет её хвостом и сразу будет ссылаться на начало следующей группы, так что отдельная склейка конца не нужна. После разворота prev.next = kth (новая голова группы), а бывшая голова группы становится хвостом и новым prev. Поиск k-го узла заранее защищает неполную группу: без него её пришлось бы разворачивать, а потом возвращать обратно. Фиктивная голова убирает особый случай первой группы, у которой нет предшественника."
+- h: Трассировка
+- p: |
+    Список 1 → 2 → 3 → 4 → 5, k = 2:
+
+    | группа | prev | kth | список после | новый prev |
+    |---|---|---|---|---|
+    | 1 | dummy | 2 | 2→1→3→4→5 | 1 |
+    | 2 | 1 | 4 | 2→1→4→3→5 | 3 |
+    | 3 | 3 | нет | без изменений | стоп |
+- p: "На третьей группе после узла 3 остался один узел, k-й не найден, и функция возвращает dummy.next. Каждый узел просматривается дважды: при поиске kth и при развороте."
+- diagram: |
+    flowchart TB
+      P["prev"] -->|"prev.next = kth"| K["kth: новая голова"]
+      K -->|"развёрнутые<br/>ссылки"| H["бывшая голова<br/>станет новым prev"]
+      H -->|"сразу при развороте"| N["group_next:<br/>начало следующей группы"]
+  caption: "Состояние после разворота одной группы: внутренние ссылки развёрнуты, концы пришиты к prev и group_next."
 - h: Код
-- code: "class ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val, self.next = val, nxt\n\n\ndef from_list(items):\n    head = None\n    for v in reversed(items):\n        head = ListNode(v, head)\n    return head\n\n\ndef to_list(node):\n    out = []\n    while node:\n        out.append(node.val)\n        node = node.next\n    return out\n\n\ndef reverse_k_group(head, k):\n    dummy = ListNode(0, head)\n    prev = dummy\n    while True:\n        kth = prev\n        for _ in range(k):\n            kth = kth.next\n            if kth is None:\n                return dummy.next\n        group_next = kth.next\n        cur, rev = prev.next, group_next\n        while cur is not group_next:\n            cur.next, rev, cur = rev, cur, cur.next\n        tail = prev.next\n        prev.next = kth\n        prev = tail\n\n\nassert to_list(reverse_k_group(from_list([1, 2, 3, 4, 5]), 2)) == [2, 1, 4, 3, 5]\nassert to_list(reverse_k_group(from_list([1, 2, 3, 4, 5]), 3)) == [3, 2, 1, 4,\
-    \ 5]\nassert to_list(reverse_k_group(from_list([1, 2, 3, 4, 5]), 1)) == [1, 2, 3, 4, 5]\nassert to_list(reverse_k_group(from_list([1, 2, 3, 4, 5]), 5)) == [5, 4, 3, 2, 1]\nassert to_list(reverse_k_group(None, 3)) == []\nprint(\"ok\")\n"
+- code: |
+    class ListNode:
+        def __init__(self, val=0, nxt=None):
+            self.val, self.next = val, nxt
+
+
+    def from_list(items):
+        head = None
+        for v in reversed(items):
+            head = ListNode(v, head)
+        return head
+
+
+    def to_list(node):
+        out = []
+        while node:
+            out.append(node.val)
+            node = node.next
+        return out
+
+
+    def reverse_k_group(head, k):
+        dummy = ListNode(0, head)
+        prev = dummy
+        while True:
+            kth = prev
+            for _ in range(k):
+                kth = kth.next
+                if kth is None:
+                    return dummy.next
+            group_next = kth.next
+            cur, rev = prev.next, group_next
+            while cur is not group_next:
+                cur.next, rev, cur = rev, cur, cur.next
+            tail = prev.next
+            prev.next = kth
+            prev = tail
+
+
+    def run(items, k):
+        return to_list(reverse_k_group(from_list(items), k))
+
+
+    assert run([1, 2, 3, 4, 5], 2) == [2, 1, 4, 3, 5]
+    assert run([1, 2, 3, 4, 5], 3) == [3, 2, 1, 4, 5]
+    assert run([1, 2, 3, 4, 5], 1) == [1, 2, 3, 4, 5]
+    assert run([1, 2, 3, 4, 5], 5) == [5, 4, 3, 2, 1]
+    assert run([1, 2, 3, 4, 5, 6], 3) == [3, 2, 1, 6, 5, 4]
+    assert run([], 3) == []
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n), память O(1).
-- warning: Кортежное присваивание cur.next, rev, cur = rev, cur, cur.next корректно только потому, что правая часть вычисляется целиком до присваивания; на других языках используйте временную переменную. Не переставляйте значения узлов, если условие запрещает.
+- p: "Время O(n): каждый узел посещается константное число раз. Дополнительная память O(1). Рекурсивное решение («развернуть первую группу, остальное — рекурсивно») короче, но держит стек глубины n / k, что противоречит требованию O(1) памяти."
+- warning: "Кортежное присваивание cur.next, rev, cur = rev, cur, cur.next корректно потому, что правая часть вычисляется целиком до присваиваний, а цели слева присваиваются по порядку. Если переставить цели, например cur, cur.next = …, то cur.next запишется уже в новый узел, и список сломается. В других языках используйте явную временную переменную. Не переставляйте значения узлов, если условие требует менять связи."
+- info: "Уточняющие вопросы: развернуть и последнюю неполную группу (убрать проверку kth и разворачивать до конца); разворачивать группы, отсчитывая их с конца списка (сначала посчитать длину и пропустить n mod k узлов); разворот только чётных по счёту групп."
 sources:
 - https://en.wikipedia.org/wiki/Linked_list
 - https://docs.python.org/3/reference/simple_stmts.html#assignment-statements
+- https://leetcode.com/problems/reverse-nodes-in-k-group/

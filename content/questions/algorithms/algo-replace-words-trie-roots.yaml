@@ -6,20 +6,84 @@ companies: []
 question:
 - p: 'Дан набор корней (непустых строчных слов) и предложение из слов через пробел. Каждое слово предложения, у которого есть корень-префикс, заменяется самым коротким таким корнем; остальные слова остаются. Пример: корни [«cat», «bat», «rat»], предложение «the cattle was rattled by the battery» → «the cat was rat by the bat». Пример 2: корни [«a», «aa»], слово «aaa» → «a». Размеры: до 1000 корней, предложение до 10^6 символов.'
 answer:
-- p: Строим префиксное дерево из корней с пометкой конца. Для каждого слова идём по дереву и останавливаемся на первой помеченной вершине — это самый короткий корень; если дерево закончилось раньше, слово остаётся.
+- p: "Строим префиксное дерево (trie) из корней и помечаем вершины, где корень заканчивается. Каждое слово ведём по дереву и останавливаемся на первой помеченной вершине: это самый короткий корень-префикс. Если путь оборвался раньше пометки, слово остаётся как есть. Время O(R + S), где R — суммарная длина корней, S — длина предложения."
 - h: Идея и инвариант
-- p: 'Первая встреченная пометка гарантирует минимальную длину, потому что длины растут по пути вниз. Наивная проверка каждого корня как префикса стоит O(слов·корней·длина), а trie — O(суммарная длина слов + корней). Вложенные корни («a» и «aa») нормальны: достаточно остановки на первом. В реализации вершины — словари; конец слова — ключ-маркер, которого не может быть среди букв. Проверка — сравнение с прямым перебором корней для случайных наборов.'
+- p: "Глубина вершины в trie равна длине префикса, поэтому при спуске по слову пометки встречаются в порядке возрастания длины, и первая из них — кратчайший корень. Дальше идти не нужно, это экономит время на длинных словах. Вложенные корни («a» и «aa») не мешают: до второго спуск просто не дойдёт. На каждое слово тратится не больше min(длина слова, длина самого длинного корня) шагов, поэтому вся обработка линейна по длине предложения."
+- diagram: |
+    flowchart TB
+      R["корень trie"] --> C["c"] --> CA["a"] --> CAT["t: конец cat"]
+      R --> B["b"] --> BA["a"] --> BAT["t: конец bat"]
+      R --> RR["r"] --> RA["a"] --> RAT["t: конец rat"]
+  caption: "Trie для корней cat, bat, rat. Слово cattle проходит c → a → t, встречает пометку и заменяется на cat; слово the обрывается сразу: из корня нет ребра t."
+- h: Сравнение подходов
+- p: |
+    W — число слов, K — число корней, m — длина слова:
+
+    | подход | время | идея |
+    |---|---|---|
+    | перебор корней | O(W·K·m) | startswith с каждым |
+    | множество корней | O(W·m²) | срезы w[:1], w[:2], … |
+    | trie | O(R + S) | спуск до пометки |
+- p: "Вариант с множеством короче в коде и на практике неплох: для каждого слова проверяем префиксы по возрастанию длины до длины самого длинного корня. Но каждый срез создаёт новую строку, поэтому на длинных словах он квадратичен, а trie проходит слово один раз."
 - h: Код
-- code: "import random\n\n\ndef replace_words(roots, sentence):\n    trie = {}\n    for r in roots:\n        node = trie\n        for ch in r:\n            node = node.setdefault(ch, {})\n        node[\"$\"] = True\n    out = []\n    for w in sentence.split():\n        node, k, found = trie, 0, None\n        for ch in w:\n            if ch not in node:\n                break\n            node = node[ch]\n            k += 1\n            if \"$\" in node:\n                found = k\n                break\n        out.append(w[:found] if found else w)\n    return \" \".join(out)\n\n\ndef brute(roots, sentence):\n    res = []\n    for w in sentence.split():\n        c = [r for r in roots if w.startswith(r)]\n        res.append(min(c, key=len) if c else w)\n    return \" \".join(res)\n\n\nassert replace_words([\"cat\", \"bat\", \"rat\"], \"the cattle was rattled by the battery\") == \"the cat was rat by the bat\"\nassert replace_words([\"a\", \"aa\"], \"aaa\") == \"a\"\nfor _ in range(2000):\n\
-    \    roots = [\"\".join(random.choice(\"ab\") for _ in range(random.randint(1, 3))) for _ in range(random.randint(0, 4))]\n    sent = \" \".join(\"\".join(random.choice(\"abc\") for _ in range(random.randint(1, 6))) for _ in range(random.randint(1, 5)))\n    assert replace_words(roots, sent) == brute(roots, sent), (roots, sent)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    def replace_words(roots, sentence):
+        trie = {}
+        for r in roots:
+            node = trie
+            for ch in r:
+                node = node.setdefault(ch, {})
+            node["$"] = True
+        out = []
+        for w in sentence.split():
+            node, k, found = trie, 0, None
+            for ch in w:
+                if ch not in node:
+                    break
+                node = node[ch]
+                k += 1
+                if "$" in node:
+                    found = k
+                    break
+            out.append(w[:found] if found else w)
+        return " ".join(out)
+
+
+    def brute(roots, sentence):
+        res = []
+        for w in sentence.split():
+            c = [r for r in roots if w.startswith(r)]
+            res.append(min(c, key=len) if c else w)
+        return " ".join(res)
+
+
+    s = "the cattle was rattled by the battery"
+    assert replace_words(["cat", "bat", "rat"], s) == "the cat was rat by the bat"
+    assert replace_words(["a", "aa"], "aaa") == "a"
+
+
+    def rand_word(alphabet, lo, hi):
+        return "".join(random.choice(alphabet) for _ in range(random.randint(lo, hi)))
+
+
+    random.seed(7)
+    for _ in range(2000):
+        roots = [rand_word("ab", 1, 3) for _ in range(random.randint(0, 4))]
+        sent = " ".join(rand_word("abc", 1, 6) for _ in range(random.randint(1, 5)))
+        assert replace_words(roots, sent) == brute(roots, sent), (roots, sent)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
+- p: "Вершины trie — словари, конец корня отмечен ключом-маркером «$», которого нет среди букв. Функция brute напрямую перебирает корни и служит эталоном на случайных наборах."
 - h: Сложность
-- p: Время O(L), память O(суммарная длина корней).
-- warning: 'Нужно остановиться на первой пометке конца корня, а не на последней: иначе будет самый длинный корень. Корень длины 0 недопустим.'
+- p: "Построение trie — O(R) времени и памяти: вершин не больше суммарной длины корней. Обработка предложения — O(S): split и join линейны, а спуск по слову не длиннее самого слова. Память под ответ — O(S)."
+- warning: "Останавливаться нужно на первой пометке конца, а не на последней: иначе получится самый длинный корень. Пометка конца в словаре должна быть ключом, который не совпадёт с буквой; надёжнее отдельный класс вершины с полем is_end. Связка split и join схлопывает несколько пробелов подряд: если исходное форматирование важно, режьте строку по одиночному пробелу. Корень длины 0 недопустим — он заменил бы любое слово пустой строкой."
+- info: "Уточняющие вопросы: как найти самый длинный корень (спускаться до конца и запоминать последнюю пометку); как уменьшить память (массив из 26 детей вместо словаря или сжатое дерево — radix tree); что делать, если корни добавляются между запросами (trie поддерживает вставку за O(длина корня))."
 sources:
 - https://leetcode.com/problems/replace-words/
 - https://en.wikipedia.org/wiki/Trie

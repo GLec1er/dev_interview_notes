@@ -13,59 +13,136 @@ question:
   lang: python
 - p: 'Критерии: возраст увеличивается ровно в календарный день рождения; для даты рождения 29 февраля в невисокосные годы день рождения считается 1 марта; дата рождения в будущем это `ValueError`.'
 answer:
-- p: '**Кратко (20 секунд).** Возраст это не число дней, делённое на 365: високосные годы сдвигают границу. Считайте разность годов и вычитайте единицу, если день рождения в этом году ещё не наступил. Сравнение пар `(месяц, день)` заодно корректно обрабатывает 29 февраля.'
+- p: '**Кратко (20 секунд).** Возраст — это не число дней, делённое на 365: високосные годы сдвигают границу. Считайте разность годов и вычитайте единицу, если день рождения в этом году ещё не наступил. Сравнение пар `(месяц, день)` заодно корректно обрабатывает 29 февраля и не требует строить несуществующую дату.'
 - h: Почему это ломается
 - p: 'Год содержит 365 или 366 дней, поэтому `days // 365` накапливает ошибку примерно в один день за четыре года: через 24 года возраст «наступает» на несколько дней раньше настоящего дня рождения. Дефект не виден на коротких интервалах, но для проверки «18+» около границы он решает, пустит ли сервис пользователя. 29 февраля добавляет отдельную проблему: в невисокосный год такой даты нет.'
+- h: Три реализации на граничных датах
+- p: |-
+    `days//365` — исходник, `replace` — типичный патч ассистента через `birth.replace(year=today.year)`:
+
+    | Рождение → дата | `days//365` | `replace` | Верно |
+    |---|---|---|---|
+    | 15.01.2000 → 14.01.2024 | 24 | 23 | 23 |
+    | 30.06.1990 → 29.06.2020 | 30 | 29 | 29 |
+    | 29.02.2004 → 28.02.2023 | 19 | ValueError | 18 |
+    | 29.02.2004 → 01.03.2023 | 19 | ValueError | 19 |
+    | 29.02.2004 → 29.02.2024 | 20 | 20 | 20 |
+- p: 'Исходник ошибается в день перед днём рождения (накопились високосные дни), патч через `replace` падает в невисокосный год для рождённых 29 февраля, а сравнение пар даёт верный ответ во всех строках.'
 - h: 'Воспроизведение: тест до патча'
 - p: 'Прогон исходного модуля даёт падения: `test_day_before_birthday`, `test_end_of_june_case`, `test_leap_day_birth`, `test_future_birth_rejected`. Тесты фиксируют даты в день до и в сам день рождения, чтобы поймать накопленную ошибку, а не только круглые случаи. Тест на високосный день рождения проверяет 28 февраля и 1 марта невисокосного года и 29 февраля високосного. Отдельный тест проверяет защиту от будущей даты рождения.'
 - h: Минимальный патч
-- code: '-     return (today - birth).days // 365
+- code: |
+    from datetime import date
 
-    +     if birth > today:
 
-    +         raise ValueError("birth date is in the future")
-
-    +     years = today.year - birth.year
-
-    +     if (today.month, today.day) < (birth.month, birth.day):
-
-    +         years -= 1
-
-    +     return years
-
-    '
-  lang: text
-- p: 'Инвариант: возраст равен числу полных лет, то есть `today.year - birth.year` минус единица, если пара `(today.month, today.day)` меньше `(birth.month, birth.day)`. Для рождённых 29 февраля пара `(2, 29)` больше `(2, 28)` и меньше `(3, 1)`, поэтому день рождения автоматически приходится на 1 марта. Это решение должно быть записано в контракте: в некоторых юрисдикциях действует 28 февраля.'
+    def age_on(birth, today):
+        if birth > today:
+            raise ValueError("birth date is in the future")
+        years = today.year - birth.year
+        if (today.month, today.day) < (birth.month, birth.day):
+            years -= 1
+        return years
+  lang: python
+- p: 'Инвариант: возраст равен числу полных лет, то есть `today.year - birth.year` минус единица, если пара `(today.month, today.day)` меньше `(birth.month, birth.day)`. Для рождённых 29 февраля пара `(2, 29)` больше `(2, 28)` и меньше `(3, 1)`, поэтому в невисокосный год день рождения автоматически приходится на 1 марта. Это решение должно быть записано в контракте: в некоторых юрисдикциях для таких людей действует 28 февраля.'
 - h: Типичный неверный патч от AI
 - p: 'Ассистент переписывает «правильно» через дату дня рождения в текущем году: `birth.replace(year=today.year)`. Обычные даты проходят, но для 29 февраля в невисокосном году `replace` бросает `ValueError`, и сервис падает именно для самой редкой категории пользователей. Падает `test_leap_day_birth`. Типичная ловушка: решение, проверенное на «хороших» датах, выдаёт исключение на календарной границе.'
-- code: "SRC = r'''from datetime import date\n\n\ndef age_on(birth, today):\n    return (today - birth).days // 365\n'''\nfrom datetime import date\n\n\ndef test_day_before_birthday(ns):\n    assert ns[\"age_on\"](date(2000, 1, 15), date(2024, 1, 14)) == 23\n\n\ndef test_on_birthday(ns):\n    assert ns[\"age_on\"](date(2000, 1, 15), date(2024, 1, 15)) == 24\n\n\ndef test_end_of_june_case(ns):\n    assert ns[\"age_on\"](date(1990, 6, 30), date(2020, 6, 29)) == 29\n    assert ns[\"age_on\"](date(1990, 6, 30), date(2020, 6, 30)) == 30\n\n\ndef test_leap_day_birth(ns):\n    f = ns[\"age_on\"]\n    assert f(date(2004, 2, 29), date(2023, 2, 28)) == 18\n    assert f(date(2004, 2, 29), date(2023, 3, 1)) == 19\n    assert f(date(2004, 2, 29), date(2024, 2, 29)) == 20\n\n\ndef test_future_birth_rejected(ns):\n    try:\n        ns[\"age_on\"](date(2030, 1, 1), date(2024, 1, 1))\n    except ValueError:\n        return\n    raise AssertionError(\"future birth accepted\")\n\n\nALL = [test_day_before_birthday,\
-    \ test_on_birthday, test_end_of_june_case, test_leap_day_birth, test_future_birth_rejected]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''    return (today - birth).days // 365''', r'''    if birth > today:\n        raise ValueError(\"birth date is in the future\")\n    years = today.year - birth.year\n    if (today.month, today.day) < (birth.month, birth.day):\n        years -= 1\n    return years'''),\n]\nBAD = [\n    (r'''    return (today - birth).days // 365''', r'''    if birth > today:\n        raise ValueError(\"birth date is in the future\")\n    years = today.year - birth.year\n    if today < birth.replace(year=today.year):\n        years -= 1\n    return years'''),\n\
-    ]\nassert failing(SRC) == {'test_day_before_birthday', 'test_end_of_june_case', 'test_future_birth_rejected', 'test_leap_day_birth'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_leap_day_birth'}\nprint(\"ok\")\n"
+- code: |
+    from datetime import date
+
+
+    def age_v0(birth, today):  # original
+        return (today - birth).days // 365
+
+
+    def age_v1(birth, today):  # fix: compare (month, day) pairs
+        if birth > today:
+            raise ValueError("birth date is in the future")
+        years = today.year - birth.year
+        if (today.month, today.day) < (birth.month, birth.day):
+            years -= 1
+        return years
+
+
+    def age_bad(birth, today):  # AI patch: birthday rebuilt via replace()
+        if birth > today:
+            raise ValueError("birth date is in the future")
+        years = today.year - birth.year
+        if today < birth.replace(year=today.year):
+            years -= 1
+        return years
+
+
+    def test_day_before_birthday(f):
+        assert f(date(2000, 1, 15), date(2024, 1, 14)) == 23
+
+
+    def test_on_birthday(f):
+        assert f(date(2000, 1, 15), date(2024, 1, 15)) == 24
+
+
+    def test_end_of_june_case(f):
+        assert f(date(1990, 6, 30), date(2020, 6, 29)) == 29
+        assert f(date(1990, 6, 30), date(2020, 6, 30)) == 30
+
+
+    def test_leap_day_birth(f):
+        assert f(date(2004, 2, 29), date(2023, 2, 28)) == 18
+        assert f(date(2004, 2, 29), date(2023, 3, 1)) == 19
+        assert f(date(2004, 2, 29), date(2024, 2, 29)) == 20
+
+
+    def test_future_birth_rejected(f):
+        try:
+            f(date(2030, 1, 1), date(2024, 1, 1))
+        except ValueError:
+            return
+        raise AssertionError("future birth accepted")
+
+
+    ALL = [test_day_before_birthday, test_on_birthday, test_end_of_june_case,
+           test_leap_day_birth, test_future_birth_rejected]
+
+
+    def failing(f):
+        bad = set()
+        for test in ALL:
+            try:
+                test(f)
+            except Exception:
+                bad.add(test.__name__)
+        return bad
+
+
+    assert failing(age_v0) == {"test_day_before_birthday", "test_end_of_june_case",
+                               "test_future_birth_rejected", "test_leap_day_birth"}
+    assert failing(age_v1) == set()
+    assert failing(age_bad) == {"test_leap_day_birth"}
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_day_before_birthday`, `test_end_of_june_case`, `test_leap_day_birth`, `test_future_birth_rejected`; патч проходит все тесты; неверный патч не проходит `test_leap_day_birth`.'
+  expect: |
+    ok
+- p: 'Скрипт проверяет три факта: исходный код падает на четырёх тестах из пяти; патч проходит все тесты; неверный патч не проходит `test_leap_day_birth`.'
 - h: Крайние случаи и варианты
-- p: '- Дата `today` должна приходить в часовом поясе пользователя, а не сервера, иначе в день рождения возраст изменится не вовремя.
-
+- p: |-
+    - Дата `today` должна приходить в часовом поясе пользователя, а не сервера, иначе в день рождения возраст изменится не вовремя.
     - Деление на `365.25` даёт более близкое, но всё же неточное значение и ломается около границ.
-
     - Библиотеки (`dateutil.relativedelta`) решают это готовым способом, но правило 29 февраля нужно сверить с контрактом.
-
-    - Возраст в месяцах и днях: тот же принцип, другой тест.'
+    - Возраст в месяцах и днях: тот же принцип, другой тест.
 - h: Чеклист ревью AI-патча
-- p: '- Использует ли код календарную арифметику вместо деления дней на константу.
-
-    - Протестированы ли день до, день и день после дня рождения, а также 29 февраля.
-
-    - Как определена текущая дата и в каком поясе.
-
+- p: |-
+    - Использует ли код календарную арифметику вместо деления дней на константу?
+    - Протестированы ли день до, день и день после дня рождения, а также 29 февраля?
+    - Как определена текущая дата и в каком поясе?
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- h: Вопросы интервьюера
+- p: |-
+    - *Откуда брать `today`?* Передавать параметром, а не вызывать `date.today()` внутри: функция становится чистой, а тесты не зависят от дня запуска.
+    - *Как проверить «18+» без вычисления возраста?* Сравнить дату рождения с датой «сегодня минус 18 лет» — но для 29 февраля это та же ловушка с `replace`, поэтому проще `age_on(...) >= 18`.
+    - *А в SQL?* В PostgreSQL `date_part('year', age(today, birth))` считает полные годы календарно.
 - warning: Деление числа дней на 365 или 365.25 даёт приближение. Для юридических проверок возраста нужна календарная арифметика.
 sources:
 - https://docs.python.org/3/library/datetime.html#datetime.date
 - https://docs.python.org/3/library/datetime.html#datetime.date.replace
+- https://www.postgresql.org/docs/15/functions-datetime.html

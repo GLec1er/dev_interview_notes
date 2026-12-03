@@ -6,12 +6,63 @@ companies: []
 question:
   - p: "Зачем нужна ORM, какие у неё недостатки и когда лучше написать SQL вручную?"
 answer:
-  - p: "ORM (Object-Relational Mapping) сопоставляет таблицы с классами и позволяет работать с данными через объекты, а не строки SQL. Плюсы: меньше шаблонного кода, переносимость между СУБД, защита от SQL-инъекций через параметры, миграции и единая модель. Минусы: скрытые запросы, N+1, неэффективный SQL для сложных отчётов, «протекающая абстракция»."
-  - h: "Когда выходить на SQL"
-  - p: "- Сложная аналитика: оконные функции, CTE, `GROUP BY` по нескольким измерениям.\n- Массовые операции: `INSERT ... SELECT`, `UPDATE ... FROM`, `COPY`, чтобы не гонять строки через приложение.\n- Критичные по производительности участки, где нужен полный контроль над запросом и индексами.\n- Специфика СУБД: `ON CONFLICT`, `FOR UPDATE SKIP LOCKED`, jsonb-операторы."
-  - code: "from sqlalchemy import text\nrows = session.execute(\n    text('SELECT customer_id, sum(total) FROM orders WHERE created_at >= :d GROUP BY 1'),\n    {'d': '2024-01-01'},\n)\n"
+  - p: "ORM (Object-Relational Mapping) сопоставляет таблицы с классами и позволяет работать с данными через объекты, а не строки SQL. Плюсы: меньше шаблонного кода для типового CRUD, связи и транзакции «из коробки», параметризованные запросы против SQL-инъекций, миграции и единая модель данных. Минусы: SQL скрыт и легко получить N+1 или лишние столбцы, сложные отчёты выражаются плохо, а абстракция «протекает» — без понимания SQL ORM не спасает."
+  - h: "Что ORM делает за вас"
+  - p: "- **Маппинг**: строка ↔ объект, типы столбцов ↔ типы языка.\n- **Unit of Work**: изменения объектов копятся в сессии и уходят в БД одним `flush`/`commit` в правильном порядке (сначала родитель, потом дети).\n- **Identity Map**: одна строка в рамках сессии — один объект; `session.get()` по первичному ключу берёт его из сессии без запроса в БД (обычный `select` в БД сходит, но вернёт тот же объект).\n- **Связи и загрузка**: `order.customer` подгружается лениво или заранее, как вы настроите.\n- **Миграции** (Alembic, Django migrations) генерируются из моделей."
+  - h: "Главная ловушка: N+1"
+  - p: "Ленивая загрузка связи выглядит как обращение к атрибуту, но внутри это отдельный `SELECT`. В цикле по 100 заказам получается 1 запрос за список и ещё 100 — за клиентов."
+  - diagram: |
+      sequenceDiagram
+        participant App as Код
+        participant ORM as ORM
+        participant DB as БД
+        App->>ORM: список заказов
+        ORM->>DB: SELECT * FROM orders LIMIT 100
+        loop для каждого заказа
+          App->>ORM: order.customer.name
+          ORM->>DB: SELECT ... WHERE id = ?
+        end
+        Note over App,DB: 1 + 100 запросов вместо 1–2
+    caption: "Каждый запрос быстрый, но сотня сетевых round trip складывается в заметную задержку."
+  - code: |
+      from sqlalchemy import select
+      from sqlalchemy.orm import joinedload
+
+      # N+1: ленивая загрузка клиента на каждой итерации
+      orders = session.scalars(select(Order).limit(100)).all()
+      for o in orders:
+          print(o.customer.name)
+
+      # один запрос с JOIN: связь загружена заранее
+      stmt = select(Order).options(joinedload(Order.customer)).limit(100)
+      for o in session.scalars(stmt):
+          print(o.customer.name)
     lang: python
-  - warning: "Даже в ORM нужно понимать, какой SQL она генерирует. Всегда смотрите логи запросов и планы. Конкатенация пользовательского ввода в сырой SQL открывает SQL-инъекцию: используйте только параметры привязки."
+  - p: "Для коллекций (`customer.orders`) лучше `selectinload`: второй запрос с `WHERE customer_id IN (...)` вместо `JOIN`, который размножает строки родителя. Найти N+1 помогают логи SQL (`echo=True` в SQLAlchemy, `django-debug-toolbar`) и тесты, считающие число запросов."
+  - h: "Когда выходить на SQL"
+  - p: "- Сложная аналитика: оконные функции, CTE, `GROUP BY` по нескольким измерениям.\n- Массовые операции: `INSERT ... SELECT`, `UPDATE ... FROM`, `COPY`, чтобы не гонять строки через приложение и не создавать тысячи объектов.\n- Критичные по производительности участки, где нужен полный контроль над запросом и индексами.\n- Специфика СУБД: `ON CONFLICT`, `FOR UPDATE SKIP LOCKED`, jsonb-операторы, рекурсивные запросы."
+  - code: |
+      from datetime import date
+      from sqlalchemy import text
+
+      stmt = text(
+          "SELECT customer_id, sum(total) AS revenue "
+          "FROM orders WHERE created_at >= :since "
+          "GROUP BY customer_id"
+      )
+      rows = session.execute(stmt, {"since": date(2024, 1, 1)}).all()
+    lang: python
+  - p: |-
+      Между полной ORM и сырым SQL есть промежуточный уровень — query builder (SQLAlchemy Core, jOOQ, Knex): запрос собирается кодом, но без объектов и сессии.
+
+      | Подход | Сильная сторона | Слабая сторона |
+      |---|---|---|
+      | ORM | CRUD, связи, Unit of Work | N+1, сложные отчёты |
+      | Query builder | динамические фильтры, типы | нет identity map и связей |
+      | Сырой SQL | полный контроль, вся мощь СУБД | ручной маппинг, риск инъекций |
+  - warning: "Даже в ORM нужно понимать, какой SQL она генерирует: смотрите логи запросов и `EXPLAIN`. Конкатенация пользовательского ввода в сырой SQL (f-строки, `%` форматирование) открывает SQL-инъекцию: используйте только параметры привязки (`:since`, `%s` драйвера). Ещё одна ловушка — долгоживущая сессия: identity map отдаёт устаревшие объекты, а память растёт."
+  - info: "Уточняющие вопросы: как найти и исправить N+1; чем `joinedload` отличается от `selectinload`; что делает `flush` и чем он отличается от `commit`; как сделать массовую вставку 100 тысяч строк через ORM без создания объектов (bulk insert / `COPY`)."
 sources:
   - https://docs.sqlalchemy.org/en/20/tutorial/index.html
+  - https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html
   - https://martinfowler.com/bliki/OrmHate.html

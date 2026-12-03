@@ -6,9 +6,25 @@ companies: []
 question:
 - p: 'Дан DataFrame в широком формате: колонка id (string) и три колонки jan, feb, mar типа Float64 с пропусками (NA). Для каждого id найдите месяц с максимальным известным значением и само значение. При равных максимумах выбирайте более ранний месяц календаря. Если у id все три значения NA, не включайте его в результат. Верните id, month и value (Float64), сортировка по id. Пример: (jan=5, feb=9, mar=9) → feb и 9; (NA, NA, NA) → отсутствует; (3, NA, 3) → jan и 3.'
 answer:
-- p: Преобразуйте таблицу в длинный формат через melt, удалите строки с NA, затем отсортируйте по значению по убыванию и порядку месяца по возрастанию и возьмите первую строку каждой группы. Порядок месяцев задайте упорядоченным Categorical, чтобы ничья разрешалась календарём, а не алфавитом.
-- h: Ход решения
-- p: После melt каждая пара (id, month) становится строкой, так что поиск пика сводится к «первой строке группы после сортировки». Алфавитный порядок месяцев (feb < jan < mar) дал бы неверное разрешение ничьих, поэтому month приводим к ordered Categorical с порядком jan, feb, mar и сортируем по нему. dropna убирает пропуски до выбора максимума, а группа, где все значения отсутствовали, исчезает сама, поскольку не остаётся строк. drop_duplicates(subset="id") после сортировки оставляет первую строку каждой группы; groupby.head(1) эквивалентен, но чуть сложнее по смыслу. Типы Float64 и string сохраняются, потому что melt переносит dtype значений; month возвращаем строкой, чтобы категориальный тип не просочился в результат.
+- p: 'Переведите таблицу в длинный формат через `melt`, удалите строки с NA, отсортируйте по id, значению по убыванию и календарному порядку месяца по возрастанию и возьмите первую строку каждого id (`drop_duplicates("id")`). Порядок месяцев задайте упорядоченным Categorical, чтобы ничья разрешалась календарём, а не алфавитом.'
+- h: Как это работает
+- p: 'В широком формате «месяц» — это имя колонки, и сравнивать его как данные неудобно. После melt каждая пара (id, month) становится отдельной строкой, и задача сводится к знакомой: «первая строка группы после сортировки». Сортировка по `value` по убыванию ставит максимум первым, а при равенстве значений решает второй ключ — номер месяца. Алфавитный порядок (feb < jan < mar) тут неверен, поэтому сортируем по вспомогательной колонке `order` типа ordered Categorical с категориями jan, feb, mar.'
+- p: |
+    Строка a после melt и сортировки (value ↓, order ↑):
+
+    | id | month | value | порядок |
+    |---|---|---|---|
+    | a | feb | 9 | 2 |
+    | a | mar | 9 | 3 |
+    | a | jan | 5 | 1 |
+
+    Первая строка — feb, 9. Строка b после dropna исчезает целиком.
+- p: |
+    - `dropna(subset=["value"])` убирает пропуски до выбора максимума, и id, у которого все месяцы NA, пропадает сам: у него не остаётся строк.
+    - melt сохраняет dtype значений (Float64), но month возвращаем как `string`, чтобы вспомогательный Categorical не просочился в результат.
+    - Сложность O(k·n log(k·n)), где k — число месяцев: melt увеличивает таблицу в k раз.
+    - Короткая альтернатива — `df.set_index("id")[MONTHS].idxmax(axis=1)`: idxmax возвращает **первую** колонку с максимумом, то есть ранний месяц при ничьей, если колонки идут по календарю. Но строки, где всё NA, нужно убрать заранее через `dropna(how="all")`, иначе pandas 3 бросит `ValueError: Encountered all NA values` (в 2.x был NaN с FutureWarning).
+- h: Код
 - code: |
     import pandas as pd
 
@@ -16,30 +32,39 @@ answer:
 
 
     def peak_month(df):
-        long = df.melt(id_vars="id", value_vars=MONTHS, var_name="month", value_name="value")
-        long = long.dropna(subset=["value"])
+        long = df.melt(
+            id_vars="id", value_vars=MONTHS, var_name="month", value_name="value"
+        ).dropna(subset=["value"])
         long["order"] = pd.Categorical(long["month"], categories=MONTHS, ordered=True)
         long = long.sort_values(["id", "value", "order"], ascending=[True, False, True])
         top = long.drop_duplicates(subset="id")[["id", "month", "value"]]
-        top = top.assign(month=top["month"].astype("string"), value=top["value"].astype("Float64"))
+        top = top.assign(
+            month=top["month"].astype("string"), value=top["value"].astype("Float64")
+        )
         return top.sort_values("id").reset_index(drop=True)
 
 
     df = pd.DataFrame({
-        "id": pd.Series(["a", "b", "c", "d"], dtype="string"),
-        "jan": pd.Series([5, None, 3, None], dtype="Float64"),
-        "feb": pd.Series([9, None, None, 4], dtype="Float64"),
-        "mar": pd.Series([9, None, 3, 4], dtype="Float64"),
+        "id": pd.array(["a", "b", "c", "d"], dtype="string"),
+        "jan": pd.array([5, None, 3, None], dtype="Float64"),
+        "feb": pd.array([9, None, None, 4], dtype="Float64"),
+        "mar": pd.array([9, None, 3, 4], dtype="Float64"),
     })
     res = peak_month(df)
-    assert res["id"].tolist() == ["a", "c", "d"]
-    assert res["month"].tolist() == ["feb", "jan", "feb"]
-    assert res["value"].tolist() == [9.0, 3.0, 4.0]
-    assert str(res["value"].dtype) == "Float64"
-    assert peak_month(df.iloc[:0]).empty
-    print("ok")
+    print(res.values.tolist(), res["value"].dtype)
+    print(len(peak_month(df.iloc[:0])))
+    # короче: idxmax по строкам берёт первый максимум; all-NA строки убрать заранее
+    wide = df.set_index("id")[MONTHS].dropna(how="all")
+    print(wide.idxmax(axis=1).to_dict())
   lang: python
-- warning: Сортировка по названию месяца как по строке путает порядок. Для лет и месяцев с пропущенными колонками перечисляйте value_vars явно, чтобы лишние колонки не попали в melt.
+  runnable: true
+  expect: |-
+    [['a', 'feb', 9.0], ['c', 'jan', 3.0], ['d', 'feb', 4.0]] Float64
+    0
+    {'a': 'feb', 'c': 'jan', 'd': 'feb'}
+- warning: 'Сортировка по названию месяца как по строке путает календарный порядок: при ничьей feb и jan победит feb. Перечисляйте `value_vars` явно: иначе в melt попадут все колонки, кроме id_vars, включая служебные вроде `total` или `region`. Для idxmax-варианта порядок колонок в `[MONTHS]` и есть правило ничьей.'
+- p: '**Уточняющие вопросы интервьюера.** Как вернуть все месяцы при ничьей, а не только ранний? (Сравнить value с `groupby("id")["value"].transform("max")` и оставить все совпадения.) Как развернуть результат обратно в широкий вид? (`pivot(index="id", columns="month", values="value")`.) Что если месяцев 36 и колонки названы как `2026-01`? (Тогда порядок задаёт сортировка самих строк-ключей или `pd.to_datetime` по названию колонки.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.melt.html
 - https://pandas.pydata.org/docs/user_guide/categorical.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.idxmax.html

@@ -6,21 +6,44 @@ companies: []
 question:
 - p: 'В orders(id, payload jsonb) заказ хранит массив позиций: заказ 1 — pen (2 шт. по 1.5) и ink (1 по 7), заказ 2 — pen (4 по 1.5) и pad (1 без цены). Разверните позиции в строки с типами, посчитайте по артикулу выручку qty·price и число позиций. Позиция без цены даёт выручку NULL (не 0). Выведите артикул, выручку и число строк.'
 answer:
-- p: 'jsonb_to_recordset превращает массив объектов в набор строк с заданными столбцами и типами: AS r(sku text, qty int, price numeric). Вызывается через неявный LATERAL, поэтому имеет доступ к столбцу payload каждой строки orders.'
-- h: Ход решения
-- p: 'Типы указываются явно, и отсутствующее поле становится NULL — поэтому qty·price для pad равно NULL, а sum по группе игнорирует NULL, но если все значения группы NULL, результат NULL, и COALESCE нужен, только когда желателен 0. count(*) считает строки, count(price) — только известные цены. Преобразование типа числовых полей из JSON к numeric сохраняет десятичные значения без ошибки округления двоичной дроби. Для вложенных объектов можно использовать jsonb_to_record, а для массива скаляров — jsonb_array_elements_text. Если в данных ключ называется иначе, поле просто остаётся NULL, а не вызывает ошибку, что маскирует опечатки: проверяйте число непустых значений.'
+- p: "`jsonb_to_recordset` превращает массив объектов в набор строк с явно описанными столбцами и типами: `AS r(sku text, qty int, price numeric)`. Функция в `FROM` неявно LATERAL и видит `payload` каждого заказа, а дальше это обычная таблица: `sum(r.qty * r.price)` и `count(*)` с `GROUP BY r.sku`. Позиция без цены даёт `price = NULL`, поэтому её выручка тоже NULL."
+- h: Как массив становится таблицей
+- p: |
+    Ключи объекта сопоставляются со столбцами по имени, отсутствующий ключ даёт NULL:
+
+    | заказ | sku | qty | price | qty × price |
+    |---|---|---|---|---|
+    | 1 | pen | 2 | 1.5 | 3.0 |
+    | 1 | ink | 1 | 7 | 7 |
+    | 2 | pen | 4 | 1.5 | 6.0 |
+    | 2 | pad | 1 | NULL | NULL |
+- p: "Дальше работает обычная семантика NULL в агрегатах. `sum` пропускает NULL, но если в группе только NULL, результат тоже NULL — поэтому у pad выручка пустая, а не 0. `count(*)` считает строки (у pad 1), `count(price)` — только позиции с известной ценой (у pad 0). Если бизнес хочет видеть 0, это явное решение: `coalesce(sum(...), 0)`, но тогда «цена неизвестна» и «продаж на 0» станут неразличимы."
+- p: "**Правила сопоставления.** Имена ключей регистрозависимы: ключ `Sku` в столбец `sku` не попадёт. Лишние ключи игнорируются. Значение приводится к типу столбца как текст: строка `\"3\"` в столбец `int` даст 3, а число 2.5 — ошибку `invalid input syntax for type integer`, которая роняет весь запрос. JSON-числа хранятся как `numeric`, поэтому `price numeric` получает 1.5 точно."
 - h: Запрос
-- code: "CREATE TEMP TABLE orders(id int, payload jsonb);\nINSERT INTO orders VALUES\n  (1, '[{\"sku\":\"pen\",\"qty\":2,\"price\":1.5},{\"sku\":\"ink\",\"qty\":1,\"price\":7}]'),\n  (2, '[{\"sku\":\"pen\",\"qty\":4,\"price\":1.5},{\"sku\":\"pad\",\"qty\":1}]');\nSELECT r.sku, sum(r.qty * r.price) AS revenue, count(*) AS lines\nFROM orders o, jsonb_to_recordset(o.payload) AS r(sku text, qty int, price numeric)\nGROUP BY r.sku\nORDER BY r.sku;\n"
+- code: |
+    CREATE TEMP TABLE orders(id int PRIMARY KEY, payload jsonb);
+    INSERT INTO orders VALUES
+      (1, '[{"sku": "pen", "qty": 2, "price": 1.5},
+            {"sku": "ink", "qty": 1, "price": 7}]'),
+      (2, '[{"sku": "pen", "qty": 4, "price": 1.5},
+            {"sku": "pad", "qty": 1}]');
+
+    SELECT r.sku,
+           sum(r.qty * r.price) AS revenue,
+           count(*) AS lines
+    FROM orders o,
+         jsonb_to_recordset(o.payload) AS r(sku text, qty int, price numeric)
+    GROUP BY r.sku
+    ORDER BY r.sku;
   lang: sql
   runnable: true
-  expect: 'ink|7|1
-
+  expect: |
+    ink|7|1
     pad||1
-
     pen|9.0|2
-
-    '
-- warning: 'Отсутствующее поле становится NULL, а не ошибкой: опечатка в ключе даст пустые значения. Сумма группы из одних NULL — NULL, а не 0.'
+- p: "Сравнение с `jsonb_array_elements`: тот же результат можно получить через `l->>'qty'` с ручным приведением в каждом месте использования. `jsonb_to_recordset` короче и описывает схему один раз, но падает, если в `payload` лежит не массив (`cannot call jsonb_to_recordset on a non-array`). Для одного объекта есть `jsonb_to_record`, для массива скаляров — `jsonb_array_elements_text`."
+- warning: "Опечатка в имени ключа или столбца не вызывает ошибки: столбец просто заполнится NULL, и выручка тихо пропадёт. После загрузки сверяйте `count(*)` с `count(price)` и `count(qty)` — расхождение сразу покажет неожиданные пропуски."
+- info: "Уточняющие вопросы: почему сумма группы из одних NULL — NULL, а не 0; что произойдёт, если `qty` придёт дробным числом; как развернуть вложенный массив внутри позиции (второй LATERAL по `r.options`, объявленному как `jsonb`); когда лучше хранить позиции в отдельной таблице, а не в jsonb."
 sources:
 - https://www.postgresql.org/docs/15/functions-json.html
 - https://www.postgresql.org/docs/15/datatype-json.html

@@ -10,26 +10,80 @@ question:
     bank(payment_id, amount)
   lang: text
 answer:
-- p: FULL OUTER JOIN сохраняет строки обеих таблиц, а недостающая сторона заполняется NULL. По NULL-ам легко определить, где расхождение.
+- p: 'FULL OUTER JOIN по payment_id сохраняет строки обеих таблиц, а отсутствующая сторона заполняется NULL. По тому, какая сторона NULL, видно, что платёж есть только в одной системе, а суммы у совпавших платежей сравниваем через `IS DISTINCT FROM`.'
+- h: Входные данные и результат
+- p: |-
+    | payment_id | billing | bank | problem |
+    |---|---|---|---|
+    | 1 | 100 | NULL | only_billing |
+    | 2 | 200 | 200 | совпадает, не выводится |
+    | 3 | 300 | 350 | amount_mismatch |
+    | 4 | NULL | 400 | only_bank |
+- diagram: |
+    flowchart TB
+      A["billing FULL JOIN bank<br/>ON payment_id"] --> B["Строки обеих сторон"]
+      B -->|b.payment_id IS NULL| C["only_bank"]
+      B -->|k.payment_id IS NULL| D["only_billing"]
+      B -->|суммы различаются| E["amount_mismatch"]
+  caption: 'Одно соединение раскладывает все расхождения по трём видам; совпадающие пары отбрасывает WHERE.'
 - h: Разбор
-- p: 'Сравнение сумм нужно делать через IS DISTINCT FROM, а не <>, иначе пары, где одна сторона NULL, пропадут из результата. COALESCE над ключами даёт единый идентификатор для вывода. Это шаблон для любых задач сверки данных: миграций, витрин и выгрузок.'
+- p: |-
+    - **Почему FULL.** INNER JOIN потерял бы все односторонние платежи, `billing LEFT JOIN bank` — платежи, которые есть только в банке, RIGHT — только в биллинге. FULL JOIN — это LEFT и RIGHT одновременно.
+    - **Ключ для вывода.** `coalesce(b.payment_id, k.payment_id)` даёт единый идентификатор: у односторонних строк один из ключей NULL.
+    - **Сравнение сумм.** `b.amount <> k.amount` при NULL в одной из сумм даёт NULL, и строка выпадает из WHERE. `IS DISTINCT FROM` трактует NULL как обычное значение: NULL против 100 — различие, NULL против NULL — совпадение.
+    - **Деньги.** Сравниваем numeric, а не float; если системы округляют по-разному, договариваются о допуске: `abs(b.amount - k.amount) > 0.01`.
+
+    Это шаблон для любой сверки: миграции данных, выгрузки во внешние системы, витрины против источника.
+- h: Запрос
 - code: |
     WITH billing(payment_id, amount) AS (VALUES (1, 100), (2, 200), (3, 300)),
     bank(payment_id, amount) AS (VALUES (2, 200), (3, 350), (4, 400))
     SELECT coalesce(b.payment_id, k.payment_id) AS payment_id,
+           b.amount AS billing, k.amount AS bank,
            CASE WHEN b.payment_id IS NULL THEN 'only_bank'
                 WHEN k.payment_id IS NULL THEN 'only_billing'
                 ELSE 'amount_mismatch' END AS problem
     FROM billing b
     FULL JOIN bank k ON k.payment_id = b.payment_id
-    WHERE b.payment_id IS NULL OR k.payment_id IS NULL OR b.amount IS DISTINCT FROM k.amount
+    WHERE b.payment_id IS NULL OR k.payment_id IS NULL
+       OR b.amount IS DISTINCT FROM k.amount
     ORDER BY 1;
   lang: sql
   runnable: true
   expect: |
-    1|only_billing
-    3|amount_mismatch
-    4|only_bank
-- warning: FULL JOIN в PostgreSQL работает только с условиями, поддерживающими merge или hash join. Условие с OR в ON приводит к ошибке.
+    1|100||only_billing
+    3|300|350|amount_mismatch
+    4||400|only_bank
+- h: Если ключ не уникален
+- p: 'В банке один платёж часто приходит несколькими частями. Соединение сырых строк размножит их и даст ложные расхождения, поэтому сначала агрегируют по ключу. Удобный вариант без FULL JOIN (он подходит и для MySQL, где FULL JOIN нет): объединить обе выгрузки через UNION ALL с меткой источника и сгруппировать.'
+- code: |
+    WITH billing(payment_id, amount) AS (VALUES (1, 100), (2, 200), (3, 300)),
+    bank(payment_id, amount) AS (VALUES (2, 120), (2, 80), (3, 350), (4, 400)),
+    u AS (
+      SELECT payment_id, amount, 'billing' AS src FROM billing
+      UNION ALL
+      SELECT payment_id, amount, 'bank' FROM bank
+    )
+    SELECT payment_id,
+           sum(amount) FILTER (WHERE src = 'billing') AS billing,
+           sum(amount) FILTER (WHERE src = 'bank') AS bank
+    FROM u
+    GROUP BY payment_id
+    HAVING sum(amount) FILTER (WHERE src = 'billing')
+           IS DISTINCT FROM sum(amount) FILTER (WHERE src = 'bank')
+    ORDER BY payment_id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|100|
+    3|300|350
+    4||400
+- warning: |-
+    - FULL JOIN в PostgreSQL поддерживается только с условиями, пригодными для merge join или hash join (равенства). Условие с OR или неравенством в ON даёт ошибку «FULL JOIN is only supported with merge-joinable or hash-joinable join conditions».
+    - Фильтр по одной из таблиц в WHERE (например, `WHERE b.created_at > …`) превращает FULL JOIN в LEFT: строки «только из банка» имеют NULL в b и отсекаются. Фильтруйте каждую сторону в подзапросе до соединения.
+    - Сравнение `<>` вместо `IS DISTINCT FROM` молча теряет пары с NULL-суммами.
+- info: 'Уточняющие вопросы интервьюера: что делать с дублями ключа; как сверять по нескольким полям сразу (сравнение записей целиком: `(b.*) IS DISTINCT FROM (k.*)`); как сверять таблицы на миллиарды строк (сравнение по партициям и хешам, а не построчно).'
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-JOIN
+- https://www.postgresql.org/docs/15/functions-comparison.html

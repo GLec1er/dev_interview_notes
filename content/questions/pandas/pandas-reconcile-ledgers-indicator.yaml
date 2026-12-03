@@ -6,15 +6,71 @@ companies: []
 question:
 - p: 'Есть две таблицы: bank (колонки ref string, amount Float64) — выписка банка и books (ref string, amount Float64) — записи бухгалтерии. В каждой таблице один ref может встречаться несколько раз (частичные платежи): считайте суммой по ref. Постройте DataFrame по каждому ref из объединения со столбцами ref, bank_amount, books_amount и status: "matched" (суммы различаются не более чем на 0.01), "amount_mismatch" (есть в обеих, но суммы различаются сильнее), "only_bank", "only_books". Результат отсортируйте по ref. Пример: bank: A 100 + 50, B 20; books: A 150, B 25, C 7 → A matched, B amount_mismatch, C only_books.'
 answer:
-- p: Сначала сверните каждую таблицу groupby("ref").sum() до одной строки на ref, затем сделайте внешнее слияние с validate="one_to_one" и indicator=True. Статус строится из колонки _merge и сравнения сумм с допуском через abs(...) <= 0.01.
+- p: 'Сначала сверните каждую таблицу `groupby("ref")["amount"].sum()` до одной строки на ref, затем сделайте внешнее слияние с `indicator=True` и `validate="one_to_one"`. Колонка `_merge` говорит, с какой стороны есть ref, а для строк `both` статус решает сравнение сумм с допуском.'
 - h: Ход решения
-- p: 'Слияние без предварительной агрегации размножит строки (декартово произведение по ref) и удвоит суммы, поэтому агрегируем до слияния. validate="one_to_one" превращает ожидание уникальности в проверку: если при агрегации забыли ключ, pandas бросит MergeError вместо тихой порчи данных. indicator=True добавляет категориальную колонку _merge со значениями left_only, right_only, both. Для сравнения сумм берём абсолютную разницу с допуском: сравнение дробных чисел на равенство ненадёжно из-за накопления ошибок округления.'
-- p: Для строк both разница вычисляется, для остальных она NA, и в условие np.select / loc важно сначала разобрать _merge, а потом сравнивать суммы. Тип _merge — категориальный, и его удобнее перевести в строки перед сравнением. Если ref может содержать лишние пробелы или разный регистр, нормализуйте ключ до агрегации. Суммы денег в боевой системе хранят в Decimal или целых копейках, а допуск 0.01 здесь учебный; он нужен, чтобы 0.1 + 0.2 против 0.3 не давал ложную ошибку.
-- h: Код
-- code: "import pandas as pd\n\nbank = pd.DataFrame({\n    \"ref\": pd.Series([\"A\", \"A\", \"B\"], dtype=\"string\"),\n    \"amount\": pd.Series([100.0, 50.0, 20.0], dtype=\"Float64\"),\n})\nbooks = pd.DataFrame({\n    \"ref\": pd.Series([\"A\", \"B\", \"C\"], dtype=\"string\"),\n    \"amount\": pd.Series([150.0, 25.0, 7.0], dtype=\"Float64\"),\n})\n\n\ndef reconcile(bank, books, tol=0.01):\n    b = bank.groupby(\"ref\", as_index=False)[\"amount\"].sum().rename(columns={\"amount\": \"bank_amount\"})\n    k = books.groupby(\"ref\", as_index=False)[\"amount\"].sum().rename(columns={\"amount\": \"books_amount\"})\n    m = b.merge(k, on=\"ref\", how=\"outer\", indicator=True, validate=\"one_to_one\")\n    side = m[\"_merge\"].astype(\"string\")\n    close = (m[\"bank_amount\"] - m[\"books_amount\"]).abs() <= tol\n    status = pd.Series(\"amount_mismatch\", index=m.index, dtype=\"string\")\n    status[side == \"left_only\"] = \"only_bank\"\n    status[side == \"right_only\"] = \"only_books\"\
-    \n    status[(side == \"both\") & close.fillna(False).astype(bool)] = \"matched\"\n    out = m.drop(columns=\"_merge\").assign(status=status)\n    return out.sort_values(\"ref\").reset_index(drop=True)\n\n\nres = reconcile(bank, books)\nassert res[\"ref\"].tolist() == [\"A\", \"B\", \"C\"]\nassert res[\"status\"].tolist() == [\"matched\", \"amount_mismatch\", \"only_books\"]\nassert res[\"bank_amount\"].tolist()[:2] == [150.0, 20.0] and res[\"bank_amount\"].isna().tolist() == [False, False, True]\nassert res[\"books_amount\"].tolist()[1:] == [25.0, 7.0]\nonly = reconcile(bank.iloc[[2]], books.iloc[[2]])\nassert only[\"status\"].tolist() == [\"only_bank\", \"only_books\"]\ntol = reconcile(pd.DataFrame({\"ref\": pd.Series([\"Z\"], dtype=\"string\"), \"amount\": pd.Series([0.3], dtype=\"Float64\")}),\n                pd.DataFrame({\"ref\": pd.Series([\"Z\"], dtype=\"string\"), \"amount\": pd.Series([0.1 + 0.2], dtype=\"Float64\")}))\nassert tol[\"status\"].tolist() == [\"matched\"]\nprint(\"\
-    ok\")\n"
+- diagram: |
+    flowchart TB
+      A["bank"] --> C["groupby(ref).sum()"]
+      B["books"] --> D["groupby(ref).sum()"]
+      C --> E["merge how=outer,<br/>indicator=True"]
+      D --> E
+      E --> F["_merge и разница ≤ 0.01<br/>→ status"]
+  caption: 'Агрегация идёт до слияния: тогда каждому ref соответствует ровно одна строка с каждой стороны.'
+- p: |
+    Результат для примера из условия:
+
+    | ref | bank | books | _merge | status |
+    |---|---|---|---|---|
+    | A | 150 | 150 | both | matched |
+    | B | 20 | 25 | both | amount_mismatch |
+    | C | NA | 7 | right_only | only_books |
+- p: 'Слияние без предварительной агрегации размножит строки: два платежа A в банке и два в книгах дадут четыре пары, и суммы задвоятся. `validate="one_to_one"` превращает ожидание уникальности в проверку: если агрегацию забыли, будет `MergeError`, а не тихо испорченный отчёт. `_merge` — категориальная колонка со значениями left_only, right_only и both; для односторонних строк разница сумм равна NA, поэтому сначала разбираем `_merge`, а уже потом сравниваем суммы. Сложность O(n log n) на группировку и слияние.'
+- p: 'Допуск сравнивают после округления до копеек: `abs(100.01 − 100.00)` во float равно 0.010000000000005116, и условие `<= 0.01` без `round(2)` даст ложный mismatch ровно на границе допуска. В боевой системе деньги хранят в целых копейках или Decimal, и тогда допуск — целое число.'
+- code: |
+    import pandas as pd
+
+
+    def side_sum(df, name):
+        return df.groupby("ref", as_index=False)["amount"].sum().rename(
+            columns={"amount": name})
+
+
+    def reconcile(bank, books, tol=0.01):
+        m = side_sum(bank, "bank_amount").merge(
+            side_sum(books, "books_amount"), on="ref", how="outer",
+            indicator=True, validate="one_to_one")
+        side = m["_merge"].astype("string")
+        diff = (m["bank_amount"] - m["books_amount"]).abs().round(2)
+        status = pd.Series("amount_mismatch", index=m.index, dtype="string")
+        status[side.eq("left_only")] = "only_bank"
+        status[side.eq("right_only")] = "only_books"
+        status[side.eq("both") & diff.le(tol).fillna(False)] = "matched"
+        out = m.drop(columns="_merge").assign(status=status)
+        return out.sort_values("ref").reset_index(drop=True)
+
+
+    def frame(refs, amounts):
+        return pd.DataFrame({"ref": pd.Series(refs, dtype="string"),
+                             "amount": pd.Series(amounts, dtype="Float64")})
+
+
+    bank = frame(["A", "A", "B"], [100.0, 50.0, 20.0])
+    books = frame(["A", "B", "C"], [150.0, 25.0, 7.0])
+    res = reconcile(bank, books)
+    assert res["status"].tolist() == ["matched", "amount_mismatch", "only_books"]
+    assert res["bank_amount"].isna().tolist() == [False, False, True]
+    assert res["books_amount"].tolist() == [150.0, 25.0, 7.0]
+
+    only = reconcile(bank.iloc[[2]], books.iloc[[2]])
+    assert only["status"].tolist() == ["only_bank", "only_books"]
+    edge = reconcile(frame(["Z", "Y"], [100.01, 0.3]),
+                     frame(["Z", "Y"], [100.0, 0.1 + 0.2]))
+    assert edge["status"].tolist() == ["matched", "matched"]  # без round(2) Z не сошёлся бы
+    print("ok")
   lang: python
-- warning: 'Если слить таблицы до агрегации, частичные платежи размножатся и суммы удвоятся. Не сравнивайте дробные суммы через ==, и не полагайтесь на пустой NA в условии: сначала разбирайте _merge.'
+  runnable: true
+  expect: ok
+- warning: 'Если слить таблицы до агрегации, частичные платежи размножатся и суммы удвоятся. Сумма по ref, где все amount = NA, при `sum()` равна 0 и может «сойтись» с нулём на другой стороне — если это недопустимо, считайте `sum(min_count=1)`. `groupby` по умолчанию выбрасывает строки с NA в ref: такие платежи стоит вывести отдельным отчётом, а не потерять.'
+- info: 'Уточняющие вопросы интервьюера: как нормализовать ref (регистр, пробелы, префиксы) до сверки? как сопоставить платежи без общего ключа — по сумме и ближайшей дате (`merge_asof` с `by`)? как показать, какие именно частичные платежи не сошлись?'
 sources:
 - https://pandas.pydata.org/pandas-docs/version/2.3.3/reference/api/pandas.DataFrame.merge.html

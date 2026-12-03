@@ -6,25 +6,99 @@ companies: []
 question:
 - p: Таблицы required(product_id int, part_id int, primary key(product_id,part_id)) и supplies(supplier_id int, part_id int) описывают детали изделий и поставщиков. Для каждого изделия из required посчитайте число разных поставщиков, у которых есть все его детали. Дубли supplies игнорируются. Пример изделие 1 требует A и B; поставщик 10 имеет A,B,B, поставщик 11 только A → результат (1,1). Если ни один поставщик не покрывает изделие, верните 0. NULL в supplies не совпадает с деталью.
 answer:
-- p: Сформируйте множество поставщиков с непустым ID, затем для каждого изделия и поставщика проверьте двойным NOT EXISTS отсутствие непоставляемой обязательной детали. Подсчитайте прошедших поставщиков через LEFT JOIN.
+- p: |
+    Это **реляционное деление**: поставщик подходит изделию, если не существует обязательной детали, которой у него нет. Строим все пары (изделие, поставщик) и проверяем их двойным `NOT EXISTS`, а подходящих поставщиков считаем через `LEFT JOIN` и `count(s.supplier_id)`, чтобы изделие без покрытия получило 0.
 - h: Ход решения
-- p: Первое множество содержит ровно один идентификатор каждого изделия, встречающегося в required; второе — каждого поставщика из supplies. Для пары (изделие, поставщик) внутренний NOT EXISTS ищет обязательную деталь без соответствующей поставки, а внешний требует отсутствия такой детали. Дубли поставок не меняют результат EXISTS. LEFT JOIN сохраняет изделие, когда подходящих поставщиков нет, и COUNT(supplier_id) даёт ноль. Пустое множество требований не представлено в required и потому не создаёт строку изделия; для поддержки таких изделий нужна отдельная таблица products. При больших данных полезен индекс supplies(supplier_id,part_id).
-- code: 'CREATE TEMP TABLE required(product_id int,part_id int,primary key(product_id,part_id));
+- p: |
+    Квантор «для всех деталей есть поставка» в SQL напрямую не выражается, поэтому его переписывают через двойное отрицание: «нет такой детали, для которой нет поставки».
 
-    CREATE TEMP TABLE supplies(supplier_id int,part_id int);
+    1. `products` — по одной строке на изделие из `required`; `suppliers` — различные непустые `supplier_id` из `supplies`.
+    2. Внутренний `NOT EXISTS` ищет поставку конкретной детали у поставщика; внешний требует, чтобы ни одна обязательная деталь изделия не осталась без поставки.
+    3. `LEFT JOIN products → suppliers` по этому условию сохраняет изделие, даже если ни один поставщик не прошёл, а `count(s.supplier_id)` не считает NULL-строку и даёт 0.
 
-    INSERT INTO required VALUES (1,1),(1,2),(2,3);
+    Дубли поставок на результат не влияют: `EXISTS` отвечает «есть/нет» и не размножает строки. Поставка с `part_id = NULL` не совпадает ни с одной деталью, потому что `NULL = 1` даёт NULL, а не true.
+- p: |
+    Пары изделие × поставщик на данных примера (детали 1, 2 у изделия 1 и деталь 3 у изделия 2):
 
-    INSERT INTO supplies VALUES (10,1),(10,2),(10,2),(11,1),(11,NULL);
+    | изделие | поставщик | нет деталей | подходит |
+    |---|---|---|---|
+    | 1 | 10 | — | да |
+    | 1 | 11 | 2 | нет |
+    | 2 | 10 | 3 | нет |
+    | 2 | 11 | 3 | нет |
 
-    WITH products AS (SELECT DISTINCT product_id FROM required), suppliers AS (SELECT DISTINCT supplier_id FROM supplies WHERE supplier_id IS NOT NULL)
+    Итог: изделие 1 → 1 поставщик, изделие 2 → 0.
+- h: Запрос через двойной NOT EXISTS
+- code: |
+    CREATE TEMP TABLE required(product_id int, part_id int,
+                               PRIMARY KEY (product_id, part_id));
+    CREATE TEMP TABLE supplies(supplier_id int, part_id int);
+    INSERT INTO required VALUES (1, 1), (1, 2), (2, 3);
+    INSERT INTO supplies VALUES (10, 1), (10, 2), (10, 2), (11, 1), (11, NULL);
 
-    SELECT p.product_id,count(s.supplier_id) FROM products p LEFT JOIN suppliers s ON NOT EXISTS (SELECT 1 FROM required r WHERE r.product_id=p.product_id AND NOT EXISTS (SELECT 1 FROM supplies x WHERE x.supplier_id=s.supplier_id AND x.part_id=r.part_id)) GROUP BY p.product_id ORDER BY p.product_id;'
+    WITH products AS (
+      SELECT DISTINCT product_id FROM required
+    ), suppliers AS (
+      SELECT DISTINCT supplier_id FROM supplies WHERE supplier_id IS NOT NULL
+    )
+    SELECT p.product_id, count(s.supplier_id) AS suppliers
+    FROM products p
+    LEFT JOIN suppliers s ON NOT EXISTS (
+      SELECT 1 FROM required r
+      WHERE r.product_id = p.product_id
+        AND NOT EXISTS (
+          SELECT 1 FROM supplies x
+          WHERE x.supplier_id = s.supplier_id AND x.part_id = r.part_id
+        )
+    )
+    GROUP BY p.product_id
+    ORDER BY p.product_id;
   lang: sql
   runnable: true
-  expect: '1|1
+  expect: |
+    1|1
+    2|0
+- h: Альтернатива через подсчёт
+- p: |
+    Второй классический способ — сравнить число покрытых деталей с числом требуемых. Поставки сначала дедуплицируют (`DISTINCT supplier_id, part_id`), иначе дубль `(10, 2)` засчитается дважды и поставщик с одной деталью из двух может «пройти». Этот вариант строит только реально пересекающиеся пары через `JOIN` по детали, а не полное произведение изделий на поставщиков, поэтому на больших данных обычно быстрее.
+- code: |
+    CREATE TEMP TABLE required(product_id int, part_id int,
+                               PRIMARY KEY (product_id, part_id));
+    CREATE TEMP TABLE supplies(supplier_id int, part_id int);
+    INSERT INTO required VALUES (1, 1), (1, 2), (2, 3);
+    INSERT INTO supplies VALUES (10, 1), (10, 2), (10, 2), (11, 1), (11, NULL);
 
-    2|0'
-- warning: COUNT(*) после LEFT JOIN дал бы единицу для изделия без подходящих поставщиков; считайте непустой идентификатор поставщика.
+    WITH sp AS (
+      SELECT DISTINCT supplier_id, part_id FROM supplies
+      WHERE supplier_id IS NOT NULL AND part_id IS NOT NULL
+    ), need AS (
+      SELECT product_id, count(*) AS n FROM required GROUP BY product_id
+    ), covered AS (
+      SELECT r.product_id, sp.supplier_id
+      FROM required r
+      JOIN need USING (product_id)
+      JOIN sp USING (part_id)
+      GROUP BY r.product_id, sp.supplier_id, need.n
+      HAVING count(*) = need.n
+    )
+    SELECT need.product_id, count(c.supplier_id) AS suppliers
+    FROM need LEFT JOIN covered c USING (product_id)
+    GROUP BY need.product_id
+    ORDER BY need.product_id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|1
+    2|0
+- warning: |
+    Типичные ошибки:
+    - `count(*)` после `LEFT JOIN` даёт 1 для изделия без подходящих поставщиков: считайте `count(s.supplier_id)`.
+    - В варианте с подсчётом забыть дедупликацию поставок: дубли завышают число покрытых деталей.
+    - Внутреннее соединение вместо `LEFT JOIN` теряет изделия с нулём.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Что с изделием без обязательных деталей? В `required` его нет, значит и строки результата нет; для него нужна отдельная таблица `products`, и тогда формально его «покрывает» любой поставщик.
+    - Какой индекс поможет? `supplies(supplier_id, part_id)` для внутреннего `NOT EXISTS` и `supplies(part_id)` для варианта с подсчётом.
+    - Как вывести самих поставщиков? Убрать `count`, оставить пары из `covered` или из условия `NOT EXISTS`.
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html

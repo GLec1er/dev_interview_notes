@@ -6,21 +6,47 @@ companies: []
 question:
 - p: 'Таблица purchases(user_id int not null, order_id int primary key, paid_at timestamptz not null, amount int not null). Для каждого пользователя найдите сумму всех его покупок, совершённых в момент самой первой покупки. Если несколько заказов в этот момент, учитывайте все. Пример: пользователь 1 купил на 2 и 3 в 10:00, затем на 9 в 11:00 → 5; пользователь 2 имеет одну покупку на 7 → 7. Сортируйте по user_id.'
 answer:
-- p: Найдите минимальный paid_at каждого пользователя оконной функцией, отберите все строки с этим временем и суммируйте amount по пользователю.
+- p: 'Добавляем к каждой строке минимальный `paid_at` пользователя через `min(paid_at) OVER (PARTITION BY user_id)`, оставляем все строки, где `paid_at` равен этому минимуму, и суммируем `amount` по пользователю. Ключевое — не потерять заказы с одинаковым временем: `ROW_NUMBER() = 1` оставил бы только один из них.'
 - h: Ход решения
-- p: MIN(paid_at) OVER (PARTITION BY user_id) добавляет минимальное время к каждой строке без потери отдельных заказов. Внешний запрос оставляет все строки, равные этому времени, и группирует их суммы. ROW_NUMBER=1 дал бы только один заказ и потерял остальные при совпадающем времени. Первичный ключ order_id различает заказы, однако не влияет на отбор, потому что требуется сумма всех совпавших по времени покупок. paid_at и amount объявлены NOT NULL; если они допускают пропуски, требуется отдельная семантика. Пустой вход даёт пустой результат.
-- code: 'CREATE TEMP TABLE purchases(user_id int not null,order_id int primary key,paid_at timestamptz not null,amount int not null);
+- p: |
+    Трассировка на примере (first_at — минимум по пользователю):
 
-    INSERT INTO purchases VALUES (1,1,''2026-01-01 10:00+00'',2),(1,2,''2026-01-01 10:00+00'',3),(1,3,''2026-01-01 11:00+00'',9),(2,4,''2026-01-01 08:00+00'',7);
+    | user | order | paid_at | amount | first_at? |
+    |---|---|---|---|---|
+    | 1 | 1 | 10:00 | 2 | да |
+    | 1 | 2 | 10:00 | 3 | да |
+    | 1 | 3 | 11:00 | 9 | нет |
+    | 2 | 4 | 08:00 | 7 | да |
 
-    WITH x AS (SELECT *,min(paid_at) OVER (PARTITION BY user_id) first_at FROM purchases)
+    Итог: пользователь 1 → 2 + 3 = 5, пользователь 2 → 7.
+- p: 'Оконный `min` не схлопывает строки, в отличие от `GROUP BY`: каждый заказ сохраняется и получает рядом время первой покупки своего пользователя. Внешний запрос фильтрует по равенству и группирует. Окно нельзя использовать прямо в `WHERE`, поэтому оно вынесено в CTE. Эквивалентные варианты: `rank() OVER (PARTITION BY user_id ORDER BY paid_at) = 1` (у ничьих один и тот же rank 1) или соединение с подзапросом `SELECT user_id, min(paid_at) ... GROUP BY user_id`.'
+- code: |
+    CREATE TEMP TABLE purchases(user_id int NOT NULL, order_id int PRIMARY KEY,
+                                paid_at timestamptz NOT NULL, amount int NOT NULL);
+    INSERT INTO purchases VALUES
+      (1, 1, '2026-01-01 10:00+00', 2), (1, 2, '2026-01-01 10:00+00', 3),
+      (1, 3, '2026-01-01 11:00+00', 9), (2, 4, '2026-01-01 08:00+00', 7);
 
-    SELECT user_id,sum(amount) FROM x WHERE paid_at=first_at GROUP BY user_id ORDER BY user_id;'
+    WITH x AS (
+      SELECT *, min(paid_at) OVER (PARTITION BY user_id) AS first_at
+      FROM purchases
+    )
+    SELECT user_id, sum(amount) AS first_moment_total
+    FROM x
+    WHERE paid_at = first_at
+    GROUP BY user_id
+    ORDER BY user_id;
   lang: sql
   runnable: true
-  expect: '1|5
-
-    2|7'
-- warning: DISTINCT по времени удалит разные заказы с одинаковым временем и суммой. Здесь одинаковый timestamp означает включение всех соответствующих строк.
+  expect: |
+    1|5
+    2|7
+- p: 'Сравнение с типичными ошибками: `ROW_NUMBER() ... = 1` даст для пользователя 1 сумму 2 или 3 — какую именно, зависит от порядка строк, то есть результат недетерминирован. `DISTINCT ON (user_id) ... ORDER BY user_id, paid_at` страдает тем же: возвращает ровно одну строку на пользователя.'
+- warning: 'Уточните, что значит «в один момент». `timestamptz` хранит микросекунды, и заказы, оформленные одной корзиной с разницей в 3 мс, не совпадут. Если важна одна и та же секунда или минута, сравнивайте `date_trunc(''second'', paid_at)` — и в окне, и в фильтре. Если `paid_at` может быть NULL, `min` его пропустит, а `paid_at = first_at` для NULL не будет истинно — такие заказы молча выпадут.'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вернуть ещё и число заказов первого момента? (Добавить `count(*)` в ту же группировку.)
+    - Какой индекс поможет на большой таблице? (`(user_id, paid_at) INCLUDE (amount)`: окно читает данные уже в нужном порядке без сортировки.)
+    - Как найти пользователей, у которых в первый момент было больше одного заказа? (`HAVING count(*) > 1`.)
 sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html

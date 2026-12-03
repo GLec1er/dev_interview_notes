@@ -13,55 +13,121 @@ question:
   lang: python
 - p: 'Критерии: все элементы попадают в пачки по одному разу и в исходном порядке; последняя пачка может быть короче; пустой вход даёт пустой список; `n < 1` даёт `ValueError`.'
 answer:
-- p: '**Кратко (20 секунд).** Верхняя граница `range` должна быть `len(seq)`, а не `len(seq) - n`: стартовые индексы пачек идут от 0 до последнего элемента (не включая `len`). Срез за концом безопасен, поэтому хвост получается сам. Параметр `n` проверяйте отдельно.'
+- p: '**Кратко (20 секунд).** Верхняя граница `range` должна быть `len(seq)`, а не `len(seq) - n`: стартовые индексы пачек — это `0, n, 2n, …`, строго меньшие длины. Срез за концом последовательности безопасен и возвращает короткий остаток, поэтому хвост получается сам. Размер пачки `n < 1` проверяйте явно и бросайте `ValueError`.'
 - h: Почему это ломается
-- p: '`range(0, len - n, n)` перечисляет начала только тех пачек, после которых ещё что-то остаётся: последняя пачка теряется всегда, а для списка короче `n` результат пуст. Вариант «подправим границу на единицу» даёт симметричную ошибку: лишняя пустая пачка, которую API потом отвергнет. В обоих случаях тесты на размерах «кратно» и «некратно» дают разные результаты.'
+- p: '`range(0, len - n, n)` перечисляет начала только тех пачек, после которых остаётся ещё хотя бы один элемент (`i + n < len`): последняя пачка теряется всегда (и полная, и неполная), а для списка короче `n` результат пуст. Вариант «добавим запас» (`len + 1`) даёт симметричную ошибку — лишнюю пустую пачку, которую API потом отвергнет.'
+- h: Стартовые индексы при разных границах
+- p: |-
+    | Вход | `len − n` (было) | `len` (верно) | `len + 1` (AI) |
+    |---|---|---|---|
+    | 7 эл., n=3 | 0, 3 — нет [7] | 0, 3, 6 | 0, 3, 6 |
+    | 6 эл., n=2 | 0, 2 — нет [5,6] | 0, 2, 4 | 0, 2, 4, 6 → [] |
+    | 1 эл., n=5 | пусто | 0 | 0 |
+    | 0 эл., n=3 | пусто | пусто | 0 → [[]] |
+- p: 'Таблица объясняет, почему тестам нужны четыре класса длины: на «7 по 3» патч ассистента выглядит верным, а ошибка видна только на кратной длине и на пустом входе.'
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_exact_multiple`, `test_partial_tail`, `test_shorter_than_chunk`, `test_invalid_size`. Тесты намеренно покрывают четыре класса длины: кратная, с хвостом, короче пачки, пустая. На исходнике красные три из них, `test_empty` случайно зелёный: `range` с отрицательным концом пуст. Красный `test_invalid_size` связан не с границей, а с тем, что `n=-2` даёт мусорный результат вместо ошибки (для `n=0` исключение случайно бросает `range`).'
+- p: 'Прогон исходного модуля даёт падения: `test_exact_multiple`, `test_partial_tail`, `test_shorter_than_chunk`, `test_invalid_size`. Из четырёх классов длины красные три, `test_empty` случайно зелёный: `range` с отрицательным концом пуст. Красный `test_invalid_size` связан не с границей: при `n=-2` `range(0, 4, -2)` молча пуст и функция возвращает `[]` вместо ошибки, а при `n=0` `range` сам бросает `ValueError` — тест проходит по случайности.'
 - h: Минимальный патч
-- code: '- def chunks(seq, n):
-
-    -     return [seq[i:i + n] for i in range(0, len(seq) - n, n)]
-
-    + def chunks(seq, n):
-
-    +     if n < 1:
-
-    +         raise ValueError("n must be >= 1")
-
-    +     return [seq[i:i + n] for i in range(0, len(seq), n)]
-
-    '
-  lang: text
-- p: 'Инвариант: каждый индекс `0..len-1` попадает ровно в одну пачку, пачки идут подряд. Начала пачек `0, n, 2n, ...` строго меньше `len`, это `range(0, len, n)`. Срез `seq[i:i+n]` на хвосте не выходит за пределы, а возвращает короткий остаток. Валидацию `n` пишем явно, а не полагаемся на поведение `range` с нулевым шагом: оно меняется между версиями и сообщения неочевидны.'
+- code: |
+    def chunks(seq, n):
+        if n < 1:
+            raise ValueError("n must be >= 1")
+        return [seq[i:i + n] for i in range(0, len(seq), n)]
+  lang: python
+- p: 'Инвариант: каждый индекс `0..len-1` попадает ровно в одну пачку, пачки идут подряд и в исходном порядке. Начала пачек `0, n, 2n, …` строго меньше `len` — это `range(0, len, n)`. Валидацию `n` пишем явно: на нулевой шаг `range` отвечает ошибкой с сообщением про `range`, непонятным вызывающему коду, а на отрицательный — молча пустым результатом. Число пачек — `ceil(len / n)`, время O(len).'
 - h: Типичный неверный патч от AI
-- p: 'Увидев потерю хвоста, ассистент «добавляет запас»: `range(0, len(seq) + 1, n)`. Для списка длиной 7 и шагом 3 всё верно, но когда длина кратна шагу (6 и 2), получается лишняя пустая пачка `[]`, а пустой вход даёт `[[]]`. Падают `test_exact_multiple` и `test_empty`. Подгонка границы под один тест без проверки соседних размеров это классический способ получить off-by-one в другую сторону.'
-- code: "SRC = r'''def chunks(seq, n):\n    return [seq[i:i + n] for i in range(0, len(seq) - n, n)]\n'''\ndef test_exact_multiple(ns):\n    assert ns[\"chunks\"]([1, 2, 3, 4, 5, 6], 2) == [[1, 2], [3, 4], [5, 6]]\n\n\ndef test_partial_tail(ns):\n    assert ns[\"chunks\"]([1, 2, 3, 4, 5, 6, 7], 3) == [[1, 2, 3], [4, 5, 6], [7]]\n\n\ndef test_shorter_than_chunk(ns):\n    assert ns[\"chunks\"]([1], 5) == [[1]]\n\n\ndef test_empty(ns):\n    assert ns[\"chunks\"]([], 3) == []\n\n\ndef test_invalid_size(ns):\n    for n in (0, -2):\n        try:\n            ns[\"chunks\"]([1, 2], n)\n        except ValueError:\n            continue\n        raise AssertionError(n)\n\n\nALL = [test_exact_multiple, test_partial_tail, test_shorter_than_chunk, test_empty, test_invalid_size]\n\n\ndef failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n\
-    \    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''def chunks(seq, n):\n    return [seq[i:i + n] for i in range(0, len(seq) - n, n)]''', r'''def chunks(seq, n):\n    if n < 1:\n        raise ValueError(\"n must be >= 1\")\n    return [seq[i:i + n] for i in range(0, len(seq), n)]'''),\n]\nBAD = [\n    (r'''def chunks(seq, n):\n    return [seq[i:i + n] for i in range(0, len(seq) - n, n)]''', r'''def chunks(seq, n):\n    if n < 1:\n        raise ValueError(\"n must be >= 1\")\n    return [seq[i:i + n] for i in range(0, len(seq) + 1, n)]'''),\n]\nassert failing(SRC) == {'test_exact_multiple', 'test_invalid_size', 'test_partial_tail', 'test_shorter_than_chunk'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_empty', 'test_exact_multiple'}\nprint(\"ok\")\n"
+- p: 'Увидев потерю хвоста, ассистент «добавляет запас»: `range(0, len(seq) + 1, n)`. Для списка длиной 7 и шагом 3 всё верно, но когда длина кратна шагу (6 и 2), получается лишняя пустая пачка `[]`, а пустой вход даёт `[[]]`. Падают `test_exact_multiple` и `test_empty`. Подгонка границы под один тест без проверки соседних размеров — классический способ получить off-by-one в другую сторону.'
+- code: |
+    def chunks_v0(seq, n):  # original
+        return [seq[i:i + n] for i in range(0, len(seq) - n, n)]
+
+
+    def chunks_v1(seq, n):  # fix
+        if n < 1:
+            raise ValueError("n must be >= 1")
+        return [seq[i:i + n] for i in range(0, len(seq), n)]
+
+
+    def chunks_bad(seq, n):  # AI patch: "one more step just in case"
+        if n < 1:
+            raise ValueError("n must be >= 1")
+        return [seq[i:i + n] for i in range(0, len(seq) + 1, n)]
+
+
+    def test_exact_multiple(f):
+        assert f([1, 2, 3, 4, 5, 6], 2) == [[1, 2], [3, 4], [5, 6]]
+
+
+    def test_partial_tail(f):
+        assert f([1, 2, 3, 4, 5, 6, 7], 3) == [[1, 2, 3], [4, 5, 6], [7]]
+
+
+    def test_shorter_than_chunk(f):
+        assert f([1], 5) == [[1]]
+
+
+    def test_empty(f):
+        assert f([], 3) == []
+
+
+    def test_invalid_size(f):
+        for n in (0, -2):
+            try:
+                f([1, 2], n)
+            except ValueError:
+                continue
+            raise AssertionError(n)
+
+
+    ALL = [test_exact_multiple, test_partial_tail, test_shorter_than_chunk,
+           test_empty, test_invalid_size]
+
+
+    def failing(f):
+        bad = set()
+        for test in ALL:
+            try:
+                test(f)
+            except Exception:
+                bad.add(test.__name__)
+        return bad
+
+
+    assert failing(chunks_v0) == {"test_exact_multiple", "test_invalid_size",
+                                  "test_partial_tail", "test_shorter_than_chunk"}
+    assert failing(chunks_v1) == set()
+    assert failing(chunks_bad) == {"test_empty", "test_exact_multiple"}
+
+    for size in range(0, 20):  # property: concatenation restores the input
+        for n in range(1, 7):
+            seq = list(range(size))
+            parts = chunks_v1(seq, n)
+            assert [x for p in parts for x in p] == seq
+            assert all(1 <= len(p) <= n for p in parts)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_exact_multiple`, `test_partial_tail`, `test_shorter_than_chunk`, `test_invalid_size`; патч проходит все тесты; неверный патч не проходит `test_exact_multiple`, `test_empty`.'
+  expect: |
+    ok
+- p: 'Скрипт проверяет три факта и свойство: исходный код падает на четырёх тестах; патч проходит все тесты, а склейка его пачек на всех длинах 0–19 и размерах 1–6 восстанавливает вход без пустых пачек; неверный патч не проходит `test_exact_multiple` и `test_empty`.'
 - h: Крайние случаи и варианты
-- p: '- Генераторы и итераторы: срезы не работают, нужен `itertools.batched` (3.12+) или счётчик.
-
+- p: |-
+    - Генераторы и итераторы: срезы не работают, нужен `itertools.batched` (Python 3.12+, отдаёт кортежи) или счётчик.
     - Огромные последовательности: не материализуйте результат, отдавайте пачки лениво.
-
     - Строки и кортежи работают, а `dict` нет.
-
-    - Скользящее окно с шагом 1: другая граница (`len - n + 1`), и именно её часто путают с этой.'
+    - Скользящее окно с шагом 1: другая граница (`len - n + 1`), и именно её часто путают с этой.
 - h: Чеклист ревью AI-патча
-- p: '- Проверены ли размеры на границах: 0, 1, n-1, n, n+1, кратные n.
-
-    - Что возвращает функция для пустого входа.
-
-    - Не подогнана ли граница под один пример.
-
+- p: |-
+    - Проверены ли размеры на границах: 0, 1, n-1, n, n+1, кратные n?
+    - Что возвращает функция для пустого входа?
+    - Не подогнана ли граница под один пример?
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- h: Вопросы интервьюера
+- p: |-
+    - *Как проверить без перечисления примеров?* Свойствами: склейка пачек равна входу, длина каждой пачки от 1 до `n`, число пачек `ceil(len / n)`.
+    - *API принимает не больше 100 элементов, но и не больше 1 МБ?* Тогда граница пачки — по накопленному размеру, а не по индексу, и тест на элемент крупнее лимита обязателен.
+    - *Почему не `batched` сразу?* На 3.12+ — да, это лучший вариант; но он отдаёт кортежи, и если вызывающий код ждёт списки, это изменение контракта.
 - warning: 'Не подбирайте константу в границе цикла по одному падающему примеру: проверьте кратные и некратные длины и пустой вход.'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#range

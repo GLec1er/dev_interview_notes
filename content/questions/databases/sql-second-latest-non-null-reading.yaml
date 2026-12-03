@@ -4,25 +4,79 @@ category: databases
 difficulty: medium
 companies: []
 question:
-- p: Таблица readings(sensor int not null, reading_id int primary key, ts timestamptz not null, value int) содержит измерения. Для каждого датчика с хотя бы одной строкой верните второе по времени непустое value; если известных значений меньше двух, верните NULL. При одинаковом ts раньше считается меньший reading_id. Пример значения 2, NULL, 7, 9 в возрастающем порядке → 7; одно известное значение → NULL. Сортировка по sensor.
+- p: 'Таблица readings(sensor int not null, reading_id int primary key, ts timestamptz not null, value int) содержит измерения. Для каждого датчика с хотя бы одной строкой верните предпоследнее (второе с конца по времени) непустое value; если известных значений меньше двух, верните NULL. При одинаковом ts раньше считается меньший reading_id. Пример: значения 2, NULL, 7, 9 в возрастающем порядке → 7; одно известное значение → NULL. Сортировка по sensor.'
 answer:
-- p: Получите список датчиков отдельно; непустые измерения пронумеруйте по убыванию времени и ID и присоедините номер 2 к списку датчиков через LEFT JOIN.
+- p: 'Список датчиков получаем отдельно (`SELECT DISTINCT sensor`), непустые измерения нумеруем `row_number()` по убыванию `(ts, reading_id)` внутри датчика и присоединяем строку с номером 2 через LEFT JOIN с условием `rn = 2` в ON. Датчики, у которых второй известной строки нет, остаются в результате с NULL.'
 - h: Ход решения
-- p: Номер 2 среди известных измерений в обратном порядке соответствует предпоследнему известному значению. Фильтр value IS NOT NULL стоит до ROW_NUMBER, потому что NULL не занимает место в требуемом рейтинге. Список датчиков создаётся из полной таблицы, поэтому датчик только с NULL остаётся в результате. Условие rn=2 размещено в ON, иначе отсутствующая вторая строка превратит LEFT JOIN в фильтрацию таких датчиков. Уникальный reading_id разрешает совпадения времени. Отсутствие строк датчика в исходной таблице означает, что он не представлен в результате.
-- code: 'CREATE TEMP TABLE readings(sensor int not null,reading_id int primary key,ts timestamptz not null,value int);
+- p: 'Номер 2 при сортировке «от новых к старым» — это и есть предпоследнее известное значение. Важны три детали:
 
-    INSERT INTO readings VALUES (1,1,''2026-01-01 10:00+00'',2),(1,2,''2026-01-01 11:00+00'',NULL),(1,3,''2026-01-01 12:00+00'',7),(1,4,''2026-01-01 12:00+00'',9),(2,5,''2026-01-01 10:00+00'',4),(3,6,''2026-01-01 10:00+00'',NULL);
+    1. Фильтр `value IS NOT NULL` стоит **до** row_number (в WHERE подзапроса): WHERE выполняется раньше оконных функций, поэтому NULL не занимает место в нумерации. Если фильтровать после, NULL-строка могла бы получить номер 2.
 
-    WITH sensors AS (SELECT DISTINCT sensor FROM readings), ranked AS (SELECT *,row_number() OVER (PARTITION BY sensor ORDER BY ts DESC,reading_id DESC) rn FROM readings WHERE value IS NOT NULL)
+    2. Список датчиков строится из всей таблицы, поэтому датчик только с NULL-измерениями тоже попадает в результат.
 
-    SELECT s.sensor,coalesce(r.value::text,''<NULL>'') FROM sensors s LEFT JOIN ranked r ON r.sensor=s.sensor AND r.rn=2 ORDER BY s.sensor;'
+    3. Условие `r.rn = 2` стоит в ON, а не в WHERE: в WHERE оно отбросит строки, где LEFT JOIN ничего не нашёл (r.rn IS NULL), и LEFT JOIN выродится во внутреннее соединение.
+
+
+    Равные ts разрешает второй ключ `reading_id DESC`: по условию при одинаковом времени более поздним считается больший id. Датчик, которого нет в таблице вовсе, в результат не попадает — это соответствует условию «датчик с хотя бы одной строкой».'
+- p: 'Как пронумерованы строки датчика 1 (известные значения в порядке убывания):
+
+
+    | reading_id | ts | value | rn |
+
+    |---|---|---|---|
+
+    | 4 | 12:00 | 9 | 1 |
+
+    | 3 | 12:00 | 7 | 2 |
+
+    | 2 | 11:00 | NULL | — |
+
+    | 1 | 10:00 | 2 | 3 |
+
+
+    Строки 3 и 4 имеют одинаковое время, и только reading_id решает, что 9 — последнее значение, а 7 — предпоследнее. Датчик 2 имеет одно известное значение, датчик 3 — ни одного: у обоих строки с rn = 2 нет.'
+- code: |
+    CREATE TEMP TABLE readings(
+      sensor int NOT NULL, reading_id int PRIMARY KEY,
+      ts timestamptz NOT NULL, value int
+    );
+    INSERT INTO readings VALUES
+      (1, 1, '2026-01-01 10:00+00', 2), (1, 2, '2026-01-01 11:00+00', NULL),
+      (1, 3, '2026-01-01 12:00+00', 7), (1, 4, '2026-01-01 12:00+00', 9),
+      (2, 5, '2026-01-01 10:00+00', 4), (3, 6, '2026-01-01 10:00+00', NULL);
+
+    WITH sensors AS (SELECT DISTINCT sensor FROM readings),
+    ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY sensor
+                                   ORDER BY ts DESC, reading_id DESC) AS rn
+      FROM readings
+      WHERE value IS NOT NULL
+    )
+    SELECT s.sensor, coalesce(r.value::text, '<NULL>')
+    FROM sensors s
+    LEFT JOIN ranked r ON r.sensor = s.sensor AND r.rn = 2
+    ORDER BY s.sensor;
+
+    -- то же одним проходом: массив известных значений от новых к старым
+    SELECT sensor,
+           coalesce(((array_agg(value ORDER BY ts DESC, reading_id DESC)
+                      FILTER (WHERE value IS NOT NULL))[2])::text, '<NULL>')
+    FROM readings
+    GROUP BY sensor
+    ORDER BY sensor;
   lang: sql
   runnable: true
-  expect: '1|7
-
+  expect: |
+    1|7
     2|<NULL>
-
-    3|<NULL>'
-- warning: Фильтр rn=2 в WHERE удалит датчики без второго известного значения. DISTINCT ON выбирает одну строку и сам по себе не находит вторую.
+    3|<NULL>
+    1|7
+    2|<NULL>
+    3|<NULL>
+- p: 'Второй вариант короче: `FILTER` отбрасывает NULL до агрегации, `ORDER BY` внутри агрегата задаёт порядок, а обращение к несуществующему элементу массива `[2]` в PostgreSQL даёт NULL, а не ошибку. GROUP BY сохраняет все датчики, даже те, у которых после фильтра массив пуст (агрегат тогда возвращает NULL). Минус — массив собирается целиком, поэтому на датчиках с миллионами измерений эффективнее `LEFT JOIN LATERAL (… WHERE value IS NOT NULL ORDER BY ts DESC, reading_id DESC OFFSET 1 LIMIT 1) ON true` по индексу `(sensor, ts DESC, reading_id DESC)`: он читает по индексу только последние строки датчика и останавливается на второй непустой, не перебирая всю историю.'
+- warning: 'Типичные ошибки: фильтр `rn = 2` в WHERE удалит датчики без второго известного значения; `lag(value)` вместо нумерации вернёт значение предыдущей строки, которое может быть NULL; DISTINCT ON выбирает одну (последнюю) строку и сам по себе вторую не находит; сортировка только по ts при равном времени даёт недетерминированный ответ.'
+- info: 'Что спросит интервьюер: как вернуть N-е с конца известное значение (rn = N или `[N]`); как заполнить пропуски последним известным значением (last observation carried forward) — через группу «счётчик непустых значений нарастающим итогом» и first_value внутри неё; что изменится, если датчики хранятся в отдельной таблице sensors (тогда список берётся из неё, и датчики без измерений тоже попадут в ответ).'
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+- https://www.postgresql.org/docs/15/arrays.html

@@ -10,21 +10,120 @@ question:
 
     Пример 1: [(0,5),(1,3),(2,1),(3,2)], q=2 → завершения [11,10,5,9], среднее 4.5. Пример 2: [(5,2)], q=3 → [7], 0.0. Пример 3: [] → [], 0.0.'
 answer:
-- p: 'Сортируем индексы по прибытию и ведём очередь deque с указателем на следующий ещё не пришедший процесс. В цикле: если очередь пуста, прыгаем ко времени прибытия; берём процесс, выполняем квант, затем добавляем пришедших к новому времени и только после них возвращаем вытесненный.'
+- p: 'Это событийная симуляция: сортируем индексы процессов по прибытию, держим очередь готовых (deque) и указатель на следующий ещё не пришедший процесс. Берём процесс из головы, выполняем min(q, остаток), затем ставим в очередь всех, кто пришёл к новому моменту времени, и только после них возвращаем вытесненного. Если очередь пуста, время прыжком переносится к ближайшему прибытию.'
 - h: Идея и инвариант
-- p: 'Порядок постановки в очередь — главный источник ошибок. Процесс, прибывший ровно в момент окончания кванта, ставится перед вытесненным: именно это правило задано условием, и только оно делает результат однозначным. Время считается событийно: между прибытиями при пустой очереди мы переносим t, а не крутим цикл по секундам, поэтому арифметика не зависит от величины координат. Среднее ожидание вычисляется по формуле завершение − прибытие − burst: оно равно времени, проведённому в очереди. Сложность определяется числом квантов: каждый квант полностью выполняет процесс или уменьшает остаток на q. Корректность сверена с посекундной симуляцией на случайных входах.'
-- p: 'Крайние случаи: пустой список; процессы с одним arrival (порядок ввода выбирает очередность); q больше всех burst (получается FCFS); большие паузы между прибытиями (идём прыжком, а не по секундам). Типичные ошибки: сортировать процессы и потерять соответствие исходным индексам при выводе, забыть про простой процессора, считать ожидание как завершение − прибытие (это время оборота). Варианты: приоритетный Round Robin, кванты с переключением контекста (добавляется фиксированная стоимость), расчёт времени ответа (первое получение процессора) и сравнение с SJF/SRTF через кучу.'
+- p: 'Порядок постановки в очередь — главный источник ошибок. Процесс, прибывший во время кванта или ровно в момент его окончания, ставится перед вытесненным: так задано условием, и только при фиксированном правиле результат однозначен. Инвариант цикла: в очереди лежат все пришедшие к моменту t и ещё не завершённые процессы, кроме выполняемого, в порядке «кто раньше встал». Время считается событийно: при пустой очереди t переносится к следующему прибытию, а не увеличивается по секунде, поэтому прибытия до 10^9 не замедляют решение.'
+- p: 'Ожидание процесса = завершение − прибытие − burst: из времени оборота (завершение − прибытие) вычитаем время, когда процесс реально исполнялся, остаётся время в очереди. Результат нужно вернуть в порядке ввода, поэтому сортируем индексы, а не сами пары: done[i] пишется по исходному номеру.'
+- p: |
+    Трассировка примера 1: [(0,5), (1,3), (2,1), (3,2)], q = 2 (Pi — процесс с индексом i):
+
+    | Время | Процесс | Остаток | Очередь после кванта |
+    |---|---|---|---|
+    | 0–2 | P0 | 3 | P1, P2, P0 |
+    | 2–4 | P1 | 1 | P2, P0, P3, P1 |
+    | 4–5 | P2 | 0, готов в 5 | P0, P3, P1 |
+    | 5–7 | P0 | 1 | P3, P1, P0 |
+    | 7–9 | P3 | 0, готов в 9 | P1, P0 |
+    | 9–10 | P1 | 0, готов в 10 | P0 |
+    | 10–11 | P0 | 0, готов в 11 | пусто |
+- p: 'Ожидания: P0 = 11 − 0 − 5 = 6, P1 = 10 − 1 − 3 = 6, P2 = 5 − 2 − 1 = 2, P3 = 9 − 3 − 2 = 4, среднее 18 / 4 = 4.5. Во второй строке видно правило: P3 пришёл в момент 3, во время кванта P1, и встал раньше вытесненного P1.'
 - h: Код
-- code: "import random\nfrom collections import deque\n\ndef round_robin(procs, q):\n    # procs: список (прибытие, длительность) в порядке ввода; возвращает (моменты завершения, среднее ожидание)\n    order = sorted(range(len(procs)), key=lambda i: (procs[i][0], i))\n    rem = [b for _, b in procs]\n    done = [0] * len(procs)\n    ready = deque()\n    t = nxt = 0\n    while nxt < len(order) or ready:\n        if not ready:\n            t = max(t, procs[order[nxt]][0])  # CPU простаивает до следующего прибытия\n        while nxt < len(order) and procs[order[nxt]][0] <= t:\n            ready.append(order[nxt])\n            nxt += 1\n        i = ready.popleft()\n        run = min(q, rem[i])\n        t += run\n        rem[i] -= run\n        while nxt < len(order) and procs[order[nxt]][0] <= t:\n            ready.append(order[nxt])  # пришедшие за время кванта встают раньше вытесненного\n            nxt += 1\n        if rem[i]:\n            ready.append(i)\n        else:\n            done[i]\
-    \ = t\n    wait = sum(done[i] - procs[i][0] - procs[i][1] for i in range(len(procs)))\n    return done, (wait / len(procs) if procs else 0.0)\n\ndef brute(procs, q):\n    n = len(procs)\n    rem = [b for _, b in procs]\n    done = [0] * n\n    ready = []\n    t = 0\n    cur = None\n    used = 0\n    admitted = set()\n    def admit(time):\n        for i in sorted(range(n), key=lambda i: (procs[i][0], i)):\n            if i not in admitted and procs[i][0] <= time:\n                admitted.add(i)\n                ready.append(i)\n    admit(0)\n    while len(admitted) < n or ready or cur is not None:\n        if cur is None:\n            if ready:\n                cur = ready.pop(0)\n                used = 0\n            else:\n                t += 1\n                admit(t)\n                continue\n        rem[cur] -= 1\n        used += 1\n        t += 1\n        admit(t)\n        if rem[cur] == 0:\n            done[cur] = t\n            cur = None\n        elif used == q:\n       \
-    \     ready.append(cur)\n            cur = None\n    wait = sum(done[i] - procs[i][0] - procs[i][1] for i in range(n))\n    return done, (wait / n if n else 0.0)\n\ndone, avg = round_robin([(0, 5), (1, 3), (2, 1), (3, 2)], 2)\nassert done == [11, 10, 5, 9] and abs(avg - 4.5) < 1e-9, (done, avg)\nassert round_robin([(5, 2)], 3) == ([7], 0.0)\nassert round_robin([], 2) == ([], 0.0)\nrandom.seed(13)\nfor _ in range(3000):\n    procs = [(random.randint(0, 8), random.randint(1, 6)) for _ in range(random.randint(0, 6))]\n    q = random.randint(1, 4)\n    assert round_robin(procs, q) == brute(procs, q), (procs, q)\nprint('ok')\n"
+- code: |
+    import random
+    from collections import deque
+
+
+    def round_robin(procs, q):
+        """procs: (прибытие, длительность) в порядке ввода.
+        Возвращает (моменты завершения в порядке ввода, среднее ожидание)."""
+        order = sorted(range(len(procs)), key=lambda i: (procs[i][0], i))
+        rem = [b for _, b in procs]
+        done = [0] * len(procs)
+        ready = deque()
+        t = nxt = 0
+
+        def admit():
+            nonlocal nxt
+            while nxt < len(order) and procs[order[nxt]][0] <= t:
+                ready.append(order[nxt])
+                nxt += 1
+
+        while nxt < len(order) or ready:
+            if not ready:
+                t = max(t, procs[order[nxt]][0])  # простой до прибытия
+            admit()
+            i = ready.popleft()
+            run = min(q, rem[i])
+            t += run
+            rem[i] -= run
+            admit()  # пришедшие за квант встают раньше вытесненного
+            if rem[i]:
+                ready.append(i)
+            else:
+                done[i] = t
+        wait = sum(done[i] - a - b for i, (a, b) in enumerate(procs))
+        return done, (wait / len(procs) if procs else 0.0)
+
+
+    def brute(procs, q):
+        """Посекундная симуляция для сверки."""
+        n = len(procs)
+        rem = [b for _, b in procs]
+        done = [0] * n
+        ready, admitted = [], set()
+        t, cur, used = 0, None, 0
+
+        def admit(time):
+            for i in sorted(range(n), key=lambda i: (procs[i][0], i)):
+                if i not in admitted and procs[i][0] <= time:
+                    admitted.add(i)
+                    ready.append(i)
+
+        admit(0)
+        while len(admitted) < n or ready or cur is not None:
+            if cur is None:
+                if not ready:
+                    t += 1
+                    admit(t)
+                    continue
+                cur, used = ready.pop(0), 0
+            rem[cur] -= 1
+            used += 1
+            t += 1
+            admit(t)
+            if rem[cur] == 0:
+                done[cur], cur = t, None
+            elif used == q:
+                ready.append(cur)
+                cur = None
+        wait = sum(done[i] - a - b for i, (a, b) in enumerate(procs))
+        return done, (wait / n if n else 0.0)
+
+
+    done, avg = round_robin([(0, 5), (1, 3), (2, 1), (3, 2)], 2)
+    assert done == [11, 10, 5, 9] and abs(avg - 4.5) < 1e-9, (done, avg)
+    assert round_robin([(5, 2)], 3) == ([7], 0.0)
+    assert round_robin([], 2) == ([], 0.0)
+    random.seed(13)
+    for _ in range(3000):
+        k = random.randint(0, 6)
+        procs = [(random.randint(0, 8), random.randint(1, 6)) for _ in range(k)]
+        q = random.randint(1, 4)
+        assert round_robin(procs, q) == brute(procs, q), (procs, q)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(n log n + Q), где Q = Σ ceil(burst / q) — общее число квантов (при q ≥ max burst это O(n log n)); память O(n).
-- warning: 'Возврат вытесненного процесса до добавления вновь пришедших меняет порядок и результат, и на примере 1 вы получите другие времена (проверьте: ожидание станет 4.75). Деление среднего на ноль для пустого списка нужно обработать явно.'
+- p: 'Время O(n log n + Q), где Q = Σ ceil(burst / q) — общее число квантов: каждый квант либо завершает процесс, либо уменьшает его остаток на q. При q ≥ max burst получается FCFS и O(n log n). Память O(n).'
+- warning: 'Возврат вытесненного процесса до добавления вновь пришедших меняет порядок и результат: на примере 1 получатся завершения [8, 11, 7, 10] и среднее 4.75 вместо 4.5. Ещё типичные ошибки: потерять исходные индексы после сортировки, крутить цикл по секундам во время простоя, считать ожиданием время оборота (завершение − прибытие), делить на ноль при пустом списке.'
+- p: |
+    Уточняющие вопросы интервьюера:
+
+    - При q = 1 и burst до 10^4 квантов может быть до 10^9. Как ускорить? Если до следующего прибытия никто не завершится, полный круг по очереди возвращает её в тот же порядок, поэтому можно сразу «проматывать» несколько кругов, вычитая r · q из каждого остатка.
+    - Как учесть стоимость переключения контекста? Прибавлять константу к t после каждого вытеснения.
+    - Чем RR отличается от SJF/SRTF? Те берут процесс с наименьшим (остающимся) burst из кучи и дают меньшее среднее ожидание, но без гарантии справедливости.
+- info: 'Крайние случаи для тестов: пустой вход; одинаковые прибытия (очередность задаёт порядок ввода); q больше всех burst; большие паузы между прибытиями; процесс, пришедший ровно в момент окончания кванта.'
 sources:
 - https://docs.python.org/3/library/collections.html

@@ -6,19 +6,65 @@ companies: []
 question:
 - p: 'В tasks(id, status, closed_at) нужно переместить в tasks_archive все выполненные задачи, закрытые до 1 марта 2026 года, так, чтобы строка не потерялась и не осталась дублем даже при сбое между шагами. Пример: задачи 1 и 4 (done, январь) переезжают в архив, 2 (open) и 3 (done, апрель) остаются.'
 answer:
-- p: 'Модифицирующий CTE: WITH moved AS (DELETE … RETURNING *) INSERT INTO tasks_archive SELECT * FROM moved. Удаление и вставка выполняются в одном операторе, поэтому атомарны: либо переехали все выбранные строки, либо ни одна.'
+- p: "Перенос делается одним оператором с модифицирующим CTE: `WITH moved AS (DELETE … RETURNING *) INSERT INTO tasks_archive SELECT * FROM moved`. Оператор атомарен: либо удалены и вставлены в архив все выбранные строки, либо (при любой ошибке) не изменилось ничего. Строка не может потеряться или задвоиться, потому что в архив попадают ровно те версии строк, которые реально удалил DELETE."
 - h: Ход решения
-- p: Два отдельных оператора (INSERT … SELECT, затем DELETE) оставляют окно, в котором параллельная транзакция может изменить строку между шагами; в одном операторе перенос выполняется на одном снимке данных. RETURNING * отдаёт удалённые строки со всеми столбцами, поэтому архивная таблица, созданная через LIKE, принимает их без перечисления. Если таблица архива имеет другой набор столбцов, перечисляйте их явно. Для больших объёмов удаляйте пачками с ограничением (по первичному ключу из подзапроса с LIMIT и FOR UPDATE SKIP LOCKED), чтобы не держать долгую транзакцию и блокировки. Внешние ключи на удаляемые строки нужно учесть заранее, иначе удаление упадёт или каскадно заденет другие таблицы.
-- h: Запрос
-- code: "CREATE TEMP TABLE tasks(id int PRIMARY KEY, status text, closed_at date);\nCREATE TEMP TABLE tasks_archive(LIKE tasks);\nINSERT INTO tasks VALUES (1,'done','2026-01-10'),(2,'open',NULL),(3,'done','2026-04-01'),(4,'done','2026-01-20');\nWITH moved AS (\n  DELETE FROM tasks WHERE status = 'done' AND closed_at < '2026-03-01' RETURNING *\n)\nINSERT INTO tasks_archive SELECT * FROM moved;\nSELECT 'tasks|' || string_agg(id::text, ',' ORDER BY id) FROM tasks;\nSELECT 'archive|' || string_agg(id::text, ',' ORDER BY id) FROM tasks_archive;\n"
+- p: |
+    Пример данных до и после переноса:
+
+    | id | status | closed_at | Итог |
+    |---|---|---|---|
+    | 1 | done | 2026-01-10 | → архив |
+    | 2 | open | NULL | остаётся |
+    | 3 | done | 2026-04-01 | остаётся |
+    | 4 | done | 2026-01-20 | → архив |
+- diagram: |
+    flowchart TB
+      A["DELETE FROM tasks WHERE …"] -->|"RETURNING *"| B["CTE moved:<br/>удалённые строки 1, 4"]
+      B --> C["INSERT INTO tasks_archive<br/>SELECT * FROM moved"]
+      C --> D["COMMIT одного оператора:<br/>всё или ничего"]
+  caption: "RETURNING передаёт в INSERT именно те строки, которые удалил DELETE."
+- p: "Почему не два оператора `INSERT … SELECT`, затем `DELETE`. Даже внутри одной транзакции в режиме READ COMMITTED каждый оператор берёт свой снимок данных. Если между ними другая транзакция закроет ещё одну задачу, `DELETE` удалит её, хотя в архив она не попала, — строка потеряна. Если же шаги выполняются без транзакции, сбой после `INSERT` оставит дубль. В модифицирующем CTE условие проверяется один раз: `DELETE` выбирает строки, при конкурентном изменении строки перепроверяет условие на её свежей версии, и `RETURNING` отдаёт ровно удалённое."
+- p: "`RETURNING *` возвращает все столбцы в порядке таблицы `tasks`, поэтому архив, созданный через `LIKE tasks`, принимает их без перечисления. Если в архиве другой набор или порядок столбцов (например, добавлен `archived_at default now()`), перечисляйте столбцы явно в `INSERT` и `RETURNING`."
+- code: |
+    CREATE TEMP TABLE tasks(id int PRIMARY KEY, status text, closed_at date);
+    CREATE TEMP TABLE tasks_archive(LIKE tasks);
+    INSERT INTO tasks VALUES
+      (1, 'done', '2026-01-10'), (2, 'open', NULL),
+      (3, 'done', '2026-04-01'), (4, 'done', '2026-01-20');
+
+    WITH moved AS (
+      DELETE FROM tasks
+      WHERE status = 'done' AND closed_at < DATE '2026-03-01'
+      RETURNING *
+    )
+    INSERT INTO tasks_archive SELECT * FROM moved;
+
+    SELECT 'tasks|' || string_agg(id::text, ',' ORDER BY id) FROM tasks;
+    SELECT 'archive|' || string_agg(id::text, ',' ORDER BY id) FROM tasks_archive;
   lang: sql
   runnable: true
-  expect: 'tasks|2,3
-
+  expect: |
+    tasks|2,3
     archive|1,4
-
-    '
-- warning: Не разделяйте перенос на два оператора вне транзакции. Если столбцы таблиц различаются, SELECT * из CTE не подойдёт. Большие переносы делайте пачками.
+- h: Большие объёмы — пачками
+- p: "Перенос миллионов строк одним оператором держит долгую транзакцию: растёт раздувание таблиц, мешает autovacuum и лаг реплик. Переносите пачками по первичному ключу и повторяйте, пока оператор переносит больше нуля строк. `FOR UPDATE SKIP LOCKED` позволяет нескольким воркерам работать параллельно, не мешая друг другу."
+- code: |
+    WITH batch AS (
+      SELECT id FROM tasks
+      WHERE status = 'done' AND closed_at < DATE '2026-03-01'
+      ORDER BY id
+      LIMIT 1000
+      FOR UPDATE SKIP LOCKED
+    ), moved AS (
+      DELETE FROM tasks t
+      USING batch b
+      WHERE t.id = b.id
+      RETURNING t.*
+    )
+    INSERT INTO tasks_archive SELECT * FROM moved;
+  lang: sql
+- warning: "Не разносите перенос на два оператора: даже в одной транзакции READ COMMITTED они видят разные снимки. `SELECT *` из CTE годится, только если столбцы архива совпадают с исходными по составу и порядку. Внешние ключи, ссылающиеся на `tasks`, учтите заранее: удаление упадёт или каскадно удалит дочерние строки. Триггеры на удаление (`BEFORE`/`AFTER DELETE`) на `tasks` тоже сработают."
+- info: "Уточняющие вопросы интервьюера: что увидит основной запрос в таблице `tasks` после DELETE в CTE (старый снимок — все подзапросы WITH и основной оператор работают на одном снимке и не видят изменений друг друга); что будет, если параллельная транзакция переоткроет задачу 1 одновременно с DELETE (DELETE дождётся её коммита, перепроверит условие на новой версии строки и пропустит её); как не нагружать реплики (пачки и паузы между ними)."
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-MODIFYING
 - https://www.postgresql.org/docs/15/dml-returning.html

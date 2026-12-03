@@ -9,22 +9,52 @@ question:
     customers(id, name, city)
   lang: text
 answer:
-- p: NULL означает «неизвестно», и любое сравнение с ним даёт UNKNOWN, а не TRUE. Для проверки используют IS NULL, а для равенства с учётом NULL оператор IS NOT DISTINCT FROM.
-- h: Разбор
-- p: 'Логика в SQL трёхзначная: TRUE, FALSE, UNKNOWN. WHERE оставляет только TRUE, поэтому строки с UNKNOWN отбрасываются, в том числе при NOT (city = ''Москва'') для NULL-города. Оператор IS NOT DISTINCT FROM считает два NULL равными и удобен при сравнении таблиц и в условиях соединения.'
+- p: |
+    NULL в SQL означает «значение неизвестно», поэтому любое сравнение с ним (`=`, `<>`, `<`) даёт не TRUE и не FALSE, а UNKNOWN. `WHERE` пропускает только TRUE, так что `city = NULL` не находит ничего, даже строки с NULL. Для проверки используют `IS NULL`, а для сравнения, где NULL считается обычным значением, — `IS [NOT] DISTINCT FROM`.
+- h: Трёхзначная логика
+- p: |
+    Логические операции в SQL работают с тремя значениями. UNKNOWN «заражает» выражение, пока результат не определён однозначно:
+
+    | выражение | результат |
+    |---|---|
+    | NULL = NULL | UNKNOWN |
+    | NULL <> 'Москва' | UNKNOWN |
+    | NULL IS NULL | TRUE |
+    | NULL IS DISTINCT FROM 'Москва' | TRUE |
+    | TRUE AND UNKNOWN | UNKNOWN |
+    | FALSE AND UNKNOWN | FALSE |
+    | TRUE OR UNKNOWN | TRUE |
+    | NOT UNKNOWN | UNKNOWN |
+- p: |
+    Отсюда следствие, на котором ловятся чаще всего: `city <> 'Москва'` и `NOT (city = 'Москва')` для NULL-города тоже дают UNKNOWN, и клиент без города не попадает ни в «москвичей», ни в «не москвичей». `IS DISTINCT FROM` — null-безопасное неравенство: возвращает только TRUE или FALSE и считает два NULL равными.
+
+    Где ещё NULL ведёт себя по-особому:
+
+    - агрегаты `sum`, `avg`, `count(city)` пропускают NULL, а `count(*)` считает все строки;
+    - `GROUP BY`, `DISTINCT`, `UNION` наоборот считают NULL одинаковыми и собирают их в одну группу;
+    - `CHECK` отклоняет строку только при FALSE, поэтому `CHECK (price > 0)` пропускает NULL;
+    - `UNIQUE` по умолчанию допускает много NULL; в PostgreSQL 15 появилось `UNIQUE NULLS NOT DISTINCT`.
+- h: Запрос
 - code: |
     WITH customers(id, name, city) AS (
-      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'),
+             (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
     )
     SELECT
-      (SELECT count(*) FROM customers WHERE city = NULL)  AS eq_null,
+      (SELECT count(*) FROM customers WHERE city = NULL) AS eq_null,
       (SELECT count(*) FROM customers WHERE city IS NULL) AS is_null,
       (SELECT count(*) FROM customers WHERE city <> 'Москва') AS not_moscow,
-      (SELECT count(*) FROM customers WHERE city IS DISTINCT FROM 'Москва') AS distinct_from;
+      (SELECT count(*) FROM customers
+       WHERE city IS DISTINCT FROM 'Москва') AS distinct_from;
   lang: sql
   runnable: true
   expect: |
     0|1|1|2
-- warning: Фильтр city <> 'Москва' не вернёт клиентов с NULL-городом, хотя они тоже не из Москвы. Добавляйте OR city IS NULL либо используйте IS DISTINCT FROM.
+- warning: |
+    Фильтр `city <> 'Москва'` не вернёт клиентов с NULL-городом, хотя они тоже не из Москвы. Добавляйте `OR city IS NULL` либо используйте `IS DISTINCT FROM`. Обёртка `coalesce(city, '') <> 'Москва'` тоже работает, но смешивает «город неизвестен» с пустой строкой, а для равенства `coalesce(city, '') = ...` вдобавок не даёт использовать обычный индекс по `city`.
+- info: |
+    Уточняющие вопросы: что вернёт `NULL = NULL` в `SELECT` (NULL, а не FALSE); почему `NOT IN` с NULL в подзапросе даёт пустой результат (та же трёхзначная логика); чем `coalesce` отличается от `nullif` (первый заменяет NULL значением, второй превращает значение в NULL).
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-comparison.html
+- https://www.postgresql.org/docs/15/functions-logical.html

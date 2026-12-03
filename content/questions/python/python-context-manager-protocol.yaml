@@ -11,6 +11,38 @@ answer:
     lang: python
     runnable: true
     expect: "open\nwork\nclose None\nopen\nclose ValueError\ncaught outside"
+  - h: "Что делает with под капотом"
+  - p: "Код ниже повторяет спецификацию из PEP 343 (упрощённо). Интерпретатор вычисляет выражение, берёт у его **типа** `__enter__` и `__exit__` (поиск специальных методов идёт по классу, а не по экземпляру), вызывает `__enter__`, выполняет тело и в любом случае вызывает `__exit__`. При нормальном выходе (включая `return`, `break`, `continue`) все три аргумента `__exit__` равны `None`; при исключении туда передаются его тип, объект и traceback."
+  - code: |
+      import sys
+
+      mgr = Resource()
+      enter = type(mgr).__enter__
+      exit_ = type(mgr).__exit__
+      value = enter(mgr)          # если упал здесь, __exit__ не вызывается
+      hit_except = False
+      try:
+          x = value               # with ... as x
+          ...                     # тело блока
+      except BaseException:
+          hit_except = True
+          if not exit_(mgr, *sys.exc_info()):
+              raise               # False/None: исключение летит дальше
+      finally:
+          if not hit_except:      # обычный выход, return, break, continue
+              exit_(mgr, None, None, None)
+    lang: python
+  - diagram: |
+      flowchart TB
+        A["with expr as x"] --> B["__enter__(): результат в x"]
+        B --> C["тело блока"]
+        C -->|без ошибки| D["__exit__(None, None, None)"]
+        C -->|исключение| E["__exit__(type, exc, tb)"]
+        E -->|вернул True| F["исключение подавлено"]
+        E -->|False или None| G["исключение летит дальше"]
+        D --> H["код после with"]
+        F --> H
+    caption: "__exit__ вызывается на любом пути выхода из тела; подавить ошибку может только истинный результат __exit__."
   - h: "Подавление исключений"
   - p: "Если `__exit__` возвращает истинное значение, исключение считается обработанным и подавляется. Обычно возвращают `False`/`None`, чтобы не скрывать ошибки. Подавляют осознанно, например в `contextlib.suppress`."
   - code: "class Quiet:\n    def __enter__(self):\n        return self\n    def __exit__(self, t, v, tb):\n        return t is KeyError\n\nwith Quiet():\n    {}[\"missing\"]\nprint(\"after\")\n"
@@ -18,7 +50,43 @@ answer:
     runnable: true
     expect: "after"
   - warning: "Если `__enter__` бросил исключение, `__exit__` не вызывается. Поэтому всё, что нужно очищать при частичной инициализации, ловите внутри самого `__enter__`."
-  - info: "Несколько менеджеров в одном `with a as x, b as y:` входят слева направо и выходят в обратном порядке. С 3.10 их можно группировать в скобки."
+  - h: "Несколько менеджеров и return"
+  - code: |
+      class Tx:
+          def __init__(self, name):
+              self.name = name
+
+          def __enter__(self):
+              print("begin", self.name)
+              return self
+
+          def __exit__(self, exc_type, exc, tb):
+              print("commit" if exc_type is None else "rollback", self.name)
+              return False
+
+      def transfer():
+          with Tx("a"), Tx("b"):
+              return "done"
+
+      print(transfer())
+      try:
+          with object():
+              pass
+      except TypeError:
+          print("TypeError")
+    lang: python
+    runnable: true
+    expect: |
+      begin a
+      begin b
+      commit b
+      commit a
+      done
+      TypeError
+  - p: "Менеджеры в одном `with a, b:` входят слева направо и выходят в обратном порядке, как вложенные `with`. `return` из тела не мешает очистке: `__exit__` отрабатывает до того, как функция вернёт значение. Объект без протокола даёт `TypeError` (до 3.11 был `AttributeError: __enter__`). С 3.10 менеджеры можно перечислять в скобках на нескольких строках."
+  - info: "Для `async with` протокол асинхронный: `__aenter__` и `__aexit__` — корутины, их ждут через `await` (сессии aiohttp, транзакции asyncpg). Готовые реализации и помощники лежат в `contextlib`: `@contextmanager`, `suppress`, `ExitStack`, `nullcontext`."
+  - p: "Уточняющие вопросы интервьюера: почему `__exit__` не вызывается, если упал `__enter__`; чем `with open(...)` лучше `try/finally` с `close()` (никак по семантике, но короче и не забудешь); можно ли повторно войти в тот же объект (зависит от реализации: файл после закрытия нельзя, `threading.RLock` можно); что будет, если исключение бросит сам `__exit__` (новое исключение заменит исходное, а исходное окажется в `__context__`)."
 sources:
   - https://docs.python.org/3/reference/datamodel.html#with-statement-context-managers
   - https://docs.python.org/3/reference/compound_stmts.html#the-with-statement
+  - https://peps.python.org/pep-0343/

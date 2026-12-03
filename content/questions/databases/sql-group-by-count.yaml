@@ -9,24 +9,47 @@ question:
     orders(id, customer_id, amount, created_at)
   lang: text
 answer:
-- p: GROUP BY схлопывает строки с одинаковым ключом, а агрегаты считаются внутри каждой группы. В SELECT допустимы только колонки группировки и агрегаты.
+- p: "`GROUP BY customer_id` собирает строки заказов с одинаковым клиентом в одну группу, а агрегаты `count(*)` и `sum(amount)` считаются внутри каждой группы. В результате по строке на клиента; клиенты без заказов в `orders` не встречаются, поэтому условие «у которого есть заказы» выполняется само. В `SELECT` после группировки допустимы только ключи группировки и агрегаты."
 - h: Разбор
-- p: 'Порядок выполнения такой: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY. Поэтому алиас из SELECT нельзя использовать в WHERE, но можно в ORDER BY. PostgreSQL позволяет также группировать по номеру колонки, но явные имена читаются лучше.'
+- p: |
+    Как строки превращаются в группы на данных примера:
+
+    | customer_id | amount заказов | count(*) | sum(amount) |
+    |---|---|---|---|
+    | 1 | 500, 300, 250 | 3 | 1050 |
+    | 2 | 700, 400 | 2 | 1100 |
+    | 3 | 100 | 1 | 100 |
+- p: "Логический порядок выполнения запроса отличается от порядка, в котором он написан. Сначала берутся строки (`FROM`), отфильтровываются (`WHERE`), группируются, группы фильтруются (`HAVING`), и только потом вычисляется `SELECT` с псевдонимами и сортировка. Отсюда правила: псевдоним `total` нельзя использовать в `WHERE` и `HAVING` (их считают раньше `SELECT`), но можно в `ORDER BY`; условие на отдельные заказы пишут в `WHERE`, а условие на агрегат вроде `sum(amount) > 1000` — в `HAVING`."
+- diagram: |
+    flowchart TB
+      A["FROM orders"] --> B["WHERE: фильтр строк"]
+      B --> C["GROUP BY customer_id"]
+      C --> D["HAVING: фильтр групп"]
+      D --> E["SELECT: агрегаты, псевдонимы"]
+      E --> F["ORDER BY total DESC"]
+      F --> G["LIMIT / OFFSET"]
+  caption: "Логический порядок: псевдонимы из SELECT появляются только к ORDER BY."
 - code: |
     WITH orders(id, customer_id, amount, created_at) AS (
-      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
-             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, DATE '2024-01-20'),
+             (3, 2, 700, DATE '2024-02-03'), (4, 3, 100, DATE '2024-02-15'),
+             (5, 1, 250, DATE '2024-03-01'), (6, 2, 400, DATE '2024-03-10')
     )
     SELECT customer_id, count(*) AS orders_cnt, sum(amount) AS total
     FROM orders
     GROUP BY customer_id
-    ORDER BY total DESC;
+    ORDER BY total DESC, customer_id;   -- второй ключ делает порядок однозначным
   lang: sql
   runnable: true
   expect: |
     2|2|1100
     1|3|1050
     3|1|100
-- warning: Если выбрать колонку, которой нет в GROUP BY и нет в агрегате, PostgreSQL выдаст ошибку. MySQL без ONLY_FULL_GROUP_BY молча вернёт произвольное значение, на собеседовании про это часто спрашивают.
+- p: "Если нужны **все** клиенты, включая тех, у кого нет заказов, группируют от таблицы клиентов: `FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id`, а считают `count(o.id)` и `coalesce(sum(o.amount), 0)`. `count(*)` здесь дал бы 1 для клиента без заказов, потому что строка с NULL из `LEFT JOIN` тоже строка."
+- warning: "Столбец, которого нет в `GROUP BY` и который не обёрнут в агрегат, PostgreSQL отвергает: `column must appear in the GROUP BY clause or be used in an aggregate function`. Исключение — функциональная зависимость: при `GROUP BY c.id`, где `id` — первичный ключ `customers`, можно выбирать `c.name`. MySQL с выключенным `ONLY_FULL_GROUP_BY` (до 5.7 так было по умолчанию) молча возвращает значение из произвольной строки группы."
+- warning: "`count(*)` считает строки, `count(amount)` — только не-NULL значения, а `sum` по группе из одних NULL возвращает NULL, а не 0. При равных суммах порядок без второго ключа сортировки не гарантирован: добавляйте `customer_id` или другой уникальный столбец."
+- info: "Уточняющие вопросы интервьюера: чем `WHERE` отличается от `HAVING`; почему псевдоним нельзя использовать в `WHERE`; как вывести клиентов без заказов; как получить топ-3 клиентов и что делать с ничьими (`LIMIT` против `FETCH FIRST 3 ROWS WITH TIES`); можно ли писать `GROUP BY 1` (PostgreSQL позволяет, но при изменении списка `SELECT` номер легко сломать)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
+- https://www.postgresql.org/docs/15/functions-aggregate.html

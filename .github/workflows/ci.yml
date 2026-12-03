@@ -129,6 +129,8 @@ jobs:
       - run: yarn eslint . --max-warnings 0
       - run: yarn tsc -b
       - run: yarn test:cov
+      - name: Mermaid-схемы в content/ разбираются той же версией mermaid
+        run: yarn check:diagrams
       - run: yarn knip
       - run: yarn build
       - name: yarn audit (fail on high/critical only)

@@ -9,17 +9,70 @@ question:
     stock(sku PRIMARY KEY, qty)
   lang: text
 answer:
-- p: В PostgreSQL используется INSERT ... ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty. Операция атомарна и безопасна при конкурентных записях.
-- h: Разбор
-- p: 'Схема SELECT затем INSERT или UPDATE подвержена гонке: два процесса одновременно не найдут строку и оба вставят. ON CONFLICT опирается на уникальный индекс и обрабатывает конфликт внутри одной команды. Псевдотаблица EXCLUDED содержит значения, которые пытались вставить. Через RETURNING можно сразу получить итоговые строки.'
+- p: 'В PostgreSQL это одна команда: `INSERT … ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty`. Для каждой строки она гарантирует один из двух исходов — вставку или обновление — даже при конкурентной записи, без гонки «проверил, что нет, и вставил». Опорой служит уникальный индекс (здесь первичный ключ по sku).'
+- h: Почему не SELECT, потом INSERT
+- p: 'Схема «прочитать, затем вставить или обновить» в два запроса подвержена гонке: два процесса одновременно не находят sku, оба делают INSERT, и второй падает с unique violation (или, без уникального индекса, появляется дубль). Повторы в цикле и блокировки таблицы решают проблему, но дорого. ON CONFLICT делает «спекулятивную вставку»: пытается вставить, а при конфликте по уникальному индексу блокирует существующую строку и выполняет UPDATE. Если конфликтующая строка вставлена ещё не закоммиченной транзакцией, команда ждёт её завершения и потом выбирает ветку.'
+- diagram: |
+    sequenceDiagram
+      participant A as Сессия A
+      participant DB as stock
+      participant B as Сессия B
+      A->>DB: INSERT c ON CONFLICT
+      DB-->>A: вставлено (не закоммичено)
+      B->>DB: INSERT c ON CONFLICT
+      Note over B,DB: ждёт исход транзакции A
+      A->>DB: COMMIT
+      DB-->>B: конфликт → UPDATE qty
+  caption: "Обе сессии получают корректный итог: одна вставляет, другая прибавляет к уже вставленной строке."
+- h: Как устроена команда
+- p: |
+    - **Цель конфликта** `(sku)` или `ON CONSTRAINT имя` указывает, какой уникальный индекс считать арбитром. Для `DO UPDATE` она обязательна; без неё допустим только `DO NOTHING`.
+    - **EXCLUDED** — псевдотаблица со строкой, которую пытались вставить; имя таблицы (`stock.qty`) — существующая строка.
+    - **DO UPDATE … WHERE условие** позволяет обновлять не всегда (например, только более свежие данные).
+    - **RETURNING** возвращает и вставленные, и обновлённые строки.
+- p: |
+    Остатки до и после поставки (a +10, c +7):
+
+    | sku | было | пришло | стало | ветка |
+    |---|---|---|---|---|
+    | a | 5 | 10 | 15 | DO UPDATE |
+    | b | 1 | — | 1 | не затронут |
+    | c | — | 7 | 7 | INSERT |
+- h: Запрос
 - code: |
     CREATE TEMP TABLE stock (sku text PRIMARY KEY, qty int NOT NULL);
     INSERT INTO stock VALUES ('a', 5), ('b', 1);
 
-    INSERT INTO stock (sku, qty) VALUES ('a', 10), ('c', 7)
-    ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty
-    RETURNING sku, qty;
+    -- поставка: a уже есть, c новый
+    WITH up AS (
+      INSERT INTO stock (sku, qty) VALUES ('a', 10), ('c', 7)
+      ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty
+      RETURNING sku, qty
+    )
+    SELECT sku, qty FROM up ORDER BY sku;
+
+    -- в пакете b встречается дважды: сначала свернуть по ключу
+    INSERT INTO stock (sku, qty)
+    SELECT sku, sum(qty) FROM (VALUES ('b', 2), ('b', 3)) AS v(sku, qty)
+    GROUP BY sku
+    ON CONFLICT (sku) DO UPDATE SET qty = stock.qty + EXCLUDED.qty;
+
+    SELECT sku, qty FROM stock ORDER BY sku;
   lang: sql
-- warning: DO NOTHING пропускает конфликтные строки без ошибки, но RETURNING для них ничего не вернёт. Учитывайте это, если нужны идентификаторы существующих записей.
+  runnable: true
+  expect: |
+    a|15
+    c|7
+    a|15
+    b|6
+    c|7
+- warning: |
+    - **Дубли ключа в одном пакете** дают ошибку «ON CONFLICT DO UPDATE command cannot affect row a second time»: одна команда не может обновить строку дважды. Сверните пакет заранее (`GROUP BY sku` с `sum(qty)`), как во втором запросе.
+    - **DO NOTHING** пропускает конфликтные строки без ошибки, но RETURNING для них ничего не вернёт. Если нужны id существующих записей, дочитайте их отдельным SELECT или используйте `DO UPDATE SET sku = EXCLUDED.sku` (ценой лишней версии строки).
+    - **Последовательности тратятся** при каждой попытке вставки, даже закончившейся UPDATE: в serial/identity появляются дыры.
+    - **Нужен уникальный индекс** ровно под цель конфликта; для частичного индекса в цели повторяют его условие: `ON CONFLICT (sku) WHERE active`.
+- info: 'MERGE (PostgreSQL 15+) тоже умеет «вставить или обновить», но при конкурентных вставках того же ключа может упасть с unique violation: документация советует для этого случая INSERT … ON CONFLICT. Уточняющие вопросы интервьюера: что будет при дублях в пакете; как отличить вставленные строки от обновлённых; чем ON CONFLICT лучше MERGE под нагрузкой.'
 sources:
+- https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
+- https://www.postgresql.org/docs/15/sql-merge.html
 - https://www.postgresql.org/docs/15/queries.html

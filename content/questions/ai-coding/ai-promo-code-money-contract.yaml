@@ -33,6 +33,24 @@ answer:
     - Ошибка: неизвестный код — `ValueError`, а не молчаливое «без скидки»: опечатка в коде должна быть видна пользователю.
 
     - Совместимость: `promo=None` по умолчанию, поведение `total(items)` не меняется.'
+- p: |
+    Каждое скрытое решение — отдельная граничная точка, где контракт и «правдоподобный» патч расходятся:
+
+    | Вход | Контракт | Патч с `round` |
+    |---|---|---|
+    | 1005¢, `SAVE10` | 905 | 904 |
+    | 300¢, `FIVE` | 0 | −200 |
+    | 1000¢, `" save10 "` | 900 | ValueError |
+    | 1000¢, `SAVE10` | 900 | 900 |
+- diagram: |
+    flowchart TB
+      A["фраза продакта"] --> B["контракт: решения<br/>по округлению, нулю, кодам"]
+      B --> C["тесты на каждую строку"]
+      C --> D["красный прогон на исходнике"]
+      D --> E["промпт + тесты ассистенту"]
+      E --> F["зелёный прогон и ревью диффа"]
+      F -->|"тест упал или дифф лишний"| E
+  caption: 'Порядок работы: сначала решения и тесты, потом код от ассистента. Последняя строка таблицы выше — круглая сумма, на которой неверный патч неотличим от верного.'
 - h: Сначала падающий тест
 - p: 'До правки `total(items, promo)` падает с `TypeError`, поэтому красными становятся четыре новых теста, а `test_no_promo` остаётся зелёным — это и есть проверка, что тесты задают именно новое поведение. Самый информативный тест — `test_percent_floor`: скидка 10% с 1005 центов равна 100,5, и только округление вниз даёт 905.'
 - h: Минимальный патч
@@ -45,9 +63,112 @@ answer:
   lang: python
 - h: Проверка запуском
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items):\n    return subtotal(items)\n'''\n\n# --- верный патч\nGOOD = r'''\nPROMOS = {\"SAVE10\": (\"pct\", 10), \"FIVE\": (\"fix\", 500)}\n\n\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    kind, value = PROMOS.get(promo.strip().upper(), (None, 0))\n    if kind is None:\n        raise ValueError(\"unknown promo: %r\" % promo)\n    discount = base * value // 100\
-    \ if kind == \"pct\" else value\n    return max(0, base - discount)\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\ndef subtotal(items):\n    return sum(price * qty for price, qty in items)\n\n\ndef total(items, promo=None):\n    base = subtotal(items)\n    if promo is None:\n        return base\n    if promo == \"SAVE10\":\n        return round(base * 0.9)\n    if promo == \"FIVE\":\n        return base - 500\n    raise ValueError(promo)\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a):\n    try:\n        fn(*a)\n    except exc:\n        return True\n    return False\n\n\ndef test_no_promo():\n    assert total([(1000, 2), (250, 1)]) == 2250\n\n\ndef test_percent_floor():\n    assert total([(1005, 1)], \"SAVE10\") == 905\n\n\ndef test_fixed_not_negative():\n    assert total([(300, 1)], \"FIVE\") == 0\n\n\ndef test_code_normalized():\n    assert total([(1000, 1)], \" save10 \") == 900\n\n\ndef test_unknown_code():\n    assert raises(ValueError, total,\
-    \ [(100, 1)], \"NOPE\")\n'''\n\nassert failed(ORIG, TESTS) == {'test_code_normalized', 'test_unknown_code', 'test_fixed_not_negative', 'test_percent_floor'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_code_normalized', 'test_fixed_not_negative', 'test_percent_floor'}\nprint(\"ok\")\n"
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+    # --- исходный модуль
+    ORIG = r'''
+    def subtotal(items):
+        return sum(price * qty for price, qty in items)
+
+
+    def total(items):
+        return subtotal(items)
+    '''
+
+    # --- верный патч
+    GOOD = r'''
+    PROMOS = {"SAVE10": ("pct", 10), "FIVE": ("fix", 500)}
+
+
+    def subtotal(items):
+        return sum(price * qty for price, qty in items)
+
+
+    def total(items, promo=None):
+        base = subtotal(items)
+        if promo is None:
+            return base
+        kind, value = PROMOS.get(promo.strip().upper(), (None, 0))
+        if kind is None:
+            raise ValueError("unknown promo: %r" % promo)
+        discount = base * value // 100 if kind == "pct" else value
+        return max(0, base - discount)
+    '''
+
+    # --- неверный патч ассистента
+    BAD = r'''
+    def subtotal(items):
+        return sum(price * qty for price, qty in items)
+
+
+    def total(items, promo=None):
+        base = subtotal(items)
+        if promo is None:
+            return base
+        if promo == "SAVE10":
+            return round(base * 0.9)
+        if promo == "FIVE":
+            return base - 500
+        raise ValueError(promo)
+    '''
+
+    # --- тесты, определяющие готовность
+    TESTS = r'''
+    def raises(exc, fn, *a):
+        try:
+            fn(*a)
+        except exc:
+            return True
+        return False
+
+
+    def test_no_promo():
+        assert total([(1000, 2), (250, 1)]) == 2250
+
+
+    def test_percent_floor():
+        assert total([(1005, 1)], "SAVE10") == 905
+
+
+    def test_fixed_not_negative():
+        assert total([(300, 1)], "FIVE") == 0
+
+
+    def test_code_normalized():
+        assert total([(1000, 1)], " save10 ") == 900
+
+
+    def test_unknown_code():
+        assert raises(ValueError, total, [(100, 1)], "NOPE")
+    '''
+
+    NEW = {
+        "test_percent_floor",
+        "test_fixed_not_negative",
+        "test_code_normalized",
+        "test_unknown_code",
+    }
+    assert failed(ORIG, TESTS) == NEW
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == NEW - {"test_unknown_code"}
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
@@ -63,6 +184,7 @@ answer:
     - Ошибочный вход (неизвестный код, пустая корзина) ведёт себя так, как записано, а не как «получилось».'
 - info: 'Промпт после уточнения: «В cart.py добавь promo-коды по таблице. Деньги — целые центы, без float. Процент округляй вниз, итог не меньше 0, код нормализуй через strip().upper(), неизвестный код — ValueError. Не меняй вызовы total(items). Вот тесты — сделай их зелёными минимальным диффом».'
 - warning: 'Типичная ошибка: просить «добавь промокоды» без тестов и принимать патч, потому что он работает на круглой сумме. Ошибки округления и знака видны только на граничных значениях, которые вы обязаны назвать сами.'
+- info: 'Уточняющие вопросы интервьюера: как распределить скидку по строкам корзины для чека и возвратов (пропорционально, а остаток копеек отдать одной строке, чтобы сумма сошлась); можно ли совместить два промокода и в каком порядке их применять (процент после фиксированной скидки даёт другой итог — это тоже пункт контракта); почему не `Decimal` (подходит, но целые центы проще и исключают случайный `float` при умножении).'
 sources:
 - https://docs.python.org/3/library/functions.html#round
 - https://docs.python.org/3/reference/expressions.html#binary-arithmetic-operations

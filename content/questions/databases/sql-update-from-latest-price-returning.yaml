@@ -6,35 +6,71 @@ companies: []
 question:
 - p: 'В products(id, name, price) хранятся цены, а в price_changes(product_id, new_price, effective) — запланированные изменения; для одного товара их может быть несколько, new_price бывает NULL (изменение отменено), а product_id — ссылаться на несуществующий товар. Примените для каждого товара последнее по effective непустое изменение, не трогая строки, где цена не поменяется, и верните изменённые товары. Затем покажите итоговые цены. Пример: для товара 1 действует изменение от 10 марта.'
 answer:
-- p: Выберите последнее непустое изменение для каждого товара через DISTINCT ON (product_id) … ORDER BY product_id, effective DESC и примените его командой UPDATE … FROM с условием price IS DISTINCT FROM new_price и RETURNING.
-- h: Ход решения
-- p: 'DISTINCT ON оставляет по одной строке на product_id с наибольшим effective, но NULL-изменения нужно отфильтровать до выбора, иначе отменённое изменение «победит» и обнулит цену, а точнее нарушит NOT NULL. Соединение UPDATE … FROM связывает товар с выбранным изменением; несуществующий product_id просто не находит пары и пропускается. Условие IS DISTINCT FROM корректно сравнивает с учётом NULL и не даёт бессмысленных обновлений неизменённых строк, которые порождают лишние версии строк (раздувание таблицы) и срабатывание триггеров. RETURNING в CTE возвращает уже новые значения, поэтому по нему удобно строить журнал изменений. Одна строка товара может быть обновлена только один раз: в UPDATE … FROM с несколькими подходящими строками применяется произвольная из них, поэтому дедупликация обязательна.'
+- p: 'Сначала выберите по одному изменению на товар — последнее непустое: `DISTINCT ON (product_id) … WHERE new_price IS NOT NULL ORDER BY product_id, effective DESC`. Затем примените его через `UPDATE … FROM` с условием `price IS DISTINCT FROM new_price` и верните изменённые строки через `RETURNING`.'
+- h: Разбор
+- p: |
+    - **Дедупликация обязательна.** Если в `UPDATE … FROM` для строки цели находится несколько строк-источников, PostgreSQL обновит её только одной из них, и какой — заранее не известно. Ошибки не будет, просто результат станет случайным.
+    - **NULL отфильтровываем до выбора.** Иначе отменённое изменение окажется «последним», `price IS DISTINCT FROM NULL` даст true, и UPDATE попытается записать NULL — получим нарушение NOT NULL (или тихо обнулённую цену, если ограничения нет).
+    - **Несуществующий товар** (product_id = 4) просто не находит пары в соединении и пропускается.
+    - **IS DISTINCT FROM** не даёт «пустых» обновлений: в PostgreSQL каждый UPDATE пишет новую версию строки, даже если значение то же, — это лишняя работа для vacuum, срабатывание триггеров и записи в WAL.
+    - **RETURNING** возвращает значения строки после обновления. Старую цену в PostgreSQL 15 можно получить, присоединив таблицу к самой себе во `FROM`: эта копия читается из снимка до UPDATE. С PostgreSQL 18 есть прямой синтаксис `RETURNING old.price, new.price`.
+- p: |
+    Что происходит с каждым товаром:
+
+    | товар | изменения | выбрано | итог |
+    |---|---|---|---|
+    | 1 pen | 12.00 (1.03), 13.50 (10.03) | 13.50 | 10.00 → 13.50 |
+    | 2 ink | NULL (5.03) | — | не тронут |
+    | 3 pad | 5.00 (2.03) | 5.00 | равна, пропуск |
+    | 4 | 9.00 (5.03) | 9.00 | товара нет |
+- diagram: |
+    flowchart TB
+      A["price_changes"] --> B["WHERE new_price IS NOT NULL"]
+      B --> C["DISTINCT ON product_id<br/>ORDER BY effective DESC"]
+      C --> D["UPDATE products FROM latest<br/>WHERE price IS DISTINCT FROM"]
+      D --> E["RETURNING: только изменённые"]
+  caption: "Сначала одна строка-источник на товар, затем обновление только реально отличающихся цен."
+- h: Запрос
 - code: |
-    CREATE TEMP TABLE products(id int PRIMARY KEY, name text NOT NULL, price numeric(10,2) NOT NULL);
-    CREATE TEMP TABLE price_changes(product_id int NOT NULL, new_price numeric(10,2), effective date NOT NULL);
+    CREATE TEMP TABLE products(id int PRIMARY KEY, name text NOT NULL,
+                               price numeric(10,2) NOT NULL);
+    CREATE TEMP TABLE price_changes(product_id int NOT NULL, new_price numeric(10,2),
+                                    effective date NOT NULL);
     INSERT INTO products VALUES (1,'pen',10.00),(2,'ink',20.00),(3,'pad',5.00);
-    INSERT INTO price_changes VALUES (1,12.00,'2026-03-01'),(1,13.50,'2026-03-10'),(2,NULL,'2026-03-05'),(4,9.00,'2026-03-05');
+    INSERT INTO price_changes VALUES
+      (1, 12.00, '2026-03-01'), (1, 13.50, '2026-03-10'),  -- берём 10 марта
+      (2, NULL, '2026-03-05'),                             -- только отмена
+      (3, 5.00, '2026-03-02'),                             -- цена та же
+      (4, 9.00, '2026-03-05');                             -- товара нет
     WITH latest AS (
       SELECT DISTINCT ON (product_id) product_id, new_price
       FROM price_changes
       WHERE new_price IS NOT NULL
       ORDER BY product_id, effective DESC
     ), changed AS (
-      UPDATE products p SET price = l.new_price
+      UPDATE products p
+      SET price = l.new_price
       FROM latest l
-      WHERE l.product_id = p.id AND p.price IS DISTINCT FROM l.new_price
-      RETURNING p.id, p.name, p.price
+      JOIN products old ON old.id = l.product_id   -- снимок строки до UPDATE
+      WHERE p.id = l.product_id
+        AND p.price IS DISTINCT FROM l.new_price
+      RETURNING p.id, p.name, old.price AS old_price, p.price AS new_price
     )
-    SELECT id, name, price FROM changed ORDER BY id;
+    SELECT id, name, old_price, new_price FROM changed ORDER BY id;
     SELECT id, price FROM products ORDER BY id;
   lang: sql
   runnable: true
   expect: |
-    1|pen|13.50
+    1|pen|10.00|13.50
     1|13.50
     2|20.00
     3|5.00
-- warning: Если не отфильтровать NULL до DISTINCT ON, отменённое изменение может вытеснить актуальное. UPDATE … FROM с несколькими совпадениями на строку применяет произвольное из них без предупреждения.
+- warning: |
+    - Без `WHERE new_price IS NOT NULL` до `DISTINCT ON` отменённое изменение вытесняет актуальное.
+    - Если у товара два изменения с одной датой, `DISTINCT ON` выберет любое из них: добавьте в `ORDER BY` тайбрейкер (например, id изменения или время создания).
+    - «Запланированные» изменения обычно применяют только наступившие: в реальной задаче добавьте `effective <= current_date`, иначе цена с будущей датой вступит в силу сразу.
+- info: 'Уточняющие вопросы интервьюера: что будет, если не дедуплицировать источник; как получить старую цену в RETURNING; как сделать то же через `MERGE` (PostgreSQL 15+) и чем он отличается от `UPDATE … FROM`; как обновлять миллионы строк без долгой транзакции (батчами по ключу).'
 sources:
 - https://www.postgresql.org/docs/15/sql-update.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT
+- https://www.postgresql.org/docs/current/dml-returning.html

@@ -15,9 +15,36 @@ question:
 
     - Запрос, поступивший в любой момент, обслуживается не позднее чем за конечное число тактов (нет голодания).'
 answer:
-- p: 'Состояние — этаж, направление (`-1`, `0`, `+1`) и множество остановок. На каждом такте: если на текущем этаже есть остановка — открываем двери и удаляем её; если остановок нет — простой, направление `0`; иначе проверяем, есть ли остановки впереди по ходу, и если нет — разворачиваемся; затем делаем шаг. Лифт «вычёсывает» этажи в одном направлении до последней остановки и только потом возвращается.'
+- p: 'Состояние — этаж, направление (`-1`, `0`, `+1`) и множество остановок. На каждом такте: если на текущем этаже есть остановка — открываем двери и удаляем её; если остановок нет — простой, направление `0`; иначе проверяем, есть ли остановки впереди по ходу, и если нет — разворачиваемся; затем делаем шаг. Лифт «вычёсывает» этажи в одном направлении до последней остановки и только потом возвращается. Строго говоря, разворот у последней остановки, а не у края шахты, — это вариант LOOK; классический SCAN доезжает до крайнего этажа, но на собеседовании под «лифтовым алгоритмом» обычно понимают именно такое поведение.'
 - h: Идея и инвариант
-- p: 'Инвариант SCAN: пока по ходу есть остановки, направление не меняется. Из него следует отсутствие голодания: запрос на этаж `f` либо лежит впереди и будет достигнут, либо позади, тогда лифт доедет до самой дальней остановки, развернётся и пройдёт через `f`. Каждая остановка на пути стоит одного такта на открытие дверей, поэтому оценка ограничена порядком `2·top` тактов движения плюс числом остановок.'
+- p: 'Инвариант SCAN: пока по ходу есть остановки, направление не меняется. Из него следует отсутствие голодания: запрос на этаж `f` либо лежит впереди и будет достигнут, либо позади, тогда лифт доедет до самой дальней остановки, развернётся и пройдёт через `f`. До `f` лифт сделает не больше `2·top` перемещений и откроет двери не больше одного раза на каждом этаже этого пути (новый запрос на уже пройденный этаж ждёт следующего прохода), так что ожидание ограничено примерно `4·top` тактами при любом потоке новых запросов. Оговорка: повторное нажатие на этаже, где двери только что открылись, откроет их снова, и бесконечный поток таких нажатий удержит лифт на месте; в настоящем лифте «удержание дверей» ограничивают таймаутом.'
+- diagram: |
+    stateDiagram-v2
+      state "Простой, dir = 0" as Idle
+      state "Вверх, dir = +1" as Up
+      state "Вниз, dir = −1" as Down
+      [*] --> Idle
+      Idle --> Up : ближайшая остановка выше
+      Idle --> Down : ближайшая остановка ниже
+      Up --> Up : выше ещё есть остановки
+      Up --> Down : выше пусто, ниже есть
+      Down --> Down : ниже ещё есть остановки
+      Down --> Up : ниже пусто, выше есть
+      Up --> Idle : остановок нет
+      Down --> Idle : остановок нет
+  caption: 'Направление меняется только когда впереди пусто. Открытие дверей — такт внутри текущего состояния: остановка на текущем этаже проверяется до выбора направления.'
+- p: |-
+    Трасса `Elevator(9)`: лифт на этаже 0, запросы 5, 2, 8; запрос 1 приходит, когда лифт уже на этаже 3. Он позади, поэтому ждёт обратного прохода. Остановки показаны после такта:
+
+    | Такты | Действие | Этаж | Остановки |
+    |---|---|---|---|
+    | 1–2 | `move` ×2 | 0 → 2 | 2, 5, 8 |
+    | 3 | `open` | 2 | 5, 8 |
+    | 4 | `move`, пришёл 1 | 3 | 1, 5, 8 |
+    | 5–7 | `move` ×2, `open` | 4 → 5 | 1, 8 |
+    | 8–11 | `move` ×3, `open` | 6 → 8 | 1 |
+    | 12–18 | разворот, `move` ×7 | 7 → 1 | 1 |
+    | 19 | `open` | 1 | — |
 - h: Состояние и интерфейс
 - p: '`floor`, `dir`, `stops: set[int]`. Направленные вызовы вверх и вниз (кнопки на этаже) усложняют модель: остановка тогда несёт желаемое направление, и лифт, идущий вверх, не берёт вызов «вниз». В базовой версии задачи вызов и нажатие в кабине сведены к остановке без направления, это нужно оговорить с интервьюером явно.'
 - h: Контракт ошибок
@@ -27,8 +54,63 @@ answer:
 - h: Что обсудить дополнительно
 - p: 'Несколько лифтов — отдельная задача назначения (стоимость = расстояние + число остановок на пути). Приоритет пассажиров и режим «двери держим N тактов» — расширения в `open`. Потокобезопасность: `request` вызывается из потоков кнопок, `step` — из одного цикла, поэтому доступ к `stops` берётся под замком; в тестах мы вызываем всё из одного потока.'
 - h: Реализация и тесты
-- code: "import random\n\nclass Elevator:\n    def __init__(self, top):\n        self.top, self.floor, self.dir, self.stops = top, 0, 0, set()\n\n    def request(self, floor):\n        if not 0 <= floor <= self.top:\n            raise ValueError(floor)\n        self.stops.add(floor)\n\n    def _ahead(self, d):\n        return any((s - self.floor) * d > 0 for s in self.stops)\n\n    def step(self):\n        if self.floor in self.stops:\n            self.stops.discard(self.floor)\n            return (\"open\", self.floor)\n        if not self.stops:\n            self.dir = 0\n            return (\"idle\", self.floor)\n        if self.dir == 0 or not self._ahead(self.dir):\n            near = min(self.stops, key=lambda s: (abs(s - self.floor), -s))\n            self.dir = 1 if near > self.floor else -1\n        self.floor += self.dir\n        return (\"move\", self.floor)\n\ne = Elevator(9)\nfor f in (5, 2, 8):\n    e.request(f)\nopened = []\nwhile e.stops:\n    act, fl = e.step()\n    if act\
-    \ == \"open\":\n        opened.append(fl)\nassert opened == [2, 5, 8] and e.step() == (\"idle\", 8)\ne.request(8); assert e.step() == (\"open\", 8)\ne.request(3); e.request(3); assert e.stops == {3}\ntry: e.request(10); assert False\nexcept ValueError: pass\nrandom.seed(3)\nfor _ in range(200):\n    e = Elevator(10); tracked = None; waited = 0\n    for t in range(300):\n        if random.random() < 0.3:\n            f = random.randint(0, 10); e.request(f)\n            if tracked is None:\n                tracked, waited = f, 0\n        act, fl = e.step()\n        assert 0 <= e.floor <= 10\n        if tracked is not None:\n            waited += 1\n            if act == \"open\" and fl == tracked:\n                tracked = None\n            assert waited <= 4 * 11 + 4, waited\nprint(\"ok\")\n"
+- code: |
+    import random
+
+    class Elevator:
+        def __init__(self, top):
+            self.top, self.floor, self.dir, self.stops = top, 0, 0, set()
+
+        def request(self, floor):
+            if not 0 <= floor <= self.top:
+                raise ValueError(floor)
+            self.stops.add(floor)
+
+        def _ahead(self, d):
+            return any((s - self.floor) * d > 0 for s in self.stops)
+
+        def step(self):
+            if self.floor in self.stops:
+                self.stops.discard(self.floor)
+                return ("open", self.floor)
+            if not self.stops:
+                self.dir = 0
+                return ("idle", self.floor)
+            if self.dir == 0 or not self._ahead(self.dir):
+                near = min(self.stops, key=lambda s: (abs(s - self.floor), -s))
+                self.dir = 1 if near > self.floor else -1
+            self.floor += self.dir
+            return ("move", self.floor)
+
+    e = Elevator(9)
+    for f in (5, 2, 8):
+        e.request(f)
+    opened = []
+    while e.stops:
+        act, fl = e.step()
+        if act == "open":
+            opened.append(fl)
+    assert opened == [2, 5, 8] and e.step() == ("idle", 8)
+    e.request(8); assert e.step() == ("open", 8)
+    e.request(3); e.request(3); assert e.stops == {3}
+    try: e.request(10); assert False
+    except ValueError: pass
+    random.seed(3)
+    for _ in range(200):
+        e = Elevator(10); tracked = None; waited = 0
+        for t in range(300):
+            if random.random() < 0.3:
+                f = random.randint(0, 10); e.request(f)
+                if tracked is None:
+                    tracked, waited = f, 0
+            act, fl = e.step()
+            assert 0 <= e.floor <= 10
+            if tracked is not None:
+                waited += 1
+                if act == "open" and fl == tracked:
+                    tracked = None
+                assert waited <= 4 * 11 + 4, waited
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

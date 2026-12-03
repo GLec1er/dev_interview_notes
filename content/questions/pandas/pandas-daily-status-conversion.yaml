@@ -6,11 +6,61 @@ companies: []
 question:
 - p: 'Даны day типа datetime64[ns] и success типа nullable boolean. Для каждого дня верните долю True среди известных success, число известных событий и число неизвестных. Если известных событий нет, доля NA. Пример день 1: True,False,NA → доля 0.5, известных 2, неизвестных 1; день 2: NA → NA,0,1. Сортируйте по day; day заполнен.'
 answer:
-- p: Группируйте по day, посчитайте sum и count для nullable boolean, а неизвестные получите как size−count. Делите сумму True на ненулевой count.
-- h: Ход решения
-- p: 'Сумма boolean считает True как единицу, а count игнорирует NA; size учитывает все строки. Разница size−count поэтому равна числу неизвестных, не смешивая их с False. Если count равен нулю, знаменатель заменяем на NA, чтобы не получить неопределённое деление. Для пустого набора получается пустая таблица. Явное приведение к Float64 и Int64 задаёт nullable-типы результата. Эта доля относится только к известным исходам: трактовка пропущенных как неуспехов дала бы иной показатель.'
-- code: "import pandas as pd\n\ndef conversion(df):\n    g=df.groupby('day')['success']\n    out=pd.DataFrame({'known':g.count(),'total':g.size(),'successes':g.sum(min_count=1)}).reset_index()\n    out['unknown']=(out['total']-out['known']).astype('Int64')\n    out['rate']=(out['successes']/out['known'].mask(out['known'].eq(0))).astype('Float64')\n    out['known']=out['known'].astype('Int64')\n    return out[['day','rate','known','unknown']].sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'day':pd.to_datetime(['2026-01-01','2026-01-01','2026-01-01','2026-01-02']),'success':pd.Series([True,False,None,None],dtype='boolean')})\nout=conversion(df)\nassert out.loc[0,'rate']==0.5 and out.loc[0,'known']==2 and out.loc[0,'unknown']==1\nassert pd.isna(out.loc[1,'rate']) and out.loc[1,'known']==0 and out.loc[1,'unknown']==1\nassert conversion(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Сгруппируйте по day и посчитайте по nullable boolean три агрегата: `mean()` — долю True среди известных значений, `count()` — число известных, `size()` — число всех строк; неизвестные = size − count. У nullable boolean `mean` пропускает NA, а для дня без известных событий сам возвращает NA, так что деления на ноль не возникает.
+- h: Как агрегаты обращаются с NA
+- p: |-
+    - `sum()` считает True за 1 и пропускает NA; `mean()` = sum / count по известным значениям.
+    - `count()` не учитывает NA, `size()` учитывает все строки. Поэтому size − count — ровно число неизвестных, и они не смешиваются с False.
+    - Если известных событий нет, `mean` для типа boolean возвращает NA. При ручном делении sum / count то же обеспечивает знаменатель `known.where(known > 0)`: ноль заменяется на NA, и результат — NA, а не inf или ошибка.
+
+    Доля относится только к известным исходам. Трактовка NA как неуспеха дала бы другой показатель — его нельзя подменять без явного требования.
+- p: |-
+    Пример из условия:
+
+    | day | success | rate | known | unknown |
+    |---|---|---|---|---|
+    | 1 янв | T, F, NA | 0.5 | 2 | 1 |
+    | 2 янв | NA | NA | 0 | 1 |
+- code: |
+    import pandas as pd
+
+
+    def conversion(df):
+        g = df.groupby("day")["success"]
+        out = g.agg(rate="mean", known="count", total="size").reset_index()
+        out["unknown"] = (out["total"] - out["known"]).astype("Int64")
+        out["rate"] = out["rate"].astype("Float64")
+        out["known"] = out["known"].astype("Int64")
+        cols = ["day", "rate", "known", "unknown"]
+        return out[cols].sort_values("day").reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "day": pd.to_datetime(["2026-01-01"] * 3 + ["2026-01-02"]),
+        "success": pd.Series([True, False, None, None], dtype="boolean"),
+    })
+    out = conversion(df)
+    assert out.loc[0, "rate"] == 0.5
+    assert out.loc[0, "known"] == 2 and out.loc[0, "unknown"] == 1
+    assert pd.isna(out.loc[1, "rate"])
+    assert out.loc[1, "known"] == 0 and out.loc[1, "unknown"] == 1
+    assert conversion(df.iloc[:0]).empty
+
+    # то же явным делением: нулевой знаменатель заменяем на NA
+    g = df.groupby("day")["success"]
+    known = g.count()
+    manual = (g.sum() / known.where(known > 0)).astype("Float64")
+    assert manual.tolist()[0] == 0.5 and pd.isna(manual.iloc[1])
+    print("ok")
   lang: python
-- warning: Не считайте NA как False без прямого требования. Доля здесь не является долей от всех событий, поскольку неизвестные исключены из знаменателя.
+- warning: |-
+    Работайте именно с типом `boolean`. Если колонка пришла как object (True, False, None) или как float с NaN, приводите её через `astype('boolean')`, а не `astype(bool)`: обычный bool превращает None в False, а NaN — в True, и пропуски молча становятся исходами. Агрегаты по object к тому же возвращают object-колонку вместо числовой. И не делайте `fillna(False)` перед подсчётом: это молча меняет метрику с «доли среди известных» на «долю среди всех».
+- info: |-
+    Уточняющие вопросы:
+    - Нужны ли в отчёте дни без событий? Группировка их не создаст: нужен `reindex(pd.date_range(...))` с known = 0, unknown = 0 и rate = NA.
+    - Какую долю показывать бизнесу — среди известных или среди всех? Часто выводят обе плюс unknown, чтобы было видно качество данных.
+    - Как считать, если day содержит время? Сначала `dt.normalize()` в нужном часовом поясе.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.count.html
+- https://pandas.pydata.org/docs/user_guide/boolean.html

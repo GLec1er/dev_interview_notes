@@ -11,13 +11,23 @@ question:
     stock(size, color)
   lang: text
 answer:
-- p: CROSS JOIN даёт декартово произведение, а LEFT JOIN с реальной таблицей показывает недостающие комбинации.
+- p: '`sizes CROSS JOIN colors` даёт декартово произведение — все пары «размер × цвет», N × M строк. Чтобы отметить отсутствующие варианты, к этой полной сетке присоединяют `stock` через `LEFT JOIN`: где пары в наличии нет, столбцы `stock` будут NULL.'
 - h: Разбор
-- p: 'Результат CROSS JOIN содержит N*M строк, поэтому его применяют для небольших справочников: календарей, наборов категорий, матриц. Типичный приём выглядит так: сначала строят полную сетку, потом присоединяют факты и заменяют NULL нулями. Так в отчётах не пропадают пустые периоды.'
+- p: |
+    Сетка 3 × 2 = 6 вариантов; ✓ — пара есть в `stock`, ✗ — нет:
+
+    | Размер | red | blue |
+    |---|---|---|
+    | S | ✓ | ✗ |
+    | M | ✓ | ✓ |
+    | L | ✗ | ✓ |
+- p: 'Порядок важен: сначала строим полную сетку из справочников, потом присоединяем факты. Если начать с `stock`, отсутствующих пар просто не будет в выборке — нечего отмечать. `CROSS JOIN` не имеет условия `ON`; это то же, что `JOIN ... ON true` или старая запись `FROM sizes, colors`. Признак отсутствия — `st.size IS NULL`: проверяем столбец, который в реальных строках `stock` не бывает NULL (часть ключа соединения).'
 - code: |
     WITH sizes(size) AS (VALUES ('S'), ('M'), ('L')),
     colors(color) AS (VALUES ('red'), ('blue')),
-    stock(size, color) AS (VALUES ('S', 'red'), ('M', 'red'), ('M', 'blue'), ('L', 'blue'))
+    stock(size, color) AS (
+      VALUES ('S', 'red'), ('M', 'red'), ('M', 'blue'), ('L', 'blue')
+    )
     SELECT s.size, c.color, st.size IS NULL AS missing
     FROM sizes s
     CROSS JOIN colors c
@@ -32,6 +42,29 @@ answer:
     M|red|f
     S|blue|t
     S|red|f
-- warning: Случайное соединение без условия ON превращается в CROSS JOIN и на больших таблицах может положить базу. Старый синтаксис FROM a, b WHERE ... это скрывает.
+- p: 'Если нужны только отсутствующие пары, короче отфильтровать сетку через `NOT EXISTS` или вычесть множества: `SELECT size, color FROM sizes CROSS JOIN colors EXCEPT SELECT size, color FROM stock`. Оба варианта не размножают строки, даже если в `stock` одна пара встречается несколько раз (например, по складам).'
+- code: |
+    WITH sizes(size) AS (VALUES ('S'), ('M'), ('L')),
+    colors(color) AS (VALUES ('red'), ('blue')),
+    stock(size, color) AS (
+      VALUES ('S', 'red'), ('M', 'red'), ('M', 'blue'), ('L', 'blue'), ('M', 'red')
+    )
+    SELECT s.size, c.color
+    FROM sizes s CROSS JOIN colors c
+    WHERE NOT EXISTS (
+      SELECT 1 FROM stock st WHERE st.size = s.size AND st.color = c.color
+    )
+    ORDER BY s.size, c.color;
+  lang: sql
+  runnable: true
+  expect: |
+    L|red
+    S|blue
+- p: 'Тот же приём «сетка + LEFT JOIN + COALESCE» нужен в отчётах: `generate_series` по дням `CROSS JOIN` список магазинов, затем присоединяем продажи и заменяем NULL на 0. Так дни без продаж не пропадают из графика.'
+- warning: 'Забытое условие соединения превращает запрос в CROSS JOIN: `FROM orders, customers WHERE orders.amount > 100` на таблицах по миллиону строк даст 10¹² пар и может положить базу. Явный синтаксис `JOIN ... ON` делает такую ошибку заметнее. Второй подводный камень — дубликаты в `stock`: `LEFT JOIN` вернёт пару M/red дважды, поэтому для отметки наличия надёжнее `EXISTS`.'
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Сколько строк вернёт CROSS JOIN, если одна из таблиц пуста? (0 — произведение на пустое множество пусто.)
+    - Как показать количество на складе вместо флага? (`LEFT JOIN` к агрегату `stock` по паре и `COALESCE(qty, 0)`.)
 sources:
 - https://www.postgresql.org/docs/15/queries.html

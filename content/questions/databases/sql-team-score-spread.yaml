@@ -6,23 +6,54 @@ companies: []
 question:
 - p: 'Таблица scores(team text not null,score numeric) содержит оценки, в том числе NULL. Для каждой команды верните размах max(score)−min(score), если известно хотя бы два значения; иначе NULL. Повторные значения считаются отдельными измерениями. Пример A: 2,5,NULL → 3; B: 4 → NULL; C: 7,7 → 0. Сортировка по team.'
 answer:
-- p: Группируйте по team и используйте CASE по COUNT(score), затем MAX(score)−MIN(score).
+- p: |
+    Группируем по `team` и считаем `max(score) - min(score)` только когда `count(score) >= 2`, иначе возвращаем NULL через `CASE` без ветки `ELSE`. Ключ задачи — помнить, что `count(score)`, `min` и `max` пропускают NULL, а `count(*)` — нет.
 - h: Ход решения
-- p: 'COUNT(score) учитывает известные значения, включая дубли, а MIN и MAX игнорируют NULL. Условие количества отличает единственное известное значение от двух одинаковых: в последнем случае размах равен нулю, в первом по контракту отсутствует. Команда только с NULL сохраняется, поскольку группировка выполняется до какой-либо фильтрации. Пустая таблица не создаёт строк. Если требуется количество различных значений, COUNT(DISTINCT score) будет иным правилом.'
-- code: 'CREATE TEMP TABLE scores(team text not null,score numeric);
+- p: |
+    Агрегатные функции по столбцу игнорируют NULL: у команды A `min = 2`, `max = 5`, `count(score) = 2`, хотя строк три. Поэтому:
+    - `count(score)` — число **известных** измерений, включая повторы: у C это 2, и размах 7 − 7 = 0 корректен.
+    - У B одно известное значение: `max - min` тоже дал бы 0, и только проверка количества отличает «одно измерение» от «двух одинаковых».
+    - Команда D, где все оценки NULL, остаётся в результате: `GROUP BY` создаёт группу, а `CASE` без `ELSE` возвращает NULL.
 
-    INSERT INTO scores VALUES (''A'',2),(''A'',5),(''A'',NULL),(''B'',4),(''C'',7),(''C'',7),(''D'',NULL);
+    `WHERE score IS NOT NULL` до группировки потерял бы команду D целиком, а `HAVING count(score) >= 2` выкинул бы B и D, хотя по условию для них нужна строка с NULL. Если «два значения» понимать как два **различных**, нужен `count(DISTINCT score)` — тогда C получит NULL; это другое правило, его стоит уточнить.
+- p: |
+    | team | оценки | count(score) | размах |
+    |---|---|---|---|
+    | A | 2, 5, NULL | 2 | 3 |
+    | B | 4 | 1 | NULL |
+    | C | 7, 7 | 2 | 0 |
+    | D | NULL | 0 | NULL |
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE scores(team text NOT NULL, score numeric);
+    INSERT INTO scores VALUES
+      ('A', 2), ('A', 5), ('A', NULL), ('B', 4),
+      ('C', 7), ('C', 7), ('D', NULL);
 
-    SELECT team,coalesce((CASE WHEN count(score)>=2 THEN max(score)-min(score) END)::text,''<NULL>'') FROM scores GROUP BY team ORDER BY team;'
+    -- coalesce(..., '<NULL>') нужен только чтобы NULL было видно в выводе
+    SELECT team,
+           coalesce((CASE WHEN count(score) >= 2
+                          THEN max(score) - min(score) END)::text, '<NULL>') AS spread
+    FROM scores
+    GROUP BY team
+    ORDER BY team;
   lang: sql
   runnable: true
-  expect: 'A|3
-
+  expect: |
+    A|3
     B|<NULL>
-
     C|0
-
-    D|<NULL>'
-- warning: Не фильтруйте NULL до группировки, если нужно сохранить команды только с пропущенными оценками.
+    D|<NULL>
+- info: |
+    Если размах нужен рядом с каждой исходной строкой, не схлопывая группы, те же агрегаты работают как оконные: `CASE WHEN count(score) OVER w >= 2 THEN max(score) OVER w - min(score) OVER w END … WINDOW w AS (PARTITION BY team)`. Правила обработки NULL у оконных агрегатов те же.
+- warning: |
+    Подводные камни:
+    - `count(*)` вместо `count(score)` посчитает и NULL-строки: команда с одной оценкой и одним NULL получит размах 0 вместо NULL.
+    - Фильтр `score IS NOT NULL` в `WHERE` убирает команды, где известных оценок нет вообще.
+    - Для `numeric` разность точная; для `real`/`double precision` у дробных значений возможна ошибка округления.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как вывести команды, у которых вообще нет строк в `scores`? Нужен справочник команд и `LEFT JOIN` к агрегату.
+    - Как посчитать размах без крайних выбросов? Например, `percentile_cont(0.9) WITHIN GROUP (ORDER BY score) - percentile_cont(0.1) …` — тоже игнорирует NULL.
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html

@@ -6,32 +6,97 @@ companies: []
 question:
   - p: "Что произойдёт, если внутри корутины вызвать `time.sleep` или синхронный запрос? Как это обнаружить и исправить?"
 answer:
-  - p: "Блокирующий вызов в корутине останавливает весь event loop: пока он не вернётся, не выполняется ни одна другая задача, таймеры и сетевой I/O стоят. Сервер выглядит «зависшим» под нагрузкой. Решения: использовать асинхронные аналоги (`asyncio.sleep`, `httpx.AsyncClient`) либо вынести блокирующий код в поток или процесс через `asyncio.to_thread` или `run_in_executor`."
+  - p: "Блокирующий вызов в корутине останавливает весь event loop: пока он не вернётся, не выполняется ни одна другая задача, таймеры и сетевой I/O стоят. Сервер выглядит «зависшим» под нагрузкой, а задержки всех клиентов складываются. Решения: использовать асинхронные аналоги (`asyncio.sleep`, `httpx.AsyncClient`, `asyncpg`) либо вынести блокирующий код в поток или процесс через `asyncio.to_thread` или `loop.run_in_executor`."
+  - h: "Почему замирает всё"
+  - p: "Цикл однопоточный и кооперативный: он может переключиться на другую задачу, только когда текущая дойдёт до `await` на незавершённой операции. `time.sleep(0.1)` не отдаёт управление, поток ОС просто спит, и вместе с ним спит цикл. Четыре таких «конкурентных» корутины выполнятся строго друг за другом."
+  - diagram: |
+      sequenceDiagram
+        participant L as event loop
+        participant A as задача A
+        participant B as задача B
+        participant T as поток пула
+        L->>A: запустить
+        Note over A,L: time.sleep(0.1): цикл стоит
+        A-->>L: вернулась через 0.1 с
+        L->>B: только теперь B
+        Note over L,T: с to_thread иначе
+        L->>T: blocking() в потоке
+        T-->>L: future готов
+        Note over L: пока поток спит,<br/>цикл обслуживает других
+    caption: "Синхронный вызов держит единственный поток цикла. to_thread уносит ожидание в поток пула, а цикл ждёт future и продолжает работать."
   - code: |
       import asyncio
       import time
 
       def blocking(n):
-          time.sleep(0.2)
+          time.sleep(0.1)  # синхронный I/O: requests, драйвер БД...
           return n
 
-      async def main():
+      async def bad(n):
+          return blocking(n)  # блокирует весь цикл
+
+      async def good(n):
+          return await asyncio.to_thread(blocking, n)
+
+      async def measure(make):
           start = time.perf_counter()
-          results = await asyncio.gather(*(asyncio.to_thread(blocking, n) for n in range(4)))
-          elapsed = time.perf_counter() - start
-          # последовательно вышло бы 0.8 с; в потоках около 0.2 с
-          print(results, elapsed < 0.6)
+          res = await asyncio.gather(*(make(n) for n in range(4)))
+          return res, time.perf_counter() - start
+
+      async def main():
+          res, t = await measure(bad)
+          print("bad: ", res, "последовательно, >= 0.4 с:", t >= 0.4)
+          res, t = await measure(good)
+          print("good:", res, "параллельно, < 0.3 с:", t < 0.3)
 
       asyncio.run(main())
     lang: python
     runnable: true
     expect: |
-      [0, 1, 2, 3] True
+      bad:  [0, 1, 2, 3] последовательно, >= 0.4 с: True
+      good: [0, 1, 2, 3] параллельно, < 0.3 с: True
+  - h: "Чем заменить"
+  - p: |
+      Типичные блокировки и их замены:
+
+      | Блокирует | Замена |
+      |---|---|
+      | `time.sleep` | `await asyncio.sleep` |
+      | `requests` | `httpx.AsyncClient`, `aiohttp` |
+      | `psycopg2`, `pymysql` | `asyncpg`, async-режим psycopg 3 |
+      | чтение больших файлов | `asyncio.to_thread` |
+      | CPU-тяжёлый код | `ProcessPoolExecutor` |
+  - p: "`to_thread` годится для блокирующего I/O и для C-кода, отпускающего GIL (`hashlib`, сжатие, многие NumPy-операции). Для чистого Python-кода, нагружающего CPU, поток не поможет (GIL), нужен процесс: `await loop.run_in_executor(pool, fn, arg)` с `ProcessPoolExecutor`. Аргументы и результат при этом сериализуются через pickle."
   - h: "Как заметить проблему"
-  - p: "Включите debug-режим (`asyncio.run(main(), debug=True)` или `PYTHONASYNCIODEBUG=1`): цикл будет логировать callbacks, выполнявшиеся дольше 100 мс. В продакшене следят за lag цикла: периодически планируют короткий `sleep` и измеряют, насколько он запоздал."
-  - p: "`to_thread` годится для блокирующего I/O и для C-кода, отпускающего GIL. Для чистого CPU-кода поток не поможет (GIL), нужен `ProcessPoolExecutor` через `loop.run_in_executor(pool, fn, arg)`."
-  - warning: "Скрытые блокировки встречаются часто: синхронный драйвер БД, `requests`, чтение больших файлов, тяжёлый `json.loads`, регулярные выражения с катастрофическим бэктрекингом. Любая из них заморозит всех клиентов процесса."
-  - info: "Размер пула потоков для `to_thread` ограничен (по умолчанию `min(32, cpu+4)`), и при массовых блокирующих вызовах очередь в пуле станет новым узким местом."
+  - p: "Включите debug-режим (`asyncio.run(main(), debug=True)` или `PYTHONASYNCIODEBUG=1`): цикл будет логировать шаги задач, выполнявшиеся дольше `loop.slow_callback_duration` (по умолчанию 100 мс), с указанием корутины. В продакшене следят за lag цикла: фоновая задача регулярно спит короткий интервал и измеряет, насколько проснулась позже."
+  - code: |
+      import asyncio
+      import time
+
+      async def monitor_lag(interval=0.05):
+          loop = asyncio.get_running_loop()
+          worst = 0.0
+          for _ in range(4):
+              start = loop.time()
+              await asyncio.sleep(interval)
+              worst = max(worst, loop.time() - start - interval)
+          return worst
+
+      async def main():
+          mon = asyncio.create_task(monitor_lag())
+          await asyncio.sleep(0)  # дать монитору стартовать
+          time.sleep(0.3)  # «случайный» блокирующий вызов
+          print("lag > 0.2 s:", await mon > 0.2)
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      lag > 0.2 s: True
+  - warning: "Скрытые блокировки встречаются часто: синхронный драйвер БД или ORM, `requests` в SDK стороннего сервиса, `logging` в медленный хендлер, чтение больших файлов, тяжёлый `json.loads`, регулярные выражения с катастрофическим бэктрекингом, DNS-резолв через `socket.gethostbyname`. Любая из них заморозит всех клиентов процесса."
+  - info: "Пул по умолчанию для `to_thread` ограничен (`min(32, cpu + 4)` потоков), и при массовых блокирующих вызовах очередь в пуле станет новым узким местом. Поток нельзя прервать: отмена задачи с `to_thread` перестаёт ждать результат, но сама функция в потоке доработает до конца."
+  - p: "Уточняющие вопросы: как найти, какая корутина блокирует (debug-режим, `py-spy dump`); поможет ли `to_thread` для CPU-задачи; что будет с таймаутом `asyncio.timeout` вокруг блокирующего вызова (не сработает, пока вызов не вернёт управление)."
 sources:
   - https://docs.python.org/3/library/asyncio-dev.html#running-blocking-code
   - https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread
+  - https://docs.python.org/3/library/asyncio-eventloop.html#asyncio.loop.run_in_executor

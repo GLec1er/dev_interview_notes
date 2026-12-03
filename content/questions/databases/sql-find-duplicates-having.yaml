@@ -9,12 +9,38 @@ question:
     users(id, email)
   lang: text
 answer:
-- p: Группируем по нормализованному значению (lower) и оставляем группы, где count(*) больше 1.
+- p: 'Группируем по нормализованному адресу `lower(email)` и оставляем группы, где `count(*) > 1`. Условие на результат агрегата пишется в HAVING, а не в WHERE: WHERE отбирает строки до группировки, когда count ещё не посчитан.'
+- h: Порядок выполнения запроса
+- diagram: |
+    flowchart TB
+      A["FROM users"] --> B["WHERE: фильтр строк"]
+      B --> C["GROUP BY lower(email)"]
+      C --> D["HAVING count(*) > 1"]
+      D --> E["SELECT: email, cnt, ids"]
+      E --> F["ORDER BY email"]
+  caption: 'Логический порядок: HAVING стоит после GROUP BY и видит агрегаты, WHERE стоит до группировки и их не видит.'
+- p: |-
+    Как данные проходят через группировку:
+
+    | id | email | lower(email) | Группа |
+    |---|---|---|---|
+    | 1 | Ann@x.io | ann@x.io | ann: 2 строки |
+    | 3 | ann@x.io | ann@x.io | ann: 2 строки |
+    | 2, 6 | bob@x.io | bob@x.io | bob: 3 строки |
+    | 5 | BOB@x.io | bob@x.io | bob: 3 строки |
+    | 4 | cat@x.io | cat@x.io | 1 строка, отсеяна |
 - h: Разбор
-- p: Дубликаты почти всегда ищут через GROUP BY и HAVING count(*) > 1. Здесь важно, что сравнение должно быть регистронезависимым, поэтому группировка идёт по lower(email). Чтобы потом понять, какие именно строки удалять, используют оконную функцию row_number или array_agg(id).
+- p: |-
+    Дубликаты почти всегда ищут через `GROUP BY … HAVING count(*) > 1`. Важно определить, что считается «одинаковым»: здесь сравнение регистронезависимое, поэтому группируем по `lower(email)`. На практике часто добавляют и `trim`, если адреса вводились с пробелами.
+
+    `array_agg(id ORDER BY id)` сразу показывает, какие именно записи склеились: это нужно, чтобы решить, какую оставить. Для удаления удобнее оконная функция `row_number() OVER (PARTITION BY lower(email) ORDER BY id)`: строка с номером 1 остаётся, остальные удаляются.
+
+    Тонкость с именами: в ORDER BY имя `email` ссылается на выходной столбец (то есть на `lower(email)`), а в GROUP BY и WHERE при совпадении имён побеждает исходный столбец таблицы. Чтобы не путаться, выходной столбец лучше назвать иначе.
+- h: Поиск дубликатов
 - code: |
     WITH users(id, email) AS (
-      VALUES (1, 'Ann@x.io'), (2, 'bob@x.io'), (3, 'ann@x.io'), (4, 'cat@x.io'), (5, 'BOB@x.io'), (6, 'bob@x.io')
+      VALUES (1, 'Ann@x.io'), (2, 'bob@x.io'), (3, 'ann@x.io'),
+             (4, 'cat@x.io'), (5, 'BOB@x.io'), (6, 'bob@x.io')
     )
     SELECT lower(email) AS email, count(*) AS cnt, array_agg(id ORDER BY id) AS ids
     FROM users
@@ -26,6 +52,33 @@ answer:
   expect: |
     ann@x.io|2|{1,3}
     bob@x.io|3|{2,5,6}
-- info: 'Чтобы запретить дубликаты на уровне базы, создайте уникальный индекс по выражению: CREATE UNIQUE INDEX ON users (lower(email)).'
+- h: Удаление лишних, оставляя самую раннюю запись
+- code: |
+    CREATE TEMP TABLE users(id int PRIMARY KEY, email text);
+    INSERT INTO users VALUES
+      (1, 'Ann@x.io'), (2, 'bob@x.io'), (3, 'ann@x.io'),
+      (4, 'cat@x.io'), (5, 'BOB@x.io'), (6, 'bob@x.io');
+    DELETE FROM users u
+    USING (
+      SELECT id, row_number() OVER (PARTITION BY lower(email) ORDER BY id) AS rn
+      FROM users
+    ) d
+    WHERE u.id = d.id AND d.rn > 1;
+    SELECT id, email FROM users ORDER BY id;
+  lang: sql
+  runnable: true
+  expect: |
+    1|Ann@x.io
+    2|bob@x.io
+    4|cat@x.io
+- warning: |-
+    - Условие `count(*) > 1` в WHERE — ошибка: агрегаты в WHERE запрещены.
+    - Группировка просто по email пропустит `Ann@x.io` и `ann@x.io`: для сравнения строк по умолчанию регистр важен.
+    - `lower` зависит от локали базы и не решает все случаи Unicode. Для строгой регистронезависимости используют тип citext или недетерминированную ICU-коллацию (PostgreSQL 12+).
+    - Перед удалением договоритесь, какую запись оставлять (самую раннюю, самую полную), и перенесите ссылки из дочерних таблиц.
+- info: 'Чтобы запретить дубликаты на уровне базы, создайте уникальный индекс по выражению: `CREATE UNIQUE INDEX ON users (lower(email))`. Запросы должны искать тоже по `lower(email)`, иначе индекс не используется. Уточняющие вопросы интервьюера: чем HAVING отличается от WHERE; как найти дубли по нескольким столбцам; как удалить дубли в таблице без первичного ключа (через системный столбец ctid).'
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
+- https://www.postgresql.org/docs/15/sql-delete.html
+- https://www.postgresql.org/docs/15/indexes-expressional.html

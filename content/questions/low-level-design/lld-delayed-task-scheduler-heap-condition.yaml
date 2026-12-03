@@ -18,16 +18,120 @@ question:
 answer:
 - p: 'Минимальная куча `(due, id, fn)` и `Condition`. Рабочий поток смотрит на вершину: если срок не наступил, ждёт `cond.wait(due - now)`, иначе достаёт задачу и исполняет её вне lock. Время берём `time.monotonic()`, чтобы перевод системных часов не ломал расписание.'
 - h: Интерфейс и состояние
-- p: 'Состояние: `heap`, множество живых id (`live`), счётчик id, флаг остановки, `Condition`. Отмена ленивая: `cancel` лишь убирает id из `live` за O(1); поток при просмотре вершины отбрасывает задачи, которых нет в `live`. Уникальный `id` в кортеже также разрешает сравнение при равных сроках, чтобы куча не сравнивала функции.'
+- p: 'Состояние: `heap`, множество живых id (`live`), счётчик id, флаг остановки, `Condition`. Отмена ленивая: `cancel` лишь убирает id из `live` за O(1); поток при просмотре вершины отбрасывает задачи, которых нет в `live`. Уникальный `id` в кортеже также разрешает сравнение при равных сроках, чтобы куча не сравнивала функции. Сложность: `schedule` — O(log n), `cancel` — O(1), выдача очередной задачи — O(log n) амортизированно.'
+- diagram: |
+    flowchart TB
+      A["Под lock: смотрим вершину кучи"] -->|id не в live| D["heappop: отменённая"]
+      A -->|пусто или срок впереди| W["cond.wait(due − now),<br/>при пустой куче без таймаута"]
+      A -->|срок наступил| P["heappop, убрать id из live"]
+      W -->|таймаут или notify| A
+      D --> A
+      P --> R["Отпустить lock, выполнить fn"]
+      R -->|следующая итерация| A
+  caption: 'Цикл рабочего потока: он спит ровно до ближайшего срока, а `notify` из `schedule` будит его, чтобы пересчитать вершину. Флаг остановки проверяется в начале каждой итерации.'
 - h: Инварианты и контракт ошибок
-- p: 'Инварианты: задача исполняется не более одного раза и не раньше срока; вершина кучи всегда минимальная по `due`. Конкурентное окно: между проверкой и `wait` может прийти более ранняя задача, поэтому `schedule` делает `notify` под тем же lock, а ожидание всегда в цикле, который пересчитывает вершину. Контракт: `cancel` уже выполненной задачи возвращает `False`; ошибки задач глотаются (и должны логироваться), чтобы один сбой не остановил расписание.'
+- p: 'Инварианты: задача исполняется не более одного раза и не раньше срока; вершина кучи всегда минимальная по `due`. Пока поток спит, может прийти более ранняя задача, поэтому `schedule` делает `notify` под тем же lock. Проверка вершины и вход в `wait` идут под одним lock (`wait` отпускает его атомарно), так что пробуждение не теряется; а ожидание всегда в цикле, который после пробуждения пересчитывает вершину — это защищает и от ложных пробуждений. Контракт: `cancel` уже выполненной задачи возвращает `False`; ошибки задач глотаются (и должны логироваться), чтобы один сбой не остановил расписание.'
 - h: Конкурентность
-- p: 'Поток исполняет `fn` вне lock — иначе задача, вызвавшая `schedule`, заблокирует сама себя. Долгая задача задерживает остальные: это свойство однопоточного планировщика, его решают пулом исполнителей, куда планировщик лишь передаёт готовые задачи. `shutdown` ставит флаг, будит поток и делает `join`; оставшиеся задачи отбрасываются (вариант: дожать их).'
+- p: 'Поток исполняет `fn` вне lock: иначе долгая задача держит lock, и `schedule`/`cancel` из других потоков встают в очередь. С обычным `Lock` задача, вызвавшая `schedule`, ещё и заблокировала бы сама себя (здесь `Condition()` по умолчанию построен на `RLock`, но опираться на это не стоит). Долгая задача задерживает остальные: это свойство однопоточного планировщика, его решают пулом исполнителей, куда планировщик лишь передаёт готовые задачи. `shutdown` ставит флаг, будит поток и делает `join`; оставшиеся задачи отбрасываются (вариант: дожать их). Вызов `shutdown` из самой задачи упадёт: поток не может сделать `join` сам себе. Цена ленивой отмены — память: отменённые задачи с далёким сроком лежат в куче, пока не всплывут; при большом числе отмен кучу периодически пересобирают из живых записей (`heapify` за O(n)).'
 - h: Тесты
 - p: 'Тесты со сроками 0.10/0.20/0.30 с: порядок исполнения не нарушен; задача с `1/0` не мешает; отменённая не выполнилась, повторная отмена даёт `False`. Тест пробуждения: ставим задачу на 5 с, затем ещё одну на 0.05 с — она обязана сработать за доли секунды. `schedule` после `shutdown` даёт `RuntimeError`. Разница между сроками в десятки миллисекунд выбрана, чтобы тесты не были «на грани».'
-- code: "import heapq\nimport itertools\nimport threading\nimport time\n\n\nclass Scheduler:\n    \"\"\"Один рабочий поток + куча (due, id, fn). Отмена ленивая, через множество живых id.\"\"\"\n\n    def __init__(self):\n        self._heap, self._live = [], set()\n        self._ids = itertools.count()\n        self._cond = threading.Condition()\n        self._stop = False\n        self._thread = threading.Thread(target=self._run, daemon=True)\n        self._thread.start()\n\n    def schedule(self, delay, fn):\n        with self._cond:\n            if self._stop:\n                raise RuntimeError(\"scheduler stopped\")\n            tid = next(self._ids)\n            heapq.heappush(self._heap, (time.monotonic() + delay, tid, fn))\n            self._live.add(tid)\n            self._cond.notify()  # новая задача может быть раньше той, под которую мы спим\n            return tid\n\n    def cancel(self, tid):\n        with self._cond:\n            if tid in self._live:\n                self._live.discard(tid)\n\
-    \                return True\n            return False\n\n    def shutdown(self):\n        with self._cond:\n            self._stop = True\n            self._cond.notify_all()\n        self._thread.join()\n\n    def _run(self):\n        while True:\n            with self._cond:\n                while True:\n                    if self._stop:\n                        return\n                    if not self._heap:\n                        self._cond.wait()\n                        continue\n                    due, tid, fn = self._heap[0]\n                    if tid not in self._live:  # отменена\n                        heapq.heappop(self._heap)\n                        continue\n                    wait = due - time.monotonic()\n                    if wait <= 0:\n                        heapq.heappop(self._heap)\n                        self._live.discard(tid)\n                        break\n                    self._cond.wait(wait)\n            try:\n                fn()  # вне lock;\
-    \ ошибка задачи не убивает поток\n            except Exception:\n                pass\n\n\norder, done = [], threading.Event()\ns = Scheduler()\ns.schedule(0.30, lambda: (order.append(\"a\"), done.set()))\ns.schedule(0.10, lambda: order.append(\"b\"))\ns.schedule(0.20, lambda: 1 / 0)                      # упавшая задача не мешает остальным\ncid = s.schedule(0.15, lambda: order.append(\"cancelled\"))\nassert s.cancel(cid) is True and s.cancel(cid) is False\nassert done.wait(3)\nassert order == [\"b\", \"a\"]\n\n# Задача, добавленная позже, но более ранняя, будит спящий поток.\nt0, fired = time.monotonic(), threading.Event()\ns.schedule(5.0, lambda: None)\ntime.sleep(0.05)\ns.schedule(0.05, fired.set)\nassert fired.wait(2) and time.monotonic() - t0 < 2\n\nassert s.cancel(999) is False\ns.shutdown()\ntry:\n    s.schedule(0, lambda: None); raise SystemExit(\"no error\")\nexcept RuntimeError:\n    pass\nprint(\"ok\")\n"
+- code: |
+    import heapq
+    import itertools
+    import threading
+    import time
+
+
+    class Scheduler:
+        """Один рабочий поток + куча (due, id, fn); отмена ленивая через live."""
+
+        def __init__(self):
+            self._heap, self._live = [], set()
+            self._ids = itertools.count()
+            self._cond = threading.Condition()
+            self._stop = False
+            self._thread = threading.Thread(target=self._run, daemon=True)
+            self._thread.start()
+
+        def schedule(self, delay, fn):
+            with self._cond:
+                if self._stop:
+                    raise RuntimeError("scheduler stopped")
+                tid = next(self._ids)
+                heapq.heappush(self._heap, (time.monotonic() + delay, tid, fn))
+                self._live.add(tid)
+                self._cond.notify()  # новая задача может быть раньше текущего сна
+                return tid
+
+        def cancel(self, tid):
+            with self._cond:
+                if tid in self._live:
+                    self._live.discard(tid)
+                    return True
+                return False
+
+        def shutdown(self):
+            with self._cond:
+                self._stop = True
+                self._cond.notify_all()
+            self._thread.join()
+
+        def _next_due(self):
+            """Под lock: ждать до срока вершины; вернуть fn или None при остановке."""
+            while True:
+                if self._stop:
+                    return None
+                if not self._heap:
+                    self._cond.wait()
+                    continue
+                due, tid, fn = self._heap[0]
+                if tid not in self._live:          # отменена: выбрасываем лениво
+                    heapq.heappop(self._heap)
+                    continue
+                wait = due - time.monotonic()
+                if wait <= 0:
+                    heapq.heappop(self._heap)
+                    self._live.discard(tid)        # теперь cancel вернёт False
+                    return fn
+                self._cond.wait(wait)              # проснёмся по сроку или notify
+
+        def _run(self):
+            while True:
+                with self._cond:
+                    fn = self._next_due()
+                if fn is None:
+                    return
+                try:
+                    fn()  # вне lock: задача может сама вызвать schedule
+                except Exception:
+                    pass  # в проде: log.exception(...), поток живёт дальше
+
+
+    order, done = [], threading.Event()
+    s = Scheduler()
+    s.schedule(0.30, lambda: (order.append("a"), done.set()))
+    s.schedule(0.10, lambda: order.append("b"))
+    s.schedule(0.20, lambda: 1 / 0)             # упавшая задача не мешает
+    cid = s.schedule(0.15, lambda: order.append("cancelled"))
+    assert s.cancel(cid) is True and s.cancel(cid) is False
+    assert done.wait(3)
+    assert order == ["b", "a"]
+
+    # Задача, добавленная позже, но более ранняя, будит спящий поток.
+    t0, fired = time.monotonic(), threading.Event()
+    s.schedule(5.0, lambda: None)
+    time.sleep(0.05)
+    s.schedule(0.05, fired.set)
+    assert fired.wait(2) and time.monotonic() - t0 < 2
+
+    assert s.cancel(999) is False
+    s.shutdown()
+    try:
+        s.schedule(0, lambda: None)
+        raise SystemExit("no error")
+    except RuntimeError:
+        pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

@@ -6,7 +6,18 @@ companies: []
 question:
   - p: "В чём разница между typing.Protocol и abc.ABC? Когда использовать каждый?"
 answer:
-  - p: "ABC требует явного наследования: класс считается подтипом, только если унаследовался. `Protocol` описывает интерфейс структурно (утиная типизация для анализатора): любой класс с нужными методами подходит, без наследования. ABC работает и в рантайме, Protocol по умолчанию только для проверок типов."
+  - p: "ABC — номинальная типизация: класс считается подтипом, только если явно унаследовался (или зарегистрирован через `register`). `Protocol` — структурная: любой класс с нужными методами и сигнатурами подходит без наследования, это утиная типизация, которую проверяет статический анализатор (mypy, pyright). ABC работает в рантайме и не даёт создать экземпляр класса с нереализованными абстрактными методами, Protocol по умолчанию существует только для проверок типов."
+  - h: "Сравнение"
+  - p: |
+      Ключевые отличия:
+
+      | Вопрос | ABC | Protocol |
+      |---|---|---|
+      | Кто подтип | наследник или `register` | всё с нужными методами |
+      | Где проверка | в рантайме | в mypy/pyright |
+      | `isinstance` | да | с `@runtime_checkable` |
+      | Неполный класс | `TypeError` у экземпляра | ошибка анализатора |
+      | Общий код | методы базы | только при наследовании |
   - code: |
       from typing import Protocol, runtime_checkable
       from abc import ABC, abstractmethod
@@ -15,7 +26,7 @@ answer:
       class Closeable(Protocol):
           def close(self) -> None: ...
 
-      class File:
+      class File:  # не наследует Closeable
           def close(self) -> None:
               print("closed")
 
@@ -33,10 +44,69 @@ answer:
     expect: |
       True
       abstract
+  - h: "Структурная проверка в анализаторе"
+  - p: "Главная ценность Protocol — в аннотациях. Функция объявляет, какой интерфейс ей нужен, а реализации (свои классы, сторонние библиотеки, фейки в тестах) ничего о протоколе не знают:"
+  - code: |
+      from typing import Protocol
+
+      class SupportsClose(Protocol):
+          def close(self) -> None: ...
+
+      def shutdown(items: list[SupportsClose]) -> None:
+          for it in items:
+              it.close()
+
+      class Conn:
+          def close(self) -> None: ...
+
+      class Broken:
+          def close(self, force: bool) -> None: ...
+
+      shutdown([Conn()])    # ок: структура совпала
+      shutdown([Broken()])  # mypy: close требует аргумент force, тип несовместим
+    lang: python
+  - h: "ABC тоже умеет «утиную» проверку"
+  - p: "У ABC есть два механизма без наследования: `register()` объявляет виртуальный подкласс (проверок методов нет, вы просто обещаете), а `__subclasshook__` позволяет ABC самому решить по наличию методов. Так устроены `collections.abc`: `Sized`, `Iterable`, `Hashable` признают любой класс с `__len__`, `__iter__`, `__hash__`."
+  - code: |
+      from abc import ABC
+      from collections.abc import Sized
+      from typing import Protocol, runtime_checkable
+
+      class Box:
+          def __len__(self):
+              return 0
+
+      print(isinstance(Box(), Sized))  # Sized.__subclasshook__ ищет __len__
+
+      class Plugin(ABC):
+          pass
+
+      class Legacy:
+          pass
+
+      Plugin.register(Legacy)  # виртуальный подкласс
+      print(isinstance(Legacy(), Plugin), Plugin in Legacy.__mro__)
+
+      @runtime_checkable
+      class Closeable(Protocol):
+          def close(self) -> None: ...
+
+      class Broken:
+          def close(self, force: bool) -> None: ...
+
+      print(isinstance(Broken(), Closeable))  # сигнатура не проверяется
+    lang: python
+    runnable: true
+    expect: |
+      True
+      True False
+      True
   - h: "Когда что"
-  - p: "- ABC: иерархия под вашим контролем, нужна общая реализация, запрет создания неполных классов.\n- Protocol: интерфейс описывает потребитель, а реализации живут в сторонних библиотеках, которые вы изменить не можете. Это удобно для тестов и инверсии зависимостей.\n- `@runtime_checkable` позволяет `isinstance`, но проверяет только наличие методов, не их сигнатуры."
-  - warning: "Проверка `isinstance` по протоколу медленнее обычной и поверхностна. Не используйте её на горячих путях, а для протоколов с атрибутами данных `issubclass` не работает."
-  - info: "Прагматично: в аннотациях параметров принимайте абстрактные типы (`Iterable`, `Mapping`, свой Protocol), а возвращайте конкретные. Так функция остаётся гибкой для вызывающих."
+  - p: "- ABC: иерархия под вашим контролем, нужна общая реализация (шаблонный метод, миксины), и важно уже в рантайме запретить создание экземпляров неполных классов.\n- Protocol: интерфейс описывает потребитель, а реализации живут в сторонних библиотеках, которые нельзя изменить. Удобно для тестовых фейков и инверсии зависимостей без общего базового класса.\n- Можно сочетать: класс может явно унаследовать Protocol, чтобы получить его методы по умолчанию и проверку анализатором, что он действительно соответствует протоколу."
+  - warning: "`@runtime_checkable` проверяет только наличие атрибутов, а не сигнатуры и типы: `Broken` выше проходит `isinstance`, хотя вызов `close()` без аргумента упадёт. Такая проверка медленнее обычного `isinstance`, а для протоколов с атрибутами-данными `issubclass` вообще не работает (`TypeError`). Не стройте на ней логику горячих путей."
+  - info: "Прагматичное правило: в аннотациях параметров принимайте абстрактные типы (`Iterable`, `Mapping`, свой Protocol), а возвращайте конкретные. Уточняющие вопросы: почему `list` проходит `isinstance(x, Sequence)` (он зарегистрирован в ABC); можно ли сделать протокол обобщённым (`class Box(Protocol[T])` или синтаксис 3.12 `class Box[T](Protocol)`); чем Protocol отличается от `TypedDict`."
 sources:
   - https://docs.python.org/3/library/typing.html#typing.Protocol
   - https://peps.python.org/pep-0544/
+  - https://docs.python.org/3/library/abc.html
+  - https://docs.python.org/3/library/collections.abc.html

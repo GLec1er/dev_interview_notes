@@ -13,45 +13,134 @@ question:
   lang: python
 - p: 'Критерии: `csv.reader` читает файл и возвращает исходные значения; `None` и отсутствующие ключи дают пустые поля; строки заканчиваются `\r\n`, как в RFC 4180.'
 answer:
-- p: '**Кратко (20 секунд).** CSV нельзя собирать склейкой строк: значения с разделителем, кавычкой или переносом нужно заключать в кавычки с удвоением внутренних кавычек. Используйте `csv.writer` и проверяйте экспорт обратным чтением (round trip).'
+- p: '**Кратко (20 секунд).** CSV нельзя собирать склейкой строк: значение с разделителем, кавычкой или переносом нужно заключить в кавычки, а внутренние кавычки удвоить (RFC 4180). Это делает `csv.writer`; `None` явно превращаем в пустую строку, а экспорт проверяем обратным чтением (round trip): `csv.reader` должен вернуть исходные значения.'
 - h: Почему это ломается
-- p: '`",".join` не знает про экранирование, поэтому `x,y` становится двумя колонками, а `say "hi"` и перенос строки ломают разбор. `str(None)` даёт `''None''`, и пустое значение превращается в текст. Сломанные файлы обычно замечают получатели, а не автор, потому что у тестового набора данных нет спецсимволов.'
+- p: '`",".join` не знает про экранирование, поэтому `x,y` становится двумя колонками, а `say "hi"` и перенос строки ломают разбор. `str(None)` даёт `''None''`, и пустое значение превращается в текст. Сломанные файлы обычно замечают получатели, а не автор, потому что в тестовом наборе данных нет спецсимволов.'
+- h: Что пишет склейка и что пишет csv.writer
+- p: |-
+    | Значение | `",".join` | `csv.writer` |
+    |---|---|---|
+    | `x,y` | `x,y` — две колонки | `"x,y"` |
+    | `say "hi"` | `say "hi"` | `"say ""hi"""` |
+    | текст с `\n` | запись разорвана | в кавычках целиком |
+    | `None` | `None` | пустое поле |
+- p: 'Режим по умолчанию `QUOTE_MINIMAL` берёт в кавычки только поля, где есть разделитель, кавычка или символы перевода строки, поэтому обычные значения остаются без кавычек и файл выглядит как прежде.'
 - h: 'Воспроизведение: тест до патча'
-- p: 'Прогон исходного модуля даёт падения: `test_round_trip_special_chars`, `test_none_and_missing_are_empty`, `test_crlf_line_endings`. Тест круговой проверки берёт значение с запятой, с кавычками и с переносом строки: любой из них достаточен, чтобы колонки поехали. Отдельные тесты фиксируют `None` и окончание строк, чтобы каждая причина падения читалась из имени теста.'
+- p: 'Прогон исходного модуля даёт падения: `test_round_trip_special_chars`, `test_none_and_missing_are_empty`, `test_crlf_line_endings`. Тест круговой проверки берёт значение с запятой, с кавычками и с переносом строки: любого из них достаточно, чтобы колонки поехали. Отдельные тесты фиксируют `None` и окончание строк, чтобы каждая причина падения читалась из имени теста.'
 - h: Минимальный патч
-- code: "- def to_csv\n+ import csv\n+ import io\n+ \n+ \n+ def to_csv\n\n-     out = [\",\".join(fields)]\n-     for r in rows:\n-         out.append(\",\".join(str(r.get(f, \"\")) for f in fields))\n-     return \"\\n\".join(out) + \"\\n\"\n+     buf = io.StringIO()\n+     writer = csv.writer(buf)\n+     writer.writerow(fields)\n+     for r in rows:\n+         writer.writerow([\"\" if r.get(f) is None else r[f] for f in fields])\n+     return buf.getvalue()\n"
-  lang: text
-- p: 'Инвариант: `parse(to_csv(rows)) == rows` (в строковом представлении). `csv.writer` применяет `QUOTE_MINIMAL` по умолчанию и завершает строки `\r\n`. Конвертацию `None` в пустую строку нужно сделать явно: писатель сам превращает `None` в пустое поле, но делать это в коде надёжнее и читается лучше.'
+- code: |
+    import csv
+    import io
+
+
+    def to_csv(rows, fields):
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(fields)
+        for r in rows:
+            writer.writerow(["" if r.get(f) is None else r[f] for f in fields])
+        return buf.getvalue()
+  lang: python
+- p: 'Инвариант: `parse(to_csv(rows)) == rows` в строковом представлении. `csv.writer` применяет `QUOTE_MINIMAL` и по умолчанию завершает строки `\r\n`, как требует RFC 4180. `None` писатель и сам превращает в пустое поле, но явное преобразование документирует контракт и не зависит от диалекта.'
 - h: Типичный неверный патч от AI
-- p: 'Ассистент «санирует» данные: заменяет запятую на `;`, чинит `None`, ставит `\r\n`. Структура файла перестаёт ломаться на запятых, тесты на `None` и перевод строки зелёные, но данные искажены: `x,y` стало `x;y`, а кавычки и переносы не обработаны вовсе. `test_round_trip_special_chars` падает. Правило: экспорт не должен менять значения, только кодировать их.'
-- code: "SRC = r'''def to_csv(rows, fields):\n    out = [\",\".join(fields)]\n    for r in rows:\n        out.append(\",\".join(str(r.get(f, \"\")) for f in fields))\n    return \"\\n\".join(out) + \"\\n\"\n'''\nimport csv\nimport io\n\n\ndef parse(s):\n    return list(csv.reader(io.StringIO(s, newline=\"\")))\n\n\ndef test_round_trip_special_chars(ns):\n    rows = [{\"a\": \"x,y\", \"b\": 'say \"hi\"', \"c\": \"two\\nlines\"}]\n    assert parse(ns[\"to_csv\"](rows, [\"a\", \"b\", \"c\"])) == [\n        [\"a\", \"b\", \"c\"], [\"x,y\", 'say \"hi\"', \"two\\nlines\"]]\n\n\ndef test_none_and_missing_are_empty(ns):\n    rows = [{\"a\": None, \"b\": 1}, {\"b\": 2}]\n    assert parse(ns[\"to_csv\"](rows, [\"a\", \"b\"])) == [[\"a\", \"b\"], [\"\", \"1\"], [\"\", \"2\"]]\n\n\ndef test_crlf_line_endings(ns):\n    s = ns[\"to_csv\"]([{\"a\": 1}], [\"a\"])\n    assert s == \"a\\r\\n1\\r\\n\"\n\n\nALL = [test_round_trip_special_chars, test_none_and_missing_are_empty, test_crlf_line_endings]\n\n\n\
-    def failing(src):\n    ns = {}\n    exec(src, ns)\n    bad = set()\n    for f in ALL:\n        try:\n            f(ns)\n        except Exception:\n            bad.add(f.__name__)\n    return bad\n\n\ndef apply(src, edits):\n    for old, new in edits:\n        assert old in src, old\n        src = src.replace(old, new, 1)\n    return src\n\n\nPATCH = [\n    (r'''def to_csv''', r'''import csv\nimport io\n\n\ndef to_csv'''),\n    (r'''    out = [\",\".join(fields)]\n    for r in rows:\n        out.append(\",\".join(str(r.get(f, \"\")) for f in fields))\n    return \"\\n\".join(out) + \"\\n\"''', r'''    buf = io.StringIO()\n    writer = csv.writer(buf)\n    writer.writerow(fields)\n    for r in rows:\n        writer.writerow([\"\" if r.get(f) is None else r[f] for f in fields])\n    return buf.getvalue()'''),\n]\nBAD = [\n    (r'''    out = [\",\".join(fields)]\n    for r in rows:\n        out.append(\",\".join(str(r.get(f, \"\")) for f in fields))\n    return \"\\n\".join(out) + \"\\n\"\
-    ''', r'''    def cell(v):\n        return \"\" if v is None else str(v).replace(\",\", \";\")\n    out = [\",\".join(fields)]\n    for r in rows:\n        out.append(\",\".join(cell(r.get(f)) for f in fields))\n    return \"\\r\\n\".join(out) + \"\\r\\n\"'''),\n]\nassert failing(SRC) == {'test_crlf_line_endings', 'test_none_and_missing_are_empty', 'test_round_trip_special_chars'}\nassert failing(apply(SRC, PATCH)) == set()\nassert failing(apply(SRC, BAD)) == {'test_round_trip_special_chars'}\nprint(\"ok\")\n"
+- p: 'Ассистент «санирует» данные: заменяет запятую на `;`, чинит `None`, ставит `\r\n`. Структура файла перестаёт ломаться на запятых, тесты на `None` и перевод строки зелёные, но данные искажены: `x,y` стало `x;y`, а кавычки и переносы не обработаны вовсе. `test_round_trip_special_chars` падает. Правило: экспорт не меняет значения, а только кодирует их.'
+- code: |
+    import csv
+    import io
+
+
+    def to_csv_v0(rows, fields):  # original
+        out = [",".join(fields)]
+        for r in rows:
+            out.append(",".join(str(r.get(f, "")) for f in fields))
+        return "\n".join(out) + "\n"
+
+
+    def to_csv_v1(rows, fields):  # fix
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(fields)
+        for r in rows:
+            writer.writerow(["" if r.get(f) is None else r[f] for f in fields])
+        return buf.getvalue()
+
+
+    def to_csv_bad(rows, fields):  # AI patch: "sanitize" the data
+        def cell(v):
+            return "" if v is None else str(v).replace(",", ";")
+        out = [",".join(fields)]
+        for r in rows:
+            out.append(",".join(cell(r.get(f)) for f in fields))
+        return "\r\n".join(out) + "\r\n"
+
+
+    def parse(s):
+        return list(csv.reader(io.StringIO(s, newline="")))
+
+
+    def test_round_trip_special_chars(f):
+        rows = [{"a": "x,y", "b": 'say "hi"', "c": "two\nlines"}]
+        assert parse(f(rows, ["a", "b", "c"])) == [
+            ["a", "b", "c"], ["x,y", 'say "hi"', "two\nlines"]]
+
+
+    def test_none_and_missing_are_empty(f):
+        rows = [{"a": None, "b": 1}, {"b": 2}]
+        assert parse(f(rows, ["a", "b"])) == [["a", "b"], ["", "1"], ["", "2"]]
+
+
+    def test_crlf_line_endings(f):
+        assert f([{"a": 1}], ["a"]) == "a\r\n1\r\n"
+
+
+    ALL = [test_round_trip_special_chars, test_none_and_missing_are_empty,
+           test_crlf_line_endings]
+
+
+    def failing(f):
+        bad = set()
+        for test in ALL:
+            try:
+                test(f)
+            except Exception:
+                bad.add(test.__name__)
+        return bad
+
+
+    assert failing(to_csv_v0) == {"test_crlf_line_endings",
+                                  "test_none_and_missing_are_empty",
+                                  "test_round_trip_special_chars"}
+    assert failing(to_csv_v1) == set()
+    assert failing(to_csv_bad) == {"test_round_trip_special_chars"}
+    print(repr(to_csv_v1([{"t": 'say "hi"', "n": None}], ["t", "n"])))
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- p: 'Скрипт проверяет три факта: исходный код падает на `test_round_trip_special_chars`, `test_none_and_missing_are_empty`, `test_crlf_line_endings`; патч проходит все тесты; неверный патч не проходит `test_round_trip_special_chars`.'
+  expect: |
+    't,n\r\n"say ""hi""",\r\n'
+    ok
+- p: 'Скрипт проверяет три факта: исходный код падает на всех трёх тестах; патч проходит все тесты; неверный патч не проходит `test_round_trip_special_chars`. Последняя печать показывает, как выглядит экранированная кавычка в файле.'
 - h: Крайние случаи и варианты
-- p: '- CSV-инъекции: значения, начинающиеся с `=`, `+`, `-`, `@`, Excel выполнит как формулы. Для файлов, которые откроют в таблицах, добавляют ведущий апостроф, но это уже изменение данных и решается политикой.
-
+- p: |-
+    - CSV-инъекции: значения, начинающиеся с `=`, `+`, `-`, `@`, табуляции или `\r`, Excel может выполнить как формулы. Для файлов, которые откроют в таблицах, добавляют ведущий апостроф, но это уже изменение данных и решается политикой, а не «по пути».
     - Кодировка для Excel: `utf-8-sig`, иначе кириллица превращается в мусор.
-
-    - Числа с лидирующими нулями (индексы, телефоны) Excel откроет как числа.
-
-    - Запись в файл: открывать с `newline=""`.'
+    - Числа с ведущими нулями (индексы, телефоны) Excel откроет как числа и отрежет нули.
+    - Запись в файл: открывать с `newline=""`, иначе на Windows получится `\r\r\n`.
 - h: Чеклист ревью AI-патча
-- p: '- Есть ли круговой тест с запятой, кавычкой и переносом строки.
-
-    - Не изменяет ли патч сами значения ради красивого вывода.
-
-    - Пустые значения: `None`, пропущенный ключ, пустая строка.
-
+- p: |-
+    - Есть ли круговой тест с запятой, кавычкой и переносом строки?
+    - Не изменяет ли патч сами значения ради красивого вывода?
+    - Пустые значения: `None`, пропущенный ключ, пустая строка?
     - Тест, который падал до патча, обязан падать на откате патча: иначе он ничего не проверяет.
-
-    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).'
+    - Дифф не трогает код, не относящийся к дефекту (форматирование, переименования, «заодно»).
+- h: Вопросы интервьюера
+- p: |-
+    - *Почему не `QUOTE_ALL`?* Можно, файл тоже корректен; `QUOTE_MINIMAL` просто ближе к прежнему виду и короче. Важно, что выбор делает writer, а не ручной код.
+    - *Как отличить пустую строку от `None` после экспорта?* Никак: в CSV нет типа «null». Если различие важно, нужен маркер в контракте или другой формат (JSON, Parquet).
+    - *Экспорт на миллион строк?* Писать прямо в файл или поток ответа через `csv.writer(file)`, не собирая строку в памяти.
 - warning: Замена спецсимволов в данных вместо экранирования выглядит безопасно, но тихо портит информацию. Экранировать надо формат, а не данные.
 sources:
 - https://docs.python.org/3/library/csv.html#csv.writer
 - https://docs.python.org/3/library/csv.html#csv.QUOTE_MINIMAL
+- https://www.rfc-editor.org/rfc/rfc4180
+- https://owasp.org/www-community/attacks/CSV_Injection

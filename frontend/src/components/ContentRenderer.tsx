@@ -33,7 +33,8 @@ const SourcesList = ({ text }: { text: string }) => {
   const links = parseSources(text);
   if (!links) return <FormattedText text={text} variant="body1" component="div" sx={{ mb: 2, color: c.text }} />;
   return (
-    <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gap: 1 }}>
+    // minmax(0, 1fr): иначе элемент сетки не уже своего содержимого и длинный URL раздвигает колонку на телефоне
+    <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mb: 2, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1 }}>
       {links.map(({ label, url }) => {
         const { host, path } = describeUrl(url);
         return (

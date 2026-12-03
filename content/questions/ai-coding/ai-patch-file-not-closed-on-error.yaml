@@ -19,36 +19,154 @@ question:
   lang: python
 - p: 'Задача: оцените патч как ревьюер. Найдите, какое требование он нарушает, напишите тест, который падает на патче и проходит на правильном решении, и предложите минимальную правку. Критерии: тест воспроизводит проблему на патче без изменения видимых тестов; правка не ломает соседнее поведение; объяснение называет класс ошибки.'
 answer:
-- p: Патч заменил `with` на ручной `close()` после успешного пути. Если парсинг падает, исключение выходит до `f.close()`, и файловый дескриптор утекает. Сообщение об ошибке правильное, видимые тесты зелёные; утечка видна только в тесте, который проверяет состояние ресурса после ошибки.
-- h: Почему патч не годится
-- p: 'Менеджер контекста нужен именно для пути с исключением; на успешном пути `close()` ничем не хуже. Когда ИИ добавляет обработку ошибок вокруг уже работающего кода, он часто реструктурирует код так, что освобождение ресурса остаётся только на «счастливой» ветке. Утечка файловых дескрипторов не падает сразу: сервис работает недели, а потом отказывает с `Too many open files`. Дополнительные дефекты патча: потеряна цепочка исключений (`from e`), поэтому в логе нет исходной причины.'
-- h: Тест, который это показывает
-- p: 'Тест использует фейковый файл с флагом `closed` и проверяет флаг после исключения. Это единственный способ увидеть утечку без реальной ОС: проверяется состояние ресурса, а не результат функции.'
-- code: "def test_file_closed_after_error():\n    opener, files = make_opener(\"1 x\")\n    assert raises(ValueError, read_numbers, opener, \"n.txt\")\n    assert files[0].closed\n"
-  lang: python
-- h: Минимальный правильный патч
-- p: Читать содержимое внутри `with` и сразу выйти из него; разбор и преобразование ошибки делать после. Файл закрыт до любого исключения парсинга, а `raise ... from e` сохраняет причину.
-- code: "def read_numbers(opener, path):\n    with opener(path) as f:\n        text = f.read()\n    try:\n        return [int(x) for x in text.split()]\n    except ValueError as e:\n        raise ValueError(f\"bad number in {path}\") from e\n"
-  lang: python
-- h: Проверка прогоном
-- p: 'Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром.'
-- code: "def raises(exc, fn, *a, **k):\n    try:\n        fn(*a, **k)\n    except exc:\n        return True\n    return False\n\n\ndef passes(test, impl):\n    try:\n        test(impl)\n    except Exception:\n        return False\n    return True\n\nclass FakeFile:\n    def __init__(self, text):\n        self.text, self.closed = text, False\n\n    def read(self):\n        return self.text\n\n    def close(self):\n        self.closed = True\n\n    def __enter__(self):\n        return self\n\n    def __exit__(self, *exc):\n        self.close()\n\n\ndef make_opener(text):\n    files = []\n\n    def opener(path):\n        f = FakeFile(text)\n        files.append(f)\n        return f\n\n    return opener, files\n\ndef read_numbers_before(opener, path):\n    with opener(path) as f:\n        return [int(x) for x in f.read().split()]\n\ndef read_numbers_ai(opener, path):\n    f = opener(path)\n    text = f.read()\n    try:\n        nums = [int(x) for x in text.split()]\n    except ValueError:\n\
-    \        raise ValueError(f\"bad number in {path}\")\n    f.close()\n    return nums\n\ndef read_numbers_fixed(opener, path):\n    with opener(path) as f:\n        text = f.read()\n    try:\n        return [int(x) for x in text.split()]\n    except ValueError as e:\n        raise ValueError(f\"bad number in {path}\") from e\n\ndef test_valid_numbers(impl):\n    opener, _ = make_opener(\"1 2 3\")\n    assert impl(opener, \"n.txt\") == [1, 2, 3]\n\n\ndef test_error_mentions_path(impl):\n    opener, _ = make_opener(\"1 x\")\n    try:\n        impl(opener, \"n.txt\")\n    except ValueError as e:\n        assert \"n.txt\" in str(e)\n    else:\n        raise AssertionError(\"no error\")\n\ndef test_file_closed_after_error(impl):\n    opener, files = make_opener(\"1 x\")\n    assert raises(ValueError, impl, opener, \"n.txt\")\n    assert files[0].closed\n\nVIS = [test_valid_numbers, test_error_mentions_path]\nHID = [test_file_closed_after_error]\n# исходный код: видимые тесты падают, скрытые\
-    \ проходят\nassert all(passes(t, read_numbers_before) for t in VIS) is False\nassert all(passes(t, read_numbers_before) for t in HID) is True\n# патч ИИ: видимые зелёные, хотя бы один скрытый тест красный\nassert all(passes(t, read_numbers_ai) for t in VIS)\nassert not all(passes(t, read_numbers_ai) for t in HID)\n# минимальный правильный патч\nassert all(passes(t, read_numbers_fixed) for t in VIS + HID)\nprint(\"ok\")\n"
-  lang: python
+- p: "Патч заменил `with` на ручной `close()` после успешного пути. Если парсинг падает, исключение выходит до `f.close()`, и файловый дескриптор утекает. Сообщение об ошибке правильное, видимые тесты зелёные; утечка видна только в тесте, который проверяет состояние ресурса после ошибки."
+- h: "Почему патч не годится"
+- p: "Менеджер контекста нужен именно для пути с исключением; на успешном пути `close()` ничем не хуже. Когда ИИ добавляет обработку ошибок вокруг уже работающего кода, он часто реструктурирует код так, что освобождение ресурса остаётся только на «счастливой» ветке. Утечка файловых дескрипторов не падает сразу: сервис работает недели, а потом отказывает с `Too many open files`. Надеяться на сборщик мусора нельзя: в CPython файл закроется, когда исчезнет последняя ссылка, но traceback пойманного исключения держит кадр функции вместе с `f`, а в PyPy закрытие откладывается до неопределённой сборки. Второй, мелкий дефект: `raise` без `from e`. Исходная ошибка не теряется (Python сохраняет её в `__context__` и печатает «During handling of the above exception…»), но `from e` явно помечает её как причину и делает трейс понятнее."
+- diagram: |
+    sequenceDiagram
+      participant R as read_numbers
+      participant F as Файл
+      R->>F: opener(path)
+      R->>F: read()
+      F-->>R: текст 1 x
+      R->>R: int от x → ValueError
+      Note over R,F: патч ИИ: close() не вызван,<br/>дескриптор утёк
+      Note over R,F: with: __exit__ вызывает close()<br/>до выхода исключения
+  caption: "Счастливый путь у обеих версий одинаков. Разница видна только на ветке исключения, и именно её видимые тесты не проверяют."
+- p: |-
+    | Версия | Сообщение с путём | Файл закрыт при ошибке |
+    |---|---|---|
+    | До правки (`with`) | нет | да |
+    | Патч ИИ | да | **нет** |
+    | Правильная | да | да |
+- h: "Тест, который это показывает"
+- p: "Тест использует фейковый файл с флагом `closed` и проверяет флаг после исключения: проверяется состояние ресурса, а не результат функции. С настоящими файлами то же самое ловят предупреждения: запуск `python -X dev` или `pytest -W error::ResourceWarning` превращает незакрытый файл в видимую ошибку."
+- code: |
+    def test_file_closed_after_error():
+        opener, files = make_opener("1 x")
+        assert raises(ValueError, read_numbers, opener, "n.txt")
+        assert files[0].closed
+  lang: "python"
+- h: "Минимальный правильный патч"
+- p: "Читать содержимое внутри `with` и сразу выйти из него; разбор и преобразование ошибки делать после. Файл закрыт до любого исключения парсинга, а `raise ... from e` явно связывает новую ошибку с причиной. Вариант «оставить `try` внутри `with`» тоже корректен: `__exit__` вызывается и при исключении. Важно лишь, что закрытие не зависит от того, по какой ветке ушло выполнение."
+- code: |
+    def read_numbers(opener, path):
+        with opener(path) as f:
+            text = f.read()
+        try:
+            return [int(x) for x in text.split()]
+        except ValueError as e:
+            raise ValueError(f"bad number in {path}") from e
+  lang: "python"
+- h: "Проверка прогоном"
+- p: "Единый скрипт: исходный код, патч ИИ и исправление проходят одни и те же тесты. Функции получают суффиксы `_before`, `_ai`, `_fixed`; тесты принимают реализацию параметром."
+- code: |
+    def raises(exc, fn, *a, **k):
+        try:
+            fn(*a, **k)
+        except exc:
+            return True
+        return False
+
+
+    def passes(test, impl):
+        try:
+            test(impl)
+        except Exception:
+            return False
+        return True
+
+    class FakeFile:
+        def __init__(self, text):
+            self.text, self.closed = text, False
+
+        def read(self):
+            return self.text
+
+        def close(self):
+            self.closed = True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+
+
+    def make_opener(text):
+        files = []
+
+        def opener(path):
+            f = FakeFile(text)
+            files.append(f)
+            return f
+
+        return opener, files
+
+    def read_numbers_before(opener, path):
+        with opener(path) as f:
+            return [int(x) for x in f.read().split()]
+
+    def read_numbers_ai(opener, path):
+        f = opener(path)
+        text = f.read()
+        try:
+            nums = [int(x) for x in text.split()]
+        except ValueError:
+            raise ValueError(f"bad number in {path}")
+        f.close()
+        return nums
+
+    def read_numbers_fixed(opener, path):
+        with opener(path) as f:
+            text = f.read()
+        try:
+            return [int(x) for x in text.split()]
+        except ValueError as e:
+            raise ValueError(f"bad number in {path}") from e
+
+    def test_valid_numbers(impl):
+        opener, _ = make_opener("1 2 3")
+        assert impl(opener, "n.txt") == [1, 2, 3]
+
+
+    def test_error_mentions_path(impl):
+        opener, _ = make_opener("1 x")
+        try:
+            impl(opener, "n.txt")
+        except ValueError as e:
+            assert "n.txt" in str(e)
+        else:
+            raise AssertionError("no error")
+
+    def test_file_closed_after_error(impl):
+        opener, files = make_opener("1 x")
+        assert raises(ValueError, impl, opener, "n.txt")
+        assert files[0].closed
+
+    VIS = [test_valid_numbers, test_error_mentions_path]
+    HID = [test_file_closed_after_error]
+    # исходный код: видимые тесты падают, скрытые проходят
+    assert all(passes(t, read_numbers_before) for t in VIS) is False
+    assert all(passes(t, read_numbers_before) for t in HID) is True
+    # патч ИИ: видимые зелёные, хотя бы один скрытый тест красный
+    assert all(passes(t, read_numbers_ai) for t in VIS)
+    assert not all(passes(t, read_numbers_ai) for t in HID)
+    # минимальный правильный патч
+    assert all(passes(t, read_numbers_fixed) for t in VIS + HID)
+    print("ok")
+  lang: "python"
   runnable: true
-  expect: 'ok
-
-    '
-- h: Чек-лист ревью
-- p: '- Каждое открытие ресурса (файл, сокет, курсор, блокировка) должно быть в `with` или `try/finally`.
-
+  expect: |
+    ok
+- h: "Чек-лист ревью"
+- p: |-
+    - Каждое открытие ресурса (файл, сокет, курсор, блокировка) должно быть в `with` или `try/finally`.
     - Тест на ошибку проверяет и состояние ресурса, а не только тип исключения.
-
     - При перехвате и повторном возбуждении используйте `from e`.
-
-    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.'
-- warning: 'Типичная ошибка: тестировать только результат функции. Ресурсы, блокировки и транзакции требуют проверки состояния после сбоя, иначе баг уезжает в продакшен незамеченным.'
+    - Общий порядок ревью ИИ-патча: сначала запустить проверку на исходном коде (должна падать там, где заявлен баг), затем прочитать diff как чужой код, не ориентируясь на уверенный тон описания, придумать вход, которого нет в тестах патча, и только после этого смотреть, не изменил ли патч тесты и соседнее поведение.
+- info: "Уточняющие вопросы интервьюера: как закрыть несколько ресурсов, число которых известно только во время выполнения (`contextlib.ExitStack`)? Что будет, если исключение бросит сам `read()`? (У патча ИИ — тоже утечка, у `with` — нет.) Как сделать свой объект менеджером контекста (`__enter__`/`__exit__` или `contextlib.contextmanager`)?"
+- warning: "Типичная ошибка: тестировать только результат функции. Ресурсы, блокировки и транзакции требуют проверки состояния после сбоя, иначе баг уезжает в продакшен незамеченным."
 sources:
 - https://docs.python.org/3/reference/compound_stmts.html#the-with-statement
 - https://docs.python.org/3/tutorial/errors.html#raising-exceptions

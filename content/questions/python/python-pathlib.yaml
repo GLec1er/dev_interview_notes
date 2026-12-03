@@ -6,7 +6,7 @@ companies: []
 question:
   - p: "Чем pathlib.Path удобнее строк и os.path? Покажите типичные операции."
 answer:
-  - p: "`pathlib.Path` представляет путь как объект: склейка через оператор `/`, свойства `name`, `suffix`, `parent`, методы `exists`, `read_text`, `glob`. Код получается короче и читается лучше, чем цепочки `os.path.join`/`os.path.dirname`, а разделители выбираются для платформы автоматически."
+  - p: "`pathlib.Path` представляет путь как объект, а не строку: склейка через оператор `/`, свойства `name`, `suffix`, `stem`, `parent`, методы `exists`, `read_text`, `glob`. Код получается короче и читается лучше, чем цепочки `os.path.join`/`os.path.dirname`, а разделители и правила разбора выбираются под платформу автоматически."
   - code: |
       from pathlib import Path
       import tempfile
@@ -15,9 +15,9 @@ answer:
           base = Path(tmp)
           f = base / "sub" / "data.txt"
           f.parent.mkdir()
-          f.write_text("hi")
+          f.write_text("hi", encoding="utf-8")
           print(f.name, f.suffix, f.stem)
-          print(f.read_text(), f.exists(), f.is_file())
+          print(f.read_text(encoding="utf-8"), f.exists(), f.is_file())
           print([p.name for p in base.rglob("*.txt")])
           print(f.relative_to(base).as_posix())
           print(f.with_suffix(".md").name)
@@ -29,9 +29,51 @@ answer:
       ['data.txt']
       sub/data.txt
       data.md
+  - h: "pathlib против os.path"
+  - p: |
+      Одни и те же операции в двух стилях (`p` — путь, слева функции модуля `os.path`):
+
+      | Задача | os.path | pathlib |
+      |---|---|---|
+      | склеить | `join(d, "a.txt")` | `d / "a.txt"` |
+      | имя файла | `basename(p)` | `p.name` |
+      | каталог | `dirname(p)` | `p.parent` |
+      | расширение | `splitext(p)[1]` | `p.suffix` |
+      | прочитать | `open(p).read()` | `p.read_text()` |
+      | полный путь | `realpath(p)` | `p.resolve()` |
+  - p: "Важно различать два вида операций. Работа с именем (`name`, `parent`, `with_suffix`, `/`, `relative_to`) — чистые вычисления над строкой, диск не трогается. Методы `exists`, `resolve`, `iterdir`, `read_text`, `mkdir` обращаются к файловой системе. Это разделение отражено в иерархии классов: «чистые» `PurePath` и «конкретные» `Path`, которые умеют ходить в ФС."
+  - diagram: |
+      classDiagram
+        PurePath <|-- PurePosixPath
+        PurePath <|-- PureWindowsPath
+        PurePath <|-- Path
+        Path <|-- PosixPath
+        Path <|-- WindowsPath
+        PurePosixPath <|-- PosixPath
+        PureWindowsPath <|-- WindowsPath
+    caption: "Path() сам выбирает PosixPath или WindowsPath под ОС. Pure-классы только разбирают имена и работают на любой платформе."
+  - h: "Разбор имён без файловой системы"
+  - code: |
+      from pathlib import PurePosixPath as P
+
+      p = P("/srv/app/logs/2024.tar.gz")
+      print(p.parent, p.name, p.stem, p.suffix, p.suffixes)
+      print(p.parts[:3], p.anchor)
+      print(P("/srv") / "/etc/passwd")  # абсолютный правый операнд «сбрасывает» путь
+      print(P("data") / "a.txt" == P("data/a.txt"))
+      print(p.with_name("old.log"))
+    lang: python
+    runnable: true
+    expect: |
+      /srv/app/logs 2024.tar.gz 2024.tar .gz ['.tar', '.gz']
+      ('/', 'srv', 'app') /
+      /etc/passwd
+      True
+      /srv/app/logs/old.log
   - h: "Полезные приёмы"
-  - p: "- `Path.home()`, `Path.cwd()`, `Path(__file__).resolve().parent` для путей относительно файла.\n- `mkdir(parents=True, exist_ok=True)` создаёт цепочку каталогов без ошибки при повторе.\n- `iterdir()` листает каталог, `rglob(\"*.py\")` ищет рекурсивно, `unlink(missing_ok=True)` удаляет файл.\n- `open()`, `shutil` и большинство библиотек принимают `Path` напрямую (протокол `os.PathLike`)."
-  - warning: "`read_text()` и `write_text()` без `encoding` используют локальную кодировку системы, что на Windows даёт другую кодировку, чем в Linux. Указывайте `encoding=\"utf-8\"` явно. Кроме того, `Path` не защищает от выхода за каталог: при пути от пользователя проверьте `resolve()` и `is_relative_to(base)` против path traversal."
-  - info: "`PurePath` работает только с именами без обращения к файловой системе, например для разбора путей Windows на Linux."
+  - p: "- `Path.home()`, `Path.cwd()`, `Path(__file__).resolve().parent` для путей относительно файла модуля.\n- `mkdir(parents=True, exist_ok=True)` создаёт цепочку каталогов без ошибки при повторе.\n- `iterdir()` листает каталог, `glob(\"*.py\")` и `rglob(\"*.py\")` ищут (возвращают генератор, а не список), `Path.walk()` (3.12+) — аналог `os.walk`.\n- `unlink(missing_ok=True)` удаляет файл, `rename`/`replace` переносят, для копирования каталогов по-прежнему нужен `shutil`.\n- `open()`, `shutil`, `subprocess` и большинство библиотек принимают `Path` напрямую через протокол `os.PathLike` (`os.fspath(p)` вернёт строку)."
+  - warning: "Три частые ошибки. 1) `read_text()` и `write_text()` без `encoding` до Python 3.15 используют кодировку локали (на Windows это часто cp1251, а не UTF-8); в 3.15 режимом по умолчанию стал UTF-8 mode (PEP 686), но для совместимости указывайте `encoding=\"utf-8\"` явно. 2) `base / user_input` с абсолютным путём от пользователя даёт этот абсолютный путь, а `..` никак не фильтруется: проверяйте `(base / name).resolve().is_relative_to(base.resolve())` против path traversal. 3) `with_suffix` меняет только последнее расширение: у `a.tar.gz` получится `a.tar.zip`."
+  - info: "`PurePath`-классы полезны для разбора чужих путей без доступа к диску, например путей Windows на Linux-сервере (`PureWindowsPath(\"C:\\\\Users\\\\a.txt\").name`). Уточняющие вопросы: чем `resolve()` (раскрывает симлинки и `..`, обращается к ФС) отличается от `absolute()` (просто приклеивает cwd); почему `Path` хешируем и годится как ключ словаря (неизменяемый объект)."
 sources:
   - https://docs.python.org/3/library/pathlib.html
+  - https://peps.python.org/pep-0686/

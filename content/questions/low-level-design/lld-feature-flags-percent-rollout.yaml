@@ -9,7 +9,7 @@ question:
 
     - Порядок решения: неизвестный или выключенный флаг (`enabled=False`, аварийный выключатель) -> `False`; `user_id` в `deny` -> `False`; в `allow` -> `True`; сработало правило `rules` (пара `(атрибут, множество значений)` по `attrs`) -> `True`; иначе процентное включение.
 
-    - Процентное включение детерминировано: один и тот же пользователь получает один и тот же ответ при каждом вызове и на каждом сервере; пользователь определяет «корзина» из 10000 по хэшу от имени флага, соли и `user_id`.
+    - Процентное включение детерминировано: один и тот же пользователь получает один и тот же ответ при каждом вызове и на каждом сервере; «корзина» пользователя (одна из 10000) определяется хэшем от имени флага, соли и `user_id`.
 
     - Монотонность: повышение `percent` включает флаг только новым пользователям, ранее включённые остаются включёнными.
 
@@ -17,19 +17,106 @@ question:
 
     - `percent` вне `[0, 100]` — `ValueError`. Доля включённых на 10000 пользователях при 20% отличается от 20% не более чем на 1 процентный пункт.'
 answer:
-- p: Решение принимается цепочкой приоритетов, а процентное включение — это сравнение корзины пользователя `bucket(flag, user) in [0, 10000)` с порогом `percent * 100`. Корзина берётся из SHA-256 от `флаг:соль:пользователь`, поэтому не нужно хранить назначения, а повышение порога монотонно добавляет новых пользователей.
+- p: Решение принимается цепочкой приоритетов, а процентное включение — это сравнение корзины пользователя `bucket(flag, user)` из диапазона `0..9999` с порогом `percent × 100` (шаг — 0.01%). Корзина берётся из SHA-256 от `флаг:соль:пользователь`, поэтому не нужно хранить назначения, а повышение порога монотонно добавляет новых пользователей.
 - h: Состояние и инварианты
-- p: 'Конфигурация флагов неизменна при вычислении; решение — чистая функция от конфигурации, `user_id` и атрибутов. Монотонность следует из того, что корзина пользователя от порога не зависит: включён тот, у кого `bucket < порог`, а порог только растёт. Соль нужна, чтобы «перемешать» пользователей при перезапуске эксперимента: смена соли даёт новое независимое разбиение.'
+- p: 'Конфигурация флагов неизменна при вычислении; решение — чистая функция от конфигурации, `user_id` и атрибутов. Монотонность следует из того, что корзина пользователя от порога не зависит: включён тот, у кого `bucket < порог`, а порог только растёт. Соль нужна, чтобы «перемешать» пользователей при перезапуске эксперимента: смена соли даёт новое независимое разбиение. Обратное тоже верно: откат с 35% на 20% выключает ровно тех, кто был добавлен последним, и возвращает исходные 20%.'
+- diagram: |
+    flowchart TB
+      A["Флаг известен и enabled?"] -->|нет| F1["False"]
+      A -->|да| B["user_id в deny?"]
+      B -->|да| F2["False"]
+      B -->|нет| C["user_id в allow?"]
+      C -->|да| T1["True"]
+      C -->|нет| D["Сработало правило по attrs?"]
+      D -->|да| T2["True"]
+      D -->|нет| E["bucket меньше percent × 100?"]
+      E -->|да| T3["True"]
+      E -->|нет| F3["False"]
+  caption: 'Порядок решения: аварийный выключатель, запрет, разрешение, правила и только потом процент. Первый сработавший шаг даёт ответ.'
+- p: |-
+    Пример: корзина пользователя не меняется, меняется только порог.
+
+    | Пользователь | bucket | 5% (<500) | 25% (<2500) |
+    |---|---|---|---|
+    | u1 | 312 | да | да |
+    | u2 | 1870 | нет | да |
+    | u3 | 7420 | нет | нет |
 - h: Порядок приоритетов
-- p: 'Аварийный выключатель выше всего: когда функциональность ломает прод, его должно хватать одной настройки. Далее запрет выше разрешения (внутренний тестировщик, которого нужно исключить из эксперимента, не должен включаться по правилу). Явные списки и правила стоят выше процента, а процент — последний. Этот порядок нужно записать в документации флага, потому что при инциденте его читают в спешке.'
+- p: 'Аварийный выключатель выше всего: когда функциональность ломает прод, его должно хватать одной настройки. Далее запрет выше разрешения и правил: пользователь, которого нужно исключить из эксперимента, не должен включиться ни через `allow`, ни по правилу (например, по стране). Явные списки и правила стоят выше процента, а процент — последний. Этот порядок нужно записать в документации флага, потому что при инциденте его читают в спешке.'
 - h: Типичные ошибки
 - p: 'Случайное число на каждый вызов: пользователь видит функцию то включённой, то выключенной. Хэш только от `user_id`: у всех флагов одни и те же «счастливчики» (первые 5% всегда подопытные). `hash()` Python для строк зависит от `PYTHONHASHSEED` и различается между процессами — для распределения нужен стабильный хэш. Целочисленное деление, обнуляющее доли процента. Вариации: версии конфигурации, аудит изменений, анонимные пользователи (ключ — идентификатор устройства), зависимые флаги.'
 - h: Тесты
 - p: Детерминированность; монотонность при росте процента; независимость двух флагов; доля включённых; приоритеты `enabled/deny/allow/rules`; валидация `percent`.
 - h: Реализация и тесты
-- code: "import hashlib\ndef bucket(flag, user_id, salt=\"\"):\n    h = hashlib.sha256(f\"{flag}:{salt}:{user_id}\".encode()).digest()\n    return int.from_bytes(h[:8], \"big\") % 10000\nclass Flags:\n    def __init__(self): self.f = {}\n    def define(self, name, enabled=True, percent=0, allow=(), deny=(), rules=(), salt=\"\"):\n        if not 0 <= percent <= 100: raise ValueError(percent)\n        self.f[name] = dict(enabled=enabled, percent=percent, allow=set(allow), deny=set(deny),\n                            rules=list(rules), salt=salt)\n    def is_on(self, name, user_id, attrs=None):\n        f = self.f.get(name)\n        if f is None or not f[\"enabled\"] or user_id in f[\"deny\"]: return False\n        if user_id in f[\"allow\"]: return True\n        if any((attrs or {}).get(a) in vals for a, vals in f[\"rules\"]): return True\n        return bucket(name, user_id, f[\"salt\"]) < round(f[\"percent\"] * 100)\nfl, users = Flags(), range(10000)\nfl.define(\"new-ui\", percent=20)\n\
-    on20 = {u for u in users if fl.is_on(\"new-ui\", u)}\nassert abs(len(on20) - 2000) <= 100 and on20 == {u for u in users if fl.is_on(\"new-ui\", u)}\nfl.define(\"new-ui\", percent=35)\non35 = {u for u in users if fl.is_on(\"new-ui\", u)}\nassert on20 <= on35 and 3400 <= len(on35) <= 3600\nfl.define(\"other\", percent=35)\nother = {u for u in users if fl.is_on(\"other\", u)}\nassert len(on35 & other) < 0.5 * len(on35)\nfl.define(\"x\", percent=0, allow={1}, deny={2}, rules=[(\"country\", {\"DE\", \"FR\"})])\nassert fl.is_on(\"x\", 1) and not fl.is_on(\"x\", 3) and fl.is_on(\"x\", 3, {\"country\": \"FR\"})\nassert not fl.is_on(\"x\", 2, {\"country\": \"FR\"}) and not fl.is_on(\"x\", 3, {\"country\": \"US\"})\nfl.define(\"x\", enabled=False, percent=100, allow={1}); assert not fl.is_on(\"x\", 1)\nfl.define(\"full\", percent=100); fl.define(\"none\", percent=0)\nassert all(fl.is_on(\"full\", u) for u in range(300)) and not any(fl.is_on(\"none\", u) for u in range(300))\nassert not fl.is_on(\"\
-    missing\", 1)\nfor bad in (-1, 100.5):\n    try: fl.define(\"b\", percent=bad); assert False\n    except ValueError: pass\nfl.define(\"half\", percent=12.5); assert 1150 <= sum(fl.is_on(\"half\", u) for u in users) <= 1350\nprint(\"ok\")\n"
+- code: |
+    import hashlib
+
+    BUCKETS = 10_000                            # шаг 0.01%
+
+
+    def bucket(flag, user_id, salt=""):
+        h = hashlib.sha256(f"{flag}:{salt}:{user_id}".encode()).digest()
+        return int.from_bytes(h[:8], "big") % BUCKETS   # стабильно между процессами
+
+
+    class Flags:
+        def __init__(self):
+            self.f = {}
+
+        def define(self, name, enabled=True, percent=0, allow=(), deny=(),
+                   rules=(), salt=""):
+            if not 0 <= percent <= 100:
+                raise ValueError(percent)
+            self.f[name] = dict(enabled=enabled, percent=percent, allow=set(allow),
+                                deny=set(deny), rules=list(rules), salt=salt)
+
+        def is_on(self, name, user_id, attrs=None):
+            f = self.f.get(name)
+            if f is None or not f["enabled"]:   # аварийный выключатель — первым
+                return False
+            if user_id in f["deny"]:
+                return False
+            if user_id in f["allow"]:
+                return True
+            attrs = attrs or {}
+            if any(attrs.get(a) in vals for a, vals in f["rules"]):
+                return True
+            threshold = round(f["percent"] * BUCKETS / 100)
+            return bucket(name, user_id, f["salt"]) < threshold
+
+
+    fl, users = Flags(), range(10_000)
+    fl.define("new-ui", percent=20)
+    on20 = {u for u in users if fl.is_on("new-ui", u)}
+    assert abs(len(on20) - 2000) <= 100                 # доля ±1 п.п.
+    assert on20 == {u for u in users if fl.is_on("new-ui", u)}   # детерминизм
+    fl.define("new-ui", percent=35)
+    on35 = {u for u in users if fl.is_on("new-ui", u)}
+    assert on20 <= on35 and 3400 <= len(on35) <= 3600   # монотонность
+    fl.define("other", percent=35)
+    other = {u for u in users if fl.is_on("other", u)}
+    assert len(on35 & other) < 0.5 * len(on35)          # флаги независимы (~35%)
+
+    fl.define("x", percent=0, allow={1}, deny={2},
+              rules=[("country", {"DE", "FR"})])
+    assert fl.is_on("x", 1) and not fl.is_on("x", 3)
+    assert fl.is_on("x", 3, {"country": "FR"})
+    assert not fl.is_on("x", 2, {"country": "FR"})      # deny сильнее правила
+    assert not fl.is_on("x", 3, {"country": "US"})
+    fl.define("x", enabled=False, percent=100, allow={1})
+    assert not fl.is_on("x", 1)                         # выключатель сильнее allow
+    fl.define("full", percent=100); fl.define("none", percent=0)
+    assert all(fl.is_on("full", u) for u in range(300))
+    assert not any(fl.is_on("none", u) for u in range(300))
+    assert not fl.is_on("missing", 1)
+    for bad in (-1, 100.5):
+        try:
+            fl.define("b", percent=bad); assert False
+        except ValueError:
+            pass
+    fl.define("half", percent=12.5)
+    assert 1150 <= sum(fl.is_on("half", u) for u in users) <= 1350
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

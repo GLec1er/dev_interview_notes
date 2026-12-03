@@ -6,27 +6,48 @@ companies: []
 question:
 - p: Есть old_accounts(id int primary key, balance numeric) и new_accounts с такой же схемой. Верните каждый ID из объединения снимков и статус added, removed, changed или same. Два NULL balance считаются равными; NULL и число различаются. Пример old [(1,5),(2,NULL)], new [(2,NULL),(3,7)] → removed, same, added по ID. Изменение 5 на 6 даёт changed.
 answer:
-- p: Соедините снимки FULL OUTER JOIN по ID. Сначала определите отсутствие строки по непустому первичному ключу, затем сравните balance оператором IS DISTINCT FROM.
+- p: "Соединяем снимки `FULL OUTER JOIN` по `id`, чтобы сохранить ключи из обеих сторон. Отсутствие строки определяем по `NULL` в **первичном ключе** соответствующего снимка (`o.id IS NULL` → added, `n.id IS NULL` → removed), а для общих строк сравниваем баланс через `IS DISTINCT FROM`, который считает два NULL равными."
 - h: Ход решения
-- p: FULL OUTER JOIN сохраняет ключи, присутствующие только в одном снимке, а первичные ключи не допускают NULL и позволяют отличить отсутствие строки от присутствующей строки с NULL balance. Для общих строк IS DISTINCT FROM считает два NULL равными и отличает NULL от числа; обычное <> вернуло бы UNKNOWN. CASE сначала определяет added и removed, затем changed и same. Уникальность ключей предотвращает размножение строк при соединении. При пустых снимках вывод пуст; порядок задаётся ORDER BY.
-- code: 'CREATE TEMP TABLE old_accounts(id int primary key,balance numeric);
+- p: "**Почему FULL JOIN.** `LEFT JOIN` потерял бы новые счета, `RIGHT JOIN` — удалённые. `FULL JOIN` возвращает пары для общих ключей и строки с NULL на месте отсутствующей стороны. Первичный ключ не бывает NULL, поэтому `o.id IS NULL` однозначно значит «в старом снимке строки нет», а `o.balance IS NULL` может означать и отсутствие строки, и строку с пустым балансом. Уникальность ключа гарантирует, что соединение не размножит строки."
+- p: "**Почему IS DISTINCT FROM.** Обычное `o.balance <> n.balance` при NULL с любой стороны даёт UNKNOWN, и `CASE` проваливается в `ELSE 'same'`: изменение NULL → 0 потерялось бы. `IS DISTINCT FROM` всегда возвращает true или false: NULL и NULL — не различаются, NULL и число — различаются. Порядок веток `CASE` важен: сначала проверяем отсутствие строки, потом сравниваем значения."
+- p: |
+    Разбор данных (— значит, что строки в снимке нет):
 
-    CREATE TEMP TABLE new_accounts(id int primary key,balance numeric);
+    | id | old | new | `<>` | статус |
+    |---|---|---|---|---|
+    | 1 | 5 | — | NULL | removed |
+    | 2 | NULL | NULL | NULL | same |
+    | 3 | — | 7 | NULL | added |
+    | 4 | 5 | 6 | true | changed |
+    | 5 | NULL | 0 | NULL | changed |
+- code: |
+    CREATE TEMP TABLE old_accounts(id int PRIMARY KEY, balance numeric);
+    CREATE TEMP TABLE new_accounts(id int PRIMARY KEY, balance numeric);
+    INSERT INTO old_accounts VALUES (1, 5), (2, NULL), (4, 5), (5, NULL);
+    INSERT INTO new_accounts VALUES (2, NULL), (3, 7), (4, 6), (5, 0);
 
-    INSERT INTO old_accounts VALUES (1,5),(2,NULL),(4,5);
-
-    INSERT INTO new_accounts VALUES (2,NULL),(3,7),(4,6);
-
-    SELECT coalesce(o.id,n.id),CASE WHEN o.id IS NULL THEN ''added'' WHEN n.id IS NULL THEN ''removed'' WHEN o.balance IS DISTINCT FROM n.balance THEN ''changed'' ELSE ''same'' END FROM old_accounts o FULL JOIN new_accounts n ON o.id=n.id ORDER BY 1;'
+    SELECT coalesce(o.id, n.id) AS id,
+           CASE WHEN o.id IS NULL THEN 'added'
+                WHEN n.id IS NULL THEN 'removed'
+                WHEN o.balance IS DISTINCT FROM n.balance THEN 'changed'
+                ELSE 'same' END AS status,
+           coalesce((o.balance <> n.balance)::text, '<NULL>') AS naive_neq
+    FROM old_accounts o
+    FULL JOIN new_accounts n ON o.id = n.id
+    ORDER BY 1;
   lang: sql
   runnable: true
-  expect: '1|removed
-
-    2|same
-
-    3|added
-
-    4|changed'
-- warning: Проверка balance IS NULL не показывает, отсутствует ли строка. Нужно проверять первичный ключ соответствующего снимка.
+  expect: |
+    1|removed|<NULL>
+    2|same|<NULL>
+    3|added|<NULL>
+    4|changed|true
+    5|changed|<NULL>
+- p: "Столбец `naive_neq` показывает, что дал бы обычный `<>`: для строки 5 он возвращает NULL, и наивный `CASE WHEN o.balance <> n.balance THEN 'changed' ELSE 'same'` пометил бы её как same. Если колонок много, сравнивают строку целиком: `(o.balance, o.status) IS DISTINCT FROM (n.balance, n.status)`. Другой способ найти изменённые и удалённые строки — `SELECT * FROM old EXCEPT SELECT * FROM new`: операции над множествами тоже считают NULL равными, но статус added/removed/changed придётся восстанавливать отдельно."
+- warning: "Проверка `o.balance IS NULL` вместо `o.id IS NULL` путает «строки нет» и «баланс пустой». Ключ для проверки должен быть `NOT NULL` — первичный ключ или колонка соединения. Если ключ составной, соединяйте по всем его частям и проверяйте любую из них."
+- warning: "`FULL JOIN` в PostgreSQL поддерживается только с условиями, которые можно выполнить merge join или hash join (обычно равенство). На больших снимках оба плана читают обе таблицы целиком — это нормально для сверки: индекс по `id` может лишь дать merge join уже отсортированный вход, но не избавит от полного прохода."
+- info: "Уточняющие вопросы: почему не `<>`; как отличить отсутствие строки от NULL-значения; как сравнить десяток колонок без длинного `OR`; как вывести только изменения (обернуть запрос и отфильтровать `status <> 'same'`); как сделать то же в СУБД без `IS DISTINCT FROM` (`NOT (a = b OR (a IS NULL AND b IS NULL))`)."
 sources:
 - https://www.postgresql.org/docs/15/functions-comparison.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html
+- https://www.postgresql.org/docs/15/queries-union.html

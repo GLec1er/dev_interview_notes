@@ -16,26 +16,132 @@ question:
     - бюджет общий для всех потоков; `ratio` вне `[0, 1]` или `max_tokens < 1` — `ValueError`'
 - p: Как проверить, что общий бюджет не превышается при гонке и что при полном отказе зависимости число повторов ограничено?
 answer:
-- p: Бюджет — корзина токенов, но пополняется не временем, а долей от запросов. Если `ratio = 0.1`, ретраи составляют не более примерно 10% от трафика, даже когда всё падает. Для отказа это означает «не больше 1,1 запроса на запрос» вместо «N запросов».
-- h: Интерфейс и состояние
-- p: 'Состояние бюджета: `tokens`, `ratio`, `max_tokens`, `Lock`. Операции `deposit` и `try_withdraw` атомарны. Вызов `call_with_budget` без состояния, кроме общего бюджета, поэтому потокобезопасен. Токены дробные, потому ставьте `ratio` степенью двойки в тестах (0.25) для точных сравнений.'
-- h: Инварианты и контракт ошибок
-- p: 'Инварианты: `0 <= tokens <= max_tokens`; суммарное число выданных повторов не превышает начальные токены плюс начисленные. Контракт: когда бюджет исчерпан, вызывающий получает именно исходное исключение, а не специальную ошибку «бюджет кончился»; так он ведёт себя как без ретраев. Бюджет делит несколько вызывающих (на клиент или на зависимость), а не создаётся на каждый вызов.'
-- h: Конкурентность
-- p: '`try_withdraw` — единая атомарная операция «проверить и списать»; отдельные `tokens >= 1` и затем `tokens -= 1` дали бы двойное списание в гонке. Пауза между попытками (backoff с jitter) комбинируется с бюджетом независимо: бюджет решает «можно ли», задержка — «когда». Бюджет для каждой зависимости свой, иначе падение одной съест повторы другой.'
-- h: Тесты
-- p: 'Сценарий: `initial=2`, `ratio=0.25`, зависимость всегда падает, `attempts=5`: три вызова `fn` (два повтора), остаток токенов 0.25. Следующий вызов делает ровно одну попытку. После 100 успешных запросов бюджет упирается в `max_tokens`. Гонка: восемь потоков по 100 попыток списания при 10 токенах и `ratio=0`: ровно 10 успехов.'
-- code: "import threading\n\n\nclass RetryBudget:\n    \"\"\"Общий бюджет повторов: каждый запрос пополняет ratio токена, каждый повтор стоит 1 токен.\"\"\"\n\n    def __init__(self, ratio, max_tokens, initial=0.0):\n        if not 0 <= ratio <= 1 or max_tokens < 1:\n            raise ValueError(\"0 <= ratio <= 1, max_tokens >= 1\")\n        self._ratio, self._max, self._tokens = ratio, max_tokens, min(initial, max_tokens)\n        self._lock = threading.Lock()\n\n    def deposit(self):\n        with self._lock:\n            self._tokens = min(self._max, self._tokens + self._ratio)\n\n    def try_withdraw(self):\n        with self._lock:\n            if self._tokens >= 1:\n                self._tokens -= 1\n                return True\n            return False\n\n    @property\n    def tokens(self):\n        with self._lock:\n            return self._tokens\n\n\ndef call_with_budget(fn, budget, attempts=4, retry_on=(Exception,)):\n    budget.deposit()  # сам запрос пополняет бюджет\n   \
-    \ for i in range(attempts):\n        try:\n            return fn()\n        except retry_on:\n            if i == attempts - 1 or not budget.try_withdraw():\n                raise  # попытки или бюджет кончились: отдаём ошибку, не усиливая шторм\n\n\ncalls = []\ndef down():\n    calls.append(1); raise ConnectionError(\"down\")\n\nb = RetryBudget(ratio=0.25, max_tokens=10, initial=2)\ntry: call_with_budget(down, b, attempts=5)\nexcept ConnectionError: pass\nassert len(calls) == 3 and b.tokens == 0.25      # +0.25 за запрос, -2 за два повтора\n\ncalls.clear()\ntry: call_with_budget(down, b, attempts=5)\nexcept ConnectionError: pass\nassert len(calls) == 1                           # бюджета нет: ни одного повтора\nfor _ in range(3):\n    b.deposit()\nassert b.tokens == 1.25\n\nok_calls = RetryBudget(0.25, 10)\nfor _ in range(100):\n    call_with_budget(lambda: \"ok\", ok_calls)\nassert ok_calls.tokens == 10                     # потолок max_tokens\n\nshared = RetryBudget(ratio=0, max_tokens=10,\
-    \ initial=10)\ngranted = []\ndef hammer():\n    granted.append(sum(shared.try_withdraw() for _ in range(100)))\nts = [threading.Thread(target=hammer) for _ in range(8)]\n[t.start() for t in ts]; [t.join() for t in ts]\nassert sum(granted) == 10                        # ровно бюджет, при любой гонке\ntry:\n    RetryBudget(2, 1); raise SystemExit(\"no error\")\nexcept ValueError:\n    pass\nprint(\"ok\")\n"
+- p: 'Бюджет — общая корзина токенов, которая пополняется не временем, а долей запросов: каждый вызов кладёт `ratio` токена (не больше `max_tokens`), каждый повтор забирает один. При `ratio = 0.1` повторы в установившемся режиме составляют не больше ~10% трафика, даже когда зависимость лежит целиком: нагрузка на неё растёт максимум до 1,1× вместо `attempts`×. Нет токена — исходная ошибка уходит вызывающему без повтора.'
+- h: Ход бюджета при полном отказе
+- p: |-
+    `initial=2`, `ratio=0.25`, `attempts=5`, зависимость всегда падает:
+
+    | Шаг | tokens | Решение |
+    |---|---|---|
+    | вызов 1: deposit | 2 → 2.25 | — |
+    | попытка 1 упала | 2.25 → 1.25 | повтор |
+    | попытка 2 упала | 1.25 → 0.25 | повтор |
+    | попытка 3 упала | 0.25 | токена нет, raise |
+    | вызов 2: deposit | 0.25 → 0.5 | — |
+    | попытка 1 упала | 0.5 | токена нет, raise |
+- p: 'Первый вызов успел сделать два повтора за счёт накопленного запаса, второй — ни одного: дальше на каждые четыре запроса приходится в среднем один повтор. Лимит `attempts` по-прежнему действует внутри одного вызова, а бюджет ограничивает усиление нагрузки по всем вызовам сразу.'
+- h: Сравнение с фиксированным числом попыток
+- p: |-
+    Нагрузка на зависимость при её полном отказе, на один входящий запрос:
+
+    | Схема | Попыток на запрос |
+    |---|---|
+    | attempts=3, без бюджета | 3 |
+    | 3 попытки на 4 уровнях стека | 3⁴ = 81 |
+    | бюджет ratio=0.1 | ≈ 1.1 |
+- h: Состояние и инварианты
+- p: |-
+    - Состояние: `tokens`, `ratio`, `max_tokens` и `Lock`; `call_with_budget` своего состояния не имеет.
+    - `0 <= tokens <= max_tokens`; выданных повторов не больше, чем начальные токены плюс все начисления.
+    - `try_withdraw` — единая атомарная операция «проверить и списать»: отдельные `tokens >= 1` и `tokens -= 1` в гонке выдали бы лишний повтор.
+    - Когда бюджета нет, наружу идёт исходное исключение, а не особая ошибка «бюджет кончился»: вызывающий ведёт себя так же, как без ретраев.
+    - Бюджет один на зависимость (или на клиента к ней), а не на вызов: иначе он ничего не ограничивает. Общий бюджет на разные зависимости тоже плох — падение одной съест повторы другой.
+    - Токены дробные; в тестах берите `ratio` с точным двоичным представлением (0.25), чтобы сравнивать без погрешности.
+- h: Реализация и тесты
+- code: |
+    import threading
+
+
+    class RetryBudget:
+        """Общий бюджет: запрос кладёт ratio токена, повтор стоит 1 токен."""
+
+        def __init__(self, ratio, max_tokens, initial=0.0):
+            if not 0 <= ratio <= 1 or max_tokens < 1:
+                raise ValueError("0 <= ratio <= 1, max_tokens >= 1")
+            self._ratio, self._max = ratio, max_tokens
+            self._tokens = min(initial, max_tokens)
+            self._lock = threading.Lock()
+
+        def deposit(self):
+            with self._lock:
+                self._tokens = min(self._max, self._tokens + self._ratio)
+
+        def try_withdraw(self):
+            with self._lock:  # проверить и списать — одна атомарная операция
+                if self._tokens >= 1:
+                    self._tokens -= 1
+                    return True
+                return False
+
+        @property
+        def tokens(self):
+            with self._lock:
+                return self._tokens
+
+
+    def call_with_budget(fn, budget, attempts=4,
+                         retry_on=(ConnectionError, TimeoutError)):
+        budget.deposit()  # сам запрос пополняет бюджет
+        for i in range(attempts):
+            try:
+                return fn()
+            except retry_on:
+                if i == attempts - 1 or not budget.try_withdraw():
+                    raise  # попытки или бюджет кончились: не усиливаем шторм
+
+
+    calls = []
+    def down():
+        calls.append(1)
+        raise ConnectionError("down")
+
+    b = RetryBudget(ratio=0.25, max_tokens=10, initial=2)
+    try:
+        call_with_budget(down, b, attempts=5)
+    except ConnectionError:
+        pass
+    assert len(calls) == 3 and b.tokens == 0.25    # +0.25 за запрос, -2 за повторы
+
+    calls.clear()
+    try:
+        call_with_budget(down, b, attempts=5)
+    except ConnectionError:
+        pass
+    assert len(calls) == 1 and b.tokens == 0.5     # бюджета нет: ни одного повтора
+
+    ok_calls = RetryBudget(0.25, 10)
+    for _ in range(100):
+        call_with_budget(lambda: "ok", ok_calls)
+    assert ok_calls.tokens == 10                   # потолок max_tokens
+
+    shared = RetryBudget(ratio=0, max_tokens=10, initial=10)
+    granted = []
+    def hammer():
+        granted.append(sum(shared.try_withdraw() for _ in range(100)))
+    ts = [threading.Thread(target=hammer) for _ in range(8)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert sum(granted) == 10                      # ровно бюджет при любой гонке
+    for bad in [(2, 1), (-0.1, 5), (0.1, 0)]:
+        try:
+            RetryBudget(*bad); raise SystemExit("no error")
+        except ValueError:
+            pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- h: Варианты и вопросы интервьюера
-- p: 'Вопросы: чем бюджет лучше фиксированного лимита повторов (`attempts=3` на каждый запрос при отказе утраивает нагрузку)? Как сочетать с circuit breaker (breaker отключает вызовы вовсе, бюджет ограничивает усиление)? Нужен ли хеджинг запросов? Как выбрать `ratio` (типично 5–20%)? Что делать с повторами на нескольких уровнях стека (усиление умножается).'
-- warning: 'Типичная ошибка: ретраи на каждом уровне вызовов (клиент, шлюз, сервис, база). При трёх попытках на каждом из четырёх уровней один запрос превращается в 81, и уже нездоровая система окончательно ложится.'
+- info: 'Так устроены промышленные варианты. В Finagle `RetryBudget` начисляет долю от запросов и дополнительно гарантирует минимум повторов в секунду, чтобы клиент с редким трафиком мог повторить хоть что-то. В gRPC retry throttling счёт обратный: неудачный вызов снимает токен, успешный добавляет `tokenRatio`, а повторы запрещены, пока токенов не больше половины максимума.'
+- warning: 'Типичная ошибка — ретраи на каждом уровне вызовов (клиент, шлюз, сервис, драйвер базы). При трёх попытках на каждом из четырёх уровней один запрос превращается в 81, и уже деградирующая система ложится окончательно. Повторять стоит на одном уровне, а остальным отдавать ошибку сразу.'
+- h: Вопросы интервьюера
+- p: |-
+    - Чем бюджет отличается от circuit breaker: breaker отключает вызовы целиком, бюджет лишь ограничивает усиление — их ставят вместе.
+    - Как выбрать `ratio` (обычно 5–20%) и `max_tokens` (запас на кратковременный всплеск ошибок)?
+    - Как сочетать бюджет с паузами: бюджет решает «можно ли», backoff с jitter — «когда».
+    - Нужен ли хеджинг запросов и почему он тоже должен тратить бюджет?
+    - Как быть с клиентом, у которого мало трафика: минимальный гарантированный темп повторов.
 sources:
 - https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/
 - https://docs.python.org/3/library/threading.html#lock-objects
+- https://github.com/grpc/proposal/blob/master/A6-client-retries.md

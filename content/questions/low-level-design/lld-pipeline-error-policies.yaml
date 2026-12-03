@@ -15,9 +15,28 @@ question:
 
     - Этапы применяются к исходной записи по порядку; повторы идут только для упавшего этапа, а не для всей цепочки.
 
-    - Пример: этап 1 `int(x)` со `skip`, этап 2 `x * 2`: вход `[''1'', ''a'', ''3'']` -> `([2, 6], [(''a'', 0, ...)])`.'
+    - Пример (этапы нумеруются с 0): этап 0 `int(x)` со `skip`, этап 1 `x * 2`: вход `[''1'', ''a'', ''3'']` -> `([2, 6], [(''a'', 0, ...)])`.'
 answer:
 - p: 'Конвейер хранит список этапов `(fn, политика, повторы)`. Для каждой записи этапы выполняются последовательно; внутри этапа цикл попыток. Успех переводит запись к следующему этапу, исчерпание попыток решается политикой. Результат — пара «успешные, мёртвые письма»: потеря записи видна и допускает повторную обработку позже.'
+- h: Путь одной записи через этап
+- diagram: |
+    flowchart TB
+      A["Этап i: попытка fn(cur)"] -->|успех| B["Вернул DROP?"]
+      B -->|да| F["Запись отфильтрована"]
+      B -->|нет| N["Этап i+1 или results"]
+      A -->|исключение| C["Попытки остались?"]
+      C -->|да| A
+      C -->|нет, fail| R["Исключение наружу:<br/>импорт остановлен"]
+      C -->|нет, skip| D["dead_letters:<br/>(исходная запись, i, repr)"]
+  caption: 'Повтор крутится только вокруг упавшего этапа; DROP и skip выводят запись из конвейера разными путями.'
+- p: |
+    Пример из условия: этап 0 — `int` со `skip`, этап 1 — `x * 2`.
+
+    | Вход | Этап 0 | Этап 1 | Итог |
+    |---|---|---|---|
+    | '1' | 1 | 2 | results |
+    | 'a' | ValueError | — | dead_letters |
+    | '3' | 3 | 6 | results |
 - h: Состояние и инварианты
 - p: 'Сам конвейер неизменяем после сборки, состояние рождается внутри `run`. Инвариант полноты: каждая входная запись оказывается ровно в одном из трёх мест — в результатах, в `dead_letters` или отфильтрована маркером `DROP`; при `fail` исключение прекращает обработку, и результаты до него не возвращаются, поэтому границу атомарности нужно оговорить (все или ничего против частичного результата).'
 - h: Решения
@@ -27,14 +46,87 @@ answer:
 - h: Тесты
 - p: Нестабильный этап, который успевает со второй или третьей попытки; `skip` с проверкой содержимого мёртвого письма; `fail` с пробросом; маркер `DROP`; порядок результатов; число вызовов этапа при повторах.
 - h: Реализация и тесты
-- code: "DROP = object()\nclass Pipeline:\n    def __init__(self): self.stages = []\n    def stage(self, fn, on_error=\"fail\", retries=0):\n        self.stages.append((fn, on_error, retries)); return self\n    def run(self, items):\n        out, dead = [], []\n        for item in items:\n            cur, gone = item, False\n            for i, (fn, policy, retries) in enumerate(self.stages):\n                for attempt in range(retries + 1):\n                    try:\n                        cur = fn(cur); break\n                    except Exception as e:\n                        if attempt < retries: continue\n                        if policy == \"fail\": raise\n                        dead.append((item, i, repr(e))); gone = True; break\n                if gone or cur is DROP: gone = True; break\n            if not gone: out.append(cur)\n        return out, dead\np = Pipeline().stage(int, \"skip\").stage(lambda x: x * 2)\nres, dead = p.run([\"1\", \"a\", \"3\"])\nassert res == [2, 6]\
-    \ and len(dead) == 1 and dead[0][:2] == (\"a\", 0) and \"ValueError\" in dead[0][2]\ncalls = {\"n\": 0}\ndef flaky(x):\n    calls[\"n\"] += 1\n    if calls[\"n\"] % 3: raise IOError(\"net\")\n    return x + 1\nres, dead = Pipeline().stage(flaky, \"skip\", retries=2).run([10, 20])\nassert res == [11, 21] and dead == [] and calls[\"n\"] == 6\ncalls[\"n\"] = 0\nres, dead = Pipeline().stage(flaky, \"skip\", retries=1).run([10])\nassert res == [] and dead[0][0] == 10 and calls[\"n\"] == 2\ntry: Pipeline().stage(lambda x: 1 / x).run([1, 0, 2]); assert False\nexcept ZeroDivisionError: pass\nres, dead = Pipeline().stage(lambda x: DROP if x % 2 else x).stage(lambda x: x * 10).run(range(6))\nassert res == [0, 20, 40] and dead == []\nres, dead = Pipeline().run([1, 2]); assert res == [1, 2]\nprint(\"ok\")\n"
+- code: |
+    DROP = object()                          # маркер фильтрации: не ошибка
+
+    class Pipeline:
+        def __init__(self):
+            self.stages = []
+
+        def stage(self, fn, on_error="fail", retries=0):
+            if on_error not in ("fail", "skip") or retries < 0:
+                raise ValueError((on_error, retries))   # опечатка в политике — сразу
+            self.stages.append((fn, on_error, retries))
+            return self
+
+        def run(self, items):
+            out, dead = [], []
+            for item in items:
+                cur, gone = item, False
+                for i, (fn, policy, retries) in enumerate(self.stages):
+                    for attempt in range(retries + 1):  # повторяем только этот этап
+                        try:
+                            cur = fn(cur)
+                            break
+                        except Exception as e:
+                            if attempt < retries:
+                                continue
+                            if policy == "fail":
+                                raise
+                            dead.append((item, i, repr(e)))   # исходная запись
+                            gone = True
+                            break
+                    if gone or cur is DROP:
+                        gone = True
+                        break
+                if not gone:
+                    out.append(cur)
+            return out, dead
+
+    p = Pipeline().stage(int, "skip").stage(lambda x: x * 2)
+    res, dead = p.run(["1", "a", "3"])
+    assert res == [2, 6] and len(dead) == 1
+    assert dead[0][:2] == ("a", 0) and "ValueError" in dead[0][2]
+
+    calls = {"n": 0}
+    def flaky(x):                            # падает 2 раза из 3
+        calls["n"] += 1
+        if calls["n"] % 3:
+            raise IOError("net")
+        return x + 1
+    res, dead = Pipeline().stage(flaky, "skip", retries=2).run([10, 20])
+    assert res == [11, 21] and dead == [] and calls["n"] == 6
+    calls["n"] = 0
+    res, dead = Pipeline().stage(flaky, "skip", retries=1).run([10])
+    assert res == [] and dead[0][0] == 10 and calls["n"] == 2
+
+    try:
+        Pipeline().stage(lambda x: 1 / x).run([1, 0, 2]); assert False
+    except ZeroDivisionError:
+        pass
+    res, dead = (Pipeline().stage(lambda x: DROP if x % 2 else x)
+                 .stage(lambda x: x * 10).run(range(6)))
+    assert res == [0, 20, 40] and dead == []
+    res, dead = Pipeline().run([1, 2]); assert res == [1, 2]
+    try:
+        Pipeline().stage(int, "ignore"); assert False
+    except ValueError:
+        pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не повторяйте всю цепочку для записи при сбое одного этапа: повторятся и успешные этапы с побочными эффектами. Не смешивайте отфильтрованные записи с ошибками и не теряйте «пропущенные» молча: мёртвые письма должны сохраняться вместе с исходной записью и причиной.'
+- warning: 'Не повторяйте всю цепочку для записи при сбое одного этапа: повторятся и успешные этапы с побочными эффектами. Не смешивайте отфильтрованные записи с ошибками и не теряйте «пропущенные» молча: мёртвые письма должны сохраняться вместе с исходной записью и причиной. Ловите `Exception`, а не `BaseException`: иначе политика `skip` проглотит `KeyboardInterrupt` и остановить импорт будет нельзя.'
+- h: Уточняющие вопросы интервьюера
+- p: '- Как повторять только временные ошибки (`IOError`, таймаут), а ошибки разбора сразу отправлять в `dead_letters`? (Параметр `retry_on=(OSError,)` у этапа.)
+
+    - Что вернуть при `fail` — ничего или уже обработанные записи? Как сделать импорт транзакционным?
+
+    - Как добавить паузу между повторами, чтобы не долбить упавший сервис? (Экспоненциальная задержка со случайным разбросом.)
+
+    - Как распараллелить этап обогащения и сохранить порядок результатов?'
 sources:
 - https://docs.python.org/3/tutorial/errors.html
 - https://docs.python.org/3/reference/compound_stmts.html#the-for-statement

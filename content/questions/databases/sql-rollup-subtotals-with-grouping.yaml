@@ -6,34 +6,61 @@ companies: []
 question:
 - p: 'Таблица sales(region text, product text, amount numeric) содержит продажи; region и product могут быть NULL (неизвестно). Постройте отчёт по region и product, подытог по каждому региону и общий итог в одном запросе. Подытоговые строки помечайте значением ALL, настоящий NULL выводите как <none>. Сортировка: сначала детальные строки региона, затем его подытог, общий итог последним. Пример: строка с region = NULL и product = pen — обычная группа, а не итог.'
 answer:
-- p: 'Используйте GROUP BY ROLLUP (region, product) и функцию grouping(): она возвращает 1 в строках, где столбец свёрнут в итог, и 0 для обычных значений, в том числе для настоящего NULL. По ней выбирайте метку ALL или <none>.'
-- h: Ход решения
-- p: 'ROLLUP (a, b) создаёт наборы группировок (a, b), (a) и пустой, то есть детальные строки, подытоги по первому столбцу и общий итог. В итоговых строках свёрнутый столбец содержит NULL, который неотличим от настоящего NULL в данных, поэтому без grouping() отчёт вводит в заблуждение. CASE с grouping(region) = 1 даёт ALL, иначе coalesce(region, ''<none>'') показывает настоящую неизвестность. Порядок задаётся по grouping(region), затем по значению (NULLS LAST), затем по grouping(product): так подытог региона идёт сразу после его деталей, а общий итог — последним. Аналогично работают CUBE и явные GROUPING SETS, если нужны другие комбинации подытогов.'
+- p: 'GROUP BY ROLLUP (region, product) за один проход строит детальные строки, подытог по каждому региону и общий итог. В строках-итогах свёрнутый столбец равен NULL, и отличить его от настоящего NULL в данных можно только функцией grouping(): она возвращает 1, если столбец свёрнут в итог, и 0 для обычного значения, в том числе для NULL из данных. По ней выбираем метку `ALL` или `<none>`.'
+- h: Какие строки даёт ROLLUP
+- p: |
+    ROLLUP (region, product) — сокращение для GROUPING SETS ((region, product), (region), ()):
+
+    | Набор | grouping(region) | grouping(product) | Пример строки |
+    |---|---|---|---|
+    | (region, product) | 0 | 0 | east, pen, 15 |
+    | (region, product) | 0 | 0 | east, NULL, 7 |
+    | (region) | 0 | 1 | east, NULL, 42 |
+    | () | 1 | 1 | NULL, NULL, 65 |
+
+    Строки «east, NULL, 7» и «east, NULL, 42» выглядят одинаково, но первая — продажи с неизвестным товаром, а вторая — подытог региона. Различает их только grouping(product). Так же группа (NULL, pen) — обычная детальная строка, а не итог.
+- h: Запрос
 - code: |
     CREATE TEMP TABLE sales(region text, product text, amount numeric NOT NULL);
     INSERT INTO sales VALUES
     ('east','pen',10),('east','pen',5),('east','ink',20),('east',NULL,7),
     ('west','pen',8),('west','ink',12),(NULL,'pen',3);
-    SELECT CASE WHEN grouping(region) = 1 THEN 'ALL' ELSE coalesce(region, '<none>') END AS region,
-           CASE WHEN grouping(product) = 1 THEN 'ALL' ELSE coalesce(product, '<none>') END AS product,
-           sum(amount) AS total
-    FROM sales
-    GROUP BY ROLLUP (region, product)
-    ORDER BY grouping(region), region NULLS LAST, grouping(product), product NULLS LAST;
+    SELECT CASE WHEN grouping(s.region) = 1 THEN 'ALL'
+                ELSE coalesce(s.region, '<none>') END AS region,
+           CASE WHEN grouping(s.product) = 1 THEN 'ALL'
+                ELSE coalesce(s.product, '<none>') END AS product,
+           sum(s.amount) AS total
+    FROM sales s
+    GROUP BY ROLLUP (s.region, s.product)
+    ORDER BY grouping(s.region), s.region NULLS LAST,
+             grouping(s.product), s.product NULLS LAST;
   lang: sql
   runnable: true
   expect: |
-    <none>|pen|3
-    <none>|ALL|3
-    east|<none>|7
     east|ink|20
     east|pen|15
+    east|<none>|7
     east|ALL|42
     west|ink|12
     west|pen|8
     west|ALL|20
+    <none>|pen|3
+    <none>|ALL|3
     ALL|ALL|65
-- warning: 'Не определяйте итоговую строку условием region IS NULL: она совпадёт и с настоящими NULL. Порядок по умолчанию для ROLLUP не гарантирован, нужен явный ORDER BY.'
+- h: Как устроена сортировка
+- p: |
+    - grouping(s.region) первым ключом отправляет общий итог (1) в самый конец.
+    - s.region NULLS LAST группирует строки по региону, а регион с настоящим NULL ставит после остальных.
+    - grouping(s.product) внутри региона ставит детальные строки (0) перед подытогом (1).
+    - s.product NULLS LAST упорядочивает товары, NULL-товар — последним среди деталей.
+
+    Сортировать нужно по исходным столбцам s.region и s.product, а не по меткам. Если вместо функции нужна одна битовая маска, grouping(region, product) возвращает число от 0 до 3: 0 — деталь, 1 — подытог региона, 3 — общий итог.
+- warning: 'Не определяйте итоговую строку условием region IS NULL: оно совпадёт и с настоящими NULL. Осторожно с ORDER BY region без префикса таблицы: если в SELECT есть столбец-результат с тем же именем (здесь метка AS region), PostgreSQL сортирует по нему, то есть по тексту меток `<none>`, `ALL`, `east`. Тогда NULLS LAST ничего не делает, а порядок зависит от правил сортировки (collation). Без явного ORDER BY порядок строк ROLLUP не гарантирован.'
+- h: Уточняющие вопросы интервьюера
+- p: |
+    - Чем ROLLUP отличается от CUBE? CUBE (region, product) добавляет ещё набор (product): итоги по товару по всем регионам. Для произвольных комбинаций — GROUPING SETS.
+    - Как сделать то же без ROLLUP? UNION ALL трёх запросов с GROUP BY по разным наборам: три прохода по таблице вместо одного.
+    - Как показать долю строки в итоге региона? Оконная функция поверх результата, например sum(total) OVER (PARTITION BY region) для детальных строк.
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUPING-SETS
 - https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-GROUPING-TABLE

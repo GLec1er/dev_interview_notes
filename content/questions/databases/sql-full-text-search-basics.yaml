@@ -6,22 +6,48 @@ companies: []
 question:
 - p: 'В docs(id, body) лежат короткие тексты. Найдите документы, где встречается database и index или query (с учётом словоформ), документы с обеими словами «quick» и «run» в любой форме, и покажите, как изменится результат поиска по слову database при конфигурации simple без стемминга. Пример: слово databases должно находиться по запросу database при английской конфигурации.'
 answer:
-- p: Приводите текст к to_tsvector('english', body) и сопоставляйте оператором @@ с to_tsquery или plainto_tsquery той же конфигурации. Английская конфигурация сводит слова к основам (databases → databas), а simple сравнивает слова как есть.
-- h: Ход решения
-- p: tsvector хранит нормализованные лексемы с позициями, а tsquery — логическое выражение над лексемами. Стемминг и стоп-слова определяются конфигурацией, поэтому конфигурации документа и запроса должны совпадать, иначе слова не найдутся. to_tsquery понимает операторы & | ! и скобки, а plainto_tsquery объединяет слова через &. В примере запрос «quick run» находит «Running quickly», потому что обе пары слов приводятся к одним основам, а конфигурация simple находит только точное слово database. Для скорости на больших таблицах нужен GIN-индекс по выражению to_tsvector с той же конфигурацией, иначе каждый запрос пересчитывает вектор. Результаты в примере зависят от английского словаря PostgreSQL.
+- p: "Текст приводится к `to_tsvector('english', body)`, запрос — к `to_tsquery` или `plainto_tsquery` **той же** конфигурации, и они сравниваются оператором `@@`. Английская конфигурация сводит слова к основам (databases → `databas`, running → `run`) и выбрасывает стоп-слова, поэтому находятся любые словоформы. Конфигурация `simple` только приводит к нижнему регистру, и databases уже не совпадает с database."
+- h: Как устроен поиск
+- p: "**tsvector** — отсортированный набор нормализованных лексем с позициями слов в документе. **tsquery** — логическое выражение над лексемами: `&` (И), `|` (ИЛИ), `!` (НЕ), `<->` (слово сразу за словом) и скобки. Нормализацию делает конфигурация: парсер режет текст на токены, а словари конфигурации (для english — стеммер Snowball и список стоп-слов) превращают токены в лексемы. Совпадение `@@` проверяется уже на уровне лексем, поэтому документ и запрос обязаны пройти через одну и ту же конфигурацию."
+- diagram: |
+    flowchart TB
+      A["body: исходный текст"] --> B["парсер: токены"]
+      B --> C["словари конфигурации<br/>стемминг, стоп-слова"]
+      C --> D["tsvector<br/>'databas':5 'run':1 ..."]
+      Q["строка запроса"] --> R["to_tsquery / plainto_tsquery<br/>с той же конфигурацией"]
+      R --> T["tsquery<br/>'databas' & ('index' | 'queri')"]
+      D --> M["tsvector @@ tsquery"]
+      T --> M
+      M --> G["GIN-индекс по tsvector<br/>находит строки без перебора"]
+  caption: "Документ и запрос нормализуются одной конфигурацией, сравниваются лексемы, а не слова."
+- p: |
+    Что делают конфигурации со словами из примера:
+
+    | Слово | english | simple |
+    |---|---|---|
+    | Running | run | running |
+    | quickly | quick | quickly |
+    | the | стоп-слово | the |
+    | databases | databas | databases |
+    | queries | queri | queries |
+- p: "Отсюда результаты: запрос «quick run» находит документ 1 «Running quickly…», потому что обе формы сводятся к `quick` и `run`; документ 3 «Quick brown fox» не подходит — в нём нет run. При `simple` слово databases остаётся databases, и по запросу database находится только документ 2, где слово стоит точно в этой форме."
 - code: |
     CREATE TEMP TABLE docs(id int PRIMARY KEY, body text NOT NULL);
     INSERT INTO docs VALUES
-    (1,'Running quickly through the databases'),
-    (2,'A database index speeds up queries'),
-    (3,'Quick brown fox'),
-    (4,'Indexes and queries: tuning databases');
+      (1, 'Running quickly through the databases'),
+      (2, 'A database index speeds up queries'),
+      (3, 'Quick brown fox'),
+      (4, 'Indexes and queries: tuning databases');
+    -- q1: database И (index ИЛИ query), словоформы учитываются
     SELECT 'q1' AS q, id FROM docs
-    WHERE to_tsvector('english', body) @@ to_tsquery('english', 'database & (index | query)')
+    WHERE to_tsvector('english', body)
+          @@ to_tsquery('english', 'database & (index | query)')
     UNION ALL
+    -- q2: оба слова в любой форме; plainto_tsquery соединяет их через &
     SELECT 'q2', id FROM docs
     WHERE to_tsvector('english', body) @@ plainto_tsquery('english', 'quick run')
     UNION ALL
+    -- q3: simple без стемминга, databases не равно database
     SELECT 'q3', id FROM docs
     WHERE to_tsvector('simple', body) @@ plainto_tsquery('simple', 'database')
     ORDER BY 1, 2;
@@ -32,7 +58,21 @@ answer:
     q1|4
     q2|1
     q3|2
-- warning: Разные конфигурации у документа и запроса дают пустой результат. Индекс GIN работает только для того же выражения to_tsvector с теми же аргументами.
+- h: Как это делают в проде
+- p: "На большой таблице `to_tsvector` в `WHERE` пересчитывается для каждой строки. Обычно вектор хранят в сгенерированном столбце (или строят индекс по выражению) и создают по нему GIN-индекс. Для пользовательского ввода берут `websearch_to_tsquery`: он понимает синтаксис поисковиков (кавычки для фразы, `-` для исключения, `or`) и не падает на «плохих» символах, в отличие от `to_tsquery`, которая на строке `quick run` без оператора выдаёт синтаксическую ошибку. Для сортировки по релевантности есть `ts_rank` и `ts_rank_cd`."
+- code: |
+    ALTER TABLE docs ADD COLUMN tsv tsvector
+      GENERATED ALWAYS AS (to_tsvector('english', body)) STORED;
+    CREATE INDEX docs_tsv_gin ON docs USING gin (tsv);
+
+    -- 'database -running' превращается в 'databas' & !'run': документы 2 и 4
+    SELECT id FROM docs
+    WHERE tsv @@ websearch_to_tsquery('english', 'database -running');
+  lang: sql
+- warning: "**Разные конфигурации у документа и запроса** — частая причина пустого результата: `to_tsvector('simple', …) @@ to_tsquery('english', 'databases')` ищет `databas` среди несклонённых слов. Версии функций без явной конфигурации берут `default_text_search_config`, которая может отличаться на разных серверах."
+- warning: "**Индекс по выражению** используется, только если запрос повторяет выражение дословно, включая конфигурацию. Однопараметрическая `to_tsvector(body)` не IMMUTABLE (зависит от настройки сессии), поэтому индекс по ней создать нельзя — всегда указывайте конфигурацию явно."
+- info: "Уточняющие вопросы интервьюера: чем стемминг отличается от поиска по `LIKE '%…%'` и почему для LIKE нужен pg_trgm; как искать фразу (`<->`, `phraseto_tsquery`); почему GIN, а не B-tree; как ранжировать результаты; что делать с несколькими языками в одной таблице (столбец с конфигурацией `regconfig` для каждой строки)."
 sources:
 - https://www.postgresql.org/docs/15/textsearch-intro.html
 - https://www.postgresql.org/docs/15/textsearch-controls.html
+- https://www.postgresql.org/docs/15/textsearch-tables.html

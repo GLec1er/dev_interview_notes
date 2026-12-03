@@ -6,29 +6,133 @@ companies: []
 question:
 - p: 'Реализуйте класс BSTIterator для двоичного дерева поиска: конструктор принимает корень; has_next() сообщает, остались ли значения; next() возвращает следующее по возрастанию; peek() возвращает его, не сдвигаясь. Сложность next и peek амортизированно O(1), память O(h), заранее строить отсортированный список запрещено. Пример: дерево из вставок 7, 3, 15, 9, 20: подряд next() даёт 3, 7; после этого peek() = 9; следующие next() дают 9, 15, 20, потом has_next() = False. Для пустого дерева has_next() = False.'
 answer:
-- p: 'Держим стек из вершин «пути влево»: на вершине стека всегда следующий по возрастанию элемент. next() снимает вершину и закидывает в стек левую цепочку её правого поддерева. Каждая вершина попадает в стек и выходит из него ровно один раз: амортизированно O(1) на вызов, память O(h).'
+- p: |-
+    Держим стек из «левой цепочки»: на вершине стека всегда лежит следующий по возрастанию ключ. next() снимает вершину и кладёт в стек левую цепочку её правого поддерева, peek() просто смотрит на вершину. Каждая вершина попадает в стек и выходит из него ровно один раз, поэтому next амортизированно O(1), а память O(h).
 - h: Идея и инвариант
-- p: 'Инвариант: стек хранит ровно тех предков следующей вершины, у которых мы ещё не обработали саму вершину и правое поддерево; на самом верху лежит минимальный из оставшихся ключей. В начале кладём левую цепочку от корня: нижняя вершина этой цепочки, самая левая, это минимум.
+- p: |-
+    Симметричный обход (inorder) BST выдаёт ключи по возрастанию. Итератор — это тот же обход, но с явным стеком вместо рекурсии, остановленный между шагами.
 
+    Инвариант: стек хранит путь от корня к следующей вершине, но только те вершины, которые ещё не выданы и в которые мы спускались влево. Верх стека — минимум среди невыданных ключей.
 
-    После next() снимаем вершину v. Её левое поддерево уже пройдено (мы ею и пришли), поэтому остаются правое поддерево v и вершины ниже в стеке. Правое поддерево целиком больше v и меньше следующего предка, значит, надо положить левую цепочку правого ребёнка. Тогда на вершине стека снова минимум.
+    - **Старт**: кладём левую цепочку от корня; самая левая вершина и есть минимум.
+    - **next()**: снимаем вершину v. Её левое поддерево уже выдано. Все ключи правого поддерева v больше v, но меньше любого предка ниже в стеке, поэтому кладём левую цепочку v.right — на верху снова минимум.
+    - **peek() / has_next()**: состояние не меняется, ответ уже на вершине стека.
+- h: Трассировка
+- diagram: |
+    flowchart TB
+      N7["7"] -->|лев.| N3["3"]
+      N7 -->|прав.| N15["15"]
+      N15 -->|лев.| N9["9"]
+      N15 -->|прав.| N20["20"]
+  caption: "Дерево из вставок 7, 3, 15, 9, 20. Высота h = 3, значит в стеке не больше трёх вершин."
+- p: |-
+    | вызов | вернул | стек (низ → верх) |
+    |---|---|---|
+    | конструктор | — | 7, 3 |
+    | next() | 3 | 7 |
+    | next() | 7 | 15, 9 |
+    | peek() | 9 | 15, 9 |
+    | next() | 9 | 15 |
+    | next() | 15 | 20 |
+    | next() | 20 | пусто → has_next() = False |
+- h: Почему амортизированно O(1)
+- p: |-
+    Один вызов next() может положить в стек до h вершин (длинная левая цепочка правого ребёнка), так что худший случай одного вызова O(h). Но за полный обход каждая из n вершин кладётся и снимается ровно один раз: n вызовов делают O(n) работы, то есть O(1) в среднем на вызов. В стеке всегда лежит не больше одного пути от корня вниз, отсюда память O(h): O(log n) для сбалансированного дерева и O(n) для вырожденного.
 
+    | подход | конструктор | next | память |
+    |---|---|---|---|
+    | inorder в список | O(n) | O(1) | O(n) |
+    | стек левой цепочки | O(h) | O(1) аморт. | O(h) |
+    | обход Морриса | O(1) | O(1) аморт. | O(1) |
 
-    Один вызов next() может положить до h вершин, но в сумме за n вызовов в стек будет положено n вершин (каждая раз), поэтому амортизированная стоимость O(1), а худший случай одного вызова O(h). Память не больше высоты, потому что в стеке только один путь от корня вниз. Это главное отличие от наивного решения «сделать inorder в список»: тот требует O(n) памяти и работы в конструкторе.
-
-
-    peek() не меняет состояние, потому что вершина стека уже и есть ответ. Обычное расширение: has_prev и prev (двунаправленный итератор). Тогда понадобится второй стек для правой цепочки или запоминание прошлых значений. Другой вариант: итератор по диапазону [lo, hi] — при добавлении в стек пропускаем вершины меньше lo.'
+    Обход Морриса не использует стек, но временно перешивает правые указатели дерева: если дерево читают параллельно или итерацию бросают на середине, структура останется испорченной, поэтому для итератора его обычно не берут.
 - h: Код
-- code: "import random\n\n\nclass Node:\n    def __init__(self, val):\n        self.val = val\n        self.left = None\n        self.right = None\n\n\ndef insert(root, val):\n    if root is None:\n        return Node(val)\n    cur = root\n    while True:\n        if val < cur.val:\n            if cur.left is None:\n                cur.left = Node(val)\n                return root\n            cur = cur.left\n        else:\n            if cur.right is None:\n                cur.right = Node(val)\n                return root\n            cur = cur.right\n\n\nclass BSTIterator:\n    def __init__(self, root):\n        self.stack = []\n        self._push_left(root)\n\n    def _push_left(self, node):\n        while node:\n            self.stack.append(node)\n            node = node.left\n\n    def has_next(self):\n        return bool(self.stack)\n\n    def peek(self):\n        return self.stack[-1].val\n\n    def next(self):\n        node = self.stack.pop()\n        self._push_left(node.right)\n\
-    \        return node.val\n\n\nroot = None\nfor v in [7, 3, 15, 9, 20]:\n    root = insert(root, v)\nit = BSTIterator(root)\nout = []\nout.append(it.next())\nout.append(it.next())\nassert it.peek() == 9 and it.has_next()\nout.append(it.next())\nout.append(it.next())\nout.append(it.next())\nassert out == [3, 7, 9, 15, 20] and not it.has_next()\nempty = BSTIterator(None)\nassert not empty.has_next()\n\nfor _ in range(500):\n    vals = random.sample(range(100), random.randint(0, 25))\n    root = None\n    for v in vals:\n        root = insert(root, v)\n    it = BSTIterator(root)\n    exp = sorted(vals)\n    got = []\n    while it.has_next():\n        assert it.peek() == exp[len(got)]\n        got.append(it.next())\n    assert got == exp\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    class Node:
+        def __init__(self, val):
+            self.val = val
+            self.left = None
+            self.right = None
+
+
+    def insert(root, val):
+        if root is None:
+            return Node(val)
+        cur = root
+        while True:
+            side = "left" if val < cur.val else "right"
+            nxt = getattr(cur, side)
+            if nxt is None:
+                setattr(cur, side, Node(val))
+                return root
+            cur = nxt
+
+
+    class BSTIterator:
+        def __init__(self, root):
+            self.stack = []
+            self._push_left(root)
+
+        def _push_left(self, node):
+            while node:
+                self.stack.append(node)
+                node = node.left
+
+        def has_next(self):
+            return bool(self.stack)
+
+        def peek(self):
+            return self.stack[-1].val  # IndexError, если элементов нет
+
+        def next(self):
+            node = self.stack.pop()
+            self._push_left(node.right)
+            return node.val
+
+
+    root = None
+    for v in [7, 3, 15, 9, 20]:
+        root = insert(root, v)
+    it = BSTIterator(root)
+    out = [it.next(), it.next()]
+    assert it.peek() == 9 and it.has_next()
+    out += [it.next(), it.next(), it.next()]
+    assert out == [3, 7, 9, 15, 20] and not it.has_next()
+    assert not BSTIterator(None).has_next()
+
+    random.seed(7)
+    for _ in range(500):
+        vals = random.sample(range(100), random.randint(0, 25))
+        root = None
+        for v in vals:
+            root = insert(root, v)
+        it = BSTIterator(root)
+        expected = sorted(vals)
+        got = []
+        while it.has_next():
+            assert it.peek() == expected[len(got)]
+            got.append(it.next())
+        assert got == expected
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
-- h: Сложность
-- p: 'next и peek: амортизированно O(1), худший случай одного вызова O(h). Память O(h). Конструктор O(h).'
-- warning: 'Типичные ошибки: класть в стек всё дерево сразу (получается O(n) памяти); после next() забыть добавить цепочку правого ребёнка, из-за чего итерация останавливается рано; обращаться к стеку в has_next через len без bool и допускать пустое дерево (корень None) в конструкторе. Если дерево меняется во время обхода, итератор становится недействительным: в реальных библиотеках это ошибка concurrent modification.'
+  expect: |
+    ok
+- warning: |-
+    Типичные ошибки:
+    - заранее положить в стек всё дерево или сделать inorder в список — память O(n), условие нарушено;
+    - после next() забыть положить левую цепочку правого ребёнка — итерация обрывается раньше времени;
+    - класть в стек правого ребёнка без его левой цепочки — порядок ломается;
+    - менять дерево во время обхода: стек ссылается на старую структуру, итератор становится недействительным (итераторы TreeMap в Java в таком случае бросают ConcurrentModificationException).
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - **Итератор по диапазону [lo, hi]**: при спуске пропускаем вершины меньше lo (идём в правого ребёнка, не кладя вершину), а выдачу прекращаем на первом ключе больше hi.
+    - **Обратный порядок**: зеркальный стек правой цепочки даёт обход по убыванию; на этом строится «два указателя по BST» (найти пару с суммой k за O(h) памяти).
+    - **Генератор в Python** (`yield from` рекурсивно) короче, но каждый next проходит по цепочке вложенных генераторов глубиной h и упирается в лимит рекурсии на вырожденном дереве.
 sources:
 - https://docs.python.org/3/tutorial/datastructures.html#using-lists-as-stacks
 - https://docs.python.org/3/library/stdtypes.html#iterator-types
+- https://en.wikipedia.org/wiki/Tree_traversal

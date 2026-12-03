@@ -9,18 +9,52 @@ question:
     contacts(id, email, created_at)
   lang: text
 answer:
-- p: row_number() OVER (PARTITION BY email ORDER BY created_at, id) нумерует дубли внутри группы. Номер 1 остаётся, остальные подлежат удалению.
-- h: Разбор
-- p: Сначала выполните такой запрос как SELECT и проверьте, какие строки он захватывает, и только потом превращайте его в DELETE ... WHERE id IN (...). Дополнительный ключ id в ORDER BY делает выбор детерминированным, если даты совпадают. Тот же шаблон применяется для выбора «последней записи» или n-ой записи в группе.
+- p: 'row_number() OVER (PARTITION BY email ORDER BY created_at, id) нумерует записи внутри каждой почты от самой ранней. Строка с номером 1 остаётся, строки с номером больше 1 — дубли на удаление. id во втором ключе сортировки делает выбор детерминированным, если даты совпадают.'
+- h: Разбор на примере
+- p: |
+    | id | email | created_at | rn | Действие |
+    |---|---|---|---|---|
+    | 2 | a@x.io | 2024-01-01 | 1 | оставить |
+    | 1 | a@x.io | 2024-01-03 | 2 | удалить |
+    | 4 | a@x.io | 2024-03-01 | 3 | удалить |
+    | 3 | b@x.io | 2024-02-01 | 1 | оставить |
+    | 5 | b@x.io | 2024-02-01 | 2 | удалить |
+
+    У b@x.io обе записи созданы в один день, и только id решает, какая останется. Без него row_number выбрал бы победителя по физическому порядку строк, и результат мог бы меняться между запусками.
+- h: Порядок действий
+- diagram: |
+    flowchart TB
+      A["row_number() по email<br/>ORDER BY created_at, id"] --> B["SELECT: проверить, что rn > 1<br/>захватывает нужные строки"]
+      B --> C["DELETE ... WHERE id IN<br/>(подзапрос с rn > 1)"]
+      C --> D["UNIQUE-индекс на email:<br/>дубли не вернутся"]
+  caption: 'Сначала предпросмотр тем же условием, потом удаление, затем ограничение, которое не даст дублям появиться снова.'
+- p: 'Оконную функцию нельзя писать прямо в WHERE или в DELETE: она вычисляется после фильтрации, поэтому нумерацию выносят в подзапрос или CTE и удаляют по первичному ключу. Сначала выполните тот же подзапрос как SELECT, проверьте число и состав строк, и только потом запускайте DELETE — лучше в транзакции, чтобы при ошибке сделать ROLLBACK.'
+- h: Запрос
 - code: |
-    WITH contacts(id, email, created_at) AS (
-      VALUES (1, 'a@x.io', DATE '2024-01-03'), (2, 'a@x.io', '2024-01-01'), (3, 'b@x.io', '2024-02-01'),
-             (4, 'a@x.io', '2024-03-01'), (5, 'b@x.io', '2024-02-01')
-    ),
-    numbered AS (
-      SELECT id, email, row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS rn FROM contacts
-    )
-    SELECT id, email, rn > 1 AS to_delete FROM numbered ORDER BY id;
+    CREATE TEMP TABLE contacts(id int PRIMARY KEY, email text NOT NULL, created_at date);
+    INSERT INTO contacts VALUES
+      (1, 'a@x.io', '2024-01-03'), (2, 'a@x.io', '2024-01-01'),
+      (3, 'b@x.io', '2024-02-01'), (4, 'a@x.io', '2024-03-01'),
+      (5, 'b@x.io', '2024-02-01');
+    -- 1. предпросмотр: какие строки уйдут
+    SELECT id, email, rn > 1 AS to_delete
+    FROM (
+      SELECT id, email,
+             row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS rn
+      FROM contacts
+    ) t
+    ORDER BY id;
+    -- 2. удаление тем же условием
+    DELETE FROM contacts
+    WHERE id IN (
+      SELECT id FROM (
+        SELECT id,
+               row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS rn
+        FROM contacts
+      ) t
+      WHERE rn > 1
+    );
+    SELECT id, email FROM contacts ORDER BY id;
   lang: sql
   runnable: true
   expect: |
@@ -29,6 +63,20 @@ answer:
     3|b@x.io|f
     4|a@x.io|t
     5|b@x.io|t
-- warning: 'В DELETE нельзя ссылаться на оконную функцию напрямую, нужен подзапрос или CTE: DELETE FROM contacts WHERE id IN (SELECT id FROM numbered WHERE rn > 1).'
+    2|a@x.io
+    3|b@x.io
+- h: Варианты и обобщения
+- p: |
+    - **Только выбрать уникальные записи**, не удаляя: SELECT DISTINCT ON (email) * FROM contacts ORDER BY email, created_at, id — короче, но это расширение PostgreSQL.
+    - **Последняя запись вместо первой**: ORDER BY created_at DESC, id DESC. **N-я запись**: WHERE rn = N.
+    - **Нет первичного ключа**: в PostgreSQL удаляют по системному столбцу ctid (физический адрес строки) — только в одной транзакции, без параллельных изменений таблицы.
+    - **Большая таблица**: удаляйте пачками по несколько тысяч id, чтобы не держать долгую транзакцию и не раздувать WAL.
+    - **Дубли «по смыслу»**: A@X.io и a@x.io — одна почта; нормализуйте ключ в PARTITION BY lower(trim(email)) и в уникальном индексе.
+- warning: 'Удаление не решает проблему навсегда: пока нет UNIQUE-ограничения (или уникального индекса по lower(email)), приложение снова вставит дубли, в том числе при гонке двух одновременных регистраций. После очистки создайте индекс: CREATE UNIQUE INDEX CONCURRENTLY не блокирует запись. Если на удаляемые контакты ссылаются другие таблицы, сначала перенаправьте ссылки на оставшуюся запись.'
+- h: Уточняющие вопросы интервьюера
+- p: |
+    - Почему row_number, а не rank? rank даёт одинаковый номер строкам с равным ключом сортировки: при ORDER BY created_at обе записи b@x.io получили бы 1, и дубль остался бы. row_number всегда выдаёт ровно одну строку с номером 1.
+    - Какую запись оставить, если в дублях разные поля заполнены? Сначала слить данные (UPDATE оставшейся записи из дублей), потом удалять.
+    - Чем DELETE ... USING с самосоединением хуже? Условие вида c.id > d.id при совпадающих email работает, но для «самой ранней по дате» становится запутанным; оконная функция выражает правило напрямую.
 sources:
 - https://www.postgresql.org/docs/15/queries.html

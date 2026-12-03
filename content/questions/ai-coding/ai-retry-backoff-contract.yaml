@@ -19,52 +19,224 @@ question:
   lang: python
 - p: 'Тесты, которые определяют готовность (все должны проходить после правки; существующее поведение не менять):'
 - code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef flaky(fail_times, exc=OSError):\n    calls = []\n\n    def fn():\n        calls.append(1)\n        if len(calls) <= fail_times:\n            raise exc(\"boom\")\n        return \"ok\"\n\n    fn.calls = calls\n    return fn\n\n\ndef test_success_first_try():\n    assert call_with_retry(flaky(0)) == \"ok\"\n\n\ndef test_old_callers_exhaust():\n    fn = flaky(10, ValueError)\n    assert raises(ValueError, call_with_retry, fn, 2)\n    assert len(fn.calls) == 2\n\n\ndef test_delays_capped():\n    delays = []\n    assert call_with_retry(flaky(4), 5, base=1, cap=3, sleep=delays.append) == \"ok\"\n    assert delays == [1, 2, 3, 3]\n\n\ndef test_no_sleep_after_last():\n    delays = []\n    fn = flaky(99)\n    assert raises(OSError, call_with_retry, fn, 3, sleep=delays.append)\n    assert delays == [0.1, 0.2]\n\n\ndef test_non_retryable_immediate():\n    fn = flaky(5,\
-    \ ValueError)\n    assert raises(ValueError, call_with_retry, fn, 4, retry_on=(OSError,), sleep=lambda s: None)\n    assert len(fn.calls) == 1\n\n\ndef test_attempts_validation():\n    assert raises(ValueError, call_with_retry, flaky(0), 0)\n"
+    \ ValueError)\n    assert raises(ValueError, call_with_retry, fn, 4,\n                  retry_on=(OSError,), sleep=lambda s: None)\n    assert len(fn.calls) == 1\n\n\ndef test_attempts_validation():\n    assert raises(ValueError, call_with_retry, flaky(0), 0)\n"
   lang: python
 - p: Реализуйте контракт и найдите, на чём чаще всего ошибается сгенерированный патч.
 answer:
-- p: В «добавь backoff» спрятаны решения о месте сна (между попытками, а не после последней), о границе `cap`, о том, какие ошибки повторять, и о совместимости со старыми вызовами. Если не записать их тестами, ассистент добавит `sleep` в `except` и оставит `except Exception` — патч работает в счастливом пути и вредит в остальных.
+- p: 'В «добавь backoff» спрятаны решения о месте сна (между попытками, а не после последней), о границе `cap`, о том, какие ошибки повторять, и о совместимости со старыми вызовами. Если не записать их тестами с подменённым `sleep`, ассистент добавит `sleep` в `except` и оставит `except Exception` — патч работает в счастливом пути и вредит в остальных: тратит лишнюю задержку, повторяет неповторяемое и игнорирует новый параметр.'
+- h: Как устроен цикл
+- diagram: |
+    flowchart TB
+      V["attempts ≥ 1, иначе ValueError"] --> C["попытка k: fn()"]
+      C -->|успех| R["вернуть результат"]
+      C -->|ошибка| T["тип в retry_on?"]
+      T -->|нет| P["пробросить сразу"]
+      T -->|да| L["k последняя?"]
+      L -->|да| E["пробросить эту ошибку"]
+      L -->|нет| S["sleep(min(cap, base·2^k))"]
+      S --> C
+  caption: Сон стоит только на ветке «будет ещё попытка»; оба выхода с ошибкой идут без задержки.
+- p: |-
+    Задержки из `test_delays_capped` (`base=1`, `cap=3`, 5 попыток, успех на пятой):
+
+    | k | base·2^k | sleep |
+    |---|---|---|
+    | 0 | 1 | 1 |
+    | 1 | 2 | 2 |
+    | 2 | 4 | 3 (cap) |
+    | 3 | 8 | 3 (cap) |
+    | 4 | — | успех |
 - h: Контракт вместо расплывчатой фразы
-- p: '- Номер повтора `k` считается с нуля: задержки `base, 2*base, 4*base ...`, но не больше `cap`.
-
-    - Сон происходит только если будет следующая попытка; после последней неудачи ошибка летит сразу.
-
-    - `retry_on` — кортеж типов; всё остальное пробрасывается без повторов и без сна.
-
+- p: |-
+    - Номер повтора `k` считается с нуля: задержки `base, 2*base, 4*base ...`, но не больше `cap`.
+    - Сон происходит, только если будет следующая попытка; после последней неудачи ошибка летит сразу.
+    - `retry_on` — кортеж типов исключений; всё остальное пробрасывается без повторов и без сна.
     - Дефолт `retry_on=(Exception,)` — осознанная уступка совместимости: сменить его на `OSError` было бы тихой поломкой для существующих вызовов.
-
-    - `sleep` инъектируется, чтобы тесты шли мгновенно и проверяли именно список задержек.'
+    - `sleep` инъектируется, чтобы тесты шли мгновенно и проверяли именно список задержек.
 - h: Сначала падающий тест
-- p: Красными становятся тесты на задержки, на отсутствие сна после последней попытки, на непробрасываемые ошибки и на валидацию; `test_success_first_try` и `test_old_callers_exhaust` зелёные уже на исходнике, и они же защищают старое поведение. Тест `test_delays_capped` сравнивает полный список `[1, 2, 3, 3]`, поэтому ошибка в формуле или в `cap` не пройдёт незамеченной.
+- p: 'Красными на исходнике становятся тесты на задержки, на отсутствие сна после последней попытки, на непробрасываемые ошибки и на валидацию; `test_success_first_try` и `test_old_callers_exhaust` зелёные уже на исходнике, и они же защищают старое поведение. Тест `test_delays_capped` сравнивает полный список `[1, 2, 3, 3]`, поэтому ошибка в формуле или в `cap` не пройдёт незамеченной.'
 - h: Минимальный патч
-- p: Единственное место сна — внутри `except`, после проверки на последнюю попытку; `raise` без аргумента сохраняет исходный трейсбек. Валидация `attempts` стоит до цикла, чтобы не получить `raise None`.
-- code: "import time\n\n\ndef call_with_retry(fn, attempts=3, *, retry_on=(Exception,), base=0.1, cap=2.0, sleep=time.sleep):\n    if attempts < 1:\n        raise ValueError(\"attempts must be >= 1\")\n    for k in range(attempts):\n        try:\n            return fn()\n        except retry_on:\n            if k == attempts - 1:\n                raise\n            sleep(min(cap, base * 2 ** k))\n"
+- p: 'Единственное место сна — внутри `except`, после проверки на последнюю попытку; `raise` без аргумента пробрасывает текущую ошибку с исходным трейсбеком. Валидация `attempts` стоит до цикла: без неё при `attempts=0` цикл не выполнится ни разу и функция молча вернёт `None`, будто вызов удался.'
+- code: |
+    import time
+
+
+    def call_with_retry(fn, attempts=3, *, retry_on=(Exception,),
+                        base=0.1, cap=2.0, sleep=time.sleep):
+        if attempts < 1:
+            raise ValueError("attempts must be >= 1")
+        for k in range(attempts):
+            try:
+                return fn()
+            except retry_on:
+                if k == attempts - 1:
+                    raise
+                sleep(min(cap, base * 2 ** k))
   lang: python
 - h: Типичный неверный патч ассистента
-- p: 'Типичный вариант ассистента: оставляет `except Exception`, потому что «так было», и спит после каждой неудачи, включая последнюю. Итог: параметр `retry_on` принят, но игнорируется; обработчик тратит лишнюю задержку перед провалом; `attempts=0` приводит к `raise None` и `TypeError` вместо `ValueError`. Три теста краснеют с разными симптомами, и по ним видно, какие пункты контракта потеряны.'
-- code: "import time\n\n\ndef call_with_retry(fn, attempts=3, *, retry_on=(Exception,), base=0.1, cap=2.0, sleep=time.sleep):\n    last = None\n    for k in range(attempts):\n        try:\n            return fn()\n        except Exception as exc:\n            last = exc\n            sleep(min(cap, base * 2 ** k))\n    raise last\n"
+- p: 'Типичный вариант ассистента оставляет `except Exception`, потому что «так было», и спит после каждой неудачи, включая последнюю. Итог: параметр `retry_on` принят, но игнорируется; обработчик тратит лишнюю задержку перед провалом; `attempts=0` приводит к `raise None` и `TypeError` вместо `ValueError`. Три теста краснеют с разными симптомами, и по ним видно, какие пункты контракта потеряны. `test_delays_capped` при этом зелёный: успех на последней попытке маскирует лишний сон.'
+- code: |
+    import time
+
+
+    def call_with_retry(fn, attempts=3, *, retry_on=(Exception,),
+                        base=0.1, cap=2.0, sleep=time.sleep):
+        last = None
+        for k in range(attempts):
+            try:
+                return fn()
+            except Exception as exc:
+                last = exc
+                sleep(min(cap, base * 2 ** k))
+        raise last
   lang: python
 - h: Проверка запуском
-- p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
-- code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\ndef call_with_retry(fn, attempts=3):\n    last = None\n    for _ in range(attempts):\n        try:\n            return fn()\n        except Exception as exc:\n            last = exc\n    raise last\n'''\n\n# --- верный патч\nGOOD = r'''\nimport time\n\n\ndef call_with_retry(fn, attempts=3, *, retry_on=(Exception,), base=0.1, cap=2.0, sleep=time.sleep):\n    if attempts < 1:\n        raise ValueError(\"attempts must be >= 1\")\n    for k in range(attempts):\n        try:\n            return fn()\n        except retry_on:\n            if k == attempts - 1:\n                raise\n     \
-    \       sleep(min(cap, base * 2 ** k))\n'''\n\n# --- неверный патч ассистента\nBAD = r'''\nimport time\n\n\ndef call_with_retry(fn, attempts=3, *, retry_on=(Exception,), base=0.1, cap=2.0, sleep=time.sleep):\n    last = None\n    for k in range(attempts):\n        try:\n            return fn()\n        except Exception as exc:\n            last = exc\n            sleep(min(cap, base * 2 ** k))\n    raise last\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef flaky(fail_times, exc=OSError):\n    calls = []\n\n    def fn():\n        calls.append(1)\n        if len(calls) <= fail_times:\n            raise exc(\"boom\")\n        return \"ok\"\n\n    fn.calls = calls\n    return fn\n\n\ndef test_success_first_try():\n    assert call_with_retry(flaky(0)) == \"ok\"\n\n\ndef test_old_callers_exhaust():\n    fn = flaky(10, ValueError)\n    assert raises(ValueError,\
-    \ call_with_retry, fn, 2)\n    assert len(fn.calls) == 2\n\n\ndef test_delays_capped():\n    delays = []\n    assert call_with_retry(flaky(4), 5, base=1, cap=3, sleep=delays.append) == \"ok\"\n    assert delays == [1, 2, 3, 3]\n\n\ndef test_no_sleep_after_last():\n    delays = []\n    fn = flaky(99)\n    assert raises(OSError, call_with_retry, fn, 3, sleep=delays.append)\n    assert delays == [0.1, 0.2]\n\n\ndef test_non_retryable_immediate():\n    fn = flaky(5, ValueError)\n    assert raises(ValueError, call_with_retry, fn, 4, retry_on=(OSError,), sleep=lambda s: None)\n    assert len(fn.calls) == 1\n\n\ndef test_attempts_validation():\n    assert raises(ValueError, call_with_retry, flaky(0), 0)\n'''\n\nassert failed(ORIG, TESTS) == {'test_delays_capped', 'test_attempts_validation', 'test_non_retryable_immediate', 'test_no_sleep_after_last'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_non_retryable_immediate', 'test_attempts_validation', 'test_no_sleep_after_last'}\n\
-    print(\"ok\")\n"
+- p: 'Скрипт загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на трёх названных тестах.'
+- code: |
+    def load(src):
+        ns = {}
+        exec(src, ns)
+        return ns
+
+
+    def failed(src, tests):
+        ns = load(src)
+        exec(tests, ns)
+        bad = set()
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                except Exception:
+                    bad.add(name)
+        return bad
+
+
+    ORIG = r'''
+    def call_with_retry(fn, attempts=3):
+        last = None
+        for _ in range(attempts):
+            try:
+                return fn()
+            except Exception as exc:
+                last = exc
+        raise last
+    '''
+
+    GOOD = r'''
+    import time
+
+
+    def call_with_retry(fn, attempts=3, *, retry_on=(Exception,),
+                        base=0.1, cap=2.0, sleep=time.sleep):
+        if attempts < 1:
+            raise ValueError("attempts must be >= 1")
+        for k in range(attempts):
+            try:
+                return fn()
+            except retry_on:
+                if k == attempts - 1:
+                    raise
+                sleep(min(cap, base * 2 ** k))
+    '''
+
+    BAD = r'''
+    import time
+
+
+    def call_with_retry(fn, attempts=3, *, retry_on=(Exception,),
+                        base=0.1, cap=2.0, sleep=time.sleep):
+        last = None
+        for k in range(attempts):
+            try:
+                return fn()
+            except Exception as exc:
+                last = exc
+                sleep(min(cap, base * 2 ** k))
+        raise last
+    '''
+
+    TESTS = r'''
+    def raises(exc, fn, *a, **kw):
+        try:
+            fn(*a, **kw)
+        except exc:
+            return True
+        return False
+
+
+    def flaky(fail_times, exc=OSError):
+        calls = []
+
+        def fn():
+            calls.append(1)
+            if len(calls) <= fail_times:
+                raise exc("boom")
+            return "ok"
+
+        fn.calls = calls
+        return fn
+
+
+    def test_success_first_try():
+        assert call_with_retry(flaky(0)) == "ok"
+
+
+    def test_old_callers_exhaust():
+        fn = flaky(10, ValueError)
+        assert raises(ValueError, call_with_retry, fn, 2)
+        assert len(fn.calls) == 2
+
+
+    def test_delays_capped():
+        delays = []
+        res = call_with_retry(flaky(4), 5, base=1, cap=3, sleep=delays.append)
+        assert res == "ok"
+        assert delays == [1, 2, 3, 3]
+
+
+    def test_no_sleep_after_last():
+        delays = []
+        fn = flaky(99)
+        assert raises(OSError, call_with_retry, fn, 3, sleep=delays.append)
+        assert delays == [0.1, 0.2]
+
+
+    def test_non_retryable_immediate():
+        fn = flaky(5, ValueError)
+        assert raises(ValueError, call_with_retry, fn, 4,
+                      retry_on=(OSError,), sleep=lambda s: None)
+        assert len(fn.calls) == 1
+
+
+    def test_attempts_validation():
+        assert raises(ValueError, call_with_retry, flaky(0), 0)
+    '''
+
+    new_rules = {
+        "test_delays_capped",
+        "test_no_sleep_after_last",
+        "test_non_retryable_immediate",
+        "test_attempts_validation",
+    }
+    assert failed(ORIG, TESTS) == new_rules
+    assert failed(GOOD, TESTS) == set()
+    assert failed(BAD, TESTS) == new_rules - {"test_delays_capped"}
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Чек-лист ревью патча от ассистента
-- p: '- Все параметры сигнатуры реально используются в теле (поищите параметр, который только принят).
-
+- p: |-
+    - Все параметры сигнатуры реально используются в теле (поищите параметр, который только принят).
     - `sleep` вызывается ровно там, где сказано; проверьте список задержек, а не факт вызова.
-
     - Широкие `except Exception` и `except:` в диффе — повод остановиться и спросить, почему.
-
-    - Дефолты не меняют поведение для существующих вызовов.'
-- info: 'Промпт после уточнения: «Расширь call_with_retry по контракту: keyword-only retry_on/base/cap/sleep, задержка min(cap, base*2**k), без сна после последней попытки, другие исключения пробрасывать сразу, attempts<1 — ValueError, дефолт retry_on=(Exception,). Тесты приложены; ничего кроме retry.py не трогай».'
+    - Дефолты не меняют поведение для существующих вызовов.
+    - `retry_on` — кортеж: список в `except` даст `TypeError` в момент обработки ошибки.
+- info: 'Уточняющие вопросы интервьюера, которые выходят за минимальный контракт: добавить ли jitter (случайную долю задержки), чтобы тысячи клиентов не повторяли запрос синхронно; ограничить ли общее время, а не только число попыток; учитывать ли `Retry-After` от сервера; безопасно ли вообще повторять неидемпотентную операцию вроде списания денег. Каждое из этих решений — отдельный пункт контракта и отдельный тест.'
 - warning: Типичная ошибка — проверять retry тестом «упало дважды, на третий раз успех». Он проходит и у патча со сном после последней попытки, и у патча, игнорирующего `retry_on`. Проверяйте список задержек и счётчик вызовов.
 sources:
 - https://docs.python.org/3/library/time.html#time.sleep
 - https://docs.python.org/3/tutorial/errors.html#handling-exceptions
+- https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/

@@ -6,11 +6,59 @@ companies: []
 question:
 - p: Дан DataFrame event_id типа Int64, kind типа string и value типа Float64; все поля могут содержать NA. Удалите строки, совпадающие по всем трём полям, сохранив первое вхождение и исходный порядок оставшихся строк и индекс. Значения NA в одинаковых полях считаются равными. Пример (1,'a',2),(1,'a',2),(1,'a',NA) → первая и третья строки; две полностью пустые строки → одна.
 answer:
-- p: Примените drop_duplicates по трём столбцам с keep='first', не сбрасывая индекс.
-- h: Ход решения
-- p: 'По условию дубликат определяется всей тройкой, а не только event_id: одинаковый идентификатор с другим value сохраняется. keep=''first'' оставляет первую строку каждой группы повторов и сохраняет порядок исходных оставшихся строк. Для дедупликации pandas считает пропуски в соответствующих позициях совпадающими, что соответствует заданному контракту. Индекс не включён в ключ и остаётся прежним. Это удаление точных повторов не разрешает конфликтующие записи одного идентификатора; для такого разрешения нужны отдельные правила приоритета.'
-- code: "import pandas as pd\n\ndef dedup(df):\n    return df.drop_duplicates(subset=['event_id','kind','value'],keep='first')\n\ndf=pd.DataFrame({'event_id':pd.Series([1,1,1,None,None],dtype='Int64'),'kind':pd.Series(['a','a','a',None,None],dtype='string'),'value':pd.Series([2,2,None,None,None],dtype='Float64')})\nout=dedup(df)\nassert out.index.tolist()==[0,2,3]\nassert dedup(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Вызовите `df.drop_duplicates(subset=["event_id", "kind", "value"], keep="first")` и не сбрасывайте индекс. Метод оставляет первое вхождение каждой тройки, сохраняет порядок оставшихся строк и их метки, а NA в одинаковых позициях считает совпадающими — ровно то, что требует условие.'
+- h: Как это работает
+- p: 'Внутри `drop_duplicates` — это `df[~df.duplicated(subset, keep)]`: `duplicated` строит булеву маску «эта строка — повтор уже встреченной», а фильтр по маске не меняет порядок и индекс. Ключ — вся тройка, а не только `event_id`: одинаковый идентификатор с другим `value` (или с NA вместо числа) — это другая строка, и она сохраняется. Для сравнения ключей pandas факторизует значения, и все пропуски в столбце попадают в один код, поэтому `(NA, NA, NA)` и `(NA, NA, NA)` — повтор, хотя по правилам `==` NA не равно NA. Сложность O(n) по хешированию ключей.'
+- p: |
+    Пример до → после (индекс 10–14):
+
+    | idx | event_id | kind | value | повтор? |
+    |---|---|---|---|---|
+    | 10 | 1 | a | 2 | нет, остаётся |
+    | 11 | 1 | a | 2 | да, удаляется |
+    | 12 | 1 | a | NA | нет, остаётся |
+    | 13 | NA | NA | NA | нет, остаётся |
+    | 14 | NA | NA | NA | да, удаляется |
+
+    Результат — строки 10, 12, 13 в исходном порядке.
+- h: Код
+- code: |
+    import pandas as pd
+
+    KEY = ["event_id", "kind", "value"]
+
+
+    def dedup(df):
+        return df.drop_duplicates(subset=KEY, keep="first")
+
+
+    df = pd.DataFrame(
+        {"event_id": pd.array([1, 1, 1, None, None], dtype="Int64"),
+         "kind": pd.array(["a", "a", "a", None, None], dtype="string"),
+         "value": pd.array([2, 2, None, None, None], dtype="Float64")},
+        index=[10, 11, 12, 13, 14],
+    )
+    print(dedup(df).index.tolist())
+    print(df.duplicated(subset=KEY).tolist())  # маска «это повтор»
+    # keep=False помечает все копии — удобно для отчёта о дублях
+    print(df.duplicated(subset=KEY, keep=False).tolist())
+    # ошибка: дедуп только по event_id теряет строку с value=NA
+    print(df.drop_duplicates(subset="event_id").index.tolist())
+    # 0.1 + 0.2 и 0.3 — разные float, повтором не считаются
+    f = pd.DataFrame({"v": [0.1 + 0.2, 0.3]})
+    print(len(f.drop_duplicates()), len(f.round(9).drop_duplicates()))
+    print(len(dedup(df.iloc[:0])))
   lang: python
-- warning: Удаление по одному event_id потеряет записи с различным содержимым. Семантика совпадения NA здесь оговорена явно.
+  runnable: true
+  expect: |-
+    [10, 12, 13]
+    [False, True, False, False, True]
+    [True, True, False, True, True]
+    [10, 13]
+    2 1
+    0
+- warning: 'Удаление по одному `event_id` потеряет записи с разным содержимым. Float сравниваются точно: значения, полученные разной арифметикой (`0.1 + 0.2` и `0.3`), не считаются повтором — при необходимости округляйте ключ. Строки `"a"` и `"a "` или `"A"` тоже разные: нормализацию (strip, lower) делают до дедупликации. `ignore_index=True` или `reset_index` нарушат требование сохранить индекс.'
+- p: '**Уточняющие вопросы интервьюера.** Как оставить последнюю версию события, а не первую? (`keep="last"`, либо сортировка по времени загрузки и `drop_duplicates("event_id", keep="last")`, если правило — «побеждает свежая запись».) Как посчитать, сколько было повторов? (`df.duplicated(KEY).sum()`.) Как дедуплицировать поток, который не помещается в память? (Хранить множество хешей ключей или дедуплицировать по партициям ключа.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.drop_duplicates.html
+- https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.duplicated.html

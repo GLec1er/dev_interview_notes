@@ -6,22 +6,43 @@ companies: []
 question:
 - p: Для каждого отдела выведите двух самых высокооплачиваемых сотрудников. Что делать при равных зарплатах?
 - code: |
-    employees(id, name, dept_id, salary, manager_id)  -- manager_id ссылается на employees.id
+    employees(id, name, dept_id, salary, manager_id) -- manager_id ссылается на employees.id
   lang: text
 answer:
-- p: Нумеруем сотрудников в отделе оконной функцией и фильтруем по номеру во внешнем запросе. Выбор между row_number, rank и dense_rank определяет обработку ничьих.
+- p: |
+    Нумеруем сотрудников внутри отдела оконной функцией (`PARTITION BY dept_id ORDER BY salary DESC`) и во внешнем запросе оставляем номера ≤ 2. Ничьи решает выбор функции: `row_number` даёт не больше двух человек на отдел, `rank` и `dense_rank` возвращают всех, кто делит место, — это надо уточнить у интервьюера.
 - h: Разбор
-- p: Оконные функции нельзя использовать в WHERE того же уровня, поэтому результат оборачивают в подзапрос или CTE. row_number всегда возвращает ровно N строк, но при равных зарплатах отдаст одного из претендентов произвольно. rank и dense_rank вернут всех, кто разделяет место, поэтому строк может оказаться больше N.
+- p: |
+    Оконные функции вычисляются после `WHERE`, `GROUP BY` и `HAVING`, поэтому фильтровать по их результату на том же уровне нельзя: запрос оборачивают в подзапрос или CTE. Порядок выполнения: `FROM` → `WHERE` → окна → внешний `WHERE rn <= 2` → `ORDER BY`.
+
+    Три функции по-разному нумеруют равные зарплаты:
+    - `row_number` — уникальные номера подряд; среди равных порядок задаёт дополнительный ключ (`id`), без него выбор между равными недетерминирован;
+    - `rank` — равным одно место, следующий номер пропускается (1, 1, 3);
+    - `dense_rank` — равным одно место без пропусков (1, 1, 2), то есть «топ-2 **уровня** зарплаты».
+- p: |
+    Отдел с зарплатами 300, 300, 200, 100:
+
+    | имя | зп | row_number | rank | dense_rank |
+    |---|---|---|---|---|
+    | Анна | 300 | 1 | 1 | 1 |
+    | Борис | 300 | 2 | 1 | 1 |
+    | Вера | 200 | 3 | 3 | 2 |
+    | Глеб | 100 | 4 | 4 | 3 |
+
+    При условии `≤ 2`: `row_number` и `rank` вернут Анну и Бориса, `dense_rank` — ещё и Веру. При зарплатах 300, 200, 200 уже `rank` вернёт троих.
+- h: Запрос
 - code: |
     WITH employees(id, name, dept_id, salary, manager_id) AS (
-      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
-             (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
-             (7, 'Жанна', NULL, 100, 2)
-    ),
-    ranked AS (
+      VALUES (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1),
+             (3, 'Вера', 10, 200, 1), (4, 'Глеб', 20, 150, 1),
+             (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+             (7, 'Жанна', NULL, 100, 2), (8, 'Захар', 20, NULL, 4)
+    ), ranked AS (
       SELECT name, dept_id, salary,
-             row_number() OVER (PARTITION BY dept_id ORDER BY salary DESC, id) AS rn
-      FROM employees WHERE dept_id IS NOT NULL
+             row_number() OVER (PARTITION BY dept_id
+                                ORDER BY salary DESC NULLS LAST, id) AS rn
+      FROM employees
+      WHERE dept_id IS NOT NULL
     )
     SELECT dept_id, name, salary FROM ranked WHERE rn <= 2 ORDER BY dept_id, rn;
   lang: sql
@@ -31,6 +52,35 @@ answer:
     10|Борис|200
     20|Дарья|180
     20|Глеб|150
-- info: 'Альтернатива для PostgreSQL: LATERAL-подзапрос с ORDER BY ... LIMIT 2 по каждому отделу. Он эффективен при индексе (dept_id, salary DESC).'
+- p: |
+    Борис и Вера получают одинаковые 200; `id` в `ORDER BY` окна делает выбор воспроизводимым (Борис, id 2). Захар без зарплаты не попал наверх благодаря `NULLS LAST`. Жанна без отдела исключена фильтром — это тоже стоит проговорить: иначе `PARTITION BY` соберёт всех без отдела в одну группу NULL.
+- h: LATERAL и WITH TIES
+- p: |
+    Если есть справочник отделов и индекс `(dept_id, salary DESC NULLS LAST, id)` — тот же порядок, что в `ORDER BY` подзапроса, — быстрее «для каждого отдела взять первые две строки по индексу», чем нумеровать всю таблицу:
+- code: |
+    SELECT d.id AS dept_id, t.name, t.salary
+    FROM departments d
+    CROSS JOIN LATERAL (
+      SELECT e.name, e.salary
+      FROM employees e
+      WHERE e.dept_id = d.id
+      ORDER BY e.salary DESC NULLS LAST, e.id
+      LIMIT 2                      -- FETCH FIRST 2 ROWS WITH TIES ~ rank() <= 2
+    ) t
+    ORDER BY d.id, t.salary DESC;
+  lang: sql
+- p: |
+    С PostgreSQL 13 вместо `LIMIT 2` можно написать `FETCH FIRST 2 ROWS WITH TIES` (тогда в `ORDER BY` не должно быть `id`): это аналог `rank() <= 2`. `LATERAL` выигрывает, когда отделов немного, а сотрудников много; оконный вариант читает всю таблицу, но не требует справочника.
+- warning: |
+    Подводные камни:
+    - `ORDER BY salary DESC` в PostgreSQL ставит NULL **первыми** (`DESC` подразумевает `NULLS FIRST`): сотрудник без зарплаты окажется «самым высокооплачиваемым».
+    - `row_number` без уникального дополнительного ключа при равных зарплатах может от запуска к запуску возвращать разных людей.
+    - `WHERE rn <= 2` в том же `SELECT`, где объявлен `rn`, — ошибка: окно ещё не вычислено.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Нужны ровно два человека или все, кто делит второе место? Отсюда `row_number` или `rank`.
+    - Как вывести вторую по величине зарплату отдела? `dense_rank() = 2`; если такой нет, отдел пропадёт — нужен `LEFT JOIN` к списку отделов.
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-window.html
+- https://www.postgresql.org/docs/15/sql-select.html

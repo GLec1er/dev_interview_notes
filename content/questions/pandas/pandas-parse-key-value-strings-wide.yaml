@@ -6,13 +6,73 @@ companies: []
 question:
 - p: 'В Series s лежат строки вида «a=1;b=2», «b=5», пропуск и «a=3;c=x» — набор пар ключ=значение через точку с запятой, в разных строках разные ключи. Преобразуйте в DataFrame: одна строка на исходную строку, столбец на ключ (в алфавитном порядке), значения строками, отсутствующий ключ и пропуск исходной строки дают NA. Индекс должен совпасть с индексом s. Пример: строка 0 → a=«1», b=«2»; строка 1 → b=«5»; строка 2 → все NA; строка 3 → a=«3», c=«x».'
 answer:
-- p: Делим по «;» и разворачиваем списки через explode, затем делим пары по первому «=» с expand=True и получаем длинную таблицу (строка, ключ, значение). Поворачиваем её pivot в широкую и приводим индекс к исходному через reindex — так строки с пропуском возвращаются полностью из NA.
-- h: Идея
-- p: 'Длинная форма — естественный промежуточный шаг: explode сохраняет исходный индекс, поэтому после rename_axis и reset_index мы знаем, к какой строке принадлежит пара. split(''='', n=1) защищает значения, в которых тоже встречается «=». pivot падает с ошибкой, если в одной строке ключ повторяется, и это полезно: данные с дублями ключей нужно решать осознанно (оставить первый, последний или собрать список). reindex(s.index) возвращает пропущенные строки. Типы значений остаются строками; числа приводятся отдельно через pd.to_numeric(errors=''coerce'') по нужным столбцам.'
-- h: Код
-- code: "import pandas as pd\n\ns = pd.Series([\"a=1;b=2\", \"b=5\", pd.NA, \"a=3;c=x\"], dtype=\"string\")\nparts = s.dropna().str.split(\";\").explode()\nkv = parts.str.split(\"=\", n=1, expand=True)\nkv.columns = [\"key\", \"value\"]\nwide = (\n    kv.rename_axis(\"row\").reset_index()\n    .pivot(index=\"row\", columns=\"key\", values=\"value\")\n    .reindex(s.index)\n)\nassert list(wide.columns) == [\"a\", \"b\", \"c\"]\nassert len(wide) == 4 and list(wide.index) == [0, 1, 2, 3]\nassert wide.loc[0, \"a\"] == \"1\" and wide.loc[0, \"b\"] == \"2\"\nassert wide.loc[1, \"b\"] == \"5\" and pd.isna(wide.loc[1, \"a\"])\nassert wide.loc[2].isna().all()\nassert wide.loc[3, \"a\"] == \"3\" and wide.loc[3, \"c\"] == \"x\"\nprint(\"ok\")\n"
+- p: 'Идите через длинную форму. Делим строки по «;» и разворачиваем списки `explode` — индекс исходной строки при этом сохраняется. Затем делим каждую пару по первому «=» (`split("=", n=1, expand=True)`) и получаем таблицу (строка, ключ, значение). `pivot` поворачивает её в широкую с колонками по ключам в алфавитном порядке, а `reindex(s.index)` возвращает строки-пропуски целиком из NA.'
+- h: Длинная форма как промежуточный шаг
+- diagram: |
+    flowchart TB
+      A["s: строка на запись"] --> B["str.split(';') + explode<br/>одна пара на строку"]
+      B --> C["str.split('=', n=1)<br/>колонки key, value"]
+      C --> D["pivot: row × key"]
+      D --> E["reindex(s.index)<br/>вернуть пропуски"]
+  caption: 'Индекс исходной строки сохраняется на всех шагах и становится индексом результата.'
+- p: |-
+    После `explode` и разбиения пар данные выглядят так (строка 2 с пропуском выброшена `dropna` и вернётся на шаге reindex):
+
+    | row | key | value |
+    |---|---|---|
+    | 0 | a | 1 |
+    | 0 | b | 2 |
+    | 1 | b | 5 |
+    | 3 | a | 3 |
+    | 3 | c | x |
+- p: |-
+    - `explode` повторяет индекс исходной строки для каждого элемента списка, поэтому после `rename_axis("row").reset_index()` номер строки становится обычной колонкой — индексом будущего pivot.
+    - `n=1` делит только по первому «=»: значение «a=b» в паре «q=a=b» остаётся целым.
+    - `reindex(columns=[0, 1])` страхует крайний случай: если все строки — NA, `expand=True` вернёт таблицу без колонок, и переименование в key/value упало бы.
+    - `pivot` сортирует колонки, что и даёт алфавитный порядок, и **падает** на повторе ключа внутри строки — это полезно: дубль нужно решать осознанно.
+    - Значения остаются строками; числа приводят отдельно по нужным колонкам через `pd.to_numeric(errors="coerce")`.
+- code: |
+    import pandas as pd
+
+
+    def parse_pairs(s):
+        pairs = s.dropna().str.split(";").explode()
+        kv = pairs.str.split("=", n=1, expand=True).reindex(columns=[0, 1])
+        kv.columns = ["key", "value"]
+        wide = (
+            kv.rename_axis("row").reset_index()
+            .pivot(index="row", columns="key", values="value")
+            .reindex(s.index)
+        )
+        return wide.rename_axis(index=None, columns=None).astype("string")
+
+
+    s = pd.Series(["a=1;b=2", "b=5", pd.NA, "a=3;c=x"], dtype="string")
+    wide = parse_pairs(s)
+    print(wide.to_string())
+    print(parse_pairs(pd.Series(["q=a=b"], dtype="string")).loc[0, "q"])
+    print(parse_pairs(pd.Series([pd.NA], dtype="string")).shape)
   lang: python
-- warning: Если ключ повторяется внутри строки, pivot вызовет ошибку — решайте, какое значение оставить. Не используйте split без n=1, если значения могут содержать «=».
+  runnable: true
+  expect: |-
+    a     b     c
+    0     1     2  <NA>
+    1  <NA>     5  <NA>
+    2  <NA>  <NA>  <NA>
+    3     3  <NA>     x
+    a=b
+    (1, 0)
+- h: Подводные камни
+- warning: |-
+    - Повтор ключа в строке («a=1;a=2») даёт `ValueError: Index contains duplicate entries` в pivot. Решите правило заранее: `drop_duplicates(["row", "key"], keep="last")` перед pivot или `pivot_table(aggfunc="last")`.
+    - Пара без «=» получит value NA, а хвостовая «;» («a=1;») даст пустой ключ и колонку с именем "". Такие элементы стоит отфильтровать после explode.
+    - Пробелы вокруг ключей («a = 1») превратят «a » и «a» в разные колонки — делайте `str.strip()` для key и value.
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Можно одной регуляркой?» — `s.str.extractall(r"(?P<key>[^;=]+)=(?P<value>[^;]*)")` сразу даёт длинную форму с MultiIndex (строка, номер совпадения); дальше `droplevel(1)` и тот же pivot. Пары без «=» она молча пропустит.
+    - «Строк миллионы?» — explode и split векторные, но работают с Python-объектами; на таком объёме быстрее разобрать данные при чтении (например, в базе или через pyarrow).
+    - «Как обратно собрать строку?» — `stack()`, затем `key + "=" + value` и `groupby(level=0).agg(";".join)`.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.Series.str.split.html
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.pivot.html

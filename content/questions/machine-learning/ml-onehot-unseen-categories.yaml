@@ -4,7 +4,7 @@ category: machine-learning
 difficulty: easy
 companies: []
 question:
-- p: Модель обучена на признаке `city` с тремя городами и редкими значениями. В проде приходит заявка из города, которого не было в обучении, и сервис падает с `ValueError` из `OneHotEncoder`.
+- p: Модель обучена на признаке `city` с двумя частыми и двумя редкими городами. В проде приходит заявка из города, которого не было в обучении, и сервис падает с `ValueError` из `OneHotEncoder`.
 - p: Объясните, какие есть настройки `OneHotEncoder` для неизвестных и редких категорий, чем они отличаются и какие побочные эффекты у каждой.
 - p: '- Обучающая выборка: msk 5, spb 4, kzn 1, nsk 1.
 
@@ -12,20 +12,56 @@ question:
 
     - Нужны проверяемые ответы про форму и названия выходных колонок.'
 answer:
-- p: '`OneHotEncoder` по умолчанию бросает ошибку на категории, которых не было при `fit`. Для прода ставят `handle_unknown=''ignore''`: неизвестное значение кодируется строкой из нулей. Если нужно ещё и сливать редкие значения, используют `handle_unknown=''infrequent_if_exist''` с `min_frequency` или `max_categories`: редкие и новые идут в одну колонку `infrequent_sklearn`.'
-- h: Что выбирать
-- p: '- `error` (по умолчанию): хорош на этапе разработки, потому что ловит изменение схемы данных, но неприемлем для сервиса без обработки исключений.
+- p: '`OneHotEncoder` по умолчанию (`handle_unknown=''error''`) запоминает категории при `fit` и бросает `ValueError` на любом новом значении. Для прода выбирают одно из двух: `handle_unknown=''ignore''` кодирует неизвестный город строкой из нулей, а `handle_unknown=''infrequent_if_exist''` вместе с `min_frequency` или `max_categories` сливает редкие категории в одну колонку `infrequent_sklearn` и отправляет туда же новые. С sklearn 1.6 есть ещё `''warn''`: поведение как у `infrequent_if_exist`, но с предупреждением в логе.'
+- h: Что получится на тестовых строках
+- p: |-
+    Обучение: msk 5, spb 4, kzn 1, nsk 1; для третьего варианта `min_frequency=3`.
 
-    - `ignore`: все нули; для линейной модели это эквивалентно «категории референсного уровня», что может быть неверным смыслово. Деревья просто пойдут по другой ветке.
-
-    - `infrequent_if_exist` + `min_frequency`: редкие категории (где мало данных для надёжной оценки коэффициента) делят одну колонку с новыми. Это и компактнее, и честнее: модель видела «редких» в обучении и умеет с ними работать.'
+    | Город | error | ignore | infrequent_if_exist |
+    |---|---|---|---|
+    | msk | — | [0,1,0,0] | [1,0,0] |
+    | ekb (новый) | ValueError | [0,0,0,0] | [0,0,1] |
+    | kzn (редкий) | — | [1,0,0,0] | [0,0,1] |
+- p: 'Колонки в варианте `ignore`: `city_kzn, city_msk, city_nsk, city_spb` (категории отсортированы). В варианте `infrequent_if_exist`: `city_msk, city_spb, city_infrequent_sklearn`. В режиме `error` падает весь вызов `transform`, даже если неизвестна одна строка из батча, поэтому для msk и kzn результата тоже нет.'
+- h: Плюсы и побочные эффекты
+- p: |-
+    - **error** полезен в разработке и в батч-проверках: ловит изменение схемы данных. В онлайн-сервисе без обработки исключения роняет запрос.
+    - **ignore** даёт строку из нулей. Линейная модель для неё использует только intercept, то есть «усреднённый» город, а не какой-то конкретный. Если при этом задан `drop='first'`, нули совпадут с кодом отброшенной категории, и новый город станет неотличим от неё; sklearn предупреждает об этом. Дерево отправит строку по ветвям «не msk, не spb…».
+    - **infrequent_if_exist** объединяет редкие категории (на которых коэффициент всё равно не оценить надёжно) с новыми. Модель видела эту колонку при обучении, поэтому прогноз для нового города опирается на опыт редких городов. Если ни одна категория не оказалась редкой, неизвестные значения кодируются нулями, как при `ignore`.
 - h: Проверка
-- code: "import pandas as pd\nfrom sklearn.preprocessing import OneHotEncoder\n\ntrain = pd.DataFrame({\"city\": [\"msk\"] * 5 + [\"spb\"] * 4 + [\"kzn\", \"nsk\"]})\ntest = pd.DataFrame({\"city\": [\"msk\", \"ekb\", \"kzn\"]})\n\nstrict = OneHotEncoder().fit(train)\ntry:\n    strict.transform(test)\n    raise SystemExit(\"must fail\")\nexcept ValueError:\n    pass\n\nenc = OneHotEncoder(handle_unknown=\"ignore\").fit(train)\nout = enc.transform(test).toarray()\nassert list(enc.categories_[0]) == [\"kzn\", \"msk\", \"nsk\", \"spb\"]\nassert out[1].sum() == 0                  # неизвестный город: все нули\nassert out[0].tolist() == [0, 1, 0, 0]\n\n# редкие категории сливаются в одну колонку\nrare = OneHotEncoder(handle_unknown=\"infrequent_if_exist\", min_frequency=3).fit(train)\nnames = list(rare.get_feature_names_out())\nassert names == [\"city_msk\", \"city_spb\", \"city_infrequent_sklearn\"], names\no2 = rare.transform(test).toarray()\nassert o2[1].tolist() == [0, 0, 1] and o2[2].tolist()\
-    \ == [0, 0, 1]\nprint(\"ok\")\n"
+- code: |
+    import pandas as pd
+    from sklearn.preprocessing import OneHotEncoder
+
+    train = pd.DataFrame({"city": ["msk"] * 5 + ["spb"] * 4 + ["kzn", "nsk"]})
+    test = pd.DataFrame({"city": ["msk", "ekb", "kzn"]})
+
+    strict = OneHotEncoder().fit(train)
+    try:
+        strict.transform(test)
+        raise SystemExit("must fail")
+    except ValueError:
+        pass                                  # новый город ekb: ошибка
+
+    enc = OneHotEncoder(handle_unknown="ignore").fit(train)
+    out = enc.transform(test).toarray()
+    assert list(enc.categories_[0]) == ["kzn", "msk", "nsk", "spb"]
+    assert out[0].tolist() == [0, 1, 0, 0]
+    assert out[1].sum() == 0                  # неизвестный город: все нули
+
+    # редкие категории и новые сливаются в одну колонку
+    rare = OneHotEncoder(handle_unknown="infrequent_if_exist", min_frequency=3)
+    rare.fit(train)
+    names = list(rare.get_feature_names_out())
+    assert names == ["city_msk", "city_spb", "city_infrequent_sklearn"], names
+    o2 = rare.transform(test).toarray()
+    assert o2[1].tolist() == [0, 0, 1] and o2[2].tolist() == [0, 0, 1]
+    print("ok")
   lang: python
 - h: Тонкости
-- p: Порядок колонок определяется отсортированными категориями на момент `fit`; сохраняйте энкодер вместе с моделью, а не пересчитывайте по новым данным. Для высокой кардинальности (тысячи значений) one-hot раздувает матрицу, и тогда применяют target encoding внутри CV, хеширование или эмбеддинги. Параметр `drop='first'` нужен только для линейных моделей без регуляризации (мультиколлинеарность), для остальных он не нужен и усложняет интерпретацию.
-- warning: '`pd.get_dummies` отдельно на train и test даёт разные наборы колонок: новые категории исчезают, порядок плывёт. Для воспроизводимой подготовки используйте обучаемый энкодер в пайплайне.'
+- p: 'Порядок колонок фиксируется при `fit`: энкодер сохраняют вместе с моделью (весь `Pipeline` одним артефактом) и не переобучают на новых данных отдельно от неё. Долю неизвестных и редких значений в проде стоит мониторить: если она растёт, модель пора переобучать на свежих категориях. Для высокой кардинальности (тысячи городов) one-hot раздувает матрицу; тогда используют `TargetEncoder` (sklearn 1.3+, с кросс-фиттингом внутри `fit_transform`), хеширование (`FeatureHasher`) или эмбеддинги. `drop=''first''` нужен лишь линейным моделям без регуляризации (иначе мультиколлинеарность); с регуляризацией и для деревьев он не нужен и мешает обработке неизвестных значений.'
+- warning: '`pd.get_dummies` отдельно на train и test даёт разные наборы колонок: новые категории добавляют колонки, отсутствующие пропадают, порядок плывёт, и модель молча получает признаки не на своих местах. Для воспроизводимой подготовки используйте обучаемый энкодер в пайплайне.'
+- info: 'Уточняющие вопросы интервьюера: что делать с NaN в категории (`OneHotEncoder` считает пропуск отдельной категорией); как ведёт себя `OrdinalEncoder` с новой категорией (`handle_unknown=''use_encoded_value''`, `unknown_value=-1`); как бустинги с нативными категориями (CatBoost, LightGBM) обрабатывают новые значения.'
 sources:
 - https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OneHotEncoder.html
 - https://scikit-learn.org/stable/modules/preprocessing.html#encoding-categorical-features

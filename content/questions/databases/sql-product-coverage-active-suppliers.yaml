@@ -4,31 +4,70 @@ category: databases
 difficulty: medium
 companies: []
 question:
-- p: Таблицы products(id int primary key), suppliers(id int primary key, active boolean not null), offers(product_id int, supplier_id int) содержат предложения. Найдите товары, у которых нет ни одного предложения от активного поставщика. Дубли offers разрешены; ссылка на несуществующего поставщика не подтверждает наличие активного. Пример товар 1 имеет предложение активного поставщика → исключить; товар 2 только неактивного → включить; товар 3 без предложений → включить.
+- p: 'Таблицы products(id int primary key), suppliers(id int primary key, active boolean not null), offers(product_id int, supplier_id int) содержат предложения. Найдите товары, у которых нет ни одного предложения от активного поставщика. Дубли offers разрешены; ссылка на несуществующего поставщика не подтверждает наличие активного. Пример: товар 1 имеет предложение активного поставщика → исключить; товар 2 только неактивного → включить; товар 3 без предложений → включить.'
 answer:
-- p: Для каждого товара используйте NOT EXISTS подзапроса, соединяющего offers с активными suppliers.
+- p: 'Это анти-джойн: берём товары, для которых **не существует** пары «предложение + активный поставщик». Надёжнее всего `NOT EXISTS` с коррелированным подзапросом, где `offers` внутренним соединением сцеплен с `suppliers` и условием `s.active`. Дубли, висячие ссылки и NULL в `offers` такой запрос не ломают.'
 - h: Ход решения
-- p: Подзапрос ищет хотя бы одну пару предложения и существующего активного поставщика. Если такой пары нет, товар возвращается; дубли предложений не меняют результат EXISTS. Внутреннее соединение с suppliers исключает отсутствующий идентификатор поставщика, а также NULL supplier_id. Фильтр active находится внутри подзапроса, поэтому не удаляет товары без предложений из внешнего результата. Продукты, отсутствующие в products, не возвращаются. Индекс offers(product_id,supplier_id) может помочь коррелированному поиску, но реальный план следует проверять на данных.
-- code: 'CREATE TEMP TABLE products(id int primary key);
+- p: 'Подзапрос ищет хотя бы одну строку: предложение этого товара от существующего и активного поставщика. `EXISTS` останавливается на первой найденной строке, поэтому дубли предложений ничего не меняют. Внутренний `JOIN suppliers` отбрасывает предложения с несуществующим или NULL `supplier_id` — они, как и требует условие, не подтверждают наличие активного поставщика. Фильтр `active` стоит внутри подзапроса и поэтому не выкидывает из внешнего результата товары вообще без предложений.'
+- p: |
+    Данные примера и вердикт:
 
-    CREATE TEMP TABLE suppliers(id int primary key,active boolean not null);
+    | Товар | Предложения | Активный есть? | В ответе |
+    |---|---|---|---|
+    | 1 | поставщик 1 (×2) | да | нет |
+    | 2 | поставщик 2 | нет | да |
+    | 3 | нет | нет | да |
+    | 4 | поставщик 9 (нет такого) | нет | да |
+    | 5 | поставщики 2 и 1 | да | нет |
+- code: |
+    CREATE TEMP TABLE products(id int PRIMARY KEY);
+    CREATE TEMP TABLE suppliers(id int PRIMARY KEY, active boolean NOT NULL);
+    CREATE TEMP TABLE offers(product_id int, supplier_id int);
+    INSERT INTO products VALUES (1), (2), (3), (4), (5);
+    INSERT INTO suppliers VALUES (1, true), (2, false);
+    INSERT INTO offers VALUES (1, 1), (1, 1), (2, 2), (4, 9), (5, 2), (5, 1),
+      (NULL, 1);
 
-    CREATE TEMP TABLE offers(product_id int,supplier_id int);
-
-    INSERT INTO products VALUES (1),(2),(3),(4);
-
-    INSERT INTO suppliers VALUES (1,true),(2,false);
-
-    INSERT INTO offers VALUES (1,1),(1,1),(2,2),(4,9);
-
-    SELECT p.id FROM products p WHERE NOT EXISTS (SELECT 1 FROM offers o JOIN suppliers s ON s.id=o.supplier_id AND s.active WHERE o.product_id=p.id) ORDER BY p.id;'
+    SELECT p.id
+    FROM products p
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM offers o
+      JOIN suppliers s ON s.id = o.supplier_id AND s.active
+      WHERE o.product_id = p.id
+    )
+    ORDER BY p.id;
   lang: sql
   runnable: true
-  expect: '2
-
+  expect: |
+    2
     3
+    4
+- h: Альтернатива через агрегат
+- p: 'Тот же ответ даёт `LEFT JOIN` с группировкой: `bool_or(s.active)` истинен, если среди предложений товара есть активный поставщик. Для товара без предложений и для висячих ссылок `s.active` равен NULL, `bool_or` возвращает NULL, и `coalesce(..., false)` превращает его в «нет». Вариант удобен, когда кроме фильтра нужна статистика — например, сколько у товара неактивных поставщиков.'
+- code: |
+    CREATE TEMP TABLE products(id int PRIMARY KEY);
+    CREATE TEMP TABLE suppliers(id int PRIMARY KEY, active boolean NOT NULL);
+    CREATE TEMP TABLE offers(product_id int, supplier_id int);
+    INSERT INTO products VALUES (1), (2), (3), (4), (5);
+    INSERT INTO suppliers VALUES (1, true), (2, false);
+    INSERT INTO offers VALUES (1, 1), (1, 1), (2, 2), (4, 9), (5, 2), (5, 1);
 
-    4'
-- warning: NOT IN по nullable supplier_id способен вернуть неизвестное значение. Внешний NOT EXISTS проще выражает отсутствие активного предложения.
+    SELECT p.id
+    FROM products p
+    LEFT JOIN offers o ON o.product_id = p.id
+    LEFT JOIN suppliers s ON s.id = o.supplier_id
+    GROUP BY p.id
+    HAVING NOT coalesce(bool_or(s.active), false)
+    ORDER BY p.id;
+  lang: sql
+  runnable: true
+  expect: |
+    2
+    3
+    4
+- warning: 'Две типичные ошибки. Первая: `LEFT JOIN ... WHERE s.active IS NOT TRUE` проверяет каждое предложение отдельно и вернёт товар 5, у которого есть и неактивный, и активный поставщик. Вторая: `p.id NOT IN (SELECT o.product_id FROM offers o JOIN suppliers s ...)` — столбец `offers.product_id` допускает NULL, и одна строка `(NULL, 1)` от активного поставщика делает результат пустым: `x NOT IN (..., NULL)` никогда не бывает истинным.'
+- info: 'Для скорости коррелированного `NOT EXISTS` нужен индекс `offers(product_id, supplier_id)`: PostgreSQL обычно превращает такой подзапрос в Hash Anti Join или Nested Loop Anti Join с поиском по индексу, а `suppliers` ищется по первичному ключу. Уточняющие вопросы интервьюера: чем `NOT EXISTS` отличается от `NOT IN` при NULL; что вернёт `EXCEPT` вместо анти-джойна (тоже работает: `SELECT id FROM products EXCEPT SELECT product_id ...`, NULL в правой части не мешает); как найти товары, у которых **все** поставщики активны.'
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

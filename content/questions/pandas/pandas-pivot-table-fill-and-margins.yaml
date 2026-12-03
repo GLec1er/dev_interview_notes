@@ -6,21 +6,45 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонками region (string), channel (string) и amount (Float64, возможны NA). Постройте сводную таблицу: строки — регион, столбцы — канал, значения — сумма amount; комбинации без данных должны содержать 0.0, а не NA, и нужны итоги по строкам и столбцам. Затем верните таблицу в длинном виде с колонками region, channel, total, где итоги называются "All", порядок строк по region и channel, затем итоги по регионам, затем итоги по каналам и общий итог последним. Пример: регион east в канале web — 30, в канале shop нет данных → 0.0.'
 answer:
-- p: 'Используйте pivot_table с aggfunc="sum", fill_value=0 и margins=True, margins_name="All", затем stack или melt для длинного вида. Чтобы итоги шли последними, добавьте вспомогательный ранг: 0 для обычных строк, 1 для итога по региону, 2 для итога по каналу, 3 для общего итога.'
-- h: Ход решения
-- p: 'pivot_table с margins=True добавляет строку и столбец итогов; fill_value заменяет пустые комбинации нулём, но пропуски внутри исходных данных сначала нужно учесть: сумма по группе с одними NA равна 0 при min_count по умолчанию, что для этой задачи желательно. Итоги считаются по исходным данным, а не по уже заполненным нулями ячейкам, поэтому совпадают с суммой столбца. Для длинного вида используйте melt или stack; порядок строк задаём сортировкой по вспомогательному рангу, который выносит итоговые строки в конец. Метка All зарезервирована: если в данных есть регион с таким именем, margins_name нужно изменить, иначе pandas выбросит ошибку. Тип результата приводим к Float64, чтобы он не зависел от наличия NA.'
+- p: 'Используйте `pivot_table(aggfunc="sum", fill_value=0, margins=True, margins_name="All")`, а затем `melt` для длинного вида. Чтобы итоги оказались в конце в нужном порядке, отсортируйте по вспомогательному рангу: 0 — обычные ячейки, 1 — итог региона, 2 — итог канала, 3 — общий итог.'
+- h: Как выглядит сводная
+- p: |
+    Для данных из кода ниже (у west/web есть строка, но amount = NA):
+
+    | region | shop | web | All |
+    |---|---|---|---|
+    | east | 0.0 | 30.0 | 30.0 |
+    | west | 5.0 | 0.0 | 5.0 |
+    | All | 5.0 | 30.0 | 35.0 |
+- p: 'Здесь два разных нуля. east/shop — комбинации нет в данных совсем, её заполняет `fill_value=0`. west/web — строка есть, но сумма по одному NA равна 0, потому что `sum` пропускает NA и по умолчанию `min_count=0`. Если нужно отличать «все значения пропущены» от нуля, передают `aggfunc=lambda x: x.sum(min_count=1)` и не ставят `fill_value`: тогда west/web станет NA. Итоги `margins=True` pandas считает той же агрегацией по исходным строкам, а не по ячейкам сводной: для суммы это совпадает с суммой ячеек, а для `mean` итог — среднее по всем строкам, а не среднее средних.'
+- h: Длинный вид и порядок
+- p: |
+    После `reset_index().melt(...)` у каждой строки есть region и channel; ранг считается из того, где стоит "All":
+
+    | region | channel | ранг |
+    |---|---|---|
+    | east | web | 0 |
+    | east | All | 1 |
+    | All | web | 2 |
+    | All | All | 3 |
+- p: 'Сортировка по (ранг, region, channel) даёт обычные ячейки по алфавиту, затем итоги регионов, итоги каналов и общий итог последним. Сортировать просто по region нельзя: "All" с заглавной буквы встанет перед строчными именами, а не в конец. Тип приводим к Float64, чтобы он не зависел от того, были ли в данных NA.'
 - code: |
     import pandas as pd
 
 
     def long_totals(df):
-        pt = df.pivot_table(index="region", columns="channel", values="amount", aggfunc="sum",
-                            fill_value=0, margins=True, margins_name="All", observed=True)
-        long = pt.reset_index().melt(id_vars="region", var_name="channel", value_name="total")
+        pt = df.pivot_table(
+            index="region", columns="channel", values="amount",
+            aggfunc="sum", fill_value=0, margins=True, margins_name="All",
+        )
+        long = pt.reset_index().melt(
+            id_vars="region", var_name="channel", value_name="total")
         long["total"] = long["total"].astype("Float64")
-        long["rank"] = (long["channel"] == "All").astype(int) + 2 * (long["region"] == "All").astype(int)
-        long = long.sort_values(["rank", "region", "channel"]).drop(columns="rank")
-        return long.reset_index(drop=True)
+        is_ch = long["channel"].eq("All").astype(int)
+        is_rg = long["region"].eq("All").astype(int)
+        long["_rank"] = is_ch + 2 * is_rg
+        long = long.sort_values(["_rank", "region", "channel"])
+        return long.drop(columns="_rank").reset_index(drop=True)
 
 
     df = pd.DataFrame({
@@ -29,15 +53,20 @@ answer:
         "amount": pd.Series([10, 20, 5, None], dtype="Float64"),
     })
     res = long_totals(df)
-    row = lambda r, c: float(res[(res["region"] == r) & (res["channel"] == c)]["total"].iloc[0])
-    assert row("east", "web") == 30.0 and row("east", "shop") == 0.0
-    assert row("west", "web") == 0.0 and row("west", "shop") == 5.0
-    assert row("All", "All") == 35.0 and row("east", "All") == 30.0
-    assert res.iloc[-1]["region"] == "All" and res.iloc[-1]["channel"] == "All"
+    assert [tuple(r) for r in res.values.tolist()] == [
+        ("east", "shop", 0.0), ("east", "web", 30.0),
+        ("west", "shop", 5.0), ("west", "web", 0.0),
+        ("east", "All", 30.0), ("west", "All", 5.0),
+        ("All", "shop", 5.0), ("All", "web", 30.0),
+        ("All", "All", 35.0),
+    ]
     assert str(res["total"].dtype) == "Float64"
     print("ok")
   lang: python
-- warning: margins_name по умолчанию "All" может конфликтовать со значением в данных. Без fill_value пустые комбинации остаются NA. Сравнивайте итоги с суммой исходных данных, а не складывайте ячейки со вставленными нулями.
+  runnable: true
+  expect: ok
+- warning: 'Если в данных уже есть регион или канал с именем "All", pandas упадёт с `ValueError: Conflicting name "All" in margins` — выберите другое `margins_name`. Без `fill_value` пустые комбинации остаются пропусками (NA для Float64, NaN для float64). И не пересчитывайте итоги из заполненных нулями ячеек для неаддитивных агрегатов (mean, nunique): вставленные нули исказят результат.'
+- info: 'Уточняющие вопросы интервьюера: чем `pivot_table` отличается от `pivot` (агрегация и дубликаты ключей)? как получить то же через `groupby` + `unstack`? как добавить промежуточные итоги для двухуровневого индекса?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.pivot_table.html
 - https://pandas.pydata.org/docs/reference/api/pandas.melt.html

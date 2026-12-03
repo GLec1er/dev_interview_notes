@@ -9,18 +9,63 @@ question:
     newsletter(email), buyers(email)
   lang: text
 answer:
-- p: UNION удаляет дубликаты, для чего сортирует или хеширует результат, а UNION ALL просто склеивает строки и работает быстрее.
+- p: |
+    `UNION` склеивает результаты двух запросов и убирает повторяющиеся строки — для этого СУБД сортирует или хеширует весь результат. `UNION ALL` просто дописывает строки второго запроса к первому, без дедупликации, и поэтому дешевле. Список без повторов — `UNION`, число строк «как есть» — `count(*)` по `UNION ALL`.
 - h: Разбор
-- p: 'Если вы точно знаете, что пересечений нет или дубли допустимы, выбирайте UNION ALL: он не тратит время на дедупликацию. Колонки в обоих запросах должны совпадать по числу и совместимости типов, а имена берутся из первого запроса. Для остальных операций над множествами есть INTERSECT и EXCEPT.'
+- p: |
+    Важно, что `UNION` убирает дубли **во всём результате**, а не только между запросами: если адрес дважды встречается в самой рассылке, он тоже останется в одном экземпляре. По сути `A UNION B` — это `SELECT DISTINCT` над `A UNION ALL B`.
+
+    | email | newsletter | buyers | UNION | UNION ALL |
+    |---|---|---|---|---|
+    | a@x.io | 2 | 0 | 1 | 2 |
+    | b@x.io | 1 | 1 | 1 | 2 |
+    | c@x.io | 1 | 0 | 1 | 1 |
+    | d@x.io | 0 | 1 | 1 | 1 |
+    | итого | 4 | 2 | 4 | 6 |
+- p: |
+    Правила, которые спрашивают на собеседовании:
+    - число столбцов в обоих запросах одинаково, типы совместимы (PostgreSQL приводит их к общему типу), **имена столбцов берутся из первого запроса**;
+    - `ORDER BY` и `LIMIT` в конце применяются ко всему объединению; чтобы применить `ORDER BY … LIMIT` к одной части (например, топ-10 из каждой), её берут в скобки, но порядок итогового результата задаёт только внешний `ORDER BY`;
+    - при сравнении строк для дедупликации NULL считаются равными: `SELECT NULL UNION SELECT NULL` даёт одну строку;
+    - родственные операции: `INTERSECT` (есть в обоих — здесь b@x.io) и `EXCEPT` (есть в первом, нет во втором — a@x.io, c@x.io); у них тоже есть варианты `ALL`.
+- h: Запрос
 - code: |
-    WITH newsletter(email) AS (VALUES ('a@x.io'), ('b@x.io'), ('c@x.io')),
-    buyers(email) AS (VALUES ('b@x.io'), ('d@x.io'))
-    SELECT (SELECT count(*) FROM (SELECT email FROM newsletter UNION SELECT email FROM buyers) u) AS distinct_cnt,
-           (SELECT count(*) FROM (SELECT email FROM newsletter UNION ALL SELECT email FROM buyers) u) AS all_cnt;
+    WITH newsletter(email) AS (
+      VALUES ('a@x.io'), ('b@x.io'), ('c@x.io'), ('a@x.io')
+    ), buyers(email) AS (
+      VALUES ('b@x.io'), ('d@x.io')
+    )
+    SELECT email FROM newsletter
+    UNION
+    SELECT email FROM buyers
+    ORDER BY email;
+
+    WITH newsletter(email) AS (
+      VALUES ('a@x.io'), ('b@x.io'), ('c@x.io'), ('a@x.io')
+    ), buyers(email) AS (
+      VALUES ('b@x.io'), ('d@x.io')
+    )
+    SELECT 'all_rows', count(*)
+    FROM (SELECT email FROM newsletter UNION ALL SELECT email FROM buyers) u;
   lang: sql
   runnable: true
   expect: |
-    4|5
-- warning: UNION ALL с последующим DISTINCT и UNION дают один результат, но UNION у планировщика может использовать хеш-агрегацию. Для больших выборок сравнивайте планы.
+    a@x.io
+    b@x.io
+    c@x.io
+    d@x.io
+    all_rows|6
+- p: |
+    Когда брать `UNION ALL`: части заведомо не пересекаются (разные месяцы, разные таблицы-партиции, есть столбец-источник), дубли нужны для подсчёта, или дедупликация делается позже. На больших выборках разница заметна: `UNION` добавляет в план `HashAggregate` или `Sort` + `Unique` над всем результатом, а это память и, возможно, сброс на диск.
+- warning: |
+    Подводные камни:
+    - `UNION` «по привычке» там, где дублей быть не может, — лишняя сортировка или хеширование всего результата.
+    - Дедупликация идёт по **всем** столбцам строки: если добавить в выборку `source`, одинаковый email из двух таблиц станет двумя разными строками.
+    - Сравнение строк точное: `A@x.io` и `a@x.io` — разные значения. Для email нормализуйте `lower(email)` до объединения.
+- p: |
+    Уточняющие вопросы интервьюера:
+    - Как получить адреса, которые есть только в рассылке? `EXCEPT` или анти-соединение `NOT EXISTS`.
+    - Чем `UNION` отличается от `JOIN`? `UNION` дописывает строки (результат растёт вниз), `JOIN` сопоставляет строки и добавляет столбцы (результат растёт вбок).
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/queries-union.html

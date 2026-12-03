@@ -36,6 +36,10 @@ IMAGE_PATH_RE = re.compile(
 )
 BLOCK_KINDS = ("p", "h", "code", "info", "warning", "image", "diagram")
 TEXT_KINDS = ("p", "h", "code", "info", "warning")
+# Строка заголовка GFM-таблицы и следующая за ней строка-разделитель |---|---|
+GFM_TABLE_RE = re.compile(
+    r"^[ \t]*\|.*\|[ \t]*\n[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)+\|?[ \t]*$", re.M
+)
 
 
 class Strict(BaseModel):
@@ -110,6 +114,13 @@ class Block(Strict):
     @property
     def kind(self) -> str:
         return next(k for k in BLOCK_KINDS if getattr(self, k) is not None)
+
+    @property
+    def is_visual(self) -> bool:
+        """Схема, картинка или абзац с GFM-таблицей: визуал, который обязателен в каждом ответе."""
+        return self.kind in ("image", "diagram") or (
+            self.p is not None and GFM_TABLE_RE.search(self.p) is not None
+        )
 
     @property
     def text_chars(self) -> int:
@@ -296,6 +307,10 @@ def _cross_check(content: Content) -> None:
                 errors.append(f"{where}: неизвестная компания {c}")
         if q.answer[0].kind != "p":
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
+        if not any(b.is_visual for b in q.answer):
+            errors.append(
+                f"{where}: в ответе нет схемы, картинки или таблицы (diagram, image или GFM-таблица в p)"
+            )
         answer_chars = sum(b.text_chars for b in q.answer)
         if answer_chars < MIN_ANSWER_CHARS:
             errors.append(

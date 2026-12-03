@@ -6,34 +6,76 @@ companies: []
 question:
 - p: 'В orders(id, qty, price) есть строки с нулевым или отрицательным количеством и отрицательной ценой. Нужно ввести ограничение qty > 0 AND price >= 0 без остановки работы. Покажите порядок: найти плохие строки, добавить ограничение с NOT VALID, убедиться, что новые плохие строки отвергаются, а хорошие принимаются, что VALIDATE пока падает из-за старых данных, затем исправить данные и успешно проверить ограничение. Пример: строки 2, 3 и 4 нарушают правило.'
 answer:
-- p: ALTER TABLE … ADD CONSTRAINT … CHECK (…) NOT VALID создаёт ограничение, которое проверяется только для новых и изменяемых строк и не сканирует таблицу. После очистки данных VALIDATE CONSTRAINT проверяет старые строки с лёгкой блокировкой.
-- h: Ход решения
-- p: 'Обычный ADD CONSTRAINT сканирует всю таблицу под сильной блокировкой, что опасно для больших таблиц. NOT VALID пропускает проверку существующих строк, но сразу защищает от новых нарушений. VALIDATE CONSTRAINT затем сканирует таблицу, не блокируя записи, и либо помечает ограничение проверенным, либо падает с ошибкой, пока плохие строки остаются. Порядок работы: найти нарушения запросом с тем же условием, исправить или удалить их, затем валидировать. Флаг convalidated в pg_constraint показывает состояние. Условие CHECK возвращает истину для NULL, поэтому там, где значение не должно быть NULL, нужен NOT NULL отдельно (в примере столбцы объявлены NOT NULL).'
+- p: "`ALTER TABLE ... ADD CONSTRAINT ... CHECK (...) NOT VALID` добавляет ограничение мгновенно, без проверки существующих строк, но сразу применяет его ко всем новым `INSERT` и `UPDATE`. Затем старые нарушения исправляют, и `VALIDATE CONSTRAINT` проверяет таблицу под блокировкой `SHARE UPDATE EXCLUSIVE`, которая не мешает чтению и записи."
+- h: Почему не обычный ADD CONSTRAINT
+- p: "Обычный `ADD CONSTRAINT ... CHECK` берёт `ACCESS EXCLUSIVE` и держит её, пока сканирует всю таблицу. На большой таблице это минуты, в течение которых блокируются даже `SELECT`, а за ожидающим `ALTER` выстраивается очередь всех остальных запросов. Если же в таблице есть хоть одна плохая строка, команда после долгого скана просто упадёт."
+- p: "Разбиение на два шага решает обе проблемы. `NOT VALID` тоже берёт `ACCESS EXCLUSIVE`, но только на изменение каталога, без скана. `VALIDATE` сканирует таблицу под `SHARE UPDATE EXCLUSIVE`: она конфликтует только с другими DDL, `VACUUM` и созданием индексов, а обычные запросы продолжают работать. Состояние видно во флаге `pg_constraint.convalidated`: `false` после `NOT VALID`, `true` после успешного `VALIDATE`."
+- p: |
+    | Шаг | Блокировка | Скан | Старые строки |
+    |---|---|---|---|
+    | ADD CHECK | ACCESS EXCL. | да, долго | проверены |
+    | ADD ... NOT VALID | ACCESS EXCL. | нет | не проверены |
+    | VALIDATE | SHARE UPD. EXCL. | да | проверены |
+- diagram: |
+    flowchart TB
+      A["Найти нарушения<br/>SELECT ... WHERE NOT (условие)"] --> B["ADD CONSTRAINT ... NOT VALID<br/>с lock_timeout"]
+      B --> C["Новые INSERT/UPDATE<br/>уже проверяются"]
+      C --> D["Исправить старые строки<br/>батчами"]
+      D --> E["VALIDATE CONSTRAINT"]
+      E -->|ошибка| D
+      E -->|успех| F["convalidated = true"]
+  caption: "Ограничение защищает новые данные с первого шага, а старые проверяются отдельно, когда их уже исправили."
+- h: Пример
 - code: |
     CREATE TEMP TABLE orders(id int PRIMARY KEY, qty int NOT NULL, price numeric NOT NULL);
     CREATE TEMP TABLE log(id serial, step text, result text);
-    INSERT INTO orders VALUES (1,2,10),(2,0,5),(3,-1,7),(4,3,-2),(5,1,1);
-    INSERT INTO log(step, result) SELECT 'bad rows before', string_agg(id::text, ',' ORDER BY id) FROM orders WHERE NOT (qty > 0 AND price >= 0);
-    ALTER TABLE orders ADD CONSTRAINT qty_price_ok CHECK (qty > 0 AND price >= 0) NOT VALID;
+    INSERT INTO orders VALUES (1, 2, 10), (2, 0, 5), (3, -1, 7), (4, 3, -2), (5, 1, 1);
+
+    INSERT INTO log(step, result)
+    SELECT 'bad rows before', string_agg(id::text, ',' ORDER BY id)
+    FROM orders WHERE NOT (qty > 0 AND price >= 0);
+
+    ALTER TABLE orders
+      ADD CONSTRAINT qty_price_ok CHECK (qty > 0 AND price >= 0) NOT VALID;
+
     DO $$
     BEGIN
       BEGIN
         INSERT INTO orders VALUES (6, 1, 1);
         INSERT INTO log(step, result) VALUES ('new good row', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('new good row', 'rejected'); END;
+      EXCEPTION WHEN check_violation THEN
+        INSERT INTO log(step, result) VALUES ('new good row', 'rejected');
+      END;
       BEGIN
         INSERT INTO orders VALUES (7, 0, 1);
         INSERT INTO log(step, result) VALUES ('new bad row', 'inserted');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('new bad row', 'rejected'); END;
+      EXCEPTION WHEN check_violation THEN
+        INSERT INTO log(step, result) VALUES ('new bad row', 'rejected');
+      END;
+      BEGIN  -- старая плохая строка: любой UPDATE тоже проверяется
+        UPDATE orders SET price = 6 WHERE id = 2;
+        INSERT INTO log(step, result) VALUES ('update old bad row', 'ok');
+      EXCEPTION WHEN check_violation THEN
+        INSERT INTO log(step, result) VALUES ('update old bad row', 'rejected');
+      END;
       BEGIN
         ALTER TABLE orders VALIDATE CONSTRAINT qty_price_ok;
         INSERT INTO log(step, result) VALUES ('validate with old bad rows', 'ok');
-      EXCEPTION WHEN check_violation THEN INSERT INTO log(step, result) VALUES ('validate with old bad rows', 'failed'); END;
+      EXCEPTION WHEN check_violation THEN
+        INSERT INTO log(step, result) VALUES ('validate with old bad rows', 'failed');
+      END;
     END $$;
-    DELETE FROM orders WHERE NOT (qty > 0 AND price >= 0);
+
+    UPDATE orders SET qty = greatest(qty, 1), price = greatest(price, 0)
+    WHERE NOT (qty > 0 AND price >= 0);
     ALTER TABLE orders VALIDATE CONSTRAINT qty_price_ok;
-    INSERT INTO log(step, result) SELECT 'validated', convalidated::text FROM pg_constraint WHERE conname = 'qty_price_ok';
-    INSERT INTO log(step, result) SELECT 'rows left', count(*)::text FROM orders;
+
+    INSERT INTO log(step, result)
+    SELECT 'validated', convalidated::text
+    FROM pg_constraint WHERE conname = 'qty_price_ok';
+    INSERT INTO log(step, result)
+    SELECT 'bad rows after', count(*)::text
+    FROM orders WHERE NOT (qty > 0 AND price >= 0);
     SELECT step, result FROM log ORDER BY id;
   lang: sql
   runnable: true
@@ -41,10 +83,16 @@ answer:
     bad rows before|2,3,4
     new good row|inserted
     new bad row|rejected
+    update old bad row|rejected
     validate with old bad rows|failed
     validated|true
-    rows left|3
-- warning: Ограничение NOT VALID не проверяет старые строки, пока не выполнен VALIDATE. CHECK пропускает NULL, поэтому не заменяет NOT NULL.
+    bad rows after|0
+- p: "Как исправлять данные, решает бизнес: здесь количество поднято до 1, а цена до 0, но часто плохие строки переносят в карантинную таблицу или правят вручную. На больших объёмах исправление делают батчами по первичному ключу, чтобы не держать длинную транзакцию и не раздувать лаг реплик."
+- warning: "**Старые плохие строки становятся «замороженными».** После `NOT VALID` любой `UPDATE` такой строки, даже другого столбца, создаёт новую версию строки и проверяется — и падает. Если приложение регулярно обновляет эти записи, исправьте данные до добавления ограничения или сразу после, иначе получите ошибки в проде."
+- warning: "Даже короткому `ADD ... NOT VALID` нужна `ACCESS EXCLUSIVE`. Если на таблице идёт долгий запрос, `ALTER` встанет в очередь и заблокирует всех за собой. Поэтому перед ним ставят `SET lock_timeout = '3s'` и повторяют попытку при таймауте."
+- warning: "CHECK считается выполненным, если условие даёт NULL, поэтому не заменяет `NOT NULL`. В PostgreSQL 15 `SET NOT NULL` не поддерживает `NOT VALID`, но есть приём: добавить `CHECK (col IS NOT NULL) NOT VALID`, провалидировать, и тогда `ALTER COLUMN ... SET NOT NULL` (с версии 12) использует проверенный CHECK и не сканирует таблицу."
+- info: "Уточняющие вопросы: какие блокировки берут оба шага; что будет с `UPDATE` старой плохой строки; как сделать то же для внешнего ключа (`FOREIGN KEY ... NOT VALID` + `VALIDATE`, блокировка `SHARE ROW EXCLUSIVE` на обе таблицы при добавлении); почему `VALIDATE` можно запускать в часы нагрузки."
 sources:
 - https://www.postgresql.org/docs/15/sql-altertable.html
 - https://www.postgresql.org/docs/15/ddl-constraints.html#DDL-CONSTRAINTS-CHECK-CONSTRAINTS
+- https://www.postgresql.org/docs/15/explicit-locking.html

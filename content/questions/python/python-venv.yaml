@@ -6,18 +6,63 @@ companies: []
 question:
   - p: "Что такое venv? Как изолируются зависимости? Чем отличаются pip, poetry, uv?"
 answer:
-  - p: "Виртуальное окружение это изолированный каталог с собственным интерпретатором (ссылкой на системный) и своим `site-packages`. Каждый проект ставит свои версии библиотек, не конфликтуя с другими и с системным Python. Создаётся командой `python -m venv .venv`, активируется скриптом `activate` или запуском `.venv/bin/python` напрямую."
-  - code: "python -m venv .venv\nsource .venv/bin/activate\npip install requests==2.32.3\npip freeze > requirements.txt\ndeactivate"
+  - p: "Виртуальное окружение — это каталог со своим `site-packages` и ссылкой (или копией) на базовый интерпретатор. Каждый проект ставит свои версии библиотек и не конфликтует ни с другими проектами, ни с системным Python. Создаётся командой `python -m venv .venv`; использовать его можно через активацию (`source .venv/bin/activate`) или запуская `.venv/bin/python` напрямую."
+  - code: "python -m venv .venv\nsource .venv/bin/activate      # Windows: .venv\\Scripts\\activate\npython -m pip install requests==2.32.3\npython -m pip freeze > requirements.txt\ndeactivate"
     lang: bash
   - h: "Как это работает"
-  - p: "Внутри окружения лежит файл `pyvenv.cfg` с путём к базовой установке. Интерпретатор, обнаружив его рядом, добавляет в `sys.path` собственный `site-packages` вместо системного. Активация лишь правит `PATH`, поэтому `python` и `pip` указывают на окружение."
-  - code: "import sys\n\nin_venv = sys.prefix != sys.base_prefix\nprint(isinstance(in_venv, bool))\nprint(sys.prefix == sys.exec_prefix)\n"
+  - p: "Изоляция держится не на активации, а на файле `pyvenv.cfg`. При старте интерпретатор ищет его рядом со своим исполняемым файлом (или на уровень выше). Если файл найден, `sys.prefix` указывает на каталог окружения, а `sys.base_prefix` — на базовую установку. Модуль `site` строит путь к `site-packages` от `sys.prefix`, поэтому пакеты берутся из `.venv`, а стандартная библиотека — из базовой установки. Глобальный `site-packages` в `sys.path` не попадает, пока в `pyvenv.cfg` стоит `include-system-site-packages = false`."
+  - diagram: |
+      flowchart TB
+        A[".venv/bin/python<br/>(симлинк на базовый)"] --> B["рядом найден pyvenv.cfg"]
+        B --> C["sys.prefix = .venv<br/>sys.base_prefix = /usr"]
+        C --> D["stdlib: из base_prefix"]
+        C --> E["site-packages: из .venv"]
+        C -.->|"system-site-packages = false"| F["глобальный site-packages<br/>не подключается"]
+    caption: "Окружение — это интерпретатор плюс pyvenv.cfg: от него зависят sys.prefix и путь к пакетам."
+  - p: "Активация (`activate`) лишь дописывает `.venv/bin` в начало `PATH` и меняет приглашение shell. Поэтому `python` и `pip` находятся в окружении, но в cron, Dockerfile или systemd удобнее и надёжнее звать `.venv/bin/python` по полному пути — активация там не нужна. Скрипты, установленные пакетами (`pytest`, `uvicorn`), получают shebang с абсолютным путём к Python окружения."
+  - p: "Проверка изнутри и устройство файла на примере свежего окружения:"
+  - code: |
+      import subprocess
+      import sys
+      import tempfile
+      import venv
+      from pathlib import Path
+
+      with tempfile.TemporaryDirectory() as tmp:
+          env_dir = Path(tmp) / ".venv"
+          venv.create(env_dir, with_pip=False, symlinks=sys.platform != "win32")
+
+          cfg = (env_dir / "pyvenv.cfg").read_text()
+          print([line.split(" = ")[0] for line in cfg.splitlines()][:2])
+          print("include-system-site-packages = false" in cfg)
+
+          bin_dir = "Scripts" if sys.platform == "win32" else "bin"
+          code = "import sys; print(sys.prefix != sys.base_prefix)"
+          out = subprocess.run(
+              [env_dir / bin_dir / "python", "-c", code],
+              capture_output=True, text=True,
+          )
+          print(out.stdout.strip())
     lang: python
     runnable: true
-    expect: "True\nTrue"
+    expect: |
+      ['home', 'include-system-site-packages']
+      True
+      True
   - h: "Инструменты"
-  - p: "- `venv` + `pip`: встроено, минимум функций, зависимости закрепляют через `requirements.txt`\n- `poetry`: файл `pyproject.toml`, lock-файл, управление окружением и публикацией\n- `uv`: быстрый менеджер на Rust с совместимым интерфейсом pip и lock-файлом\n- `pipx`: установка CLI-приложений каждое в своё окружение"
-  - warning: "Не коммитьте `.venv` в репозиторий и не копируйте его между машинами: пути внутри абсолютные. Фиксируйте версии (lock-файл), иначе сборки на разных машинах будут давать разные результаты. Не используйте `sudo pip install`."
+  - p: |
+      | Инструмент | Описание зависимостей | Lock-файл | Окружения |
+      |---|---|---|---|
+      | venv + pip | requirements.txt | нет (freeze, pip-tools) | вручную |
+      | poetry | pyproject.toml | poetry.lock | сам создаёт |
+      | uv | pyproject.toml | uv.lock | сам, и ставит Python |
+      | pipx | — | — | по одному на CLI |
+  - p: "- `venv` + `pip`: встроены в Python. `requirements.txt` из `pip freeze` фиксирует версии, но смешивает прямые и транзитивные зависимости; для честного lock используют `pip-tools` (`pip-compile`).\n- `poetry`: проект описывается в `pyproject.toml`, разрешённое дерево зависимостей с хешами — в `poetry.lock`; умеет группы зависимостей, сборку и публикацию пакета.\n- `uv`: менеджер на Rust, на порядок быстрее pip. Есть совместимый интерфейс `uv pip ...` и полноценный проектный режим (`uv add`, `uv lock`, `uv sync`, `uv run`), плюс установка нужной версии Python (`uv python install`).\n- `pipx` (или `uv tool`): ставит CLI-утилиты (`black`, `httpie`) каждую в своё окружение, чтобы их зависимости не мешали проектам."
+  - warning: "- Не коммитьте `.venv` и не копируйте его между машинами: в shebang скриптов и в `pyvenv.cfg` записаны абсолютные пути. Окружение пересоздают из lock-файла.\n- Без lock-файла сборки на разных машинах получают разные транзитивные версии.\n- Не ставьте пакеты в системный Python через `sudo pip install`: можно сломать утилиты ОС. Современные дистрибутивы (PEP 668) прямо запрещают это ошибкой `externally-managed-environment`.\n- `pip` без `python -m` может оказаться от другого интерпретатора: `python -m pip` гарантирует установку туда, откуда запускается `python`.\n- venv изолирует только Python-пакеты, но не версию самого Python и не системные библиотеки (для этого pyenv/uv и Docker)."
+  - info: "Уточняющие вопросы интервьюера: как понять, что код запущен в venv (`sys.prefix != sys.base_prefix`); зачем активация, если можно звать `.venv/bin/python`; чем `requirements.txt` отличается от lock-файла; что делать в Docker (часто ставят в отдельный venv или прямо в образ, но всегда по lock-файлу)."
 sources:
   - https://docs.python.org/3/library/venv.html
+  - https://docs.python.org/3/library/site.html
   - https://packaging.python.org/en/latest/tutorials/installing-packages/
+  - https://peps.python.org/pep-0668/
+  - https://docs.astral.sh/uv/

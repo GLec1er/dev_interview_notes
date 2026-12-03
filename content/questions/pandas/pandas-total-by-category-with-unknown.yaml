@@ -6,11 +6,56 @@ companies: []
 question:
 - p: Дан DataFrame category типа string и amount типа Float64. Посчитайте сумму известных amount для каждой категории, включая NA как отдельную категорию. Для группы, где все amount отсутствуют, верните NA, не ноль. Результат содержит category и total, сортируется по category с NA в конце. Пример (A,2),(A,NA),(NA,3),(NA,4) → (A,2),(NA,7); (B,NA) → (B,NA).
 answer:
-- p: Группируйте с dropna=False и вычисляйте sum(min_count=1), затем задайте сортировку с NA в конце.
-- h: Ход решения
-- p: По умолчанию groupby может исключать строки с пропущенным ключом, поэтому dropna=False обязательно для отдельной неизвестной категории. min_count=1 предотвращает превращение группы без единого известного amount в нулевую сумму. Известные значения в остальных группах суммируются без пропусков. Сортировка с na_position='last' явно определяет место неизвестной категории. Пустой вход даёт пустой результат с ожидаемыми столбцами. Эта группировка объединяет все неизвестные ключи в одну группу по требованию задачи; это не доказывает, что в источнике они обозначают одну реальную категорию.
-- code: "import pandas as pd\n\ndef totals(df):\n    out=df.groupby('category',dropna=False,as_index=False)['amount'].sum(min_count=1).rename(columns={'amount':'total'})\n    return out.sort_values('category',na_position='last').reset_index(drop=True)\n\ndf=pd.DataFrame({'category':pd.Series(['A','A',None,None,'B'],dtype='string'),'amount':pd.Series([2,None,3,4,None],dtype='Float64')})\nout=totals(df)\nassert out.loc[0,'total']==2 and pd.isna(out.loc[1,'total']) and out.loc[2,'total']==7\nassert totals(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Группируйте с `groupby("category", dropna=False)` и суммируйте `sum(min_count=1)`. `dropna=False` оставляет строки с пропущенной категорией как отдельную группу NA, а `min_count=1` возвращает NA вместо 0 для группы без единого известного amount; затем сортируйте с `na_position="last"`.'
+- h: Две ловушки умолчаний
+- p: 'У `groupby` по умолчанию `dropna=True`: строки, у которых ключ NA, **молча исчезают** из результата, и общая сумма отчёта перестаёт сходиться с суммой исходных данных. `dropna=False` (pandas ≥ 1.1) собирает все пропуски ключа в одну группу. Вторая ловушка — `sum()` по группе из одних NA возвращает 0, потому что сумма пустого множества по умолчанию ноль; `min_count=1` требует хотя бы одно известное значение, иначе NA. Сортировка с `na_position="last"` фиксирует место неизвестной категории явно, не полагаясь на порядок групп.'
+- p: |
+    Как разные настройки меняют результат:
+
+    | category | данные | по умолчанию | нужный итог |
+    |---|---|---|---|
+    | A | 2, NA | 2 | 2 |
+    | B | NA | 0 | NA |
+    | NA | 3, 4 | строк нет | 7 |
+    | пустая строка | 1 | 1 | 1 |
+
+    «По умолчанию» — `groupby("category")["amount"].sum()`: B превращается в 0, а 7 из неизвестной категории теряется.
+- diagram: |
+    flowchart TB
+      A["groupby category,<br/>dropna=False"] --> B["sum amount,<br/>min_count=1"]
+      B --> C["rename amount → total"]
+      C --> D["sort category,<br/>na_position last"]
+  caption: 'Обе настройки умолчаний меняют смысл отчёта, поэтому их задают явно.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def totals(df):
+        out = (df.groupby("category", dropna=False, as_index=False)["amount"]
+                 .sum(min_count=1)
+                 .rename(columns={"amount": "total"}))
+        out = out.sort_values("category", na_position="last")
+        return out.reset_index(drop=True)
+
+
+    df = pd.DataFrame({
+        "category": pd.array(["A", "A", None, None, "B", ""], dtype="string"),
+        "amount": pd.array([2, None, 3, 4, None, 1], dtype="Float64"),
+    })
+    print(totals(df).values.tolist())
+    # по умолчанию: NA-категория пропала, у B вместо NA ноль
+    print(df.groupby("category")["amount"].sum().to_dict())
+    empty = totals(df.iloc[:0])
+    print(len(empty), list(empty.columns))
   lang: python
-- warning: Отсутствующее значение категории и пустая строка — разные значения. Подстановка нуля до группировки изменит семантику неизвестных сумм.
+  runnable: true
+  expect: |-
+    [['', 1.0], ['A', 2.0], ['B', <NA>], [<NA>, 7.0]]
+    {'': 1.0, 'A': 2.0, 'B': 0.0}
+    0 ['category', 'total']
+- warning: 'Отсутствующая категория и пустая строка `""` — разные ключи, как видно в примере; если по смыслу это одно и то же, нормализуйте до группировки (`replace("", pd.NA)`). Не подставляйте 0 в `amount` до группировки — это превратит «неизвестно» в «ноль». Группа NA объединяет все пропуски по требованию задачи, но не доказывает, что в источнике это одна реальная категория.'
+- p: '**Уточняющие вопросы интервьюера.** Как дать неизвестной категории читаемое имя в отчёте? (`fillna("(unknown)")` уже после агрегации, чтобы не смешать с настоящей категорией с таким именем.) Как то же работает в SQL? (`GROUP BY` всегда собирает NULL в одну группу, а `SUM` по одним NULL даёт NULL — умолчания противоположны pandas.) Как проверить, что ничего не потерялось? (Сравнить `totals.total.sum()` с `df.amount.sum()`.)'
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.sum.html

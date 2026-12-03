@@ -13,24 +13,89 @@ question:
 
     - Как проверить, что в прод попадает та же подготовка.'
 answer:
-- p: 'Подготовку оформляют как `Pipeline([(''pre'', ColumnTransformer([...])), (''clf'', model)])`. Внутри `ColumnTransformer` каждой группе колонок назначают свой под-пайплайн: числовым `SimpleImputer + StandardScaler`, категориальным `SimpleImputer + OneHotEncoder`. Колонки, не названные явно, по умолчанию отбрасываются (`remainder=''drop''`), поэтому для флага ставят `remainder=''passthrough''`.'
+- p: 'Подготовку оформляют как `Pipeline([(''pre'', ColumnTransformer([...])), (''clf'', model)])`. Внутри `ColumnTransformer` каждой группе колонок назначают свой под-пайплайн: числовым `SimpleImputer(median) + StandardScaler`, категориальным `SimpleImputer(most_frequent) + OneHotEncoder(handle_unknown=''ignore'')`. Колонки, не названные явно, по умолчанию отбрасываются (`remainder=''drop''`), поэтому для флага ставят `remainder=''passthrough''`. Весь объект обучается одним `fit` и сохраняется целиком — так в прод попадает ровно та же подготовка.'
 - h: Структура
-- code: "import numpy as np\nimport pandas as pd\nfrom sklearn.compose import ColumnTransformer\nfrom sklearn.impute import SimpleImputer\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.pipeline import Pipeline\nfrom sklearn.preprocessing import OneHotEncoder, StandardScaler\n\ndf = pd.DataFrame({\n    \"age\": [25.0, np.nan, 40.0, 33.0, 51.0, 29.0],\n    \"income\": [50.0, 70.0, np.nan, 65.0, 120.0, 58.0],\n    \"plan\": [\"free\", \"pro\", np.nan, \"pro\", \"free\", \"free\"],\n    \"is_mobile\": [1, 0, 1, 1, 0, 1],\n})\ny = [0, 1, 0, 1, 1, 0]\n\nnum = Pipeline([(\"imp\", SimpleImputer(strategy=\"median\")), (\"sc\", StandardScaler())])\ncat = Pipeline([(\"imp\", SimpleImputer(strategy=\"most_frequent\")),\n                (\"oh\", OneHotEncoder(handle_unknown=\"ignore\"))])\npre = ColumnTransformer(\n    [(\"num\", num, [\"age\", \"income\"]), (\"cat\", cat, [\"plan\"])],\n    remainder=\"passthrough\",\n)\nmodel = Pipeline([(\"pre\", pre), (\"clf\", LogisticRegression())]).fit(df,\
-    \ y)\n\nnames = list(model[0].get_feature_names_out())\nassert names == [\"num__age\", \"num__income\", \"cat__plan_free\", \"cat__plan_pro\",\n                 \"remainder__is_mobile\"], names\n# порядок колонок результата = порядок трансформеров, а не порядок в df\nX = model[0].transform(df)\nassert X.shape == (6, 5)\nassert abs(X[:, 0].mean()) < 1e-9          # age отмасштабирован\n# модель принимает сырой DataFrame - вся подготовка внутри\nassert model.predict(df.iloc[:2]).shape == (2,)\nprint(\"ok\")\n"
+- diagram: |
+    flowchart TB
+      A["Сырой DataFrame"] --> B["num: age, income"]
+      A --> C["cat: plan"]
+      A --> D["remainder: is_mobile"]
+      B --> E["SimpleImputer median<br/>→ StandardScaler"]
+      C --> F["SimpleImputer most_frequent<br/>→ OneHotEncoder"]
+      D --> G["passthrough"]
+      E --> H["Склейка: 5 колонок"]
+      F --> H
+      G --> H
+      H --> I["LogisticRegression"]
+  caption: 'ColumnTransformer применяет к каждой группе колонок свой пайплайн и склеивает результаты по горизонтали в порядке списка трансформеров.'
+- p: 'Почему это важно: медиана, среднее и стандартное отклонение скейлера, словарь категорий энкодера — это параметры, выученные на train. Если считать их вручную до разбиения или отдельно в проде, получаются утечка в валидацию и расхождение train/serving. Внутри `Pipeline` они пересчитываются на train-части каждого фолда кросс-валидации и сериализуются вместе с моделью.'
+- code: |
+    import numpy as np
+    import pandas as pd
+    from sklearn.compose import ColumnTransformer
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+    df = pd.DataFrame({
+        "age": [25.0, np.nan, 40.0, 33.0, 51.0, 29.0],
+        "income": [50.0, 70.0, np.nan, 65.0, 120.0, 58.0],
+        "plan": ["free", "pro", np.nan, "pro", "free", "free"],
+        "is_mobile": [1, 0, 1, 1, 0, 1],
+    })
+    y = [0, 1, 0, 1, 1, 0]
+
+    num = Pipeline([("imp", SimpleImputer(strategy="median")),
+                    ("sc", StandardScaler())])
+    cat = Pipeline([("imp", SimpleImputer(strategy="most_frequent")),
+                    ("oh", OneHotEncoder(handle_unknown="ignore"))])
+    pre = ColumnTransformer(
+        [("num", num, ["age", "income"]), ("cat", cat, ["plan"])],
+        remainder="passthrough",
+    )
+    model = Pipeline([("pre", pre), ("clf", LogisticRegression())]).fit(df, y)
+
+    names = list(model[0].get_feature_names_out())
+    assert names == ["num__age", "num__income", "cat__plan_free", "cat__plan_pro",
+                     "remainder__is_mobile"], names
+    # порядок колонок результата = порядок трансформеров, а не порядок в df
+    X = model[0].transform(df)
+    assert X.shape == (6, 5)
+    assert abs(X[:, 0].mean()) < 1e-9          # age отмасштабирован
+    # неизвестная категория не роняет модель: one-hot даёт нули
+    new = df.iloc[:1].assign(plan="vip")
+    assert model[0].transform(new)[0, 2:4].tolist() == [0.0, 0.0]
+    # модель принимает сырой DataFrame - вся подготовка внутри
+    assert model.predict(df.iloc[:2]).shape == (2,)
+    print("ok")
   lang: python
+- p: |-
+    Выход препроцессора — 5 колонок в таком порядке:
+
+    | № | Признак | Откуда |
+    |---|---|---|
+    | 0 | num__age | age, медиана + scaler |
+    | 1 | num__income | income, медиана + scaler |
+    | 2 | cat__plan_free | plan, one-hot |
+    | 3 | cat__plan_pro | plan, one-hot |
+    | 4 | remainder__is_mobile | is_mobile как есть |
 - h: Важные детали
-- p: '- Порядок колонок на выходе равен порядку трансформеров в списке, а потом идут оставшиеся (`remainder__...`), а не порядку колонок в исходном датафрейме.
-
-    - Имена признаков получаем через `get_feature_names_out()`; префиксы `num__`, `cat__` помогают при отладке важностей.
-
-    - Выбор колонок по имени (`[''age'', ''income'']`) надёжнее индексов, но тогда на вход нужен `DataFrame` с теми же именами. Для динамических наборов есть `make_column_selector(dtype_include=...)`.
-
-    - Пропуски в строковой колонке должны быть `np.nan`: значение `None` может превратиться в категорию `None`.
-
-    - Один объект сохраняют целиком (`joblib`), чтобы скейлер, энкодер и модель не расходились.'
+- p: |-
+    - Порядок колонок на выходе равен порядку трансформеров в списке, затем идут оставшиеся (`remainder__...`); порядок колонок в исходном датафрейме не важен.
+    - Имена признаков получают через `get_feature_names_out()`; префиксы `num__`, `cat__` помогают при отладке важностей. `set_output(transform='pandas')` возвращает датафрейм с этими именами (для разреженного one-hot нужен `sparse_output=False`).
+    - Выбор колонок по имени надёжнее индексов, но тогда на вход нужен `DataFrame` с теми же именами. Для динамических наборов есть `make_column_selector(dtype_include=...)`.
+    - `SimpleImputer` по умолчанию ищет `np.nan` и не считает `None` в колонке типа `object` пропуском (в pandas 3 строковый dtype сам превращает `None` в `NaN`): `None` проходит дальше и становится отдельной категорией энкодера. Приводите пропуски к `np.nan`, например `df.replace({None: np.nan})`.
+    - `handle_unknown='ignore'` кодирует новую категорию нулевым вектором; редкие категории можно сворачивать через `min_frequency` и `handle_unknown='infrequent_if_exist'`.
+    - Один объект сохраняют целиком (`joblib`), чтобы импутер, скейлер, энкодер и модель не расходились; версия sklearn в проде должна совпадать с версией при обучении.
 - h: Как проверять
-- p: 'Контрольные тесты: размер выхода (6 строк, 5 колонок), среднее стандартизированного признака около нуля на train, отсутствие падения на неизвестной категории и на полностью пропущенной колонке, одинаковое предсказание на одной и той же строке до и после сериализации. Хорошо также прогнать `set_output(transform=''pandas'')`, чтобы промежуточный результат был читаемым датафреймом.'
-- warning: 'Самая частая ошибка: забытая колонка исчезает из модели молча из-за `remainder=''drop''`. Явно сверяйте `get_feature_names_out()` со списком ожидаемых признаков, особенно после изменений схемы данных.'
+- p: 'Контрольные тесты: размер выхода (6 строк, 5 колонок), среднее стандартизированного признака около нуля на train, отсутствие падения на неизвестной категории и на полностью пропущенной колонке, одинаковое предсказание на одной и той же строке до и после сериализации, сверка `get_feature_names_out()` с ожидаемым списком. Гиперпараметры шагов подбирают через `GridSearchCV` по составным именам, например `pre__num__imp__strategy`.'
+- warning: 'Самая частая ошибка: забытая колонка молча исчезает из модели из-за `remainder=''drop''`. Вторая: `pd.get_dummies` до разбиения или отдельно в проде — набор колонок в train и в проде расходится при новой или пропавшей категории. Явно сверяйте `get_feature_names_out()` со списком ожидаемых признаков, особенно после изменений схемы данных.'
+- h: Уточняющие вопросы интервьюера
+- p: |-
+    - *Почему не сделать импутацию и масштабирование до train_test_split?* Статистики посчитаются с учётом валидации — это утечка, а в проде их придётся воспроизводить вручную.
+    - *Как добавить target encoding для категорий с тысячами значений?* `TargetEncoder` (sklearn 1.3+) внутри `ColumnTransformer`; при `fit_transform` он использует внутреннее кросс-фиттинг-разбиение, чтобы не утекала целевая переменная.
+    - *Деревьям нужен StandardScaler?* Нет, но пайплайн с ним не вредит; для деревьев часто берут `OrdinalEncoder` вместо one-hot.
 sources:
 - https://scikit-learn.org/stable/modules/generated/sklearn.compose.ColumnTransformer.html
 - https://scikit-learn.org/stable/modules/compose.html

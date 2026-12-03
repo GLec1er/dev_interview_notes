@@ -6,24 +6,116 @@ companies: []
 question:
 - p: 'В деревне n домов с номерами 1..n. Воду можно получить, вырыв колодец прямо в доме i за wells[i-1], либо проложив трубу между домами a и b за cost (список pipes = [a, b, cost], трубы двусторонние). Дом снабжается, если в нём есть колодец или он соединён трубами с домом, где есть колодец. Найдите минимальную суммарную стоимость снабжения всех домов. Ограничения: n <= 10^4, число труб <= 10^4, стоимость <= 10^5. Примеры: n=3, wells=[1,2,2], pipes=[(1,2,1),(2,3,1)] -> 3; n=2, wells=[4,4], pipes=[(1,2,3)] -> 7; n=2, wells=[1,1], pipes=[(1,2,5)] -> 2.'
 answer:
-- p: Добавьте виртуальную вершину 0 («источник воды») и рёбра 0-i со стоимостью wells[i-1]. Тогда ответ - вес минимального остовного дерева, и его ищет Краскал с union-find.
+- p: 'Добавьте виртуальную вершину 0 — «источник воды» — и рёбра 0–i со стоимостью wells[i-1]: колодец в доме превращается в трубу к источнику. Тогда ответ — вес минимального остовного дерева на n + 1 вершине, и его находит алгоритм Краскала с union-find за O((n + m) log(n + m)).'
 - h: 'Идея: виртуальный источник и остовное дерево'
-- p: 'Корректное решение должно соединить все дома с хотя бы одним колодцем. Если провести ребро от каждого дома к виртуальной вершине со стоимостью колодца, то допустимое снабжение - это связный подграф, содержащий все дома и вершину 0, а минимальный по стоимости такой подграф - остовное дерево (цикл всегда можно разорвать без потери связности и без роста цены, так как цены положительны). Колодец в доме превращается в ребро к источнику, а дом, связанный трубами с колодцем, достижим от 0 через этот дом.
+- p: 'Допустимое снабжение — это набор колодцев и труб, при котором каждый дом связан трубами с домом, где есть колодец. В графе с вершиной 0 это ровно связный подграф, содержащий все дома и вершину 0: колодец в доме i — ребро 0–i, а дом, связанный трубами с колодцем, достижим от 0 через этот дом. Минимальный по стоимости такой подграф — остовное дерево: цикл всегда можно разорвать без потери связности и без роста цены, так как цены неотрицательны.
 
 
-    Краскал: сортируем рёбра по стоимости, объединяем компоненты, пока не соединим n + 1 вершину (n рёбер). Код сверен с перебором всех подмножеств колодцев и труб на случайных деревнях до четырёх домов, где допустимость проверяется отдельным обходом.'
-- p: 'Вариации: фиксированные уже вырытые колодцы (стоимость 0), ограничение на число колодцев (тогда после построения остова удаляют самые дорогие рёбра к источнику, а точное решение сложнее), задача соединения городов с выбором электростанции. Приём «добавить виртуальную вершину» полезен всякий раз, когда в условии есть альтернатива «самостоятельный вариант или связь с соседом».'
+    Краскал сортирует рёбра по стоимости и берёт ребро, если оно соединяет разные компоненты. Остов на n + 1 вершине содержит ровно n рёбер, поэтому после n объединений можно остановиться. Код ниже сверен с полным перебором подмножеств колодцев и труб на случайных деревнях до четырёх домов, где допустимость проверяется отдельным обходом.'
+- diagram: |
+    flowchart TB
+      W["0: источник воды"]
+      W -->|колодец 1| H1["дом 1"]
+      W -.->|колодец 2| H2["дом 2"]
+      W -.->|колодец 2| H3["дом 3"]
+      H1 ---|труба 1| H2
+      H2 ---|труба 1| H3
+  caption: 'Пример n=3, wells=[1,2,2]: сплошные рёбра вошли в остов (1+1+1=3), пунктирные колодцы дороже труб и отброшены.'
+- h: Ход Краскала на примере
+- p: 'Рёбра после сортировки (при равной цене порядок не влияет на итоговую стоимость):
+
+
+    | ребро | цена | компоненты до | действие |
+
+    |---|---|---|---|
+
+    | 0–1 (колодец) | 1 | все раздельно | берём, итог 1 |
+
+    | 1–2 (труба) | 1 | {0,1} {2} {3} | берём, итог 2 |
+
+    | 2–3 (труба) | 1 | {0,1,2} {3} | берём, итог 3 |
+
+    | 0–2, 0–3 | 2 | всё связно | не нужны, стоп |'
 - h: Код
-- code: "import random\nfrom itertools import combinations\n\n\ndef min_supply_cost(n, wells, pipes):\n    parent = list(range(n + 1))\n\n    def find(x):\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]\n            x = parent[x]\n        return x\n\n    edges = [(w, 0, i + 1) for i, w in enumerate(wells)]\n    edges += [(c, a, b) for a, b, c in pipes]\n    edges.sort()\n    total = used = 0\n    for c, a, b in edges:\n        ra, rb = find(a), find(b)\n        if ra != rb:\n            parent[ra] = rb\n            total += c\n            used += 1\n            if used == n:\n                break\n    return total\n\n\ndef brute(n, wells, pipes):\n    best = float('inf')\n    m = len(pipes)\n    for wmask in range(1 << n):\n        for pmask in range(1 << m):\n            cost = sum(wells[i] for i in range(n) if wmask >> i & 1)\n            cost += sum(pipes[j][2] for j in range(m) if pmask >> j & 1)\n            if cost >= best:\n                continue\n   \
-    \         adj = {i: [] for i in range(1, n + 1)}\n            for j in range(m):\n                if pmask >> j & 1:\n                    a, b, _ = pipes[j]\n                    adj[a].append(b)\n                    adj[b].append(a)\n            seen = set(i + 1 for i in range(n) if wmask >> i & 1)\n            stack = list(seen)\n            while stack:\n                u = stack.pop()\n                for v in adj[u]:\n                    if v not in seen:\n                        seen.add(v)\n                        stack.append(v)\n            if len(seen) == n:\n                best = cost\n    return best\n\n\nassert min_supply_cost(3, [1, 2, 2], [(1, 2, 1), (2, 3, 1)]) == 3\nassert min_supply_cost(2, [4, 4], [(1, 2, 3)]) == 7\nassert min_supply_cost(2, [1, 1], [(1, 2, 5)]) == 2\nrandom.seed(8)\nfor _ in range(150):\n    n = random.randint(1, 4)\n    wells = [random.randint(1, 6) for _ in range(n)]\n    pairs = [(a, b) for a in range(1, n + 1) for b in range(a + 1, n + 1)]\n \
-    \   pipes = [(a, b, random.randint(1, 6)) for a, b in pairs if random.random() < 0.7]\n    assert min_supply_cost(n, wells, pipes) == brute(n, wells, pipes)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    def min_supply_cost(n, wells, pipes):
+        parent = list(range(n + 1))
+
+        def find(x):
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]  # сжатие пути делением пополам
+                x = parent[x]
+            return x
+
+        edges = [(w, 0, i + 1) for i, w in enumerate(wells)]
+        edges += [(c, a, b) for a, b, c in pipes]
+        edges.sort()
+        total = used = 0
+        for c, a, b in edges:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+                total += c
+                used += 1
+                if used == n:  # остов на n + 1 вершине готов
+                    break
+        return total
+
+
+    def brute(n, wells, pipes):
+        best = float('inf')
+        m = len(pipes)
+        for wmask in range(1 << n):
+            for pmask in range(1 << m):
+                cost = sum(wells[i] for i in range(n) if wmask >> i & 1)
+                cost += sum(pipes[j][2] for j in range(m) if pmask >> j & 1)
+                if cost >= best:
+                    continue
+                adj = {i: [] for i in range(1, n + 1)}
+                for j in range(m):
+                    if pmask >> j & 1:
+                        a, b, _ = pipes[j]
+                        adj[a].append(b)
+                        adj[b].append(a)
+                seen = set(i + 1 for i in range(n) if wmask >> i & 1)
+                stack = list(seen)
+                while stack:
+                    u = stack.pop()
+                    for v in adj[u]:
+                        if v not in seen:
+                            seen.add(v)
+                            stack.append(v)
+                if len(seen) == n:
+                    best = cost
+        return best
+
+
+    assert min_supply_cost(3, [1, 2, 2], [(1, 2, 1), (2, 3, 1)]) == 3
+    assert min_supply_cost(2, [4, 4], [(1, 2, 3)]) == 7
+    assert min_supply_cost(2, [1, 1], [(1, 2, 5)]) == 2
+    random.seed(8)
+    for _ in range(150):
+        n = random.randint(1, 4)
+        wells = [random.randint(1, 6) for _ in range(n)]
+        pairs = [(a, b) for a in range(1, n + 1) for b in range(a + 1, n + 1)]
+        pipes = [
+            (a, b, random.randint(1, 6)) for a, b in pairs if random.random() < 0.7
+        ]
+        assert min_supply_cost(n, wells, pipes) == brute(n, wells, pipes)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
 - h: Сложность
-- p: Время O((n + m) log(n + m)), память O(n + m).
-- warning: 'Ловушка - думать, что колодец нужен только в одном месте: оптимально иногда несколько колодцев, потому что длинная труба дороже колодца. Виртуальная вершина как раз выбирает, где колодец дешевле трубы. Нулевую вершину нельзя пропускать при подсчёте числа соединённых рёбер: нужно ровно n объединений. Алгоритм Прима с кучей даёт ту же стоимость; выбор между ними зависит от плотности графа.'
+- p: 'Время O((n + m) log(n + m)) на сортировку n + m рёбер, операции union-find почти константны (обратная функция Аккермана). Память O(n + m). Алгоритм Прима с кучей от вершины 0 даёт ту же стоимость за O((n + m) log(n + m)), а его вариант с массивом за O(n²) выгоднее, когда труб порядка n².'
+- warning: 'Ловушка — считать, что колодец нужен только один: иногда выгоднее несколько, потому что длинная труба дороже колодца. Виртуальная вершина сама выбирает, где колодец дешевле трубы. Вершину 0 нельзя пропускать при подсчёте объединений: нужно ровно n рёбер, а не n − 1, иначе остов может так и не дойти до источника.'
+- info: 'Вариации, о которых спросят: уже вырытый колодец — ребро цены 0; трубы с ценой выше колодцев обоих концов никогда не нужны (их можно отфильтровать заранее); ограничение на число колодцев — это остов с ограничением степени вершины 0, отдельная и заметно более сложная задача. Приём «виртуальная вершина» полезен всякий раз, когда есть выбор «обслужить себя самостоятельно или подключиться к соседу».'
 sources:
 - https://docs.python.org/3/library/functions.html#sorted
+- https://leetcode.com/problems/optimize-water-distribution-in-a-village/
+- https://en.wikipedia.org/wiki/Kruskal%27s_algorithm

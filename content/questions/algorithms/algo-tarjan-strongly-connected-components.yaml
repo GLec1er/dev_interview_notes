@@ -6,21 +6,126 @@ companies: []
 question:
 - p: 'Ориентированный граф задан числом вершин n и списком рёбер (u, v). Верните компоненты сильной связности: каждая компонента — отсортированный список вершин, весь результат отсортирован лексикографически. Пример: n = 5, рёбра 0→1, 1→2, 2→0, 1→3, 3→4 → [[0, 1, 2], [3], [4]]. Пример 2: n = 3 без рёбер → [[0], [1], [2]]. Ограничения: n и число рёбер до 10^5, рекурсию использовать нельзя (глубина может достигать n).'
 answer:
-- p: 'Алгоритм Тарьяна делает один обход в глубину и за O(V + E) находит все компоненты: каждой вершине присваивается порядковый номер и low-link — наименьший номер, достижимый через её поддерево и не более одного ребра к вершине, ещё лежащей на стеке. Если low совпал с номером вершины, она — корень компоненты, и со стека снимаются все вершины до неё.'
+- p: 'Алгоритм Тарьяна находит все компоненты за один обход в глубину, O(V + E). Каждая вершина получает номер входа index и low — наименьший index, до которого можно добраться из её поддерева DFS, используя не больше одного ребра к вершине, ещё лежащей на стеке. Если после обработки вершины low[v] == index[v], то v — корень компоненты, и со стека снимаются все вершины до v включительно.'
 - h: Идея и инвариант
-- p: 'Инвариант: на стеке находятся только вершины, чья компонента ещё не определена. Ребро к вершине, уже снятой со стека, игнорируется — она принадлежит завершённой компоненте, а попасть из неё обратно мы не можем. Поэтому low обновляется по ребру только при on_stack[w]. При возврате из потомка родитель берёт min(low[parent], low[child]). Для графа в 10^5 вершин цепочка рёбер даст глубину рекурсии 10^5, поэтому обход переписан на явный стек кадров (вершина, индекс следующего ребра). Проверка здесь независимая: две вершины в одной компоненте тогда и только тогда, когда достижимы друг из друга (транзитивное замыкание алгоритмом Флойда—Уоршелла на малых случайных графах).'
+- p: 'Вершины кладутся на отдельный стек в момент входа и остаются там, пока их компонента не определена. Инвариант: вершины одной компоненты лежат на стеке подряд, выше её корня. Если из поддерева v есть ребро в вершину w, которая ещё на стеке и вошла раньше, значит из v можно вернуться «вверх» — v не корень, и low[v] ≤ index[w] < index[v].'
+- p: |-
+    Правила обновления low:
+
+    - ребро v → w в непосещённую w: обходим w, после возврата low[v] = min(low[v], low[w]);
+    - ребро в w, которая на стеке: low[v] = min(low[v], index[w]);
+    - ребро в w, уже снятую со стека: игнорируем — w принадлежит завершённой компоненте, из которой в v вернуться нельзя (иначе они были бы одной компонентой).
+- h: Ход на примере
+- diagram: |
+    flowchart TB
+      V0["0: index 0, low 0"] --> V1["1: index 1, low 0"]
+      V1 --> V2["2: index 2, low 0"]
+      V2 -.->|"0 ещё на стеке"| V0
+      V1 --> V3["3: index 3, low 3"]
+      V3 --> V4["4: index 4, low 4"]
+  caption: 'Дерево DFS для рёбер 0→1, 1→2, 2→0, 1→3, 3→4. Пунктир — обратное ребро: оно опускает low вершин 2 и 1 до 0.'
+- p: |-
+    | Событие | Стек после | Компонента |
+    |---|---|---|
+    | вход в 0, 1, 2 | 0 1 2 | — |
+    | 2→0: low[2] = 0 | 0 1 2 | — |
+    | вход в 3, 4 | 0 1 2 3 4 | — |
+    | 4: low = index | 0 1 2 3 | [4] |
+    | 3: low = index | 0 1 2 | [3] |
+    | 0: low = index | пусто | [0, 1, 2] |
+- p: 'Компоненты выходят в порядке [4], [3], [0, 1, 2] — это обратный топологический порядок графа конденсации. Его удобно использовать сразу, например в 2-SAT.'
+- h: Без рекурсии
+- p: 'Цепочка 0→1→…→n−1 даёт глубину DFS n = 10⁵, а лимит рекурсии Python — около 1000. Поэтому рекурсия заменена явным стеком кадров work: кадр (v, i) значит «у вершины v следующим смотрим ребро номер i». Когда рёбра v закончились, кадр снимается, и low[v] передаётся родителю — его кадр теперь на вершине work.'
 - h: Код
-- code: "import random\n\n\ndef scc(n, edges):\n    g = [[] for _ in range(n)]\n    for u, v in edges:\n        g[u].append(v)\n    index = [-1] * n\n    low = [0] * n\n    on = [False] * n\n    stack, res, t = [], [], 0\n    for s in range(n):\n        if index[s] != -1:\n            continue\n        work = [(s, 0)]\n        while work:\n            v, i = work.pop()\n            if i == 0:\n                index[v] = low[v] = t\n                t += 1\n                stack.append(v)\n                on[v] = True\n            if i < len(g[v]):\n                work.append((v, i + 1))\n                w = g[v][i]\n                if index[w] == -1:\n                    work.append((w, 0))\n                elif on[w]:\n                    low[v] = min(low[v], index[w])\n            else:\n                if low[v] == index[v]:\n                    comp = []\n                    while True:\n                        w = stack.pop()\n                        on[w] = False\n                \
-    \        comp.append(w)\n                        if w == v:\n                            break\n                    res.append(sorted(comp))\n                if work:\n                    p = work[-1][0]\n                    low[p] = min(low[p], low[v])\n    return sorted(res)\n\n\ndef brute(n, edges):\n    r = [[i == j for j in range(n)] for i in range(n)]\n    for u, v in edges:\n        r[u][v] = True\n    for k in range(n):\n        for i in range(n):\n            for j in range(n):\n                if r[i][k] and r[k][j]:\n                    r[i][j] = True\n    seen, out = set(), []\n    for i in range(n):\n        if i not in seen:\n            comp = [j for j in range(n) if r[i][j] and r[j][i]]\n            seen.update(comp)\n            out.append(comp)\n    return sorted(out)\n\n\nassert scc(5, [(0, 1), (1, 2), (2, 0), (1, 3), (3, 4)]) == [[0, 1, 2], [3], [4]]\nassert scc(3, []) == [[0], [1], [2]]\nassert len(scc(100000, [(i, i + 1) for i in range(99999)])) == 100000\nfor _\
-    \ in range(3000):\n    n = random.randint(1, 7)\n    e = [(random.randrange(n), random.randrange(n)) for _ in range(random.randint(0, 12))]\n    assert scc(n, e) == brute(n, e), (n, e)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    def scc(n, edges):
+        g = [[] for _ in range(n)]
+        for u, v in edges:
+            g[u].append(v)
+        index = [-1] * n
+        low = [0] * n
+        on = [False] * n
+        stack, res, t = [], [], 0
+        for s in range(n):
+            if index[s] != -1:
+                continue
+            work = [(s, 0)]
+            while work:
+                v, i = work.pop()
+                if i == 0:  # первый вход в v
+                    index[v] = low[v] = t
+                    t += 1
+                    stack.append(v)
+                    on[v] = True
+                if i < len(g[v]):
+                    work.append((v, i + 1))
+                    w = g[v][i]
+                    if index[w] == -1:
+                        work.append((w, 0))
+                    elif on[w]:
+                        low[v] = min(low[v], index[w])
+                else:  # все рёбра v просмотрены
+                    if low[v] == index[v]:
+                        comp = []
+                        while True:
+                            w = stack.pop()
+                            on[w] = False
+                            comp.append(w)
+                            if w == v:
+                                break
+                        res.append(sorted(comp))
+                    if work:
+                        p = work[-1][0]
+                        low[p] = min(low[p], low[v])
+        return sorted(res)
+
+
+    def brute(n, edges):
+        # транзитивное замыкание (Флойд — Уоршелл) на маленьких графах
+        r = [[i == j for j in range(n)] for i in range(n)]
+        for u, v in edges:
+            r[u][v] = True
+        for k in range(n):
+            for i in range(n):
+                for j in range(n):
+                    if r[i][k] and r[k][j]:
+                        r[i][j] = True
+        seen, out = set(), []
+        for i in range(n):
+            if i not in seen:
+                comp = [j for j in range(n) if r[i][j] and r[j][i]]
+                seen.update(comp)
+                out.append(comp)
+        return sorted(out)
+
+
+    example = [(0, 1), (1, 2), (2, 0), (1, 3), (3, 4)]
+    assert scc(5, example) == [[0, 1, 2], [3], [4]]
+    assert scc(3, []) == [[0], [1], [2]]
+    assert len(scc(100000, [(i, i + 1) for i in range(99999)])) == 100000
+    for _ in range(3000):
+        n = random.randint(1, 7)
+        m = random.randint(0, 12)
+        e = [(random.randrange(n), random.randrange(n)) for _ in range(m)]
+        assert scc(n, e) == brute(n, e), (n, e)
+    print("ok")
   lang: python
   runnable: true
-  expect: 'ok
-
-    '
+  expect: |
+    ok
 - h: Сложность
-- p: Время O(V + E), память O(V + E).
-- warning: Не обновляйте low по ребру к вершине, которая уже не на стеке (это ребро в другую завершённую компоненту), и не забудьте передать low потомка родителю при возврате. Рекурсивная версия падает по глубине на длинных цепочках.
+- p: |-
+    | Алгоритм | Время | Обходов DFS |
+    |---|---|---|
+    | Попарная достижимость | O(V·(V+E)) | V |
+    | Косарайю | O(V + E) | 2, нужен обратный граф |
+    | Тарьян | O(V + E) | 1 |
+- p: 'Память O(V + E): список смежности, массивы index/low/on и два стека. Каждое ребро просматривается один раз, каждая вершина один раз кладётся на стек и один раз снимается.'
+- warning: 'Типичные ошибки: обновлять low по ребру в вершину, уже снятую со стека (тогда соседние компоненты склеятся); забыть передать low потомка родителю при возврате; брать low[w] вместо index[w] для ребра в вершину на стеке — для поиска SCC это работает, но для мостов и точек сочленения уже нет, поэтому лучше привыкнуть к index[w].'
+- info: 'Уточняющие вопросы: построить граф конденсации (DAG компонент) и найти в нём топологический порядок; минимальное число рёбер, чтобы граф стал сильно связным (max(источники, стоки) в конденсации, если компонент больше одной); 2-SAT через SCC импликационного графа.'
 sources:
 - https://en.wikipedia.org/wiki/Tarjan%27s_strongly_connected_components_algorithm
 - https://cp-algorithms.com/graph/strongly-connected-components.html

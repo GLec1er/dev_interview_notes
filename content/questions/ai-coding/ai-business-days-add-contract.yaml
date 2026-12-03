@@ -22,7 +22,7 @@ question:
   lang: python
 - p: Реализуйте функцию и объясните, какие тесты опровергают патч «прибавь n дней, затем сдвинь на понедельник».
 answer:
-- p: 'Календарная арифметика — класс задач, где «очевидное» решение почти правильное: прибавить N дней и перескочить выходные. Оно верно для `+1` от пятницы и неверно для большинства остальных входов. Лучший ход при работе с ассистентом: записать контракт на границах (старт в выходной, `N=0`, праздник внутри счёта), а потом сравнить с наивной формулой.'
+- p: 'Календарная арифметика — класс задач, где «очевидное» решение почти правильное: прибавить N дней и перескочить выходные. Оно верно для `+1` от пятницы и для коротких сдвигов внутри недели, но ошибается, как только между стартом и финишем оказываются выходные или праздник, а также на `N=0` из выходного. Лучший ход при работе с ассистентом: записать контракт на границах (старт в выходной, `N=0`, праздник внутри счёта), а потом сравнить с наивной формулой.'
 - h: Контракт вместо расплывчатой фразы
 - p: '- Модель: `n` шагов вперёд, каждый шаг — до ближайшего рабочего дня. Выходные и праздники в счёт не входят.
 
@@ -33,8 +33,28 @@ answer:
     - Праздники задаются множеством дат; проверка принадлежности O(1).
 
     - Сложность O(n + пропущенные дни), память O(1); для больших `n` можно считать недели арифметически, но это уже оптимизация со своими граничными тестами.'
+- h: Где наивная формула расходится с контрактом
+- p: 'Декабрь 2026: 2-е — среда, 4-е — пятница, 5-е — суббота, 7-е — понедельник.
+
+
+    | Вход | Контракт | «+n, затем сдвиг» |
+
+    |---|---|---|
+
+    | Пт 04.12 +1 | Пн 07.12 | Пн 07.12 |
+
+    | Сб 05.12 +1 | Пн 07.12 | Пн 07.12 |
+
+    | Пн 07.12 +6 | Вт 15.12 | Пн 14.12 |
+
+    | Ср 02.12 +2, праздник 03.12 | Пн 07.12 | Пт 04.12 |
+
+    | Сб 05.12 +0 | Сб 05.12 | Пн 07.12 |
+
+    | Пт 04.12 −1 | `ValueError` | Чт 03.12 |'
+- p: 'Первые две строки совпадают, поэтому наивный патч проходит «пример из задачи». Расхождения начинаются, как только между стартом и финишем есть выходные или праздники: наивная формула считает их как рабочие дни и лишь в конце сдвигает результат.'
 - h: Сначала падающий тест
-- p: 'На исходнике все тесты на новую функцию красные (`NameError`). `test_weekday_assumptions` защищает сами тесты: он проверяет, что выбранные даты действительно пятница, суббота и понедельник, иначе разбирать «неверные» ожидания пришлось бы вручную. Календарные даты в таких тестах всегда сверяйте запуском.'
+- p: 'На исходнике все тесты на новую функцию красные (`NameError`). `test_weekday_assumptions` защищает сами тесты: он проверяет, что выбранные даты действительно среда, пятница, суббота и понедельник, иначе разбирать «неверные» ожидания пришлось бы вручную. Календарные даты в таких тестах всегда сверяйте запуском.'
 - h: Минимальный патч
 - p: Цикл по одному дню отражает определение и очевиден на ревью; число итераций ограничено `n` плюс число выходных и праздников между датами. Проверка `n < 0` стоит до цикла.
 - code: "from datetime import date, timedelta\n\n\ndef add_days(d, n):\n    return d + timedelta(days=n)\n\n\ndef is_weekend(d):\n    return d.weekday() >= 5\n\n\ndef add_business_days(d, n, holidays=frozenset()):\n    if n < 0:\n        raise ValueError(\"n must be >= 0\")\n    while n > 0:\n        d = add_days(d, 1)\n        if not is_weekend(d) and d not in holidays:\n            n -= 1\n    return d\n"
@@ -47,7 +67,7 @@ answer:
 - p: 'Скрипт ниже последовательно загружает исходник, верный и неверный патч и прогоняет одни и те же тесты: исходник падает ровно на новых требованиях, верный патч проходит всё, неверный падает на названном тесте.'
 - code: "def load(src):\n    ns = {}\n    exec(src, ns)\n    return ns\n\n\ndef failed(src, tests):\n    ns = load(src)\n    exec(tests, ns)\n    bad = set()\n    for name, fn in list(ns.items()):\n        if name.startswith(\"test_\") and callable(fn):\n            try:\n                fn()\n            except Exception:\n                bad.add(name)\n    return bad\n\n# --- исходный модуль\nORIG = r'''\nfrom datetime import date, timedelta\n\n\ndef add_days(d, n):\n    return d + timedelta(days=n)\n\n\ndef is_weekend(d):\n    return d.weekday() >= 5\n'''\n\n# --- верный патч\nGOOD = r'''\nfrom datetime import date, timedelta\n\n\ndef add_days(d, n):\n    return d + timedelta(days=n)\n\n\ndef is_weekend(d):\n    return d.weekday() >= 5\n\n\ndef add_business_days(d, n, holidays=frozenset()):\n    if n < 0:\n        raise ValueError(\"n must be >= 0\")\n    while n > 0:\n        d = add_days(d, 1)\n        if not is_weekend(d) and d not in holidays:\n            n -= 1\n    return d\n'''\n\
     \n# --- неверный патч ассистента\nBAD = r'''\nfrom datetime import date, timedelta\n\n\ndef add_days(d, n):\n    return d + timedelta(days=n)\n\n\ndef is_weekend(d):\n    return d.weekday() >= 5\n\n\ndef add_business_days(d, n, holidays=frozenset()):\n    d = add_days(d, n)\n    while is_weekend(d) or d in holidays:\n        d = add_days(d, 1)\n    return d\n'''\n\n# --- тесты, определяющие готовность\nTESTS = r'''\nfrom datetime import date\n\n\ndef raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\nFRI = date(2026, 12, 4)\nSAT = date(2026, 12, 5)\nMON = date(2026, 12, 7)\nWED = date(2026, 12, 2)\n\n\ndef test_weekday_assumptions():\n    assert (WED.weekday(), FRI.weekday(), SAT.weekday(), MON.weekday()) == (2, 4, 5, 0)\n\n\ndef test_friday_plus_one():\n    assert add_business_days(FRI, 1) == MON\n\n\ndef test_start_on_weekend():\n    assert add_business_days(SAT, 1) == MON\n\n\ndef test_skips_weekend_in_count():\n\
-    \    assert add_business_days(MON, 6) == date(2026, 12, 15)\n\n\ndef test_holiday_skipped():\n    assert add_business_days(WED, 2, {date(2026, 12, 3)}) == MON\n\n\ndef test_zero_keeps_weekend_date():\n    assert add_business_days(SAT, 0) == SAT\n\n\ndef test_negative_rejected():\n    assert raises(ValueError, add_business_days, FRI, -1)\n'''\n\nassert failed(ORIG, TESTS) == {'test_skips_weekend_in_count', 'test_start_on_weekend', 'test_negative_rejected', 'test_zero_keeps_weekend_date', 'test_friday_plus_one', 'test_holiday_skipped'}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {'test_zero_keeps_weekend_date', 'test_negative_rejected', 'test_skips_weekend_in_count', 'test_holiday_skipped'}\nprint(\"ok\")\n"
+    \    assert add_business_days(MON, 6) == date(2026, 12, 15)\n\n\ndef test_holiday_skipped():\n    assert add_business_days(WED, 2, {date(2026, 12, 3)}) == MON\n\n\ndef test_zero_keeps_weekend_date():\n    assert add_business_days(SAT, 0) == SAT\n\n\ndef test_negative_rejected():\n    assert raises(ValueError, add_business_days, FRI, -1)\n'''\n\nassert failed(ORIG, TESTS) == {\n    'test_friday_plus_one',\n    'test_holiday_skipped',\n    'test_negative_rejected',\n    'test_skips_weekend_in_count',\n    'test_start_on_weekend',\n    'test_zero_keeps_weekend_date',\n}\nassert failed(GOOD, TESTS) == set()\nassert failed(BAD, TESTS) == {\n    'test_holiday_skipped',\n    'test_negative_rejected',\n    'test_skips_weekend_in_count',\n    'test_zero_keeps_weekend_date',\n}\nprint(\"ok\")\n"
   lang: python
   runnable: true
   expect: 'ok
@@ -61,6 +81,12 @@ answer:
     - Формула «прибавить и скорректировать» подозрительна: проверьте, что она не пропускает шаги.
 
     - Не появились скрытые зависимости: текущая дата, локаль, таймзона.'
+- h: Уточняющие вопросы интервьюера
+- p: '- **Как быть с переносами, когда суббота рабочая?** Множества `holidays` мало: нужен производственный календарь с двумя списками — нерабочие дни и рабочие выходные. Это вопрос к владельцу задачи, а не деталь реализации.
+
+    - **А если `n` порядка тысяч?** Целые недели считаются арифметикой (`n // 5` недель по 7 дней), остаток — коротким циклом, а праздники внутри диапазона докручиваются отдельно (их число ищется `bisect` по отсортированному списку, и каждый праздник требует ещё одного шага). В научном стеке есть готовое `numpy.busday_offset` с `weekmask` и `holidays`.
+
+    - **Что с обратным счётом?** Это отдельный контракт: из понедельника `−1` — пятница, а старт в выходной снова требует решения. Поэтому сейчас `n < 0` — явная ошибка, а не молчаливый сдвиг назад.'
 - info: 'Промпт после уточнения: «Добавь add_business_days(d, n, holidays=frozenset()) в dates.py: n шагов вперёд, каждый шаг на ближайший не выходной и не праздничный день; n=0 возвращает d без изменений; n<0 — ValueError. Старые функции не трогай. Тесты приложены».'
 - warning: 'Типичная ошибка — принять функцию, потому что она дала правильный дедлайн на одном примере из задачи. Для календарей один пример почти ничего не доказывает; обязательны границы: выходные, праздники, нулевой сдвиг, длинный интервал.'
 sources:

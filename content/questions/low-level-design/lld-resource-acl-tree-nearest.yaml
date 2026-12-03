@@ -17,25 +17,117 @@ question:
 
     - Пример: `/a` deny `read` для `eng`, `/a/pub` allow `read` для `eng` -> `/a/pub/f` читается, `/a/f` нет.'
 answer:
-- p: 'Проверка проходит цепочку предков от ресурса к корню и на каждом узле собирает эффекты записей, подходящих субъекту и праву. Первый узел с непустым набором решает: запрет сильнее разрешения. Узел с флагом обрыва наследования завершает подъём. Время O(глубина × записи на узле).'
+- p: 'Проверка поднимается от ресурса к корню и на каждом узле собирает эффекты записей, подходящих субъекту (пользователь или одна из его групп) и праву (совпадает или `*`). Решает первый узел с непустым набором: есть `deny` — отказ, иначе разрешение. Узел с обрывом наследования ещё учитывается, но подъём на нём заканчивается; ничего не нашли — отказ. Время O(глубина × записи на узле).'
+- h: Подъём по дереву
+- diagram: |
+    flowchart TB
+      F["/a/secret/f<br/>записей нет"] -->|вверх| S["/a/secret<br/>bob: deny read"]
+      S -->|вверх| A["/a<br/>eng: allow read"]
+      A -->|вверх| R["/<br/>записей нет"]
+  caption: 'Для bob подъём останавливается на /a/secret: там есть его deny. Для amy из eng на /a/secret подходящих записей нет, решает /a — allow.'
+- p: |-
+    Решения для примера из условия:
+
+    | Кто | Путь | Право | Решил узел | Итог |
+    |---|---|---|---|---|
+    | bob (eng) | /a/x | read | /a | allow |
+    | bob (eng) | /a/secret/f | read | /a/secret | deny |
+    | amy (eng) | /a/secret/f | read | /a | allow |
+    | amy (без групп) | /a/x | read | — | deny |
+    | amy (eng) | /a/x | write | — | deny |
+- p: 'Второй пример показывает обратное направление: `deny read` для `eng` на `/a` и `allow read` для `eng` на `/a/pub`. Файл `/a/pub/f` читается — ближайший узел `/a/pub` разрешает; `/a/f` — нет. Если на `/a/pub` добавить ещё `deny read` для самого пользователя, на одном узле окажутся allow и deny, и победит запрет.'
 - h: Состояние и инварианты
-- p: 'Записи хранятся словарём «узел -> список записей», обрывы — множеством узлов. Решение зависит только от этих данных и аргументов. Инвариант семантики: результат определяется первым узлом на пути вверх, где есть релевантные записи; удаление записей на более глубоких узлах может изменить ответ, а на более высоких — только если ниже ничего не найдено. Это свойство «ближайший побеждает» нужно уметь формулировать и проверять тестами.'
-- h: Решения и компромиссы
-- p: 'Правило «ближайший побеждает» удобно администраторам: делегирование (`/a/pub` открыть по-другому) выражается одной записью. Альтернатива «запрет побеждает на любом уровне» проще для безопасности, но не позволяет исключений — в основе решений AWS IAM и ролевых систем. Нужно выбрать модель осознанно и объяснить. Обрыв наследования нужен для «корзин» вроде `/home/bob`, где родительские правила неуместны. Явное «объяснение» решения (какой узел и запись решили) облегчает отладку жалоб «почему у меня нет доступа».'
-- h: Типичные ошибки
-- p: 'Собирать записи со всех предков и объединять — тогда ближайшее правило не побеждает. Забыть группы пользователя. Не нормализовать путь: `//a/b/` и `/a/b` дают разные ключи. Учитывать запись узла, на котором стоит обрыв, неправильно (должна учитываться), а записи выше — нет. Корень `/` — тоже узел, и правила на нём работают. Вариации: права на уровне «чтение/запись/админ» с иерархией, срок действия записей, кэширование решения по пути, массовая проверка списка файлов в одном подъёме.'
-- h: Тесты
-- p: Каждый пример из условия; запрет сильнее разрешения на одном узле; обрыв наследования; права с `*`; нормализация путей; отказ по умолчанию; корневые записи.
+- p: 'Записи — словарь «нормализованный путь → список `(who, perm, effect)`», обрывы — множество путей. Нормализация `//a//b/` → `/a/b` выполняется при записи и при проверке, иначе одна и та же папка получит два ключа. Инвариант семантики: результат определяет первый узел на пути вверх с релевантными записями. Поэтому запись на узле ближе к ресурсу может изменить ответ всегда, а запись выше — только если на пути ниже нет подходящих записей и обрыва наследования. Корень `/` — обычный узел, правила на нём работают.'
+- h: Компромиссы модели
+- p: |-
+    | Модель | Исключение | Плюс | Минус |
+    |---|---|---|---|
+    | Ближайший побеждает | запись ниже | гибкость | allow ниже снимает запрет |
+    | Запрет на любом уровне | невозможно | простой аудит | нет исключений |
+- p: 'Правило «ближайший побеждает» удобно администраторам: открыть `/a/pub` при закрытой `/a` — одна запись. Похожим образом Windows упорядочивает ACE: явные записи узла проверяются раньше унаследованных. Модель «запрет сильнее на любом уровне» (так оценивает политики AWS IAM) безопаснее для аудита, но исключений не допускает. Обрыв наследования нужен для личных папок вроде `/home/bob`, где правила родителя неуместны. Полезно возвращать не только bool, но и объяснение: какой узел и какая запись решили — так разбираются жалобы «почему нет доступа».'
 - h: Реализация и тесты
-- code: "def norm(path): return \"/\" + \"/\".join(p for p in path.split(\"/\") if p)\nclass Acl:\n    def __init__(self): self.e, self.block = {}, set()\n    def grant(self, path, who, perm, effect=\"allow\"):\n        if effect not in (\"allow\", \"deny\"): raise ValueError(effect)\n        self.e.setdefault(norm(path), []).append((who, perm, effect))\n    def stop_inherit(self, path): self.block.add(norm(path))\n    def check(self, user, groups, path, perm):\n        who, parts = {user, *groups}, [p for p in path.split(\"/\") if p]\n        for i in range(len(parts), -1, -1):\n            node = \"/\" + \"/\".join(parts[:i])\n            hits = {eff for w, pm, eff in self.e.get(node, ()) if w in who and pm in (perm, \"*\")}\n            if \"deny\" in hits: return False\n            if \"allow\" in hits: return True\n            if node in self.block: break\n        return False\na = Acl()\na.grant(\"/a\", \"eng\", \"read\"); a.grant(\"/a/secret\", \"bob\", \"read\", \"deny\")\nassert\
-    \ a.check(\"bob\", [\"eng\"], \"/a/x\", \"read\") and not a.check(\"bob\", [\"eng\"], \"/a/secret/f\", \"read\")\nassert a.check(\"amy\", [\"eng\"], \"/a/secret/f\", \"read\") and not a.check(\"amy\", [\"eng\"], \"/a/x\", \"write\")\nassert not a.check(\"amy\", [], \"/a/x\", \"read\") and not a.check(\"amy\", [\"eng\"], \"/b\", \"read\")\na = Acl(); a.grant(\"/a\", \"eng\", \"read\", \"deny\"); a.grant(\"/a/pub\", \"eng\", \"read\")\nassert a.check(\"u\", [\"eng\"], \"/a/pub/f\", \"read\") and not a.check(\"u\", [\"eng\"], \"/a/f\", \"read\")\na.grant(\"/a/pub\", \"u\", \"read\", \"deny\"); assert not a.check(\"u\", [\"eng\"], \"/a/pub/f\", \"read\")\nassert a.check(\"w\", [\"eng\"], \"//a//pub/\", \"read\")\na = Acl(); a.grant(\"/\", \"all\", \"*\"); a.grant(\"/home/bob\", \"bob\", \"*\"); a.stop_inherit(\"/home/bob\")\nassert a.check(\"x\", [\"all\"], \"/docs/f\", \"write\") and a.check(\"bob\", [\"all\"], \"/home/bob/f\", \"write\")\nassert not a.check(\"x\", [\"all\"], \"/home/bob/f\"\
-    , \"read\") and a.check(\"x\", [\"all\"], \"/home/amy\", \"read\")\nb = Acl(); b.grant(\"/\", \"all\", \"read\"); b.grant(\"/priv\", \"all\", \"read\", \"deny\"); b.grant(\"/priv\", \"ann\", \"read\")\nassert not b.check(\"ann\", [\"all\"], \"/priv/f\", \"read\")\ntry: b.grant(\"/\", \"x\", \"read\", \"maybe\"); assert False\nexcept ValueError: pass\nprint(\"ok\")\n"
+- code: |
+    def norm(path):
+        return "/" + "/".join(p for p in path.split("/") if p)
+
+
+    class Acl:
+        def __init__(self):
+            self.entries, self.block = {}, set()  # path -> [(who, perm, effect)]
+
+        def grant(self, path, who, perm, effect="allow"):
+            if effect not in ("allow", "deny"):
+                raise ValueError(effect)
+            self.entries.setdefault(norm(path), []).append((who, perm, effect))
+
+        def stop_inherit(self, path):
+            self.block.add(norm(path))
+
+        def check(self, user, groups, path, perm):
+            who = {user, *groups}
+            parts = [p for p in path.split("/") if p]
+            for i in range(len(parts), -1, -1):          # от ресурса к корню
+                node = "/" + "/".join(parts[:i])
+                hits = {eff for w, pm, eff in self.entries.get(node, ())
+                        if w in who and pm in (perm, "*")}
+                if "deny" in hits:
+                    return False                         # на узле запрет сильнее
+                if "allow" in hits:
+                    return True
+                if node in self.block:
+                    break                                # выше не смотрим
+            return False                                 # отказ по умолчанию
+
+
+    a = Acl()
+    a.grant("/a", "eng", "read")
+    a.grant("/a/secret", "bob", "read", "deny")
+    assert a.check("bob", ["eng"], "/a/x", "read")
+    assert not a.check("bob", ["eng"], "/a/secret/f", "read")
+    assert a.check("amy", ["eng"], "/a/secret/f", "read")
+    assert not a.check("amy", ["eng"], "/a/x", "write")
+    assert not a.check("amy", [], "/a/x", "read")
+    assert not a.check("amy", ["eng"], "/b", "read")
+
+    a = Acl()
+    a.grant("/a", "eng", "read", "deny"); a.grant("/a/pub", "eng", "read")
+    assert a.check("u", ["eng"], "/a/pub/f", "read")         # ближайший разрешает
+    assert not a.check("u", ["eng"], "/a/f", "read")
+    a.grant("/a/pub", "u", "read", "deny")                   # тот же узел: deny сильнее
+    assert not a.check("u", ["eng"], "/a/pub/f", "read")
+    assert a.check("w", ["eng"], "//a//pub/", "read")        # нормализация пути
+
+    a = Acl()
+    a.grant("/", "all", "*"); a.grant("/home/bob", "bob", "*")
+    a.stop_inherit("/home/bob")
+    assert a.check("x", ["all"], "/docs/f", "write")
+    assert a.check("bob", ["all"], "/home/bob/f", "write")   # запись узла с обрывом
+    assert not a.check("x", ["all"], "/home/bob/f", "read")  # выше обрыва не смотрим
+    assert a.check("x", ["all"], "/home/amy", "read")
+
+    b = Acl()
+    b.grant("/", "all", "read"); b.grant("/priv", "all", "read", "deny")
+    b.grant("/priv", "ann", "read")
+    assert not b.check("ann", ["all"], "/priv/f", "read")
+    try:
+        b.grant("/", "x", "read", "maybe"); assert False
+    except ValueError:
+        pass
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok
 
     '
-- warning: 'Не объединяйте записи всех предков и не решайте по порядку добавления: ближайший узел должен побеждать, а запрет на одном узле — сильнее разрешения. Не забывайте группы пользователя и нормализацию путей. Запись узла с обрывом наследования ещё действует, записи выше — нет.'
+- warning: 'Не объединяйте записи всех предков в одно множество и не решайте по порядку добавления: тогда ближайшее правило не побеждает, и `allow` на `/a/pub` бесполезен. Не забывайте группы пользователя и нормализацию путей. Обрыв наследования отсекает только узлы выше: записи самого узла с обрывом действуют.'
+- h: Вопросы интервьюера
+- p: |-
+    - Иерархия прав (`admin` ⊃ `write` ⊃ `read`): как проверять, не дублируя записи?
+    - Как проверить доступ к списку из тысячи файлов одной папки за один подъём (общий префикс пути)?
+    - Кэш решений по пути и его инвалидация при `grant` на предке.
+    - Срок действия записей и аудит: кто и когда выдал право.
+    - Переименование и перенос поддеревьев: ключи-пути меняются, а id узлов — нет.
 sources:
 - https://docs.python.org/3/library/stdtypes.html#str.split
 - https://docs.python.org/3/tutorial/datastructures.html#sets
+- https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html

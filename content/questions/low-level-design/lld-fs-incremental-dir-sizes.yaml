@@ -19,18 +19,175 @@ question:
 answer:
 - p: Каждый узел хранит родителя и размер поддерева. Изменение файла на `delta` прибавляет `delta` ко всем предкам по цепочке родителей. Удаление узла — вычитание его размера у предков и отцепление. Перемещение — вычитание у старой цепочки, добавление к новой и смена родителя. Всё O(глубина).
 - h: Состояние и инварианты
-- p: 'Узел: `parent`, `kids` (словарь для каталога, `None` для файла), `size`. Главный инвариант: `size` каталога равен сумме `size` его детей, а `size` файла — собственный размер. Все операции сохраняют его, меняя размер ровно у цепочки предков изменённого узла. Это и есть «инкрементальная поддержка агрегата»: платим O(глубина) на запись, чтобы читать за O(глубина).'
+- p: 'Узел: `parent`, `kids` (словарь для каталога, `None` для файла), `size`. Главный инвариант: `size` каталога равен сумме `size` его детей, а `size` файла — собственный размер. Все операции сохраняют его, меняя размер ровно у цепочки предков изменённого узла. Это и есть «инкрементальная поддержка агрегата»: платим O(глубина) на запись, чтобы читать за O(глубина) (поиск узла по пути; сам размер готов).'
+- diagram: |
+    flowchart TB
+      R["/ : 16 → 9"] --> A["a : 15 → 8"]
+      R --> Z["z : 1"]
+      A --> B["b : 10 → 3"]
+      A --> Y["y : 5"]
+      B --> X["файл x : 10 → 3"]
+  caption: '`put("/a/b/x", 3)`: дельта −7 проходит только по цепочке x → b → a → /. Соседи `y` и `z` не трогаются, сколько бы файлов ни было в дереве.'
 - h: Перемещение и циклы
 - p: 'Перемещение каталога в собственный потомок разорвало бы дерево в цикл: проверка идёт подъёмом по родителям назначения до корня, и если встретился перемещаемый узел — ошибка. Проверка должна идти до любых изменений. Все остальные проверки (занятость имени, наличие родителя) тоже выполняются до мутации, чтобы отказ не оставлял половинчатого состояния.'
+- p: |-
+    Сам перенос — две прогонки по цепочкам предков и смена родителя; файлы внутри каталога не обходятся. Пример `mv("/a/b", "/b2")`, где `b` весит 3:
+
+    | Шаг | du / | du /a | du /b2 |
+    |---|---|---|---|
+    | до | 9 | 8 | — |
+    | вычесть 3 у a и / | 6 | 5 | — |
+    | переподвесить узел | 6 | 5 | 3 |
+    | прибавить 3 у / | 9 | 5 | 3 |
+
+    Общие предки (здесь корень) получают −3 и +3; оптимизация — останавливать обе прогонки на ближайшем общем предке.
 - h: Альтернативы
-- p: 'Ленивая инвалидация: помечать предков «грязными» и пересчитывать при чтении (дешёвая запись, дорогое первое чтение). Дерево Фенвика по обходу Эйлера — для статичных деревьев. В реальных ФС кэшированные агрегаты ведут для квот. При многопоточности обновление цепочки предков должно быть атомарным: порядок блокировок снизу вверх, чтобы не получить взаимные блокировки.'
+- p: 'Ленивая инвалидация: помечать предков «грязными» и пересчитывать при чтении (дешёвая запись, дорогое первое чтение). Дерево Фенвика по обходу Эйлера — для статичных деревьев. В реальных ФС кэшированные агрегаты ведут для квот. При многопоточности обновление цепочки предков должно быть атомарным: нужен единый порядок захвата блокировок (например, от предка к потомку), а `mv`, который трогает сразу две цепочки, проще сериализовать отдельной блокировкой на перемещения — похожим образом ядро Linux сериализует межкаталожные `rename`.'
 - h: Тесты
 - p: Размеры после серии `put`, перезаписи файла с другим размером, `rm` каталога, `mv` в другой каталог; перемещение внутрь себя отвергается без изменений; случайный прогон с полным пересчётом обходом дерева после каждой операции.
 - h: Реализация и тесты
-- code: "import random\nclass Node:\n    __slots__ = (\"parent\", \"kids\", \"size\")\n    def __init__(self, parent, is_dir): self.parent, self.kids, self.size = parent, ({} if is_dir else None), 0\nclass FS:\n    def __init__(self): self.root = Node(None, True)\n    def _find(self, path):\n        n = self.root\n        for p in filter(None, path.split(\"/\")):\n            if n.kids is None or p not in n.kids: raise KeyError(path)\n            n = n.kids[p]\n        return n\n    def _split(self, path):\n        head, _, name = path.rstrip(\"/\").rpartition(\"/\")\n        if not name: raise ValueError(\"root\")\n        d = self._find(head)\n        if d.kids is None: raise NotADirectoryError(head)\n        return d, name\n    @staticmethod\n    def _bump(n, delta):\n        while n: n.size += delta; n = n.parent\n    def mkdir(self, path):\n        d, name = self._split(path)\n        if name in d.kids: raise FileExistsError(path)\n        d.kids[name] = Node(d, True)\n    def put(self,\
-    \ path, size):\n        d, name = self._split(path)\n        f = d.kids.get(name)\n        if f is not None and f.kids is not None: raise IsADirectoryError(path)\n        if f is None: f = d.kids[name] = Node(d, False)\n        self._bump(d, size - f.size); f.size = size\n    def du(self, path): return self._find(path).size\n    def rm(self, path):\n        d, name = self._split(path)\n        if name not in d.kids: raise KeyError(path)\n        self._bump(d, -d.kids[name].size); del d.kids[name]\n    def mv(self, src, dst):\n        sd, sname = self._split(src)\n        if sname not in sd.kids: raise KeyError(src)\n        node, (dd, dname) = sd.kids[sname], self._split(dst)\n        if dname in dd.kids: raise FileExistsError(dst)\n        a = dd\n        while a:\n            if a is node: raise ValueError(\"move into itself\")\n            a = a.parent\n        self._bump(sd, -node.size); del sd.kids[sname]\n        node.parent = dd; dd.kids[dname] = node; self._bump(dd, node.size)\n\
-    def total(n): return n.size if n.kids is None else sum(total(k) for k in n.kids.values())\ndef check(n):\n    assert n.size == total(n)\n    for k in (n.kids or {}).values(): assert k.parent is n; check(k)\nfs = FS(); fs.mkdir(\"/a\"); fs.mkdir(\"/a/b\"); fs.put(\"/a/b/x\", 10); fs.put(\"/a/y\", 5); fs.put(\"/z\", 1)\nassert (fs.du(\"/\"), fs.du(\"/a\"), fs.du(\"/a/b\"), fs.du(\"/a/y\")) == (16, 15, 10, 5)\nfs.put(\"/a/b/x\", 3); assert fs.du(\"/a\") == 8 and fs.du(\"/\") == 9\nfs.mv(\"/a/b\", \"/b2\"); assert (fs.du(\"/a\"), fs.du(\"/b2\"), fs.du(\"/\")) == (5, 3, 9)\nfor bad in [lambda: fs.mv(\"/b2\", \"/b2/inner\"), lambda: fs.mv(\"/a\", \"/z\"), lambda: fs.rm(\"/\"), lambda: fs.put(\"/a\", 1)]:\n    try: bad(); assert False\n    except (ValueError, FileExistsError, IsADirectoryError): pass\nassert fs.du(\"/\") == 9; fs.rm(\"/a\"); assert fs.du(\"/\") == 4; check(fs.root)\nrandom.seed(1); fs = FS(); names = [\"/a\", \"/b\", \"/a/c\", \"/b/c\", \"/a/c/d\", \"/b/d\", \"/a/e\"]\nfor\
-    \ _ in range(1500):\n    op = random.choice(\"mpprm\"); p = random.choice(names)\n    try:\n        if op == \"m\": fs.mkdir(p)\n        elif op == \"p\": fs.put(p, random.randint(0, 9))\n        elif op == \"r\": fs.rm(p)\n        else: fs.mv(p, random.choice(names))\n    except (KeyError, NotADirectoryError, IsADirectoryError, FileExistsError, ValueError): pass\n    check(fs.root)\nprint(\"ok\")\n"
+- code: |
+    import random
+
+
+    class Node:
+        __slots__ = ("parent", "kids", "size")
+
+        def __init__(self, parent, is_dir):
+            self.parent, self.size = parent, 0
+            self.kids = {} if is_dir else None   # None — это файл
+
+
+    class FS:
+        def __init__(self):
+            self.root = Node(None, True)
+
+        def _find(self, path):
+            n = self.root
+            for p in filter(None, path.split("/")):
+                if n.kids is None:
+                    raise NotADirectoryError(path)
+                if p not in n.kids:
+                    raise KeyError(path)
+                n = n.kids[p]
+            return n
+
+        def _split(self, path):
+            head, _, name = path.rstrip("/").rpartition("/")
+            if not name:
+                raise ValueError("root")
+            d = self._find(head)
+            if d.kids is None:
+                raise NotADirectoryError(head)
+            return d, name
+
+        @staticmethod
+        def _bump(n, delta):                     # O(глубина): вся цепочка предков
+            while n is not None:
+                n.size += delta
+                n = n.parent
+
+        def mkdir(self, path):
+            d, name = self._split(path)
+            if name in d.kids:
+                raise FileExistsError(path)
+            d.kids[name] = Node(d, True)
+
+        def put(self, path, size):
+            if size < 0:
+                raise ValueError(size)
+            d, name = self._split(path)
+            f = d.kids.get(name)
+            if f is not None and f.kids is not None:
+                raise IsADirectoryError(path)
+            if f is None:
+                f = d.kids[name] = Node(d, False)
+            self._bump(d, size - f.size)         # предкам — только разница
+            f.size = size
+
+        def du(self, path):
+            return self._find(path).size
+
+        def rm(self, path):
+            d, name = self._split(path)
+            if name not in d.kids:
+                raise KeyError(path)
+            self._bump(d, -d.kids[name].size)
+            del d.kids[name]
+
+        def mv(self, src, dst):
+            sd, sname = self._split(src)
+            if sname not in sd.kids:
+                raise KeyError(src)
+            node = sd.kids[sname]
+            dd, dname = self._split(dst)
+            if dname in dd.kids:
+                raise FileExistsError(dst)
+            a = dd                               # все проверки — до мутаций
+            while a is not None:
+                if a is node:
+                    raise ValueError("move into itself")
+                a = a.parent
+            self._bump(sd, -node.size)
+            del sd.kids[sname]
+            node.parent = dd
+            dd.kids[dname] = node
+            self._bump(dd, node.size)
+
+
+    def total(n):
+        if n.kids is None:
+            return n.size
+        return sum(total(k) for k in n.kids.values())
+
+
+    def check(n):                                # инвариант: size == сумма детей
+        assert n.size == total(n)
+        for k in (n.kids or {}).values():
+            assert k.parent is n
+            check(k)
+
+
+    fs = FS()
+    fs.mkdir("/a"); fs.mkdir("/a/b")
+    fs.put("/a/b/x", 10); fs.put("/a/y", 5); fs.put("/z", 1)
+    assert (fs.du("/"), fs.du("/a"), fs.du("/a/b"), fs.du("/a/y")) == (16, 15, 10, 5)
+    fs.put("/a/b/x", 3)
+    assert fs.du("/a") == 8 and fs.du("/") == 9
+    fs.mv("/a/b", "/b2")
+    assert (fs.du("/a"), fs.du("/b2"), fs.du("/")) == (5, 3, 9)
+    bad_calls = [lambda: fs.mv("/b2", "/b2/inner"), lambda: fs.mv("/a", "/z"),
+                 lambda: fs.rm("/"), lambda: fs.put("/a", 1),
+                 lambda: fs.du("/z/q")]
+    for bad in bad_calls:
+        try:
+            bad(); assert False
+        except (ValueError, FileExistsError, IsADirectoryError, NotADirectoryError):
+            pass
+    assert fs.du("/") == 9
+    fs.rm("/a")
+    assert fs.du("/") == 4
+    check(fs.root)
+
+    random.seed(1)
+    fs = FS()
+    names = ["/a", "/b", "/a/c", "/b/c", "/a/c/d", "/b/d", "/a/e"]
+    errs = (KeyError, NotADirectoryError, IsADirectoryError, FileExistsError, ValueError)
+    for _ in range(1500):
+        op, p = random.choice("mpprm"), random.choice(names)
+        try:
+            if op == "m":
+                fs.mkdir(p)
+            elif op == "p":
+                fs.put(p, random.randint(0, 9))
+            elif op == "r":
+                fs.rm(p)
+            else:
+                fs.mv(p, random.choice(names))
+        except errs:
+            pass
+        check(fs.root)
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

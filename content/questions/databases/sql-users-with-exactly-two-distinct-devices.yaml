@@ -6,17 +6,62 @@ companies: []
 question:
 - p: Таблица sessions(user_id int not null, device text) содержит сессии, в том числе NULL и повторы. Найдите пользователей ровно с двумя различными известными устройствами. Пример A,A,B,NULL → подходит; A,NULL → нет; A,B,C → нет. Сортировка по user_id.
 answer:
-- p: Группируйте по user_id и оставьте группы с COUNT(DISTINCT device)=2.
-- h: Ход решения
-- p: COUNT(DISTINCT device) учитывает каждое известное значение один раз и исключает NULL. Поэтому повторные сессии того же устройства не увеличивают показатель, а неизвестное устройство не считается третьим. Пользователь с нулём или одним известным устройством не проходит проверку. Пустая таблица даёт пустой результат, а пользователь без строк не представлен. Если NULL должен считаться отдельным устройством, потребуется иная политика, явно заданная в условии.
-- code: 'CREATE TEMP TABLE sessions(user_id int not null,device text);
+- p: 'Сгруппируйте сессии по `user_id` и оставьте группы с `HAVING count(DISTINCT device) = 2`. `count(DISTINCT …)` считает каждое значение один раз и, как `count(выражение)` и большинство агрегатов, пропускает NULL — поэтому повторы не завышают счётчик, а неизвестное устройство не становится «третьим».'
+- h: Разбор
+- p: |
+    - **Три разных счётчика.** `count(*)` считает строки (сессии), `count(device)` — строки с известным устройством, `count(DISTINCT device)` — различные известные устройства. Задаче нужен только третий.
+    - **Почему HAVING.** Условие относится к группе, а не к строке: на этапе `WHERE` счётчика ещё нет, поэтому фильтр по агрегату ставится после `GROUP BY`.
+    - **Граничные случаи.** Пользователь только с NULL получает 0 и не проходит; пользователь без сессий в таблице просто не представлен; пустая таблица даёт пустой результат.
+    - **«Ровно» против «хотя бы».** `= 2` отсекает пользователя с тремя устройствами; для «не меньше двух» нужно `>= 2`.
+- p: |
+    Счётчики по пользователям на данных из примера:
 
-    INSERT INTO sessions VALUES (1,''A''),(1,''A''),(1,''B''),(1,NULL),(2,''A''),(2,NULL),(3,''A''),(3,''B''),(3,''C'');
-
-    SELECT user_id FROM sessions GROUP BY user_id HAVING count(DISTINCT device)=2 ORDER BY user_id;'
+    | user | сессии | count(*) | count(device) | DISTINCT |
+    |---|---|---|---|---|
+    | 1 | A,A,B,NULL | 4 | 3 | 2 ✔ |
+    | 2 | A,NULL | 2 | 1 | 1 |
+    | 3 | A,B,C | 3 | 3 | 3 |
+    | 4 | NULL,NULL | 2 | 0 | 0 |
+- diagram: |
+    flowchart TB
+      A["FROM sessions"] --> B["GROUP BY user_id"]
+      B --> C["count DISTINCT device<br/>NULL пропускается"]
+      C --> D["HAVING = 2"]
+      D --> E["ORDER BY user_id"]
+  caption: "Агрегат считается по группе, фильтр по нему стоит в HAVING."
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE sessions(user_id int NOT NULL, device text);
+    INSERT INTO sessions VALUES
+      (1, 'A'), (1, 'A'), (1, 'B'), (1, NULL),
+      (2, 'A'), (2, NULL),
+      (3, 'A'), (3, 'B'), (3, 'C'),
+      (4, NULL), (4, NULL);
+    -- разбор счётчиков по пользователям
+    SELECT user_id, count(*) AS rows_cnt, count(device) AS known,
+           count(DISTINCT device) AS distinct_known
+    FROM sessions
+    GROUP BY user_id
+    ORDER BY user_id;
+    -- ответ
+    SELECT user_id
+    FROM sessions
+    GROUP BY user_id
+    HAVING count(DISTINCT device) = 2
+    ORDER BY user_id;
   lang: sql
   runnable: true
-  expect: '1'
-- warning: COUNT(*) посчитает сессии, а не разные устройства. COUNT(DISTINCT) игнорирует NULL по заданному контракту.
+  expect: |
+    1|4|3|2
+    2|2|1|1
+    3|3|3|3
+    4|2|0|0
+    1
+- warning: |
+    - `count(*)` посчитает сессии, а не устройства: пользователь 2 с двумя сессиями ошибочно пройдёт `= 2`.
+    - Если NULL нужно считать отдельным устройством, это другой контракт: `count(DISTINCT device) + max(CASE WHEN device IS NULL THEN 1 ELSE 0 END)`. Обсудите это с интервьюером.
+    - `DISTINCT` сравнивает строки буквально: 'iPhone' и 'iphone ' — разные устройства. При грязных данных нормализуйте значение (`lower(trim(device))`) и пустую строку переводите в NULL через `nullif`.
+- info: 'Уточняющие вопросы интервьюера: чем отличаются count(*), count(col) и count(DISTINCT col); как вывести сами устройства (`string_agg(DISTINCT device, '','' ORDER BY device)`); как найти пользователей, у которых есть именно устройства A и B (условная агрегация `bool_or(device = ''A'') AND bool_or(device = ''B'')`).'
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES

@@ -6,12 +6,67 @@ companies: []
 question:
   - p: "Чем отличаются снимки данных на уровнях READ COMMITTED и REPEATABLE READ в PostgreSQL?"
 answer:
-  - p: "На `READ COMMITTED` каждый оператор получает новый снимок данных, поэтому видит все зафиксированные до его начала изменения. На `REPEATABLE READ` снимок берётся один раз при первом запросе транзакции и действует до её конца, так что все чтения согласованы между собой."
-  - h: "Что происходит при конфликте записи"
-  - p: "Если на READ COMMITTED `UPDATE` натыкается на строку, изменённую другой незавершённой транзакцией, он ждёт её завершения. После коммита он перепроверяет условие на новой версии строки (EvalPlanQual) и применяет изменение к ней. На REPEATABLE READ в такой ситуации транзакция получает ошибку `could not serialize access due to concurrent update`, и приложение должно повторить её целиком."
-  - code: "-- сессия 1\nBEGIN ISOLATION LEVEL REPEATABLE READ;\nSELECT balance FROM accounts WHERE id = 1; -- 100\n-- сессия 2 меняет и коммитит balance = 50\nSELECT balance FROM accounts WHERE id = 1; -- по-прежнему 100\nUPDATE accounts SET balance = balance - 10 WHERE id = 1; -- ERROR: could not serialize\n"
+  - p: "Оба уровня построены на MVCC-снимках, разница в том, **когда снимок берётся**. На `READ COMMITTED` (уровень по умолчанию) каждый оператор получает свежий снимок и видит всё, что зафиксировано до его начала. На `REPEATABLE READ` снимок берётся один раз — при первом запросе транзакции (не при `BEGIN`) — и действует до конца, поэтому все чтения согласованы. Плата за это: при конфликте записи RR не «подстраивается», а падает с ошибкой сериализации, и транзакцию нужно повторить."
+  - h: "Сравнение уровней"
+  - p: |-
+      | Аспект | READ COMMITTED | REPEATABLE READ |
+      |---|---|---|
+      | Снимок | на каждый оператор | один на транзакцию |
+      | Повторное чтение | может измениться | то же значение |
+      | Фантомы | возможны | нет (в PostgreSQL) |
+      | Строка изменена другим | ждёт и берёт новую версию | ждёт, затем ошибка 40001 |
+      | Write skew | возможен | возможен |
+  - p: "Стандарт SQL на RR разрешает фантомы, но в PostgreSQL их нет: снимок фиксирует весь набор строк, а не отдельные строки. Уровень `READ UNCOMMITTED` в PostgreSQL ведёт себя как READ COMMITTED: грязного чтения нет ни на одном уровне."
+  - h: "Чтение: что видит транзакция"
+  - diagram: |
+      sequenceDiagram
+        participant T1 as T1 (RR)
+        participant DB as accounts
+        participant T2 as T2
+        T1->>DB: SELECT balance (снимок взят)
+        DB-->>T1: 100
+        T2->>DB: UPDATE balance = 50, COMMIT
+        T1->>DB: SELECT balance
+        DB-->>T1: 100 (на RC было бы 50)
+        T1->>DB: UPDATE balance = balance - 10
+        DB-->>T1: ERROR 40001
+    caption: "RR читает из старого снимка, но изменить строку, обновлённую после снимка, не даст."
+  - h: "Запись: что происходит при конфликте"
+  - p: "Пусть `UPDATE` или `SELECT ... FOR UPDATE` натыкается на строку, которую изменила другая транзакция.\n- Если та ещё не завершилась, оба уровня **ждут** её коммита или отката.\n- **READ COMMITTED** после коммита конкурента берёт новейшую версию строки, заново проверяет на ней `WHERE` (механизм EvalPlanQual) и, если условие по-прежнему выполняется, применяет изменение к ней. Поэтому `UPDATE accounts SET balance = balance - 10` на RC безопасен: вычитание идёт из свежего значения.\n- **REPEATABLE READ** не может изменить версию, которую не видит в своём снимке, и получает `could not serialize access due to concurrent update` (SQLSTATE `40001`). Если конкурент откатился, ошибки нет."
+  - code: |
+      -- сессия 1
+      BEGIN ISOLATION LEVEL REPEATABLE READ;
+      SELECT balance FROM accounts WHERE id = 1;    -- 100, снимок взят здесь
+      -- сессия 2: UPDATE accounts SET balance = 50 WHERE id = 1; (autocommit)
+      SELECT balance FROM accounts WHERE id = 1;    -- по-прежнему 100
+      UPDATE accounts SET balance = balance - 10 WHERE id = 1;
+      -- ERROR: could not serialize access due to concurrent update
+      ROLLBACK;                                     -- и повторить всю транзакцию
     lang: sql
-  - p: "Следствие: фантомов на REPEATABLE READ в PostgreSQL нет (это строже требований стандарта), но write skew возможен."
-  - warning: "Код с REPEATABLE READ и SERIALIZABLE обязан уметь повторять транзакцию при SQLSTATE `40001` и `40P01`. Без цикла повтора ошибки просто дойдут до пользователя."
+  - p: "Обратная сторона RC — одна транзакция видит разные данные в разных операторах. Отчёт из двух запросов (`SELECT sum(...)` и `SELECT count(...)`) может посчитать их по разным состояниям базы, а логика «прочитал в приложении → решил → записал» теряет обновления, если не взять `FOR UPDATE`. Для согласованных отчётов и выгрузок берут RR (так делает `pg_dump`)."
+  - h: "Повтор транзакции"
+  - code: |
+      from psycopg import IsolationLevel, errors
+
+      def transfer(conn, src, dst, amount, attempts=5):
+          conn.isolation_level = IsolationLevel.REPEATABLE_READ
+          for _ in range(attempts):
+              try:
+                  with conn.transaction():
+                      conn.execute(
+                          "UPDATE accounts SET balance = balance - %s WHERE id = %s",
+                          (amount, src))
+                      conn.execute(
+                          "UPDATE accounts SET balance = balance + %s WHERE id = %s",
+                          (amount, dst))
+                  return
+              except (errors.SerializationFailure, errors.DeadlockDetected):
+                  continue  # повторяем целиком, включая все чтения
+          raise RuntimeError("transfer failed after retries")
+    lang: python
+  - warning: "Код на REPEATABLE READ и SERIALIZABLE обязан повторять транзакцию при SQLSTATE `40001` (и обычно `40P01` — deadlock), причём целиком: решения, принятые по старым чтениям, тоже устарели. RR не защищает от **write skew**: две транзакции читают одни и те же строки, а пишут в разные (два врача одновременно снимаются с дежурства), и обе успешно коммитятся. От этого спасает `SERIALIZABLE` или явная блокировка `FOR UPDATE`. Ещё одна цена RR — долгая транзакция держит старый снимок, и `VACUUM` не может удалить мёртвые версии строк."
+  - info: "Уточняющие вопросы: когда именно берётся снимок на RR (при первом операторе, а не при `BEGIN`); что увидит `UPDATE ... WHERE status = 'new'` на RC, если конкурент поменял статус (перепроверит условие на новой версии и пропустит строку); чем SERIALIZABLE в PostgreSQL (SSI) отличается от RR; почему на RC агрегат по таблице внутри одного оператора всё равно согласован."
 sources:
   - https://www.postgresql.org/docs/15/transaction-iso.html
+  - https://www.postgresql.org/docs/15/mvcc-intro.html
+  - https://www.psycopg.org/psycopg3/docs/basic/transactions.html

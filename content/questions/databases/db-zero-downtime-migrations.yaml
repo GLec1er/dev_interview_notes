@@ -6,20 +6,71 @@ companies: []
 question:
   - p: "Как безопасно добавить столбец, индекс, ограничение или переименовать поле в большой таблице под нагрузкой?"
 answer:
-  - p: "Главный риск — длительные блокировки: многие `ALTER TABLE` берут `ACCESS EXCLUSIVE` и блокируют даже чтения, а очередь за этой блокировкой останавливает всю таблицу. Безопасный подход: маленькие обратимые шаги, короткие блокировки с `lock_timeout`, фоновые операции и схема «расширить, мигрировать, сжать» (expand/contract)."
+  - p: "Главный риск — длительные блокировки: многие `ALTER TABLE` берут `ACCESS EXCLUSIVE` и блокируют даже чтения, а очередь за этой блокировкой останавливает всю таблицу. Безопасный подход: маленькие обратимые шаги, короткие блокировки с `lock_timeout` и повтором, фоновые операции (`CONCURRENTLY`, `NOT VALID` + `VALIDATE`) и схема «расширить, мигрировать, сжать» (expand/contract)."
+  - h: "Почему падает прод"
+  - p: "Даже мгновенный `ALTER TABLE` сначала должен получить `ACCESS EXCLUSIVE`. Если на таблице идёт долгий запрос или висит транзакция `idle in transaction`, `ALTER` встаёт в очередь, а все новые `SELECT` и `INSERT` встают в очередь **за ним**: блокировки выдаются по порядку. Пара минут такого ожидания — и пул соединений приложения исчерпан. Поэтому перед DDL ставят `SET lock_timeout = '3s'`: лучше упасть и повторить миграцию через минуту, чем подвесить таблицу."
+  - diagram: |
+      sequenceDiagram
+        participant L as Долгий SELECT
+        participant T as orders
+        participant M as ALTER TABLE
+        participant Q as Новые запросы
+        L->>T: держит ACCESS SHARE
+        M->>T: ждёт ACCESS EXCLUSIVE
+        Q->>T: встают в очередь за ALTER
+        Note over T: таблица недоступна,<br/>пул соединений тает
+        M->>T: lock_timeout 3s: отмена
+        T-->>Q: блокировки выданы
+    caption: "Ждущий ALTER блокирует всех, кто пришёл после него. lock_timeout ограничивает это окно, миграцию повторяют позже."
   - h: "Рецепты"
-  - p: "- **Индекс**: `CREATE INDEX CONCURRENTLY` (не блокирует запись, нельзя в транзакции; при сбое остаётся invalid-индекс, его нужно удалить).\n- **Столбец с default**: с PostgreSQL 11 `ADD COLUMN ... DEFAULT const` мгновенный. Тяжёлые вычисляемые значения заполняйте батчами.\n- **NOT NULL / CHECK / FK**: добавьте ограничение как `NOT VALID`, затем `VALIDATE CONSTRAINT` (берёт лёгкую блокировку).\n- **Переименование**: добавить новый столбец, писать в оба, перенести данные, переключить чтение, удалить старый.\n- **Смена типа**: создать новый столбец и мигрировать, а не `ALTER TYPE` с перезаписью таблицы."
-  - code: "SET lock_timeout = '3s';\nALTER TABLE orders ADD CONSTRAINT orders_total_chk CHECK (total >= 0) NOT VALID;\nALTER TABLE orders VALIDATE CONSTRAINT orders_total_chk;\nCREATE INDEX CONCURRENTLY orders_created_idx ON orders (created_at);\n"
+  - p: |
+      | Операция | Опасный способ | Безопасный способ |
+      |---|---|---|
+      | Индекс | CREATE INDEX | CREATE INDEX CONCURRENTLY |
+      | Столбец с default | volatile default | константный default (PG 11+) |
+      | CHECK / FK | ADD CONSTRAINT | NOT VALID, затем VALIDATE |
+      | NOT NULL | SET NOT NULL сразу | валидный CHECK, затем SET NOT NULL |
+      | Тип столбца | ALTER TYPE с перезаписью | новый столбец и backfill |
+      | Переименование | RENAME COLUMN | expand/contract |
+  - p: "- **Индекс**: `CREATE INDEX CONCURRENTLY` берёт `SHARE UPDATE EXCLUSIVE`, не блокирует запись, но идёт дольше (два прохода по таблице, ждёт старые транзакции) и не работает внутри транзакции. При сбое остаётся индекс в состоянии `INVALID` — его удаляют `DROP INDEX CONCURRENTLY` и создают заново. Уникальность: `CREATE UNIQUE INDEX CONCURRENTLY`, затем `ADD CONSTRAINT ... UNIQUE USING INDEX`.\n- **Столбец с default**: с PostgreSQL 11 `ADD COLUMN ... DEFAULT <константа>` не переписывает таблицу — значение хранится в каталоге. Volatile default (`random()`, `clock_timestamp()`) по-прежнему переписывает всю таблицу; вычисляемые значения заполняют батчами.\n- **CHECK и FK**: `ADD CONSTRAINT ... NOT VALID` проверяет только новые строки и держит блокировку мгновенно; `VALIDATE CONSTRAINT` сканирует старые строки под `SHARE UPDATE EXCLUSIVE`, не мешая чтению и записи.\n- **NOT NULL**: `SET NOT NULL` сканирует таблицу под `ACCESS EXCLUSIVE`. Начиная с PostgreSQL 12 скан пропускается, если есть валидный `CHECK (col IS NOT NULL)`: добавьте его как `NOT VALID`, провалидируйте, выполните `SET NOT NULL` и удалите CHECK.\n- **Смена типа**: большинство смен перезаписывают таблицу и индексы. Без перезаписи проходят, например, `varchar(n)` → `text` или увеличение `n`. В остальных случаях — новый столбец, запись в оба, backfill, переключение.\n- **Переименование**: само `RENAME COLUMN` мгновенно, но ломает уже выкаченный код, который обращается к старому имени. Поэтому — через expand/contract."
+  - code: |
+      SET lock_timeout = '3s';  -- не ждать блокировку дольше, лучше повторить
+
+      -- CHECK без долгой блокировки
+      ALTER TABLE orders ADD CONSTRAINT orders_total_chk
+        CHECK (total >= 0) NOT VALID;
+      ALTER TABLE orders VALIDATE CONSTRAINT orders_total_chk;
+
+      -- NOT NULL без скана под ACCESS EXCLUSIVE (PostgreSQL 12+)
+      ALTER TABLE orders ADD CONSTRAINT orders_email_nn
+        CHECK (email IS NOT NULL) NOT VALID;
+      ALTER TABLE orders VALIDATE CONSTRAINT orders_email_nn;
+      ALTER TABLE orders ALTER COLUMN email SET NOT NULL;  -- скан пропускается
+      ALTER TABLE orders DROP CONSTRAINT orders_email_nn;
+
+      -- индекс: вне транзакции; lock_timeout действует и на ожидание старых
+      -- транзакций: при отмене останется INVALID-индекс, его удаляют и повторяют
+      CREATE INDEX CONCURRENTLY orders_created_idx ON orders (created_at);
     lang: sql
   - h: "Расширить, мигрировать, сжать"
   - diagram: |
-      flowchart LR
-        A["Expand<br/>новый столбец"] --> B["Запись в оба<br/>+ backfill батчами"]
-        B --> C["Чтение<br/>из нового"]
-        C --> D["Contract<br/>удалить старый"]
+      flowchart TB
+        A["Expand: новый столбец"] --> B["Код пишет в оба столбца"]
+        B --> C["Backfill старых строк батчами"]
+        C --> D["Код читает из нового"]
+        D --> E["Код перестаёт писать в старый"]
+        E --> F["Contract: удалить старый"]
     caption: "Каждый шаг выкатывается отдельно и обратим: на любом этапе старая и новая версии кода работают с текущей схемой."
-  - warning: "Код приложения и схема должны быть совместимы в обе стороны во время выкладки: старая версия работает с новой схемой, новая со старой. Поэтому удаление столбца делается отдельным релизом после того, как код перестал его использовать."
-  - info: "Миграции данных на миллионы строк выполняйте батчами по ключу с паузами, чтобы не создавать большой лаг репликации и не держать долгих транзакций."
+  - p: "Пример переименования `users.name` → `full_name`: релиз 1 добавляет столбец `full_name` и пишет в оба; фоновая задача копирует `name` в `full_name` батчами по первичному ключу; релиз 2 читает только `full_name`; релиз 3 перестаёт писать в `name`; миграция удаляет `name`. Между шагами можно откатить код без отката схемы."
+  - code: |
+      -- backfill батчами: короткие транзакции, без долгих блокировок строк
+      UPDATE users SET full_name = name
+      WHERE id >= 1 AND id < 10001 AND full_name IS NULL;
+      -- следующий батч: id >= 10001 AND id < 20001, пауза между батчами
+    lang: sql
+  - warning: "Код приложения и схема должны быть совместимы в обе стороны во время выкладки: старая версия работает с новой схемой, новая со старой. Поэтому удаление столбца делается отдельным релизом после того, как код перестал его использовать. ORM, которые делают `SELECT *` или кэшируют список столбцов, могут сломаться и на добавлении столбца — проверьте это заранее."
+  - info: "Миграции данных на миллионы строк выполняйте батчами по ключу с паузами, чтобы не создавать большой лаг репликации и не держать долгих транзакций (они мешают autovacuum). Уточняющие вопросы интервьюера: что будет с `CREATE INDEX CONCURRENTLY` при сбое; почему важен `lock_timeout`; как откатить каждый шаг."
 sources:
   - https://www.postgresql.org/docs/15/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY
   - https://www.postgresql.org/docs/15/sql-altertable.html
+  - https://www.postgresql.org/docs/15/explicit-locking.html

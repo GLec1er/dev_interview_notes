@@ -18,8 +18,29 @@ answer:
 
 
     Если нужно именно перечислить перестановки, а не посчитать, применяют backtracking с заполнением с конца: позиции с наименьшим числом кандидатов (например, большие простые индексы) удобнее ставить первыми, это сильно режет ветвление.'
+- p: |
+    Допустимые значения по позициям для n = 4 (считаются один раз до DP):
+
+    | Позиция i | Допустимые v |
+    |---|---|
+    | 1 | 1, 2, 3, 4 |
+    | 2 | 1, 2, 4 |
+    | 3 | 1, 3 |
+    | 4 | 1, 2, 4 |
+- diagram: |
+    flowchart LR
+      E["{ }: 1"] --> A1["{1}: 1"]
+      E --> A2["{2}: 1"]
+      E --> A3["{3}: 1"]
+      A1 -->|"2 на поз. 2"| B12["{1,2}: 2"]
+      A2 -->|"1 на поз. 2"| B12
+      A3 -->|"1 на поз. 2"| B13["{1,3}: 1, тупик"]
+      A3 -->|"2 на поз. 2"| B23["{2,3}: 1"]
+      B12 -->|"3 на поз. 3"| F["{1,2,3}: 3"]
+      B23 -->|"1 на поз. 3"| F
+  caption: 'DP по маскам для n = 3: в узле — множество использованных чисел и число способов. Маска {1,2} собирает два порядка (1 2 и 2 1), дальше они продолжаются одинаково — в этом и экономия против перебора. Ответ dp[{1,2,3}] = 3.'
 - h: Код
-- code: "from itertools import permutations\n\n\ndef count_arrangements(n):\n    \"\"\"Перестановки 1..n, где для каждой позиции i значение v делится на i или i делится на v.\"\"\"\n    ok = [[] for _ in range(n + 1)]\n    for i in range(1, n + 1):\n        for v in range(1, n + 1):\n            if v % i == 0 or i % v == 0:\n                ok[i].append(v)\n    dp = [0] * (1 << n)\n    dp[0] = 1\n    for mask in range(1 << n):\n        if not dp[mask]:\n            continue\n        pos = bin(mask).count(\"1\") + 1       # следующая заполняемая позиция\n        if pos > n:\n            continue\n        for v in ok[pos]:\n            bit = 1 << (v - 1)\n            if not mask & bit:\n                dp[mask | bit] += dp[mask]\n    return dp[(1 << n) - 1]\n\n\ndef brute(n):\n    return sum(\n        all(p[i - 1] % i == 0 or i % p[i - 1] == 0 for i in range(1, n + 1))\n        for p in permutations(range(1, n + 1))\n    )\n\n\nassert [count_arrangements(n) for n in range(1, 7)] == [1, 2,\
+- code: "from itertools import permutations\n\n\ndef count_arrangements(n):\n    \"\"\"Число перестановок 1..n, где на позиции i стоит v: v % i == 0 или i % v == 0.\"\"\"\n    ok = [[] for _ in range(n + 1)]\n    for i in range(1, n + 1):\n        for v in range(1, n + 1):\n            if v % i == 0 or i % v == 0:\n                ok[i].append(v)\n    dp = [0] * (1 << n)\n    dp[0] = 1\n    for mask in range(1 << n):\n        if not dp[mask]:\n            continue\n        pos = bin(mask).count(\"1\") + 1       # следующая заполняемая позиция\n        if pos > n:\n            continue\n        for v in ok[pos]:\n            bit = 1 << (v - 1)\n            if not mask & bit:\n                dp[mask | bit] += dp[mask]\n    return dp[(1 << n) - 1]\n\n\ndef brute(n):\n    return sum(\n        all(p[i - 1] % i == 0 or i % p[i - 1] == 0 for i in range(1, n + 1))\n        for p in permutations(range(1, n + 1))\n    )\n\n\nassert [count_arrangements(n) for n in range(1, 7)] == [1, 2,\
     \ 3, 8, 10, 36]\nfor n in range(1, 9):\n    assert count_arrangements(n) == brute(n), n\nprint(\"ok\")\n"
   lang: python
   runnable: true
@@ -27,8 +48,9 @@ answer:
 
     '
 - h: Сложность
-- p: Время O(2^n · n), память O(2^n). Для n = 15 это порядка 500 тысяч операций.
+- p: 'Время O(2^n · n), память O(2^n). Для n = 15 это порядка 500 тысяч переходов против 15! ≈ 1.3·10^12 перестановок у полного перебора. Backtracking с отсечением по делимости на практике тоже укладывается (красивых перестановок при n = 15 всего 24 679), но его время оценивается хуже и зависит от порядка заполнения.'
 - warning: 'Ошибки: считать позиции с нуля (тогда деление на 0 и неверные пары); хранить в состоянии не только маску, но и позицию: это лишнее, и размер таблицы растёт; использовать для состояния кортеж или строку вместо целой маски: таблица из 2^15 целых невелика, а хэширование кортежей заметно медленнее.'
+- info: 'Уточняющие вопросы: почему достаточно маски без номера позиции (позиция = popcount(mask) + 1); как восстановить сами перестановки (backtracking по тем же спискам кандидатов или обратный проход по dp); что изменится при n = 20 (2^20 · 20 ≈ 2·10^7 — ещё терпимо, но в Python лучше считать по уровням и хранить только достижимые маски в словаре).'
 sources:
 - https://docs.python.org/3/library/itertools.html#itertools.permutations
 - https://docs.python.org/3/library/stdtypes.html#int.bit_count

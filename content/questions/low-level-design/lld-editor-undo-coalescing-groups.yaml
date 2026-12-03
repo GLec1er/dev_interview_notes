@@ -1,5 +1,5 @@
 slug: lld-editor-undo-coalescing-groups
-title: Отмена с слиянием набора текста и групповыми операциями
+title: Отмена со слиянием набора текста и групповыми операциями
 category: low-level-design
 difficulty: hard
 companies: []
@@ -20,16 +20,133 @@ answer:
 - p: Запись истории — список операций «заменить `removed` на `inserted` в позиции». Шаг отмены — список таких операций; слияние набора просто дописывает вставку к хвостовой операции последнего шага. Условие слияния хранится в `last = (время, позиция конца, был_ли_набор)`. Группа накапливает операции в отдельный список и кладёт его одним шагом.
 - h: Состояние и инварианты
 - p: 'Кроме стеков отмены и повтора есть `last` (контекст последнего набора) и `_grp` (текущая группа или `None`). Инварианты: `last` описывает последнюю правку только если она была набором и лежит на вершине стека отмены; поэтому `undo`, `redo` и закрытие группы сбрасывают `last`. Окно измеряется скользящим образом — от последнего символа, а не от начала слова, иначе длинный непрерывный набор развалится на куски по секунде.'
+- p: |-
+    Как решение о слиянии принимается на конкретной последовательности (окно 1 с):
+
+    | t, с | Правка | Слияние | Шагов |
+    |---|---|---|---|
+    | 0.0 | `h` в 0 | новый шаг | 1 |
+    | 0.2–0.8 | `e l l o` в конец | да: стык и ≤ 1 с | 1 |
+    | 2.8 | пробел в 5 | нет: пауза 2 с | 2 |
+    | 2.9 | `w` в 6 | да | 2 |
+    | 3.0 | удалить `w` | нет: удаление | 3 |
+    | 3.1 | `!` в 0 | нет: другое место | 4 |
 - h: Группы и атомарность
-- p: 'Группа — транзакция над текстом: либо все правки в ней становятся одним шагом, либо при исключении откатываются в обратном порядке, и история остаётся как была. Для отката годится та же инверсия операций, что и для отмены, поэтому отдельной логики не нужно. Правки внутри группы не сливаются между собой (результат шага всё равно список), а повтор очищается при первой же правке.'
+- p: 'Группа — транзакция над текстом: либо все правки в ней становятся одним шагом, либо при исключении откатываются в обратном порядке, и история остаётся как была. «Как была» включает и стек повтора: первая правка в группе его очищает, поэтому группа сохраняет копию и при откате возвращает её — иначе неудачная операция молча лишила бы пользователя `Ctrl+Y`. Для отката годится та же инверсия операций, что и для отмены, поэтому отдельной логики не нужно. Правки внутри группы не сливаются между собой (результат шага всё равно список), а повтор очищается при первой же правке.'
 - h: Типичные ошибки
-- p: 'Слияние по времени без проверки позиции: ввод в другом месте попадает в чужой шаг. Окно от начала слова вместо последнего символа. Забытый сброс `last` после отмены: символ, набранный после `undo`, приклеивается к уже отменённому шагу. Оставленная частичная группа при исключении: текст изменён, а отменить его одним шагом нельзя. Вложенные группы — вариация: достаточно счётчика глубины и записи шага при выходе из внешней.'
+- p: 'Слияние по времени без проверки позиции: ввод в другом месте попадает в чужой шаг. Окно от начала слова вместо последнего символа. Забытый сброс `last` после отмены: символ, набранный после `undo`, приклеивается к уже отменённому шагу. Оставленная частичная группа при исключении: текст изменён, а отменить его одним шагом нельзя. Вложенные группы — вариация: достаточно счётчика глубины и записи шага при выходе из внешней; в коде ниже вложенность явно запрещена, чтобы внутренняя группа не затёрла список внешней. Пустая правка (ничего не удалили и не вставили) не должна создавать шаг отмены.'
 - h: Тесты
-- p: Слияние пяти символов; разрыв по паузе; удаление между наборами; ввод в другую позицию; отмена и повтор слитого шага целиком; группа с несколькими заменами; откат группы при исключении; ввод после `undo` не сливается.
+- p: Слияние пяти символов; разрыв по паузе; удаление между наборами; ввод в другую позицию; отмена и повтор слитого шага целиком; группа с несколькими заменами; откат группы при исключении вместе со стеком повтора; ввод после `undo` не сливается.
 - h: Реализация и тесты
-- code: "from contextlib import contextmanager\nclass Editor:\n    def __init__(self, clock, window=1.0):\n        self.text, self.undo_s, self.redo_s = \"\", [], []\n        self.clock, self.window, self.last, self._grp = clock, window, None, None\n    def _apply(self, pos, rem, ins):\n        assert self.text[pos:pos + len(rem)] == rem\n        self.text = self.text[:pos] + ins + self.text[pos + len(rem):]\n    def edit(self, pos, rem_len, ins):\n        if not 0 <= pos <= len(self.text) - rem_len: raise IndexError(pos)\n        rem = self.text[pos:pos + rem_len]\n        self._apply(pos, rem, ins); self.redo_s.clear()\n        op, now = (pos, rem, ins), self.clock()\n        if self._grp is not None: self._grp.append(op); return\n        typing = rem == \"\" and ins != \"\"\n        if typing and self.last and self.last[2] and pos == self.last[1] and now - self.last[0] <= self.window:\n            p0, _, s0 = self.undo_s[-1][0]; self.undo_s[-1][0] = (p0, \"\", s0 + ins)\n        else:\
-    \ self.undo_s.append([op])\n        self.last = (now, pos + len(ins), typing)\n    @contextmanager\n    def group(self):\n        self._grp = []\n        try: yield\n        except BaseException:\n            for p, r, i in reversed(self._grp): self._apply(p, i, r)\n            self._grp = None; raise\n        ops, self._grp = self._grp, None\n        if ops: self.undo_s.append(ops)\n        self.last = None\n    def undo(self):\n        if not self.undo_s: return False\n        ops = self.undo_s.pop()\n        for p, r, i in reversed(ops): self._apply(p, i, r)\n        self.redo_s.append(ops); self.last = None; return True\n    def redo(self):\n        if not self.redo_s: return False\n        ops = self.redo_s.pop()\n        for p, r, i in ops: self._apply(p, r, i)\n        self.undo_s.append(ops); self.last = None; return True\nt = [0.0]; ed = Editor(lambda: t[0])\nfor ch in \"hello\": ed.edit(len(ed.text), 0, ch); t[0] += 0.4\nt[0] += 2\nfor ch in \" w\": ed.edit(len(ed.text), 0,\
-    \ ch); t[0] += 0.1\nassert ed.text == \"hello w\" and len(ed.undo_s) == 2\ned.undo(); assert ed.text == \"hello\"\ned.edit(5, 0, \"!\"); assert len(ed.undo_s) == 2 and not ed.redo()\ned.undo(); ed.undo(); assert ed.text == \"\" and ed.redo() and ed.text == \"hello\"\ned.edit(1, 1, \"\"); t[0] += 0.1; ed.edit(1, 0, \"E\")\nassert ed.text == \"hEllo\" and len(ed.undo_s) == 3\ned.edit(0, 0, \">\"); assert len(ed.undo_s) == 4\nwith ed.group():\n    ed.edit(0, 1, \"\"); ed.edit(len(ed.text), 0, \"?\"); ed.edit(0, 1, \"H\")\nassert ed.text == \"HEllo?\" and len(ed.undo_s) == 5\ned.undo(); assert ed.text == \">hEllo\"\ned.redo(); assert ed.text == \"HEllo?\"\nbefore, n = ed.text, len(ed.undo_s)\ntry:\n    with ed.group():\n        ed.edit(0, 2, \"XX\"); raise RuntimeError(\"fail\")\nexcept RuntimeError: pass\nassert ed.text == before and len(ed.undo_s) == n\nprint(\"ok\")\n"
+- code: |
+    from contextlib import contextmanager
+
+
+    class Editor:
+        def __init__(self, clock, window=1.0):
+            self.text, self.undo_s, self.redo_s = "", [], []
+            self.clock, self.window = clock, window
+            self.last = None   # (время, позиция конца, был ли набор)
+            self._grp = None   # список операций открытой группы
+
+        def _apply(self, pos, rem, ins):
+            assert self.text[pos:pos + len(rem)] == rem, "history out of sync"
+            self.text = self.text[:pos] + ins + self.text[pos + len(rem):]
+
+        def _mergeable(self, pos, now):
+            last = self.last
+            return (last is not None and last[2] and pos == last[1]
+                    and now - last[0] <= self.window)
+
+        def edit(self, pos, rem_len, ins):
+            if not 0 <= pos <= len(self.text) - rem_len:
+                raise IndexError(pos)
+            if rem_len == 0 and not ins:
+                return                              # пустая правка не попадает в историю
+            rem = self.text[pos:pos + rem_len]
+            self._apply(pos, rem, ins)
+            self.redo_s.clear()
+            op, now = (pos, rem, ins), self.clock()
+            if self._grp is not None:
+                self._grp.append(op)
+                return
+            typing = rem == ""
+            if typing and self._mergeable(pos, now):
+                p0, _, s0 = self.undo_s[-1][0]      # шаг набора — одна операция
+                self.undo_s[-1][0] = (p0, "", s0 + ins)
+            else:
+                self.undo_s.append([op])
+            self.last = (now, pos + len(ins), typing)  # окно скользит
+
+        @contextmanager
+        def group(self):
+            if self._grp is not None:
+                raise RuntimeError("nested group")
+            self._grp, saved_redo = [], list(self.redo_s)
+            try:
+                yield
+            except BaseException:
+                for p, r, i in reversed(self._grp):
+                    self._apply(p, i, r)            # откат той же инверсией
+                self.redo_s = saved_redo            # история как до группы
+                raise
+            else:
+                if self._grp:
+                    self.undo_s.append(self._grp)
+            finally:
+                self._grp, self.last = None, None
+
+        def undo(self):
+            if not self.undo_s:
+                return False
+            ops = self.undo_s.pop()
+            for p, r, i in reversed(ops):
+                self._apply(p, i, r)
+            self.redo_s.append(ops)
+            self.last = None
+            return True
+
+        def redo(self):
+            if not self.redo_s:
+                return False
+            ops = self.redo_s.pop()
+            for p, r, i in ops:
+                self._apply(p, r, i)
+            self.undo_s.append(ops)
+            self.last = None
+            return True
+
+
+    t = [0.0]
+    ed = Editor(lambda: t[0])
+    for ch in "hello":
+        ed.edit(len(ed.text), 0, ch); t[0] += 0.4
+    t[0] += 2                                   # пауза дольше окна
+    for ch in " w":
+        ed.edit(len(ed.text), 0, ch); t[0] += 0.1
+    assert ed.text == "hello w" and len(ed.undo_s) == 2
+    ed.undo(); assert ed.text == "hello"
+    ed.edit(5, 0, "!")                          # ввод после undo — новый шаг
+    assert len(ed.undo_s) == 2 and not ed.redo()
+    ed.undo(); ed.undo()
+    assert ed.text == "" and ed.redo() and ed.text == "hello"
+    ed.edit(1, 1, ""); t[0] += 0.1; ed.edit(1, 0, "E")   # удаление рвёт слияние
+    assert ed.text == "hEllo" and len(ed.undo_s) == 3
+    ed.edit(0, 0, ">")                          # другая позиция — новый шаг
+    assert len(ed.undo_s) == 4
+    with ed.group():
+        ed.edit(0, 1, ""); ed.edit(len(ed.text), 0, "?"); ed.edit(0, 1, "H")
+    assert ed.text == "HEllo?" and len(ed.undo_s) == 5
+    ed.undo(); assert ed.text == ">hEllo"
+    before, n = ed.text, len(ed.undo_s)         # redo-стек сейчас не пуст
+    try:
+        with ed.group():
+            ed.edit(0, 2, "XX"); raise RuntimeError("fail")
+    except RuntimeError:
+        pass
+    assert ed.text == before and len(ed.undo_s) == n
+    assert ed.redo() and ed.text == "HEllo?"    # откат группы вернул и redo
+    print("ok")
   lang: python
   runnable: true
   expect: 'ok

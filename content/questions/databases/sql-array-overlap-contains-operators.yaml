@@ -6,11 +6,44 @@ companies: []
 question:
 - p: 'В articles(id, tags text[]) лежат теги статей, у некоторых массив пуст, у одной NULL. Выберите: статьи хотя бы с одним из тегов db или async; статьи с обоими тегами db и python; статьи с тегом python через ANY; статьи, которые содержат пустое множество (@> ''{}''); статьи без тега python. Обратите внимание на поведение NULL и пустого массива.'
 answer:
-- p: '&& проверяет пересечение, @> — что левый массив содержит все элементы правого, <@ — обратное, = ANY(массив) — наличие одного значения. С пустым массивом @> истинно для любой непустой левой части, а значения NULL не попадают ни в одно условие.'
+- p: '`&&` проверяет пересечение (есть общий элемент), `@>` — что левый массив содержит все элементы правого, `<@` — обратное вложение, `= ANY(массив)` — наличие одного значения. Пустое множество содержится в любом массиве, поэтому `@> ''{}''` истинно для всех строк, кроме NULL. NULL-массив не проходит ни одно условие, в том числе отрицание.'
 - h: Ход решения
-- p: 'Операторы массивов работают с множеством элементов, порядок и дубли не важны. Для них подходит GIN-индекс: по &&, @> и <@ планировщик использует его, а по = ANY(...) — нет, там нужно переписать условие на tags @> ARRAY[''python'']. Подводный камень: NOT (''python'' = ANY(tags)) для NULL-массива даёт NULL и строка пропадает, а для пустого массива — TRUE и строка остаётся; поэтому «статьи без тега» для NULL-массива нужно задавать явно через COALESCE или IS NULL. Пустой массив не равен NULL: это разные значения, и их легко спутать при импорте данных. Если теги — самостоятельная сущность с атрибутами, отдельная таблица связей надёжнее массива.'
+- p: |
+    Результат операторов для каждой статьи:
+
+    | id | tags | && {db,async} | @> {db,python} | NOT python = ANY |
+    |---|---|---|---|---|
+    | 1 | {db,index} | да | нет | да |
+    | 2 | {python} | нет | нет | нет |
+    | 3 | {db,python,async} | да | да | нет |
+    | 4 | {} | нет | нет | да |
+    | 5 | NULL | NULL | NULL | NULL |
+- p: 'Операторы массивов работают с множеством элементов: порядок и дубли не важны, `''{a,b}'' @> ''{b,a,a}''` истинно. `''python'' = ANY(tags)` и `tags @> ''{python}''` для обычных массивов отвечают одинаково, но индекс поддерживает только второй вариант: GIN-индекс по массиву (`array_ops`) работает с `&&`, `@>`, `<@` и `=`, а `= ANY(столбец)` он не ускоряет. Поэтому условие «есть тег» в нагруженном запросе пишут через `@>`.
+
+
+    Отрицание — главный подводный камень. Для пустого массива `''python'' = ANY(''{}'')` ложно, `NOT` даёт истину, и статья 4 попадает в «без python». Для NULL-массива выражение даёт NULL, `NOT NULL` тоже NULL, и статья 5 пропадает. Если «нет тегов» должно означать и NULL, это задают явно: `tags IS NULL OR NOT tags @> ''{python}''` или `NOT coalesce(tags, ''{}'') @> ''{python}''`. Пустой массив и NULL — разные значения, их легко спутать при импорте; часто проще запретить NULL (`NOT NULL DEFAULT ''{}''`).'
 - h: Запрос
-- code: "CREATE TEMP TABLE articles(id int, tags text[]);\nINSERT INTO articles VALUES (1,'{db,index}'),(2,'{python}'),(3,'{db,python,async}'),(4,'{}'),(5,NULL);\nSELECT q || '|' || ids FROM (\n  SELECT 1 AS n, 'overlap' AS q, string_agg(id::text, ',' ORDER BY id) AS ids FROM articles WHERE tags && ARRAY['db','async']\n  UNION ALL SELECT 2, 'contains_all', string_agg(id::text, ',' ORDER BY id) FROM articles WHERE tags @> ARRAY['db','python']\n  UNION ALL SELECT 3, 'any', string_agg(id::text, ',' ORDER BY id) FROM articles WHERE 'python' = ANY(tags)\n  UNION ALL SELECT 4, 'contains_empty', string_agg(id::text, ',' ORDER BY id) FROM articles WHERE tags @> '{}'\n  UNION ALL SELECT 5, 'not_any', string_agg(id::text, ',' ORDER BY id) FROM articles WHERE NOT ('python' = ANY(tags))\n) t ORDER BY n;\n"
+- code: |
+    CREATE TEMP TABLE articles(id int, tags text[]);
+    INSERT INTO articles VALUES
+      (1, '{db,index}'), (2, '{python}'), (3, '{db,python,async}'),
+      (4, '{}'), (5, NULL);
+    SELECT q || '|' || ids FROM (
+      SELECT 1 AS n, 'overlap' AS q, string_agg(id::text, ',' ORDER BY id) AS ids
+      FROM articles WHERE tags && ARRAY['db', 'async']
+      UNION ALL
+      SELECT 2, 'contains_all', string_agg(id::text, ',' ORDER BY id)
+      FROM articles WHERE tags @> ARRAY['db', 'python']
+      UNION ALL
+      SELECT 3, 'any', string_agg(id::text, ',' ORDER BY id)
+      FROM articles WHERE 'python' = ANY(tags)
+      UNION ALL
+      SELECT 4, 'contains_empty', string_agg(id::text, ',' ORDER BY id)
+      FROM articles WHERE tags @> '{}'
+      UNION ALL
+      SELECT 5, 'not_any', string_agg(id::text, ',' ORDER BY id)
+      FROM articles WHERE NOT ('python' = ANY(tags))
+    ) t ORDER BY n;
   lang: sql
   runnable: true
   expect: 'overlap|1,3
@@ -24,7 +57,8 @@ answer:
     not_any|1,4
 
     '
-- warning: Для NULL-массива любое условие даёт NULL, а не FALSE. Не полагайтесь на = ANY для использования GIN-индекса.
+- warning: 'Для NULL-массива любое условие даёт NULL, а не FALSE, и строка молча выпадает из выборки — в том числе из «отрицательной». Не рассчитывайте, что `= ANY(tags)` использует GIN-индекс: пишите `tags @> ARRAY[''python'']`. NULL-элементы внутри массива ведут себя по-разному: `''python'' = ANY(''{db,NULL}'')` даёт NULL, а `''{db,NULL}'' @> ''{python}''` — false.'
+- info: 'Индекс для таких запросов: `CREATE INDEX ON articles USING gin (tags);`. Если у тегов появляются собственные атрибуты (описание, владелец) или нужен внешний ключ, надёжнее отдельная таблица связей `article_tags(article_id, tag)`. Уточняющие вопросы интервьюера: чем `&&` отличается от `@>`; как найти статьи ровно с набором {db,python} без учёта порядка (`tags @> x AND tags <@ x`); почему GIN, а не B-дерево.'
 sources:
 - https://www.postgresql.org/docs/15/functions-array.html
 - https://www.postgresql.org/docs/15/arrays.html

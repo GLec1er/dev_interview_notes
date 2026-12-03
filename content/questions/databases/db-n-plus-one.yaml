@@ -6,13 +6,97 @@ companies: []
 question:
   - p: "Что такое N+1 запросов в ORM? Как её обнаружить и исправить?"
 answer:
-  - p: "N+1 возникает, когда код делает один запрос за списком из N объектов, а затем по одному дополнительному запросу на связанные данные каждого объекта. Итого N+1 обращений к БД вместо одного-двух. Из-за лишних сетевых задержек и нагрузки страница с сотней элементов выполняет сотню запросов."
-  - h: "Пример и лечение"
-  - code: "# SQLAlchemy: N+1\nfor order in session.scalars(select(Order)):\n    print(order.customer.name)   # по запросу на каждую строку\n\n# исправление: подгрузить связь заранее\nstmt = select(Order).options(selectinload(Order.customer))\nfor order in session.scalars(stmt):\n    print(order.customer.name)\n"
+  - p: "N+1 — это когда код одним запросом получает список из N объектов, а затем делает ещё по запросу на связанные данные каждого из них: всего N+1 обращений к базе вместо одного-двух. Каждый запрос сам по себе быстрый, но сетевые задержки и накладные расходы складываются, и страница со списком из 100 элементов делает 101 запрос. Лечится заранее подгрузкой связей: JOIN или вторым запросом с `IN`."
+  - h: "Откуда берётся"
+  - p: "ORM по умолчанию загружает связи лениво (lazy loading): обращение `order.customer` выглядит как чтение атрибута, но незаметно выполняет `SELECT`. В цикле по заказам это превращается в запрос на каждую итерацию. В коде проблемы не видно, а на тестовой базе с пятью строками она не заметна по скорости; проявляется на проде, где N — сотни и тысячи. Если запрос к базе стоит 1 мс сетевой задержки, 1000 элементов — это уже секунда только на ожидание сети."
+  - diagram: |
+      sequenceDiagram
+        participant App as Приложение
+        participant DB as База
+        App->>DB: SELECT * FROM orders
+        DB-->>App: N заказов
+        loop для каждого заказа
+          App->>DB: SELECT customer WHERE id = ?
+          DB-->>App: 1 клиент
+        end
+        Note over App,DB: исправление: 2 запроса
+        App->>DB: SELECT * FROM orders
+        App->>DB: SELECT customers WHERE id IN (...)
+    caption: "Ленивая загрузка делает запрос на каждую строку; жадная — один запрос на всю связь."
+  - h: "Пример: считаем запросы"
+  - p: "Демонстрация без ORM на `sqlite3`: `set_trace_callback` записывает каждый SQL, ушедший в базу. Четыре заказа трёх клиентов загружаются тремя способами."
+  - code: |
+      import sqlite3
+
+      db = sqlite3.connect(":memory:")
+      db.executescript("""
+          CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+          CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER);
+          INSERT INTO customers VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Eve');
+          INSERT INTO orders VALUES (10, 1), (11, 2), (12, 3), (13, 1);
+      """)
+      queries = []
+      db.set_trace_callback(queries.append)  # считаем каждый SQL, ушедший в базу
+
+      # N+1: список заказов, затем по запросу на клиента каждого заказа
+      queries.clear()
+      orders = db.execute("SELECT id, customer_id FROM orders ORDER BY id").fetchall()
+      names = [
+          db.execute("SELECT name FROM customers WHERE id = ?", (cid,)).fetchone()[0]
+          for _, cid in orders
+      ]
+      print("N+1:", len(queries), "запросов", names)
+
+      # пакетная подгрузка: второй запрос сразу по всем id через IN
+      queries.clear()
+      orders = db.execute("SELECT id, customer_id FROM orders ORDER BY id").fetchall()
+      ids = sorted({cid for _, cid in orders})
+      marks = ",".join("?" * len(ids))
+      sql = f"SELECT id, name FROM customers WHERE id IN ({marks})"
+      by_id = dict(db.execute(sql, ids).fetchall())
+      print("IN:", len(queries), "запроса", [by_id[cid] for _, cid in orders])
+
+      # JOIN: один запрос
+      queries.clear()
+      rows = db.execute(
+          "SELECT o.id, c.name FROM orders o JOIN customers c ON c.id = o.customer_id"
+          " ORDER BY o.id"
+      ).fetchall()
+      print("JOIN:", len(queries), "запрос", [name for _, name in rows])
     lang: python
-  - p: "Основные средства: жадная загрузка (`select_related`/`prefetch_related` в Django, `joinedload`/`selectinload` в SQLAlchemy, `JOIN FETCH` в JPA), пакетная подгрузка по `IN`, ручной JOIN с нужными столбцами, DataLoader в GraphQL."
-  - p: "Обнаружение: включить лог SQL и посмотреть число запросов за запрос HTTP; библиотеки вроде `django-debug-toolbar`, `nplusone`; метрики числа запросов в тестах (assertNumQueries)."
-  - warning: "`joinedload` по коллекции «один ко многим» дублирует родительские строки и раздувает результат. Для коллекций обычно лучше `selectinload` (второй запрос с IN). Слепая жадная загрузка всего тоже вредит: загружайте только нужное."
+    runnable: true
+    expect: "N+1: 5 запросов ['Ann', 'Bob', 'Eve', 'Ann']\nIN: 2 запроса ['Ann', 'Bob', 'Eve', 'Ann']\nJOIN: 1 запрос ['Ann', 'Bob', 'Eve', 'Ann']\n"
+  - p: "Заметьте: клиент Ann запрошен дважды, ведь N+1 не знает, что уже загружал его. Пакетная подгрузка дедуплицирует ключи и делает ровно два запроса при любом N."
+  - h: "Как исправить в ORM"
+  - code: |
+      # SQLAlchemy: N+1 — каждое order.customer делает отдельный SELECT
+      for order in session.scalars(select(Order)):
+          print(order.customer.name)
+
+      # исправление: подгрузить связь заранее вторым запросом с IN
+      stmt = select(Order).options(selectinload(Order.customer))
+      for order in session.scalars(stmt):
+          print(order.customer.name)
+
+      # Django: JOIN для FK, отдельный запрос с IN для коллекций
+      Order.objects.select_related("customer")
+      Customer.objects.prefetch_related("orders")  # related_name="orders" у FK
+    lang: python
+  - p: |
+      Способы жадной загрузки:
+
+      | Способ | Запросов | Подходит для |
+      |---|---|---|
+      | JOIN: `joinedload`, `select_related` | 1 | многие-к-одному |
+      | IN: `selectinload`, `prefetch_related` | 1 + 1 на связь | коллекции |
+      | DataLoader (GraphQL) | 1 на пакет | резолверы полей |
+      | Ручной SQL с JOIN | 1 | отчёты, нужные столбцы |
+  - h: "Как обнаружить"
+  - p: "- Лог SQL в разработке (`echo=True` в SQLAlchemy, `django.db.backends` в Django): одинаковые запросы, отличающиеся только параметром, — верный признак.\n- Инструменты: `django-debug-toolbar`, библиотека `nplusone`, в Rails — `bullet`; в APM (трейсинг) — сотни коротких одинаковых спанов внутри одного HTTP-запроса.\n- Тесты на число запросов: `assertNumQueries` в Django, счётчик через событие `before_cursor_execute` в SQLAlchemy.\n- Запрет ленивой загрузки: `lazy=\"raise\"` в SQLAlchemy превращает неявный запрос в исключение."
+  - warning: "`joinedload` для коллекции «один ко многим» повторяет родительскую строку для каждого дочернего элемента, а два таких JOIN по разным коллекциям дают декартово произведение. Для коллекций берите `selectinload`. И не подгружайте жадно всё подряд: лишние связи — это лишние данные и память. В асинхронном SQLAlchemy неявная ленивая загрузка не работает и падает с `MissingGreenlet`, поэтому связи там подгружают явно (`selectinload` или `awaitable_attrs`)."
+  - info: "Уточняющие вопросы интервьюера: почему N+1 не видно на локальной машине (база рядом, задержка сети близка к нулю, данных мало); что делать, если `IN` получается на десятки тысяч id (разбить на пачки, либо JOIN или временная таблица); как N+1 проявляется в GraphQL и REST с вложенными ресурсами."
 sources:
   - https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html
   - https://docs.djangoproject.com/en/5.0/ref/models/querysets/#select-related
+  - https://docs.djangoproject.com/en/5.0/ref/models/querysets/#prefetch-related
+  - https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.set_trace_callback

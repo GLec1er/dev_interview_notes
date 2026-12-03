@@ -6,8 +6,23 @@ companies: []
 question:
   - p: "Как организовать взаимодействие потоков по схеме producer-consumer? Как корректно завершить воркеров?"
 answer:
-  - p: "Производитель кладёт задачи в `queue.Queue`, потребители забирают их через `get()`. Очередь потокобезопасна и блокирует вызывающего: `get()` ждёт, пока появятся данные, `put()` ждёт, если задан `maxsize` и очередь полна (это даёт backpressure). Воркеров завершают «ядовитой пилюлей» (sentinel), а ожидание обработки делают через `task_done()` и `join()`."
-  - h: "Пример"
+  - p: "Производитель кладёт задачи в `queue.Queue`, потребители забирают их через `get()`. Очередь потокобезопасна (внутри блокировка и условные переменные) и блокирует вызывающего: `get()` ждёт, пока появятся данные, `put()` ждёт, если задан `maxsize` и очередь полна — это даёт backpressure. Воркеров завершают «ядовитой пилюлей» (sentinel), а дождаться обработки всех задач помогает пара `task_done()` + `join()`."
+  - h: "Как взаимодействуют участники"
+  - diagram: |
+      sequenceDiagram
+        participant P as producer
+        participant Q as Queue(maxsize)
+        participant C as consumer
+        participant M as main
+        P->>Q: put(item), ждёт если полна
+        C->>Q: get(), ждёт если пуста
+        C->>Q: task_done() после обработки
+        M->>Q: q.join() ждёт счётчик 0
+        M->>Q: put(STOP) на каждого воркера
+        C->>Q: get() вернул STOP: выход
+        M->>C: thread.join()
+    caption: "Очередь — единственная точка синхронизации: потоки не трогают общие данные напрямую, только через put/get."
+  - h: "Один производитель, один потребитель"
   - code: |
       import queue
       import threading
@@ -39,9 +54,52 @@ answer:
     runnable: true
     expect: |
       [0, 10, 20, 30, 40]
-  - h: "Детали"
-  - p: "`task_done()` вызывается после обработки каждого элемента, а `q.join()` блокируется, пока счётчик необработанных задач не станет нулём. При нескольких потребителях sentinel нужно положить по одному на каждого. Для приоритетов есть `PriorityQueue`, для стека `LifoQueue`, а у `multiprocessing.Queue` тот же интерфейс между процессами."
-  - warning: "Если потребитель падает с исключением до `task_done()`, `join()` зависнет навсегда. Оборачивайте обработку в `try/finally`, а ожидания делайте с `timeout`, чтобы не получить вечную блокировку."
-  - info: "В asyncio аналог называется `asyncio.Queue`; он не потокобезопасен, не смешивайте их без `loop.call_soon_threadsafe`."
+  - p: "Sentinel — уникальный объект `object()`, а не `None` или `0`: так его нельзя спутать с настоящими данными, а проверка `is` однозначна. При одном потребителе порядок результатов совпадает с порядком `put`, потому что `Queue` — FIFO."
+  - h: "Пул воркеров и корректное завершение"
+  - code: |
+      import queue
+      import threading
+
+      q = queue.Queue(maxsize=4)
+      results = []
+      lock = threading.Lock()
+      STOP = object()
+      N_WORKERS = 3
+
+      def worker():
+          while True:
+              item = q.get()
+              try:
+                  if item is STOP:  # по одной «пилюле» на каждого воркера
+                      return
+                  if item == 5:
+                      raise ValueError("bad item")  # ошибка не должна повесить join()
+                  with lock:
+                      results.append(item * item)
+              except ValueError:
+                  pass  # в реальном коде: лог, ретрай, dead-letter очередь
+              finally:
+                  q.task_done()  # выполнится и при return, и при исключении
+
+      threads = [threading.Thread(target=worker) for _ in range(N_WORKERS)]
+      for t in threads:
+          t.start()
+      for n in range(8):
+          q.put(n)  # блокируется, пока в очереди 4 элемента
+      q.join()  # ждём, пока все 8 задач отмечены task_done()
+      for _ in threads:
+          q.put(STOP)
+      for t in threads:
+          t.join()
+      print(sorted(results))
+    lang: python
+    runnable: true
+    expect: |
+      [0, 1, 4, 9, 16, 36, 49]
+  - p: "`task_done()` уменьшает счётчик незавершённых задач, который растёт на каждом `put()`; `q.join()` блокируется, пока счётчик не станет нулём. При N потребителях кладут N пилюль: каждый воркер съедает ровно одну и выходит. Результаты нескольких воркеров приходят в произвольном порядке, поэтому выше они отсортированы."
+  - p: "Для приоритетов есть `PriorityQueue` (элементы — кортежи `(priority, n, item)`, счётчик `n` нужен, чтобы не сравнивать сами задачи), для стека — `LifoQueue`, для простейшего случая без `task_done` — `SimpleQueue`. У `multiprocessing.Queue` похожий интерфейс между процессами (объекты пиклятся), а в Python 3.13 у `queue.Queue` появился `shutdown()`: после него `put()` сразу бросает `queue.ShutDown`, а `get()` дочитывает оставшиеся задачи и бросает `ShutDown`, когда очередь опустеет, что заменяет ручные пилюли."
+  - warning: "Если потребитель падает с исключением до `task_done()`, `q.join()` зависнет навсегда, а таймаута у `join()` нет. Поэтому `task_done()` ставят в `finally`. `get(timeout=...)` и `put(timeout=...)` бросают `queue.Empty`/`queue.Full` и помогают не застрять, если производитель умер. Проверки `q.empty()` и `q.qsize()` ненадёжны: между проверкой и `get()` другой поток может забрать элемент."
+  - info: "В asyncio аналог — `asyncio.Queue` с тем же API (`await q.get()`, `task_done`, `join`). Она не потокобезопасна: из другого потока класть в неё нужно через `loop.call_soon_threadsafe(q.put_nowait, item)`. Уточняющие вопросы: зачем `maxsize` (ограничить память, если потребители медленнее); почему потоки здесь подходят для I/O, но не для CPU-задач (GIL); чем пул воркеров на очереди отличается от `ThreadPoolExecutor` (там очередь и пилюли уже внутри)."
 sources:
   - https://docs.python.org/3/library/queue.html
+  - https://docs.python.org/3/library/asyncio-queue.html

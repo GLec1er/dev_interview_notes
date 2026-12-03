@@ -6,18 +6,34 @@ companies: []
 question:
   - p: "Чем отличается raise X from Y от простого raise X внутри except? Что делает raise from None?"
 answer:
-  - p: "Если исключение возникает внутри `except`, Python автоматически записывает прежнее в `__context__` и показывает «During handling of the above exception, another exception occurred». Явный `raise New from old` кладёт старое в `__cause__` и меняет текст на «direct cause». `raise New from None` подавляет показ контекста."
+  - p: "Если исключение возникает внутри `except` (или `finally`), Python автоматически записывает обрабатываемое исключение в `__context__` нового и печатает «During handling of the above exception, another exception occurred». Явный `raise New from old` дополнительно кладёт `old` в `__cause__` и меняет текст на «The above exception was the direct cause». `raise New from None` скрывает контекст из трейсбека."
+  - h: "Три атрибута и что они меняют"
+  - p: "У каждого исключения есть `__context__` (что обрабатывалось в момент возникновения, ставится автоматически), `__cause__` (явная причина из `from`) и флаг `__suppress_context__`. Любой `from` (и `from e`, и `from None`) ставит флаг в `True`. При печати трейсбека правило такое: если `__cause__` не `None`, показать причину; иначе, если есть `__context__` и флаг `False`, показать контекст; иначе показать только само исключение."
+  - p: |
+      | Форма внутри except | `__cause__` | `__context__` | suppress | Трейсбек |
+      |---|---|---|---|---|
+      | `raise X` | None | старое | False | During handling… |
+      | `raise X from e` | e | старое | True | direct cause |
+      | `raise X from None` | None | старое | True | только X |
   - code: "def parse(s):\n    try:\n        return int(s)\n    except ValueError as e:\n        raise RuntimeError(\"bad config\") from e\n\ntry:\n    parse(\"x\")\nexcept RuntimeError as e:\n    print(type(e.__cause__).__name__)\n    print(type(e.__context__).__name__)\n    print(e.__suppress_context__)\n"
     lang: python
     runnable: true
     expect: "ValueError\nValueError\nTrue"
+  - h: "Как это выглядит в трейсбеке"
+  - code: "import traceback\n\ndef load(cfg):\n    try:\n        return cfg[\"port\"]\n    except KeyError as e:\n        raise RuntimeError(\"bad config\") from e\n\ntry:\n    load({})\nexcept RuntimeError as e:\n    text = \"\".join(traceback.format_exception(e))\n    for line in text.splitlines():\n        if line and not line.startswith(\" \"):\n            print(line)\n"
+    lang: python
+    runnable: true
+    expect: "Traceback (most recent call last):\nKeyError: 'port'\nThe above exception was the direct cause of the following exception:\nTraceback (most recent call last):\nRuntimeError: bad config"
+  - p: "Трейсбек печатается от корня к последнему исключению: сначала исходный `KeyError`, затем разделитель, затем `RuntimeError`. Без `from e` разделитель был бы «During handling of the above exception…»: он намекает, что в обработчике случилась *ещё одна* ошибка, тогда как `from` говорит, что ошибка преобразована намеренно."
   - h: "from None"
   - code: "def wrap():\n    try:\n        {}[\"k\"]\n    except KeyError:\n        raise LookupError(\"no key\") from None\n\ntry:\n    wrap()\nexcept LookupError as e:\n    print(e.__cause__, e.__suppress_context__)\n    print(type(e.__context__).__name__)\n"
     lang: python
     runnable: true
     expect: "None True\nKeyError"
-  - p: "Обратите внимание: `from None` не стирает `__context__`, а только ставит `__suppress_context__ = True`, и трейсбек не показывает внутреннюю причину. Использовать стоит, когда внутренняя ошибка это деталь реализации, которую не нужно раскрывать."
-  - warning: "Не теряйте исходную причину без нужды: подавление через `from None` сильно усложняет отладку. Для переоборачивания ошибок библиотек в свои типы по умолчанию используйте `raise ... from e`."
+  - p: "`from None` не стирает `__context__`, а только ставит `__suppress_context__ = True`, поэтому внутренняя причина остаётся доступна программно, но не печатается. Использовать стоит, когда внутренняя ошибка это деталь реализации, которую не нужно показывать пользователю API: например, `KeyError` внутри `__getattr__` превращают в `AttributeError`."
+  - warning: "Не теряйте исходную причину без нужды: подавление через `from None` сильно усложняет отладку. Для переоборачивания ошибок библиотек в свои типы по умолчанию используйте `raise ... from e`. Голый `raise` внутри `except` перебрасывает текущее исключение как есть, с исходным трейсбеком, и цепочку не создаёт."
+  - info: "`from` принимает исключение, класс исключения или `None`, и работает и вне `except` (тогда `__context__` будет `None`). С 3.11 к исключению можно добавить пояснение без переоборачивания: `e.add_note(\"при загрузке config.yaml\")`. Уточняющие вопросы интервьюера: какой атрибут ставится автоматически; что покажет трейсбек при `from None`; чем `raise` отличается от `raise e`."
 sources:
   - https://docs.python.org/3/tutorial/errors.html#exception-chaining
   - https://docs.python.org/3/reference/simple_stmts.html#the-raise-statement
+  - https://docs.python.org/3/library/exceptions.html#exception-context

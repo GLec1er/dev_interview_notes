@@ -6,34 +6,78 @@ companies: []
 question:
 - p: 'Таблицы customers(id, email) и orders(id, customer_id, amount, created_at). Нужно одним запросом получить таблицу «название проверки, число плохих строк» для шести проверок: amount IS NULL; amount ≤ 0; дата заказа позже 2024-06-30; customer_id IS NULL; сирота (customer_id указывает на несуществующего клиента, NULL к сиротам не относится); лишние строки из-за повторяющегося id. Проверки с нулём нарушений должны попадать в вывод со значением 0, порядок по названию проверки. Данные: семь заказов, один из них задвоен (id = 5).'
 answer:
-- p: Проверки по одной таблице считаем условными агрегатами count(*) FILTER (WHERE ...) и склеиваем UNION ALL. Для сирот нужен анти-джойн NOT EXISTS, причём NULL в customer_id исключается отдельным условием, иначе он получится «сиротой». Дубли считаем как сумму (count − 1) по группам с HAVING count(*) > 1, обёрнутую в COALESCE, чтобы при отсутствии дублей получить 0, а не NULL.
+- p: "Каждая проверка должна давать ровно одну строку «название, число нарушений», даже когда нарушений ноль. Построчные проверки одной таблицы считаем за **один проход** условными агрегатами `count(*) FILTER (WHERE ...)`, сирот — анти-джойном `NOT EXISTS`, дубли — суммой `(count − 1)` по группам `id`, а затем разворачиваем одну строку итогов в шесть строк через `CROSS JOIN LATERAL (VALUES ...)`."
 - h: Разбор
-- p: 'Ключевая идея отчёта по качеству — каждая проверка возвращает ровно одну строку с числом, даже если нарушений нет. count(*) FILTER возвращает 0 на пустом множестве; sum, наоборот, возвращает NULL, поэтому для агрегата, который строится из подзапроса с HAVING, нужна обёртка COALESCE. Без неё проверка «0 дублей» показывала бы пустое место, и в мониторинге она выглядела бы как сломанная.
+- p: |
+    Какие строки какую проверку нарушают:
 
-
-    Тонкие места NULL. Условие amount <= 0 не считает NULL: NULL <= 0 неизвестно, поэтому NULL-суммы учтены отдельной проверкой. Это правильно: у каждой строки должна быть ровно одна причина попасть в статистику. Для сирот: `customer_id NOT IN (SELECT id FROM customers)` дал бы ложные результаты при NULL в customers.id; NOT EXISTS устойчив, а условие customer_id IS NOT NULL убирает пропуски, которые уже учтены другой проверкой.
-
-
-    Названия проверок стабильны и пригодны для алертов. Для больших таблиц лучше считать несколько проверок одной таблицы за один проход, как здесь, а анти-джойн и группировку по id оставлять отдельными подзапросами. Первичный ключ уберёт дубли на уровне схемы; отчёт нужен там, где ключ не объявлен (временные таблицы, staging, выгрузки).'
+    | id | customer_id | amount | created_at | нарушение |
+    |---|---|---|---|---|
+    | 1 | 1 | 100 | 05-01 | — |
+    | 2 | 2 | NULL | 05-02 | amount_is_null |
+    | 3 | 9 | 50 | 05-03 | orphan |
+    | 4 | 3 | −20 | 05-04 | not_positive |
+    | 5 | 1 | 70 | 07-15 | after_cutoff |
+    | 5 | 1 | 70 | 07-15 | after_cutoff, dup |
+    | 6 | NULL | 30 | 05-06 | customer_null |
+- p: "**Ноль вместо пустоты.** `count(*) FILTER` на пустом множестве возвращает 0, а `sum` — NULL. Поэтому сумма лишних копий обёрнута в `coalesce(..., 0)`: без неё проверка «дублей нет» показала бы пустое значение, и в мониторинге это выглядело бы как сломанная проверка, а не как успех."
+- p: "**NULL в условиях.** `amount <= 0` для NULL даёт «неизвестно», и `FILTER` такую строку не считает — пропуск учтён отдельной проверкой `amount_is_null`. Для сирот `customer_id NOT IN (SELECT id FROM customers)` опасен: один NULL в `customers.id` делает условие неизвестным для всех строк, и счётчик станет 0. `NOT EXISTS` к этому устойчив, а `customer_id IS NOT NULL` не даёт пропуску считаться сиротой второй раз."
+- p: "**Один проход вместо шести.** Если писать каждую проверку отдельным `SELECT ... FROM orders` через `UNION ALL`, таблица читается столько раз, сколько проверок. Здесь четыре построчные проверки считаются за одно сканирование в CTE `one_pass`; отдельно идут только анти-джойн и группировка по `id`, которым нужна другая форма запроса. `LATERAL (VALUES ...)` превращает столбцы одной строки в строки — так получается удобная для алертов «длинная» таблица."
 - h: Запрос
-- code: "CREATE TEMP TABLE customers (id int, email text);\nCREATE TEMP TABLE orders (id int, customer_id int, amount numeric, created_at date);\nINSERT INTO customers VALUES (1, 'a@x.ru'), (2, 'b@x.ru'), (3, 'c@x.ru');\nINSERT INTO orders VALUES\n  (1, 1, 100, '2024-05-01'),\n  (2, 2, NULL, '2024-05-02'),\n  (3, 9, 50, '2024-05-03'),\n  (4, 3, -20, '2024-05-04'),\n  (5, 1, 70, '2024-07-15'),\n  (5, 1, 70, '2024-07-15'),\n  (6, NULL, 30, '2024-05-06');\n\nSELECT check_name, bad_rows\nFROM (\n  SELECT 'amount_is_null' AS check_name, count(*) FILTER (WHERE amount IS NULL) AS bad_rows FROM orders\n  UNION ALL\n  SELECT 'amount_not_positive', count(*) FILTER (WHERE amount <= 0) FROM orders\n  UNION ALL\n  SELECT 'created_after_cutoff', count(*) FILTER (WHERE created_at > DATE '2024-06-30') FROM orders\n  UNION ALL\n  SELECT 'customer_id_is_null', count(*) FILTER (WHERE customer_id IS NULL) FROM orders\n  UNION ALL\n  SELECT 'orphan_customer_id', count(*)\n  FROM orders o\n  WHERE o.customer_id\
-    \ IS NOT NULL\n    AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)\n  UNION ALL\n  SELECT 'duplicate_order_id_extra_rows', COALESCE(sum(cnt - 1), 0)\n  FROM (SELECT count(*) AS cnt FROM orders GROUP BY id HAVING count(*) > 1) d\n) t\nORDER BY check_name;\n"
+- code: |
+    CREATE TEMP TABLE customers (id int, email text);
+    CREATE TEMP TABLE orders (id int, customer_id int, amount numeric, created_at date);
+    INSERT INTO customers VALUES (1, 'a@x.ru'), (2, 'b@x.ru'), (3, 'c@x.ru');
+    INSERT INTO orders VALUES
+      (1, 1, 100, '2024-05-01'),
+      (2, 2, NULL, '2024-05-02'),
+      (3, 9, 50, '2024-05-03'),
+      (4, 3, -20, '2024-05-04'),
+      (5, 1, 70, '2024-07-15'),
+      (5, 1, 70, '2024-07-15'),
+      (6, NULL, 30, '2024-05-06');
+
+    WITH one_pass AS (       -- один проход по orders: все построчные проверки
+      SELECT count(*) FILTER (WHERE amount IS NULL)                  AS amount_null,
+             count(*) FILTER (WHERE amount <= 0)                     AS amount_le_0,
+             count(*) FILTER (WHERE created_at > DATE '2024-06-30')  AS after_cutoff,
+             count(*) FILTER (WHERE customer_id IS NULL)             AS customer_null
+      FROM orders
+    ),
+    orphans AS (             -- анти-джойн: ссылка есть, клиента нет
+      SELECT count(*) AS n
+      FROM orders o
+      WHERE o.customer_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)
+    ),
+    dups AS (                -- лишние копии id: в группе из k строк лишних k - 1
+      SELECT coalesce(sum(cnt - 1), 0)::bigint AS n
+      FROM (SELECT count(*) AS cnt FROM orders GROUP BY id HAVING count(*) > 1) g
+    )
+    SELECT v.check_name, v.bad_rows
+    FROM one_pass p, orphans o, dups d
+    CROSS JOIN LATERAL (VALUES
+      ('amount_is_null',                p.amount_null),
+      ('amount_not_positive',           p.amount_le_0),
+      ('created_after_cutoff',          p.after_cutoff),
+      ('customer_id_is_null',           p.customer_null),
+      ('orphan_customer_id',            o.n),
+      ('duplicate_order_id_extra_rows', d.n)
+    ) AS v(check_name, bad_rows)
+    ORDER BY v.check_name;
   lang: sql
   runnable: true
-  expect: 'amount_is_null|1
-
+  expect: |
+    amount_is_null|1
     amount_not_positive|1
-
     created_after_cutoff|2
-
     customer_id_is_null|1
-
     duplicate_order_id_extra_rows|1
-
     orphan_customer_id|1
-
-    '
-- warning: 'Дата «в будущем» не должна считаться через now() в тестах: результат плавает. Используйте фиксированную точку отсечения параметром. Сумма пустого множества — NULL, а не 0: оборачивайте её в COALESCE. Не складывайте разные проверки в одну строку: одна запись может нарушать несколько правил, и общий счётчик перестанет что-либо значить.'
+- p: "Дубль id = 5 даёт **одну** лишнюю строку: в группе из двух копий лишняя одна. Если нужно число затронутых id, а не лишних строк, считают `count(*)` групп с `HAVING count(*) > 1` — это другая метрика, и её название должно это отражать. Обе копии заказа 5 нарушают и проверку даты: отчёт считает строки, а не уникальные заказы."
+- warning: "Дату «из будущего» не считайте через `now()` в тестах и эталонах: результат будет плавать. Точку отсечения передают параметром. Не сворачивайте все проверки в один общий счётчик «плохих строк»: одна строка может нарушать несколько правил (заказ 5 — дату и уникальность), и сумма перестанет что-либо значить."
+- info: "Уточняющие вопросы: как добавить долю нарушений от общего числа строк; как хранить историю отчётов и алертить на рост (запись в таблицу с датой прогона); почему ограничения схемы (`PRIMARY KEY`, `FOREIGN KEY`, `CHECK (amount > 0)`) лучше таких отчётов там, где их можно объявить, и зачем отчёт всё равно нужен для staging-таблиц и выгрузок."
 sources:
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL

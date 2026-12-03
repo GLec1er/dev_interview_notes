@@ -9,25 +9,69 @@ question:
     orders(id, customer_id, amount, created_at)
   lang: text
 answer:
-- p: В PostgreSQL сводку делают через sum(...) FILTER (WHERE ...) либо через CASE внутри агрегата.
+- p: "Это условная агрегация: группируем по `customer_id`, а для каждой колонки-месяца считаем отдельный агрегат, который видит только строки своего месяца — `sum(amount) FILTER (WHERE m = 1)` или переносимое `sum(CASE WHEN m = 1 THEN amount END)`. Период ограничиваем в `WHERE` по дате, иначе январи разных лет сольются в одну колонку."
 - h: Разбор
-- p: FILTER присоединяется к агрегату и сокращает запись по сравнению с CASE WHEN. Для отсутствующих значений SUM вернёт NULL, поэтому их заменяют через COALESCE. Если набор колонок заранее неизвестен, нужен динамический SQL или расширение tablefunc с crosstab.
+- p: "**Как это работает.** `GROUP BY customer_id` собирает все заказы клиента в одну группу. Каждый агрегат в `SELECT` проходит по этой группе независимо: `FILTER` пропускает в `sum` только строки, где условие истинно, а `CASE` без `ELSE` подставляет NULL для чужих месяцев, и `sum` их игнорирует. Так из «длинной» таблицы (строка на заказ) получается «широкая» (колонка на месяц) за один проход."
+- p: |
+    Было: строка на заказ (заказ 2023 года отсекается в WHERE):
+
+    | id | customer | created_at | amount |
+    |---|---|---|---|
+    | 1 | 1 | 2024-01-05 | 500 |
+    | 2 | 1 | 2024-01-20 | 300 |
+    | 3 | 2 | 2024-02-03 | 700 |
+    | 4 | 3 | 2024-02-15 | 100 |
+    | 5 | 1 | 2024-03-01 | 250 |
+    | 6 | 2 | 2024-03-10 | 400 |
+    | 7 | 2 | 2023-01-15 | 999 ✗ |
+- p: |
+    Стало: строка на клиента, колонка на месяц:
+
+    | customer | jan | feb | mar | total |
+    |---|---|---|---|---|
+    | 1 | 800 | 0 | 250 | 1050 |
+    | 2 | 0 | 700 | 400 | 1100 |
+    | 3 | 0 | 100 | 0 | 100 |
 - code: |
     WITH orders(id, customer_id, amount, created_at) AS (
-      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
-             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
+      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, DATE '2024-01-20'),
+             (3, 2, 700, DATE '2024-02-03'), (4, 3, 100, DATE '2024-02-15'),
+             (5, 1, 250, DATE '2024-03-01'), (6, 2, 400, DATE '2024-03-10'),
+             (7, 2, 999, DATE '2023-01-15')   -- другой год: не должен попасть в jan
+    ),
+    q1 AS (
+      SELECT customer_id, amount, extract(month FROM created_at) AS m
+      FROM orders
+      WHERE created_at >= DATE '2024-01-01' AND created_at < DATE '2024-04-01'
     )
     SELECT customer_id,
-           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 1), 0) AS jan,
-           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 2), 0) AS feb,
-           coalesce(sum(amount) FILTER (WHERE extract(month FROM created_at) = 3), 0) AS mar
-    FROM orders GROUP BY customer_id ORDER BY customer_id;
+           coalesce(sum(amount) FILTER (WHERE m = 1), 0) AS jan,
+           coalesce(sum(amount) FILTER (WHERE m = 2), 0) AS feb,
+           coalesce(sum(amount) FILTER (WHERE m = 3), 0) AS mar,
+           sum(amount) AS total
+    FROM q1
+    GROUP BY customer_id
+    ORDER BY customer_id;
   lang: sql
   runnable: true
   expect: |
-    1|800|0|250
-    2|0|700|400
-    3|0|100|0
-- info: В стандартном SQL и MySQL FILTER нет, там используют sum(CASE WHEN ... THEN amount END).
+    1|800|0|250|1050
+    2|0|700|400|1100
+    3|0|100|0|100
+- p: "Переносимый вариант для СУБД без `FILTER` (MySQL, SQL Server, Oracle):"
+- code: |
+    SELECT customer_id,
+           sum(CASE WHEN m = 1 THEN amount ELSE 0 END) AS jan,
+           sum(CASE WHEN m = 2 THEN amount ELSE 0 END) AS feb,
+           sum(CASE WHEN m = 3 THEN amount ELSE 0 END) AS mar
+    FROM q1
+    GROUP BY customer_id;
+  lang: sql
+- p: "С `ELSE 0` сумма сразу даёт 0 вместо NULL, и `coalesce` не нужен; без `ELSE` месяц без заказов вернёт NULL. Для подсчёта количества пишут `count(*) FILTER (WHERE ...)` или `count(CASE WHEN ... THEN 1 END)` — `count` не считает NULL. Диапазон дат в `WHERE` полуоткрытый (`>= 1 января`, `< 1 апреля`): он корректен и для `timestamp` со временем, и может использовать индекс по `created_at`, в отличие от `extract(year FROM created_at) = 2024`."
+- warning: "**Год.** `extract(month FROM created_at) = 1` без ограничения периода сложит январь 2023 и январь 2024 — заказ 7 на 999 попал бы в колонку jan клиента 2. Либо фиксируйте год в `WHERE`, либо сравнивайте с началом месяца: `date_trunc('month', created_at) = DATE '2024-01-01'`."
+- warning: "Клиенты без заказов за период в результат не попадут: группы строятся только из существующих строк. Если они нужны с нулями, делайте `customers LEFT JOIN orders`, а условие на дату ставьте в `ON`, а не в `WHERE`, иначе `LEFT JOIN` превратится во внутренний."
+- info: "`FILTER` описан в стандарте SQL:2003, но реализован не везде: есть в PostgreSQL (с 9.4) и SQLite, нет в MySQL, SQL Server и Oracle. Набор колонок SQL-запроса фиксируется при разборе, поэтому для заранее неизвестных колонок (все месяцы года, все категории) нужен динамический SQL или `crosstab` из расширения `tablefunc`; часто проще отдать длинную таблицу и развернуть её в приложении. Уточняющие вопросы: NULL или 0 в пустой ячейке; как добавить итоговую строку (`GROUP BY ROLLUP (customer_id)`)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+- https://www.postgresql.org/docs/15/tablefunc.html

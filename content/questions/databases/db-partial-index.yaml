@@ -6,14 +6,51 @@ companies: []
 question:
   - p: "Что такое частичный (partial) индекс? Приведите пример, где он лучше обычного."
 answer:
-  - p: "Частичный индекс строится только по строкам, удовлетворяющим условию `WHERE`. Он меньше обычного, быстрее обновляется и точнее ложится на запрос. Его применяют, когда запросы почти всегда смотрят на небольшое подмножество (активные заказы, неотправленные письма) или когда нужна уникальность только среди части строк."
+  - p: "Частичный индекс строится только по строкам, удовлетворяющим условию `WHERE` в определении индекса. Он меньше обычного, дешевле обновляется (строки вне условия его не трогают) и точнее ложится на запрос. Его применяют, когда запросы почти всегда смотрят на небольшое подмножество (активные заказы, задачи в очереди) или когда уникальность нужна только среди части строк."
+  - h: "Как это работает"
+  - p: "При вставке и обновлении PostgreSQL вычисляет предикат индекса для строки: если он ложен, запись в индекс не попадает вовсе. При планировании запроса индекс рассматривается, только если из условий запроса **логически следует** предикат индекса. Например, индекс `WHERE status = 'pending'` подходит для запроса `WHERE status = 'pending' AND created_at < now()`, но не для `WHERE created_at < now()` — там нужны и другие строки."
   - h: "Уникальность «только для живых»"
-  - p: "Классика: мягкое удаление. Нужно, чтобы email был уникален среди неудалённых пользователей, но удалённые дубли допускаются."
-  - code: "CREATE TABLE accounts (id serial PRIMARY KEY, email text, deleted_at timestamptz);\nCREATE UNIQUE INDEX accounts_email_alive ON accounts (email) WHERE deleted_at IS NULL;\nINSERT INTO accounts (email, deleted_at) VALUES ('a@x.io', now()), ('a@x.io', NULL);\nDO $$ BEGIN\n  INSERT INTO accounts (email) VALUES ('a@x.io');\nEXCEPTION WHEN unique_violation THEN RAISE NOTICE 'dup'; END $$;\nSELECT count(*) FROM accounts;\n"
+  - p: "Классика — мягкое удаление. Email должен быть уникален среди неудалённых пользователей, а удалённые дубли допустимы."
+  - code: |
+      CREATE TEMP TABLE accounts (id serial PRIMARY KEY, email text,
+                                  deleted_at timestamptz);
+      CREATE UNIQUE INDEX accounts_email_alive ON accounts (email)
+        WHERE deleted_at IS NULL;
+      INSERT INTO accounts (email, deleted_at) VALUES ('a@x.io', now()), ('a@x.io', NULL);
+      DO $$ BEGIN
+        INSERT INTO accounts (email) VALUES ('a@x.io');
+      EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'dup'; END $$;
+      SELECT count(*) FROM accounts;
     lang: sql
     runnable: true
     expect: "2\n"
-  - p: "Для ускорения очередей: `CREATE INDEX ON jobs (created_at) WHERE status = 'pending'` держит индекс крошечным, пока основная масса задач уже обработана."
-  - warning: "Планировщик использует частичный индекс, только если условие запроса логически следует из предиката индекса. Запрос с параметром (`status = $1`) в generic-плане может его не подхватить. Предикат в запросе лучше писать в той же форме, что и в индексе."
+  - p: |-
+      Что попадает в индекс `accounts_email_alive`:
+
+      | id | email | deleted_at | В индексе |
+      |---|---|---|---|
+      | 1 | a@x.io | `now()` | нет |
+      | 2 | a@x.io | NULL | да |
+      | — | a@x.io | NULL | дубль, ошибка |
+  - h: "Очередь задач: индекс в 50 раз меньше"
+  - p: "Когда 99% задач уже обработаны, обычный индекс по `created_at` хранит в основном мёртвый для запросов груз. Частичный индекс по `status = 'pending'` содержит только 1% строк:"
+  - code: |
+      CREATE TEMP TABLE jobs (id int PRIMARY KEY, status text, created_at timestamptz);
+      INSERT INTO jobs
+      SELECT g, CASE WHEN g % 100 = 0 THEN 'pending' ELSE 'done' END,
+             '2024-01-01'::timestamptz + g * interval '1 minute'
+      FROM generate_series(1, 100000) g;
+      CREATE INDEX jobs_all ON jobs (created_at);
+      CREATE INDEX jobs_pending ON jobs (created_at) WHERE status = 'pending';
+      -- размер в страницах по 8 КБ
+      SELECT pg_relation_size('jobs_all') / 8192 AS full_pages,
+             pg_relation_size('jobs_pending') / 8192 AS partial_pages;
+    lang: sql
+    runnable: true
+    expect: "276|5\n"
+  - p: "Воркер берёт задачи запросом `SELECT ... WHERE status = 'pending' ORDER BY created_at LIMIT 10 FOR UPDATE SKIP LOCKED`, и маленький индекс почти всегда в кеше. Когда задача переходит в `done`, новая версия строки в индекс уже не попадает, а старая запись станет мёртвой и уйдёт при `VACUUM`."
+  - warning: "Планировщик сопоставляет предикаты по форме, а не «умно». Запрос с параметром (`status = $1`) в generic-плане подготовленного выражения не может доказать, что `$1 = 'pending'`, и индекс не подхватит — пишите константу в запросе. Ещё нюанс: частичный уникальный индекс годится для `ON CONFLICT` только если повторить предикат: `ON CONFLICT (email) WHERE deleted_at IS NULL`. На него нельзя сослаться внешним ключом, и это не ограничение `UNIQUE`, а именно индекс."
+  - info: "Уточняющие вопросы: подойдёт ли индекс `WHERE amount > 100` для запроса `WHERE amount > 200` (да, PostgreSQL умеет доказывать простые неравенства); чем частичный индекс отличается от индекса по выражению; почему не стоит делать десятки частичных индексов по каждому значению `status` (лучше партиционирование или обычный индекс)."
 sources:
   - https://www.postgresql.org/docs/15/indexes-partial.html
+  - https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT

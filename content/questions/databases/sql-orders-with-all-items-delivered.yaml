@@ -6,21 +6,50 @@ companies: []
 question:
 - p: 'Таблицы orders(id int primary key) и items(id int primary key, order_id int, delivered boolean) содержат заказы и позиции. Найдите заказы хотя бы с одной позицией, у которых все позиции имеют delivered=true. NULL delivered считается недоставленной позицией. Пример заказ 1: true,true → подходит; заказ 2: true,NULL → нет; заказ 3 без позиций → нет. Сортируйте по id.'
 answer:
-- p: Проверьте EXISTS хотя бы одной позиции и NOT EXISTS позиции, для которой delivered IS NOT TRUE.
+- p: 'Это задача на «для всех» (реляционное деление), которую в SQL выражают двойным отрицанием: заказ подходит, если у него есть хотя бы одна позиция (EXISTS) и нет ни одной позиции, которая не доставлена (NOT EXISTS … delivered IS NOT TRUE). IS NOT TRUE ловит и false, и NULL.'
 - h: Ход решения
-- p: 'Проверка наличия позиции исключает пустой заказ: без неё универсальное условие для пустого множества было бы истинным. IS NOT TRUE охватывает как false, так и NULL, что соответствует условию. Два EXISTS не размножают заказ и не зависят от числа его позиций. Заказы, которых нет в orders, не возвращаются, даже если на них ссылаются строки items. Индекс items(order_id) может помочь обоим подзапросам; реальный план зависит от данных.'
-- code: 'CREATE TEMP TABLE orders(id int primary key);
+- p: 'Условие «все позиции доставлены» для пустого заказа формально истинно: среди нуля позиций нет недоставленных. Поэтому отдельный EXISTS отсекает заказы без позиций. Во втором подзапросе нужен именно `delivered IS NOT TRUE`: выражение `NOT delivered` для NULL даёт NULL, строка не попадает в подзапрос, и заказ с неизвестной доставкой ошибочно проходит. Оба EXISTS — полусоединения: они не размножают строки заказа и останавливаются на первой найденной позиции, а индекс items(order_id) делает каждую проверку точечной.'
+- p: |
+    Как разные условия видят каждый заказ:
 
-    CREATE TEMP TABLE items(id int primary key,order_id int,delivered boolean);
-
-    INSERT INTO orders VALUES (1),(2),(3),(4);
-
-    INSERT INTO items VALUES (1,1,true),(2,1,true),(3,2,true),(4,2,NULL),(5,4,false);
-
-    SELECT o.id FROM orders o WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id=o.id) AND NOT EXISTS (SELECT 1 FROM items i WHERE i.order_id=o.id AND i.delivered IS NOT TRUE) ORDER BY o.id;'
+    | Заказ | Позиции | NOT delivered | IS NOT TRUE | Итог |
+    |---|---|---|---|---|
+    | 1 | true, true | нет строк | нет строк | да |
+    | 2 | true, NULL | нет строк | 1 строка | нет |
+    | 3 | — | нет строк | нет строк | нет (EXISTS) |
+    | 4 | false | 1 строка | 1 строка | нет |
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE orders(id int PRIMARY KEY);
+    CREATE TEMP TABLE items(id int PRIMARY KEY, order_id int, delivered boolean);
+    INSERT INTO orders VALUES (1), (2), (3), (4);
+    INSERT INTO items VALUES (1, 1, true), (2, 1, true), (3, 2, true), (4, 2, NULL),
+                             (5, 4, false);
+    -- решение: есть позиция и нет позиции, которая не доставлена
+    SELECT o.id FROM orders o
+    WHERE EXISTS (SELECT 1 FROM items i WHERE i.order_id = o.id)
+      AND NOT EXISTS (SELECT 1 FROM items i
+                      WHERE i.order_id = o.id AND i.delivered IS NOT TRUE)
+    ORDER BY o.id;
+    -- то же через агрегат: bool_and по выражению без NULL
+    SELECT 'agg', i.order_id FROM items i JOIN orders o ON o.id = i.order_id
+    GROUP BY i.order_id HAVING bool_and(i.delivered IS TRUE)
+    ORDER BY i.order_id;
+    -- ловушка: bool_and(delivered) игнорирует NULL и пропускает заказ 2
+    SELECT 'trap', i.order_id FROM items i JOIN orders o ON o.id = i.order_id
+    GROUP BY i.order_id HAVING bool_and(i.delivered)
+    ORDER BY i.order_id;
   lang: sql
   runnable: true
-  expect: '1'
-- warning: Обычное NOT delivered не считает NULL истинным условием и ошибочно пропустит неизвестную доставку.
+  expect: |
+    1
+    agg|1
+    trap|1
+    trap|2
+- p: 'Вариант с GROUP BY удобен, когда нужны ещё и счётчики (сколько позиций, сколько доставлено): `HAVING count(*) = count(*) FILTER (WHERE delivered)`. Пустые заказы он отсекает сам — у них нет строк в items, значит, нет и группы. Но агрегаты пропускают NULL: `bool_and(delivered)` для (true, NULL) вернёт true, поэтому в агрегат передают выражение без NULL — `delivered IS TRUE`. JOIN с orders убирает «осиротевшие» позиции, чей order_id не существует.'
+- warning: 'Две классические ошибки: `NOT delivered` вместо `delivered IS NOT TRUE` (теряется NULL) и забытая проверка EXISTS (пустой заказ проходит, потому что «все из нуля» истинно). Третья — `NOT IN (SELECT order_id FROM items WHERE …)`: если в подзапросе встретится NULL в order_id, NOT IN не вернёт ни одной строки.'
+- info: 'Уточняющие вопросы: как найти заказы, где доставлена хотя бы одна, но не все позиции (EXISTS доставленной и EXISTS недоставленной); как ускорить на больших таблицах (частичный индекс `items(order_id) WHERE delivered IS NOT TRUE` делает NOT EXISTS очень дешёвым, потому что недоставленных обычно мало).'
 sources:
 - https://www.postgresql.org/docs/15/functions-comparison.html
+- https://www.postgresql.org/docs/15/functions-subquery.html
+- https://www.postgresql.org/docs/15/functions-aggregate.html

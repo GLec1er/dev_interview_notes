@@ -6,13 +6,73 @@ companies: []
 question:
   - p: "Что такое взаимоблокировка в БД? Как она обнаруживается и как её избежать?"
 answer:
-  - p: "Deadlock — ситуация, когда транзакции по кругу ждут блокировки друг друга и ни одна не может продолжить. PostgreSQL обнаруживает цикл ожиданий через `deadlock_timeout` (по умолчанию 1 с), прерывает одну из транзакций ошибкой `deadlock detected` (SQLSTATE `40P01`), остальные продолжают."
+  - p: "Deadlock — ситуация, когда транзакции по кругу ждут блокировки друг друга и ни одна не может продолжить. PostgreSQL не предотвращает такие циклы, а обнаруживает: если ожидание блокировки длится дольше `deadlock_timeout` (по умолчанию 1 с), процесс проверяет граф ожиданий и при цикле прерывает одну из транзакций ошибкой `deadlock detected` (SQLSTATE `40P01`). Остальные продолжают работу."
   - h: "Классический пример"
-  - code: "-- сессия A                          -- сессия B\nBEGIN;                               BEGIN;\nUPDATE acc SET b=b-1 WHERE id=1;     UPDATE acc SET b=b-1 WHERE id=2;\nUPDATE acc SET b=b+1 WHERE id=2;     UPDATE acc SET b=b+1 WHERE id=1;\n-- A ждёт B, B ждёт A: deadlock\n"
+  - p: "Два перевода между одними и теми же счетами, но в разном порядке: A переводит с 1 на 2, B — с 2 на 1. Каждая транзакция сначала блокирует «свою» строку, а потом ждёт чужую."
+  - code: |
+      -- сессия A                          -- сессия B
+      BEGIN;                               BEGIN;
+      UPDATE acc SET b=b-1 WHERE id=1;     UPDATE acc SET b=b-1 WHERE id=2;
+      UPDATE acc SET b=b+1 WHERE id=2;     UPDATE acc SET b=b+1 WHERE id=1;
+      -- A ждёт B, B ждёт A: deadlock
     lang: sql
-  - p: "Как избежать: брать блокировки в едином порядке (например, всегда по возрастанию id); держать транзакции короткими; обновлять строки пачкой одним запросом с `ORDER BY id`; на уровне приложения повторять транзакцию при `40P01`; не смешивать DDL и интенсивную запись в одной транзакции."
-  - p: "Диагностика: лог сервера содержит процессы и запросы, участвовавшие в цикле (`log_lock_waits = on` помогает находить длительные ожидания), а `pg_locks` вместе с `pg_stat_activity` показывает, кто кого держит."
-  - warning: "Deadlock возможен и без явных блокировок: например, из-за внешних ключей (FOR KEY SHARE на родителе) или конкурентных вставок с уникальным индексом. Поэтому повтор транзакции обязателен, а не «на случай»."
+  - diagram: |
+      sequenceDiagram
+        participant A as Сессия A
+        participant DB as PostgreSQL
+        participant B as Сессия B
+        A->>DB: UPDATE id=1
+        Note right of DB: строка 1 у A
+        B->>DB: UPDATE id=2
+        Note right of DB: строка 2 у B
+        A->>DB: UPDATE id=2 (ждёт B)
+        B->>DB: UPDATE id=1 (ждёт A)
+        Note over DB: через deadlock_timeout<br/>найден цикл A → B → A
+        DB-->>A: ERROR 40P01, откат
+        DB-->>B: UPDATE id=1 выполнен
+    caption: "Ошибку получает транзакция, обнаружившая цикл: обычно та, что начала ждать раньше. После её отката блокировки снимаются, и B продолжает."
+  - h: "Как избежать"
+  - p: |-
+      1. **Единый порядок блокировок**: все транзакции берут строки в одном порядке, например по возрастанию `id`. Тогда цикл невозможен.
+      2. **Блокировать заранее и пачкой**: `UPDATE` в PostgreSQL не поддерживает `ORDER BY`, а порядок обхода строк в `UPDATE ... WHERE id IN (...)` не гарантирован. Поэтому строки сначала блокируют через `SELECT ... ORDER BY id FOR UPDATE`.
+      3. **Короткие транзакции**: меньше держишь блокировки — меньше шанс пересечься. Никаких сетевых вызовов внутри транзакции.
+      4. **Повтор при ошибке**: приложение ловит `40P01` (и `40001`) и повторяет транзакцию целиком.
+  - code: |
+      BEGIN;
+      -- блокируем обе строки в фиксированном порядке
+      SELECT id FROM acc WHERE id IN (1, 2) ORDER BY id FOR UPDATE;
+      UPDATE acc SET b = b - 1 WHERE id = 2;
+      UPDATE acc SET b = b + 1 WHERE id = 1;
+      COMMIT;
+    lang: sql
+  - code: |
+      from psycopg import errors
+
+      LOCK = "SELECT 1 FROM acc WHERE id IN (%s, %s) ORDER BY id FOR UPDATE"
+      MOVE = "UPDATE acc SET b = b + %s WHERE id = %s"
+
+      def transfer(conn, src, dst, amount, attempts=3):
+          for attempt in range(attempts):
+              try:
+                  with conn.transaction():
+                      conn.execute(LOCK, sorted((src, dst)))
+                      conn.execute(MOVE, (-amount, src))
+                      conn.execute(MOVE, (amount, dst))
+                  return
+              except (errors.DeadlockDetected, errors.SerializationFailure):
+                  if attempt == attempts - 1:
+                      raise
+    lang: python
+  - h: "Диагностика"
+  - p: "Сервер пишет в лог оба процесса и их запросы, участвовавшие в цикле. `log_lock_waits = on` логирует ожидания дольше `deadlock_timeout` и помогает находить «почти deadlock». В моменте кто кого ждёт показывает `pg_blocking_pids(pid)` вместе с `pg_stat_activity` и `pg_locks`."
+  - code: |
+      SELECT pid, pg_blocking_pids(pid) AS blocked_by, wait_event_type, left(query, 60)
+      FROM pg_stat_activity
+      WHERE cardinality(pg_blocking_pids(pid)) > 0;
+    lang: sql
+  - warning: "Deadlock возможен и без явных блокировок: из-за внешних ключей (вставка в дочернюю таблицу берёт `FOR KEY SHARE` на родителя), конкурентных вставок одинаковых значений в уникальный индекс, триггеров, обновляющих другие таблицы. Поэтому повтор транзакции обязателен, а не «на случай»."
+  - info: "Deadlock и долгое ожидание блокировки — разные вещи. Deadlock база разрешит сама, а от долгого ожидания (например, за `ALTER TABLE` в очереди) защищает `lock_timeout`."
 sources:
   - https://www.postgresql.org/docs/15/explicit-locking.html#LOCKING-DEADLOCKS
   - https://www.postgresql.org/docs/15/runtime-config-locks.html
+  - https://www.postgresql.org/docs/15/functions-info.html

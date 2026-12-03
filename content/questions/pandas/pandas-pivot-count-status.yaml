@@ -6,11 +6,65 @@ companies: []
 question:
 - p: 'Даны team и status типа string. team заполнен, status может быть NA. Верните по одной строке на team, столбцы ok и error с количеством событий этих статусов типа Int64; отсутствующий статус считается отдельным неизвестным значением и не входит ни в один счётчик. Иные значения status тоже игнорируются. Команды, у которых нет ни ok, ни error, должны остаться с нулями. Пример A: ok,ok,error → 2,1; B: NA → 0,0. Сортируйте по team.'
 answer:
-- p: Постройте два булевых индикатора с заполнением NA значением False и сгруппируйте их суммы по team.
+- p: 'Не фильтруйте строки до группировки: команда, у которой нет ни ok, ни error, тогда исчезнет. Вместо этого постройте на каждой строке два индикатора 0/1 («это ok», «это error»), где NA-статус даёт 0, и сложите их по team. Сумма индикатора — это и есть количество.'
 - h: Ход решения
-- p: 'Фильтрация неизвестных статусов до группировки удалит команду, у которой вообще нет известных статусов. Вместо этого формируем для каждой исходной строки два признака: равно ли значение ok или error. Nullable-сравнение с NA даёт NA, которое явно заменяем на False. Суммы признаков подсчитывают только нужные статусы и сохраняют все команды с исходными строками. Преобразование к Int64 фиксирует тип результата; равенство с другими статусами ложно для обоих счётчиков. Пустой вход создаёт пустую таблицу с теми же колонками результата.'
-- code: "import pandas as pd\n\ndef status_counts(df):\n    x=df.assign(ok=df['status'].eq('ok').fillna(False).astype('Int64'),error=df['status'].eq('error').fillna(False).astype('Int64'))\n    return x.groupby('team',as_index=False)[['ok','error']].sum().sort_values('team').reset_index(drop=True)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B'],dtype='string'),'status':pd.Series(['ok','ok','error',None],dtype='string')})\nout=status_counts(df)\nassert out[['team','ok','error']].values.tolist()==[['A',2,1],['B',0,0]]\nassert status_counts(df.iloc[:0]).empty\nprint('ok')"
+- p: |
+    Шаг 1 — индикаторы на исходных строках (C добавлена со статусом skip):
+
+    | team | status | ok | error |
+    |---|---|---|---|
+    | A | ok | 1 | 0 |
+    | A | ok | 1 | 0 |
+    | A | error | 0 | 1 |
+    | B | NA | 0 | 0 |
+    | C | skip | 0 | 0 |
+- p: |
+    Шаг 2 — `groupby("team")[["ok", "error"]].sum()`:
+
+    | team | ok | error |
+    |---|---|---|
+    | A | 2 | 1 |
+    | B | 0 | 0 |
+    | C | 0 | 0 |
+- p: 'Для nullable-строк `eq("ok")` на NA возвращает NA, поэтому его явно заменяем на False через `fillna(False)`; другие статусы просто дают False в обоих индикаторах. Каждая исходная строка остаётся в таблице, значит каждая команда попадает в группировку. Сумма Int64 остаётся Int64, `groupby` по умолчанию сортирует ключи, а явный `sort_values` фиксирует контракт. Группировка хешевая, поэтому решение O(n + k log k), где k — число команд (сортируются только ключи).'
+- code: |
+    import pandas as pd
+
+
+    def status_counts(df):
+        s = df["status"]
+        flags = pd.DataFrame({
+            "team": df["team"],
+            "ok": s.eq("ok").fillna(False).astype("Int64"),
+            "error": s.eq("error").fillna(False).astype("Int64"),
+        })
+        out = flags.groupby("team", as_index=False)[["ok", "error"]].sum()
+        return out.sort_values("team").reset_index(drop=True)
+
+
+    def status_counts_crosstab(df):
+        teams = df["team"].drop_duplicates().sort_values()
+        ct = pd.crosstab(df["team"], df["status"])  # NA-статусы crosstab выбросит
+        ct = ct.reindex(index=teams, columns=["ok", "error"], fill_value=0)
+        return ct.astype("Int64").rename_axis(columns=None).reset_index()
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "B", "C"], dtype="string"),
+        "status": pd.Series(["ok", "ok", "error", None, "skip"], dtype="string"),
+    })
+    out = status_counts(df)
+    assert out.values.tolist() == [["A", 2, 1], ["B", 0, 0], ["C", 0, 0]]
+    assert str(out["ok"].dtype) == "Int64"
+    assert status_counts_crosstab(df).values.tolist() == out.values.tolist()
+    assert status_counts(df.iloc[:0]).empty
+    print("ok")
   lang: python
-- warning: Если team тоже может быть NA, определите отдельно, должна ли эта группа присутствовать, и настройте dropna.
+  runnable: true
+  expect: ok
+- p: 'Вариант через `pd.crosstab` (или `pivot_table(aggfunc="size")`, или `value_counts().unstack()`) короче, но у него две ловушки: строки с NA-статусом он отбрасывает, и команда B пропадает целиком, а если ни у кого нет статуса error, не будет и столбца. Обе дыры закрывает `reindex` по полному списку команд и нужным столбцам с `fill_value=0` — без него ответ формально верный только на «хороших» данных.'
+- warning: 'Если team тоже может быть NA, `groupby` по умолчанию (`dropna=True`) молча выбросит эти строки — решите, нужна ли такая группа, и передайте `dropna=False`. Статусы вроде "OK " или "Error" в счётчики не попадут: нормализуйте через `str.strip().str.lower()`, если контракт это допускает.'
+- info: 'Уточняющие вопросы интервьюера: как получить доли вместо количеств (`normalize="index"` в crosstab или деление на `size`)? как сделать то же для произвольного списка статусов? что вернуть для пустого входа — пустую таблицу или строки по известному справочнику команд?'
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.crosstab.html

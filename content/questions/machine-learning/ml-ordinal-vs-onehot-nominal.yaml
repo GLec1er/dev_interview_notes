@@ -13,25 +13,76 @@ question:
 
     - Что делать с высокой кардинальностью.'
 answer:
-- p: 'Порядковые коды навязывают модели порядок и расстояния, которых у номинальной категории нет: «2» между «1» и «3». Линейная модель не может выразить зависимость, не монотонную по кодам, а дерево может разрезать код на несколько интервалов и справляется. Поэтому номинальные признаки для линейных моделей и kNN кодируют one-hot (или целевым кодированием внутри CV), а `OrdinalEncoder` оставляют для деревьев и для действительно упорядоченных категорий (размеры S, M, L, уровень образования).'
+- p: 'Порядковые коды навязывают модели порядок и расстояния, которых у номинальной категории нет: «2» оказывается между «1» и «3». Линейная модель не может выразить зависимость, немонотонную по кодам, а дерево режет ось кода на интервалы и справляется. Поэтому номинальные признаки для линейных моделей и kNN кодируют one-hot (или target encoding внутри CV), а `OrdinalEncoder` оставляют для деревьев и для действительно упорядоченных категорий (размеры S, M, L, уровень образования).'
+- h: Почему линейная модель ломается
+- p: 'Логистическая регрессия на одном числовом признаке x даёт логит w · x + b, то есть вероятность монотонно меняется с кодом. В примере коды присвоены случайно, и зависимость от кода получается «пилой»: никакая монотонная кривая через эти точки не проходит. One-hot даёт каждой категории свой коэффициент, и линейная модель выучивает все шесть вероятностей. Дерево делит ось кода разрезами (x ≤ 0.5, x ≤ 2.5, …) и при достаточной глубине выделяет каждый код отдельно.'
+- p: |-
+    | Код | Цвет | P(y = 1) |
+    |---|---|---|
+    | 0 | white | 0.90 |
+    | 1 | gray | 0.10 |
+    | 2 | green | 0.10 |
+    | 3 | red | 0.90 |
+    | 4 | black | 0.15 |
+    | 5 | blue | 0.85 |
+- p: 'Для kNN проблема та же, только через расстояния: blue (5) окажется в пять раз «дальше» от white (0), чем gray (1), хотя по смыслу цвета равноудалены.'
 - h: Эксперимент
-- code: "import numpy as np\nimport pandas as pd\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.model_selection import cross_val_score\nfrom sklearn.pipeline import make_pipeline\nfrom sklearn.preprocessing import OneHotEncoder, OrdinalEncoder\nfrom sklearn.tree import DecisionTreeClassifier\n\nrng = np.random.default_rng(0)\nn = 3000\ncolors = np.array([\"red\", \"green\", \"blue\", \"black\", \"white\", \"gray\"])\ncode_of = rng.permutation(6)                       # ординальные коды не отражают смысла\npos = {\"red\": 0.9, \"green\": 0.1, \"blue\": 0.85, \"black\": 0.15, \"white\": 0.9, \"gray\": 0.1}\nc = rng.choice(colors, size=n)\ny = (rng.random(n) < np.array([pos[v] for v in c])).astype(int)\nX = pd.DataFrame({\"color\": c})\n\nordinal = OrdinalEncoder(categories=[list(colors[np.argsort(code_of)])])\nord_lin = make_pipeline(ordinal, LogisticRegression())\noh_lin = make_pipeline(OneHotEncoder(), LogisticRegression())\nord_tree = make_pipeline(ordinal, DecisionTreeClassifier(max_depth=6,\
-    \ random_state=0))\nres = {k: cross_val_score(m, X, y, cv=5).mean()\n       for k, m in {\"ord_lin\": ord_lin, \"oh_lin\": oh_lin, \"ord_tree\": ord_tree}.items()}\nprint({k: round(v, 2) for k, v in res.items()})\nassert res[\"oh_lin\"] > res[\"ord_lin\"] + 0.1        # линейной модели нужен one-hot\nassert res[\"ord_tree\"] > res[\"ord_lin\"] + 0.1      # дерево справляется и с кодами\nassert abs(res[\"ord_tree\"] - res[\"oh_lin\"]) < 0.03\nprint(\"ok\")\n"
+- code: |
+    import numpy as np
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import cross_val_score
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder
+    from sklearn.tree import DecisionTreeClassifier
+
+    rng = np.random.default_rng(0)
+    n = 3000
+    colors = np.array(["red", "green", "blue", "black", "white", "gray"])
+    code_of = rng.permutation(6)               # коды не отражают смысла цвета
+    pos = {"red": 0.9, "green": 0.1, "blue": 0.85,
+           "black": 0.15, "white": 0.9, "gray": 0.1}
+    c = rng.choice(colors, size=n)
+    y = (rng.random(n) < np.array([pos[v] for v in c])).astype(int)
+    X = pd.DataFrame({"color": c})
+
+    ordinal = OrdinalEncoder(categories=[list(colors[np.argsort(code_of)])])
+    models = {
+        "ord_lin": make_pipeline(ordinal, LogisticRegression()),
+        "oh_lin": make_pipeline(OneHotEncoder(), LogisticRegression()),
+        "ord_tree": make_pipeline(ordinal,
+                                  DecisionTreeClassifier(max_depth=6, random_state=0)),
+    }
+    res = {k: cross_val_score(m, X, y, cv=5).mean() for k, m in models.items()}
+    print({k: round(float(v), 2) for k, v in res.items()})
+    assert res["oh_lin"] > res["ord_lin"] + 0.1     # линейной модели нужен one-hot
+    assert res["ord_tree"] > res["ord_lin"] + 0.1   # дерево справляется и с кодами
+    assert abs(res["ord_tree"] - res["oh_lin"]) < 0.03
   lang: python
-- p: Линейная модель на произвольных кодах даёт точность около 0.64, на one-hot около 0.88; дерево с глубиной 6 на тех же кодах тоже около 0.88. В примере вероятность положительного класса не монотонна по кодам, что и ломает линейную модель.
-- h: Когда что
-- p: '- Номинальные + линейная модель/kNN/SVM/нейросеть: one-hot (при малой кардинальности), иначе хеширование или эмбеддинги.
-
-    - Номинальные + деревья/бустинг: ординальные коды допустимы, но при высокой кардинальности деревья переобучаются на редких кодах; часто лучше нативная поддержка категорий (`HistGradientBoosting` с `categorical_features`).
-
-    - Упорядоченные: `OrdinalEncoder(categories=[[...]])` с явным порядком.
-
-    - Неизвестные значения в проде: `handle_unknown=''use_encoded_value''` и `unknown_value`, а не молчаливая подстановка.
-
-    - Для регуляризованных линейных моделей one-hot без `drop` допустим, потому что штраф разрешает мультиколлинеарность.'
+- p: |-
+    | Модель | Кодирование | Accuracy (CV) |
+    |---|---|---|
+    | Логистическая | ordinal | 0.64 |
+    | Логистическая | one-hot | 0.88 |
+    | Дерево, глубина 6 | ordinal | 0.88 |
+- p: '0.88 — потолок для этих данных: даже зная истинные вероятности, лучше (0.9 + 0.9 + 0.9 + 0.9 + 0.85 + 0.85) / 6 ≈ 0.88 не угадать. One-hot и дерево его достигают, линейная модель на кодах теряет четверть точности.'
+- h: Когда что использовать
+- p: |-
+    | Признак | Модель | Кодирование |
+    |---|---|---|
+    | номинальный, мало значений | линейная, kNN, SVM, нейросеть | one-hot |
+    | номинальный, много значений | линейная, нейросеть | target encoding, хеш, эмбеддинги |
+    | номинальный | деревья, бустинг | ordinal или нативные категории |
+    | упорядоченный | любая | ordinal с явным порядком |
+- p: |-
+    - Для деревьев ординальные коды допустимы, но при высокой кардинальности дерево тратит много разрезов на произвольный порядок и переобучается на редких кодах. Лучше нативная поддержка категорий: `HistGradientBoostingClassifier(categorical_features=...)`, LightGBM, CatBoost — они группируют категории по статистике цели, а не по номеру.
+    - Упорядоченные категории кодируют с явным порядком: `OrdinalEncoder(categories=[["S", "M", "L"]])`; по алфавиту получилось бы L < M < S. Учтите, что коды 0, 1, 2 ещё и задают равные шаги между уровнями; если для линейной модели это неверно, лучше one-hot.
+    - Неизвестные значения в проде: `handle_unknown='use_encoded_value'` и `unknown_value=-1`, чтобы явно отличать их от известных кодов.
+    - Для регуляризованных линейных моделей one-hot без `drop` допустим: штраф снимает проблему мультиколлинеарности.
 - h: Подводные камни
-- p: Порядок кодов по алфавиту выглядит безобидно, но может случайно совпасть с реальным трендом и дать иллюзию монотонности на одной выборке, которая развалится на другой. В пайплайне задавайте `categories` явно, чтобы кодирование было стабильным между обучением и проверкой.
-- warning: 'Не кодируйте номинальный признак числами и не передавайте в линейную модель «как есть»: коэффициент при коде не имеет смысла, а качество будет зависеть от случайной нумерации.'
+- p: 'Алфавитный порядок кодов выглядит безобидно, но может случайно совпасть с реальным трендом и дать иллюзию монотонности на одной выборке, которая развалится на другой. В пайплайне задавайте `categories` явно: тогда кодирование стабильно между обучением, проверкой и продом и не зависит от того, какие значения встретились в конкретном батче.'
+- warning: 'Не кодируйте номинальный признак числами для линейной модели «как есть»: коэффициент при коде не имеет смысла, а качество зависит от случайной нумерации — другая перестановка кодов даст другую точность.'
+- info: 'Уточняющие вопросы интервьюера: почему target encoding нужно считать внутри фолдов (иначе утечка цели); как дерево обрабатывает ординальные коды при 1000 категорий; чем `OrdinalEncoder` отличается от `LabelEncoder` (второй предназначен для целевой переменной, а не для признаков).'
 sources:
 - https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OrdinalEncoder.html
 - https://scikit-learn.org/stable/modules/preprocessing.html#encoding-categorical-features

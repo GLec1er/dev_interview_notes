@@ -6,11 +6,60 @@ companies: []
 question:
 - p: 'Даны team типа string и score типа Float64. team заполнен, score может быть NA. Для каждой известной оценки добавьте percent_rank=(rank_min−1)/(n−1), где rank_min — ранг по возрастанию с одинаковым минимальным рангом для ничьих, n — число известных оценок в команде. Если n=1, результат 0; для NA score результат NA. Сохраните порядок и индекс. Пример A: 10,20,20 → 0,0.5,0.5; B: 5,NA → 0,NA.'
 answer:
-- p: Получите групповые rank(method='min') и count через transform, затем вычислите формулу с отдельной обработкой n=1 и NA.
-- h: Ход решения
-- p: Ранг с method='min' присваивает всем равным оценкам позицию первой строки соответствующей группы значений; после ничьи следующий ранг может иметь пропуск. Count игнорирует NA, поэтому знаменатель отражает только известные оценки. Для единственной известной оценки формула делила бы на ноль, и контракт задаёт 0. Пропущенная оценка не получает ранг и остаётся NA. Transform выравнивает групповые показатели по исходному индексу без изменения числа строк. Пустой вход даёт пустой результат.
-- code: "import pandas as pd\n\ndef percent_rank(df):\n    g=df.groupby('team')['score']\n    rank=g.rank(method='min',ascending=True)\n    count=g.transform('count')\n    result=(rank-1)/(count-1).where(count.gt(1))\n    result=result.mask(count.eq(1) & df['score'].notna(),0).astype('Float64')\n    return df.assign(percent_rank=result)\n\ndf=pd.DataFrame({'team':pd.Series(['A','A','A','B','B'],dtype='string'),'score':pd.Series([10,20,20,5,None],dtype='Float64')})\nout=percent_rank(df)['percent_rank']\nassert out.iloc[:4].tolist()==[0,0.5,0.5,0] and pd.isna(out.iloc[4])\nassert percent_rank(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Это аналог SQL-функции `PERCENT_RANK`: (rank_min − 1) / (n − 1). В pandas берут групповой `rank(method="min")` и `transform("count")` — оба возвращают ряд той же длины, выровненный по исходному индексу. Деление на ноль при n = 1 и пропуски в score обрабатывают явно.'
+- h: Как считается
+- p: |
+    Пример из условия по шагам:
+
+    | team | score | rank_min | n | percent_rank |
+    |---|---|---|---|---|
+    | A | 10 | 1 | 3 | 0 |
+    | A | 20 | 2 | 3 | 0.5 |
+    | A | 20 | 2 | 3 | 0.5 |
+    | B | 5 | 1 | 1 | 0 (n = 1) |
+    | B | NA | NA | 1 | NA |
+- p: 'При `method="min"` все равные значения получают ранг первого из них, а следующий ранг идёт с пропуском (1, 2, 2, 4). `count` не считает NA, поэтому знаменатель включает только известные оценки, а NA-оценка сама не получает ранга и остаётся NA. При n = 1 формула даёт 0/0; контракт требует 0, поэтому такие строки заменяем явно, но только если score известен. Внутри групп pandas сортирует значения, итого O(n log n).'
+- code: |
+    import pandas as pd
+
+
+    def percent_rank(df):
+        g = df.groupby("team")["score"]
+        rank = g.rank(method="min").astype("float64")  # NA -> NaN
+        n = g.transform("count")                      # NA не считаются
+        pr = (rank - 1) / (n - 1)                     # n = 1 даёт 0/0 = NaN
+        pr = pr.where(n > 1, 0.0).where(df["score"].notna())
+        return df.assign(percent_rank=pr.astype("Float64"))
+
+
+    df = pd.DataFrame({
+        "team": pd.Series(["A", "A", "A", "B", "B"], dtype="string"),
+        "score": pd.Series([10, 20, 20, 5, None], dtype="Float64"),
+    })
+    out = percent_rank(df)["percent_rank"]
+    assert out.iloc[:4].tolist() == [0, 0.5, 0.5, 0] and pd.isna(out.iloc[4])
+    assert str(out.dtype) == "Float64"
+    assert percent_rank(df.iloc[:0]).empty
+
+    # rank(pct=True) — другая формула: среднее место / n
+    alt = df.groupby("team")["score"].rank(pct=True)
+    assert round(alt.iloc[1], 3) == 0.833
+    print("ok")
   lang: python
-- warning: Rank(pct=True) использует другую формулу и не равен заданному percent_rank. Не включайте NA в n.
+  runnable: true
+  expect: ok
+- h: Похожие формулы
+- p: |
+    Для оценок A = 10, 20, 20 разные «процентили» дают разное:
+
+    | Способ | Формула | 10 | 20 |
+    |---|---|---|---|
+    | percent_rank | (min − 1)/(n − 1) | 0 | 0.5 |
+    | rank(pct=True) | average/n | 0.33 | 0.83 |
+    | min, pct=True | min/n | 0.33 | 0.67 |
+    | cume_dist | max/n | 0.33 | 1 |
+- warning: '`rank(pct=True)` не равен percent_rank: по умолчанию он делит средний ранг на n. Не включайте NA в n. И при переносе из SQL помните, что в PostgreSQL `PERCENT_RANK() OVER (PARTITION BY team ORDER BY score)` ранжирует и строки с NULL (они идут последними) и учитывает их в n — там NULL нужно отфильтровать в WHERE.'
+- info: 'Уточняющие вопросы интервьюера: ранг по возрастанию или убыванию (лучшая оценка должна иметь 0 или 1)? как сделать то же для нескольких столбцов сразу? чем percent_rank отличается от квантиля, который возвращает `quantile`?'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.rank.html
+- https://www.postgresql.org/docs/current/functions-window.html

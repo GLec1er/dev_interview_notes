@@ -21,6 +21,23 @@ answer:
 
 
     Это основа и других задач на O(1): LFU-кэш (там ключи по частоте обращений), счётчики с возможностью массового сброса.'
+- diagram: |
+    flowchart LR
+      H["HEAD<br/>cnt=0"] <--> B1["cnt=1<br/>{x, z}"]
+      B1 <--> B2["cnt=2<br/>{y}"]
+      B2 <--> T["TAIL<br/>cnt=∞"]
+      W["where: x→1, z→1, y→2"] -.-> B1
+      W -.-> B2
+  caption: 'Состояние после inc(x), inc(y), inc(y), inc(z). min — любой ключ из корзины после HEAD, max — из корзины перед TAIL. inc(x) перенесёт x в соседнюю корзину cnt=2; если бы корзина 1 опустела, её бы вырезали из списка.'
+- p: |
+    Почему именно так, а не проще:
+
+    | Подход | inc / dec | max / min |
+    |---|---|---|
+    | dict и поиск max | O(1) | O(n) |
+    | dict и две кучи | O(log n) | O(log n) аморт. |
+    | dict и сортированный список | O(log n) | O(1) |
+    | корзины в двусвязном списке | O(1) | O(1) |
 - h: Код
 - code: "import random\n\n\nclass Bucket:\n    __slots__ = (\"cnt\", \"keys\", \"prev\", \"next\")\n\n    def __init__(self, cnt):\n        self.cnt, self.keys, self.prev, self.next = cnt, set(), None, None\n\n\nclass AllOne:\n    def __init__(self):\n        self.head, self.tail = Bucket(0), Bucket(float(\"inf\"))\n        self.head.next, self.tail.prev = self.tail, self.head\n        self.where = {}                      # ключ -> корзина с его счётчиком\n\n    def _insert_after(self, b, cnt):\n        nb = Bucket(cnt)\n        nb.prev, nb.next = b, b.next\n        b.next.prev = nb\n        b.next = nb\n        return nb\n\n    @staticmethod\n    def _unlink(b):\n        b.prev.next, b.next.prev = b.next, b.prev\n\n    def inc(self, key):\n        b = self.where.get(key, self.head)\n        nxt = b.next\n        if nxt.cnt != b.cnt + 1:\n            nxt = self._insert_after(b, b.cnt + 1)\n        nxt.keys.add(key)\n        self.where[key] = nxt\n        if b is not self.head:\n        \
     \    b.keys.discard(key)\n            if not b.keys:\n                self._unlink(b)\n\n    def dec(self, key):\n        if key not in self.where:\n            return\n        b = self.where[key]\n        if b.cnt == 1:\n            del self.where[key]\n        else:\n            prv = b.prev\n            if prv.cnt != b.cnt - 1:\n                prv = self._insert_after(prv, b.cnt - 1)\n            prv.keys.add(key)\n            self.where[key] = prv\n        b.keys.discard(key)\n        if not b.keys:\n            self._unlink(b)\n\n    def get_max_key(self):\n        b = self.tail.prev\n        return \"\" if b is self.head else next(iter(b.keys))\n\n    def get_min_key(self):\n        b = self.head.next\n        return \"\" if b is self.tail else next(iter(b.keys))\n\n\na = AllOne()\na.inc(\"x\"); a.inc(\"y\"); a.inc(\"y\")\nassert a.get_max_key() == \"y\" and a.get_min_key() == \"x\"\na.dec(\"y\"); a.dec(\"y\")\nassert a.get_max_key() == \"x\" and a.get_min_key() == \"x\"\na.dec(\"\
@@ -33,6 +50,7 @@ answer:
 - h: Сложность
 - p: Все операции O(1) в среднем (хэш-таблица). Память O(число ключей).
 - warning: 'Ошибки: не удалять пустые корзины (get_max тогда указывает на пустое множество); при dec до нуля оставлять ключ в словаре; для inc ключа без корзины забыть, что он стартует с корзины головы; вставлять новую корзину, не обновляя prev/next с обеих сторон; использовать сортированный список или кучу и терять O(1).'
+- info: 'Уточняющие вопросы: что изменится, если inc может прибавлять произвольное k (ключ уже не переезжает в соседнюю корзину, нужен поиск позиции, и O(1) теряется); как вернуть все ключи с максимальным счётчиком (вся корзина перед хвостом); почему множество, а не список ключей в корзине (удаление ключа за O(1)); как это связано с LFU-кэшем (та же лестница корзин по частоте, плюс порядок вытеснения внутри корзины).'
 sources:
 - https://docs.python.org/3/library/stdtypes.html#set-types-set-frozenset
 - https://docs.python.org/3/library/stdtypes.html#dict

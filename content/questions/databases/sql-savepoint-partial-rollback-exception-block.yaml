@@ -6,21 +6,62 @@ companies: []
 question:
 - p: 'В одной транзакции нужно вставить строки в таблицу t(id primary key, note). Часть вставок можно отменить, не отменяя всю транзакцию: сначала вставьте id = 1, поставьте SAVEPOINT, вставьте id = 2 и откатитесь к точке сохранения, затем вставьте id = 3 и зафиксируйте. Отдельно покажите, как PL/pgSQL-блок с EXCEPTION перехватывает нарушение уникальности повторной вставки id = 1, записывает отметку в журнал и не портит остальную транзакцию. Выведите итоговые строки t и журнал.'
 answer:
-- p: 'SAVEPOINT отмечает точку внутри транзакции, ROLLBACK TO SAVEPOINT отменяет всё сделанное после неё, не затрагивая более раннее; транзакция продолжается. Блок BEGIN … EXCEPTION в PL/pgSQL делает то же самое неявно: при исключении откатывается только содержимое блока.'
+- p: '`SAVEPOINT` отмечает точку внутри транзакции, `ROLLBACK TO SAVEPOINT` отменяет всё сделанное после неё, не затрагивая более раннее, и транзакция продолжает работать. Блок `BEGIN … EXCEPTION` в PL/pgSQL делает то же самое неявно: перед входом в блок ставится точка сохранения, и при исключении откатывается только содержимое блока, после чего выполняется обработчик.'
 - h: Ход решения
-- p: 'Без точек сохранения любая ошибка в транзакции переводит её в состояние «aborted», и до ROLLBACK команды не выполняются. Именно поэтому приложения ставят savepoint перед рискованной командой (например, вставкой, которая может нарушить уникальность) и откатываются к нему при ошибке. Блок с EXCEPTION использует подтранзакцию, а она стоит ресурсов: идентификатор подтранзакции расходуется, и большое число вложенных подтранзакций (больше 64 в сеансе) может ухудшить производительность. Для массовых вставок лучше INSERT … ON CONFLICT DO NOTHING, чем перехват исключений в цикле. Откат не возвращает значения sequence — их выдача не транзакционна.'
+- p: 'В PostgreSQL любая ошибка внутри транзакции переводит её в состояние «aborted»: все следующие команды отвергаются с ошибкой `current transaction is aborted, commands ignored until end of transaction block`, и единственный выход — ROLLBACK всей транзакции. Точка сохранения позволяет откатить только неудачный кусок: технически это **подтранзакция** со своим идентификатором, и откат к ней отменяет изменения подтранзакции, оставляя родительскую живой. `RELEASE SAVEPOINT` убирает точку, сохраняя сделанное; окончательно всё фиксирует только COMMIT внешней транзакции.
+
+
+    В примере: строка 1 вставлена до точки `sp` и переживает откат; строка 2 вставлена после точки и исчезает; строка 3 вставлена уже после отката. Затем DO-блок пытается вставить дубликат id = 1: вставка падает с `unique_violation`, внутренний блок откатывается к своей неявной точке, обработчик пишет в `log`, и транзакция завершается COMMIT без ошибок.'
+- diagram: |
+    sequenceDiagram
+      participant C as Клиент
+      participant DB as PostgreSQL
+      C->>DB: BEGIN, INSERT id=1
+      C->>DB: SAVEPOINT sp
+      C->>DB: INSERT id=2
+      C->>DB: ROLLBACK TO SAVEPOINT sp
+      Note over DB: id=2 отменена, id=1 цела
+      C->>DB: INSERT id=3
+      C->>DB: DO: INSERT id=1
+      DB-->>DB: unique_violation, откат блока
+      DB-->>DB: обработчик: INSERT в log
+      C->>DB: COMMIT
+      Note over DB: t = 1 и 3, в log одна строка
+  caption: 'Откат к точке сохранения и EXCEPTION-блок отменяют только свою часть работы; транзакция остаётся рабочей до COMMIT.'
 - h: Запрос
-- code: "CREATE TEMP TABLE t(id int PRIMARY KEY, note text);\nCREATE TEMP TABLE log(msg text);\nBEGIN;\nINSERT INTO t VALUES (1, 'first');\nSAVEPOINT sp;\nINSERT INTO t VALUES (2, 'undone');\nROLLBACK TO SAVEPOINT sp;\nINSERT INTO t VALUES (3, 'third');\nDO $$\nBEGIN\n  BEGIN\n    INSERT INTO t VALUES (1, 'duplicate');\n  EXCEPTION WHEN unique_violation THEN\n    INSERT INTO log VALUES ('duplicate rejected');\n  END;\nEND $$;\nCOMMIT;\nSELECT id, note FROM t ORDER BY id;\nSELECT msg FROM log;\n"
+- code: |
+    CREATE TEMP TABLE t(id int PRIMARY KEY, note text);
+    CREATE TEMP TABLE log(msg text);
+    BEGIN;
+    INSERT INTO t VALUES (1, 'first');
+    SAVEPOINT sp;
+    INSERT INTO t VALUES (2, 'undone');
+    ROLLBACK TO SAVEPOINT sp;
+    INSERT INTO t VALUES (3, 'third');
+    DO $$
+    BEGIN
+      BEGIN
+        INSERT INTO t VALUES (1, 'duplicate');
+      EXCEPTION WHEN unique_violation THEN
+        INSERT INTO log VALUES ('duplicate rejected');
+      END;
+    END $$;
+    COMMIT;
+    SELECT id, note FROM t ORDER BY id;
+    SELECT msg FROM log;
   lang: sql
   runnable: true
-  expect: '1|first
-
+  expect: |
+    1|first
     3|third
-
     duplicate rejected
-
-    '
-- warning: После ошибки без savepoint вся транзакция непригодна до ROLLBACK. Откат к точке сохранения не возвращает значения последовательностей и не отменяет побочные эффекты вне базы.
+- p: 'Где это встречается на практике: драйверы и ORM строят на savepoint вложенные транзакции — `transaction.atomic()` внутри другого `atomic()` в Django, вложенный `conn.transaction()` в psycopg 3, `begin_nested()` в SQLAlchemy. В psql есть `\set ON_ERROR_ROLLBACK on`: он неявно ставит savepoint перед каждой командой, чтобы опечатка в интерактивной сессии не убивала транзакцию.'
+- warning: 'Подтранзакции не бесплатны. Каждый EXCEPTION-блок, через который прошла запись, получает собственный идентификатор транзакции. Если в одной транзакции больше 64 подтранзакций с выданным XID (не обязательно вложенных — достаточно цикла с EXCEPTION на тысячи строк), кэш подтранзакций процесса переполняется, и проверки видимости во всех сеансах начинают читать pg_subtrans — на нагруженной базе и репликах это заметно тормозит. Для массовых вставок используйте `INSERT … ON CONFLICT DO NOTHING`, а не перехват исключений в цикле.'
+- warning: 'Откат к точке сохранения не возвращает значения последовательностей (nextval не транзакционен) и не отменяет побочные эффекты вне базы: отправленные письма, HTTP-запросы, записи в файлы. Зато блокировки, взятые после точки сохранения, при откате к ней освобождаются сразу, а не в конце транзакции.'
+- info: 'Что спросит интервьюер: что будет, если после ошибки без savepoint выполнить ещё один INSERT (ошибка «transaction is aborted»); можно ли сделать COMMIT только части транзакции (нет, savepoint лишь откатывает часть, фиксируется всё вместе); чем RELEASE SAVEPOINT отличается от COMMIT; почему в функции PL/pgSQL нельзя написать SAVEPOINT напрямую (для этого и есть EXCEPTION-блок).'
 sources:
 - https://www.postgresql.org/docs/15/sql-savepoint.html
+- https://www.postgresql.org/docs/15/sql-rollback-to.html
 - https://www.postgresql.org/docs/15/plpgsql-control-structures.html#PLPGSQL-ERROR-TRAPPING
+- https://www.postgresql.org/docs/16/subxacts.html
+- https://www.postgresql.org/docs/15/explicit-locking.html

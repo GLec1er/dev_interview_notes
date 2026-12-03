@@ -6,11 +6,67 @@ companies: []
 question:
 - p: 'Даны user типа string, event_id типа Int64 и ts типа datetime64[ns, UTC], все заполнены; event_id уникален внутри пользователя. Отсортируйте события каждого пользователя по (ts, event_id), присвойте session номер от 1, начиная новую сессию только при разрыве строго больше 30 минут. Верните исходный порядок и индекс. A: 10:00, 10:30, 11:01 → 1, 1, 2; B с одним событием → 1. Пустой вход даёт пустой результат.'
 answer:
-- p: Отсортируйте строки, вычислите разницу времени внутри пользователя и отметьте первую строку и разрывы более 30 минут. Накопительная сумма признаков внутри каждой группы даст номер сессии.
+- p: 'Отсортируйте события по `(user, ts, event_id)`, посчитайте `groupby("user")["ts"].diff()` и отметьте начало сессии: первое событие пользователя (diff = NaT) или разрыв строго больше 30 минут. Накопительная сумма этих флагов внутри пользователя и есть номер сессии; затем верните исходный порядок и индекс.'
 - h: Ход решения
-- p: 'Первое событие необходимо отметить явно: diff для него возвращает NaT, а сравнение NaT с интервалом не даёт истинного значения. Для остальных событий сравниваем разницу с предыдущим событием того же пользователя. Ровно 30 минут остаётся в старой сессии, 30 минут и одна секунда открывают новую. Затем cumsum отдельно по пользователю считает число начатых сессий; он не должен смешивать соседние группы. Временная позиция позволяет вернуть исходный порядок, даже если индекс повторяется. Сортировка занимает O(n log n), групповые операции линейны. В UTC нет неоднозначных локальных времён.'
-- code: "import pandas as pd\n\ndef sessions(df):\n    ordered = df.assign(_pos=range(len(df))).sort_values(['user','ts','event_id'])\n    delta = ordered.groupby('user')['ts'].diff()\n    starts = delta.isna() | delta.gt(pd.Timedelta(minutes=30))\n    ordered['session'] = starts.groupby(ordered['user']).cumsum().astype('Int64')\n    result = ordered.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'user': pd.Series(['A','A','A','B'], dtype='string'), 'event_id': pd.Series([3,1,2,1], dtype='Int64'), 'ts': pd.to_datetime(['2026-01-01 11:01Z','2026-01-01 10:00Z','2026-01-01 10:30Z','2026-01-01 09:00Z'], utc=True)})\nassert sessions(df)['session'].tolist() == [2,1,1,1]\nassert sessions(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Классический приём «флаг начала → cumsum». `diff` внутри группы даёт расстояние до предыдущего события того же пользователя; у первого события его нет (NaT), а сравнение `NaT > 30 мин` даёт False, поэтому первую строку отмечаем явно через `isna()`. Ровно 30 минут остаётся в старой сессии, 30 минут и одна секунда открывают новую — граница задаётся строгим `gt`. `cumsum` по булевой маске внутри пользователя считает, сколько сессий уже начато, и нумерует их с 1; группировка обязательна, иначе номера продолжатся у следующего пользователя. `event_id` в ключе сортировки нужен для детерминизма при одинаковом ts.'
+- p: |
+    Трассировка пользователя A после сортировки:
+
+    | ts | diff | старт | session |
+    |---|---|---|---|
+    | 10:00 | NaT | True | 1 |
+    | 10:30 | 30 мин | False | 1 |
+    | 11:01 | 31 мин | True | 2 |
+    | 11:20 | 19 мин | False | 2 |
+
+    Разрыв ровно 30 минут (10:00 → 10:30) не открывает новую сессию, 31 минута — открывает.
+- diagram: |
+    flowchart TB
+      A["sort по user, ts, event_id"] --> B["groupby user: diff ts"]
+      B --> C["start = diff isna или<br/>diff больше 30 мин"]
+      C --> D["groupby user: cumsum start"]
+      D --> E["вернуть порядок по _pos"]
+  caption: 'Номер сессии — это сколько стартов уже встретилось у пользователя.'
+- p: 'Сложность O(n log n) на сортировку, `diff` и `cumsum` линейны. Временная позиция `_pos` уникальна даже при повторяющемся индексе, поэтому по ней надёжно восстанавливается исходный порядок. Вход в UTC избавляет от неоднозначного локального времени при переводе часов.'
+- h: Код
+- code: |
+    import pandas as pd
+
+    GAP = pd.Timedelta(minutes=30)
+
+
+    def sessions(df):
+        x = df.assign(_pos=range(len(df))).sort_values(["user", "ts", "event_id"])
+        delta = x.groupby("user")["ts"].diff()  # NaT у первого события
+        starts = delta.isna() | delta.gt(GAP)  # строго больше 30 минут
+        x["session"] = starts.groupby(x["user"]).cumsum().astype("Int64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "user": pd.array(["A", "A", "A", "B", "A"], dtype="string"),
+        "event_id": pd.array([3, 1, 2, 1, 4], dtype="Int64"),
+        "ts": pd.to_datetime(
+            ["2026-01-01 11:01", "2026-01-01 10:00", "2026-01-01 10:30",
+             "2026-01-01 09:00", "2026-01-01 11:20"], utc=True),
+    })
+    out = sessions(df)
+    print(out["session"].tolist())
+    print(len(sessions(df.iloc[:0])))
+    # сводка сессий: начало, конец, число событий
+    summary = (out.groupby(["user", "session"])
+                  .agg(start=("ts", "min"), end=("ts", "max"), events=("ts", "size")))
+    print(summary["events"].tolist())
   lang: python
-- warning: Проверка >= 30 минут изменила бы условие на границе. Имя _pos зарезервировано для вычисления; вход его не содержит.
+  runnable: true
+  expect: |-
+    [2, 1, 1, 1, 2]
+    0
+    [2, 2, 1]
+- warning: 'Проверка `>= 30 минут` сдвинет границу: разрыв ровно 30 минут откроет новую сессию. `ts.diff()` без groupby сравнит первое событие B с последним событием A. `cumsum` без groupby продолжит нумерацию у следующего пользователя. Имя `_pos` во входе зарезервировано.'
+- p: '**Уточняющие вопросы интервьюера.** Как сделать глобальный уникальный id сессии? (`cumsum` по всей отсортированной таблице без groupby: флаг старта уже учитывает смену пользователя.) Как посчитать длительность и число событий в сессии? (`groupby([user, session]).agg(...)`, как в коде.) Как то же в SQL? (`LAG(ts) OVER (PARTITION BY user ORDER BY ts, event_id)`, флаг через CASE и `SUM(flag) OVER (...)`.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.diff.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.cumsum.html

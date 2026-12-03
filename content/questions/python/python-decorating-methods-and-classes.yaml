@@ -18,12 +18,87 @@ answer:
     lang: python
     runnable: true
     expect: "TypeError"
-  - h: "Декоратор класса"
-  - code: "registry = {}\n\ndef register(cls):\n    registry[cls.__name__] = cls\n    return cls\n\n@register\nclass Plugin:\n    pass\n\nprint(registry)\n"
+  - diagram: |
+      flowchart TB
+        A["a.hello()"] --> B["ищем hello в type(a).__dict__"]
+        B --> C["у объекта есть __get__?"]
+        C -->|"да: функция"| D["__get__(a, A): bound method"]
+        D --> E["вызов с self = a"]
+        C -->|"нет: экземпляр CallCounter"| F["объект возвращается как есть"]
+        F --> G["вызов без self: TypeError"]
+    caption: "self подставляет протокол дескрипторов. У функции __get__ есть, у экземпляра обычного класса с __call__ нет."
+  - h: "Исправление: свой __get__"
+  - code: |
+      import functools
+      import types
+
+      class CallCounter:
+          def __init__(self, func):
+              functools.update_wrapper(self, func)
+              self.func = func
+              self.calls = 0
+
+          def __call__(self, *args, **kwargs):
+              self.calls += 1
+              return self.func(*args, **kwargs)
+
+          def __get__(self, instance, owner=None):
+              if instance is None:
+                  return self
+              return types.MethodType(self, instance)
+
+      class A:
+          def __init__(self, name):
+              self.name = name
+
+          @CallCounter
+          def hello(self):
+              return f"hi from {self.name}"
+
+      a, b = A("a"), A("b")
+      print(a.hello(), b.hello())
+      print(A.hello.calls)
     lang: python
     runnable: true
-    expect: "{'Plugin': <class '__main__.Plugin'>}"
-  - warning: "Для классового декоратора методов добавьте `__get__`, возвращающий `functools.partial(self, instance)` или `types.MethodType(self, instance)`. Проще использовать функцию-обёртку с `functools.wraps`."
+    expect: |
+      hi from a hi from b
+      2
+  - p: "`__get__` вызывается при обращении `a.hello`: для доступа через экземпляр он возвращает `types.MethodType(self, instance)`, то есть привязанный метод, который при вызове передаст `instance` первым аргументом в `CallCounter.__call__`. Доступ через класс (`A.hello`) возвращает сам декоратор, поэтому видно `calls`. Обратите внимание: счётчик **общий для всех экземпляров** — состояние живёт в декораторе, а он один на класс. Если нужен счётчик на объект, храните его в `instance.__dict__`."
+  - h: "Декоратор класса"
+  - p: "Декоратор класса получает готовый объект класса после выполнения его тела. Он может зарегистрировать класс, добавить или обернуть методы и вернуть тот же класс, либо вернуть другой (подкласс, прокси). Так устроены `@dataclass`, `@functools.total_ordering`, `@enum.unique`, регистрация плагинов и роутов."
+  - code: |
+      registry = {}
+
+      def register(cls):
+          registry[cls.__name__] = cls
+          return cls
+
+      def auto_repr(cls):
+          def __repr__(self):
+              args = ", ".join(f"{k}={v!r}" for k, v in vars(self).items())
+              return f"{type(self).__name__}({args})"
+
+          cls.__repr__ = __repr__
+          return cls
+
+      @register
+      @auto_repr
+      class Plugin:
+          def __init__(self, name, version):
+              self.name = name
+              self.version = version
+
+      print(Plugin("csv", 2))
+      print(registry)
+    lang: python
+    runnable: true
+    expect: |
+      Plugin(name='csv', version=2)
+      {'Plugin': <class '__main__.Plugin'>}
+  - p: "Что выбрать:\n\n| Способ | Состояние | Работает на методе |\n|---|---|---|\n| функция-обёртка + `wraps` | замыкание | да, сразу |\n| класс с `__call__` | атрибуты | только с `__get__` |\n| декоратор класса | меняет класс | — |\n| `__init_subclass__` | в базовом классе | для наследников |"
+  - warning: "Порядок со встроенными декораторами важен: `@classmethod` и `@staticmethod` ставьте **сверху** (последними), а свою обёртку под ними — тогда она получит обычную функцию. В обратном порядке ваша обёртка получит объект `classmethod`/`staticmethod`: `classmethod` нельзя вызвать как функцию (`TypeError`), а обёртка над `staticmethod` вернёт обычную функцию, и метод снова начнёт получать `self`. Цепочки `@classmethod` + `@property` объявлены устаревшими в 3.11 и убраны в 3.13. Декоратор класса, возвращающий **другой** класс, может сломать `super()` без аргументов (он привязан к исходному классу через ячейку `__class__`) и `isinstance` с исходным — по возможности модифицируйте и возвращайте тот же класс."
+  - info: "Функция-обёртка с `functools.wraps` работает на методах без дополнительного кода, потому что сама является функцией и имеет `__get__`: `self` просто приходит первым в `*args`. Поэтому классовые декораторы для методов нужны редко — в основном когда нужно состояние и удобный доступ к нему (`A.hello.calls`)."
+  - p: "Уточняющие вопросы интервьюера: почему `functools.lru_cache` на методе держит ссылки на все `self` и мешает сборке мусора (кэш общий, ключ включает `self`; на методах лучше `functools.cached_property` или кэш на экземпляре); чем декоратор класса отличается от метакласса и `__init_subclass__` (действует только на этот класс, а не на наследников)."
 sources:
   - https://docs.python.org/3/reference/compound_stmts.html#function-definitions
   - https://docs.python.org/3/howto/descriptor.html

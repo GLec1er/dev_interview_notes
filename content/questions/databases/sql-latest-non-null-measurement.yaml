@@ -6,27 +6,52 @@ companies: []
 question:
 - p: 'Таблица events(id int primary key, sensor int not null, ts int not null) содержит события, readings(sensor int not null, ts int not null, reading_id int primary key, value int) — измерения. Для каждого события найдите последнее непустое value того же датчика с ts ≤ времени события; при равном времени выбирайте больший reading_id. Если измерения нет, верните NULL. Пример: значения 4 в момент 1, NULL в 2, 8 в 3; событие в 2 → 4, в 3 → 8. Сортировка по id.'
 answer:
-- p: 'Используйте LEFT JOIN LATERAL: для каждого события отберите подходящие непустые измерения, отсортируйте по времени и ID по убыванию и возьмите одно.'
-- h: Ход решения
-- p: Коррелированный подзапрос видит sensor и ts текущего события. Фильтрация value IS NOT NULL до сортировки означает поиск именно последнего известного измерения, а не значения последней строки. LIMIT 1 вместе с порядком по ts и reading_id определяет единственный результат. LEFT JOIN LATERAL сохраняет событие, если подходящей строки нет; обычный CROSS JOIN LATERAL удалил бы его. Индекс readings(sensor, ts DESC, reading_id DESC) и частичное условие value IS NOT NULL могут ускорить поиск, но применимость проверяется EXPLAIN на реальных данных.
-- code: 'CREATE TEMP TABLE events(id int primary key,sensor int not null,ts int not null);
+- p: "Для каждого события `LEFT JOIN LATERAL` выбирает одно измерение: тот же датчик, `ts <= e.ts`, `value IS NOT NULL`, сортировка `ts DESC, reading_id DESC`, `LIMIT 1`. Фильтр по NULL стоит внутри подзапроса до сортировки — поэтому находится последнее **известное** значение, а не значение последней строки. `LEFT` сохраняет события, для которых измерений нет, и возвращает для них NULL."
+- h: Как ищется значение
+- p: |
+    Датчик 1 на шкале времени; справа — события и найденный ответ:
 
-    CREATE TEMP TABLE readings(sensor int not null,ts int not null,reading_id int primary key,value int);
+    | ts | измерения | value | событие → ответ |
+    |---|---|---|---|
+    | 0 | — | — | e4 → NULL |
+    | 1 | r1 | 4 | |
+    | 2 | r2 | NULL | e1 → 4 (r2 пропущен) |
+    | 3 | r3, r4 | 7, 8 | e2 → 8 (больший id) |
+- p: "Событие e3 относится к датчику 2, у которого измерений нет, — тоже NULL. Коррелированный подзапрос видит `sensor` и `ts` текущего события, `ORDER BY ts DESC, reading_id DESC` с `LIMIT 1` даёт единственный результат: при двух измерениях в момент 3 побеждает r4 со значением 8. Если бы фильтр `value IS NOT NULL` применялся после выбора последней строки, событие e1 получило бы NULL из r2 — это другой ответ на другой вопрос."
+- h: Запрос
+- code: |
+    CREATE TEMP TABLE events(id int PRIMARY KEY, sensor int NOT NULL, ts int NOT NULL);
+    CREATE TEMP TABLE readings(
+      sensor int NOT NULL, ts int NOT NULL, reading_id int PRIMARY KEY, value int
+    );
+    INSERT INTO events VALUES (1, 1, 2), (2, 1, 3), (3, 2, 5), (4, 1, 0);
+    INSERT INTO readings VALUES (1, 1, 1, 4), (1, 2, 2, NULL), (1, 3, 3, 7), (1, 3, 4, 8);
+    CREATE INDEX ON readings (sensor, ts DESC, reading_id DESC) WHERE value IS NOT NULL;
 
-    INSERT INTO events VALUES (1,1,2),(2,1,3),(3,2,5),(4,1,0);
-
-    INSERT INTO readings VALUES (1,1,1,4),(1,2,2,NULL),(1,3,3,7),(1,3,4,8);
-
-    SELECT e.id,coalesce(r.value::text,''<NULL>'') FROM events e LEFT JOIN LATERAL (SELECT value FROM readings r WHERE r.sensor=e.sensor AND r.ts<=e.ts AND r.value IS NOT NULL ORDER BY r.ts DESC,r.reading_id DESC LIMIT 1) r ON true ORDER BY e.id;'
+    SELECT e.id, r.value
+    FROM events e
+    LEFT JOIN LATERAL (
+      SELECT rd.value
+      FROM readings rd
+      WHERE rd.sensor = e.sensor
+        AND rd.ts <= e.ts
+        AND rd.value IS NOT NULL
+      ORDER BY rd.ts DESC, rd.reading_id DESC
+      LIMIT 1
+    ) r ON true
+    ORDER BY e.id;
   lang: sql
   runnable: true
-  expect: '1|4
-
+  expect: |
+    1|4
     2|8
-
-    3|<NULL>
-
-    4|<NULL>'
-- warning: Если по договорённости NULL означает явный сброс показателя, а не отсутствие измерения, фильтровать его нельзя. Здесь задана иная семантика.
+    3|
+    4|
+- p: "Частичный индекс `readings(sensor, ts DESC, reading_id DESC) WHERE value IS NOT NULL` содержит только полезные строки, и каждый подзапрос — это спуск по B-tree и чтение одной записи. Условие подзапроса совпадает с предикатом индекса, поэтому планировщик может его использовать; на реальных данных это подтверждают через `EXPLAIN`."
+- p: "**Без LATERAL.** Если нужно протянуть последнее известное значение по всему временному ряду (forward fill), удобнее окна. В PostgreSQL 15 у `lag`/`last_value` нет `IGNORE NULLS`, поэтому используют приём с группами: `count(value) OVER (PARTITION BY sensor ORDER BY ts, reading_id)` увеличивается только на непустых строках и даёт номер группы, а `max(value) OVER (PARTITION BY sensor, grp)` протягивает значение внутри неё. Для точечных запросов «значение на момент события» LATERAL проще и быстрее."
+- warning: "Если по договорённости NULL означает явный сброс показателя («датчик сообщил: значения нет»), фильтровать его нельзя — ответом будет NULL из последней строки. В этой задаче NULL — пропуск измерения. `CROSS JOIN LATERAL` вместо `LEFT` молча удалит события e3 и e4."
+- info: "Уточняющие вопросы: как ограничить «свежесть» значения (добавить `rd.ts >= e.ts - 10` в подзапрос); как вернуть заодно время найденного измерения (вывести `rd.ts` из подзапроса); что быстрее на миллионе событий — LATERAL с индексом или окно с forward fill."
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+- https://www.postgresql.org/docs/15/indexes-partial.html
+- https://www.postgresql.org/docs/15/functions-window.html

@@ -10,23 +10,53 @@ question:
     orders(id, customer_id, amount, created_at)
   lang: text
 answer:
-- p: Если подзапрос в NOT IN вернул хотя бы один NULL, условие не может стать TRUE ни для одной строки, и результат пуст. NOT EXISTS с NULL работает корректно.
-- h: Разбор
-- p: Запись x NOT IN (1, 2, NULL) раскрывается в x <> 1 AND x <> 2 AND x <> NULL, а последнее сравнение всегда UNKNOWN, поэтому всё выражение не бывает TRUE. Это одна из самых частых ошибок в запросах на отсутствие данных. NOT EXISTS проверяет наличие строк и не зависит от NULL, поэтому его считают безопасным вариантом.
+- p: |
+    Если подзапрос в `NOT IN` вернул хотя бы один NULL, условие не может стать TRUE ни для одной строки, и запрос «клиенты без заказов» внезапно возвращает пустой результат. `NOT EXISTS` и `LEFT JOIN ... WHERE o.id IS NULL` проверяют наличие пары, а не сравнивают со списком, поэтому продолжают работать.
+- h: Почему NOT IN ломается
+- p: |
+    `x NOT IN (1, 2, 3, NULL)` по определению раскрывается в `x <> 1 AND x <> 2 AND x <> 3 AND x <> NULL`. Сравнение с NULL даёт UNKNOWN, а `AND` с UNKNOWN не может дать TRUE. Для клиента 4, у которого заказов нет:
+
+    | сравнение | результат |
+    |---|---|
+    | 4 <> 1 | TRUE |
+    | 4 <> 2 | TRUE |
+    | 4 <> 3 | TRUE |
+    | 4 <> NULL | UNKNOWN |
+    | всё через AND | UNKNOWN → строка отброшена |
+- p: |
+    `WHERE` оставляет только TRUE, поэтому клиент 4 пропадает, а клиенты 1–3 отброшены честно (у них FALSE). `NOT EXISTS` же для каждого клиента ищет строку с `o.customer_id = c.id`: строка заказа с NULL никому не равна, но и не мешает — она просто не находится, и подзапрос пуст для клиента 4.
+
+    Есть и симметричная ловушка: если NULL стоит слева (`c.id` равен NULL), `NOT IN` тоже даёт UNKNOWN для любого непустого списка.
+- h: Запрос
 - code: |
-    WITH customers(id, name, city) AS (
-      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
+    WITH customers(id, name) AS (
+      VALUES (1, 'Иван'), (2, 'Ольга'), (3, 'Пётр'), (4, 'Света')
     ),
     orders(id, customer_id) AS (
       VALUES (1, 1), (2, 2), (3, 3), (4, NULL)
     )
     SELECT
-      (SELECT count(*) FROM customers c WHERE c.id NOT IN (SELECT customer_id FROM orders)) AS not_in,
-      (SELECT count(*) FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)) AS not_exists;
+      (SELECT count(*) FROM customers c
+       WHERE c.id NOT IN (SELECT customer_id FROM orders)) AS not_in,
+      (SELECT count(*) FROM customers c
+       WHERE NOT EXISTS (
+         SELECT 1 FROM orders o WHERE o.customer_id = c.id
+       )) AS not_exists,
+      (SELECT count(*) FROM customers c
+       LEFT JOIN orders o ON o.customer_id = c.id
+       WHERE o.id IS NULL) AS left_join;
   lang: sql
   runnable: true
   expect: |
-    0|1
-- warning: Колонка с NOT NULL в схеме защитит NOT IN, но надёжнее сразу писать NOT EXISTS или LEFT JOIN ... IS NULL.
+    0|1|1
+- h: Производительность
+- p: |
+    В PostgreSQL `NOT EXISTS` и `LEFT JOIN ... IS NULL` планируются как **anti join** (обычно Hash Anti Join), который масштабируется линейно. `NOT IN (подзапрос)` из-за семантики NULL в anti join не превращается: выполняется как hashed SubPlan, а если хэш не помещается в `work_mem` — как обычный SubPlan с перебором подзапроса для каждой строки, то есть O(n·m). Так что `NOT EXISTS` выигрывает и по корректности, и по скорости.
+- warning: |
+    `NOT NULL` на `orders.customer_id` защищает `NOT IN` от этой ловушки, но схемы меняются, а подзапрос может прийти из `LEFT JOIN` или `UNION`, где NULL появится сам. Надёжнее сразу писать `NOT EXISTS`. Если `NOT IN` всё же нужен, добавьте в подзапрос `WHERE customer_id IS NOT NULL`.
+- info: |
+    Уточняющие вопросы: ведёт ли себя так же `IN` (нет: `x IN (1, NULL)` вернёт TRUE при совпадении, а при несовпадении — UNKNOWN, что для `WHERE` равносильно FALSE); безопасен ли `NOT IN` со списком констант (да, если в списке нет NULL); как найти клиентов без заказов за последний месяц (условие периода — внутрь `NOT EXISTS`).
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+- https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-NOTIN
+- https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS

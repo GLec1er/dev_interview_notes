@@ -6,12 +6,64 @@ companies: []
 question:
 - p: Дан Series строк типа string. Преобразуйте значения в nullable Int64, вернув отдельно булеву маску invalid для непустых исходных строк, которые не представляют допустимое целое в диапазоне от −1000 до 1000 включительно. NA на входе даёт NA и invalid=False; пробелы по краям игнорируются; пустая строка считается некорректной. Пример [' 12 ','-2','x',NA,'1001',''] → значения [12,-2,NA,NA,NA,NA], invalid [False,False,True,False,True,True].
 answer:
-- p: Нормализуйте пробелы, проверьте полный строковый шаблон знакового целого, затем разбирайте только совпавшие значения и примените проверку диапазона.
+- p: 'Не доверяйте общему числовому парсеру: сначала обрежьте пробелы и проверьте строку целиком регуляркой `[+-]?[0-9]+`, затем отсеките слишком длинные числа по количеству значащих цифр, и только потом приводите к `Int64` и проверяйте диапазон −1000…1000. invalid — это «на входе было значение, а валидного числа не получилось»: `s.notna() & ~in_range`, поэтому NA на входе даёт invalid=False.'
 - h: Ход решения
-- p: Проверка полного шаблона не допускает дробную запись, экспоненту или частичное совпадение, даже если общий числовой парсер их принимает. После проверки шаблона убираем знак и ведущие нули и ограничиваем число значащих цифр перед преобразованием в int; это также обходит ограничение Python на длину десятичного ввода. Проверку диапазона выполняем до приведения к Int64. NA на входе отдельно исключается из invalid; пустая строка и неправильный формат попадают в invalid. Значения вне диапазона заменяются на NA. Возвращаем две Series с исходным индексом. Для больших данных можно рассмотреть векторизованный парсер с явной проверкой переполнения.
-- code: "import pandas as pd\n\ndef parse_ids(s):\n    cleaned=s.str.strip()\n    valid_format=cleaned.str.fullmatch(r'[+-]?[0-9]+').fillna(False)\n    values=[];invalid=[]\n    for original,text,ok in zip(s,cleaned,valid_format):\n        if pd.isna(original):values.append(pd.NA);invalid.append(False);continue\n        digits=text.lstrip('+-').lstrip('0') if ok else ''\n        number=int(text) if ok and len(digits)<=4 and len(text)<=4300 else None\n        if ok and len(digits)<=4 and len(text)>4300:\n            number=int(('-' if text.startswith('-') else '')+(digits or '0'))\n        good=number is not None and -1000<=number<=1000\n        values.append(number if good else pd.NA);invalid.append(not good)\n    return pd.Series(values,index=s.index,dtype='Int64'),pd.Series(invalid,index=s.index,dtype='boolean')\n\ns=pd.Series([' 12 ','-2','x',None,'1001',''],dtype='string')\nvalues,invalid=parse_ids(s)\nassert values.iloc[:2].tolist()==[12,-2] and values.iloc[2:].isna().all()\nassert\
-    \ invalid.tolist()==[False,False,True,False,True,True]\nassert parse_ids(s.iloc[:0])[0].empty\nprint('ok')\nlarge=pd.Series(['9'*5000,'0'*5000+'1'],dtype='string')\nv,bad=parse_ids(large)\nassert pd.isna(v.iloc[0]) and v.iloc[1]==1 and bad.tolist()==[True,False]\n"
+- p: |-
+    Каждый шаг — векторная операция над Series, без Python-цикла по строкам:
+
+    | вход | формат | число | в диапазоне | invalid |
+    |---|---|---|---|---|
+    | ␣12␣ | да | 12 | да | False |
+    | -2 | да | −2 | да | False |
+    | x | нет | NA | — | True |
+    | NA | — | NA | — | False |
+    | 1001 | да | 1001 | нет | True |
+    | пусто | нет | NA | — | True |
+    | +007 | да | 7 | да | False |
+    | 1e3 | нет | NA | — | True |
+- p: |-
+    - **Полный шаблон** (`fullmatch`, а не `match` или `contains`) отвергает «12.0», «1e3», «1_000» и «12abc». `pd.to_numeric(errors="coerce")` как раз принял бы «1e3» и «12.0» как 1000.0 и 12.0 — для идентификаторов это неверно.
+    - **`[0-9]`, а не `\d`**: в Python `\d` совпадает и с другими цифрами Unicode (арабско-индийские, полноширинные), а контракт — ASCII.
+    - **Длина до приведения.** Число из 5000 цифр либо не влезет в int64 (ошибка при `astype`), либо упрётся в лимит Python на преобразование строк длиннее 4300 цифр. Ведущие нули убираем регуляркой, поэтому «000…01» остаётся допустимой единицей, а модуль больше 9999 отсекается по длине, не превращаясь в число.
+    - **Диапазон** проверяем на Int64: `between` даёт NA для NA, `fillna(False)` делает маску строго булевой.
+- code: |
+    import pandas as pd
+
+
+    def parse_ids(s):
+        text = s.str.strip()
+        well_formed = text.str.fullmatch(r"[+-]?[0-9]+").fillna(False)
+        # убираем ведущие нули, оставляя хотя бы одну цифру: "-007" -> "-7"
+        canon = text.str.replace(r"^([+-]?)0*(?=[0-9])", r"\1", regex=True)
+        short = canon.str.lstrip("+-").str.len().le(4).fillna(False)
+        numbers = canon.where(well_formed & short).astype("Int64")
+        in_range = numbers.between(-1000, 1000).fillna(False)
+        values = numbers.where(in_range)
+        invalid = (s.notna() & ~in_range).astype("boolean")
+        return values, invalid
+
+
+    s = pd.Series([" 12 ", "-2", "x", None, "1001", "", "+007", "1e3"], dtype="string")
+    values, invalid = parse_ids(s)
+    print(values.tolist())
+    print(invalid.tolist())
+
+    huge = pd.Series(["9" * 5000, "0" * 5000 + "1"], dtype="string")
+    v, bad = parse_ids(huge)
+    print(v.tolist(), bad.tolist(), parse_ids(s.iloc[:0])[0].empty)
   lang: python
-- warning: Не приводите неверные строки или слишком большие числа напрямую к Int64 до проверки. NA и пустая строка различаются.
+  runnable: true
+  expect: |-
+    [12, -2, <NA>, <NA>, <NA>, <NA>, 7, <NA>]
+    [False, False, True, False, True, True, False, True]
+    [<NA>, 1] [True, False] True
+- h: Подводные камни
+- warning: '`s.astype("Int64")` напрямую упадёт на первой же «x», а `pd.to_numeric(errors="coerce")` молча превратит мусор в NA, и вы не отличите «был мусор» от «был NA» — отсюда отдельная маска invalid. NA на входе и пустая строка — разные случаи: первое означает «значения нет», второе — «значение пришло, но некорректное».'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Принимать ли «+7» и «007»?» — это решение контракта; здесь да. Строже: шаблон `-?(0|[1-9][0-9]*)` оставит только минус и запретит ведущие нули.
+    - «Почему Int64, а не int64?» — обычный int64 не хранит пропуски: при NA pandas перевёл бы колонку в float64 и потерял точность больших id.
+    - «Что вернуть для отчёта?» — исходные строки по маске invalid: `s[invalid]`, чтобы показать пользователю, что именно не разобралось.
 sources:
 - https://pandas.pydata.org/docs/user_guide/integer_na.html

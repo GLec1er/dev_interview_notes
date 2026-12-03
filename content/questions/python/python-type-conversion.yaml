@@ -6,21 +6,40 @@ companies: []
 question:
   - p: "Как работают `int()`, `float()`, `str()`, `list()` и другие приведения? Есть ли неявное приведение? Какие ошибки они бросают?"
 answer:
-  - p: "Python почти не делает неявных приведений: `\"1\" + 1` это `TypeError`. Явное приведение выполняют конструкторы типов: `int`, `float`, `str`, `bool`, `list`, `tuple`, `set`, `dict`. Неявно работает только числовая «лесенка» (`int` в `float` в `complex`, `bool` как `int`) и вызов `__bool__` в условиях."
+  - p: "Python строго типизирован и почти не делает неявных приведений: `\"1\" + 1` это `TypeError`, а не `\"11\"` или `2`. Явное приведение выполняют конструкторы типов: `int`, `float`, `str`, `bool`, `list`, `tuple`, `set`, `dict`. Неявно работает только расширение чисел в арифметике (`bool` → `int` → `float` → `complex`) и проверка истинности в условиях."
+  - h: "Как работают конструкторы"
+  - p: "Конструктор типа принимает значение и либо строит из него новый объект, либо бросает исключение. Для чисел он вызывает протокол объекта (`__int__`, `__index__`, `__float__`), для строк — разбирает текст, для коллекций — проходит по итерируемому объекту. Неверное *значение* правильного типа даёт `ValueError` (`int(\"abc\")`), неподходящий *тип* — `TypeError` (`int(None)`)."
+  - p: |
+      | Вход | `int(x)` | `float(x)` | `bool(x)` |
+      |---|---|---|---|
+      | `"42"` | 42 | 42.0 | True |
+      | `" 7\n"` | 7 | 7.0 | True |
+      | `"1_000"` | 1000 | 1000.0 | True |
+      | `"3.5"` | ValueError | 3.5 | True |
+      | `""` | ValueError | ValueError | False |
+      | `-3.9` | -3 | -3.9 | True |
+      | `None` | TypeError | TypeError | False |
+  - p: "В арифметике смешанных чисел результат получает «более широкий» тип: `1 + 2.0` это `float`, `True + 1` это `2`, потому что `bool` — подкласс `int`. Строки и числа между собой не смешиваются никогда."
   - h: "Правила и частые ловушки"
   - code: |
-      print(int("42"), int(3.9), int(-3.9))
-      print(int("ff", 16), int("0x1f", 16))
-      print(float("1e3"))
+      print(int("42"), int(3.9), int(-3.9), round(2.5), round(3.5))
+      print(int("ff", 16), int("0x1f", 16), int("0b101", 0))
+      print(float("1e3"), float("inf"))
 
       try:
           int("3.5")
       except ValueError as e:
           print(e)
 
+      try:
+          int(float("inf"))
+      except OverflowError as e:
+          print(e)
+
       print(list("abc"), tuple([1, 2]), set([1, 1, 2]))
       print(dict([("a", 1), ("b", 2)]))
       print(1 + True, bool("False"))
+      print({1: "a", True: "b", 1.0: "c"})
 
       try:
           "1" + 1
@@ -29,17 +48,20 @@ answer:
     lang: python
     runnable: true
     expect: |
-      42 3 -3
-      255 31
-      1000.0
+      42 3 -3 2 4
+      255 31 5
+      1000.0 inf
       invalid literal for int() with base 10: '3.5'
+      cannot convert float infinity to integer
       ['a', 'b', 'c'] (1, 2) {1, 2}
       {'a': 1, 'b': 2}
       2 True
+      {1: 'c'}
       can only concatenate str (not "int") to str
-  - p: "`int(float)` усекает к нулю, а не округляет. Строка с дробью в `int()` не принимается, нужно сначала `float`. Некорректная строка даёт `ValueError`, неподходящий тип (например `int(None)`) даёт `TypeError`."
-  - warning: "`bool(\"False\")` это `True`, потому что строка непустая. Для разбора флагов из конфигов сравнивайте строку явно (`value.lower() in {\"1\", \"true\", \"yes\"}`)."
-  - info: "Свои классы поддерживают приведение через `__int__`, `__float__`, `__str__`, `__index__` (для индексов и срезов). `str()` вызывает `__str__`, а `repr()` вызывает `__repr__`."
+  - p: "`int(float)` усекает к нулю, а не округляет: `int(-3.9)` это `-3`. `round()` округляет до чётного (банковское округление): `round(2.5)` это `2`. Строка с дробью в `int()` не принимается, нужно `int(float(s))` или `Decimal`. `int(s, 0)` определяет основание по префиксу `0x`, `0o`, `0b`. Последний словарь показывает, что `1`, `True` и `1.0` равны и имеют одинаковый хеш, поэтому это один ключ."
+  - warning: "`bool(\"False\")` это `True`, потому что строка непустая. Для разбора флагов из конфигов сравнивайте строку явно (`value.lower() in {\"1\", \"true\", \"yes\"}`). `Decimal(0.1)` наследует ошибку двоичного float, а `Decimal(\"0.1\")` точен. С 3.11 (и в security-релизах старых веток) `int()` отказывается разбирать строки длиннее 4300 цифр (защита от DoS), лимит меняет `sys.set_int_max_str_digits`."
+  - info: "Свои классы поддерживают приведение через `__int__`, `__float__`, `__str__`, `__index__` (для индексов, срезов и `bin`/`hex`). `str()` вызывает `__str__`, а `repr()` — `__repr__`. Уточняющие вопросы интервьюера: чем `int(x)` отличается от `math.floor(x)` на отрицательных числах; почему `\"1\" * 3` работает (это повторение строки, а не приведение)."
 sources:
   - https://docs.python.org/3/library/functions.html#int
   - https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex
+  - https://docs.python.org/3/library/stdtypes.html#int-max-str-digits

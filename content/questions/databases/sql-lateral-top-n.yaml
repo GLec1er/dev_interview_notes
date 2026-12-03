@@ -10,26 +10,49 @@ question:
     orders(id, customer_id, amount, created_at)
   lang: text
 answer:
-- p: JOIN LATERAL позволяет подзапросу справа ссылаться на колонки строки слева, поэтому внутри можно написать ORDER BY ... LIMIT 2 для конкретного клиента.
-- h: Разбор
-- p: LATERAL похож на цикл по левой таблице, внутри которого выполняется параметризованный запрос. При индексе (customer_id, created_at DESC) он читает только нужные строки и выигрывает у row_number, который сначала нумерует все заказы. LEFT JOIN LATERAL ... ON true сохраняет клиентов без заказов.
+- p: "`JOIN LATERAL` позволяет подзапросу справа ссылаться на строку клиента слева, поэтому внутри можно написать обычный `ORDER BY created_at DESC, id DESC LIMIT 2` «для этого клиента». Оконный вариант нумерует все заказы через `row_number() OVER (PARTITION BY customer_id ORDER BY ...)` и оставляет `rn <= 2`. LATERAL выигрывает при индексе и большом числе заказов на клиента, окно — когда нужно обработать почти всю таблицу."
+- h: Как выполняется LATERAL
+- diagram: |
+    flowchart TB
+      C["Seq Scan customers<br/>внешний цикл"] -->|"для каждого c.id"| I["Index Scan orders<br/>customer_id = c.id<br/>по created_at DESC"]
+      I --> L["Limit 2<br/>чтение останавливается"]
+      C -->|"строка клиента"| N["Nested Loop Left Join<br/>клиент + до 2 заказов"]
+      L -->|"0–2 заказа"| N
+  caption: LATERAL с LIMIT — это цикл по клиентам, где на каждого читается не больше двух записей индекса.
+- p: "Это буквально вложенный цикл: для каждого клиента выполняется параметризованный запрос. С индексом `orders(customer_id, created_at DESC, id DESC)` каждая итерация — спуск по B-tree и чтение двух записей, независимо от того, сколько заказов у клиента. `LEFT JOIN LATERAL ... ON true` сохраняет клиентов без заказов (Света) со строкой из NULL. `id DESC` в сортировке — тайбрейкер: без него при двух заказах в один день выбор «последних» не определён."
+- h: Запрос
 - code: |
-    WITH customers(id, name, city) AS (
-      VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL)
-    ),
-    orders(id, customer_id, amount, created_at) AS (
-      VALUES (1, 1, 500, DATE '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
-             (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10')
-    )
+    CREATE TEMP TABLE customers(id int PRIMARY KEY, name text);
+    CREATE TEMP TABLE orders(
+      id int PRIMARY KEY, customer_id int, amount int, created_at date
+    );
+    INSERT INTO customers VALUES (1, 'Иван'), (2, 'Ольга'), (3, 'Пётр'), (4, 'Света');
+    INSERT INTO orders VALUES
+      (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+      (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    CREATE INDEX ON orders (customer_id, created_at DESC, id DESC);
+
+    -- LATERAL: для каждого клиента отдельный «запрос» с LIMIT 2
     SELECT c.name, o.id AS order_id, o.created_at, o.amount
     FROM customers c
     LEFT JOIN LATERAL (
-      SELECT id, created_at, amount FROM orders x
+      SELECT x.id, x.created_at, x.amount
+      FROM orders x
       WHERE x.customer_id = c.id
-      ORDER BY created_at DESC, id DESC
+      ORDER BY x.created_at DESC, x.id DESC
       LIMIT 2
     ) o ON true
-    ORDER BY c.id, o.created_at DESC;
+    ORDER BY c.id, o.created_at DESC, o.id DESC;
+
+    -- Окно: пронумеровать все заказы и оставить первые два
+    SELECT c.name, r.id, r.created_at, r.amount
+    FROM customers c
+    LEFT JOIN (
+      SELECT o.*, row_number() OVER (PARTITION BY customer_id
+                                     ORDER BY created_at DESC, id DESC) AS rn
+      FROM orders o
+    ) r ON r.customer_id = c.id AND r.rn <= 2
+    ORDER BY c.id, r.created_at DESC, r.id DESC;
   lang: sql
   runnable: true
   expect: |
@@ -39,6 +62,25 @@ answer:
     Ольга|3|2024-02-03|700
     Пётр|4|2024-02-15|100
     Света|||
-- warning: Обычный JOIN LATERAL без LEFT уберёт клиентов без заказов, Света в таком случае исчезнет.
+    Иван|5|2024-03-01|250
+    Иван|2|2024-01-20|300
+    Ольга|6|2024-03-10|400
+    Ольга|3|2024-02-03|700
+    Пётр|4|2024-02-15|100
+    Света|||
+- p: "Оконный вариант сначала читает **все** заказы, сортирует их внутри каждого клиента, нумерует и только потом отбрасывает лишнее. Зато это один проход по таблице без N отдельных поисков."
+- p: |
+    Сравнение подходов:
+
+    | | LATERAL + LIMIT | row_number() |
+    |---|---|---|
+    | Читает | ≤ 2 строки на клиента | все заказы |
+    | Нужен индекс | да, иначе N сканов | нет |
+    | Выгоден | много заказов на клиента | почти все строки нужны |
+    | Ничьи в топе | FETCH … WITH TIES | rank() вместо row_number() |
+- warning: "Внутренний `JOIN LATERAL` без `LEFT` уберёт клиентов без заказов — Света исчезнет. Без индекса по `(customer_id, created_at)` LATERAL превращается в полный скан `orders` на каждого клиента, и окно оказывается многократно быстрее: проверяйте план через `EXPLAIN ANALYZE`."
+- info: "Уточняющие вопросы: как вернуть и те заказы, что делят второе место по дате (`FETCH FIRST 2 ROWS WITH TIES` или `rank()`); как ограничить вывод клиентами из одного города (фильтр по `customers` до LATERAL сокращает число итераций); чем `DISTINCT ON` отличается от этой задачи (он даёт только топ-1)."
 sources:
+- https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+- https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/queries.html

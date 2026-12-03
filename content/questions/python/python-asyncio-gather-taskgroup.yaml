@@ -6,7 +6,7 @@ companies: []
 question:
   - p: "Как запустить несколько корутин конкурентно в asyncio? Чем TaskGroup лучше gather при ошибках?"
 answer:
-  - p: "`create_task` ставит корутину в расписание цикла и сразу возвращает задачу. `gather` запускает несколько и собирает результаты в порядке аргументов. `TaskGroup` (Python 3.11+) это структурная конкурентность: при ошибке в одной задаче остальные отменяются, а выход из блока `async with` гарантирует, что все задачи завершены."
+  - p: "`create_task` ставит корутину в расписание цикла и сразу возвращает задачу. `gather` запускает несколько и собирает результаты в порядке аргументов. `TaskGroup` (Python 3.11+) это структурная конкурентность: при ошибке в одной задаче остальные отменяются, а выход из блока `async with` гарантирует, что все задачи завершены и ни одна не «утекла»."
   - code: |
       import asyncio
 
@@ -26,11 +26,80 @@ answer:
     expect: |
       [2, 4, 0]
       [0, 2, 4]
+  - p: "Порядок результатов `gather` совпадает с порядком аргументов, а не с порядком завершения: `job(0)` закончилась первой, но стоит последней. Для обработки по мере готовности есть `asyncio.as_completed`."
   - h: "Поведение при ошибках"
-  - p: "В `gather` по умолчанию первое исключение уходит наружу, но остальные задачи продолжают выполняться «осиротевшими». С `return_exceptions=True` исключения возвращаются как значения в списке. `TaskGroup` собирает несколько ошибок в `ExceptionGroup`, их разбирают через `except*`."
-  - p: "Для ограничения времени используют `asyncio.timeout()` (3.11+) или `wait_for`, для ограничения параллелизма `asyncio.Semaphore`, чтобы не открыть десять тысяч соединений разом."
-  - warning: "Задачу из `create_task` цикл хранит лишь слабой ссылкой: если не сохранить свою ссылку, её может собрать сборщик мусора прямо во время работы. Держите задачи в множестве или используйте TaskGroup."
-  - info: "Отмена это `CancelledError`, внутрь корутины он приходит в точке `await`. Не проглатывайте его в `except Exception` без повторного `raise`, иначе отмена сломается."
+  - p: |
+      Главное различие проявляется, когда одна из задач падает:
+
+      | | gather | TaskGroup |
+      |---|---|---|
+      | Первая ошибка | сразу наружу | ждёт остальные |
+      | Остальные задачи | работают дальше | отменяются |
+      | Что поднимается | само исключение | `ExceptionGroup` |
+      | Несколько ошибок | видна первая | все в группе |
+      | Ошибки как значения | `return_exceptions` | нет |
+  - code: |
+      import asyncio
+
+      async def slow(tag):
+          try:
+              await asyncio.sleep(0.05)
+              print(tag, "завершилась")
+          except asyncio.CancelledError:
+              print(tag, "отменена")
+              raise
+
+      async def boom():
+          await asyncio.sleep(0.01)
+          raise ValueError("boom")
+
+      async def main():
+          try:
+              await asyncio.gather(slow("gather:"), boom())
+          except ValueError as e:
+              print("gather поднял", repr(e))
+          await asyncio.sleep(0.1)  # «осиротевшая» задача доработает
+
+          try:
+              async with asyncio.TaskGroup() as tg:
+                  tg.create_task(slow("group:"))
+                  tg.create_task(boom())
+          except* ValueError as eg:
+              print("TaskGroup поднял", type(eg).__name__, eg.exceptions)
+
+          res = await asyncio.gather(boom(), slow("rx:"), return_exceptions=True)
+          print(res)
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      gather поднял ValueError('boom')
+      gather: завершилась
+      group: отменена
+      TaskGroup поднял ExceptionGroup (ValueError('boom'),)
+      rx: завершилась
+      [ValueError('boom'), None]
+  - diagram: |
+      sequenceDiagram
+        participant M as main
+        participant G as TaskGroup
+        participant S as slow
+        participant X as boom
+        M->>G: async with
+        G->>S: create_task
+        G->>X: create_task
+        X-->>G: ValueError
+        G->>S: cancel()
+        S-->>G: CancelledError
+        G-->>M: ExceptionGroup
+    caption: "TaskGroup отменяет соседей и дожидается их завершения, прежде чем поднять ExceptionGroup. gather в той же ситуации отдал бы ошибку сразу, а slow продолжила бы работать."
+  - p: "`TaskGroup` всегда оборачивает ошибки в `ExceptionGroup`, даже если упала одна задача, поэтому ловить их нужно через `except*` (или `except ExceptionGroup`). Если отменяют сам `gather`, отменяются и все его дети; а вот ошибка одного ребёнка остальных не трогает."
+  - p: "Для ограничения времени используют `asyncio.timeout()` (3.11+) или `wait_for`, для ограничения параллелизма `asyncio.Semaphore`, чтобы не открыть десять тысяч соединений разом. Голый `create_task` нужен для фоновых задач, которые живут дольше текущей функции, но тогда за их ошибками и отменой следите сами."
+  - warning: "Задачу из `create_task` цикл хранит лишь слабой ссылкой: если не сохранить свою ссылку, её может собрать сборщик мусора прямо во время работы. Держите задачи в множестве (и удаляйте через `add_done_callback`) или используйте TaskGroup. Исключение в задаче, которую никто не await-ил, теряется: в лог попадёт только `Task exception was never retrieved`."
+  - info: "Отмена это `CancelledError`, внутрь корутины он приходит в точке `await`. С Python 3.8 он наследует `BaseException`, поэтому `except Exception` его не ловит; ломают отмену голый `except:`, `except BaseException` или `except CancelledError` без повторного `raise`. После очистки ресурсов исключение отмены нужно пробросить дальше."
+  - p: "Уточняющие вопросы: в каком порядке вернёт результаты `gather`; что станет с остальными задачами, если одна упала; как собрать все ошибки, а не первую; зачем хранить ссылку на задачу из `create_task`; как ограничить число одновременных запросов."
 sources:
   - https://docs.python.org/3/library/asyncio-task.html#task-groups
   - https://docs.python.org/3/library/asyncio-task.html#asyncio.gather
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.create_task

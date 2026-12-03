@@ -6,11 +6,57 @@ companies: []
 question:
 - p: 'Даны day типа datetime64[ns] без времени и amount типа Float64; day заполнен. Для каждого дня верните сумму известных amount и число строк с NA. Если все суммы дня отсутствуют, total=NA. Пример день 1: 2,3,NA → total=5, missing=1; день 2: NA → NA,1. Сортировка по day.'
 answer:
-- p: Сгруппируйте по day, вычислите sum(min_count=1), size и count; число пропусков равно size−count.
-- h: Ход решения
-- p: Sum с min_count=1 сохраняет NA для группы без известных значений, не выдавая фиктивный ноль. Size считает все строки дня, а count — только известные amount, поэтому их разность равна числу пропусков. Нулевое значение amount является известным и входит в count. Группировка возвращает только даты с событиями; дополнительные календарные дни не создаются. Пустой вход даёт пустую таблицу. Nullable-типы Float64 и Int64 позволяют представить результат и пропуски.
-- code: "import pandas as pd\n\ndef summarize(df):\n    g=df.groupby('day')['amount']\n    out=pd.DataFrame({'total':g.sum(min_count=1),'missing':g.size()-g.count()}).reset_index()\n    out['total']=out['total'].astype('Float64');out['missing']=out['missing'].astype('Int64')\n    return out.sort_values('day').reset_index(drop=True)\n\ndf=pd.DataFrame({'day':pd.to_datetime(['2026-01-01','2026-01-01','2026-01-01','2026-01-02']),'amount':pd.Series([2,3,None,None],dtype='Float64')})\nout=summarize(df)\nassert out.loc[0,'total']==5 and out.loc[0,'missing']==1\nassert pd.isna(out.loc[1,'total']) and out.loc[1,'missing']==1\nassert summarize(df.iloc[:0]).empty\nprint('ok')"
+- p: |-
+    Группируем по `day` и считаем по `amount` три агрегата: `sum(min_count=1)` — сумму известных значений, которая остаётся NA, если в дне нет ни одного известного; `size()` — все строки дня; `count()` — только непропущенные. Число пропусков равно `size − count`.
+- h: Почему именно эти агрегаты
+- p: |-
+    - `sum()` по умолчанию работает с `min_count=0` и для группы из одних NA возвращает **0**: неизвестная выручка превращается в «ноль продаж». `min_count=1` требует хотя бы одно известное значение, иначе результат NA.
+    - `count()` в pandas считает только непропущенные значения, `size()` — все строки группы. Их разность и есть число пропусков. Известный `0.0` — нормальное значение: он входит и в `count`, и в сумму.
+    - Эквивалент без разности: `df["amount"].isna().groupby(df["day"]).sum()`.
+    - groupby выводит только дни, в которых есть строки, и сортирует ключи (`sort=True` по умолчанию). Календарь без событий не достраивается: для этого нужен `reindex` по `pd.date_range`.
+    - Ключ `day` по условию заполнен. Если бы в нём были NaT, groupby по умолчанию (`dropna=True`) молча выбросил бы такие строки; оставить их отдельной группой можно через `dropna=False`.
+- p: |-
+    Что происходит с группами из примера:
+
+    | day | amount | sum() | sum(min_count=1) | size − count |
+    |---|---|---|---|---|
+    | 01-01 | 2, 3, NA | 5 | 5 | 3 − 2 = 1 |
+    | 01-02 | NA | 0 | NA | 1 − 0 = 1 |
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def summarize(df: pd.DataFrame) -> pd.DataFrame:
+        g = df.groupby("day")["amount"]
+        out = pd.DataFrame({
+            "total": g.sum(min_count=1),       # все NA -> NA, а не 0
+            "missing": g.size() - g.count(),   # все строки минус известные
+        })
+        out["total"] = out["total"].astype("Float64")
+        out["missing"] = out["missing"].astype("Int64")
+        return out.reset_index()
+
+
+    df = pd.DataFrame({
+        "day": pd.to_datetime(["2026-01-01", "2026-01-01", "2026-01-01", "2026-01-02"]),
+        "amount": pd.Series([2, 3, None, None], dtype="Float64"),
+    })
+    res = summarize(df)
+    for row in res.itertuples():
+        print(row.day.date(), row.total, row.missing)
+    print(df.groupby("day")["amount"].sum().tolist())  # наивно: второй день стал 0.0
+    print(len(summarize(df.iloc[:0])))
   lang: python
-- warning: 'Не заполняйте пропуски нулём до подсчёта: тогда нельзя отличить неизвестную сумму от известного нуля.'
+  runnable: true
+  expect: "2026-01-01 5.0 1\n2026-01-02 <NA> 1\n[5.0, 0.0]\n0"
+- warning: |-
+    Не заполняйте пропуски нулём до агрегации (`fillna(0)`): после этого неизвестную сумму не отличить от известного нуля, а `missing` всегда будет 0. И не путайте `count()` с `size()`: первый пропускает NA, второй нет.
+- info: |-
+    Уточняющие вопросы интервьюера:
+    - Чем это отличается от SQL? В SQL `SUM` по одним NULL сам возвращает NULL, а число пропусков — `COUNT(*) - COUNT(amount)`; в pandas «NULL-семантику» суммы включает именно `min_count=1`.
+    - Как добавить дни без строк? `reindex(pd.date_range(start, end, freq="D"))`, после чего явно решить: `missing=0`, а `total` — NA или 0 (это бизнес-решение).
+    - Зачем `Float64`/`Int64`? Nullable-типы хранят NA отдельно от значения, и целочисленный счётчик не превращается во float из-за пропусков.
 sources:
-- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.sum.html
+- https://pandas.pydata.org/docs/reference/api/pandas.api.typing.SeriesGroupBy.sum.html
+- https://pandas.pydata.org/docs/user_guide/missing_data.html

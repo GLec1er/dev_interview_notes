@@ -6,14 +6,56 @@ companies: []
 question:
   - p: "Что произойдёт с __name__ и __doc__ декорированной функции без functools.wraps?"
 answer:
-  - p: "Обёртка, возвращаемая декоратором, это новая функция со своим `__name__`, `__doc__` и сигнатурой. Без `@functools.wraps(func)` инструменты (справка, сериализация, логгеры, фреймворки вроде Flask или pytest) видят имя `wrapper` вместо исходного. `wraps` копирует метаданные и добавляет `__wrapped__` для доступа к оригиналу."
+  - p: "Декоратор заменяет функцию обёрткой, а у обёртки свои `__name__`, `__doc__` и сигнатура. Без `@functools.wraps(func)` справка, логгеры, pickle и фреймворки вроде Flask или pytest видят функцию `wrapper` без документации. `wraps` копирует метаданные оригинала на обёртку и добавляет атрибут `__wrapped__` со ссылкой на исходную функцию."
+  - h: "Что происходит при декорировании"
+  - p: "Запись `@good` над `def two` означает `two = good(two)`: имя `two` в модуле теперь указывает на объект `wrapper`, а исходная функция живёт только в замыкании обёртки. Сам вызов работает одинаково, но всё, что смотрит на атрибуты объекта, видит обёртку."
+  - diagram: |
+      flowchart TB
+        N["имя two в модуле"] --> W["объект wrapper<br/>__name__ = two после wraps"]
+        W -->|"__wrapped__"| O["исходная функция two<br/>__doc__ = doc two"]
+        W -->|"замыкание f"| O
+    caption: "После wraps обёртка выглядит как оригинал, но остаётся другим объектом; оригинал доступен через __wrapped__."
   - code: "import functools\n\ndef plain(f):\n    def wrapper(*a, **k):\n        return f(*a, **k)\n    return wrapper\n\ndef good(f):\n    @functools.wraps(f)\n    def wrapper(*a, **k):\n        return f(*a, **k)\n    return wrapper\n\n@plain\ndef one():\n    \"\"\"doc one\"\"\"\n\n@good\ndef two():\n    \"\"\"doc two\"\"\"\n\nprint(one.__name__, one.__doc__)\nprint(two.__name__, two.__doc__)\nprint(two.__wrapped__.__name__)\n"
     lang: python
     runnable: true
     expect: "wrapper None\ntwo doc two\ntwo"
   - h: "Что копируется"
-  - p: "По умолчанию переносятся `__module__`, `__name__`, `__qualname__`, `__doc__`, `__annotations__` и обновляется `__dict__`. Поэтому `inspect.signature` на обёртке показывает сигнатуру оригинала благодаря `__wrapped__`."
-  - warning: "Flask регистрирует маршруты по имени функции: два декорированных без `wraps` обработчика получат одно имя `wrapper` и вызовут ошибку о конфликте endpoint. Это частая причина странных багов."
-  - info: "`functools.wraps` сам является декоратором с аргументами: он вызывает `update_wrapper` и возвращает partial. Для классов-декораторов используйте `functools.update_wrapper(self, func)` в `__init__`."
+  - p: |
+      `update_wrapper` переносит атрибуты из `WRAPPER_ASSIGNMENTS` и дополняет `__dict__`:
+
+      | Атрибут | Без wraps | С wraps |
+      |---|---|---|
+      | `__name__`, `__qualname__` | wrapper | как у оригинала |
+      | `__doc__` | None | как у оригинала |
+      | `__module__`, `__annotations__` | свои | как у оригинала |
+      | `__dict__` | пустой | дополнен атрибутами f |
+      | `__wrapped__` | нет | ссылка на оригинал |
+  - p: "С 3.12 копируется ещё `__type_params__`. Реальный код обёртки не меняется: `wrapper.__code__` по-прежнему принимает `*a, **k`. Но `inspect.signature` по умолчанию идёт по цепочке `__wrapped__` и показывает сигнатуру оригинала, на этом построены автодокументация, FastAPI и фикстуры pytest. С `follow_wrapped=False` видны настоящие параметры обёртки, а `-> int` в выводе взялся из скопированных `__annotations__`."
+  - code: |
+      import functools
+      import inspect
+
+      def logged(f):
+          @functools.wraps(f)
+          def wrapper(*args, **kwargs):
+              return f(*args, **kwargs)
+          return wrapper
+
+      @logged
+      def area(width: int, height: int = 1) -> int:
+          return width * height
+
+      print(inspect.signature(area))
+      print(inspect.signature(area, follow_wrapped=False))
+      print(area.__wrapped__(3, 4))
+    lang: python
+    runnable: true
+    expect: |
+      (width: int, height: int = 1) -> int
+      (*args, **kwargs) -> int
+      12
+  - warning: "Flask регистрирует маршруты по имени функции: два обработчика, декорированных без `wraps`, получат одно имя `wrapper`, и Flask упадёт с ошибкой о перезаписи endpoint. Pickle ищет функцию по `__qualname__` в модуле, поэтому обёртку `plain.<locals>.wrapper` сериализовать не получится, а с `wraps` получится."
+  - info: "`functools.wraps(f)` это фабрика декоратора: `partial(update_wrapper, wrapped=f)`. Для класса-декоратора вызывайте `functools.update_wrapper(self, func)` в `__init__`. Частый вопрос интервьюера: как снять декоратор в тесте? Через `func.__wrapped__` (так делает и `inspect.unwrap`), но только если все декораторы в цепочке использовали `wraps`."
 sources:
   - https://docs.python.org/3/library/functools.html#functools.wraps
+  - https://docs.python.org/3/library/inspect.html#inspect.signature

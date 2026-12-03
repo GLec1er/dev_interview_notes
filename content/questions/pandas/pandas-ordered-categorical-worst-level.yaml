@@ -6,35 +6,63 @@ companies: []
 question:
 - p: 'Дан DataFrame с колонками service (string) и severity (string) со значениями low, medium, high, возможны NA и неизвестные значения вроде critical. Для каждого сервиса найдите наивысший известный уровень по порядку low < medium < high. Неизвестные значения и NA игнорируйте; сервис, у которого нет известных уровней, получает NA, но остаётся в результате. Верните service и worst (string), сортировка по service. Пример: (low, high, medium) → high; (critical, NA) → NA.'
 answer:
-- p: 'Приведите severity к упорядоченному Categorical с явным списком категорий: неизвестные значения автоматически становятся NA. Тогда groupby(...)["severity"].max() сравнивает по заданному порядку, а не по алфавиту, и возвращает NA для групп без известных значений.'
-- h: Ход решения
-- p: Упорядоченная категория хранит коды в заданном порядке, поэтому max и сравнения следуют ему, а не лексикографическому порядку (где high < low < medium). Преобразование pd.Categorical(values, categories=[...], ordered=True) превращает всё, чего нет в списке, в NaN, что соответствует правилу игнорировать неизвестные значения. Чтобы сервисы без известных уровней сохранились, нужно группировать по колонке service и вызывать max с observed=True для категорий, но не отбрасывать группы; в группе, где все значения NA, max вернёт NA. Результат приводим к string, чтобы категориальный тип не просочился наружу. Для сохранения всех сервисов группируем по значениям service, а не по категориям.
+- p: 'Приведите severity к упорядоченному категориальному типу `pd.CategoricalDtype(["low", "medium", "high"], ordered=True)`, предварительно заменив неизвестные значения на NA. Тогда `groupby("service")["severity"].max()` сравнивает по заданному порядку, а не по алфавиту, и для сервиса без известных уровней возвращает NA. В конце приведите результат обратно к `string`.'
+- h: Как это работает
+- p: |-
+    Упорядоченная категория хранит не строки, а целые коды в порядке списка категорий: low → 0, medium → 1, high → 2, пропуск → −1. `max` по группе — это максимум кодов среди непропущенных, поэтому «high» побеждает, хотя по алфавиту строки идут high < low < medium.
+
+    | service | значения | коды | worst |
+    |---|---|---|---|
+    | a | low, high, medium | 0, 2, 1 | high |
+    | b | critical, NA | −1, −1 | NA |
+    | c | medium | 1 | medium |
+- p: |-
+    Детали, которые важно проговорить:
+
+    - **Неизвестные значения — в NA явно.** Раньше приём `pd.Categorical(values, categories=LEVELS)` молча превращал «critical» в NaN, но в pandas 3 это поведение объявлено устаревшим (`Pandas4Warning`) и в следующей мажорной версии станет ошибкой. Поэтому сначала `where(isin(LEVELS))`, потом `astype`.
+    - **Сервис b не теряется.** Группируем по строковой колонке service, а не по категории: группа существует, потому что в ней есть строки, и `max` по одним NA даёт NA.
+    - **`observed`** влияет только на группировку по категориальной колонке. В pandas 3 его значение по умолчанию стало `True` (раньше было `False`, и groupby по категории добавлял пустые группы для всех категорий, которых нет в данных).
+    - **Результат в string**: категориальный тип не должен «протекать» наружу, иначе дальнейший concat или сравнение с обычными строками поведут себя неожиданно.
 - code: |
+    import warnings
+
     import pandas as pd
 
+    warnings.simplefilter("error")  # предупреждения pandas тоже считаем ошибкой
+
     LEVELS = ["low", "medium", "high"]
+    SEVERITY = pd.CategoricalDtype(LEVELS, ordered=True)
 
 
     def worst_level(df):
-        sev = pd.Series(pd.Categorical(df["severity"], categories=LEVELS, ordered=True), index=df.index)
-        tmp = pd.DataFrame({"service": df["service"], "severity": sev})
-        out = tmp.groupby("service", as_index=False, observed=True)["severity"].max()
+        known = df["severity"].where(df["severity"].isin(LEVELS))
+        sev = known.astype(SEVERITY)
+        out = df.assign(severity=sev).groupby("service", as_index=False)["severity"].max()
         out["worst"] = out["severity"].astype("string")
         return out[["service", "worst"]].sort_values("service").reset_index(drop=True)
 
 
     df = pd.DataFrame({
         "service": pd.Series(["a", "a", "a", "b", "b", "c"], dtype="string"),
-        "severity": pd.Series(["low", "high", "medium", "critical", None, "medium"], dtype="string"),
+        "severity": pd.Series(["low", "high", "medium", "critical", None, "medium"],
+                              dtype="string"),
     })
     res = worst_level(df)
-    assert res["service"].tolist() == ["a", "b", "c"]
-    assert res["worst"].tolist()[0] == "high" and pd.isna(res["worst"].tolist()[1]) and res["worst"].tolist()[2] == "medium"
-    assert str(res["worst"].dtype) == "string"
-    assert worst_level(df.iloc[:0]).empty
-    print("ok")
+    print(res["service"].tolist(), res["worst"].tolist(), res["worst"].dtype)
+    print(df["severity"].max(), worst_level(df.iloc[:0]).empty)
   lang: python
-- warning: Обычное max по строкам даст low (алфавит) вместо high. Если группировать по категориальной колонке без observed=True, pandas добавит пустые группы для категорий, которых в данных нет.
+  runnable: true
+  expect: |-
+    ['a', 'b', 'c'] ['high', <NA>, 'medium'] string
+    medium True
+- h: Подводные камни
+- warning: '`max` по обычным строкам сравнивает лексикографически: для сервиса a получится «medium», а по всей колонке — тоже «medium», хотя худший уровень «high» (вторая строка вывода). У неупорядоченной категории `max` вообще падает с `TypeError: Categorical is not ordered`. Опечатки и регистр («High», «high ») без нормализации тоже станут NA — решите, чистить их или считать неизвестными.'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Можно без категорий?» — да: `map({"low": 0, "medium": 1, "high": 2})`, groupby max, обратный map. Категория удобнее: порядок хранится в типе и работает в `sort_values`, сравнениях и `min`/`max`.
+    - «Нужны все уровни как столбцы с количеством?» — `pd.crosstab(df["service"], sev, dropna=False)`: категории известны заранее, и с `dropna=False` уровни, которых нет в данных, тоже появятся столбцами с нулями, в правильном порядке low, medium, high.
+    - «А если service бывает NA?» — groupby отбросит такие строки; нужен `dropna=False`.
 sources:
 - https://pandas.pydata.org/docs/user_guide/categorical.html
 - https://pandas.pydata.org/docs/reference/api/pandas.Categorical.html

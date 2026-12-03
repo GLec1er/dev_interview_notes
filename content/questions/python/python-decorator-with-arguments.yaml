@@ -7,17 +7,81 @@ question:
   - p: "Реализуйте декоратор @retry(times=3). Сколько уровней вложенности нужно и почему?"
 answer:
   - p: "Декоратор с параметрами это фабрика: `@retry(3)` сначала вызывает `retry(3)`, и уже результат применяется к функции. Поэтому нужно три уровня: внешняя функция принимает параметры, средняя принимает функцию, внутренняя является обёрткой. Запись `@retry(3)` равна `f = retry(3)(f)`."
-  - code: "import functools\n\ndef retry(times, exceptions=(Exception,)):\n    def decorator(func):\n        @functools.wraps(func)\n        def wrapper(*args, **kwargs):\n            last = None\n            for attempt in range(1, times + 1):\n                try:\n                    return func(*args, **kwargs)\n                except exceptions as e:\n                    last = e\n                    print(\"attempt\", attempt, \"failed\")\n            raise last\n        return wrapper\n    return decorator\n\nstate = {\"n\": 0}\n\n@retry(3, exceptions=(ValueError,))\ndef flaky():\n    state[\"n\"] += 1\n    if state[\"n\"] < 3:\n        raise ValueError(\"boom\")\n    return \"ok\"\n\nprint(flaky())\n"
+  - h: "Три уровня: кто что принимает"
+  - p: "| Уровень | Принимает | Возвращает | Когда вызван |\n|---|---|---|---|\n| `retry` | параметры | `decorator` | при `@retry(3)` |\n| `decorator` | функцию | `wrapper` | сразу после |\n| `wrapper` | `*args, **kwargs` | результат | при каждом вызове |"
+  - diagram: |
+      flowchart TB
+        A["@retry(3, exceptions=(ValueError,))"] --> B["retry(...) вернул decorator<br/>с замкнутыми times, exceptions"]
+        B --> C["decorator(flaky) вернул wrapper"]
+        C --> D["имя flaky теперь указывает на wrapper"]
+        D -->|"flaky()"| E["wrapper: цикл попыток"]
+        E --> F["исходная flaky из замыкания"]
+    caption: "Первые два вызова происходят один раз при определении функции, wrapper — при каждом вызове."
+  - p: "Параметры (`times`, `exceptions`) живут в замыкании внешней функции, функция — в замыкании средней, и `wrapper` видит и то, и другое. Внешний уровень можно заменить классом: `__init__` принимает параметры, `__call__(func)` возвращает обёртку — уровней столько же, просто один из них — объект."
+  - h: "Реализация retry"
+  - code: |
+      import functools
+      import time
+
+      def retry(times=3, exceptions=(Exception,), delay=0.0, backoff=2.0):
+          if times < 1:
+              raise ValueError("times must be >= 1")
+
+          def decorator(func):
+              @functools.wraps(func)
+              def wrapper(*args, **kwargs):
+                  wait = delay
+                  for attempt in range(1, times + 1):
+                      try:
+                          return func(*args, **kwargs)
+                      except exceptions as e:
+                          print("attempt", attempt, "failed:", e)
+                          if attempt == times:
+                              raise
+                          time.sleep(wait)
+                          wait *= backoff
+              return wrapper
+          return decorator
+
+      calls = 0
+
+      @retry(3, exceptions=(ValueError,))
+      def flaky():
+          global calls
+          calls += 1
+          if calls < 3:
+              raise ValueError("boom")
+          return "ok"
+
+      print(flaky(), flaky.__name__)
+
+      @retry(2, exceptions=(ValueError,))
+      def always_fails():
+          raise ValueError("nope")
+
+      try:
+          always_fails()
+      except ValueError as e:
+          print("gave up:", e)
     lang: python
     runnable: true
-    expect: "attempt 1 failed\nattempt 2 failed\nok"
+    expect: |
+      attempt 1 failed: boom
+      attempt 2 failed: boom
+      ok flaky
+      attempt 1 failed: nope
+      attempt 2 failed: nope
+      gave up: nope
+  - p: "Детали, которые ждёт интервьюер: параметры проверяются сразу при `@retry(0)`, а не при первом вызове; ловятся только перечисленные исключения (ловить всё подряд опасно — повторится и `TypeError` из-за бага); на последней попытке исключение пробрасывается голым `raise` с исходным traceback; между попытками растущая пауза (exponential backoff), в проде к ней добавляют случайный разброс (jitter), чтобы клиенты не били в сервис синхронно; `functools.wraps` сохраняет имя `flaky`."
   - h: "Опциональные скобки"
   - p: "Чтобы поддержать и `@deco`, и `@deco(arg=1)`, принимают функцию первым необязательным позиционным аргументом и ветвятся по ней."
   - code: "import functools\n\ndef tag(func=None, *, label=\"x\"):\n    def decorator(f):\n        @functools.wraps(f)\n        def wrapper(*a, **k):\n            return f\"[{label}] \" + f(*a, **k)\n        return wrapper\n    if func is not None:\n        return decorator(func)\n    return decorator\n\n@tag\ndef a():\n    return \"a\"\n\n@tag(label=\"y\")\ndef b():\n    return \"b\"\n\nprint(a(), b())\n"
     lang: python
     runnable: true
     expect: "[x] a [y] b"
-  - warning: "Частая ошибка: забыть скобки, написав `@retry` вместо `@retry(3)`. Тогда функция уйдёт как `times`, и сломается при вызове, а не при определении. Параметр `func=None, *, ...` защищает от этого."
+  - warning: "Частая ошибка: забыть скобки, написав `@retry` вместо `@retry(3)`. Тогда функция уйдёт в параметр `times`. В нашей реализации это сразу ловит проверка `times < 1` (`TypeError` при определении: функцию нельзя сравнить с числом), но без такой проверки определение пройдёт молча, имя станет указывать на `decorator`, и упадёт уже вызов — с непонятным `TypeError` про недостающий аргумент. Сигнатура `func=None, *, ...` из примера выше снимает проблему: без скобок декоратор применяется сразу, со скобками возвращает фабрику. Повторять стоит только идемпотентные операции: повтор неидемпотентного POST может, например, списать деньги дважды."
+  - info: "В проде обычно берут готовое: `tenacity` или `backoff` (повторы с backoff, jitter, лимитом времени, поддержкой async), а для HTTP — повторы на уровне клиента (`urllib3.Retry`). Для `async def` обёртка тоже должна быть `async def`, делать `await func(...)` и спать через `await asyncio.sleep`, иначе заблокирует event loop."
+  - p: "Уточняющие вопросы интервьюера: во что разворачивается `@retry(3)` без синтаксического сахара (`flaky = retry(3)(flaky)`); почему не стоит ловить `BaseException` (перехватите Ctrl+C); как протестировать retry без реальных пауз (`delay=0` или подмена `time.sleep`); как сделать декоратор, который работает и с обычными, и с async-функциями (`inspect.iscoroutinefunction`)."
 sources:
   - https://docs.python.org/3/glossary.html#term-decorator
   - https://peps.python.org/pep-0318/

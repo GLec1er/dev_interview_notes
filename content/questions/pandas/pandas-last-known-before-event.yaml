@@ -6,12 +6,74 @@ companies: []
 question:
 - p: 'Даны events с sensor типа string, event_id типа Int64, ts типа datetime64[ns, UTC] и readings с sensor типа string, ts того же типа, value типа Float64. Ключи и времена заполнены; пара (sensor,ts) в readings уникальна. Для каждого события найдите последнее непустое измерение того же sensor с временем ≤ ts события. Если подходящего нет, value=NA. Верните события в исходном порядке и с исходным индексом. Пример измерения A: 10:00→2, 10:05→NA, 10:10→4; события A в 10:07 и 10:10 → 2 и 4; событие B → NA.'
 answer:
-- p: Отфильтруйте NA измерения и используйте merge_asof с направлением backward и by='sensor'. Перед соединением отсортируйте обе таблицы по времени; затем восстановите исходный порядок событий.
-- h: Ход решения
-- p: Фильтр непустых значений означает поиск последнего известного измерения, а не последней строки, которая может содержать NA. merge_asof с backward выбирает ближайшее время не позже события; allow_exact_matches оставлен по умолчанию True, поэтому равное время включается. Пара sensor,ts уникальна и не требует дополнительного правила при равенстве. Pandas требует глобальной сортировки по ключу времени для merge_asof даже при наличии by. Временная позиция позволяет вернуть исходный порядок и индекс. Если измерений нет вообще, создаём nullable Float64 столбец NA без соединения.
-- code: "import pandas as pd\n\ndef enrich(events,readings):\n    known=readings.loc[readings['value'].notna(),['sensor','ts','value']].sort_values('ts')\n    if known.empty:\n        return events.assign(value=pd.array([pd.NA]*len(events),dtype='Float64'))\n    x=events.assign(_pos=range(len(events))).sort_values('ts')\n    out=pd.merge_asof(x,known,on='ts',by='sensor',direction='backward').sort_values('_pos').drop(columns='_pos')\n    out.index=events.index\n    return out\n\nevents=pd.DataFrame({'sensor':pd.Series(['A','A','B'],dtype='string'),'event_id':pd.Series([1,2,3],dtype='Int64'),'ts':pd.to_datetime(['2026-01-01 10:07Z','2026-01-01 10:10Z','2026-01-01 10:10Z'],utc=True)})\nreadings=pd.DataFrame({'sensor':pd.Series(['A','A','A'],dtype='string'),'ts':pd.to_datetime(['2026-01-01 10:00Z','2026-01-01 10:05Z','2026-01-01 10:10Z'],utc=True),'value':pd.Series([2,None,4],dtype='Float64')})\nout=enrich(events,readings)\nassert out['value'].iloc[:2].tolist()==[2,4] and pd.isna(out['value'].iloc[2])\n\
-    assert enrich(events,readings.iloc[:0])['value'].isna().all()\nprint('ok')"
+- p: 'Это классический as-of join: сначала выбросьте измерения с NA, затем вызовите `pd.merge_asof(events, readings, on="ts", by="sensor", direction="backward")`. Он для каждого события берёт измерение того же датчика с наибольшим временем не позже события. Обе таблицы перед соединением сортируются по ts, а исходный порядок событий восстанавливается по сохранённой позиции строки `_pos`.'
+- h: Как это работает
+- p: 'merge_asof — это «левое соединение по ближайшему ключу»: для каждой левой строки ищется одна правая строка, а не все совпадения, поэтому размер результата равен числу событий. `by="sensor"` ограничивает поиск строками того же датчика, `direction="backward"` берёт ближайшее время не позже события, а `allow_exact_matches=True` (по умолчанию) включает равное время: событие в 10:10 видит измерение 10:10. Фильтр NA делается **до** соединения: иначе для события в 10:07 последней строкой будет 10:05 с пропуском, и результат станет NA вместо 2.'
+- p: |
+    Разбор примера после фильтра NA:
+
+    | Событие | Измерения ≤ ts | Взято | value |
+    |---|---|---|---|
+    | A 10:07 | 10:00 | 10:00 | 2 |
+    | A 10:10 | 10:00, 10:10 | 10:10 | 4 |
+    | B 10:10 | нет | — | NA |
+- p: |
+    - Ключ `on` должен быть отсортирован по возрастанию **глобально** в обеих таблицах, даже при `by`: сортировки внутри датчика недостаточно, иначе `ValueError: left keys must be sorted`.
+    - Типы ключей должны совпадать: оба ts tz-aware UTC, оба sensor одного типа.
+    - Если измерений нет совсем, проще сразу вернуть столбец NA типа Float64.
+    - Сложность O((n + m) log(n + m)) на сортировку, соединение линейное. Альтернатива через `merge` по sensor и фильтр `ts_r ≤ ts` даёт O(n·m) строк в промежуточной таблице.
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def enrich(events, readings):
+        known = readings.loc[readings["value"].notna(), ["sensor", "ts", "value"]]
+        if known.empty:
+            na = pd.array([pd.NA] * len(events), dtype="Float64")
+            return events.assign(value=na)
+        x = events.assign(_pos=range(len(events))).sort_values("ts")
+        out = pd.merge_asof(
+            x, known.sort_values("ts"), on="ts", by="sensor", direction="backward"
+        )
+        out = out.sort_values("_pos").drop(columns="_pos")
+        out.index = events.index
+        return out
+
+
+    def utc(*times):
+        return pd.to_datetime([f"2026-01-01 {t}" for t in times], utc=True)
+
+
+    events = pd.DataFrame({
+        "sensor": pd.array(["A", "A", "B"], dtype="string"),
+        "event_id": pd.array([1, 2, 3], dtype="Int64"),
+        "ts": utc("10:07", "10:10", "10:10"),
+    })
+    readings = pd.DataFrame({
+        "sensor": pd.array(["A", "A", "A"], dtype="string"),
+        "ts": utc("10:00", "10:05", "10:10"),
+        "value": pd.array([2, None, 4], dtype="Float64"),
+    })
+    print(enrich(events, readings)["value"].tolist())
+    print(enrich(events, readings.iloc[:0])["value"].tolist())
+    # без фильтра NA событие 10:07 получает пропуск из 10:05
+    raw = pd.merge_asof(events.sort_values("ts"), readings, on="ts", by="sensor")
+    print(raw["value"].tolist())
+    # tolerance: не брать измерения старше 5 минут
+    fresh = pd.merge_asof(
+        events.sort_values("ts"), readings.dropna(subset=["value"]),
+        on="ts", by="sensor", tolerance=pd.Timedelta("5min"),
+    )
+    print(fresh["value"].tolist())
   lang: python
-- warning: Если NA означает явный сброс показателя, фильтрация изменит контракт. Входные events не содержат столбцов value и _pos.
+  runnable: true
+  expect: |-
+    [2.0, 4.0, <NA>]
+    [<NA>, <NA>, <NA>]
+    [<NA>, 4.0, <NA>]
+    [<NA>, 4.0, <NA>]
+- warning: 'Если NA в измерениях означает явный сброс показателя («датчик отключён»), фильтрация меняет смысл: тогда нужно брать последнюю строку как есть. Во входных events не должно быть столбца `value` (иначе появятся суффиксы `_x`/`_y`) и служебного `_pos` (его перезапишет и удалит функция).'
+- p: '**Уточняющие вопросы интервьюера.** Как не брать слишком старые измерения? (`tolerance=pd.Timedelta("5min")`: если ближайшее известное старше, вернётся NA.) Как исключить измерение ровно в момент события, чтобы не было утечки? (`allow_exact_matches=False`.) Как взять ближайшее с любой стороны? (`direction="nearest"`.) Чем это лучше `ffill` после concat? (merge_asof не смешивает таблицы и не требует ручной сортировки по датчику.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html

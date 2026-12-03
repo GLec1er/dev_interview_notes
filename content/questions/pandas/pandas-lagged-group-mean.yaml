@@ -6,11 +6,50 @@ companies: []
 question:
 - p: 'Дан DataFrame sensor типа string, seq типа Int64, value типа Float64. sensor и seq заполнены, пара уникальна. Для каждой строки вычислите среднее известных value строго предыдущих строк того же датчика по seq; если предыдущих известных значений нет, верните NA. Сохраните исходные порядок и индекс. Пример A: 2,NA,4 → NA,2,2; B: 10,20 → NA,10. Пустой вход допускается.'
 answer:
-- p: Отсортируйте строки, вычислите накопительную сумму и число известных значений, исключив вклад текущей строки, и разделите сумму на ненулевой счётчик.
-- h: Ход решения
-- p: Накопительная сумма значений с временной заменой NA на ноль и накопительный счётчик известных значений позволяют получить статистику строго до текущей строки, вычитая её вклад. При нулевом предыдущем счётчике знаменатель заменяем на NA. Пропущенное текущее значение не участвует ни в сумме, ни в счётчике, но предыдущий средний показатель остаётся доступен. Временная позиция после сортировки восстанавливает исходный порядок и индекс. Все операции выполняются отдельно по датчику. Сортировка O(n log n), память O(n).
-- code: "import pandas as pd\n\ndef prior_mean(df):\n    x = df.assign(_pos=range(len(df))).sort_values(['sensor','seq'])\n    known = x['value'].notna().astype('Int64')\n    values = x['value'].fillna(0)\n    sums = values.groupby(x['sensor']).cumsum()-values\n    counts = known.groupby(x['sensor']).cumsum()-known\n    x['prior_mean'] = (sums/counts.mask(counts.eq(0))).astype('Float64')\n    result = x.sort_values('_pos').drop(columns='_pos')\n    result.index = df.index\n    return result\n\ndf = pd.DataFrame({'sensor': pd.Series(['A','A','A','B','B'],dtype='string'), 'seq': pd.Series([1,2,3,1,2],dtype='Int64'), 'value': pd.Series([2,None,4,10,20],dtype='Float64')})\nout=prior_mean(df)['prior_mean']\nassert pd.isna(out.iloc[0]) and out.iloc[1:3].tolist()==[2,2]\nassert pd.isna(out.iloc[3]) and out.iloc[4]==10\nassert prior_mean(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Это «расширяющееся среднее со сдвигом»: внутри датчика по порядку seq копим сумму известных значений и их количество, сдвигаем обе величины на одну строку назад (`groupby.shift()`), чтобы исключить текущую строку, и делим сумму на количество. Если известных значений до строки ноль, знаменатель заменяем на NA и получаем NA.'
+- h: Как это работает
+- p: 'Пропуски не должны влиять ни на сумму, ни на число наблюдений, поэтому сумма копится по `value.fillna(0)`, а счётчик — по маске `value.notna()`. Два накопителя дают статистику «до текущей строки включительно»; `shift()` по той же группе превращает её в «строго до текущей». Важно сдвигать внутри группы: обычный `shift()` перенёс бы последнее значение датчика A в первую строку датчика B. Пропущенное текущее значение не мешает получить среднее предыдущих: в строке seq=2 у A результат 2.'
+- p: |
+    Ход расчёта для датчика A:
+
+    | seq | value | сумма до | известных до | prior_mean |
+    |---|---|---|---|---|
+    | 1 | 2 | NA | NA | NA |
+    | 2 | NA | 2 | 1 | 2 |
+    | 3 | 4 | 2 | 1 | 2 |
+- p: 'Вариант «накопленная сумма минус текущее значение» тоже даёт «строго до», но добавляет лишнюю ошибку округления (0.1 + 0.2 − 0.2 = 0.10000000000000003) и на больших суммах теряет точность; shift её не вносит. Короткая запись `groupby("sensor")["value"].transform(lambda s: s.expanding().mean().shift())` корректна, но вызывает Python-функцию на каждую группу и при тысячах датчиков заметно медленнее векторных cumsum. Сложность решения O(n log n) из-за сортировки, память O(n); порядок и индекс восстанавливаются по сохранённой позиции строки `_pos`.'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def prior_mean(df):
+        x = df.assign(_pos=range(len(df))).sort_values(["sensor", "seq"])
+        g = x["sensor"]
+        known = x["value"].notna().astype("Int64")
+        # накопленные сумма и число известных значений, сдвинутые на строку назад
+        sums = x["value"].fillna(0).groupby(g).cumsum().groupby(g).shift()
+        counts = known.groupby(g).cumsum().groupby(g).shift()
+        x["prior_mean"] = (sums / counts.mask(counts.eq(0))).astype("Float64")
+        out = x.sort_values("_pos").drop(columns="_pos")
+        out.index = df.index
+        return out
+
+
+    df = pd.DataFrame({
+        "sensor": pd.array(["A", "B", "A", "A", "B"], dtype="string"),
+        "seq": pd.array([1, 1, 2, 3, 2], dtype="Int64"),
+        "value": pd.array([2, 10, None, 4, 20], dtype="Float64"),
+    })
+    print(prior_mean(df)["prior_mean"].tolist())
+    print(len(prior_mean(df.iloc[:0])))
   lang: python
-- warning: Среднее всех записей группы включает будущие данные и создаёт утечку при расчёте признаков. Вход не содержит зарезервированного имени _pos.
+  runnable: true
+  expect: |-
+    [<NA>, <NA>, 2.0, 2.0, 10.0]
+    0
+- warning: 'Среднее по всей группе (`transform("mean")`) или накопленное среднее без сдвига включает текущее и будущие значения: при расчёте признаков для модели это утечка целевой информации. Вторая типичная ошибка — `shift()` без groupby, который протаскивает значения между датчиками. Имя `_pos` во входе зарезервировано.'
+- p: '**Уточняющие вопросы интервьюера.** Как ограничить окно последними k измерениями? (`groupby(...).rolling(k, min_periods=1).mean()` и сдвиг на строку внутри группы.) Как сделать окно по времени, а не по числу строк? (rolling("7D", on="ts", closed="left")). Что вернуть, если seq может повторяться? (Нужен дополнительный ключ порядка, иначе «предыдущие» не определены.)'
 sources:
 - https://pandas.pydata.org/docs/user_guide/groupby.html
+- https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.DataFrameGroupBy.shift.html

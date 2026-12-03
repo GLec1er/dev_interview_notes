@@ -6,19 +6,79 @@ companies: []
 question:
   - p: "Что такое circular import? Какие есть способы решения?"
 answer:
-  - p: "Цикл возникает, когда модуль A импортирует B, а B (прямо или через цепочку) импортирует A. Python уже положил частично инициализированный A в `sys.modules`, и B видит модуль, в котором нужных имён ещё нет, что даёт `ImportError` или `AttributeError`. Лучшее решение это изменить структуру зависимостей, остальное временные обходные пути."
+  - p: "Цикл возникает, когда модуль A импортирует B, а B (прямо или через цепочку) импортирует A. Python кладёт A в `sys.modules` до того, как выполнит его код, поэтому B получает частично инициализированный A, в котором нужных имён ещё нет: `from a import x` падает с `ImportError ... partially initialized module`, а `a.x` на верхнем уровне даёт `AttributeError`. Лучшее решение это изменить структуру зависимостей, остальное обходные пути."
+  - h: "Как это происходит"
+  - p: "Импорт модуля выполняется так: найти его в `sys.modules`; если нет, создать пустой объект модуля, положить его в `sys.modules` и только потом построчно выполнить код файла. Повторный импорт того же модуля во время его выполнения не запускает код снова, а сразу возвращает этот недостроенный объект."
+  - diagram: |
+      sequenceDiagram
+        participant M as main
+        participant A as a.py
+        participant B as b.py
+        participant S as sys.modules
+        M->>A: import a
+        A->>S: a = пустой модуль
+        A->>B: from b import helper
+        B->>S: b = пустой модуль
+        B->>S: from a import func
+        S-->>B: a есть, но func ещё нет
+        B-->>M: ImportError
+    caption: "a выполнился только до первой строки, когда b запросил из него имя. Поэтому func в модуле a ещё не определена."
+  - code: |
+      import importlib
+      import pathlib
+      import sys
+      import tempfile
+
+      def make_pkg(files):
+          d = pathlib.Path(tempfile.mkdtemp())
+          for name, src in files.items():
+              (d / name).write_text(src)
+          sys.path.insert(0, str(d))
+          importlib.invalidate_caches()
+
+      # a импортирует b, b на верхнем уровне берёт ИМЯ из a
+      make_pkg({
+          "a1.py": "from b1 import helper\ndef func():\n    return 'a'\n",
+          "b1.py": "from a1 import func\ndef helper():\n    return func()\n",
+      })
+      try:
+          import a1
+      except ImportError as e:
+          print("ImportError:", "partially initialized module" in str(e))
+
+      # исправление: b берёт МОДУЛЬ, имя ищется при вызове
+      make_pkg({
+          "a2.py": "import b2\ndef func():\n    return 'a'\n",
+          "b2.py": "import a2\ndef helper():\n    return a2.func() + 'b'\n",
+      })
+      import a2
+      print(a2.b2.helper())
+    lang: python
+    runnable: true
+    expect: |
+      ImportError: True
+      ab
+  - p: "Во втором варианте `b2` получает недостроенный `a2`, но не трогает его атрибуты на верхнем уровне. К моменту вызова `helper()` оба модуля уже полностью выполнены, и `a2.func` находится."
   - h: "Способы решения"
-  - p: "- вынести общее в третий модуль, от которого зависят оба\n- импортировать модуль, а не имя (`import a`, затем `a.func()` в момент вызова)\n- сделать импорт внутри функции (отложенный)\n- для аннотаций использовать `if TYPE_CHECKING:` и строковые аннотации"
-  - code: "import sys, types\n\n# имитация двух модулей, зависящих друг от друга\na = types.ModuleType(\"a_mod\")\nb = types.ModuleType(\"b_mod\")\nsys.modules[\"a_mod\"] = a\nsys.modules[\"b_mod\"] = b\n\nexec(\"\"\"\nimport b_mod\ndef a_func():\n    return \"a\" + b_mod.b_func()\n\"\"\", a.__dict__)\n\nexec(\"\"\"\nimport a_mod\ndef b_func():\n    return \"b\"\ndef call_a():\n    return a_mod.a_func()\n\"\"\", b.__dict__)\n\nprint(b.call_a())\n"
+  - p: |
+      От лучшего к худшему:
+
+      | Способ | Когда уместен |
+      |---|---|
+      | Вынести общее в третий модуль | почти всегда, лечит причину |
+      | Инверсия зависимости | передать объект или колбэк |
+      | `import a` вместо `from a import x` | быстрый фикс |
+      | Импорт внутри функции | редко нужный код, плагины |
+      | `TYPE_CHECKING` | цикл только из-за аннотаций |
+  - p: "Частый случай в веб-проектах: модели ссылаются друг на друга только ради аннотаций типов. Тогда импорт прячут под `if TYPE_CHECKING:` (блок выполняют только анализаторы типов) и пишут аннотации строкой или включают `from __future__ import annotations`."
+  - code: "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n\ndef double(x: \"Decimal\") -> \"Decimal\":\n    return x * 2\n\n# в рантайме импорта не было: имени Decimal нет\nprint(double(2), \"Decimal\" in globals())\n"
     lang: python
     runnable: true
-    expect: "ab"
-  - p: "Здесь модули ссылаются друг на друга через `import module`, а имена разворачиваются только при вызове функций, когда оба уже полностью загружены. Если бы использовалось `from a_mod import a_func` на верхнем уровне, при частичной инициализации возникла бы ошибка."
-  - code: "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n\ndef double(x: \"Decimal\") -> \"Decimal\":\n    return x * 2\n\nprint(double(2))\n"
-    lang: python
-    runnable: true
-    expect: "4"
-  - warning: "Отложенный импорт внутри функции скрывает проблему архитектуры и добавляет небольшую стоимость при вызове. Циклы чаще всего указывают, что модули слишком связаны или смешивают уровни абстракции."
+    expect: "4 False"
+  - warning: "Отложенный импорт внутри функции скрывает проблему архитектуры и добавляет небольшую стоимость при каждом вызове (поиск в `sys.modules`). Циклы чаще всего указывают, что модули слишком связаны или смешивают уровни абстракции. Особенно коварны циклы через `__init__.py` пакета, который реэкспортирует подмодули."
+  - info: "Ошибка может проявляться не всегда: результат зависит от того, какой модуль импортирован первым. Тест, импортирующий `b` раньше `a`, пройдёт, а прод упадёт. Найти циклы в проекте помогают линтеры зависимостей вроде `import-linter` или `pylint` (проверка `cyclic-import`)."
+  - p: "Уточняющие вопросы: почему `import a` работает там, где `from a import x` падает; что лежит в `sys.modules` во время импорта; почему ошибка зависит от порядка импорта; как разорвать цикл между моделями ORM."
 sources:
   - https://docs.python.org/3/faq/programming.html#what-are-the-best-practices-for-using-import-in-a-module
+  - https://docs.python.org/3/reference/import.html#loading
   - https://docs.python.org/3/library/typing.html#typing.TYPE_CHECKING

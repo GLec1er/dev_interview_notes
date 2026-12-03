@@ -6,20 +6,97 @@ companies: []
 question:
   - p: "Чем yield from отличается от цикла for с yield внутри?"
 answer:
-  - p: "`yield from sub` делегирует работу подгенератору: все значения проходят наружу, а также прозрачно пробрасываются `send()`, `throw()` и `close()`. Выражение `yield from` возвращает значение, с которым подгенератор завершился (`return`). Простой цикл `for x in sub: yield x` этого не умеет."
+  - p: "`yield from sub` (PEP 380, Python 3.3) делегирует работу подгенератору: все его значения уходят наружу, а `send()`, `throw()` и `close()` вызывающей стороны прозрачно пробрасываются внутрь. Само выражение `yield from` возвращает значение, с которым подгенератор завершился через `return`. Цикл `for x in sub: yield x` передаёт только значения наружу — ни `send`, ни исключения, ни результат `return` до подгенератора и обратно он не доносит."
+  - h: "Что происходит при делегировании"
+  - p: "Пока внешний генератор стоит на `yield from`, он работает как прозрачный канал. `next()`/`send(v)` снаружи сразу передаются подгенератору, его `yield` возвращается вызывающему коду, исключение из `throw()` бросается внутри подгенератора, `close()` закрывает и его. Когда подгенератор делает `return value`, он бросает `StopIteration(value)`; `yield from` перехватывает это исключение и становится равным `value`, а внешний генератор продолжает работу со следующей строки."
+  - diagram: |
+      sequenceDiagram
+        participant C as Вызывающий код
+        participant O as collector
+        participant I as averager
+        C->>O: next(c)
+        O->>I: запуск averager()
+        I-->>C: yield (через collector)
+        C->>O: send(10), send(20), send(30)
+        O->>I: те же send без обработки
+        C->>O: send(None)
+        O->>I: send(None)
+        I-->>O: return 20.0
+        Note over O: avg = 20.0, append,<br/>новый averager()
+    caption: "Ход примера averager/collector ниже: внешний генератор не трогает значения, send уходит прямо в подгенератор, а его return становится результатом yield from."
   - h: "Базовое использование"
-  - code: "def inner():\n    yield 1\n    yield 2\n    return \"done\"\n\ndef outer():\n    result = yield from inner()\n    print(\"inner returned\", result)\n    yield 3\n\nprint(list(outer()))\n"
+  - code: |
+      def inner():
+          yield 1
+          yield 2
+          return "done"
+
+      def outer():
+          result = yield from inner()
+          print("inner returned", result)
+          yield 3
+
+      print(list(outer()))
     lang: python
     runnable: true
-    expect: "inner returned done\n[1, 2, 3]"
+    expect: |
+      inner returned done
+      [1, 2, 3]
+  - h: "send проходит насквозь"
+  - p: "Подгенератор-накопитель получает числа через `send`, а по сигналу `None` возвращает среднее. Внешний генератор только делегирует и складывает результаты. С циклом `for` так не получится: `send` попал бы во внешний генератор, а внутренний получил бы `None`."
+  - code: |
+      def averager():
+          total = count = 0
+          while True:
+              x = yield
+              if x is None:
+                  return total / count
+              total += x
+              count += 1
+
+      def collector(results):
+          while True:
+              avg = yield from averager()   # send() идёт прямо в averager
+              results.append(avg)
+
+      results = []
+      c = collector(results)
+      next(c)                  # запускаем до первого yield
+      for x in [10, 20, 30]:
+          c.send(x)
+      c.send(None)             # averager завершился, начался новый
+      print(results)
+    lang: python
+    runnable: true
+    expect: |
+      [20.0]
+  - h: "yield from против for"
+  - p: |
+      | Возможность | for + yield | yield from |
+      |---|---|---|
+      | Значения наружу | да | да |
+      | send() внутрь | нет | да |
+      | throw() и close() | нет | да |
+      | Результат return | теряется | значение выражения |
+      | Любой iterable | да | да |
   - h: "Рекурсивный обход"
-  - p: "`yield from` удобен для вложенных структур: каждый уровень рекурсии просто делегирует следующему, и код остаётся коротким."
-  - code: "def flatten(items):\n    for x in items:\n        if isinstance(x, list):\n            yield from flatten(x)\n        else:\n            yield x\n\nprint(list(flatten([1, [2, [3, 4]], 5])))\n"
+  - p: "`yield from` удобен для вложенных структур: каждый уровень рекурсии делегирует следующему, и код остаётся коротким. Работает с любым iterable, не только с генераторами: `yield from range(3)` эквивалентно циклу."
+  - code: |
+      def flatten(items):
+          for x in items:
+              if isinstance(x, list):
+                  yield from flatten(x)
+              else:
+                  yield x
+
+      print(list(flatten([1, [2, [3, 4]], 5])))
     lang: python
     runnable: true
-    expect: "[1, 2, 3, 4, 5]"
-  - p: "Историческая роль: в Python 3.4 на `yield from` строились сопрограммы asyncio, пока не появился `async/await`. Сегодня он нужен в основном для композиции генераторов."
-  - warning: "Каждый уровень рекурсивного `yield from` добавляет накладные расходы на передачу значения, поэтому для очень глубоких деревьев итеративный обход со стеком быстрее и не упирается в лимит рекурсии."
+    expect: |
+      [1, 2, 3, 4, 5]
+  - p: "Историческая роль: в Python 3.4 asyncio строил сопрограммы на `@asyncio.coroutine` и `yield from` — именно проброс `send`/`throw` позволял event loop будить вложенные корутины. В 3.5 появились `async def`/`await` (по сути тот же механизм делегирования, но для awaitable), а генераторные сопрограммы удалены в Python 3.11. Сегодня `yield from` нужен для композиции генераторов."
+  - warning: "- Каждое значение в цепочке `yield from` глубины d проходит через все d уровней, поэтому рекурсивный обход дерева стоит O(n·d), а при глубине порядка `sys.getrecursionlimit()` (1000 по умолчанию) возможен `RecursionError`. Для очень глубоких структур нужен итеративный обход с явным стеком.\n- `send(значение)` в подитератор без метода `send` (например, `iter([1, 2])`) даёт `AttributeError`; без проблем проходит только `send(None)`.\n- Внутри `async def` `yield from` запрещён: там используется `await`, а для асинхронных генераторов — `async for` с `yield`."
+  - info: "Уточняющие вопросы интервьюера: как получить значение `return` из генератора без `yield from` (поймать `StopIteration` и взять `.value`); что будет при `close()` внешнего генератора во время делегирования (сначала вызывается `close()` подгенератора, затем `GeneratorExit` поднимается во внешнем); почему `await` называют наследником `yield from`."
 sources:
   - https://docs.python.org/3/reference/expressions.html#yield-expressions
   - https://peps.python.org/pep-0380/

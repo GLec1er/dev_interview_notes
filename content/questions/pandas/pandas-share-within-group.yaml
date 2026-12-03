@@ -6,11 +6,52 @@ companies: []
 question:
 - p: 'Дан DataFrame team типа string и amount типа Float64. team заполнен, amount неотрицателен или NA. Добавьте share — долю amount в сумме известных amount своей команды. Для NA amount, нулевой суммы и группы без известных значений верните NA, не бесконечность. Сохраните порядок и индекс. Пример A: 2,3,NA → 0.4,0.6,NA; B: 0,0 → NA,NA.'
 answer:
-- p: Используйте groupby.transform('sum', min_count=1), замените нулевые знаменатели на NA и разделите исходные значения на групповой итог.
-- h: Ход решения
-- p: Transform возвращает групповой итог для каждой исходной строки с тем же индексом, поэтому не требуется отдельное соединение с риском размножения строк. min_count=1 делает итог полностью отсутствующей группы равным NA; нулевой итог отдельно заменяется на NA. Значение amount=NA само остаётся NA при делении. Поскольку значения неотрицательны, нулевая сумма означает, что все известные значения равны нулю; доля в таком случае не определена по контракту. Операция сохраняет исходный порядок. Для пустого входа возвращается пустой результат с новым столбцом.
-- code: "import pandas as pd\n\ndef shares(df):\n    total = df.groupby('team')['amount'].transform('sum',min_count=1)\n    return df.assign(share=(df['amount']/total.mask(total.eq(0))).astype('Float64'))\n\ndf = pd.DataFrame({'team': pd.Series(['A','A','A','B','B','C'],dtype='string'), 'amount': pd.Series([2,3,None,0,0,None],dtype='Float64')})\nout = shares(df)\nassert out['share'].iloc[:2].tolist() == [0.4,0.6]\nassert out['share'].iloc[2:].isna().all()\nassert shares(df.iloc[:0]).empty\nprint('ok')"
+- p: 'Посчитайте групповой итог `groupby("team")["amount"].transform("sum", min_count=1)` — он вернётся на каждую исходную строку с тем же индексом. Нулевые итоги замените на NA через `mask(total.eq(0))` и разделите `amount` на итог: NA в числителе или знаменателе даст NA, порядок и индекс не меняются.'
+- h: Как это работает
+- p: '`transform` в отличие от `agg` не схлопывает группы, а «размазывает» итог обратно по строкам, поэтому деление идёт поэлементно без `merge` и без риска размножить строки на дублирующихся ключах. `min_count=1` делает сумму группы без единого известного значения NA (по умолчанию было бы 0). Нулевой итог при неотрицательных данных означает, что все известные значения нули: доля не определена, и мы явно ставим NA в знаменатель. NA в самом `amount` остаётся NA после деления.'
+- p: |
+    Данные до → после:
+
+    | team | amount | total | share |
+    |---|---|---|---|
+    | A | 2 | 5 | 0.4 |
+    | A | 3 | 5 | 0.6 |
+    | A | NA | 5 | NA |
+    | B | 0 | NA (было 0) | NA |
+    | B | 0 | NA (было 0) | NA |
+    | C | NA | NA | NA |
+
+    Сумма долей в A равна 1 по известным строкам; B и C долей не имеют.
+- p: 'Зачем `mask`, если в примере и без него получается NA? Поведение 0/0 зависит от dtype и версии: в `float64` это NaN, в nullable `Float64` до pandas 3 получался NaN, который `isna()` не считал пропуском, а в pandas 3 по умолчанию NaN превращается в NA. Явная замена нуля делает контракт независимым от этих деталей. Бесконечность при неотрицательных данных невозможна, но появится, если в группе есть отрицательные значения с нулевой суммой (например +5 и −5).'
+- h: Код
+- code: |
+    import pandas as pd
+
+
+    def shares(df):
+        total = df.groupby("team")["amount"].transform("sum", min_count=1)
+        share = df["amount"] / total.mask(total.eq(0))  # 0 в знаменателе → NA
+        return df.assign(share=share.astype("Float64"))
+
+
+    df = pd.DataFrame({
+        "team": pd.array(["A", "A", "A", "B", "B", "C"], dtype="string"),
+        "amount": pd.array([2, 3, None, 0, 0, None], dtype="Float64"),
+    })
+    print(shares(df)["share"].tolist())
+    empty = shares(df.iloc[:0])
+    print(len(empty), list(empty.columns))
+    # в обычном float64 ноль в знаменателе даёт nan или inf
+    signed = pd.Series([5.0, -5.0])
+    print((signed / signed.sum()).tolist())
   lang: python
-- warning: 'Не заменяйте отсутствующие значения на ноль до деления: это изменит смысл отдельной строки. Нулевая сумма не должна порождать бесконечность.'
+  runnable: true
+  expect: |-
+    [0.4, 0.6, <NA>, <NA>, <NA>, <NA>]
+    0 ['team', 'amount', 'share']
+    [inf, -inf]
+- warning: 'Не заменяйте NA на 0 до суммирования и деления: строка с неизвестной суммой получит долю 0, а это уже утверждение о данных. `groupby(...).sum()` без `min_count` превращает полностью пустую группу в 0. Через `agg` + `merge` легко размножить строки, если справочник итогов содержит дубликаты ключа.'
+- p: '**Уточняющие вопросы интервьюера.** Как получить долю в процентах с округлением, чтобы сумма была ровно 100? (Округление по методу наибольшего остатка, простое `round` может дать 99 или 101.) Как посчитать долю от общей суммы, а не от группы? (`amount / amount.sum(min_count=1)` без groupby.) Как то же в SQL? (`amount / NULLIF(SUM(amount) OVER (PARTITION BY team), 0)`.)'
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.core.groupby.SeriesGroupBy.transform.html
+- https://pandas.pydata.org/docs/user_guide/missing_data.html

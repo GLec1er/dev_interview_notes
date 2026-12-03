@@ -6,7 +6,20 @@ companies: []
 question:
   - p: "Как найти узкое место в Python-программе? Какие инструменты использовать для времени и памяти?"
 answer:
-  - p: "Сначала измеряют, потом оптимизируют. `timeit` сравнивает небольшие фрагменты, `cProfile` показывает, в каких функциях тратится время и сколько раз они вызываются, `tracemalloc` находит строки, которые выделяют память. Для продакшена полезны сэмплирующие профайлеры (py-spy), не требующие остановки процесса."
+  - p: "Сначала измеряют, потом оптимизируют. `timeit` сравнивает небольшие фрагменты, `cProfile` показывает, в каких функциях тратится время и сколько раз они вызываются, `tracemalloc` находит строки, которые выделяют память. Для продакшена полезны сэмплирующие профайлеры (py-spy), которые подключаются к работающему процессу без перезапуска и почти не замедляют его."
+  - h: "Какой инструмент когда"
+  - p: |
+      Инструменты отвечают на разные вопросы:
+
+      | Инструмент | Что меряет | Когда |
+      |---|---|---|
+      | `timeit` | время фрагмента | сравнить 2 варианта |
+      | `cProfile` | время по функциям | найти горячую функцию |
+      | line_profiler | время по строкам | разобрать одну функцию |
+      | `tracemalloc` | аллокации по строкам | рост памяти, утечки |
+      | py-spy | сэмплы стека | прод, без перезапуска |
+  - p: "Разница в устройстве: `cProfile` — детерминированный профайлер, он перехватывает каждый вызов и возврат функции, поэтому точно считает вызовы, но замедляет программу (на мелких функциях в разы). Сэмплирующий профайлер (py-spy, pyinstrument) раз в несколько миллисекунд снимает стек и считает, где программа бывает чаще; число вызовов он не знает, зато накладные расходы малы."
+  - h: "cProfile на примере"
   - code: |
       import cProfile
       import pstats
@@ -26,28 +39,43 @@ answer:
       pr.disable()
 
       stats = pstats.Stats(pr)
-      calls = {name: ncalls for (_, _, name), (_, ncalls, *_rest) in stats.stats.items()}
+      # ключ: (файл, строка, имя); значение: (prim_calls, ncalls, tottime, cumtime, ...)
+      calls = {name: nc for (_, _, name), (_, nc, *_rest) in stats.stats.items()}
       print(calls["fast"], calls["slow"])
+      # для человека: stats.sort_stats("cumulative").print_stats(10)
     lang: python
     runnable: true
     expect: |
       200000 1
-  - h: "Как читать результат"
-  - p: "В отчёте `pstats` смотрят `ncalls` (число вызовов), `tottime` (время внутри функции без вложенных) и `cumtime` (с вложенными). Большой `tottime` указывает на горячую функцию, большой `cumtime` при малом `tottime` на то, что время уходит ниже по стеку. Запуск: `python -m cProfile -s cumtime script.py`, визуализация через snakeviz."
+  - p: "В отчёте `pstats` смотрят `ncalls` (число вызовов), `tottime` (время внутри самой функции без вложенных вызовов) и `cumtime` (вместе с вложенными). Большой `tottime` указывает на горячую функцию, большой `cumtime` при малом `tottime` — на то, что время уходит ниже по стеку. Запуск из консоли: `python -m cProfile -s cumtime script.py`, сохранение `-o out.prof` и просмотр в snakeviz."
+  - diagram: |
+      flowchart TB
+        M["main<br/>tottime 0.00, cumtime 1.00"] --> S["slow<br/>tottime 0.55, cumtime 1.00"]
+        S --> F["fast, 200000 вызовов<br/>tottime 0.45, cumtime 0.45"]
+    caption: "Условные секунды. cumtime родителя включает детей; tottime slow — это сам цикл. Оптимизировать стоит там, где велик tottime."
+  - h: "timeit и tracemalloc"
   - code: |
       import timeit
-
-      print(timeit.timeit("sum(range(1000))", number=1000))
-
       import tracemalloc
+
+      # repeat + min: минимальный замер меньше всего искажён шумом системы
+      runs = timeit.repeat("sum(range(1000))", number=1000, repeat=5)
+      print(f"{min(runs) / 1000 * 1e6:.1f} мкс на вызов")
+
       tracemalloc.start()
-      data = [i for i in range(100000)]
+      data = [str(i) for i in range(100_000)]
+      snapshot = tracemalloc.take_snapshot()
+      for stat in snapshot.statistics("lineno")[:3]:
+          print(stat)  # script.py:9: size=5263 KiB, count=100001, average=54 B
       current, peak = tracemalloc.get_traced_memory()
-      print(current, peak)
+      print(f"peak {peak / 2**20:.1f} MiB")
+      tracemalloc.stop()
     lang: python
-  - warning: "cProfile добавляет накладные расходы на каждый вызов, и мелкие частые функции выглядят хуже, чем есть на самом деле. Профилируйте на реалистичных данных, а не на игрушечных, и не оптимизируйте код, который не попал в топ отчёта."
-  - info: "Для построчного времени есть сторонний line_profiler, для памяти процесса memray и memory_profiler; для асинхронного кода учитывайте, что профайлер видит и время ожидания."
+  - p: "Для поиска утечки делают два снимка `take_snapshot()` до и после подозрительной операции и смотрят `snapshot2.compare_to(snapshot1, \"lineno\")`: строки с наибольшим приростом и есть кандидаты. Медленный старт программы разбирают через `python -X importtime`, а в 3.12+ на Linux можно включить `-X perf` и смотреть Python-функции прямо в системном профайлере `perf`."
+  - warning: "cProfile добавляет накладные расходы на каждый вызов, и мелкие частые функции выглядят хуже, чем есть на самом деле. Профилируйте на реалистичных данных, а не на игрушечных, и не оптимизируйте код, который не попал в топ отчёта. `timeit` с `number=1` или одним прогоном меряет в основном шум, а `tracemalloc` видит только память, выделенную через аллокаторы Python: C-расширение, которое зовёт `malloc` напрямую и не сообщает о блоках через `PyTraceMalloc_Track`, для него невидимо (numpy сообщает, многие библиотеки — нет)."
+  - info: "Для асинхронного кода cProfile неудобен: стек рвётся на каждом `await`, а время ожидания уходит в функции event loop (`select`/`epoll`). Удобнее pyinstrument в async-режиме или py-spy. Для памяти процесса целиком — memray. Уточняющие вопросы: чем tottime отличается от cumtime; почему профиль под cProfile может врать для мелких функций; как профилировать сервис в проде, не перезапуская его."
 sources:
   - https://docs.python.org/3/library/profile.html
   - https://docs.python.org/3/library/tracemalloc.html
   - https://docs.python.org/3/library/timeit.html
+  - https://docs.python.org/3/howto/perf_profiling.html

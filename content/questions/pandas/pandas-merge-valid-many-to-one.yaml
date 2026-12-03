@@ -6,11 +6,73 @@ companies: []
 question:
 - p: Даны события event_id и city_id типа Int64 и справочник city_id типа Int64, name типа string. Добавьте название города к каждому событию, сохранив порядок событий; отсутствующий или неизвестный city_id даёт NA. Непустые ключи справочника обязаны быть уникальны, иначе сообщите об ошибке. Например события (1, 7), (2, NA), (3, 9) и справочник (7, Oslo), (NA, Unknown) дают Oslo, NA, NA. Пустой справочник оставляет все названия NA.
 answer:
-- p: Исключите строки справочника с отсутствующим ключом и выполните левый merge с validate='many_to_one'. Добавьте временный порядковый номер и восстановите по нему порядок и исходный индекс событий.
-- h: Ход решения
-- p: 'В pandas пропущенные ключи могут совпасть между таблицами, в отличие от обычного SQL JOIN. Поэтому сначала явно исключаем NA из правой таблицы: иначе событию без city_id ошибочно присвоится название из строки с NA. validate обнаружит повтор непустого ключа справочника до того, как он незаметно умножит события. Временная позиция позволяет вернуть порядок независимо от индекса, который может быть повторяющимся. После merge восстанавливаем именно исходный индекс; контракт не предполагает, что event_id уникален. Пустой справочник допустим, а неизвестные ключи остаются без названия.'
-- code: "import pandas as pd\n\ndef enrich(events, cities):\n    lookup = cities.loc[cities['city_id'].notna(), ['city_id', 'name']]\n    result = (events.assign(_pos=range(len(events)))\n              .merge(lookup, on='city_id', how='left', validate='many_to_one', sort=False)\n              .sort_values('_pos').drop(columns='_pos'))\n    result.index = events.index\n    return result\n\nevents = pd.DataFrame({'event_id': pd.Series([1,2,3], dtype='Int64'), 'city_id': pd.Series([7,None,9], dtype='Int64')})\ncities = pd.DataFrame({'city_id': pd.Series([7,None], dtype='Int64'), 'name': pd.Series(['Oslo','Unknown'], dtype='string')})\nout = enrich(events, cities)\nassert out['name'].iloc[0] == 'Oslo' and out['name'].iloc[1:].isna().all()\nassert enrich(events, cities.iloc[:0])['name'].isna().all()\ntry:\n    enrich(events, pd.concat([cities, cities.iloc[:1]]))\nexcept pd.errors.MergeError:\n    pass\nelse:\n    raise AssertionError('duplicate key accepted')\nprint('ok')"
+- p: 'Уберите из справочника строки с NA в city_id и сделайте левый merge с `validate="many_to_one"`: каждому событию достанется не больше одного города, а дубль ключа в справочнике вызовет `MergeError` вместо тихого размножения строк. Исходный порядок и индекс событий восстановите по временному номеру позиции. Тот же результат даёт `Series.map` по справочнику с уникальным индексом.'
+- h: Что может пойти не так
+- p: |-
+    Левое соединение «обогащения» должно сохранять число строк. Ломают это два случая:
+
+    - **дубль ключа справочника** — merge молча вернёт по строке на каждую пару (fan-out), и суммы по событиям задвоятся. `validate="many_to_one"` проверяет уникальность правых ключей до соединения;
+    - **NA в ключе** — в отличие от SQL, pandas сопоставляет NA с NA. Событие без city_id получило бы название «Unknown» из строки справочника с NA. Поэтому такие строки справочника отбрасываем заранее.
+
+    | event_id | city_id | без фильтра NA | с фильтром |
+    |---|---|---|---|
+    | 1 | 7 | Oslo | Oslo |
+    | 2 | NA | Unknown | NA |
+    | 3 | 9 | NA | NA |
+- p: 'merge возвращает новый RangeIndex, а исходный индекс событий может быть произвольным и даже повторяться (как [10, 10, 5] в примере). Колонка `_pos` фиксирует позицию строки: после соединения сортируем по ней и возвращаем `events.index`. Левый merge в современных pandas и так сохраняет порядок левой таблицы, но явная позиция не зависит от этой детали и делает намерение видимым. Вариант через `map` проще: он сохраняет индекс сам и тоже падает (`InvalidIndexError`) на неуникальном справочнике, но NA-ключ в справочнике он тоже сопоставит, так что `dropna` нужен и там.'
+- code: |
+    import pandas as pd
+
+
+    def enrich(events, cities):
+        lookup = cities.loc[cities["city_id"].notna(), ["city_id", "name"]]
+        result = (
+            events.assign(_pos=range(len(events)))
+            .merge(lookup, on="city_id", how="left", validate="many_to_one")
+            .sort_values("_pos")
+            .drop(columns="_pos")
+        )
+        result.index = events.index
+        return result
+
+
+    def enrich_map(events, cities):
+        lookup = cities.dropna(subset=["city_id"]).set_index("city_id")["name"]
+        return events.assign(name=events["city_id"].map(lookup))
+
+
+    events = pd.DataFrame(
+        {
+            "event_id": pd.array([1, 2, 3], dtype="Int64"),
+            "city_id": pd.array([7, None, 9], dtype="Int64"),
+        },
+        index=[10, 10, 5],
+    )
+    cities = pd.DataFrame({
+        "city_id": pd.Series([7, None], dtype="Int64"),
+        "name": pd.Series(["Oslo", "Unknown"], dtype="string"),
+    })
+    out = enrich(events, cities)
+    print(out["name"].tolist(), out.index.tolist())
+    print(enrich(events, cities.iloc[:0])["name"].isna().all())
+    assert enrich_map(events, cities).equals(out)
+    try:
+        enrich(events, pd.concat([cities, cities.iloc[:1]]))
+    except pd.errors.MergeError as e:
+        print(str(e).splitlines()[0])
   lang: python
-- warning: Зарезервируйте служебное имя _pos либо проверьте его отсутствие во входе; в этой учебной постановке оно свободно. При наличии name в событиях нужно отдельно определить имена результирующих столбцов.
+  runnable: true
+  expect: |-
+    ['Oslo', <NA>, <NA>] [10, 10, 5]
+    True
+    Merge keys are not unique in right dataset; not a many-to-one merge
+- h: Подводные камни
+- warning: 'Служебное имя `_pos` должно быть свободно во входе: в продакшен-коде проверьте это или сгенерируйте уникальное имя. Если колонка name уже есть в событиях, merge создаст name_x и name_y — задайте `suffixes` или переименуйте колонку справочника заранее. Пустой справочник допустим: все названия будут NA.'
+- info: |-
+    Уточняющие вопросы интервьюера:
+
+    - «Как проверить, что строк не прибавилось, без validate?» — `assert len(result) == len(events)`, но это ловит проблему после факта и не говорит, какой ключ виноват.
+    - «Чем `one_to_one` отличается от `many_to_one`?» — первый требует уникальности ключей с обеих сторон; у событий один город встречается многократно, поэтому он здесь не подходит.
+    - «Нужно знать, какие city_id не нашлись?» — `indicator=True` и фильтр `left_only` по непустым ключам.
 sources:
 - https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html
