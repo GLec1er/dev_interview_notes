@@ -147,6 +147,15 @@ async def test_disabled_returns_503_without_calling_provider(
     assert provider.calls == []
 
 
+async def test_non_ascii_key_is_502_without_reserving_limit(ai_on, provider, user_client, session):
+    ai_on(AI_API_KEY="sk-ключ-0123456789")
+    q = await question_with_answer(session)
+    r = await user_client.post(f"/api/v1/questions/{q.id}/ai-review", json={"answer": "x"})
+    assert r.status_code == 502 and r.json()["code"] == "ai_unavailable"
+    assert provider.calls == []
+    assert await rows(session) == []
+
+
 async def test_daily_limit_counts_failed_calls_too(ai_on, provider, user_client, session):
     ai_on(AI_DAILY_LIMIT_PER_USER=2)
     q = await question_with_answer(session)

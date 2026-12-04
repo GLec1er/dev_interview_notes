@@ -29,6 +29,7 @@ from app.db.models.ai_review import AIReview
 from app.db.models.auth import User
 from app.repositories.question import QuestionRepository
 from app.schemas.ai_review import AIReviewResponse, AIReviewStatus
+from app.schemas.ai_settings import is_header_safe_key
 from app.services.ai_settings import AIConfig, load_ai_config
 
 QUESTION_TEXT_LIMIT = 3000
@@ -284,6 +285,10 @@ async def review_answer(
     ai = await load_ai_config(session)
     if not ai.enabled:
         raise AIDisabledError("ИИ-проверка ответов не настроена или выключена администратором")
+    if not is_header_safe_key(ai.api_key):
+        # httpx не закодирует такой ключ в заголовок: отказываем до резерва, лимит не тратим
+        log.error("AI review: API key has non-ASCII or non-printable characters")
+        raise AIProviderError("ИИ-проверка временно недоступна. Попробуйте позже.")
 
     question = await QuestionRepository(session).get_by_id(question_id, user)
     if question is None:
