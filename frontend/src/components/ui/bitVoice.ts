@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { playBitSound } from './bitSound';
 
 /**
  * «Нервная система» Бита: реплики, движения и настроение. Модуль без React-состояния, поэтому
@@ -51,6 +52,9 @@ const createSignal = () => {
 // ---- голос ----
 
 let current: BitLine | null = null;
+/** Последние реплики (новые сверху): диалог Бита показывает, что он недавно говорил. */
+let history: BitLine[] = [];
+const HISTORY_SIZE = 4;
 let seq = 0;
 const voice = createSignal();
 
@@ -91,11 +95,15 @@ export const bitSay = (text: string, tone: BitTone = 'calm', { move, priority = 
   const now = Date.now();
   if (current && priority < current.priority && now - current.at < YIELD_MS) return;
   current = { id: ++seq, text, tone, priority, at: now };
+  history = [current, ...history.filter((l) => l.text !== text)].slice(0, HISTORY_SIZE);
   voice.emit();
+  playBitSound(tone);
   bitMove(move ?? TONE_MOVE[tone]);
 };
 
 export const useBitVoice = () => useSyncExternalStore(voice.subscribe, () => current, () => null);
+const NO_HISTORY: BitLine[] = [];
+export const useBitHistory = () => useSyncExternalStore(voice.subscribe, () => history, () => NO_HISTORY);
 export const useBitPose = () => useSyncExternalStore(body.subscribe, () => pose, () => pose);
 
 /** Пока держится — Бит слушает или думает (диктовка, проверка ИИ). Возвращает отпускание. */
@@ -150,6 +158,7 @@ export const pickLine = (key: string, lines: string[]) => {
 /** Только для тестов: сбросить состояние между кейсами. */
 export const resetBitForTests = () => {
   current = null;
+  history = [];
   pose = { move: null, moveId: 0, mood: 'idle' };
   lastBigMoveAt = 0;
   typing = false;

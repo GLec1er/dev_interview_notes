@@ -143,6 +143,9 @@ export const BitAvatar = ({ height = { xs: 37, md: 42 } }: BitAvatarProps) => {
       data-bit-mood={mood}
       sx={{
         position: 'relative', height, aspectRatio: '197 / 250', flexShrink: 0, display: 'inline-block',
+        // слой движения пересоздаётся на каждое движение: без этого клик, попавший между
+        // нажатием и отпусканием на старый слой, терялся бы. Кликабельна обёртка, а не картинка.
+        pointerEvents: 'none',
         transformOrigin: '50% 82%',
         transition: 'opacity .6s, filter .6s',
         opacity: asleep ? 0.7 : 1,
