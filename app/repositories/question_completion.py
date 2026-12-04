@@ -180,6 +180,9 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 func.count(QuestionCompletion.id)
                 .filter(QuestionCompletion.level == "partial")
                 .label("partial_count"),
+                func.count(QuestionCompletion.id)
+                .filter(QuestionCompletion.level == "failed")
+                .label("failed_count"),
             )
             .select_from(Category)
             .join(
@@ -202,10 +205,11 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 "category_name": name,
                 "completed_count": completed,
                 "partial_count": partial,
+                "failed_count": failed,
                 "total_count": total,
                 "percentage": percentage(completed, total),
             }
-            for category_id, name, total, completed, partial in rows
+            for category_id, name, total, completed, partial, failed in rows
         ]
 
 

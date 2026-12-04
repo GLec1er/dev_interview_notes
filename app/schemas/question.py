@@ -226,6 +226,10 @@ class QuestionFilterParams(BaseModel):
 
     # доп.фильтры
     is_completed: bool | None = None
+    progress: Literal["new", "review", "passed"] | None = Field(
+        None,
+        description="Степень знания: new — без отметки, review — частично или не прошёл, passed — прошёл",
+    )
     exclude_inactive_categories: bool | None = None
 
     def get_filters(self) -> dict[str, Any]:
@@ -249,6 +253,9 @@ class QuestionFilterParams(BaseModel):
 
         if self.is_completed is not None:
             filters["is_completed"] = self.is_completed
+
+        if self.progress is not None:
+            filters["progress"] = self.progress
 
         if self.exclude_inactive_categories is not None:
             filters["exclude_inactive_categories"] = self.exclude_inactive_categories

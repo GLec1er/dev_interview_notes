@@ -13,6 +13,8 @@ export interface QuestionListFilters {
   difficulty?: string;
   categoryId?: string;
   isCompleted?: boolean;
+  /** Степень знания: new — без отметки, review — частично или не прошёл, passed — прошёл */
+  progress?: 'new' | 'review' | 'passed';
   sortBy?: string;
   sortDir?: string;
   /** Админка: показывать и неопубликованные */
@@ -34,6 +36,7 @@ export const fetchQuestionList = async (f: QuestionListFilters, signal?: AbortSi
       category_id: f.categoryId || undefined,
       q: f.q?.trim() || undefined,
       is_completed: f.isCompleted,
+      progress: f.progress,
       include: f.include,
       exclude_inactive_categories: f.excludeInactiveCategories,
     },

@@ -5,6 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.question import Category, Company, Question, QuestionCompany
 
+# 12 делится на 2, 3, 4 и 6 — на главной ряды компаний заполняются без хвостов.
+HOME_COMPANIES_LIMIT = 12
+
 
 class HomeService:
     def __init__(self, session: AsyncSession):
@@ -52,7 +55,7 @@ class HomeService:
                     .join(counts, counts.c.company_id == Company.id)
                     .where(Company.is_active.is_(True))
                     .order_by(counts.c.questions_count.desc(), Company.name.asc(), Company.id.asc())
-                    .limit(6)
+                    .limit(HOME_COMPANIES_LIMIT)
                 )
             )
             .mappings()

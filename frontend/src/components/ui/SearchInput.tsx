@@ -1,5 +1,6 @@
 import { IconButton, InputAdornment, TextField } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
+import type { ReactNode, Ref } from 'react';
 import { Close, Search } from '@mui/icons-material';
 
 interface SearchInputProps {
@@ -10,9 +11,12 @@ interface SearchInputProps {
   fullWidth?: boolean;
   maxLength?: number;
   sx?: SxProps<Theme>;
+  inputRef?: Ref<HTMLInputElement>;
+  /** Подсказка справа, пока поле пустое (например, горячая клавиша). */
+  hint?: ReactNode;
 }
 
-export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoFocus, fullWidth = true, maxLength, sx }: SearchInputProps) => (
+export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoFocus, fullWidth = true, maxLength, sx, inputRef, hint }: SearchInputProps) => (
   <TextField
     value={value}
     onChange={(e) => onChange(e.target.value)}
@@ -20,6 +24,7 @@ export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoF
     autoFocus={autoFocus}
     fullWidth={fullWidth}
     sx={sx}
+    inputRef={inputRef}
     slotProps={{
       htmlInput: { 'aria-label': placeholder, type: 'search', maxLength },
       input: {
@@ -34,6 +39,8 @@ export const SearchInput = ({ value, onChange, placeholder = 'Поиск', autoF
               <Close sx={{ fontSize: 16 }} />
             </IconButton>
           </InputAdornment>
+        ) : hint ? (
+          <InputAdornment position="end">{hint}</InputAdornment>
         ) : undefined,
       },
     }}

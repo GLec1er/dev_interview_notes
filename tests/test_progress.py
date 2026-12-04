@@ -126,7 +126,7 @@ async def test_mastery_levels_land_in_progress_and_stats(user_client, session):
     (by_cat,) = (await user_client.get("/api/v1/questions/completion/stats-by-category")).json()[
         "items"
     ]
-    assert (by_cat["completed_count"], by_cat["partial_count"]) == (1, 1)
+    assert (by_cat["completed_count"], by_cat["partial_count"], by_cat["failed_count"]) == (1, 1, 1)
 
     done = await user_client.get("/api/v1/questions/", params={"is_completed": True})
     assert [i["id"] for i in done.json()["items"]] == [str(q1.id)]
@@ -161,3 +161,21 @@ async def test_mastery_validates_level_and_visibility(user_client, session):
     q.is_published = False
     await session.commit()
     assert (await mastery(user_client, q.id, "partial")).status_code == 404
+
+
+async def test_progress_filter_splits_by_mastery(user_client, session):
+    cat = await make_category(session)
+    passed, partial, failed, new = [await make_question(session, cat) for _ in range(4)]
+    for q, level in ((passed, "passed"), (partial, "partial"), (failed, "failed")):
+        assert (await mastery(user_client, q.id, level)).status_code == 200
+
+    async def ids(progress):
+        r = await user_client.get("/api/v1/questions/", params={"progress": progress})
+        assert r.status_code == 200
+        return {i["id"] for i in r.json()["items"]}
+
+    assert await ids("new") == {str(new.id)}
+    assert await ids("review") == {str(partial.id), str(failed.id)}
+    assert await ids("passed") == {str(passed.id)}
+    bad = await user_client.get("/api/v1/questions/", params={"progress": "nope"})
+    assert bad.status_code == 422

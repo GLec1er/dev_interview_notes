@@ -1,153 +1,150 @@
 import { useId } from 'react';
-import { Box, FormControl, InputLabel, MenuItem, Select } from '@mui/material';
-import type { Category } from '../../types';
-import { DIFFICULTIES, DIFFICULTY_LABELS, getDifficultyColors } from '../../utils/difficulty';
+import { Box, ButtonBase, FormControl, InputLabel, MenuItem, Select, Typography } from '@mui/material';
+import { DIFFICULTIES, DIFFICULTY_LABELS } from '../../utils/difficulty';
+import type { Difficulty } from '../../utils/difficulty';
 import { useTokens } from '../../theme/tokens';
+import type { ListState, Status } from './urlState';
 
-const SORT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'updated_at', label: 'Дата обновления' },
-  { value: 'created_at', label: 'Дата создания' },
-  { value: 'title', label: 'Название' },
-  { value: 'difficulty', label: 'Сложность' },
-];
-
-const controlSx = { minWidth: { xs: '100%', md: 160 } };
-
-interface QuestionsFiltersProps {
-  categoryId: string;
-  onCategoryChange: (value: string) => void;
-  difficulty: string;
-  onDifficultyChange: (value: string) => void;
-  isCompleted: boolean | undefined;
-  onCompletedChange: (value: boolean | undefined) => void;
-  sortBy: string;
-  onSortByChange: (value: string) => void;
-  sortDir: string;
-  onSortDirChange: (value: string) => void;
-  categories: Category[];
-  isLoadingCategories: boolean;
-  showCategory?: boolean;
-  showDifficulty?: boolean;
-  showStatus?: boolean;
-  showSort?: boolean;
-  showSortDirection?: boolean;
+interface SegmentOption<T extends string> {
+  value: T;
+  label: string;
+  count?: number;
+  color?: string;
 }
 
-export const QuestionsFilters = ({
-  categoryId,
-  onCategoryChange,
-  difficulty,
-  onDifficultyChange,
-  isCompleted,
-  onCompletedChange,
-  sortBy,
-  onSortByChange,
-  sortDir,
-  onSortDirChange,
-  categories,
-  isLoadingCategories,
-  showCategory = true,
-  showDifficulty = true,
-  showStatus = true,
-  showSort = true,
-  showSortDirection = true,
-}: QuestionsFiltersProps) => {
-  const filterId = useId();
-  const { mode } = useTokens();
-  const statusValue = isCompleted === undefined ? 'all' : isCompleted ? 'completed' : 'uncompleted';
+interface SegmentedProps<T extends string> {
+  label: string;
+  value: T;
+  options: SegmentOption<T>[];
+  onChange: (value: T) => void;
+}
 
+/** Ряд переключателей-«таблеток»: один выбран, повторный клик по выбранному сбрасывает на первый вариант. */
+export const Segmented = <T extends string>({ label, value, options, onChange }: SegmentedProps<T>) => {
+  const { c } = useTokens();
   return (
-    <>
-      {showCategory && <FormControl size="small" sx={controlSx}>
-        <InputLabel id={`${filterId}-category`}>Категория</InputLabel>
-        <Select
-          labelId={`${filterId}-category`}
-          label="Категория"
-          value={categoryId}
-          onChange={(e) => onCategoryChange(e.target.value)}
-          disabled={isLoadingCategories}
-        >
-          <MenuItem value="">Все категории</MenuItem>
-          {categories.map((category) => (
-            <MenuItem key={category.id} value={category.id}>
-              <Box component="span" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, width: '100%' }}>
-                {category.name}
-                {typeof category.question_count === 'number' && (
-                  <Box component="span" sx={{ color: 'text.secondary' }}>
-                    {category.question_count}
-                  </Box>
-                )}
+    <Box role="group" aria-label={label} sx={{ display: 'inline-flex', p: 0.375, gap: 0.25, borderRadius: '9px', bgcolor: c.surface2, border: `1px solid ${c.border}`, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' }}>
+      {options.map((o) => {
+        const active = o.value === value;
+        return (
+          <ButtonBase
+            key={o.value}
+            aria-pressed={active}
+            onClick={() => onChange(active ? options[0].value : o.value)}
+            sx={{
+              flexShrink: 0,
+              gap: 0.75,
+              px: 1.25,
+              height: 30,
+              borderRadius: '7px',
+              fontSize: '.8125rem',
+              fontWeight: active ? 650 : 500,
+              color: active ? c.text : c.textMuted,
+              bgcolor: active ? c.panel : 'transparent',
+              boxShadow: active ? `0 0 0 1px ${c.borderStrong}` : 'none',
+              transition: 'background-color .15s, color .15s',
+              '&:hover': { color: c.text },
+              '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 1 },
+            }}
+          >
+            {o.color && <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: o.color }} />}
+            {o.label}
+            {typeof o.count === 'number' && (
+              <Box component="span" sx={{ fontSize: '.75rem', color: c.textSubtle, fontVariantNumeric: 'tabular-nums' }}>
+                {o.count}
               </Box>
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>}
+            )}
+          </ButtonBase>
+        );
+      })}
+    </Box>
+  );
+};
 
-      {showDifficulty && <FormControl size="small" sx={controlSx}>
-        <InputLabel id={`${filterId}-difficulty`}>Сложность</InputLabel>
-        <Select
-          labelId={`${filterId}-difficulty`}
-          label="Сложность"
-          value={difficulty}
-          onChange={(e) => onDifficultyChange(e.target.value)}
-        >
-          <MenuItem value="">Любая</MenuItem>
-          {DIFFICULTIES.map((d) => (
-            <MenuItem key={d} value={d}>
-              <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box component="span" sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: getDifficultyColors(d, mode).fg }} />
-                {DIFFICULTY_LABELS[d]}
-              </Box>
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>}
+export const DifficultyFilter = ({
+  value,
+  counts,
+  onChange,
+}: {
+  value: ListState['difficulty'];
+  counts: Record<Difficulty, number> | null;
+  onChange: (value: ListState['difficulty']) => void;
+}) => {
+  const { difficulty } = useTokens();
+  return (
+    <Segmented<ListState['difficulty']>
+      label="Сложность"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: '', label: 'Любая' },
+        ...DIFFICULTIES.map((d) => ({ value: d, label: DIFFICULTY_LABELS[d], count: counts?.[d], color: difficulty[d].fg })),
+      ]}
+    />
+  );
+};
 
-      {showStatus && <FormControl size="small" sx={controlSx}>
-        <InputLabel id={`${filterId}-status`}>Статус</InputLabel>
-        <Select
-          labelId={`${filterId}-status`}
-          label="Статус"
-          value={statusValue}
-          onChange={(e) => {
-            const v = e.target.value;
-            onCompletedChange(v === 'all' ? undefined : v === 'completed');
-          }}
-        >
-          <MenuItem value="all">Все</MenuItem>
-          <MenuItem value="completed">Выполненные</MenuItem>
-          <MenuItem value="uncompleted">Невыполненные</MenuItem>
-        </Select>
-      </FormControl>}
+export const StatusFilter = ({ value, onChange }: { value: Status; onChange: (value: Status) => void }) => {
+  const { c } = useTokens();
+  return (
+    <Segmented<Status>
+      label="Статус изучения"
+      value={value === 'todo' ? '' : value}
+      onChange={onChange}
+      options={[
+        { value: '', label: 'Все' },
+        { value: 'new', label: 'Не начаты', color: c.textSubtle },
+        { value: 'review', label: 'Повторить', color: c.warning },
+        { value: 'done', label: 'Знаю', color: c.success },
+      ]}
+    />
+  );
+};
 
-      {showSort && <FormControl size="small" sx={controlSx}>
-        <InputLabel id={`${filterId}-sort`}>Сортировка</InputLabel>
-        <Select
-          labelId={`${filterId}-sort`}
-          label="Сортировка"
-          value={sortBy}
-          onChange={(e) => onSortByChange(e.target.value)}
-        >
-          {SORT_OPTIONS.map((option) => (
-            <MenuItem key={option.value} value={option.value}>
-              {option.label}
-            </MenuItem>
-          ))}
-        </Select>
-      </FormControl>}
+const SORT_OPTIONS = [
+  { value: 'updated_at:desc', label: 'Недавно обновлённые' },
+  { value: 'created_at:desc', label: 'Сначала новые' },
+  { value: 'created_at:asc', label: 'Сначала старые' },
+  { value: 'difficulty:asc', label: 'Сначала лёгкие' },
+  { value: 'difficulty:desc', label: 'Сначала сложные' },
+  { value: 'title:asc', label: 'По названию А→Я' },
+  { value: 'title:desc', label: 'По названию Я→А' },
+];
 
-      {showSort && showSortDirection && <FormControl size="small" sx={{ minWidth: { xs: '100%', md: 150 } }}>
-        <InputLabel id={`${filterId}-sortdir`}>Порядок</InputLabel>
-        <Select
-          labelId={`${filterId}-sortdir`}
-          label="Порядок"
-          value={sortDir}
-          onChange={(e) => onSortDirChange(e.target.value)}
-        >
-          <MenuItem value="desc">По убыванию</MenuItem>
-          <MenuItem value="asc">По возрастанию</MenuItem>
-        </Select>
-      </FormControl>}
-    </>
+export const SortSelect = ({
+  sort,
+  dir,
+  onChange,
+  fullWidth,
+}: {
+  sort: string;
+  dir: ListState['dir'];
+  onChange: (sort: string, dir: ListState['dir']) => void;
+  fullWidth?: boolean;
+}) => {
+  const id = useId();
+  const value = `${sort}:${dir}`;
+  // Ссылка могла прийти с сочетанием, которого нет в списке (например, updated_at:asc): показываем его как есть.
+  const options = SORT_OPTIONS.some((o) => o.value === value) ? SORT_OPTIONS : [...SORT_OPTIONS, { value, label: 'Своя сортировка' }];
+  return (
+    <FormControl size="small" fullWidth={fullWidth} sx={{ minWidth: 210 }}>
+      <InputLabel id={id}>Сортировка</InputLabel>
+      <Select
+        labelId={id}
+        label="Сортировка"
+        value={value}
+        onChange={(e) => {
+          const [nextSort, nextDir] = e.target.value.split(':');
+          onChange(nextSort, nextDir as ListState['dir']);
+        }}
+        renderValue={(v) => <Typography component="span" sx={{ fontSize: 'inherit' }}>{options.find((o) => o.value === v)?.label}</Typography>}
+      >
+        {options.map((o) => (
+          <MenuItem key={o.value} value={o.value}>
+            {o.label}
+          </MenuItem>
+        ))}
+      </Select>
+    </FormControl>
   );
 };

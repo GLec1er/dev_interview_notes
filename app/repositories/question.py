@@ -192,6 +192,18 @@ class QuestionRepository(
                 QuestionCompletion.level == PASSED,
             )
             clauses.append(done if filters["is_completed"] else ~done)
+        if filters.get("progress") is not None:
+            mine = (
+                QuestionCompletion.question_id == Question.id,
+                QuestionCompletion.user_id == current_user.id,
+            )
+            progress = filters["progress"]
+            if progress == "new":
+                clauses.append(~exists().where(*mine))
+            elif progress == "passed":
+                clauses.append(exists().where(*mine, QuestionCompletion.level == PASSED))
+            else:
+                clauses.append(exists().where(*mine, QuestionCompletion.level != PASSED))
         return clauses
 
     async def list_page(

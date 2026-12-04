@@ -14,9 +14,10 @@ const covers: Partial<Record<string, string>> = { python, databases: sql, algori
 export const CategoriesSection = ({ categories, isLoading }: { categories: HomeCategory[]; isLoading: boolean }) => {
   const { shadow } = useTokens();
   return (
-    <Section title="Выберите тему" sx={{ py: { xs: 5, md: 7 }, minWidth: 0 }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))', lg: '1fr' }, gap: 1.5 }}>
-        {isLoading ? Array.from({ length: 3 }, (_, i) => <Skeleton key={i} variant="rounded" height={97} />) : categories.map((item) => (
+    <Section title="Выберите тему" sx={{ pt: { xs: 5, md: 7 }, pb: { xs: 2, md: 3 }, minWidth: 0 }}>
+      {/* Тем со временем становится больше: сетка растёт рядами, а не одной колонкой вниз. */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.5 }}>
+        {isLoading ? Array.from({ length: 4 }, (_, i) => <Skeleton key={i} variant="rounded" height={97} />) : categories.map((item) => (
           <Box
             key={item.slug}
             component={RouterLink}
