@@ -36,9 +36,11 @@ interface InterviewResultsProps {
   onOpen: (index: number) => void;
   onMarkCompleted: (ids: string[]) => void;
   backTo: string;
+  /** Подпись ссылки «назад»: к вопросам компании, к роадмапу. */
+  backLabel?: string;
 }
 
-export const InterviewResults = ({ session, questions, completed, onRetry, onNew, onOpen, onMarkCompleted, backTo }: InterviewResultsProps) => {
+export const InterviewResults = ({ session, questions, completed, onRetry, onNew, onOpen, onMarkCompleted, backTo, backLabel = 'К вопросам компании' }: InterviewResultsProps) => {
   const { c } = useTokens();
   const colors = useScoreColors();
   const [marked, setMarked] = useState(false);
@@ -140,7 +142,7 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
           Новое собеседование
         </Button>
         <Button component={RouterLink} to={backTo} variant="text">
-          К вопросам компании
+          {backLabel}
         </Button>
       </Stack>
     </Box>

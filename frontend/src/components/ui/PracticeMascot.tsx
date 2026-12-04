@@ -52,7 +52,7 @@ function getSection(pathname: string) {
   if (pathname === '/favorites') return 'favorites';
   if (pathname.includes('/interview/')) return 'interview';
   if (pathname.startsWith('/companies')) return 'companies';
-  if (pathname === '/roadmap') return 'roadmap';
+  if (pathname.startsWith('/roadmap')) return 'roadmap';
   if (['/login', '/register', '/forgot-password'].includes(pathname)) return 'account';
   return 'home';
 }

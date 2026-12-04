@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
 import api from '../services/api';
 import type { AIReview, AIReviewStatus, Question, QuestionListResponse } from '../types';
 import { keys } from './keys';
@@ -31,6 +31,20 @@ const questionQuery = (id: string) => ({
   queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<Question> =>
     (await api.get<Question>(`/questions/${id}`, { signal })).data,
 });
+
+/**
+ * Вопросы по списку id (шаг роадмапа) в том же порядке. Кэш общий с карточкой интервью,
+ * поэтому каждый вопрос грузится один раз.
+ */
+export const useQuestionsByIds = (ids: string[]) => {
+  const results = useQueries({ queries: ids.map((id) => questionQuery(id)) });
+  const pending = results.some((r) => r.isPending);
+  const data = results.map((r) => r.data).filter((q): q is Question => Boolean(q));
+  const key = data.map((q) => q.id).join(',');
+  // useQueries отдаёт новый массив на каждый рендер: держим ссылку стабильной, пока состав тот же
+  const questions = useMemo(() => data, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { questions, pending, error: results.some((r) => r.isError) };
+};
 
 /** Полный вопрос (с опубликованными ответами) для открытой карточки интервью. */
 export const useInterviewCard = (id: string | undefined) =>

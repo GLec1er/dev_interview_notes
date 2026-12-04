@@ -9,6 +9,7 @@ import { layout } from '../../theme/tokens';
 import { ProfileSummary } from './ProfileSummary';
 import { ProfileSettings } from './ProfileSettings';
 import { CategoryProgress } from './CategoryProgress';
+import { AchievementsPanel } from '../../components/achievements/AchievementsPanel';
 
 export const UserProfilePage = () => {
   const { user, isLoading: authLoading } = useAuth();
@@ -58,6 +59,7 @@ export const UserProfilePage = () => {
         </Grid>
         <Grid size={{ xs: 12, md: 8 }}>
           <Stack spacing={3}>
+            <AchievementsPanel />
             <ProfileSettings user={user} />
             {categories.length > 0 && <CategoryProgress items={categories} />}
           </Stack>
