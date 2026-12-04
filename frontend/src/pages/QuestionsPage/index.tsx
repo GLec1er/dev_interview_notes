@@ -18,6 +18,7 @@ import {
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { AddOutlined, Close, ErrorOutlineOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
+import { alpha } from '@mui/material/styles';
 import { useQueryClient } from '@tanstack/react-query';
 import { keys } from '../../queries/keys';
 import { useCategoryStats, useCompletionStats } from '../../queries/progress';
@@ -26,6 +27,10 @@ import { useAuth } from '../../context/auth-context';
 import { EmptyState, FilterBar, PageHeader, SearchInput } from '../../components/ui';
 import { radius, useTokens, wideFrame } from '../../theme/tokens';
 import { DIFFICULTY_LABELS, plural } from '../../utils/difficulty';
+import { bitSay } from '../../components/ui/bitVoice';
+import { difficultyLine, sortLine, statusLine } from './bitLines';
+import { listModeOf } from './listMode';
+import { ModeBadge } from './ModeBadge';
 import { CategoryChips, CategoryNav } from './CategoryNav';
 import { ProgressOverview } from './ProgressOverview';
 import type { MasterySummary } from './ProgressOverview';
@@ -185,9 +190,25 @@ export const QuestionsPage = () => {
   };
 
   const handleCategoryChange = (id: string) => update({ category: categories.find((cat) => cat.id === id)?.slug ?? '' });
-  const handleDifficultyChange = (value: ListState['difficulty']) => update({ difficulty: value });
-  const handleStatusChange = (value: Status) => update({ status: value });
-  const handleSortChange = (sort: string, dir: ListState['dir']) => update({ sort, dir });
+  // Смена режима — повод для Бита сказать пару слов (только на действие пользователя, не при загрузке).
+  const say = ({ text, tone }: { text: string; tone: Parameters<typeof bitSay>[1] }) => bitSay(text, tone);
+  const handleDifficultyChange = (value: ListState['difficulty']) => {
+    if (value !== difficulty) say(difficultyLine(value, value ? counts?.[value] : undefined));
+    update({ difficulty: value });
+  };
+  const handleStatusChange = (value: Status) => {
+    if (value !== status) {
+      const review = scopeSummary ? scopeSummary.partial + scopeSummary.failed : 0;
+      say(statusLine(value, scopeSummary && { passed: scopeSummary.passed, review, fresh: Math.max(0, scopeSummary.total - scopeSummary.passed - review) }));
+    }
+    update({ status: value });
+  };
+  const handleSortChange = (sort: string, dir: ListState['dir']) => {
+    if (sort !== sortBy || dir !== sortDir) say(sortLine(sort, dir));
+    update({ sort, dir });
+  };
+  const mode = listModeOf(sortBy, sortDir);
+  const modeColor = mode.color(c);
   const setPage = (value: number) => update({ page: value });
 
   const handleResetFilters = () => {
@@ -385,15 +406,16 @@ export const QuestionsPage = () => {
             </Stack>
           </Stack>
 
-          <Box aria-label={resultsLabel} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, overflow: 'hidden', bgcolor: c.panel }}>
+          <Box aria-label={resultsLabel} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderTop: `2px solid ${modeColor}`, borderRadius: `${radius.lg}px`, overflow: 'hidden', bgcolor: c.panel, transition: 'border-color .3s' }}>
             <Stack
               direction={{ xs: 'column', sm: 'row' }}
               alignItems={{ xs: 'stretch', sm: 'center' }}
               justifyContent="space-between"
               gap={1.25}
-              sx={{ px: 2, py: 1.25, bgcolor: c.panelHead, borderBottom: `1px solid ${c.border}` }}
+              sx={{ px: 2, py: 1.25, bgcolor: c.panelHead, backgroundImage: `linear-gradient(90deg, ${alpha(modeColor, 0.1)}, transparent 55%)`, borderBottom: `1px solid ${c.border}` }}
             >
               <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap" sx={{ minWidth: 0 }}>
+                <ModeBadge key={`${sortBy}:${sortDir}`} mode={mode} />
                 <Typography sx={{ fontSize: '.875rem', fontWeight: 700, mr: 0.5 }} aria-live="polite">
                   {isLoading && !result ? 'Загружаем…' : total ? `${rangeStart}–${rangeEnd} из ${total}` : '0 вопросов'}
                 </Typography>
