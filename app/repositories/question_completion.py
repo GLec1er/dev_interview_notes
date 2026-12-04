@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.loggers import log
 from app.db.models.auth import User
 from app.db.models.question import Category, Question
-from app.db.models.question_utils import QuestionCompletion
+from app.db.models.question_utils import PASSED, QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.repositories.question import visible_questions_clause
 
@@ -31,21 +31,23 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             )
         ) is not None
 
-    async def mark_question_complete(self, user_id: UUID, question_id: UUID) -> bool:
-        """Отметить вопрос выполненным; идемпотентно, в том числе при параллельных запросах.
+    async def mark_question_complete(self, user_id: UUID, question_id: UUID) -> None:
+        """Отметить вопрос пройденным (идемпотентно); «частично»/«не прошёл» меняется на passed."""
+        await self.set_level(user_id, question_id, PASSED)
 
-        Returns:
-            True, если запись создана этим вызовом; False, если отметка уже была.
-        """
-        result = await self.session.execute(
-            pg_insert(QuestionCompletion)
-            .values(user_id=user_id, question_id=question_id)
-            .on_conflict_do_nothing(index_elements=["user_id", "question_id"])
+    async def set_level(self, user_id: UUID, question_id: UUID, level: str) -> None:
+        """Поставить степень знания; upsert, безопасен при параллельных запросах."""
+        stmt = pg_insert(QuestionCompletion).values(
+            user_id=user_id, question_id=question_id, level=level
         )
-        created = bool(result.rowcount)
-        if created:
-            log.info(f"✅ Вопрос {question_id} отмечен как выполненный для пользователя {user_id}")
-        return created
+        await self.session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=["user_id", "question_id"],
+                set_={"level": stmt.excluded.level, "completed_at": func.now()},
+                where=QuestionCompletion.level != stmt.excluded.level,
+            )
+        )
+        log.info(f"✅ Вопрос {question_id}: уровень {level} для пользователя {user_id}")
 
     async def unmark_question_complete(
         self,
@@ -114,7 +116,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             True если вопрос выполнен, False иначе
         """
         completion = await self.get_completion(user_id, question_id)
-        return completion is not None
+        return completion is not None and completion.level == PASSED
 
     async def get_user_completion_stats(self, user: User) -> dict[str, Any]:
         """Статистика выполнения одним запросом.
@@ -127,7 +129,9 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 select(
                     Question.difficulty,
                     func.count(Question.id),
-                    func.count(QuestionCompletion.id),
+                    func.count(QuestionCompletion.id).filter(QuestionCompletion.level == PASSED),
+                    func.count(QuestionCompletion.id).filter(QuestionCompletion.level == "partial"),
+                    func.count(QuestionCompletion.id).filter(QuestionCompletion.level == "failed"),
                 )
                 .select_from(Question)
                 .outerjoin(
@@ -143,13 +147,17 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         ).all()
         total = {"easy": 0, "medium": 0, "hard": 0}
         done = {"easy": 0, "medium": 0, "hard": 0}
-        for difficulty, count, completed in rows:
+        partial = failed = 0
+        for difficulty, count, completed, part, fail in rows:
             key = difficulty.value if hasattr(difficulty, "value") else difficulty
             total[key], done[key] = count, completed
+            partial, failed = partial + part, failed + fail
         all_total, all_done = sum(total.values()), sum(done.values())
         return {
             "total": all_total,
             "total_completed": all_done,
+            "total_partial": partial,
+            "total_failed": failed,
             "total_easy": total["easy"],
             "easy_completed": done["easy"],
             "total_medium": total["medium"],
@@ -166,7 +174,12 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 Category.id,
                 Category.name,
                 func.count(Question.id).label("total_count"),
-                func.count(QuestionCompletion.id).label("completed_count"),
+                func.count(QuestionCompletion.id)
+                .filter(QuestionCompletion.level == PASSED)
+                .label("completed_count"),
+                func.count(QuestionCompletion.id)
+                .filter(QuestionCompletion.level == "partial")
+                .label("partial_count"),
             )
             .select_from(Category)
             .join(
@@ -188,10 +201,11 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 "category_id": str(category_id),
                 "category_name": name,
                 "completed_count": completed,
+                "partial_count": partial,
                 "total_count": total,
                 "percentage": percentage(completed, total),
             }
-            for category_id, name, total, completed in rows
+            for category_id, name, total, completed, partial in rows
         ]
 
 

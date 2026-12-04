@@ -3,8 +3,10 @@ from uuid import uuid4
 
 from sqlalchemy import (
     TIMESTAMP,
+    CheckConstraint,
     ForeignKey,
     Index,
+    String,
     UniqueConstraint,
     func,
 )
@@ -13,9 +15,13 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.models.base import Base
 
+# Степень знания вопроса. Нет строки — «не выполнял»; «выполнен» в статистике — только passed.
+MASTERY_LEVELS = ("passed", "partial", "failed")
+PASSED = "passed"
+
 
 class QuestionCompletion(Base):
-    """Модель отметки выполнения вопросов пользователями."""
+    """Отметка пользователя о вопросе: прошёл, частично или не прошёл."""
 
     __tablename__ = "question_completions"
 
@@ -39,6 +45,14 @@ class QuestionCompletion(Base):
         nullable=False,
         index=True,
         comment="ID вопроса",
+    )
+
+    level: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=PASSED,
+        server_default=PASSED,
+        comment="passed | partial | failed",
     )
 
     ############# Metadata #############
@@ -65,6 +79,9 @@ class QuestionCompletion(Base):
     __table_args__ = (
         # Уникальная комбинация пользователь-вопрос
         UniqueConstraint("user_id", "question_id", name="uq_user_question_completion"),
+        CheckConstraint(
+            "level IN ('passed', 'partial', 'failed')", name="ck_question_completions_level"
+        ),
         # Индекс для быстрого поиска по пользователю и дате
         Index("idx_completions_user_completed_at", "user_id", "completed_at"),
         # Индекс для быстрого подсчета выполненных вопросов

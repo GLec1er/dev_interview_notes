@@ -1,9 +1,8 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
 import { companyService } from '../services/companyService';
 import type { Company, CompanyListResponse, Question } from '../types';
 import { keys } from './keys';
-import { useToggleCompleted } from './progress';
 
 export interface CompanyListFilters {
   page: number;
@@ -57,14 +56,3 @@ export const useCompanyQuestions = (id: string | undefined) =>
       return { items, total: first.total };
     },
   });
-
-/** Отметка «выполнено» + пересчёт счётчиков прогресса в списке компаний. */
-export const useToggleCompletedWithCompanies = () => {
-  const qc = useQueryClient();
-  const toggle = useToggleCompleted();
-  const refresh = () => qc.invalidateQueries({ queryKey: keys.companies.all });
-  return {
-    ...toggle,
-    mutateAsync: (vars: { id: string; on: boolean }) => toggle.mutateAsync(vars).finally(refresh),
-  };
-};

@@ -29,7 +29,7 @@ describe('CompanyQuestionsPage', () => {
     renderRoutes('/companies/co1/questions');
     expect(await screen.findByText('Первый')).toBeInTheDocument();
     expect(await screen.findByText('1 из 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Снять отметку «Выполнено»' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Степень знания: Прошёл. Изменить' })).toBeInTheDocument();
     expect(urls.filter((u) => u.includes('is-completed'))).toEqual([]);
     expect(urls.filter((u) => u.includes('limit=1000'))).toEqual([]);
     expect(urls.filter((u) => u.includes('/companies/co1/questions'))).toHaveLength(1);

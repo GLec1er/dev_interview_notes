@@ -1,4 +1,5 @@
 import api from './api';
+import type { MasteryLevel } from '../types';
 
 export interface CompletionResponse {
   success: boolean;
@@ -18,6 +19,11 @@ export const questionCompletionService = {
     return response.data;
   },
 
+  async setMastery(questionId: string, level: MasteryLevel | null): Promise<{ question_id: string; level: MasteryLevel | null }> {
+    const response = await api.put(`/questions/${questionId}/mastery`, { level });
+    return response.data;
+  },
+
   async isQuestionCompleted(questionId: string): Promise<{ question_id: string; is_completed: boolean }> {
     const response = await api.get(`/questions/${questionId}/is-completed`);
     return response.data;
@@ -26,6 +32,8 @@ export const questionCompletionService = {
   async getCompletionStats(): Promise<{
     total: number;
     total_completed: number;
+    total_partial: number;
+    total_failed: number;
     total_easy: number;
     easy_completed: number;
     total_medium: number;
@@ -43,6 +51,7 @@ export const questionCompletionService = {
       category_id: string;
       category_name: string;
       completed_count: number;
+      partial_count?: number;
       total_count: number;
       percentage: number;
     }>;

@@ -93,8 +93,14 @@ export interface QuestionDetail extends Question {
   prev_slug?: string | null;
 }
 
+/** Степень знания вопроса: прошёл (полный ответ), частично, не прошёл. Нет отметки — «не выполнял». */
+export type MasteryLevel = 'passed' | 'partial' | 'failed';
+
 export interface MyProgress {
+  /** «Прошёл» — только они считаются выполненными в прогрессе. */
   completed_ids: string[];
+  partial_ids?: string[];
+  failed_ids?: string[];
   favorite_ids: string[];
 }
 
@@ -293,6 +299,39 @@ export interface AIReview {
   model: string;
   used_today: number;
   daily_limit: number;
+}
+
+/** GET /admin/ai-settings: ключ наружу не отдаётся, только последние символы. */
+export interface AIAdminSettings {
+  enabled: boolean;
+  effective_enabled: boolean;
+  model: string;
+  daily_limit_per_user: number;
+  key_set: boolean;
+  key_source: 'admin' | 'env' | null;
+  key_hint: string | null;
+  key_unreadable: boolean;
+  env_key_set: boolean;
+  env_model: string;
+  env_daily_limit: number;
+  models: { id: string; price_in_rub: number; price_out_rub: number }[];
+  usage: { today_reviews: number; today_failed: number; today_cost_rub: string; month_reviews: number; month_cost_rub: string };
+  updated_at: string | null;
+}
+
+/** PUT /admin/ai-settings: неотправленное поле не меняется, null — «как в .env». */
+export interface AIAdminSettingsUpdate {
+  enabled?: boolean;
+  model?: string | null;
+  daily_limit_per_user?: number | null;
+  api_key?: string;
+  clear_api_key?: boolean;
+}
+
+export interface AITestResult {
+  ok: boolean;
+  model: string;
+  message: string;
 }
 
 export interface AIReviewStatus {

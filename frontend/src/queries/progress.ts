@@ -5,10 +5,10 @@ import { useAuth } from '../context/auth-context';
 import api from '../services/api';
 import { questionCompletionService } from '../services/questionCompletionService';
 import { favoriteService } from '../services/favoriteService';
-import type { MyProgress } from '../types';
+import type { MasteryLevel, MyProgress } from '../types';
 import { keys } from './keys';
 
-const EMPTY: MyProgress = { completed_ids: [], favorite_ids: [] };
+const EMPTY: MyProgress = { completed_ids: [], partial_ids: [], failed_ids: [], favorite_ids: [] };
 
 /** Один запрос вместо проверки каждого вопроса: идентификаторы пройденных и избранных. */
 export const useProgress = () => {
@@ -19,11 +19,32 @@ export const useProgress = () => {
     queryFn: async ({ signal }) => (await api.get<MyProgress>('/me/progress', { signal })).data,
   });
   const data = query.data ?? EMPTY;
+  const completed = new Set(data.completed_ids);
+  const partial = new Set(data.partial_ids ?? []);
+  const failed = new Set(data.failed_ids ?? []);
   return {
     ...query,
-    completed: new Set(data.completed_ids),
+    completed,
+    partial,
+    failed,
     favorites: new Set(data.favorite_ids),
+    /** Степень знания вопроса или null, если отметки нет. */
+    levelOf: (id: string): MasteryLevel | null =>
+      completed.has(id) ? 'passed' : partial.has(id) ? 'partial' : failed.has(id) ? 'failed' : null,
   };
+};
+
+const LEVEL_FIELD = { passed: 'completed_ids', partial: 'partial_ids', failed: 'failed_ids' } as const;
+
+/** Кэш прогресса с вопросом на уровне ``level`` (null — без отметки). */
+const withLevel = (data: MyProgress | undefined, id: string, level: MasteryLevel | null): MyProgress => {
+  const base = { ...EMPTY, ...data };
+  const next: MyProgress = { ...base };
+  for (const [lvl, field] of Object.entries(LEVEL_FIELD) as [MasteryLevel, (typeof LEVEL_FIELD)[MasteryLevel]][]) {
+    const rest = (base[field] ?? []).filter((x) => x !== id);
+    next[field] = lvl === level ? [...rest, id] : rest;
+  }
+  return next;
 };
 
 type Field = 'completed_ids' | 'favorite_ids';
@@ -49,6 +70,8 @@ const ignoreNotFound = async (job: Promise<unknown>) => {
 };
 
 const withField = (data: MyProgress | undefined, field: Field, id: string, on: boolean): MyProgress => {
+  // «Выполнено» — это уровень passed: он вытесняет «частично»/«не прошёл», снятие убирает отметку целиком
+  if (field === 'completed_ids') return withLevel(data, id, on ? 'passed' : null);
   const base = data ?? EMPTY;
   const rest = base[field].filter((x) => x !== id);
   return { ...base, [field]: on ? [...rest, id] : rest };
@@ -98,6 +121,28 @@ export const useToggleCompleted = () =>
     // списки вопросов: фильтр «выполнено» и блок «Следующий вопрос» зависят от прогресса
     [keys.stats, ['questions', 'list']],
   );
+
+/**
+ * Степень знания: прошёл / частично / не прошёл / снять (null). Оптимистично, как переключатели выше;
+ * очередь общая с «выполнено», чтобы запросы одного вопроса не обгоняли друг друга.
+ */
+export const useSetMastery = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: ['completed_ids'],
+    mutationFn: ({ id, level }: { id: string; level: MasteryLevel | null }) =>
+      enqueue(`completed_ids:${id}`, () => questionCompletionService.setMastery(id, level)),
+    onMutate: async ({ id, level }) => {
+      await qc.cancelQueries({ queryKey: keys.progress });
+      qc.setQueryData<MyProgress>(keys.progress, (old) => withLevel(old, id, level));
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: keys.progress }),
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: ['completed_ids'] }) <= 1) void qc.invalidateQueries({ queryKey: keys.progress });
+      for (const k of [keys.stats, ['questions', 'list'], keys.companies.all]) void qc.invalidateQueries({ queryKey: k });
+    },
+  });
+};
 
 export const useToggleFavorite = () =>
   useToggle(

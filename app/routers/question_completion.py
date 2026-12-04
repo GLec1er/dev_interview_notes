@@ -14,6 +14,8 @@ from app.schemas.question_completion import (
     CategoryCompletionStatsListResponse,
     CompletionResponse,
     CompletionStatsResponse,
+    MasteryRequest,
+    MasteryResponse,
 )
 from app.services.auth import CurrentActiveUser
 from app.services.deps import CompletionServiceDep
@@ -69,6 +71,33 @@ async def mark_question_complete(
         question_id=question_id,
         user_id=current_user.id,
     )
+
+
+@router.put(
+    "/{question_id}/mastery",
+    response_model=MasteryResponse,
+    status_code=status.HTTP_200_OK,
+    description=(
+        "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, "
+        "failed — не прошёл, null — снять отметку. Идемпотентно."
+    ),
+    dependencies=[
+        require_access(
+            required_role=UserRole.USER,
+            required_permission=Permission.READ,
+            resource_type=ResourceType.QUESTION,
+        )
+    ],
+)
+async def set_question_mastery(
+    current_user: CurrentActiveUser,
+    question_id: UUID,
+    body: MasteryRequest,
+    session: SessionDep,
+    service: CompletionServiceDep,
+):
+    await service.set_level(current_user, question_id, body.level)
+    return MasteryResponse(question_id=question_id, level=body.level)
 
 
 @router.delete(
@@ -153,14 +182,12 @@ async def is_question_completed(
         Словарь с информацией о выполнении
     """
 
-    is_completed = await service.is_question_completed(
-        user_id=current_user.id,
-        question_id=question_id,
-    )
+    level = await service.get_level(current_user.id, question_id)
 
     return {
         "question_id": str(question_id),
-        "is_completed": is_completed,
+        "is_completed": level == "passed",
+        "level": level,
     }
 
 
@@ -230,6 +257,7 @@ async def get_completion_stats_by_category(
             category_id=stat["category_id"],
             category_name=stat["category_name"],
             completed_count=stat["completed_count"],
+            partial_count=stat["partial_count"],
             total_count=stat["total_count"],
             percentage=stat["percentage"],
         )

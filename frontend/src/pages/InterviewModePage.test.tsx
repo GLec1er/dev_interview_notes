@@ -3,7 +3,7 @@ import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider as MuiThemeProvider } from '@mui/material';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthContext } from '../context/auth-context';
 import type { AuthContextType } from '../context/auth-context';
 import { ThemeProvider } from '../context/ThemeContext';
@@ -17,7 +17,19 @@ beforeAll(() => server.listen());
 afterEach(() => {
   server.resetHandlers();
   window.localStorage.clear();
+  vi.unstubAllGlobals();
 });
+
+/** Сохранённые через PUT /mastery уровни: questionId -> level. */
+const masteryLog = () => {
+  const saved: [string, string | null][] = [];
+  const handler = http.put(`${BASE}/questions/:id/mastery`, async ({ params, request }) => {
+    const { level } = (await request.json()) as { level: string | null };
+    saved.push([String(params.id), level]);
+    return HttpResponse.json({ question_id: params.id, level });
+  });
+  return { saved, handler };
+};
 afterAll(() => server.close());
 
 const auth = { isAuthenticated: true, isLoading: false, user: { id: 'u' } } as unknown as AuthContextType;
@@ -82,7 +94,9 @@ describe('InterviewModePage', () => {
   });
 
   it('setup builds a plan from the filters and starts with the first unfinished question', async () => {
+    const mastery = masteryLog();
     server.use(
+      mastery.handler,
       http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: ['q0', 'q1'], favorite_ids: [] })),
       http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: false, model: null, daily_limit: 30, used_today: 0 })),
       http.get(`${BASE}/companies/c1/questions`, () =>
@@ -100,7 +114,9 @@ describe('InterviewModePage', () => {
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
     // без ИИ кнопки проверки нет, самооценка доступна
     expect(screen.queryByRole('button', { name: 'Проверить с ИИ' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Не знал' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Не прошёл' }));
+    // самооценка сразу попадает в прогресс как степень знания
+    await waitFor(() => expect(mastery.saved).toEqual([['q2', 'failed']]));
     fireEvent.click(screen.getByRole('button', { name: 'Далее' }));
     expect(await screen.findByText('Question body 3')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Итоги' }));
@@ -110,7 +126,9 @@ describe('InterviewModePage', () => {
 
   it('sends the typed answer to the AI and shows the score, gaps and follow-up', async () => {
     const posted: unknown[] = [];
+    const mastery = masteryLog();
     server.use(
+      mastery.handler,
       http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
       http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: true, model: 'm', daily_limit: 30, used_today: 4 })),
       http.get(`${BASE}/companies/c1/questions`, () => HttpResponse.json({ items: [light('q0', 0)], total: 1 })),
@@ -142,6 +160,10 @@ describe('InterviewModePage', () => {
     expect(screen.getByText('А что с multiprocessing?')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Оценка 6 из 10').length).toBeGreaterThan(0);
     expect(screen.getByText('ИИ-проверок сегодня: осталось 25 из 30')).toBeInTheDocument();
+    // оценка 6 из 10 — предложен уровень «Частично», он сохранён и его можно сменить
+    await waitFor(() => expect(mastery.saved).toEqual([['q0', 'partial']]));
+    expect(screen.getByRole('button', { name: 'Частично' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Уровень предложен по оценке ИИ/)).toBeInTheDocument();
     // правка ответа после проверки помечает оценку как устаревшую
     fireEvent.change(screen.getByLabelText('Ваш ответ'), { target: { value: 'Потоки, GIL и asyncio' } });
     expect(screen.getByText(/оценка относится к прошлой версии/)).toBeInTheDocument();
@@ -160,5 +182,79 @@ describe('InterviewModePage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Проверить с ИИ' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Проверить с ИИ' }));
     expect(await screen.findByText('Лимит ИИ-проверок на сегодня исчерпан (30).')).toBeInTheDocument();
+  });
+
+  it('dictates the answer with the browser speech recognition and appends it to the typed text', async () => {
+    const instances: FakeRecognition[] = [];
+    class FakeRecognition {
+      lang = '';
+      continuous = false;
+      interimResults = false;
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: { error: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn();
+      stop = vi.fn(() => this.onend?.());
+      abort = vi.fn();
+      constructor() {
+        instances.push(this);
+      }
+      say(transcript: string, isFinal: boolean) {
+        const result = Object.assign([{ transcript }], { isFinal });
+        this.onresult?.({ resultIndex: 0, results: [result] });
+      }
+    }
+    vi.stubGlobal('webkitSpeechRecognition', FakeRecognition);
+    server.use(
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: false, model: null, daily_limit: 30, used_today: 0 })),
+      http.get(`${BASE}/companies/c1/questions`, () => HttpResponse.json({ items: [light('q0', 0)], total: 1 })),
+      http.get(`${BASE}/questions/:id`, ({ params }) => HttpResponse.json({ ...light(String(params.id), 0, false), answers: [] })),
+    );
+    renderPage('/companies/c1/interview/0');
+    const field = await screen.findByLabelText('Ваш ответ');
+    fireEvent.change(field, { target: { value: 'GIL —' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Надиктовать' }));
+
+    const [rec] = instances;
+    expect(rec.lang).toBe('ru-RU');
+    expect(rec.start).toHaveBeenCalled();
+    rec.say('это блокировка', false);
+    expect(await screen.findByText('это блокировка')).toBeInTheDocument();
+    rec.say('это блокировка интерпретатора', true);
+    await waitFor(() => expect(field).toHaveValue('GIL — это блокировка интерпретатора'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Остановить запись' }));
+    expect(rec.stop).toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Надиктовать' })).toBeInTheDocument();
+  });
+
+  it('explains a denied microphone', async () => {
+    const instances: { onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null }[] = [];
+    vi.stubGlobal(
+      'webkitSpeechRecognition',
+      class {
+        onerror: ((e: { error: string }) => void) | null = null;
+        onend: (() => void) | null = null;
+        onresult = null;
+        start = vi.fn();
+        stop = vi.fn();
+        abort = vi.fn();
+        constructor() {
+          instances.push(this);
+        }
+      },
+    );
+    server.use(
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: false, model: null, daily_limit: 30, used_today: 0 })),
+      http.get(`${BASE}/companies/c1/questions`, () => HttpResponse.json({ items: [light('q0', 0)], total: 1 })),
+      http.get(`${BASE}/questions/:id`, ({ params }) => HttpResponse.json({ ...light(String(params.id), 0, false), answers: [] })),
+    );
+    renderPage('/companies/c1/interview/0');
+    fireEvent.click(await screen.findByRole('button', { name: 'Надиктовать' }));
+    instances[0].onerror?.({ error: 'not-allowed' });
+    instances[0].onend?.();
+    expect(await screen.findByText(/не дал доступ к микрофону/)).toBeInTheDocument();
   });
 });

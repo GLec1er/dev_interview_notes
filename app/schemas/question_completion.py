@@ -1,6 +1,9 @@
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+MasteryLevel = Literal["passed", "partial", "failed"]
 
 
 class CompletionResponse(BaseModel):
@@ -12,11 +15,24 @@ class CompletionResponse(BaseModel):
     user_id: UUID
 
 
+class MasteryRequest(BaseModel):
+    """Степень знания вопроса; ``null`` — снять отметку («не выполнял»)."""
+
+    level: MasteryLevel | None = Field(description="passed | partial | failed | null")
+
+
+class MasteryResponse(BaseModel):
+    question_id: UUID
+    level: MasteryLevel | None
+
+
 class CompletionStatsResponse(BaseModel):
     """Статистика выполнения вопросов."""
 
     total: int
     total_completed: int
+    total_partial: int = 0
+    total_failed: int = 0
     total_easy: int
     easy_completed: int
     total_medium: int
@@ -32,6 +48,7 @@ class CategoryCompletionStats(BaseModel):
     category_id: str
     category_name: str
     completed_count: int
+    partial_count: int = 0
     total_count: int
     percentage: float
 

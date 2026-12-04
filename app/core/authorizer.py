@@ -25,7 +25,7 @@ from app.services.auth import CurrentActiveUser
 ROLE_LEVEL = {UserRole.USER: 1, UserRole.ADMIN: 2}
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-SECRET_COLUMN_MARKERS = ("password", "hash", "token", "secret")
+SECRET_COLUMN_MARKERS = ("password", "hash", "token", "secret", "api_key")
 MAX_AUDIT_VALUE_CHARS = 2000
 AUDIT_NEW_KEY = "audit_new"
 

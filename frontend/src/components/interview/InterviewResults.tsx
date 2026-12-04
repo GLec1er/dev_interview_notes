@@ -15,7 +15,7 @@ import { useScoreColors } from './score';
 import { type InterviewSession, type Outcome, STRONG_SCORE, summarize } from './session';
 import { formatElapsed } from './time';
 
-const SELF_LABEL = { knew: 'Знал', partial: 'Частично', missed: 'Не знал' } as const;
+const SELF_LABEL = { knew: 'прошёл', partial: 'частично', missed: 'не прошёл' } as const;
 
 const verdict = (average: number | null, weak: number, total: number) => {
   if (average !== null) {
@@ -100,7 +100,7 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                 </Typography>
                 <Typography variant="caption" component="div" sx={{ color: label.color }}>
                   {label.text}
-                  {result?.self && !result.review ? ` · самооценка: ${SELF_LABEL[result.self]}` : ''}
+                  {result?.self && !result.review ? ` · уровень: ${SELF_LABEL[result.self]}` : ''}
                 </Typography>
               </Box>
               {result?.review && <ScoreBadge score={result.review.score} size="sm" />}
@@ -129,7 +129,7 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
               setMarked(true);
             }}
           >
-            Отметить освоенные выполненными ({toMark.length})
+            Отметить освоенные как «Прошёл» ({toMark.length})
           </Button>
         )}
         <Button variant="outlined" startIcon={<TuneIcon />} onClick={onNew}>

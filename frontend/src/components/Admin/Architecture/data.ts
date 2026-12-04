@@ -53,7 +53,7 @@ const BASE_NODES: DiagramNode[] = [
     kind: 'data',
     x: 330,
     y: 40,
-    summary: 'Отметки «вопрос пройден». Связь user ↔ question, каскадное удаление с обеих сторон.',
+    summary: 'Степень знания вопроса: прошёл / частично / не прошёл (нет строки — не выполнял). В прогрессе засчитывается только «прошёл». Каскадное удаление с обеих сторон.',
     files: [
       'app/db/models/question_utils.py',
       'app/routers/question_completion.py',

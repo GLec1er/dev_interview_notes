@@ -19,7 +19,7 @@ from app.db.models.question import (
     Question,
     QuestionCompany,
 )
-from app.db.models.question_utils import QuestionCompletion
+from app.db.models.question_utils import PASSED, QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.question import (
@@ -189,6 +189,7 @@ class QuestionRepository(
             done = exists().where(
                 QuestionCompletion.question_id == Question.id,
                 QuestionCompletion.user_id == current_user.id,
+                QuestionCompletion.level == PASSED,
             )
             clauses.append(done if filters["is_completed"] else ~done)
         return clauses

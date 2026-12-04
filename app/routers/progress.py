@@ -16,7 +16,7 @@ router = APIRouter(prefix=f"{settings.app.api_prefix}/me", tags=["Progress"])
 @router.get(
     "/progress",
     response_model=ProgressResponse,
-    description="Выполненные и избранные вопросы текущего пользователя (только видимые ему)",
+    description="Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые)",
     dependencies=[
         require_access(
             required_role=UserRole.USER,
@@ -26,5 +26,10 @@ router = APIRouter(prefix=f"{settings.app.api_prefix}/me", tags=["Progress"])
     ],
 )
 async def get_my_progress(current_user: CurrentActiveUser, session: SessionDep):
-    completed, favorites = await get_progress_ids(session, current_user)
-    return ProgressResponse(completed_ids=completed, favorite_ids=favorites)
+    ids = await get_progress_ids(session, current_user)
+    return ProgressResponse(
+        completed_ids=ids["passed"],
+        partial_ids=ids["partial"],
+        failed_ids=ids["failed"],
+        favorite_ids=ids["favorite"],
+    )

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -9,30 +9,36 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
   AutoAwesomeOutlined as AIIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
+  MicNoneOutlined as MicIcon,
+  StopCircleOutlined as StopIcon,
   VisibilityOffOutlined as VisibilityOffIcon,
   VisibilityOutlined as VisibilityIcon,
 } from '@mui/icons-material';
 import { ContentRenderer } from '../ContentRenderer';
 import { aiReviewErrorMessage, useAIReview } from '../../queries/interview';
+import { useProgress, useSetMastery } from '../../queries/progress';
+import { MasteryIcon } from '../ui/Mastery';
+import { MASTERY_LABEL, levelFromScore, useMasteryColor } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
-import type { AIReview, AIReviewStatus, ContentBlock } from '../../types';
+import type { AIReview, AIReviewStatus, ContentBlock, MasteryLevel } from '../../types';
 import { ScoreBadge } from './ScoreBadge';
 import { scoreLabel } from './score';
 import type { QuestionResult, SelfMark } from './session';
+import { appendDictation, useSpeechRecognition } from './useSpeechRecognition';
 
 const ANSWER_MAX = 5000;
 
-const SELF_MARKS: { value: SelfMark; label: string }[] = [
-  { value: 'knew', label: 'Знал' },
-  { value: 'partial', label: 'Частично' },
-  { value: 'missed', label: 'Не знал' },
-];
+/** Самооценка в сессии хранится по-старому (knew/partial/missed), в прогрессе — как степень знания. */
+const SELF_TO_LEVEL: Record<SelfMark, MasteryLevel> = { knew: 'passed', partial: 'partial', missed: 'failed' };
+const LEVEL_TO_SELF: Record<MasteryLevel, SelfMark> = { passed: 'knew', partial: 'partial', failed: 'missed' };
+const SELF_MARKS: SelfMark[] = ['knew', 'partial', 'missed'];
 
 const ReviewList = ({ title, items, color }: { title: string; items: string[]; color: string }) =>
   items.length ? (
@@ -126,15 +132,52 @@ interface AnswerPanelProps {
 /** Ответ кандидата, ИИ-проверка, эталон и самооценка для одного вопроса. */
 export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, answersLoading, answersFailed }: AnswerPanelProps) => {
   const { c } = useTokens();
+  const masteryColor = useMasteryColor();
   const [showReference, setShowReference] = useState(false);
+  const [suggested, setSuggested] = useState(false);
   const review = useAIReview();
+  const progress = useProgress();
+  const setMastery = useSetMastery();
   const answer = result?.answer ?? '';
+  const savedLevel = progress.levelOf(questionId);
   const remaining = ai ? Math.max(0, ai.daily_limit - ai.used_today) : 0;
+
+  // Надиктованное дописывается к актуальному тексту, а не к тому, что был на момент нажатия
+  const answerRef = useRef(answer);
+  useEffect(() => {
+    answerRef.current = answer;
+  }, [answer]);
+  const onDictated = useCallback(
+    (text: string) => {
+      const next = appendDictation(answerRef.current, text);
+      answerRef.current = next;
+      onChange({ answer: next });
+    },
+    [onChange],
+  );
+  const speech = useSpeechRecognition(onDictated);
+
   const canCheck = Boolean(ai?.enabled) && remaining > 0 && answer.trim().length > 0 && answer.length <= ANSWER_MAX && !review.isPending;
 
+  const chooseSelf = (value: SelfMark | null, fromAI = false) => {
+    onChange({ self: value ?? undefined });
+    setSuggested(fromAI);
+    setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null });
+  };
+
   const runCheck = () => {
+    if (speech.listening) speech.stop();
     const text = answer.trim();
-    review.mutate({ questionId, answer: text }, { onSuccess: (data) => onChange({ review: data, reviewedAnswer: text }) });
+    review.mutate(
+      { questionId, answer: text },
+      {
+        onSuccess: (data) => {
+          onChange({ review: data, reviewedAnswer: text });
+          // Уровень по оценке ИИ ставится, только пока пользователь не выбрал его сам
+          if (!result?.self || suggested) chooseSelf(LEVEL_TO_SELF[levelFromScore(data.score)], true);
+        },
+      },
+    );
   };
 
   return (
@@ -152,6 +195,26 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
         helperText={`${answer.length} / ${ANSWER_MAX}${answer.length > ANSWER_MAX ? ' — сократите ответ' : ''}`}
         slotProps={{ formHelperText: { sx: { textAlign: 'right', mx: 0 } } }}
       />
+      {speech.listening && (
+        <Stack direction="row" spacing={1} alignItems="center" role="status" sx={{ mt: 0.5, color: c.textMuted }}>
+          <Box
+            sx={{
+              width: 8, height: 8, borderRadius: '50%', bgcolor: c.danger, flexShrink: 0,
+              animation: 'mic-pulse 1.2s ease-in-out infinite',
+              '@keyframes mic-pulse': { '50%': { opacity: 0.3 } },
+              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+            }}
+          />
+          <Typography variant="caption" sx={{ overflowWrap: 'anywhere' }}>
+            {speech.interim ? speech.interim : 'Слушаю… Говорите, текст появится в поле ответа.'}
+          </Typography>
+        </Stack>
+      )}
+      {speech.error && (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          {speech.error}
+        </Alert>
+      )}
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 1.5 }} alignItems={{ sm: 'center' }}>
         {ai?.enabled && (
@@ -165,6 +228,27 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
             {review.isPending ? 'ИИ проверяет…' : result?.review ? 'Проверить ещё раз' : 'Проверить с ИИ'}
           </Button>
         )}
+        <Tooltip
+          title={
+            speech.supported
+              ? 'Речь распознаёт браузер (Chrome — через сервис Google). Текст можно поправить перед проверкой.'
+              : 'Голосовой ввод не поддерживается этим браузером. Он работает в Chrome, Edge и Safari.'
+          }
+        >
+          <span>
+            <Button
+              variant="outlined"
+              color={speech.listening ? 'error' : 'primary'}
+              onClick={speech.listening ? speech.stop : speech.start}
+              disabled={!speech.supported || review.isPending}
+              startIcon={speech.listening ? <StopIcon /> : <MicIcon />}
+              aria-pressed={speech.listening}
+              sx={{ width: { xs: '100%', sm: 'auto' } }}
+            >
+              {speech.listening ? 'Остановить запись' : 'Надиктовать'}
+            </Button>
+          </span>
+        </Tooltip>
         <Button
           variant="outlined"
           onClick={() => setShowReference((v) => !v)}
@@ -212,22 +296,39 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mt: 3 }}>
         <Typography variant="body2" color="text.secondary">
-          Самооценка:
+          Уровень знания:
         </Typography>
         <ToggleButtonGroup
           size="small"
           exclusive
           value={result?.self ?? null}
-          onChange={(_, value: SelfMark | null) => onChange({ self: value ?? undefined })}
-          aria-label="Самооценка ответа"
+          onChange={(_, value: SelfMark | null) => chooseSelf(value)}
+          aria-label="Уровень знания вопроса"
         >
-          {SELF_MARKS.map((m) => (
-            <ToggleButton key={m.value} value={m.value} sx={{ px: 1.75 }}>
-              {m.label}
-            </ToggleButton>
-          ))}
+          {SELF_MARKS.map((mark) => {
+            const level = SELF_TO_LEVEL[mark];
+            return (
+              <ToggleButton
+                key={mark}
+                value={mark}
+                sx={{ px: 1.5, gap: 0.75, '&.Mui-selected, &.Mui-selected:hover': { color: masteryColor(level).fg, bgcolor: masteryColor(level).bg } }}
+              >
+                <MasteryIcon level={level} sx={{ fontSize: 16 }} />
+                {MASTERY_LABEL[level]}
+              </ToggleButton>
+            );
+          })}
         </ToggleButtonGroup>
       </Stack>
+      <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 1 }}>
+        {result?.self && suggested
+          ? 'Уровень предложен по оценке ИИ и сохранён в прогрессе. Можно изменить.'
+          : result?.self
+            ? 'Сохранено в прогрессе.'
+            : savedLevel
+              ? `Сейчас в прогрессе: ${MASTERY_LABEL[savedLevel].toLowerCase()}.`
+              : '«Прошёл» — ответили полностью, «Частично» — суть верна, но есть пробелы.'}
+      </Typography>
     </Box>
   );
 };

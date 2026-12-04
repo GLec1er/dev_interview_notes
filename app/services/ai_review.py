@@ -22,14 +22,14 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.configs import settings
-from app.core.configs.ai import MODEL_PRICES_RUB, AISettings
+from app.core.configs.ai import MODEL_PRICES_RUB
 from app.core.errors import DomainError, NotFoundError
 from app.core.loggers import log
 from app.db.models.ai_review import AIReview
 from app.db.models.auth import User
 from app.repositories.question import QuestionRepository
 from app.schemas.ai_review import AIReviewResponse, AIReviewStatus
+from app.services.ai_settings import AIConfig, load_ai_config
 
 QUESTION_TEXT_LIMIT = 3000
 REFERENCE_TEXT_LIMIT = 8000
@@ -152,7 +152,7 @@ def blocks_to_text(blocks: list[dict[str, Any]] | None, limit: int) -> str:
 
 
 def build_payload(
-    ai: AISettings,
+    ai: AIConfig,
     *,
     title: str,
     question_text: str,
@@ -211,7 +211,7 @@ async def used_today(session: AsyncSession, user_id: UUID) -> int:
 
 
 async def get_status(session: AsyncSession, user: User) -> AIReviewStatus:
-    ai = settings.ai
+    ai = await load_ai_config(session)
     used = await used_today(session, user.id)
     return AIReviewStatus(
         enabled=ai.enabled,
@@ -221,9 +221,8 @@ async def get_status(session: AsyncSession, user: User) -> AIReviewStatus:
     )
 
 
-async def _reserve(session: AsyncSession, user: User, question_id: UUID, model: str) -> AIReview:
+async def _reserve(session: AsyncSession, user: User, question_id: UUID, ai: AIConfig) -> AIReview:
     """Резервирует проверку под лимит. Advisory-lock на пользователя убирает гонку count+insert."""
-    ai = settings.ai
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"ai_review:{user.id}"}
     )
@@ -241,7 +240,7 @@ async def _reserve(session: AsyncSession, user: User, question_id: UUID, model: 
             f"Лимит ИИ-проверок на сегодня исчерпан ({ai.daily_limit_per_user}). "
             "Сравните ответ с эталоном самостоятельно или вернитесь завтра."
         )
-    row = AIReview(user_id=user.id, question_id=question_id, model=model, status="pending")
+    row = AIReview(user_id=user.id, question_id=question_id, model=ai.model, status="pending")
     session.add(row)
     await session.commit()
     return row
@@ -261,9 +260,9 @@ async def review_answer(
     question_id: UUID,
     answer: str,
 ) -> AIReviewResponse:
-    ai = settings.ai
+    ai = await load_ai_config(session)
     if not ai.enabled:
-        raise AIDisabledError("ИИ-проверка ответов не настроена на сервере")
+        raise AIDisabledError("ИИ-проверка ответов не настроена или выключена администратором")
 
     question = await QuestionRepository(session).get_by_id(question_id, user)
     if question is None:
@@ -278,13 +277,13 @@ async def review_answer(
         reference=blocks_to_text(answers[0].content, REFERENCE_TEXT_LIMIT) if answers else "",
         answer=answer,
     )
-    row = await _reserve(session, user, question_id, ai.model)
+    row = await _reserve(session, user, question_id, ai)
 
     try:
         response = await client.post(
             f"{ai.base_url.rstrip('/')}/chat/completions",
             json=payload,
-            headers={"Authorization": f"Bearer {ai.api_key.get_secret_value()}"},
+            headers={"Authorization": f"Bearer {ai.api_key}"},
             timeout=ai.timeout_seconds,
         )
     except httpx.HTTPError as e:

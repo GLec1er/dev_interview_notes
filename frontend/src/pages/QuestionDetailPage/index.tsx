@@ -6,7 +6,6 @@ import {
   Add as AddIcon,
   ArrowBack as ArrowBackIcon,
   ArrowForward as ArrowForwardIcon,
-  CheckCircle as CheckCircleIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
   KeyboardArrowUp as ScrollTopIcon,
@@ -15,7 +14,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../../context/auth-context';
 import { keys } from '../../queries/keys';
-import { useProgress, useToggleCompleted, useToggleFavorite } from '../../queries/progress';
+import { useProgress, useSetMastery, useToggleCompleted, useToggleFavorite } from '../../queries/progress';
+import { MasteryIcon } from '../../components/ui/Mastery';
+import { MASTERY_LABEL, MASTERY_LEVELS, useMasteryColor } from '../../components/ui/masteryLevels';
+import type { MasteryLevel } from '../../types';
 import { isUuid, useCategories, useQuestionDetail } from '../../queries/questions';
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';
 import { ConfirmDialog, PageHeader } from '../../components/ui';
@@ -66,8 +68,11 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const progress = useProgress();
   const toggleCompleted = useToggleCompleted();
+  const setMastery = useSetMastery();
   const toggleFavorite = useToggleFavorite();
-  const isCompleted = question ? progress.completed.has(question.id) : false;
+  const level = question ? progress.levelOf(question.id) : null;
+  const isCompleted = level === 'passed';
+  const masteryColor = useMasteryColor();
   const isBookmarked = question ? progress.favorites.has(question.id) : false;
 
   const [toast, setToast] = useState<{ message: string; severity: Severity } | null>(null);
@@ -150,9 +155,23 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
     toggleCompleted.mutate(
       { id: question.id, on },
       {
-        onSuccess: () => notify(on ? 'Вопрос отмечен как выполненный' : 'Отметка выполнения удалена'),
+        onSuccess: () => notify(on ? 'Отмечено: Прошёл' : 'Отметка снята'),
         onError: (err) => {
           console.error('Failed to toggle completion:', err);
+          notify('Ошибка при обновлении статуса', 'error');
+        },
+      },
+    );
+  };
+
+  const handleSetLevel = (next: MasteryLevel | null) => {
+    if (!question) return;
+    setMastery.mutate(
+      { id: question.id, level: next },
+      {
+        onSuccess: () => notify(next ? `Отмечено: ${MASTERY_LABEL[next]}` : 'Отметка снята'),
+        onError: (err) => {
+          console.error('Failed to set mastery:', err);
           notify('Ошибка при обновлении статуса', 'error');
         },
       },
@@ -206,10 +225,10 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   }
 
   const actionProps = {
-    isCompleted,
+    level,
     // Статус прохождения ещё не загружен: нажатие не имело бы смысла
     completionLoading: isAuthenticated && !progress.isSuccess,
-    onToggleCompletion: handleToggleCompletion,
+    onSetLevel: handleSetLevel,
     isBookmarked,
     onToggleBookmark: handleBookmarkToggle,
     onShare: handleShareQuestion,
@@ -249,7 +268,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
             <QuestionHeader
               question={question}
               category={category}
-              isCompleted={isCompleted}
+              level={level}
               answersCount={answers.length}
               menu={
                 isAdmin ? (
@@ -329,26 +348,41 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                   flexWrap: 'wrap',
                   alignItems: 'center',
                   gap: 1.5,
-                  border: `1px solid ${isCompleted ? c.success : c.border}`,
+                  border: `1px solid ${level ? masteryColor(level).fg : c.border}`,
                   borderRadius: `${radius.xl}px`,
-                  bgcolor: isCompleted ? c.successSoft : c.surface,
+                  bgcolor: level ? masteryColor(level).bg : c.surface,
                 }}
               >
-                {isCompleted && <CheckCircleIcon sx={{ color: c.success }} />}
+                {level && <MasteryIcon level={level} fontSize="medium" sx={{ color: masteryColor(level).fg }} />}
                 <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 650 }}>{isCompleted ? 'Вопрос разобран' : 'Разобрались с вопросом?'}</Typography>
+                  <Typography sx={{ fontWeight: 650 }}>{level ? `Ваша отметка: ${MASTERY_LABEL[level].toLowerCase()}` : 'Насколько хорошо вы знаете ответ?'}</Typography>
                   <Typography variant="body2" sx={{ color: c.textMuted }}>
-                    {isCompleted ? 'Отметка сохранена в вашем прогрессе.' : 'Отметьте его выполненным: прогресс виден в списке вопросов и роадмапах.'}
+                    {level === 'passed'
+                      ? 'Вопрос засчитан в прогрессе.'
+                      : level
+                        ? 'В прогрессе засчитываются только вопросы с отметкой «Прошёл». Вернитесь к нему позже.'
+                        : 'Отметьте честно: «Прошёл» — можете ответить полностью, «Частично» — знаете суть, но есть пробелы.'}
                   </Typography>
                 </Box>
-                {!isCompleted && (
-                  <Button variant="outlined" onClick={handleToggleCompletion} disabled={actionProps.completionLoading}>
-                    Отметить
-                  </Button>
-                )}
+                <Stack direction="row" spacing={0.75} role="group" aria-label="Степень знания">
+                  {MASTERY_LEVELS.map((value) => (
+                    <Button
+                      key={value}
+                      size="small"
+                      variant={level === value ? 'contained' : 'outlined'}
+                      aria-pressed={level === value}
+                      disabled={actionProps.completionLoading}
+                      onClick={() => handleSetLevel(level === value ? null : value)}
+                      startIcon={<MasteryIcon level={value} />}
+                      sx={level === value ? { bgcolor: masteryColor(value).fg, '&:hover': { bgcolor: masteryColor(value).fg } } : { color: masteryColor(value).fg, borderColor: c.border }}
+                    >
+                      {MASTERY_LABEL[value]}
+                    </Button>
+                  ))}
+                </Stack>
                 {nextSlug ? (
-                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={isCompleted ? goNext : handleCompleteAndNext} disabled={!isCompleted && actionProps.completionLoading}>
-                    {isCompleted ? 'Следующий вопрос' : 'Выполнено, дальше'}
+                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={level ? goNext : handleCompleteAndNext} disabled={!level && actionProps.completionLoading}>
+                    {level ? 'Следующий вопрос' : 'Прошёл, дальше'}
                   </Button>
                 ) : (
                   <Button variant="contained" component={RouterLink} to="/questions">

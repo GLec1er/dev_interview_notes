@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '../services/api';
 import { answerService } from '../services/answerService';
 import { companyService } from '../services/companyService';
 import { userService } from '../services/userService';
 import { questionService } from '../services/questionService';
-import type { Answer, AnswerCreate, CompanyCreate, CompanyUpdate, QuestionCreate, QuestionUpdate, UserUpdate } from '../types';
+import type { AIAdminSettings, AIAdminSettingsUpdate, AITestResult, Answer, AnswerCreate, CompanyCreate, CompanyUpdate, QuestionCreate, QuestionUpdate, UserUpdate } from '../types';
 import { keys } from './keys';
 import { fetchQuestionList } from './questions';
 
@@ -155,4 +156,28 @@ export const useCompanySearch = (q: string, enabled = true) =>
     staleTime: 30_000,
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) => companyService.searchCompanies(q, 20, signal),
+  });
+
+/** Настройки ИИ-проверки и расходы. */
+export const useAISettings = () =>
+  useQuery({
+    queryKey: keys.admin('ai-settings'),
+    queryFn: async ({ signal }) => (await api.get<AIAdminSettings>('/admin/ai-settings', { signal })).data,
+  });
+
+export const useUpdateAISettings = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: AIAdminSettingsUpdate) => (await api.put<AIAdminSettings>('/admin/ai-settings', data)).data,
+    onSuccess: (data) => qc.setQueryData(keys.admin('ai-settings'), data),
+    // у пользователей кнопка «Проверить с ИИ» зависит от этих настроек
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.aiReviewStatus }),
+  });
+};
+
+/** Короткий запрос к провайдеру: работает ли ключ (сохранённый или только что введённый) и модель. */
+export const useTestAISettings = () =>
+  useMutation({
+    mutationFn: async (data: { api_key?: string; model?: string }) =>
+      (await api.post<AITestResult>('/admin/ai-settings/test', data, { timeout: 60_000 })).data,
   });

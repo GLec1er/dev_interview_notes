@@ -542,6 +542,11 @@ export const DB_TABLES: Record<string, { columns: Column[]; constraints: string[
         fk: 'questions.id · CASCADE',
       },
       {
+        name: 'level',
+        type: 'varchar(16)',
+        note: "passed | partial | failed, server_default 'passed'",
+      },
+      {
         name: 'completed_at',
         type: 'timestamptz',
         indexed: true,
@@ -1285,7 +1290,7 @@ export const CADDY: {
     'Strict-Transport-Security: max-age=31536000',
     'X-Content-Type-Options: nosniff',
     'Referrer-Policy: strict-origin-when-cross-origin',
-    'Permissions-Policy: camera, microphone, geolocation, payment запрещены',
+    'Permissions-Policy: camera, geolocation, payment запрещены; microphone только для своего сайта (голосовой ввод ответа)',
     "Content-Security-Policy-Report-Only: default-src 'self', script-src с sha256",
     "CSP: frame-ancestors 'none', object-src 'none', form-action 'self'",
     '-Server: заголовок Server удаляется',
