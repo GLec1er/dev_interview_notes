@@ -134,7 +134,8 @@ answer:
         pass
     assert L.collect_expired() == [1] and L.slots == [None, None]
     assert L.deposit() == (0, "333")
-    assert "333" not in str(L.slots)                 # в состоянии нет открытого кода
+    s0 = L.slots[0]                                  # в состоянии нет открытого кода, только HMAC
+    assert "333" not in s0.values() and s0["h"] == digest("333")
     done = []
     def w(i):
         try:

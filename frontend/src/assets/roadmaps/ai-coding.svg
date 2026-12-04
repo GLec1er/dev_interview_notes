@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1638"/>
+      <stop offset="1" stop-color="#3a2a6e"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="420" fill="url(#bg)"/>
+  <!-- окно редактора -->
+  <rect x="80" y="60" width="430" height="300" rx="10" fill="#241d4a" stroke="#b9a8ff" stroke-width="2"/>
+  <line x1="80" y1="98" x2="510" y2="98" stroke="#b9a8ff" stroke-width="2"/>
+  <g fill="#b9a8ff"><circle cx="104" cy="79" r="6"/><circle cx="126" cy="79" r="6" fill-opacity=".6"/><circle cx="148" cy="79" r="6" fill-opacity=".35"/></g>
+  <g fill="#b9a8ff" fill-opacity=".45">
+    <rect x="102" y="124" width="14" height="8" rx="3"/><rect x="102" y="154" width="14" height="8" rx="3"/><rect x="102" y="184" width="14" height="8" rx="3"/>
+    <rect x="102" y="214" width="14" height="8" rx="3"/><rect x="102" y="244" width="14" height="8" rx="3"/><rect x="102" y="274" width="14" height="8" rx="3"/>
+    <rect x="102" y="304" width="14" height="8" rx="3"/>
+  </g>
+  <g>
+    <rect x="136" y="124" width="70" height="8" rx="4" fill="#ff9ecf"/><rect x="214" y="124" width="120" height="8" rx="4" fill="#e6e0ff"/>
+    <rect x="160" y="154" width="90" height="8" rx="4" fill="#7fd6ff"/><rect x="258" y="154" width="60" height="8" rx="4" fill="#e6e0ff"/>
+    <rect x="160" y="184" width="150" height="8" rx="4" fill="#e6e0ff" fill-opacity=".8"/>
+    <!-- строки, дописанные ассистентом -->
+    <rect x="128" y="206" width="370" height="84" rx="6" fill="#ff9ecf" fill-opacity=".14" stroke="#ff9ecf" stroke-width="2" stroke-dasharray="6 6"/>
+    <rect x="160" y="214" width="110" height="8" rx="4" fill="#ff9ecf"/><rect x="278" y="214" width="80" height="8" rx="4" fill="#ffd1e8"/>
+    <rect x="184" y="244" width="170" height="8" rx="4" fill="#ffd1e8"/>
+    <rect x="184" y="274" width="96" height="8" rx="4" fill="#ffd1e8"/>
+    <rect x="136" y="304" width="60" height="8" rx="4" fill="#7fd6ff"/>
+    <rect x="204" y="300" width="4" height="16" fill="#ffffff"/>
+  </g>
+  <!-- связь редактора с ассистентом -->
+  <path d="M520 250 C 580 250, 590 200, 640 200" fill="none" stroke="#b9a8ff" stroke-width="3" stroke-dasharray="8 8"/>
+  <circle cx="520" cy="250" r="7" fill="#ff9ecf"/>
+  <!-- ассистент: пузырь чата и искры -->
+  <path d="M640 120 h220 a16 16 0 0 1 16 16 v110 a16 16 0 0 1 -16 16 h-150 l-34 30 v-30 h-36 a16 16 0 0 1 -16 -16 v-110 a16 16 0 0 1 16 -16 z" fill="#2f2560" stroke="#e6e0ff" stroke-width="2"/>
+  <g fill="#e6e0ff"><rect x="664" y="150" width="150" height="8" rx="4"/><rect x="664" y="178" width="180" height="8" rx="4" fill-opacity=".7"/><rect x="664" y="206" width="120" height="8" rx="4" fill-opacity=".7"/></g>
+  <path d="M860 52 l10 26 26 10 -26 10 -10 26 -10 -26 -26 -10 26 -10 z" fill="#ff9ecf"/>
+  <path d="M812 70 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5 z" fill="#7fd6ff"/>
+  <path d="M900 300 l6 15 15 6 -15 6 -6 15 -6 -15 -15 -6 15 -6 z" fill="#e6e0ff"/>
+</svg>
