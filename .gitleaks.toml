@@ -1,8 +1,8 @@
-# gitleaks: стандартные правила + исключение заведомо небезопасного значения по умолчанию,
-# которое тесты и документация используют как пример запрещённого в production секрета.
+# gitleaks: стандартные правила + исключения заведомо фейковых значений из тестов и документации:
+# небезопасный секрет по умолчанию (пример запрещённого в production) и подставной ключ ИИ из .env.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "known insecure default secret used in tests/docs as a negative example"
-regexes = ['''secretkey1234567890''']
+description = "fake values used in tests/docs: insecure default secret, stub AI key"
+regexes = ['''secretkey1234567890''', '''env-key-123456789''']
