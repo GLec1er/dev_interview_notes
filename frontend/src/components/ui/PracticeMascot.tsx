@@ -1,58 +1,22 @@
-import { type MutableRefObject, useEffect, useId, useRef, useState } from 'react';
-import { Box, Button, ClickAwayListener, Dialog, DialogContent, DialogTitle, Grow, IconButton, Popper, Stack, Typography } from '@mui/material';
-import { ArrowForward, Close, Loop } from '@mui/icons-material';
-import { Link as RouterLink, useLocation } from 'react-router-dom';
+import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { Box, Button, ClickAwayListener, Grow, Popper, Typography } from '@mui/material';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
 import { useTokens } from '../../theme/tokens';
 import { bitMove, useBitHosted, useBitPose, useBitVoice } from './bitVoice';
 import type { BitTone } from './bitVoice';
 import { BitAvatar } from './BitAvatar';
 import { useBitSenses } from './bitSenses';
+import { BitDialog } from './BitDialog';
+import type { BitSection } from './BitDialog';
 
-type TipSet = [string, string];
-
-const tips = {
-  home: [
-    'Начните с одного вопроса. Сформулируйте ответ своими словами и только потом откройте разбор.',
-    'Если сложно выбрать тему, возьмите ту, которую давно не повторяли. Одного вопроса достаточно, чтобы начать.',
-  ],
-  questions: [
-    'Выберите одну тему и ответьте на вопрос вслух. Так легче заметить, где в объяснении не хватает связки.',
-    'Застряли? Придумайте самый маленький пример и разберите его вручную.',
-  ],
-  question: [
-    'Перед разбором попробуйте дать короткий ответ: что происходит, почему и на каком примере это видно.',
-    'После разбора закройте ответ и перескажите суть. Один честный повтор полезнее нескольких быстрых просмотров.',
-  ],
-  companies: [
-    'Откройте компанию, которая вам интересна. Сначала попробуйте ответить на один вопрос без подсказок.',
-    'Вопросы компаний помогают познакомиться с форматом. Отмечайте темы, которые хочется повторить отдельно.',
-  ],
-  interview: [
-    'Объясняйте ход мысли вслух. Если не знаете ответ сразу, начните с того, что уже понятно.',
-    'Назовите одно допущение и проверьте его на примере. Это даст вам следующую точку опоры.',
-  ],
-  roadmap: [
-    'Откройте текущий шаг и возьмите первый незавершённый вопрос. Остальные подождут.',
-    'Если тема уже знакома, проверьте её одним вопросом. Если вспоминается тяжело, останьтесь на этом шаге.',
-  ],
-  favorites: [
-    'Сохранил вопрос «Что такое кэш?». Если забуду, знаю, где искать.',
-    'Вернитесь к сохранённому вопросу и попробуйте ответить без подсказки.',
-  ],
-  account: [
-    'Войдите в аккаунт, чтобы сохранять прогресс. На главной можно попробовать демовопрос без входа.',
-    'После входа начните с одной темы и одного вопроса. Маленький шаг тоже считается.',
-  ],
-} satisfies Record<string, TipSet>;
-
-function getSection(pathname: string) {
+function getSection(pathname: string): BitSection {
   if (pathname.startsWith('/questions/')) return 'question';
   if (pathname === '/questions') return 'questions';
   if (pathname === '/favorites') return 'favorites';
   if (pathname.includes('/interview/')) return 'interview';
   if (pathname.startsWith('/companies')) return 'companies';
-  if (pathname === '/roadmap') return 'roadmap';
+  if (pathname.startsWith('/roadmap')) return 'roadmap';
   if (['/login', '/register', '/forgot-password'].includes(pathname)) return 'account';
   return 'home';
 }
@@ -68,11 +32,9 @@ const comments = [
 ];
 
 const MascotPanel = ({ pathname, selfRef }: { pathname: string; selfRef: MutableRefObject<HTMLElement | null> }) => {
-  const titleId = useId();
   const { isAuthenticated } = useAuth();
   const { c, shadow } = useTokens();
   const [open, setOpen] = useState(false);
-  const [alternate, setAlternate] = useState(false);
   const [commentIndex, setCommentIndex] = useState(0);
   const section = getSection(pathname);
   // Реплики (bitSay) показываются облачком под Битом; сказанное до перехода на страницу не повторяем.
@@ -101,9 +63,6 @@ const MascotPanel = ({ pathname, selfRef }: { pathname: string; selfRef: Mutable
   }, []);
 
   const comment = mood === 'sleeping' ? 'Сплю… тапни, если что' : mood === 'thinking' ? 'Думаю…' : mood === 'listening' ? 'Слушаю…' : comments[commentIndex];
-  const keepPracticing = section === 'questions' || section === 'roadmap' || section === 'interview';
-  const to = section === 'account' ? '/' : isAuthenticated ? '/questions' : '/register';
-  const action = section === 'account' ? 'К демовопросу' : isAuthenticated ? 'К вопросам' : 'Начать подготовку';
 
   return (
     <>
@@ -138,7 +97,7 @@ const MascotPanel = ({ pathname, selfRef }: { pathname: string; selfRef: Mutable
           </Typography>
         </Box>
       </Button>
-      <Box component="span" role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+      <Box component="span" role="status" aria-live="polite" sx={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
         {said ? `Бит: ${said.text}` : ''}
       </Box>
       <Popper open={Boolean(said) && Boolean(anchor)} anchorEl={anchor} placement="bottom-end" transition sx={{ zIndex: (t) => t.zIndex.appBar + 1 }}
@@ -185,55 +144,7 @@ const MascotPanel = ({ pathname, selfRef }: { pathname: string; selfRef: Mutable
           </Grow>
         )}
       </Popper>
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        aria-labelledby={titleId}
-        fullWidth
-        maxWidth="xs"
-        sx={{ '& .MuiDialog-container': { alignItems: { xs: 'flex-end', sm: 'flex-start' }, justifyContent: { xs: 'center', sm: 'flex-end' } } }}
-        slotProps={{
-          paper: {
-            sx: {
-              m: { xs: 1.5, md: 3 }, mt: { sm: 9 }, width: { xs: 'calc(100% - 24px)', md: 390 },
-              border: `1px solid ${c.borderStrong}`, borderRadius: '20px',
-              background: c.surface, boxShadow: shadow.lg,
-            },
-          },
-        }}
-      >
-        <DialogTitle id={titleId} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
-          <BitAvatar height={52} />
-          Бит
-          <IconButton aria-label="Закрыть подсказку" onClick={() => setOpen(false)} sx={{ ml: 'auto' }}>
-            <Close />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent>
-          <Typography variant="caption" sx={{ mb: 1, display: 'block', color: c.accent }}>{comment}</Typography>
-          <Typography aria-live="polite" color="text.secondary">
-            {tips[section][alternate ? 1 : 0]}
-          </Typography>
-          <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', mt: 2, gap: 1 }}>
-            {keepPracticing ? (
-              <Button variant="contained" onClick={() => setOpen(false)}>Продолжить</Button>
-            ) : (
-              <Button
-                component={RouterLink}
-                to={to}
-                variant="contained"
-                endIcon={<ArrowForward />}
-                onClick={() => setOpen(false)}
-              >
-                {action}
-              </Button>
-            )}
-            <Button startIcon={<Loop />} onClick={() => setAlternate((previous) => !previous)}>
-              Другой совет
-            </Button>
-          </Stack>
-        </DialogContent>
-      </Dialog>
+      <BitDialog open={open} onClose={() => setOpen(false)} section={section} isAuthenticated={isAuthenticated} />
     </>
   );
 };
