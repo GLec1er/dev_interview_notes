@@ -3,7 +3,7 @@ import type { BitTone } from '../ui/bitVoice';
 import { plural } from '../../utils/difficulty';
 import type { Question } from '../../types';
 import type { InterviewSession, SelfMark } from './session';
-import { STRONG_SCORE } from './session';
+import { isAnswered, scoreOf, STRONG_SCORE } from './session';
 
 /** Реплики Бита-интервьюера. */
 
@@ -55,6 +55,35 @@ export const reviewLine = (score: number): Line =>
         ? { tone: 'focus', text: `${score}/10. База есть, но интервьюер копнул бы глубже — смотри «Чего не хватает».` }
         : { tone: 'fire', text: `${score}/10. Не расстраивайся: открой эталон и попробуй ещё раз своими словами.` };
 
+/** Вопрос-конструктор: объявляем формат вместо обычной подсказки по сложности. */
+export const buildQuestionLine = (index: number, total: number, revisit: boolean): Line => {
+  const head = `Вопрос ${index + 1} из ${total}.`;
+  if (revisit) return { tone: 'calm', text: `${head} Возвращаемся к сборке.` };
+  return {
+    tone: 'focus',
+    text: `${head} ${pickLine('build:start', [
+      'Тут конструктор: собери алгоритм из блоков. Следи за порядком и вложенностью, лишние блоки не бери.',
+      'Задание-конструктор. Сначала что завести до цикла, потом тело цикла — с отступом.',
+    ])}`,
+  };
+};
+
+export const BUILD_SILENCE_LINES = [
+  'С чего начинается алгоритм? Найди блок, который нужен до цикла.',
+  'Тело цикла сдвигается вправо: кнопка с отступом или Alt+→.',
+  'Не всё в блоках нужно: пара шагов там для отвода глаз.',
+];
+
+/** Сборка проверена по эталону. */
+export const buildLine = (score: number): Line =>
+  score >= 9
+    ? { tone: 'cheer', text: `${score}/10! Алгоритм собран как по учебнику.` }
+    : score >= STRONG_SCORE
+      ? { tone: 'cheer', text: `${score}/10 — почти идеально. Посмотри, какая строка подвела.` }
+      : score >= 5
+        ? { tone: 'focus', text: `${score}/10. Каркас верный, но порядок или вложенность хромают — смотри пометки.` }
+        : { tone: 'fire', text: `${score}/10. Открой эталон и пройди алгоритм по шагам, потом соберём ещё раз.` };
+
 export const REVIEW_FAILED: Line = { tone: 'calm', text: 'ИИ не ответил. Оцени себя сам — это тоже считается.' };
 
 /** Эталон открыт до ответа: вопрос не засчитан. */
@@ -69,8 +98,8 @@ export const DICTATION_LINE: Line = { tone: 'focus', text: 'Слушаю! Гов
 
 export const resultsLine = (session: InterviewSession): Line => {
   const results = session.ids.map((id) => session.results[id]);
-  const answered = results.filter((r) => r?.answer?.trim() || r?.self).length;
-  const strong = results.filter((r) => r?.self === 'knew' || (r?.review && r.review.score >= STRONG_SCORE)).length;
+  const answered = results.filter(isAnswered).length;
+  const strong = results.filter((r) => r?.self === 'knew' || (scoreOf(r) ?? 0) >= STRONG_SCORE).length;
   const total = session.ids.length;
   if (!answered) return { tone: 'calm', text: 'Ни одного ответа — ничего, такое собеседование тоже чему-то учит. Попробуем ещё раз?' };
   if (strong === total) return { tone: 'cheer', text: `Все ${total} — уверенно. Оффер почти в кармане!` };

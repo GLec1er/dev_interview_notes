@@ -195,7 +195,7 @@ export interface CompanyListResponse {
 }
 
 // Content block types
-export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram';
+export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram' | 'constructor';
 export type ProgrammingLanguage = 'python' | 'sql' | 'bash' | 'html' | 'css' | 'json' | 'yaml' | 'markdown' | 'text' | 'other';
 
 interface BlockBase {
@@ -224,6 +224,26 @@ export interface DiagramBlock extends BlockBase {
   data?: { code?: string; caption?: string };
 }
 
+/** Кусок задания-конструктора: в вопросе — без порядка и вложенности. */
+export interface ConstructorPiece {
+  id: string;
+  text: string;
+}
+
+/** Шаг эталона конструктора: позиция задаётся порядком в списке, indent — вложенность (0..3). */
+export interface ConstructorStep extends ConstructorPiece {
+  indent: number;
+}
+
+/**
+ * Задание-конструктор: кандидат собирает алгоритм из блоков.
+ * В вопросе лежат перемешанные куски (pieces), в эталонном ответе — решение (solution).
+ */
+export interface ConstructorBlock extends BlockBase {
+  type: 'constructor';
+  data?: { kind: 'sequence'; mode?: 'replace'; prompt?: string; pieces?: ConstructorPiece[]; solution?: ConstructorStep[] };
+}
+
 /** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
 export interface ContentBlock {
   type: ContentType;
@@ -234,12 +254,17 @@ export interface ContentBlock {
     url?: string;
     alt?: string;
     caption?: string;
+    kind?: 'sequence';
+    mode?: 'replace';
+    prompt?: string;
+    pieces?: ConstructorPiece[];
+    solution?: ConstructorStep[];
   };
   order?: number;
 }
 
 /** Строгая форма блока для новых компонентов и сгенерированных типов (union по type). */
-export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock;
+export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock | ConstructorBlock;
 
 export const isCodeBlock = (b: ContentBlock): b is ContentBlock & { type: 'code' } =>
   b.type === 'code';

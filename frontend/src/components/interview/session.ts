@@ -1,4 +1,5 @@
 import type { AIReview, MasteryLevel, Question } from '../../types';
+import type { PlacedStep, StepMark } from './constructor/sequence';
 
 /** Уровень по вопросу: ставит ИИ, сам кандидат — только если ИИ недоступен. */
 export type SelfMark = 'knew' | 'partial' | 'missed';
@@ -15,7 +16,24 @@ export interface QuestionResult {
   self?: SelfMark;
   /** Эталон открыт до оценки: вопрос засчитан как «Не прошёл», проверка ИИ закрыта. */
   revealed?: boolean;
+  /** Задание-конструктор: собранный порядок, после сдачи — балл и пометки строк. */
+  build?: BuildResult;
 }
+
+export interface BuildResult {
+  order: PlacedStep[];
+  /** Балл 0..10 фиксируется первой сдачей: перебором порядок не подобрать. */
+  score?: number;
+  marks?: StepMark[];
+  missing?: string[];
+}
+
+/** Балл по вопросу: оценка ИИ или балл сборки конструктора. */
+export const scoreOf = (result: QuestionResult | undefined): number | undefined => result?.review?.score ?? result?.build?.score;
+
+/** На вопрос ответили: есть текст, оценка или начатая сборка. */
+export const isAnswered = (result: QuestionResult | undefined) =>
+  Boolean(result?.answer?.trim() || result?.self || result?.build?.order.length);
 
 export interface InterviewOptions {
   /** 0 — все подходящие вопросы. */
@@ -98,23 +116,24 @@ export type Outcome = 'strong' | 'ok' | 'weak' | 'skipped';
 
 /** Итог по вопросу: оценка ИИ важнее самооценки. */
 export const outcomeOf = (result: QuestionResult | undefined): Outcome => {
-  if (result?.revealed && !result.review) return 'weak';
-  if (result?.review) {
-    if (result.review.score >= STRONG_SCORE) return 'strong';
-    return result.review.score >= WEAK_SCORE ? 'ok' : 'weak';
+  const score = scoreOf(result);
+  if (result?.revealed && score === undefined) return 'weak';
+  if (score !== undefined) {
+    if (score >= STRONG_SCORE) return 'strong';
+    return score >= WEAK_SCORE ? 'ok' : 'weak';
   }
   if (result?.self === 'knew') return 'strong';
   if (result?.self === 'partial') return 'weak';
   if (result?.self === 'missed') return 'weak';
-  return result?.answer.trim() ? 'ok' : 'skipped';
+  return isAnswered(result) ? 'ok' : 'skipped';
 };
 
 export const summarize = (session: InterviewSession) => {
   const results = session.ids.map((id) => ({ id, result: session.results[id], outcome: outcomeOf(session.results[id]) }));
-  const scores = results.map((r) => r.result?.review?.score).filter((s): s is number => typeof s === 'number');
+  const scores = results.map((r) => scoreOf(r.result)).filter((s): s is number => typeof s === 'number');
   return {
     results,
-    answered: results.filter((r) => r.result?.answer.trim() || r.result?.self).length,
+    answered: results.filter((r) => isAnswered(r.result)).length,
     reviewed: scores.length,
     average: scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null,
     weakIds: results.filter((r) => r.outcome === 'weak' || r.outcome === 'skipped').map((r) => r.id),

@@ -44,6 +44,8 @@ class ContentType(str, Enum):
     WARNING = "warning"
     IMAGE = "image"
     DIAGRAM = "diagram"
+    # Задание-конструктор: кандидат собирает решение из блоков (см. app/content/loader.py BuildTask)
+    CONSTRUCTOR = "constructor"
 
 
 class ProgrammingLanguage(str, Enum):

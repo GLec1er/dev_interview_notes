@@ -17,17 +17,28 @@ const HOW_TO = ['Суть в одной фразе', 'Как это устрое
 const sourceOf = (result: QuestionResult | undefined) =>
   result?.review
     ? `Оценка ИИ: ${result.review.score}/10`
-    : result?.revealed
+    : result?.build?.score !== undefined
+      ? `Сборка: ${result.build.score}/10`
+      : result?.revealed
       ? 'Подсмотрен эталон'
       : result?.self
         ? 'Своя оценка'
         : null;
 
+/** Для конструктора шкала та же, но за баллом стоит сравнение с эталонной сборкой. */
+const BUILD_SCALE: Record<MasteryLevel, string> = {
+  passed: 'Порядок верный, максимум одна ошибка',
+  partial: 'Каркас есть, но порядок или вложенность хромают',
+  failed: 'Много ошибок, лишние блоки или подсмотренный эталон',
+};
+
+const BUILD_HOW_TO = ['Что нужно до цикла', 'Заголовок цикла или условия', 'Тело — с отступом вправо', 'Лишние блоки не брать'];
+
 /**
  * Шкала собеседования сбоку от вопроса: какие уровни можно получить и за что.
  * Полученный уровень подсвечивается, но выставляет его ИИ, а не кандидат.
  */
-export const GradeScale = ({ result, aiAvailable }: { result: QuestionResult | undefined; aiAvailable: boolean }) => {
+export const GradeScale = ({ result, aiAvailable, build = false }: { result: QuestionResult | undefined; aiAvailable: boolean; build?: boolean }) => {
   const { c } = useTokens();
   const color = useMasteryColor();
   const current = result?.self ? SELF_TO_LEVEL[result.self] : null;
@@ -59,23 +70,28 @@ export const GradeScale = ({ result, aiAvailable }: { result: QuestionResult | u
                     <Typography sx={{ fontSize: '.875rem', fontWeight: 650, color: active ? fg : c.text }}>{MASTERY_LABEL[level]}</Typography>
                     <Typography sx={{ fontSize: '.75rem', fontVariantNumeric: 'tabular-nums', color: c.textMuted, flexShrink: 0 }}>{SCALE[level].range}</Typography>
                   </Stack>
-                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{SCALE[level].hint}</Typography>
+                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{build ? BUILD_SCALE[level] : SCALE[level].hint}</Typography>
                 </Box>
               </Box>
             );
           })}
         </Stack>
         <Typography role="status" variant="caption" component="p" sx={{ mt: 1.25, color: source ? c.text : c.textMuted, fontWeight: source ? 600 : 400 }}>
-          {source ?? (aiAvailable ? 'Оценку поставит ИИ, когда сдадите ответ.' : 'ИИ недоступен — оцените ответ сами под полем ответа.')}
+          {source ??
+            (build
+              ? 'Балл посчитается по эталону сразу после сдачи сборки.'
+              : aiAvailable
+                ? 'Оценку поставит ИИ, когда сдадите ответ.'
+                : 'ИИ недоступен — оцените ответ сами под полем ответа.')}
         </Typography>
       </Box>
 
       <Box component="section" aria-label="Как отвечать" sx={{ p: 2, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
         <Typography variant="overline" component="h2" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.6, mb: 1 }}>
-          Как отвечать
+          {build ? 'Как собирать' : 'Как отвечать'}
         </Typography>
         <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none', counterReset: 'step' }}>
-          {HOW_TO.map((step) => (
+          {(build ? BUILD_HOW_TO : HOW_TO).map((step) => (
             <Box
               component="li"
               key={step}
