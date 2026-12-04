@@ -11,10 +11,13 @@ from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
 from app.repositories.question import visible_questions_clause
 
 
-async def get_progress_ids(session: AsyncSession, user: User) -> tuple[list[UUID], list[UUID]]:
-    """(completed_ids, favorite_ids) только по вопросам, видимым пользователю."""
+async def get_progress_ids(session: AsyncSession, user: User) -> dict[str, list[UUID]]:
+    """Идентификаторы по степени знания и избранное, только по вопросам, видимым пользователю.
+
+    Ключи: ``passed``, ``partial``, ``failed``, ``favorite``.
+    """
     completed = (
-        select(literal("c").label("kind"), QuestionCompletion.question_id.label("qid"))
+        select(QuestionCompletion.level.label("kind"), QuestionCompletion.question_id.label("qid"))
         .join(Question, Question.id == QuestionCompletion.question_id)
         .where(QuestionCompletion.user_id == user.id, visible_questions_clause(user))
     )
@@ -24,7 +27,7 @@ async def get_progress_ids(session: AsyncSession, user: User) -> tuple[list[UUID
         .where(QuestionFavorite.user_id == user.id, visible_questions_clause(user))
     )
     rows = (await session.execute(union_all(completed, favorites))).all()
-    return (
-        [qid for kind, qid in rows if kind == "c"],
-        [qid for kind, qid in rows if kind == "f"],
-    )
+    result: dict[str, list[UUID]] = {"passed": [], "partial": [], "failed": [], "favorite": []}
+    for kind, qid in rows:
+        result["favorite" if kind == "f" else kind].append(qid)
+    return result

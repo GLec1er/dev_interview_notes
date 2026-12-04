@@ -9,7 +9,7 @@ interviewbox.ru {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=()"
 		# Report-Only first: watch the browser console for violations, then switch to
 		# Content-Security-Policy. The sha256 is the inline theme script in frontend/index.html;
 		# recompute it if that script changes.

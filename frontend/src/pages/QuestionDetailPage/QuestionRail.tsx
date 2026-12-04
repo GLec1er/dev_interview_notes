@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
-import { Box, Button, CircularProgress, IconButton, Stack, Switch, Tooltip, Typography, alpha } from '@mui/material';
+import { Box, Button, IconButton, Stack, Switch, Tooltip, Typography } from '@mui/material';
 import {
   ArrowForward as ArrowForwardIcon,
   Bookmark as BookmarkIcon,
   BookmarkBorder as BookmarkBorderIcon,
-  CheckCircle as CheckCircleIcon,
   LinkRounded as LinkIcon,
-  RadioButtonUnchecked as RadioButtonUncheckedIcon,
 } from '@mui/icons-material';
 import { fonts, layout, radius, useTokens } from '../../theme/tokens';
 import { scrollToId } from './hooks';
 import type { QuestionActionsProps } from './QuestionActions';
+import { MasteryButton } from '../../components/ui/Mastery';
 
 export interface RailOutlineItem {
   id: string;
@@ -50,9 +49,9 @@ interface QuestionRailProps extends QuestionActionsProps {
 }
 
 export const QuestionRail = ({
-  isCompleted,
+  level,
   completionLoading,
-  onToggleCompletion,
+  onSetLevel,
   isBookmarked,
   onToggleBookmark,
   onShare,
@@ -76,23 +75,15 @@ export const QuestionRail = ({
     >
       <Box sx={{ p: 1.5, border: `1px solid ${c.border}`, borderRadius: `${radius.xl}px`, bgcolor: c.surface, boxShadow: shadow.sm }}>
         <Stack spacing={1}>
-          <Button
-            fullWidth
-            variant="outlined"
-            onClick={onToggleCompletion}
+          <MasteryButton
+            level={level}
+            onSelect={onSetLevel}
             disabled={completionLoading}
-            aria-pressed={isCompleted}
-            startIcon={
-              completionLoading ? <CircularProgress size={14} color="inherit" /> : isCompleted ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />
-            }
-            sx={[
-              { justifyContent: 'flex-start', minHeight: 40 },
-              isCompleted && { color: c.success, borderColor: alpha(c.success, 0.45), bgcolor: c.successSoft, '&:hover': { borderColor: c.success, bgcolor: c.successSoft } },
-            ]}
+            loading={completionLoading}
+            sx={{ width: '100%', justifyContent: 'flex-start', minHeight: 40 }}
           >
-            {isCompleted ? 'Выполнено' : 'Отметить выполненным'}
             <Hint k="D" />
-          </Button>
+          </MasteryButton>
           <Stack direction="row" spacing={1}>
             <Button
               variant="outlined"

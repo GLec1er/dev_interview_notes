@@ -1,18 +1,18 @@
-import { Box, Button, CircularProgress, IconButton, Stack, Tooltip, alpha } from '@mui/material';
+import { Box, Button, IconButton, Stack, Tooltip, alpha } from '@mui/material';
 import {
   ArrowForward as ArrowForwardIcon,
   Bookmark as BookmarkIcon,
   BookmarkBorder as BookmarkBorderIcon,
-  CheckCircle as CheckCircleIcon,
   LinkRounded as LinkIcon,
-  RadioButtonUnchecked as RadioButtonUncheckedIcon,
 } from '@mui/icons-material';
+import { MasteryButton } from '../../components/ui/Mastery';
 import { useTokens } from '../../theme/tokens';
+import type { MasteryLevel } from '../../types';
 
 export interface QuestionActionsProps {
-  isCompleted: boolean;
+  level: MasteryLevel | null;
   completionLoading: boolean;
-  onToggleCompletion: () => void;
+  onSetLevel: (level: MasteryLevel | null) => void;
   isBookmarked: boolean;
   onToggleBookmark: () => void;
   onShare: () => void;
@@ -21,45 +21,26 @@ export interface QuestionActionsProps {
   onAll: () => void;
 }
 
-const useActionStyles = (isCompleted: boolean) => {
+const useActionStyles = () => {
   const { c } = useTokens();
-  return {
-    c,
-    completedSx: isCompleted
-      ? { color: c.success, borderColor: alpha(c.success, 0.4), '&:hover': { borderColor: c.success } }
-      : {},
-    squareSx: { width: 40, height: 40, flexShrink: 0, border: `1px solid ${c.border}` },
-  };
-};
-
-const CompletionIcon = ({ loading, completed }: { loading: boolean; completed: boolean }) => {
-  if (loading) return <CircularProgress size={14} color="inherit" />;
-  return completed ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />;
+  return { c, squareSx: { width: 40, height: 40, flexShrink: 0, border: `1px solid ${c.border}` } };
 };
 
 export const DesktopActions = ({
-  isCompleted,
+  level,
   completionLoading,
-  onToggleCompletion,
+  onSetLevel,
   isBookmarked,
   onToggleBookmark,
   onShare,
   hasNext,
   onNext,
 }: QuestionActionsProps) => {
-  const { c, completedSx, squareSx } = useActionStyles(isCompleted);
+  const { c, squareSx } = useActionStyles();
 
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ display: { xs: 'none', md: 'flex', lg: 'none' }, mt: 3 }}>
-      <Button
-        variant="outlined"
-        onClick={onToggleCompletion}
-        disabled={completionLoading}
-        startIcon={<CompletionIcon loading={completionLoading} completed={isCompleted} />}
-        sx={completedSx}
-      >
-        {isCompleted ? 'Выполнено' : 'Отметить выполненным'}
-      </Button>
+      <MasteryButton level={level} onSelect={onSetLevel} disabled={completionLoading} loading={completionLoading} />
       <Button
         variant="outlined"
         onClick={onToggleBookmark}
@@ -84,9 +65,9 @@ export const DesktopActions = ({
 
 /** Липкая панель внизу колонки: остаётся у нижнего края экрана, а в конце страницы встаёт перед футером. */
 export const MobileActionBar = ({
-  isCompleted,
+  level,
   completionLoading,
-  onToggleCompletion,
+  onSetLevel,
   isBookmarked,
   onToggleBookmark,
   onShare,
@@ -94,7 +75,7 @@ export const MobileActionBar = ({
   onNext,
   onAll,
 }: QuestionActionsProps) => {
-  const { c, completedSx, squareSx } = useActionStyles(isCompleted);
+  const { c, squareSx } = useActionStyles();
 
   return (
     <Box
@@ -115,15 +96,14 @@ export const MobileActionBar = ({
         borderTop: `1px solid ${c.border}`,
       }}
     >
-      <Button
-        variant="outlined"
-        onClick={onToggleCompletion}
+      <MasteryButton
+        level={level}
+        onSelect={onSetLevel}
         disabled={completionLoading}
-        startIcon={<CompletionIcon loading={completionLoading} completed={isCompleted} />}
-        sx={{ flex: 1, minWidth: 0, minHeight: 40, ...completedSx }}
-      >
-        {isCompleted ? 'Выполнено' : 'Отметить'}
-      </Button>
+        loading={completionLoading}
+        emptyLabel="Отметить"
+        sx={{ flex: 1, minWidth: 0, minHeight: 40 }}
+      />
       <IconButton
         aria-label={isBookmarked ? 'Убрать из избранного' : 'В избранное'}
         aria-pressed={isBookmarked}

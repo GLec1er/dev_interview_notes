@@ -1,4 +1,5 @@
 from app.db.models.ai_review import AIReview
+from app.db.models.ai_settings import AISettingsRow
 from app.db.models.auth import AdminAuditLog, Feedback, PasswordResetToken, User
 from app.db.models.base import Base
 from app.db.models.question import Answer, Category, Question, QuestionCompany
@@ -7,6 +8,7 @@ from app.db.models.question_utils import QuestionCompletion, QuestionFavorite
 __all__ = [
     "Base",
     "AIReview",
+    "AISettingsRow",
     "User",
     "AdminAuditLog",
     "Feedback",

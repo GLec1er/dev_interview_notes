@@ -14,6 +14,8 @@ import {
   Typography,
 } from '@mui/material';
 import { AutoAwesomeOutlined as AIIcon, PlayArrow as PlayArrowIcon, Replay as ReplayIcon } from '@mui/icons-material';
+import { Link as RouterLink } from 'react-router-dom';
+import { useAuth } from '../../context/auth-context';
 import { plural } from '../../utils/difficulty';
 import { radius, useTokens } from '../../theme/tokens';
 import type { AIReviewStatus, Question } from '../../types';
@@ -33,6 +35,7 @@ interface InterviewSetupProps {
 /** Параметры собеседования: сколько вопросов, в каком порядке, какие. */
 export const InterviewSetup = ({ questions, completed, ai, current, onStart, onResume }: InterviewSetupProps) => {
   const { c } = useTokens();
+  const isAdmin = Boolean(useAuth().user?.is_admin);
   const hasNew = questions.some((q) => !completed.has(q.id));
   const [options, setOptions] = useState<InterviewOptions>(() => ({ ...(current?.options ?? DEFAULT_OPTIONS), onlyNew: hasNew && (current?.options.onlyNew ?? true) }));
   const available = useMemo(() => eligibleQuestions(questions, options, completed).length, [questions, options, completed]);
@@ -119,6 +122,14 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
               : ai.enabled
                 ? `ИИ-проверка включена: осталось ${remaining} из ${ai.daily_limit} на сегодня`
                 : 'ИИ-проверка не настроена: оценивайте ответы сами по эталону'}
+            {ai && !ai.enabled && isAdmin && (
+              <>
+                {' · '}
+                <Typography component={RouterLink} to="/admin/ai" variant="body2" sx={{ color: c.accent }}>
+                  Настроить
+                </Typography>
+              </>
+            )}
           </Typography>
         </Stack>
 

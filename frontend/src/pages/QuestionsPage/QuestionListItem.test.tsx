@@ -27,108 +27,97 @@ const question = {
   companies: [],
 } as unknown as Question;
 
-describe('QuestionListItem completion toggle', () => {
-  it('updates optimistically on a double click and settles on the right final state', async () => {
-    const server_completed = new Set<string>();
-    const calls: string[] = [];
-    // POST answers only when the test releases it, so the optimistic state is checked while the request is in flight
-    let releasePost: () => void = () => {};
-    const postGate = new Promise<void>((r) => {
-      releasePost = r;
+const renderItem = (client: QueryClient) =>
+  render(
+    <TestQueryProvider client={client}>
+      <ThemeProvider>
+        <MuiThemeProvider theme={darkTheme}>
+          <AuthProvider>
+            <MemoryRouter>
+              <QuestionListItem question={question} categoryName="Python" />
+            </MemoryRouter>
+          </AuthProvider>
+        </MuiThemeProvider>
+      </ThemeProvider>
+    </TestQueryProvider>,
+  );
+
+const statusButton = (level: string) => screen.getByRole('button', { name: `Степень знания: ${level}. Изменить` });
+
+const pick = async (from: string, to: string) => {
+  fireEvent.click(statusButton(from));
+  fireEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^${to}`) }));
+};
+
+describe('QuestionListItem mastery', () => {
+  it('sets the level optimistically and sends requests of one question strictly in order', async () => {
+    const levels = new Map<string, string>();
+    const calls: (string | null)[] = [];
+    // первый PUT отвечает только когда тест его отпустит: оптимистичное состояние проверяется во время запроса
+    let releaseFirst: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      releaseFirst = r;
     });
     server.use(
       http.get(`${BASE}/auth/me`, () => HttpResponse.json({ id: 'u1', email: 'a@b.c' })),
       http.get(`${BASE}/me/progress`, () =>
-        HttpResponse.json({ completed_ids: [...server_completed], favorite_ids: [] }),
+        HttpResponse.json({
+          completed_ids: [...levels].filter(([, l]) => l === 'passed').map(([id]) => id),
+          partial_ids: [...levels].filter(([, l]) => l === 'partial').map(([id]) => id),
+          failed_ids: [],
+          favorite_ids: [],
+        }),
       ),
-      http.post(`${BASE}/questions/q1/complete`, async () => {
-        calls.push('POST');
-        await postGate;
-        server_completed.add('q1');
-        return HttpResponse.json({ success: true });
-      }),
-      http.delete(`${BASE}/questions/q1/complete`, async () => {
-        calls.push('DELETE');
-        await new Promise((r) => setTimeout(r, 30));
-        server_completed.delete('q1');
-        return HttpResponse.json({ success: true });
+      http.put(`${BASE}/questions/q1/mastery`, async ({ request }) => {
+        const { level } = (await request.json()) as { level: string | null };
+        calls.push(level);
+        if (calls.length === 1) await gate;
+        if (level) levels.set('q1', level);
+        else levels.delete('q1');
+        return HttpResponse.json({ question_id: 'q1', level });
       }),
     );
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <TestQueryProvider client={client}>
-        <ThemeProvider>
-          <MuiThemeProvider theme={darkTheme}>
-            <AuthProvider>
-              <MemoryRouter>
-                <QuestionListItem question={question} categoryName="Python" />
-              </MemoryRouter>
-            </AuthProvider>
-          </MuiThemeProvider>
-        </ThemeProvider>
-      </TestQueryProvider>,
-    );
+    renderItem(client);
+    await waitFor(() => expect(statusButton('Не отмечен')).toBeEnabled());
 
-    const button = await screen.findByRole('button', { name: 'Отметить выполненным' });
-    await waitFor(() => expect(button).toBeEnabled());
+    await pick('Не отмечен', 'Частично');
+    // уровень виден до ответа сервера
+    await waitFor(() => expect(statusButton('Частично')).toBeInTheDocument());
+    expect(levels.size).toBe(0);
 
-    fireEvent.click(button);
-    // оптимистичное состояние появляется до ответа сервера
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Снять отметку о выполнении' })).toHaveAttribute('aria-pressed', 'true'));
-    expect(server_completed.has('q1')).toBe(false);
+    await pick('Частично', 'Прошёл');
+    await waitFor(() => expect(statusButton('Прошёл')).toBeInTheDocument());
+    releaseFirst();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Снять отметку о выполнении' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Отметить выполненным' })).toHaveAttribute('aria-pressed', 'false'));
-    releasePost();
-
-    await waitFor(() => expect(calls).toEqual(['POST', 'DELETE']));
+    await waitFor(() => expect(calls).toEqual(['partial', 'passed']));
     await waitFor(() => expect(client.isMutating()).toBe(0));
     await waitFor(() => expect(client.getQueryState(keys.progress)?.isInvalidated).toBe(false));
-    // после синхронизации с сервером состояние осталось «не выполнено»
-    expect(client.getQueryData(keys.progress)).toEqual({ completed_ids: [], favorite_ids: [] });
-    expect(screen.getByRole('button', { name: 'Отметить выполненным' })).toHaveAttribute('aria-pressed', 'false');
+    expect(client.getQueryData(keys.progress)).toMatchObject({ completed_ids: ['q1'], partial_ids: [] });
+    expect(statusButton('Прошёл')).toBeInTheDocument();
   });
 
-  it('two synchronous clicks send POST then DELETE (never the same verb twice) and tolerate a 404 on DELETE', async () => {
-    const calls: string[] = [];
+  it('clears the mark with level null', async () => {
+    const calls: (string | null)[] = [];
     server.use(
       http.get(`${BASE}/auth/me`, () => HttpResponse.json({ id: 'u1', email: 'a@b.c' })),
-      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
-      http.post(`${BASE}/questions/q1/complete`, async () => {
-        calls.push('POST');
-        await new Promise((r) => setTimeout(r, 30));
-        return HttpResponse.json({ success: true });
-      }),
-      // сервер, у которого DELETE на не выставленную отметку отвечает 404
-      http.delete(`${BASE}/questions/q1/complete`, () => {
-        calls.push('DELETE');
-        return HttpResponse.json({ detail: 'not found' }, { status: 404 });
+      http.get(`${BASE}/me/progress`, () =>
+        HttpResponse.json({ completed_ids: [], partial_ids: [], failed_ids: calls.length ? [] : ['q1'], favorite_ids: [] }),
+      ),
+      http.put(`${BASE}/questions/q1/mastery`, async ({ request }) => {
+        const { level } = (await request.json()) as { level: string | null };
+        calls.push(level);
+        return HttpResponse.json({ question_id: 'q1', level });
       }),
     );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <TestQueryProvider client={client}>
-        <ThemeProvider>
-          <MuiThemeProvider theme={darkTheme}>
-            <AuthProvider>
-              <MemoryRouter>
-                <QuestionListItem question={question} categoryName="Python" />
-              </MemoryRouter>
-            </AuthProvider>
-          </MuiThemeProvider>
-        </ThemeProvider>
-      </TestQueryProvider>,
-    );
-    const button = await screen.findByRole('button', { name: 'Отметить выполненным' });
-    await waitFor(() => expect(button).toBeEnabled());
-    await waitFor(() => expect(client.getQueryData(keys.progress)).toBeDefined());
+    renderItem(client);
+    await waitFor(() => expect(statusButton('Не прошёл')).toBeEnabled());
 
-    fireEvent.click(button);
-    fireEvent.click(button);
-
-    await waitFor(() => expect(calls).toEqual(['POST', 'DELETE']));
+    await pick('Не прошёл', 'Снять отметку');
+    await waitFor(() => expect(calls).toEqual([null]));
     await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(client.getQueryData(keys.progress)).toEqual({ completed_ids: [], favorite_ids: [] });
+    expect(statusButton('Не отмечен')).toBeInTheDocument();
   });
 });

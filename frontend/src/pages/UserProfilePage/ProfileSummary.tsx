@@ -128,6 +128,11 @@ export const ProfileSummary = ({ user, stats, status }: ProfileSummaryProps) => 
       {status === 'ready' && stats && (
         <Stack spacing={2}>
           <ProgressRow label="Всего" done={stats.total_completed} total={stats.total} color={c.text} strong />
+          {(stats.total_partial > 0 || stats.total_failed > 0) && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: '-8px !important' }}>
+              Засчитаны только вопросы с отметкой «Прошёл». Частично: {stats.total_partial}, не прошёл: {stats.total_failed}
+            </Typography>
+          )}
           {DIFFICULTIES.map((d) => (
             <ProgressRow
               key={d}

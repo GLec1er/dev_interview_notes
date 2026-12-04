@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.loggers import log
 from app.db.models.question import Company, Question, QuestionCompany
-from app.db.models.question_utils import QuestionCompletion
+from app.db.models.question_utils import PASSED, QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.schemas.base import PaginationParams
 from app.schemas.company import CompanyCreate, CompanyUpdate
@@ -165,6 +165,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
                 and_(
                     QuestionCompletion.question_id == QuestionCompany.question_id,
                     QuestionCompletion.user_id == user_id,
+                    QuestionCompletion.level == PASSED,
                 ),
             )
             .where(QuestionCompany.company_id.in_(company_ids), Question.is_published == True)
@@ -179,7 +180,7 @@ class CompanyRepository(BaseRepository[Company, CompanyCreate, CompanyUpdate]):
             # Подзапрос для закрытых вопросов пользователя
             subquery = (
                 select(QuestionCompletion.question_id)
-                .where(QuestionCompletion.user_id == user_id)
+                .where(QuestionCompletion.user_id == user_id, QuestionCompletion.level == PASSED)
                 .subquery()
             )
 

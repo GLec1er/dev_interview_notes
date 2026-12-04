@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Container, FormControl, IconButton, InputLabel, LinearProgress, MenuItem, Select, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, FormControl, IconButton, InputLabel, LinearProgress, MenuItem, Select, Skeleton, Stack, Typography } from '@mui/material';
 import {
-  CheckCircle as CheckCircleIcon,
-  RadioButtonUnchecked as CheckCircleOutlineIcon,
   PlayArrowRounded as PlayArrowIcon,
   QuizOutlined as QuizIcon,
   SearchOff as SearchOffIcon,
@@ -12,8 +10,10 @@ import {
 import { isAxiosError } from 'axios';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { EmptyState, PageHeader, SearchInput } from '../components/ui';
-import { useCompany, useCompanyQuestions, useToggleCompletedWithCompanies } from '../queries/companies';
-import { useProgress } from '../queries/progress';
+import { useCompany, useCompanyQuestions } from '../queries/companies';
+import { useProgress, useSetMastery } from '../queries/progress';
+import { MasteryIconButton } from '../components/ui/Mastery';
+import type { MasteryLevel } from '../types';
 import { useTokens, wideFrame } from '../theme/tokens';
 import { getDifficultyColors, getDifficultyLabel } from '../utils/difficulty';
 import type { Question } from '../types';
@@ -29,7 +29,7 @@ export const CompanyQuestionsPage = () => {
   const companyQuery = useCompany(companyId);
   const questionsQuery = useCompanyQuestions(companyId);
   const progress = useProgress();
-  const toggleCompleted = useToggleCompletedWithCompanies();
+  const setMastery = useSetMastery();
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
   const [completionError, setCompletionError] = useState(false);
   const [search, setSearch] = useState('');
@@ -85,14 +85,13 @@ export const CompanyQuestionsPage = () => {
     navigate(`/companies/${companyId}/interview/setup`);
   };
 
-  const handleToggleCompletion = async (questionId: string) => {
-    const wasCompleted = completed.has(questionId);
+  const handleSetLevel = async (questionId: string, level: MasteryLevel | null) => {
     setPendingIds((prev) => ({ ...prev, [questionId]: true }));
     try {
-      await toggleCompleted.mutateAsync({ id: questionId, on: !wasCompleted });
+      await setMastery.mutateAsync({ id: questionId, level });
       setCompletionError(false);
     } catch (err) {
-      console.error('Failed to toggle completion:', err);
+      console.error('Failed to set mastery:', err);
       setCompletionError(true);
     } finally {
       setPendingIds((prev) => {
@@ -153,13 +152,11 @@ export const CompanyQuestionsPage = () => {
         <Box aria-hidden sx={{ display: { xs: 'none', sm: 'grid' }, gridTemplateColumns: 'minmax(0,1fr) 120px 58px', gap: 1.5, px: 2, py: 1, fontSize: '.75rem', color: c.textMuted, bgcolor: c.panelHead, borderBlock: `1px solid ${c.border}` }}><span>Вопрос</span><span>Сложность</span><span>Статус</span></Box>
         <Box ref={listRef} sx={{ minHeight: questions.length ? { xs: Math.max(6 * 60, reservedListHeight), sm: Math.max(6 * 44, reservedListHeight) } : 0 }}>
         {questions.length === 0 ? <EmptyState icon={<QuizIcon />} title="Нет доступных вопросов" description="Для этой компании вопросы пока не добавлены." /> : filteredQuestions.length === 0 ? <EmptyState compact icon={<SearchOffIcon />} title="Вопросы не найдены" description="Попробуйте изменить запрос." /> : visibleQuestions.map((question) => {
-          const isCompleted = completed.has(question.id);
-          const label = isCompleted ? 'Снять отметку «Выполнено»' : 'Отметить как выполненный';
           const color = getDifficultyColors(question.difficulty, mode).fg;
           return <Box key={question.id} sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr) 44px', sm: 'minmax(0,1fr) 120px 58px' }, gridTemplateAreas: { xs: '"title status" "difficulty status"', sm: '"title difficulty status"' }, alignItems: 'center', gap: { xs: .5, sm: 1.5 }, px: 2, py: { xs: .75, sm: .25 }, minHeight: { xs: 60, sm: 44 }, borderBottom: `1px solid ${c.border}`, '&:last-of-type': { borderBottom: 0 }, '&:hover': { bgcolor: c.surfaceHover } }}>
             <Box sx={{ gridArea: 'title', minWidth: 0 }}><Typography component={RouterLink} to={`/questions/${question.id}`} sx={{ color: c.text, fontSize: '.875rem', fontWeight: 650, textDecoration: 'none', overflowWrap: 'anywhere', '&:hover': { color: c.accent, textDecoration: 'underline' }, '&:focus-visible': { outline: `2px solid ${c.accent}`, outlineOffset: 3 } }}>{question.title}</Typography>{!commonCategory && question.category?.name && <Typography variant="caption" sx={{ display: 'block', color: c.textMuted }}>{question.category.name}</Typography>}</Box>
             <Stack direction="row" spacing={.75} alignItems="center" sx={{ gridArea: 'difficulty', color }}><Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'currentColor' }} /><Typography variant="caption">{getDifficultyLabel(question.difficulty)}</Typography></Stack>
-            <Tooltip title={label}><span style={{ gridArea: 'status', justifySelf: 'center' }}><IconButton aria-label={label} aria-pressed={isCompleted} onClick={() => handleToggleCompletion(question.id)} disabled={Boolean(pendingIds[question.id])} sx={{ width: 36, height: 36, color: isCompleted ? c.accent : c.textSubtle, '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 1 } }}>{isCompleted ? <CheckCircleIcon fontSize="small" /> : <CheckCircleOutlineIcon fontSize="small" />}</IconButton></span></Tooltip>
+            <Box sx={{ gridArea: 'status', justifySelf: 'center' }}><MasteryIconButton size={36} level={progress.levelOf(question.id)} disabled={Boolean(pendingIds[question.id]) || !progress.isSuccess} onSelect={(next) => void handleSetLevel(question.id, next)} /></Box>
           </Box>;
         })}
         </Box>

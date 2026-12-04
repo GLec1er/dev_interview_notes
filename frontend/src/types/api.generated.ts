@@ -24,6 +24,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Settings
+         * @description Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы)
+         */
+        get: operations["get_ai_settings_api_v1_admin_ai_settings_get"];
+        /**
+         * Update Ai Settings
+         * @description Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». Ключ хранится зашифрованным.
+         */
+        put: operations["update_ai_settings_api_v1_admin_ai_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai-settings/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Ai Settings
+         * @description Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует)
+         */
+        post: operations["test_ai_settings_api_v1_admin_ai_settings_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -303,7 +347,7 @@ export interface paths {
         };
         /**
          * Get My Progress
-         * @description Выполненные и избранные вопросы текущего пользователя (только видимые ему)
+         * @description Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые)
          */
         get: operations["get_my_progress_api_v1_me_progress_get"];
         put?: never;
@@ -658,6 +702,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/questions/{question_id}/mastery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Question Mastery
+         * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Идемпотентно.
+         */
+        put: operations["set_question_mastery_api_v1_questions__question_id__mastery_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/roadmaps/": {
         parameters: {
             query?: never;
@@ -946,6 +1010,85 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AIAdminSettings */
+        AIAdminSettings: {
+            /** Daily Limit Per User */
+            daily_limit_per_user: number;
+            /**
+             * Effective Enabled
+             * @description Проверка реально доступна пользователям
+             */
+            effective_enabled: boolean;
+            /**
+             * Enabled
+             * @description Переключатель в админке
+             */
+            enabled: boolean;
+            /** Env Daily Limit */
+            env_daily_limit: number;
+            /** Env Key Set */
+            env_key_set: boolean;
+            /** Env Model */
+            env_model: string;
+            /**
+             * Key Hint
+             * @description Последние символы ключа, например «…a1b2»
+             */
+            key_hint: string | null;
+            /** Key Set */
+            key_set: boolean;
+            /** Key Source */
+            key_source: ("admin" | "env") | null;
+            /**
+             * Key Unreadable
+             * @description Ключ из админки не расшифровывается (сменился SECRET_KEY)
+             */
+            key_unreadable: boolean;
+            /** Model */
+            model: string;
+            /** Models */
+            models: components["schemas"]["AIModelOption"][];
+            /** Updated At */
+            updated_at: string | null;
+            usage: components["schemas"]["AIUsage"];
+        };
+        /**
+         * AIAdminSettingsUpdate
+         * @description Частичное обновление: неотправленное поле не меняется, ``null`` — «как в окружении».
+         */
+        AIAdminSettingsUpdate: {
+            /**
+             * Api Key
+             * @description Новый ключ ProxyAPI
+             */
+            api_key?: string | null;
+            /**
+             * Clear Api Key
+             * @default false
+             */
+            clear_api_key: boolean;
+            /** Daily Limit Per User */
+            daily_limit_per_user?: number | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Model */
+            model?: string | null;
+        };
+        /** AIModelOption */
+        AIModelOption: {
+            /** Id */
+            id: string;
+            /**
+             * Price In Rub
+             * @description ₽ за 1 млн входных токенов
+             */
+            price_in_rub: number;
+            /**
+             * Price Out Rub
+             * @description ₽ за 1 млн выходных токенов
+             */
+            price_out_rub: number;
+        };
         /** AIReviewRequest */
         AIReviewRequest: {
             /**
@@ -990,6 +1133,38 @@ export interface components {
             model: string | null;
             /** Used Today */
             used_today: number;
+        };
+        /** AITestRequest */
+        AITestRequest: {
+            /**
+             * Api Key
+             * @description Проверить ещё не сохранённый ключ
+             */
+            api_key?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /** AITestResult */
+        AITestResult: {
+            /** Message */
+            message: string;
+            /** Model */
+            model: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** AIUsage */
+        AIUsage: {
+            /** Month Cost Rub */
+            month_cost_rub: string;
+            /** Month Reviews */
+            month_reviews: number;
+            /** Today Cost Rub */
+            today_cost_rub: string;
+            /** Today Failed */
+            today_failed: number;
+            /** Today Reviews */
+            today_reviews: number;
         };
         /**
          * AnswerCreate
@@ -1108,6 +1283,11 @@ export interface components {
             category_name: string;
             /** Completed Count */
             completed_count: number;
+            /**
+             * Partial Count
+             * @default 0
+             */
+            partial_count: number;
             /** Percentage */
             percentage: number;
             /** Total Count */
@@ -1473,10 +1653,20 @@ export interface components {
             total_completed: number;
             /** Total Easy */
             total_easy: number;
+            /**
+             * Total Failed
+             * @default 0
+             */
+            total_failed: number;
             /** Total Hard */
             total_hard: number;
             /** Total Medium */
             total_medium: number;
+            /**
+             * Total Partial
+             * @default 0
+             */
+            total_partial: number;
         };
         /**
          * DifficultyFacet
@@ -1667,14 +1857,41 @@ export interface components {
          */
         LevelCompanyInterview: "junior" | "middle" | "senior";
         /**
+         * MasteryRequest
+         * @description Степень знания вопроса; ``null`` — снять отметку («не выполнял»).
+         */
+        MasteryRequest: {
+            /**
+             * Level
+             * @description passed | partial | failed | null
+             */
+            level: ("passed" | "partial" | "failed") | null;
+        };
+        /** MasteryResponse */
+        MasteryResponse: {
+            /** Level */
+            level: ("passed" | "partial" | "failed") | null;
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+        };
+        /**
          * ProgressResponse
-         * @description Идентификаторы видимых пользователю вопросов, отмеченных выполненными и избранными.
+         * @description Идентификаторы видимых пользователю вопросов по степени знания и избранные.
+         *
+         *     ``completed_ids`` — «прошёл» (полный ответ); вопросов без отметки здесь нет.
          */
         ProgressResponse: {
             /** Completed Ids */
             completed_ids?: string[];
+            /** Failed Ids */
+            failed_ids?: string[];
             /** Favorite Ids */
             favorite_ids?: string[];
+            /** Partial Ids */
+            partial_ids?: string[];
         };
         /**
          * QuestionBySlugResponse
@@ -2566,6 +2783,92 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    get_ai_settings_api_v1_admin_ai_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAdminSettings"];
+                };
+            };
+        };
+    };
+    update_ai_settings_api_v1_admin_ai_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIAdminSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIAdminSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_ai_settings_api_v1_admin_ai_settings_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AITestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITestResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3938,6 +4241,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IsFavoritedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_question_mastery_api_v1_questions__question_id__mastery_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MasteryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MasteryResponse"];
                 };
             };
             /** @description Validation Error */

@@ -5,14 +5,20 @@ from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.ai_review import AIReviewRequest, AIReviewResponse, AIReviewStatus
-from app.services import ai_review
+from app.schemas.ai_settings import (
+    AIAdminSettings,
+    AIAdminSettingsUpdate,
+    AITestRequest,
+    AITestResult,
+)
+from app.services import ai_review, ai_settings
 from app.services.auth import CurrentActiveUser
 
 router = APIRouter(prefix=settings.app.api_prefix, tags=["AI review"])
@@ -22,6 +28,7 @@ _read_questions = require_access(
     required_permission=Permission.READ,
     resource_type=ResourceType.QUESTION,
 )
+_admin_only = require_access(required_role=UserRole.ADMIN)
 
 
 async def get_ai_client() -> AsyncIterator[httpx.AsyncClient]:
@@ -66,3 +73,45 @@ async def review_answer(
     client: AIClientDep,
 ):
     return await ai_review.review_answer(session, client, current_user, question_id, body.answer)
+
+
+# ==================== Админка: управление ИИ-проверкой ====================
+
+
+@router.get(
+    "/admin/ai-settings",
+    response_model=AIAdminSettings,
+    description="Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы)",
+    dependencies=[_admin_only],
+)
+async def get_ai_settings(session: SessionDep):
+    return await ai_settings.admin_view(session)
+
+
+@router.put(
+    "/admin/ai-settings",
+    response_model=AIAdminSettings,
+    description=(
+        "Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». "
+        "Ключ хранится зашифрованным."
+    ),
+    dependencies=[_admin_only],
+)
+async def update_ai_settings(
+    request: Request,
+    body: AIAdminSettingsUpdate,
+    current_user: CurrentActiveUser,
+    session: SessionDep,
+):
+    request.state.audit_diff = await ai_settings.update_settings(session, current_user, body)
+    return await ai_settings.admin_view(session)
+
+
+@router.post(
+    "/admin/ai-settings/test",
+    response_model=AITestResult,
+    description="Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует)",
+    dependencies=[_admin_only],
+)
+async def test_ai_settings(body: AITestRequest, session: SessionDep, client: AIClientDep):
+    return await ai_settings.check_connection(session, client, body.api_key, body.model)

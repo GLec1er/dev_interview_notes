@@ -1,23 +1,24 @@
 import type { ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
-import { CheckCircle as CheckCircleIcon, ChevronRight as ChevronRightIcon } from '@mui/icons-material';
+import { ChevronRight as ChevronRightIcon } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { DifficultyChip } from '../../components/ui';
+import { MasteryChip } from '../../components/ui/Mastery';
 import { CompanyLogo } from '../CompaniesPage/CompanyLogo';
 import { radius, useTokens } from '../../theme/tokens';
-import type { Category, Question } from '../../types';
+import type { Category, MasteryLevel, Question } from '../../types';
 import { plural } from '../../utils/difficulty';
 import { formatDate } from './utils';
 
 interface QuestionHeaderProps {
   question: Question;
   category: Category | null;
-  isCompleted: boolean;
+  level: MasteryLevel | null;
   answersCount: number;
   menu?: ReactNode;
 }
 
-export const QuestionHeader = ({ question, category, isCompleted, answersCount, menu }: QuestionHeaderProps) => {
+export const QuestionHeader = ({ question, category, level, answersCount, menu }: QuestionHeaderProps) => {
   const { c } = useTokens();
   const companies = question.companies ?? [];
   const updated = formatDate(question.updated_at);
@@ -60,18 +61,7 @@ export const QuestionHeader = ({ question, category, isCompleted, answersCount, 
 
       <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ mt: { xs: 1.5, md: 2 }, flexWrap: 'wrap', rowGap: 1 }}>
         <DifficultyChip difficulty={question.difficulty} />
-        {isCompleted && (
-          <Box
-            component="span"
-            sx={{
-              display: 'inline-flex', alignItems: 'center', gap: 0.5, height: 22, px: 1,
-              borderRadius: `${radius.sm}px`, bgcolor: c.successSoft, color: c.success, fontSize: '0.75rem', fontWeight: 600,
-            }}
-          >
-            <CheckCircleIcon sx={{ fontSize: 14 }} />
-            Выполнено
-          </Box>
-        )}
+        {level && <MasteryChip level={level} />}
         {companies.map((company) => (
           <Box
             key={company.id}
