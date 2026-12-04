@@ -28,11 +28,11 @@ export const HomePage = () => {
             <Typography>Не удалось загрузить темы и компании.</Typography>
             <Button onClick={() => void home.refetch()}>Попробовать снова</Button>
           </Box>
-        ) : (showCategories || showCompanies) && (
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: showCategories && showCompanies ? 'minmax(0, 4fr) minmax(0, 8fr)' : 'minmax(0, 1fr)' }, gap: { xs: 0, lg: 5 } }}>
+        ) : (
+          <>
             {showCategories && <CategoriesSection categories={categories} isLoading={isLoading} />}
             {showCompanies && <CompaniesSection companies={companies} isLoading={isLoading} />}
-          </Box>
+          </>
         )}
         <HowItWorksSection />
         <CtaSection isAuthenticated={isAuthenticated} />
