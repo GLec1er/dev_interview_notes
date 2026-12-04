@@ -104,7 +104,9 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                   {label.text}
                   {result?.revealed && scoreOf(result) === undefined
                     ? ' · подсмотрен эталон'
-                    : result?.build?.score !== undefined && !result.review
+                    : result?.withText && scoreOf(result) !== undefined
+                      ? ' · сборка + объяснение'
+                      : result?.build?.score !== undefined && !result.review
                       ? ' · конструктор'
                       : result?.self && scoreOf(result) === undefined
                         ? ` · своя оценка: ${SELF_LABEL[result.self]}`

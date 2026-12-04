@@ -146,6 +146,8 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
           answerBlocks={card.data?.answers?.[0]?.content}
           answersLoading={card.isPending}
           answersFailed={card.isError}
+          ai={ai.data}
+          aiPending={ai.isPending}
         />
       ) : (
         <AnswerPanel
@@ -253,8 +255,9 @@ export const InterviewFlow = ({
   useEffect(() => {
     if (!currentQuestion) return;
     const revisit = isAnswered(session?.results[currentQuestion.id]);
-    const line = findSequenceTask(currentQuestion.content)
-      ? buildQuestionLine(currentIndex, plan.length, revisit)
+    const task = findSequenceTask(currentQuestion.content);
+    const line = task
+      ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text')
       : questionLine(currentIndex, plan.length, currentQuestion, revisit);
     if (startedRef.current && currentIndex === 0) {
       bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
@@ -413,7 +416,7 @@ export const InterviewFlow = ({
           </Stack>
         </Box>
         <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
-          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={Boolean(findSequenceTask(currentQuestion.content))} />
+          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={findSequenceTask(currentQuestion.content)?.mode ?? false} />
         </Box>
       </Box>
     </Frame>

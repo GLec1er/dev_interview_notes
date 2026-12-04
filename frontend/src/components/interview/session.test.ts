@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AIReview, Question } from '../../types';
-import { buildPlan, DEFAULT_OPTIONS, eligibleQuestions, newSession, outcomeOf, summarize } from './session';
+import { buildPlan, DEFAULT_OPTIONS, eligibleQuestions, newSession, outcomeOf, scoreOf, summarize } from './session';
 
 const q = (id: string, difficulty = 'easy') => ({ id, title: id, difficulty }) as unknown as Question;
 const review = (score: number) => ({ score }) as AIReview;
@@ -57,5 +57,17 @@ describe('interview session', () => {
     expect(sum.average).toBe(8);
     expect(sum.reviewed).toBe(2);
     expect(sum.strongIds).toEqual(['a']);
+  });
+
+  it('averages the build and the text for with_text and waits for both parts', () => {
+    const order = [{ id: 'a', indent: 0 }];
+    expect(scoreOf({ answer: 'x', withText: true, build: { order, score: 8 } })).toBeUndefined();
+    expect(scoreOf({ answer: 'x', withText: true, review: review(9) })).toBeUndefined();
+    expect(scoreOf({ answer: 'x', withText: true, build: { order, score: 8 }, review: review(7) })).toBe(7);
+    expect(scoreOf({ answer: 'x', withText: true, build: { order, score: 10 }, textSelf: 'knew' })).toBe(9);
+    // одна часть оценена — вопрос начат, но итога ещё нет
+    expect(outcomeOf({ answer: 'x', withText: true, build: { order, score: 10 } })).toBe('ok');
+    expect(outcomeOf({ answer: 'x', withText: true, build: { order, score: 10 }, review: review(9) })).toBe('strong');
+    expect(outcomeOf({ answer: '', withText: true, revealed: true, self: 'missed' })).toBe('weak');
   });
 });

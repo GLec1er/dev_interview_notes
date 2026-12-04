@@ -1,9 +1,12 @@
-import type { ContentBlock, ConstructorPiece, ConstructorStep } from '../../../types';
+import type { ContentBlock, ConstructorMode, ConstructorPiece, ConstructorStep } from '../../../types';
 
 /** Задание-конструктор вида «алгоритм из блоков» (задача Парсонса). */
 export interface SequenceTask {
   prompt: string;
   pieces: ConstructorPiece[];
+  mode: ConstructorMode;
+  /** with_text: что объяснить словами рядом со сборкой. */
+  textPrompt?: string;
 }
 
 /** Строка собранного решения: какой кусок и на каком уровне вложенности. */
@@ -30,7 +33,15 @@ const isConstructor = (b: ContentBlock | undefined) => b?.type === 'constructor'
 /** Задание-конструктор в блоках вопроса, если оно есть. */
 export const findSequenceTask = (blocks: ContentBlock[] | undefined): SequenceTask | null => {
   const block = blocks?.find((b) => isConstructor(b) && Array.isArray(b.data?.pieces) && b.data!.pieces!.length > 0);
-  return block ? { prompt: block.data?.prompt ?? 'Соберите решение из блоков', pieces: block.data!.pieces! } : null;
+  if (!block) return null;
+  const textPrompt = block.data?.text_prompt?.trim();
+  return {
+    prompt: block.data?.prompt ?? 'Соберите решение из блоков',
+    pieces: block.data!.pieces!,
+    // with_text без формулировки текстовой части превращается в обычную сборку
+    mode: block.data?.mode === 'with_text' && textPrompt ? 'with_text' : 'replace',
+    ...(textPrompt ? { textPrompt } : {}),
+  };
 };
 
 /** Эталон сборки в блоках ответа. */

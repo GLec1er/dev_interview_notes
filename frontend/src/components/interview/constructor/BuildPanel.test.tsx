@@ -4,14 +4,19 @@ import { ThemeProvider as MuiThemeProvider } from '@mui/material';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../../context/ThemeContext';
 import { darkTheme } from '../../../theme/muiTheme';
-import type { ContentBlock } from '../../../types';
+import type { AIReview, AIReviewStatus, ContentBlock } from '../../../types';
 import { GradeScale } from '../GradeScale';
 import type { QuestionResult } from '../session';
 import { BuildPanel } from './BuildPanel';
 import type { SequenceTask } from './sequence';
 
 const setMastery = vi.fn();
+const reviewMutate = vi.fn();
 vi.mock('../../../queries/progress', () => ({ useSetMastery: () => ({ mutate: setMastery }) }));
+vi.mock('../../../queries/interview', () => ({
+  useAIReview: () => ({ mutate: reviewMutate, isPending: false, isError: false, error: null }),
+  aiReviewErrorMessage: () => 'ИИ недоступен',
+}));
 
 const STEPS = ['Завести стек', 'Для каждого символа', 'Положить в стек'];
 const task: SequenceTask = {
@@ -23,7 +28,11 @@ const task: SequenceTask = {
     { id: 'a', text: STEPS[0] },
     { id: 'b', text: STEPS[1] },
   ],
+  mode: 'replace',
 };
+const withTextTask: SequenceTask = { ...task, mode: 'with_text', textPrompt: 'Объясните сложность' };
+const aiOn = { enabled: true, daily_limit: 30, used_today: 0 } as AIReviewStatus;
+const aiOff = { enabled: false, daily_limit: 0, used_today: 0 } as AIReviewStatus;
 const answer: ContentBlock[] = [
   { type: 'paragraph', data: { text: 'Суть' } },
   {
@@ -40,13 +49,13 @@ const answer: ContentBlock[] = [
 ];
 
 let latest: QuestionResult | undefined;
-const Harness = ({ initial }: { initial?: QuestionResult }) => {
+const Harness = ({ initial, t = task, ai }: { initial?: QuestionResult; t?: SequenceTask; ai?: AIReviewStatus }) => {
   const [result, setResult] = useState<QuestionResult | undefined>(initial);
   return (
     <>
       <BuildPanel
         questionId="q1"
-        task={task}
+        task={t}
         result={result}
         onChange={(patch) =>
           setResult((r) => {
@@ -57,17 +66,18 @@ const Harness = ({ initial }: { initial?: QuestionResult }) => {
         answerBlocks={answer}
         answersLoading={false}
         answersFailed={false}
+        ai={ai}
       />
-      <GradeScale result={result} aiAvailable build />
+      <GradeScale result={result} aiAvailable={Boolean(ai?.enabled)} build={t.mode} />
     </>
   );
 };
 
-const renderPanel = (initial?: QuestionResult) =>
+const renderPanel = (initial?: QuestionResult, t?: SequenceTask, ai?: AIReviewStatus) =>
   render(
     <ThemeProvider>
       <MuiThemeProvider theme={darkTheme}>
-        <Harness initial={initial} />
+        <Harness initial={initial} t={t} ai={ai} />
       </MuiThemeProvider>
     </ThemeProvider>,
   );
@@ -78,6 +88,7 @@ const solutionRows = () => within(screen.getByRole('list', { name: 'Ваше р�
 describe('BuildPanel', () => {
   beforeEach(() => {
     setMastery.mockReset();
+    reviewMutate.mockReset();
     latest = undefined;
   });
 
@@ -145,5 +156,81 @@ describe('BuildPanel', () => {
     // пока диалог закрывается, остальная страница скрыта от скринридера
     await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать сборку' })).toBeDisabled());
     expect(screen.getByText('Подсмотрен эталон')).toBeInTheDocument();
+  });
+});
+
+describe('BuildPanel with_text', () => {
+  beforeEach(() => {
+    setMastery.mockReset();
+    reviewMutate.mockReset();
+    latest = undefined;
+  });
+
+  const buildExactly = () => {
+    add(STEPS[0]);
+    add(STEPS[1]);
+    add(STEPS[2]);
+    fireEvent.keyDown(screen.getByLabelText(`3. ${STEPS[2]}`), { key: 'ArrowRight', altKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать сборку' }));
+  };
+
+  it('waits for both parts, then sets the level from the average of the build and the AI score', () => {
+    renderPanel(undefined, withTextTask, aiOn);
+    expect(screen.getByText('Объясните сложность')).toBeInTheDocument();
+    // один эталон на всё задание: у текстовой части своей кнопки нет
+    expect(screen.getAllByRole('button', { name: 'Подсмотреть эталон' })).toHaveLength(1);
+
+    buildExactly();
+    expect(latest?.build?.score).toBe(10);
+    expect(latest?.self).toBeUndefined();
+    expect(setMastery).not.toHaveBeenCalled();
+    expect(screen.getByText('Сборка: 10/10, объяснение ещё не оценено')).toBeInTheDocument();
+    // без итога эталон всё ещё стоит «Не прошёл»
+    expect(screen.getByRole('button', { name: 'Подсмотреть эталон' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Ваше объяснение'), { target: { value: 'O(n) по времени и памяти' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+    expect(reviewMutate).toHaveBeenCalledWith({ questionId: 'q1', answer: 'O(n) по времени и памяти' }, expect.anything());
+    const { onSuccess } = reviewMutate.mock.calls[0][1];
+    onSuccess({ score: 7, summary: 'ok', strengths: [], gaps: [], mistakes: [], improved_answer: '', follow_up: '' } as unknown as AIReview);
+
+    // (10 + 7) / 2 = 8.5 → 8, «Прошёл»; оценка ИИ стала частью итога, а не уровнем вопроса
+    return waitFor(() => {
+      expect(latest?.self).toBe('knew');
+      expect(latest?.textSelf).toBe('partial');
+      expect(setMastery).toHaveBeenCalledTimes(1);
+      expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'passed' });
+      expect(screen.getByText('Итог: 8/10 (сборка 10, объяснение 7)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Показать эталон' })).toBeInTheDocument();
+    });
+  });
+
+  it('uses the self-assessment of the text when AI is off', async () => {
+    renderPanel(undefined, withTextTask, aiOff);
+    fireEvent.click(screen.getByRole('button', { name: /Частично/ }));
+    expect(latest?.textSelf).toBe('partial');
+    expect(latest?.self).toBeUndefined();
+    expect(setMastery).not.toHaveBeenCalled();
+
+    buildExactly();
+    // (10 + 6) / 2 = 8
+    await waitFor(() => expect(latest?.self).toBe('knew'));
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'passed' });
+    expect(screen.getByText(/Сборка 10\/10 · объяснение 6\/10 \(своя оценка\)/)).toBeInTheDocument();
+
+    // самооценку сняли — итога снова нет
+    fireEvent.click(screen.getByRole('button', { name: /Частично/ }));
+    expect(latest?.self).toBeUndefined();
+    expect(setMastery).toHaveBeenLastCalledWith({ id: 'q1', level: null });
+  });
+
+  it('peeking before both parts are graded fails the whole question', async () => {
+    renderPanel({ answer: '', withText: true, build: { order: [{ id: 'a', indent: 0 }], score: 9 } }, withTextTask, aiOn);
+    fireEvent.click(screen.getByRole('button', { name: 'Подсмотреть эталон' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Подсмотреть' }));
+    expect(latest?.revealed).toBe(true);
+    expect(latest?.self).toBe('missed');
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'failed' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать ответ' })).toBeDisabled());
   });
 });

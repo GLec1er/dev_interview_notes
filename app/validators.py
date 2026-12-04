@@ -53,12 +53,18 @@ def validate_content_structure(contents: list[dict[str, Any]]) -> list[dict[str,
 
 
 CONSTRUCTOR_KINDS = ("sequence",)
+CONSTRUCTOR_MODES = ("replace", "with_text")
 
 
 def _validate_constructor(data: Any) -> None:
     """Блок конструктора: в вопросе — перемешанные куски (pieces), в ответе — эталон (solution)."""
     if not isinstance(data, dict) or data.get("kind") not in CONSTRUCTOR_KINDS:
         raise ValueError(f"Constructor-блок: data.kind должен быть одним из {CONSTRUCTOR_KINDS}")
+    mode = data.get("mode", "replace")
+    if mode not in CONSTRUCTOR_MODES:
+        raise ValueError(f"Constructor-блок: data.mode должен быть одним из {CONSTRUCTOR_MODES}")
+    if mode == "with_text" and not str(data.get("text_prompt", "")).strip():
+        raise ValueError("Constructor-блок with_text должен содержать data.text_prompt")
     items = data.get("pieces") if "pieces" in data else data.get("solution")
     if not isinstance(items, list) or not items:
         raise ValueError("Constructor-блок должен содержать непустой data.pieces или data.solution")

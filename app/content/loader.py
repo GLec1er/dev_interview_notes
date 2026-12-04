@@ -164,14 +164,18 @@ class BuildTask(Strict):
     """
 
     kind: Literal["sequence"] = "sequence"
-    # replace — конструктор вместо текстового ответа
-    mode: Literal["replace"] = "replace"
+    # replace — конструктор вместо текстового ответа; with_text — рядом с ним
+    mode: Literal["replace", "with_text"] = "replace"
     prompt: str = Field(min_length=5, max_length=300)
+    # with_text: что кандидат объясняет словами (ИИ оценивает только эту часть)
+    text_prompt: str | None = Field(None, min_length=5, max_length=300)
     steps: list[BuildStep] = Field(min_length=3, max_length=12)
     distractors: list[str] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def check_steps(self) -> BuildTask:
+        if (self.mode == "with_text") != (self.text_prompt is not None):
+            raise ValueError("text_prompt нужен для mode: with_text и только для него")
         if self.steps[0].indent != 0:
             raise ValueError("первый шаг конструктора должен быть без отступа")
         for prev, cur in zip(self.steps, self.steps[1:], strict=False):
@@ -198,15 +202,11 @@ class BuildTask(Strict):
         step_ids = [p["id"] for p in pieces[: len(self.steps)]]
         if [p["id"] for p in shuffled if p["id"] in step_ids] == step_ids:
             shuffled.reverse()  # перемешивание не должно случайно совпасть с ответом
-        return {
-            "type": "constructor",
-            "data": {
-                "kind": self.kind,
-                "mode": self.mode,
-                "prompt": self.prompt.strip(),
-                "pieces": shuffled,
-            },
-        }
+        data: dict[str, Any] = {"kind": self.kind, "mode": self.mode, "prompt": self.prompt.strip()}
+        if self.text_prompt:
+            data["text_prompt"] = self.text_prompt.strip()
+        data["pieces"] = shuffled
+        return {"type": "constructor", "data": data}
 
     def answer_block(self, slug: str) -> dict[str, Any]:
         """Эталон: шаги в правильном порядке с вложенностью."""

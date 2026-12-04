@@ -141,6 +141,14 @@ const ConstructorBlockView = ({ block }: { block: ContentBlock }) => {
           </Box>
         ))}
       </Box>
+      {block.data?.text_prompt && (
+        <Typography variant="body2" sx={{ mt: 1.25 }}>
+          <Box component="span" sx={{ fontWeight: 600 }}>
+            Словами:{' '}
+          </Box>
+          {block.data.text_prompt}
+        </Typography>
+      )}
       <Typography variant="caption" component="p" sx={{ mt: 1.25, mb: 0, color: c.textMuted }}>
         Собрать решение из этих блоков можно в режиме собеседования: порядок и вложенность проверятся автоматически.
       </Typography>

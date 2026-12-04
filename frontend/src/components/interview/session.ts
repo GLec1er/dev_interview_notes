@@ -18,6 +18,10 @@ export interface QuestionResult {
   revealed?: boolean;
   /** Задание-конструктор: собранный порядок, после сдачи — балл и пометки строк. */
   build?: BuildResult;
+  /** Конструктор рядом с текстом: итог — среднее балла сборки и балла ответа. */
+  withText?: boolean;
+  /** Самооценка текстовой части, когда ИИ недоступен (в with_text `self` — итоговый уровень). */
+  textSelf?: SelfMark;
 }
 
 export interface BuildResult {
@@ -28,8 +32,25 @@ export interface BuildResult {
   missing?: string[];
 }
 
-/** Балл по вопросу: оценка ИИ или балл сборки конструктора. */
-export const scoreOf = (result: QuestionResult | undefined): number | undefined => result?.review?.score ?? result?.build?.score;
+/** Самооценка текстовой части в баллах: середина диапазона уровня. */
+export const TEXT_SELF_SCORE: Record<SelfMark, number> = { knew: 9, partial: 6, missed: 2 };
+
+/** Балл текстового ответа: оценка ИИ, иначе самооценка. */
+export const textScoreOf = (result: QuestionResult | undefined): number | undefined =>
+  result?.review?.score ?? (result?.textSelf ? TEXT_SELF_SCORE[result.textSelf] : undefined);
+
+/**
+ * Балл по вопросу: оценка ИИ или балл сборки конструктора.
+ * Для сборки с текстом — среднее двух частей с округлением вниз, пока обе не оценены — нет балла.
+ */
+export const scoreOf = (result: QuestionResult | undefined): number | undefined => {
+  if (result?.withText) {
+    const build = result.build?.score;
+    const text = textScoreOf(result);
+    return build === undefined || text === undefined ? undefined : Math.floor((build + text) / 2);
+  }
+  return result?.review?.score ?? result?.build?.score;
+};
 
 /** На вопрос ответили: есть текст, оценка или начатая сборка. */
 export const isAnswered = (result: QuestionResult | undefined) =>
