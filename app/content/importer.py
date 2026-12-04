@@ -22,7 +22,12 @@ from typing import Any
 
 from sqlalchemy import delete, func, select, text
 
-from app.content.loader import Content, build_answer_blocks, question_positions
+from app.content.loader import (
+    Content,
+    build_answer_blocks,
+    build_question_blocks,
+    question_positions,
+)
 from app.db.database import AsyncSessionFactory
 from app.db.models.question import (
     Answer,
@@ -199,7 +204,7 @@ async def _apply(
         fields = dict(
             slug=q.slug,
             title=q.title,
-            content=[b.to_api() for b in q.question],
+            content=build_question_blocks(q),
             difficulty=DifficultyQuestionLevel(q.difficulty),
             category_id=categories[q.category].id,
             is_published=q.published,

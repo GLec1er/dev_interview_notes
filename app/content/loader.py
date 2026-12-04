@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -149,6 +150,77 @@ class Block(Strict):
         return {"type": "warning", "data": {"text": self.warning.strip()}}
 
 
+class BuildStep(Strict):
+    text: str = Field(min_length=1, max_length=200)
+    # Вложенность: тело цикла или ветки — на уровень глубже заголовка
+    indent: int = Field(0, ge=0, le=3)
+
+
+class BuildTask(Strict):
+    """Задание-конструктор: решение собирается из блоков (задача Парсонса).
+
+    Шаги пишутся в правильном порядке; в вопрос уходят перемешанные куски вместе
+    с отвлекающими, в эталонный ответ — решение с вложенностью.
+    """
+
+    kind: Literal["sequence"] = "sequence"
+    # replace — конструктор вместо текстового ответа
+    mode: Literal["replace"] = "replace"
+    prompt: str = Field(min_length=5, max_length=300)
+    steps: list[BuildStep] = Field(min_length=3, max_length=12)
+    distractors: list[str] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def check_steps(self) -> BuildTask:
+        if self.steps[0].indent != 0:
+            raise ValueError("первый шаг конструктора должен быть без отступа")
+        for prev, cur in zip(self.steps, self.steps[1:], strict=False):
+            if cur.indent > prev.indent + 1:
+                raise ValueError(f"шаг «{cur.text}»: отступ растёт больше чем на один уровень")
+        texts = [_norm(s.text) for s in self.steps] + [_norm(d) for d in self.distractors]
+        if len(set(texts)) != len(texts):
+            raise ValueError("тексты шагов и отвлекающих блоков должны различаться")
+        if any(not d.strip() for d in self.distractors):
+            raise ValueError("пустой отвлекающий блок")
+        return self
+
+    def _piece_id(self, slug: str, text: str) -> str:
+        # id не выдаёт позицию шага: короткий хэш текста
+        return hashlib.sha1(f"{slug}:{_norm(text)}".encode()).hexdigest()[:8]
+
+    def question_block(self, slug: str) -> dict[str, Any]:
+        """Куски для сборки: правильные и отвлекающие вперемешку, порядок стабилен между импортами."""
+        texts = [s.text.strip() for s in self.steps] + [d.strip() for d in self.distractors]
+        pieces = [{"id": self._piece_id(slug, t), "text": t} for t in texts]
+        shuffled = sorted(
+            pieces, key=lambda p: hashlib.sha1(f"{slug}:{p['id']}".encode()).hexdigest()
+        )
+        step_ids = [p["id"] for p in pieces[: len(self.steps)]]
+        if [p["id"] for p in shuffled if p["id"] in step_ids] == step_ids:
+            shuffled.reverse()  # перемешивание не должно случайно совпасть с ответом
+        return {
+            "type": "constructor",
+            "data": {
+                "kind": self.kind,
+                "mode": self.mode,
+                "prompt": self.prompt.strip(),
+                "pieces": shuffled,
+            },
+        }
+
+    def answer_block(self, slug: str) -> dict[str, Any]:
+        """Эталон: шаги в правильном порядке с вложенностью."""
+        solution = [
+            {"id": self._piece_id(slug, s.text), "text": s.text.strip(), "indent": s.indent}
+            for s in self.steps
+        ]
+        return {"type": "constructor", "data": {"kind": self.kind, "solution": solution}}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
 class CompanyLink(Strict):
     company: str
     source: HttpUrl
@@ -164,6 +236,8 @@ class QuestionEntry(Strict):
     companies: list[CompanyLink] = Field(default_factory=list)
     question: list[Block] = Field(min_length=1)
     answer: list[Block] = Field(min_length=2)
+    # Необязательное задание-конструктор (собирается в режиме собеседования)
+    build: BuildTask | None = None
     sources: list[HttpUrl] = Field(default_factory=list)
 
 
@@ -320,8 +394,12 @@ def _cross_check(content: Content) -> None:
             for b in blocks:
                 if b.image and content.root and not (content.root / IMAGES_DIR / b.image).is_file():
                     errors.append(f"{where}: {part}: нет файла {IMAGES_DIR}/{b.image}")
+        for part, api_blocks in (
+            ("question", build_question_blocks(q)),
+            ("answer", build_answer_blocks(q, {c.company: c.company for c in q.companies})),
+        ):
             try:
-                validate_content_structure([b.to_api() for b in blocks])
+                validate_content_structure(api_blocks)
             except ValueError as e:
                 errors.append(f"{where}: {part}: {e}")
 
@@ -367,9 +445,19 @@ def question_positions(content: Content) -> dict[str, int]:
     return positions
 
 
+def build_question_blocks(q: QuestionEntry) -> list[dict[str, Any]]:
+    """Блоки вопроса для API: текст условия, затем куски конструктора, если он есть."""
+    blocks = [b.to_api() for b in q.question]
+    if q.build:
+        blocks.append(q.build.question_block(q.slug))
+    return blocks
+
+
 def build_answer_blocks(q: QuestionEntry, company_names: dict[str, str]) -> list[dict[str, Any]]:
-    """Блоки ответа для API: текст ответа, затем источники по компаниям и общие."""
+    """Блоки ответа для API: суть, эталон конструктора, остальной текст, затем источники."""
     blocks = [b.to_api() for b in q.answer]
+    if q.build:
+        blocks.insert(1, q.build.answer_block(q.slug))
     lines = [f"- {company_names[c.company]}: {c.source}" for c in q.companies]
     lines += [f"- {url}" for url in q.sources]
     if lines:

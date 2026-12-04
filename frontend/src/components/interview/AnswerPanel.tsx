@@ -119,6 +119,40 @@ export const ReviewCard = ({ review, stale }: { review: AIReview; stale: boolean
   );
 };
 
+/** Эталонный ответ под полем ответа: открывается после оценки или ценой «Не прошёл». */
+export const ReferenceAnswer = ({ blocks, loading, failed }: { blocks: ContentBlock[] | undefined; loading: boolean; failed: boolean }) => {
+  const { c } = useTokens();
+  return (
+    <Box sx={{ mt: 3 }}>
+      <Typography variant="overline" component="div" sx={{ color: c.textSubtle, mb: 1 }}>
+        Эталонный ответ
+      </Typography>
+      <Box sx={{ color: c.text }}>
+        {loading ? (
+          <CircularProgress size={20} aria-label="Загрузка ответа" />
+        ) : failed ? (
+          <Typography variant="body2" color="error">
+            Не удалось загрузить ответ. Закройте и откройте его ещё раз.
+          </Typography>
+        ) : blocks && blocks.length > 0 ? (
+          <ContentRenderer blocks={blocks} />
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Ответ пока не добавлен.
+          </Typography>
+        )}
+      </Box>
+    </Box>
+  );
+};
+
+/** Предупреждение: эталон открыт до сдачи, вопрос засчитан как «Не прошёл». */
+export const RevealedAlert = () => (
+  <Alert severity="error" variant="outlined" icon={<FlagIcon fontSize="inherit" />} sx={{ mt: 2 }}>
+    Эталон открыт до ответа — вопрос засчитан как «Не прошёл». Прочитайте и вернитесь к нему после итогов.
+  </Alert>
+);
+
 interface AnswerPanelProps {
   questionId: string;
   result: QuestionResult | undefined;
@@ -311,11 +345,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
         )}
       </Stack>
 
-      {revealed && !result?.review && (
-        <Alert severity="error" variant="outlined" icon={<FlagIcon fontSize="inherit" />} sx={{ mt: 2 }}>
-          Эталон открыт до ответа — вопрос засчитан как «Не прошёл». Прочитайте и вернитесь к нему после итогов.
-        </Alert>
-      )}
+      {revealed && !result?.review && <RevealedAlert />}
       {review.isError && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           {aiReviewErrorMessage(review.error)}
@@ -323,28 +353,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
       )}
       {result?.review && <ReviewCard review={result.review} stale={result.reviewedAnswer !== undefined && result.reviewedAnswer !== answer.trim()} />}
 
-      {showReference && (
-        <Box sx={{ mt: 3 }}>
-          <Typography variant="overline" component="div" sx={{ color: c.textSubtle, mb: 1 }}>
-            Эталонный ответ
-          </Typography>
-          <Box sx={{ color: c.text }}>
-            {answersLoading ? (
-              <CircularProgress size={20} aria-label="Загрузка ответа" />
-            ) : answersFailed ? (
-              <Typography variant="body2" color="error">
-                Не удалось загрузить ответ. Закройте и откройте его ещё раз.
-              </Typography>
-            ) : answerBlocks && answerBlocks.length > 0 ? (
-              <ContentRenderer blocks={answerBlocks} />
-            ) : (
-              <Typography variant="body2" color="text.secondary">
-                Ответ пока не добавлен.
-              </Typography>
-            )}
-          </Box>
-        </Box>
-      )}
+      {showReference && <ReferenceAnswer blocks={answerBlocks} loading={answersLoading} failed={answersFailed} />}
 
       {manualReason && (
         <Box sx={{ mt: 3, p: 2, border: `1px dashed ${c.borderStrong}`, borderRadius: `${radius.md}px` }}>

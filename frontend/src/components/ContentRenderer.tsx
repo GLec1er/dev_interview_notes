@@ -95,6 +95,59 @@ const extractData = (block: ContentBlock): BlockData => {
   return raw;
 };
 
+/**
+ * Задание-конструктор вне режима собеседования: в вопросе — блоки для сборки,
+ * в эталонном ответе — правильный порядок с вложенностью.
+ */
+const ConstructorBlockView = ({ block }: { block: ContentBlock }) => {
+  const { c } = useTokens();
+  const solution = block.data?.solution;
+  const pieces = block.data?.pieces;
+  const rowSx = { fontFamily: fonts.mono, fontSize: '0.8125rem', lineHeight: 1.5, color: c.text, overflowWrap: 'anywhere' } as const;
+
+  if (solution?.length) {
+    return (
+      <Box component="figure" sx={{ m: 0, mb: 2.5, p: 2, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
+        <Typography variant="overline" component="figcaption" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.6, mb: 1 }}>
+          Эталонная сборка
+        </Typography>
+        <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none', display: 'grid', gap: 0.5 }}>
+          {solution.map((step, i) => (
+            <Box component="li" key={step.id} sx={{ display: 'flex', gap: 1, pl: `${(step.indent ?? 0) * 24}px` }}>
+              <Box component="span" sx={{ ...rowSx, color: c.textSubtle, minWidth: 18, fontVariantNumeric: 'tabular-nums' }}>
+                {i + 1}
+              </Box>
+              <Box component="span" sx={{ ...rowSx, flex: 1, pl: 1, borderLeft: `2px solid ${step.indent ? c.accentBorder : c.border}` }}>
+                {step.text}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    );
+  }
+  if (!pieces?.length) return null;
+  return (
+    <Box sx={{ mb: 2.5, p: 2, border: `1px dashed ${c.borderStrong}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
+      {block.data?.prompt && (
+        <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>
+          {block.data.prompt}
+        </Typography>
+      )}
+      <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
+        {pieces.map((p) => (
+          <Box component="li" key={p.id} sx={rowSx}>
+            {p.text}
+          </Box>
+        ))}
+      </Box>
+      <Typography variant="caption" component="p" sx={{ mt: 1.25, mb: 0, color: c.textMuted }}>
+        Собрать решение из этих блоков можно в режиме собеседования: порядок и вложенность проверятся автоматически.
+      </Typography>
+    </Box>
+  );
+};
+
 export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks, anchorPrefix, leadLabel }) => {
   const { c } = useTokens();
 
@@ -247,6 +300,9 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks, anchor
               </Suspense>
             );
           }
+
+          case 'constructor':
+            return <ConstructorBlockView key={index} block={block} />;
 
           case 'list': {
             const items: string[] = data.items || [];
