@@ -35,6 +35,7 @@ import { AnswerDialog, QuestionEditDialog } from './EditDialogs';
 import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
 import { useQuestionAdmin } from './useQuestionAdmin';
+import { bitSay, pickLine } from '../../components/ui/bitVoice';
 import type { Notify, Severity } from './utils';
 
 export const QuestionDetailPage = () => {
@@ -83,6 +84,10 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const practice = usePracticeMode();
   const [revealed, setRevealed] = useState(false);
   const answerHidden = practice.enabled && !revealed && answers.length > 0;
+  const reveal = () => {
+    setRevealed(true);
+    bitSay(pickLine('reveal', ['Сверяемся! Что совпало, а что упустил?', 'Открыто. Найди одну мысль, которой не было в твоём ответе.']), 'focus');
+  };
 
   const outline = useMemo<RailOutlineItem[]>(() => {
     if (!question) return [];
@@ -200,7 +205,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
       KeyP: prevSlug ? () => navigate(`/questions/${prevSlug}`) : undefined,
       KeyD: question && !(isAuthenticated && !progress.isSuccess) ? handleToggleCompletion : undefined,
       KeyB: question ? handleBookmarkToggle : undefined,
-      KeyA: answerHidden ? () => setRevealed(true) : undefined,
+      KeyA: answerHidden ? reveal : undefined,
     },
     Boolean(question),
   );
@@ -335,7 +340,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
               onEdit={admin.openAnswerEdit}
               onDelete={admin.openAnswerDelete}
               hidden={answerHidden}
-              onReveal={() => setRevealed(true)}
+              onReveal={reveal}
               headerExtra={answers.length > 0 ? practiceSwitch : undefined}
             />
 

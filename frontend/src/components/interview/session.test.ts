@@ -35,4 +35,11 @@ describe('interview session', () => {
     expect(sum.strongIds).toEqual(['a']);
     expect(sum.weakIds).toEqual(['b', 'c', 'd']);
   });
+
+  it('counts a question as failed when the reference was revealed before grading', () => {
+    expect(outcomeOf({ answer: 'x', revealed: true, self: 'missed' })).toBe('weak');
+    expect(outcomeOf({ answer: '', revealed: true })).toBe('weak');
+    // эталон после оценки ИИ — разбор ошибок, оценка остаётся
+    expect(outcomeOf({ answer: 'x', review: review(9), revealed: true })).toBe('strong');
+  });
 });

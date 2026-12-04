@@ -16,6 +16,7 @@ import {
   AutoAwesomeOutlined as AIIcon,
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
+  FlagOutlined as FlagIcon,
   MicNoneOutlined as MicIcon,
   StopCircleOutlined as StopIcon,
   VisibilityOffOutlined as VisibilityOffIcon,
@@ -23,21 +24,20 @@ import {
 } from '@mui/icons-material';
 import { ContentRenderer } from '../ContentRenderer';
 import { aiReviewErrorMessage, useAIReview } from '../../queries/interview';
-import { useProgress, useSetMastery } from '../../queries/progress';
+import { useSetMastery } from '../../queries/progress';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { MasteryIcon } from '../ui/Mastery';
 import { MASTERY_LABEL, levelFromScore, useMasteryColor } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
-import type { AIReview, AIReviewStatus, ContentBlock, MasteryLevel } from '../../types';
+import type { AIReview, AIReviewStatus, ContentBlock } from '../../types';
 import { ScoreBadge } from './ScoreBadge';
 import { scoreLabel } from './score';
-import type { QuestionResult, SelfMark } from './session';
+import { LEVEL_TO_SELF, SELF_TO_LEVEL, type QuestionResult, type SelfMark } from './session';
 import { appendDictation, useSpeechRecognition } from './useSpeechRecognition';
+import { bitSay, holdBitMood } from '../ui/bitVoice';
+import { DICTATION_LINE, REVIEW_FAILED, revealLine, reviewLine, selfLine } from './bitInterview';
 
 const ANSWER_MAX = 5000;
-
-/** Самооценка в сессии хранится по-старому (knew/partial/missed), в прогрессе — как степень знания. */
-const SELF_TO_LEVEL: Record<SelfMark, MasteryLevel> = { knew: 'passed', partial: 'partial', missed: 'failed' };
-const LEVEL_TO_SELF: Record<MasteryLevel, SelfMark> = { passed: 'knew', partial: 'partial', failed: 'missed' };
 const SELF_MARKS: SelfMark[] = ['knew', 'partial', 'missed'];
 
 const ReviewList = ({ title, items, color }: { title: string; items: string[]; color: string }) =>
@@ -124,23 +124,30 @@ interface AnswerPanelProps {
   result: QuestionResult | undefined;
   onChange: (patch: Partial<QuestionResult>) => void;
   ai: AIReviewStatus | undefined;
+  /** Статус ИИ ещё грузится: не показываем ручную оценку раньше времени. */
+  aiPending: boolean;
   answerBlocks: ContentBlock[] | undefined;
   answersLoading: boolean;
   answersFailed: boolean;
 }
 
-/** Ответ кандидата, ИИ-проверка, эталон и самооценка для одного вопроса. */
-export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, answersLoading, answersFailed }: AnswerPanelProps) => {
+/**
+ * Ответ кандидата, ИИ-проверка и эталон для одного вопроса.
+ * Уровень ставит ИИ по оценке; сам кандидат оценивает себя, только когда ИИ недоступен или не ответил.
+ * Эталон, открытый до оценки, засчитывает вопрос как «Не прошёл».
+ */
+export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answerBlocks, answersLoading, answersFailed }: AnswerPanelProps) => {
   const { c } = useTokens();
   const masteryColor = useMasteryColor();
   const [showReference, setShowReference] = useState(false);
-  const [suggested, setSuggested] = useState(false);
+  const [confirmReveal, setConfirmReveal] = useState(false);
   const review = useAIReview();
-  const progress = useProgress();
   const setMastery = useSetMastery();
   const answer = result?.answer ?? '';
-  const savedLevel = progress.levelOf(questionId);
   const remaining = ai ? Math.max(0, ai.daily_limit - ai.used_today) : 0;
+  const revealed = Boolean(result?.revealed);
+  const graded = Boolean(result?.review || result?.self);
+  const aiUsable = Boolean(ai?.enabled) && remaining > 0;
 
   // Надиктованное дописывается к актуальному тексту, а не к тому, что был на момент нажатия
   const answerRef = useRef(answer);
@@ -157,11 +164,33 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
   );
   const speech = useSpeechRecognition(onDictated);
 
-  const canCheck = Boolean(ai?.enabled) && remaining > 0 && answer.trim().length > 0 && answer.length <= ANSWER_MAX && !review.isPending;
+  // Бит слушает диктовку и «думает», пока ИИ проверяет ответ
+  useEffect(() => {
+    if (!speech.listening) return;
+    bitSay(DICTATION_LINE.text, DICTATION_LINE.tone);
+    return holdBitMood('listening');
+  }, [speech.listening]);
+  useEffect(() => (review.isPending ? holdBitMood('thinking') : undefined), [review.isPending]);
 
-  const chooseSelf = (value: SelfMark | null, fromAI = false) => {
+  const canCheck = aiUsable && !revealed && answer.trim().length > 0 && answer.length <= ANSWER_MAX && !review.isPending;
+
+  /** Ручная оценка — запасной путь: ИИ выключен, лимит кончился или проверка упала. */
+  const manualReason = revealed || result?.review || (aiPending && !ai)
+    ? null
+    : review.isError
+      ? 'ИИ не смог проверить ответ'
+      : !ai?.enabled
+        ? 'ИИ-проверка сейчас недоступна'
+        : remaining === 0
+          ? 'Лимит ИИ-проверок на сегодня исчерпан'
+          : null;
+
+  const chooseSelf = (value: SelfMark | null) => {
+    if (value) {
+      const line = selfLine(value);
+      bitSay(line.text, line.tone);
+    }
     onChange({ self: value ?? undefined });
-    setSuggested(fromAI);
     setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null });
   };
 
@@ -172,13 +201,28 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
       { questionId, answer: text },
       {
         onSuccess: (data) => {
-          onChange({ review: data, reviewedAnswer: text });
-          // Уровень по оценке ИИ ставится, только пока пользователь не выбрал его сам
-          if (!result?.self || suggested) chooseSelf(LEVEL_TO_SELF[levelFromScore(data.score)], true);
+          const line = reviewLine(data.score);
+          bitSay(line.text, line.tone);
+          const level = levelFromScore(data.score);
+          onChange({ review: data, reviewedAnswer: text, self: LEVEL_TO_SELF[level] });
+          setMastery.mutate({ id: questionId, level });
         },
+        onError: () => bitSay(REVIEW_FAILED.text, REVIEW_FAILED.tone),
       },
     );
   };
+
+  /** После оценки эталон — разбор ошибок; до неё — подсказка, и вопрос не засчитывается. */
+  const reveal = () => {
+    setConfirmReveal(false);
+    if (speech.listening) speech.stop();
+    setShowReference(true);
+    onChange({ revealed: true, self: 'missed' });
+    setMastery.mutate({ id: questionId, level: 'failed' });
+    const line = revealLine();
+    bitSay(line.text, line.tone, { move: 'shake' });
+  };
+  const referenceFree = graded || revealed;
 
   return (
     <Box>
@@ -225,7 +269,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
             startIcon={review.isPending ? <CircularProgress size={16} color="inherit" /> : <AIIcon />}
             sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}
           >
-            {review.isPending ? 'ИИ проверяет…' : result?.review ? 'Проверить ещё раз' : 'Проверить с ИИ'}
+            {review.isPending ? 'ИИ проверяет…' : result?.review ? 'Проверить ещё раз' : 'Сдать ответ'}
           </Button>
         )}
         <Tooltip
@@ -240,7 +284,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
               variant="outlined"
               color={speech.listening ? 'error' : 'primary'}
               onClick={speech.listening ? speech.stop : speech.start}
-              disabled={!speech.supported || review.isPending}
+              disabled={!speech.supported || review.isPending || revealed}
               startIcon={speech.listening ? <StopIcon /> : <MicIcon />}
               aria-pressed={speech.listening}
               sx={{ width: { xs: '100%', sm: 'auto' } }}
@@ -250,20 +294,28 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
           </span>
         </Tooltip>
         <Button
-          variant="outlined"
-          onClick={() => setShowReference((v) => !v)}
-          startIcon={showReference ? <VisibilityOffIcon /> : <VisibilityIcon />}
+          variant={referenceFree ? 'outlined' : 'text'}
+          color={referenceFree ? 'primary' : 'inherit'}
+          onClick={() => (referenceFree ? setShowReference((v) => !v) : setConfirmReveal(true))}
+          disabled={review.isPending}
+          startIcon={showReference ? <VisibilityOffIcon /> : referenceFree ? <VisibilityIcon /> : <FlagIcon />}
           aria-expanded={showReference}
+          sx={referenceFree ? undefined : { color: c.textMuted }}
         >
-          {showReference ? 'Скрыть эталон' : 'Показать эталон'}
+          {showReference ? 'Скрыть эталон' : referenceFree ? 'Показать эталон' : 'Подсмотреть эталон'}
         </Button>
         {ai?.enabled && (
           <Typography variant="caption" color="text.secondary" sx={{ ml: { sm: 'auto' } }}>
-            {remaining > 0 ? `ИИ-проверок сегодня: осталось ${remaining} из ${ai.daily_limit}` : 'Лимит ИИ-проверок на сегодня исчерпан'}
+            {remaining > 0 ? `Проверок сегодня: ${remaining} из ${ai.daily_limit}` : 'Лимит ИИ-проверок на сегодня исчерпан'}
           </Typography>
         )}
       </Stack>
 
+      {revealed && !result?.review && (
+        <Alert severity="error" variant="outlined" icon={<FlagIcon fontSize="inherit" />} sx={{ mt: 2 }}>
+          Эталон открыт до ответа — вопрос засчитан как «Не прошёл». Прочитайте и вернитесь к нему после итогов.
+        </Alert>
+      )}
       {review.isError && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           {aiReviewErrorMessage(review.error)}
@@ -294,41 +346,46 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, answerBlocks, an
         </Box>
       )}
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mt: 3 }}>
-        <Typography variant="body2" color="text.secondary">
-          Уровень знания:
-        </Typography>
-        <ToggleButtonGroup
-          size="small"
-          exclusive
-          value={result?.self ?? null}
-          onChange={(_, value: SelfMark | null) => chooseSelf(value)}
-          aria-label="Уровень знания вопроса"
-        >
-          {SELF_MARKS.map((mark) => {
-            const level = SELF_TO_LEVEL[mark];
-            return (
-              <ToggleButton
-                key={mark}
-                value={mark}
-                sx={{ px: 1.5, gap: 0.75, '&.Mui-selected, &.Mui-selected:hover': { color: masteryColor(level).fg, bgcolor: masteryColor(level).bg } }}
-              >
-                <MasteryIcon level={level} sx={{ fontSize: 16 }} />
-                {MASTERY_LABEL[level]}
-              </ToggleButton>
-            );
-          })}
-        </ToggleButtonGroup>
-      </Stack>
-      <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 1 }}>
-        {result?.self && suggested
-          ? 'Уровень предложен по оценке ИИ и сохранён в прогрессе. Можно изменить.'
-          : result?.self
-            ? 'Сохранено в прогрессе.'
-            : savedLevel
-              ? `Сейчас в прогрессе: ${MASTERY_LABEL[savedLevel].toLowerCase()}.`
-              : '«Прошёл» — ответили полностью, «Частично» — суть верна, но есть пробелы.'}
-      </Typography>
+      {manualReason && (
+        <Box sx={{ mt: 3, p: 2, border: `1px dashed ${c.borderStrong}`, borderRadius: `${radius.md}px` }}>
+          <Typography variant="body2" sx={{ mb: 1.25 }}>
+            {manualReason}. Оцените ответ сами — честно, как оценил бы интервьюер:
+          </Typography>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={result?.self ?? null}
+            onChange={(_, value: SelfMark | null) => chooseSelf(value)}
+            aria-label="Своя оценка ответа"
+            sx={{ flexWrap: 'wrap' }}
+          >
+            {SELF_MARKS.map((mark) => {
+              const level = SELF_TO_LEVEL[mark];
+              return (
+                <ToggleButton
+                  key={mark}
+                  value={mark}
+                  sx={{ px: 1.5, gap: 0.75, '&.Mui-selected, &.Mui-selected:hover': { color: masteryColor(level).fg, bgcolor: masteryColor(level).bg } }}
+                >
+                  <MasteryIcon level={level} sx={{ fontSize: 16 }} />
+                  {MASTERY_LABEL[level]}
+                </ToggleButton>
+              );
+            })}
+          </ToggleButtonGroup>
+        </Box>
+      )}
+
+      <ConfirmDialog
+        open={confirmReveal}
+        title="Подсмотреть эталон?"
+        description="Вопрос сразу засчитается как «Не прошёл», а проверка ИИ для него закроется. На настоящем собеседовании подсказки не будет."
+        confirmText="Подсмотреть"
+        cancelText="Ещё подумаю"
+        danger
+        onConfirm={reveal}
+        onClose={() => setConfirmReveal(false)}
+      />
     </Box>
   );
 };

@@ -5,6 +5,7 @@ import { useAuth } from '../context/auth-context';
 import api from '../services/api';
 import { questionCompletionService } from '../services/questionCompletionService';
 import { favoriteService } from '../services/favoriteService';
+import { reactFavorite, reactMastery } from '../components/ui/bitReactions';
 import type { MasteryLevel, MyProgress } from '../types';
 import { keys } from './keys';
 
@@ -82,12 +83,21 @@ const withField = (data: MyProgress | undefined, field: Field, id: string, on: b
  * видит уже обновлённое состояние и отправляет противоположное действие), при ошибке откатывается,
  * в конце всегда сверяемся с сервером. Эндпоинты идемпотентны, запросы одного вопроса идут по очереди.
  */
-const useToggle = (field: Field, apply: (id: string, on: boolean) => Promise<unknown>, extraInvalidate: readonly (readonly unknown[])[]) => {
+const useToggle = (
+  field: Field,
+  apply: (id: string, on: boolean) => Promise<unknown>,
+  extraInvalidate: readonly (readonly unknown[])[],
+  /** Реакция Бита на клик (фоновая: реплика страницы её перекрывает). */
+  react: (on: boolean) => void,
+) => {
   const qc = useQueryClient();
   const mutation = useMutation({
     mutationKey: [field],
     mutationFn: ({ id, on }: { id: string; on: boolean }) => enqueue(`${field}:${id}`, () => ignoreNotFound(apply(id, on))),
-    onMutate: () => qc.cancelQueries({ queryKey: keys.progress }),
+    onMutate: ({ on }) => {
+      react(on);
+      return qc.cancelQueries({ queryKey: keys.progress });
+    },
     onError: () => {
       // Откат до серверного состояния (а не к снимку: за время запроса могли пройти другие клики)
       void qc.invalidateQueries({ queryKey: keys.progress });
@@ -120,6 +130,7 @@ export const useToggleCompleted = () =>
     (id, on) => (on ? questionCompletionService.markQuestionComplete(id) : questionCompletionService.unmarkQuestionComplete(id)),
     // списки вопросов: фильтр «выполнено» и блок «Следующий вопрос» зависят от прогресса
     [keys.stats, ['questions', 'list']],
+    (on) => reactMastery(on ? 'passed' : null),
   );
 
 /**
@@ -133,6 +144,7 @@ export const useSetMastery = () => {
     mutationFn: ({ id, level }: { id: string; level: MasteryLevel | null }) =>
       enqueue(`completed_ids:${id}`, () => questionCompletionService.setMastery(id, level)),
     onMutate: async ({ id, level }) => {
+      reactMastery(level);
       await qc.cancelQueries({ queryKey: keys.progress });
       qc.setQueryData<MyProgress>(keys.progress, (old) => withLevel(old, id, level));
     },
@@ -149,6 +161,7 @@ export const useToggleFavorite = () =>
     'favorite_ids',
     (id, on) => (on ? favoriteService.addToFavorites(id) : favoriteService.removeFromFavorites(id)),
     [['favorites']],
+    reactFavorite,
   );
 
 /** Сводка прохождения (всего/пройдено, по сложности). */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { storage } from '../../lib/storage';
 import { layout } from '../../theme/tokens';
+import { bitSay } from '../../components/ui/bitVoice';
 
 /** id раздела, который сейчас читают: последний заголовок, ушедший выше середины верхней трети экрана. */
 export const useActiveSection = (ids: string[]): string | null => {
@@ -89,6 +90,10 @@ export const usePracticeMode = () => {
     const next = !enabled;
     storage.set(PRACTICE_KEY, next ? '1' : '0');
     setEnabled(next);
+    bitSay(
+      next ? 'Режим тренировки! Сначала ответь сам, потом открывай разбор.' : 'Тренировка выключена: разбор открыт сразу.',
+      next ? 'focus' : 'calm',
+    );
   }, [enabled]);
   return { enabled, toggle };
 };

@@ -17,7 +17,7 @@ beforeAll(() => server.listen());
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const renderMascot = () =>
+const renderMascot = (extra?: React.ReactNode) =>
   render(
     <TestQueryProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ThemeProvider>
@@ -25,6 +25,7 @@ const renderMascot = () =>
           <AuthProvider>
             <MemoryRouter initialEntries={['/questions']}>
               <PracticeMascot />
+              {extra}
             </MemoryRouter>
           </AuthProvider>
         </MuiThemeProvider>
@@ -44,5 +45,14 @@ describe('PracticeMascot speech', () => {
 
     fireEvent.click(bubble);
     expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('keeps a line said in reply to the click that happened outside the bubble', async () => {
+    renderMascot(<button type="button" onClick={() => bitSay('Шаг закрыт!', 'cheer')}>Отметить</button>);
+    act(() => bitSay('старая реплика'));
+    await screen.findByText('старая реплика', { selector: 'p' });
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    fireEvent.click(screen.getByRole('button', { name: 'Отметить' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Бит: Шаг закрыт!');
   });
 });
