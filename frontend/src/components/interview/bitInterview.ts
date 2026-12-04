@@ -1,7 +1,7 @@
 import { pickLine } from '../ui/bitVoice';
 import type { BitTone } from '../ui/bitVoice';
 import { plural } from '../../utils/difficulty';
-import type { Question } from '../../types';
+import type { ConstructorKind, Question } from '../../types';
 import type { InterviewSession, SelfMark } from './session';
 import { isAnswered, scoreOf, STRONG_SCORE } from './session';
 
@@ -56,9 +56,22 @@ export const reviewLine = (score: number): Line =>
         : { tone: 'fire', text: `${score}/10. Не расстраивайся: открой эталон и попробуй ещё раз своими словами.` };
 
 /** Вопрос-конструктор: объявляем формат вместо обычной подсказки по сложности. */
-export const buildQuestionLine = (index: number, total: number, revisit: boolean, withText = false): Line => {
+export const buildQuestionLine = (index: number, total: number, revisit: boolean, withText = false, kind: ConstructorKind = 'sequence'): Line => {
   const head = `Вопрос ${index + 1} из ${total}.`;
-  if (revisit) return { tone: 'calm', text: `${head} Возвращаемся к сборке.` };
+  if (revisit) return { tone: 'calm', text: `${head} Возвращаемся к ${kind === 'schema' ? 'схеме' : 'сборке'}.` };
+  if (kind === 'schema') {
+    return {
+      tone: 'focus',
+      text: `${head} ${
+        withText
+          ? 'Две части: разложи поля по таблицам и отметь внешние ключи, потом объясни словами. Итог — среднее.'
+          : pickLine('schema:start', [
+              'Тут схема БД: разложи поля по таблицам и отметь внешние ключи. Лишние поля не бери.',
+              'Задание-схема. Каждый факт — в одной таблице, ключ — на стороне «много».',
+            ])
+      }`,
+    };
+  }
   if (withText) {
     return {
       tone: 'focus',
@@ -83,9 +96,23 @@ export const BUILD_SILENCE_LINES = [
   'Не всё в блоках нужно: пара шагов там для отвода глаз.',
 ];
 
+export const SCHEMA_SILENCE_LINES = [
+  'Спроси себя про каждое поле: от чего оно зависит? Туда его и клади.',
+  'Внешний ключ живёт на стороне «много»: у заказа есть клиент, а не наоборот.',
+  'Не всё из списка нужно: пара полей нарушает нормальные формы.',
+];
+
 /** Сборка проверена по эталону. */
-export const buildLine = (score: number): Line =>
-  score >= 9
+export const buildLine = (score: number, kind: ConstructorKind = 'sequence'): Line =>
+  kind === 'schema'
+    ? score >= 9
+      ? { tone: 'cheer', text: `${score}/10! Схема как из учебника.` }
+      : score >= STRONG_SCORE
+        ? { tone: 'cheer', text: `${score}/10 — почти идеально. Посмотри, какое поле подвело.` }
+        : score >= 5
+          ? { tone: 'focus', text: `${score}/10. Таблицы угаданы, но поля или ключи хромают — смотри пометки.` }
+          : { tone: 'fire', text: `${score}/10. Открой эталон и пройди по зависимостям полей, потом соберём ещё раз.` }
+    : score >= 9
     ? { tone: 'cheer', text: `${score}/10! Алгоритм собран как по учебнику.` }
     : score >= STRONG_SCORE
       ? { tone: 'cheer', text: `${score}/10 — почти идеально. Посмотри, какая строка подвела.` }
@@ -94,8 +121,8 @@ export const buildLine = (score: number): Line =>
         : { tone: 'fire', text: `${score}/10. Открой эталон и пройди алгоритм по шагам, потом соберём ещё раз.` };
 
 /** Обе части задания с текстом оценены: итог — среднее. */
-export const combinedLine = (score: number, build: number, text: number): Line => {
-  const parts = `Сборка ${build}, объяснение ${text}`;
+export const combinedLine = (score: number, build: number, text: number, kind: ConstructorKind = 'sequence'): Line => {
+  const parts = `${kind === 'schema' ? 'Схема' : 'Сборка'} ${build}, объяснение ${text}`;
   return score >= STRONG_SCORE
     ? { tone: 'cheer', text: `Итог ${score}/10. ${parts} — так и отвечают на собеседовании.` }
     : score >= 5

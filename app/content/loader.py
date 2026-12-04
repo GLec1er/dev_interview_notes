@@ -156,26 +156,61 @@ class BuildStep(Strict):
     indent: int = Field(0, ge=0, le=3)
 
 
-class BuildTask(Strict):
-    """Задание-конструктор: решение собирается из блоков (задача Парсонса).
+IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
-    Шаги пишутся в правильном порядке; в вопрос уходят перемешанные куски вместе
-    с отвлекающими, в эталонный ответ — решение с вложенностью.
+
+class SchemaField(Strict):
+    name: str = Field(min_length=1, max_length=40)
+    # ref: внешний ключ — на какую таблицу ссылается поле
+    ref: str | None = None
+
+
+class SchemaTable(Strict):
+    name: str = Field(min_length=1, max_length=40)
+    # Поле — строка (имя) или {name, ref} для внешнего ключа
+    fields: list[str | SchemaField] = Field(min_length=1, max_length=8)
+
+    @property
+    def columns(self) -> list[SchemaField]:
+        return [f if isinstance(f, SchemaField) else SchemaField(name=f) for f in self.fields]
+
+
+class BuildTask(Strict):
+    """Задание-конструктор: решение собирается из блоков.
+
+    sequence — алгоритм из шагов (задача Парсонса): шаги пишутся в правильном порядке,
+    в вопрос уходят перемешанные куски, в эталон — решение с вложенностью.
+    schema — схема БД: таблицы заданы, кандидат раскладывает по ним поля и отмечает
+    внешние ключи; в вопрос уходят имена таблиц и перемешанные поля, в эталон — схема.
     """
 
-    kind: Literal["sequence"] = "sequence"
+    kind: Literal["sequence", "schema"] = "sequence"
     # replace — конструктор вместо текстового ответа; with_text — рядом с ним
     mode: Literal["replace", "with_text"] = "replace"
     prompt: str = Field(min_length=5, max_length=300)
     # with_text: что кандидат объясняет словами (ИИ оценивает только эту часть)
     text_prompt: str | None = Field(None, min_length=5, max_length=300)
-    steps: list[BuildStep] = Field(min_length=3, max_length=12)
+    steps: list[BuildStep] = Field(default_factory=list, max_length=12)
+    tables: list[SchemaTable] = Field(default_factory=list, max_length=6)
     distractors: list[str] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
-    def check_steps(self) -> BuildTask:
+    def check_task(self) -> BuildTask:
         if (self.mode == "with_text") != (self.text_prompt is not None):
             raise ValueError("text_prompt нужен для mode: with_text и только для него")
+        if any(not d.strip() for d in self.distractors):
+            raise ValueError("пустой отвлекающий блок")
+        if self.kind == "sequence":
+            self._check_sequence()
+        else:
+            self._check_schema()
+        return self
+
+    def _check_sequence(self) -> None:
+        if self.tables:
+            raise ValueError("tables допустимы только для kind: schema")
+        if not 3 <= len(self.steps) <= 12:
+            raise ValueError("steps: от 3 до 12 шагов")
         if self.steps[0].indent != 0:
             raise ValueError("первый шаг конструктора должен быть без отступа")
         for prev, cur in zip(self.steps, self.steps[1:], strict=False):
@@ -184,32 +219,85 @@ class BuildTask(Strict):
         texts = [_norm(s.text) for s in self.steps] + [_norm(d) for d in self.distractors]
         if len(set(texts)) != len(texts):
             raise ValueError("тексты шагов и отвлекающих блоков должны различаться")
-        if any(not d.strip() for d in self.distractors):
-            raise ValueError("пустой отвлекающий блок")
-        return self
+
+    def _check_schema(self) -> None:
+        if self.steps:
+            raise ValueError("steps допустимы только для kind: sequence")
+        if not 2 <= len(self.tables) <= 6:
+            raise ValueError("tables: от 2 до 6 таблиц")
+        names = [t.name for t in self.tables]
+        if len(set(names)) != len(names):
+            raise ValueError("имена таблиц повторяются")
+        field_names: set[str] = set()
+        for t in self.tables:
+            cols = [c.name for c in t.columns]
+            for ident in (t.name, *cols):
+                if not IDENT_RE.match(ident):
+                    raise ValueError(f"«{ident}»: имя из a-z, 0-9 и _, начинается с буквы или _")
+            if len(set(cols)) != len(cols):
+                raise ValueError(f"таблица {t.name}: поля повторяются")
+            for c in t.columns:
+                if c.ref is not None and c.ref not in names:
+                    raise ValueError(f"{t.name}.{c.name}: ссылка на неизвестную таблицу {c.ref}")
+            field_names.update(cols)
+        for d in self.distractors:
+            if not IDENT_RE.match(d.strip()):
+                raise ValueError(f"«{d}»: имя из a-z, 0-9 и _, начинается с буквы или _")
+            if d.strip() in field_names:
+                raise ValueError(f"отвлекающее поле {d} совпадает с настоящим")
+        if len(set(self.distractors)) != len(self.distractors):
+            raise ValueError("отвлекающие поля повторяются")
 
     def _piece_id(self, slug: str, text: str) -> str:
-        # id не выдаёт позицию шага: короткий хэш текста
+        # id не выдаёт позицию шага или таблицу поля: короткий хэш
         return hashlib.sha1(f"{slug}:{_norm(text)}".encode()).hexdigest()[:8]
 
-    def question_block(self, slug: str) -> dict[str, Any]:
-        """Куски для сборки: правильные и отвлекающие вперемешку, порядок стабилен между импортами."""
-        texts = [s.text.strip() for s in self.steps] + [d.strip() for d in self.distractors]
-        pieces = [{"id": self._piece_id(slug, t), "text": t} for t in texts]
+    def _shuffle(self, slug: str, pieces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Порядок кусков стабилен между импортами и не совпадает с ответом."""
         shuffled = sorted(
             pieces, key=lambda p: hashlib.sha1(f"{slug}:{p['id']}".encode()).hexdigest()
         )
-        step_ids = [p["id"] for p in pieces[: len(self.steps)]]
-        if [p["id"] for p in shuffled if p["id"] in step_ids] == step_ids:
-            shuffled.reverse()  # перемешивание не должно случайно совпасть с ответом
+        real = [p["id"] for p in pieces if not p.get("distractor")]
+        if [p["id"] for p in shuffled if p["id"] in real] == real:
+            shuffled.reverse()
+        return [{"id": p["id"], "text": p["text"]} for p in shuffled]
+
+    def question_block(self, slug: str) -> dict[str, Any]:
+        """Куски для сборки: правильные и отвлекающие вперемешку."""
         data: dict[str, Any] = {"kind": self.kind, "mode": self.mode, "prompt": self.prompt.strip()}
         if self.text_prompt:
             data["text_prompt"] = self.text_prompt.strip()
-        data["pieces"] = shuffled
+        if self.kind == "sequence":
+            texts = [s.text.strip() for s in self.steps]
+            pieces = [{"id": self._piece_id(slug, t), "text": t} for t in texts]
+        else:
+            data["tables"] = [t.name for t in self.tables]
+            # поле с одинаковым именем (id) в разных таблицах — разные куски
+            pieces = [
+                {"id": self._piece_id(slug, f"{t.name}.{c.name}"), "text": c.name}
+                for t in self.tables
+                for c in t.columns
+            ]
+        pieces += [
+            {"id": self._piece_id(slug, d), "text": d.strip(), "distractor": True}
+            for d in self.distractors
+        ]
+        data["pieces"] = self._shuffle(slug, pieces)
         return {"type": "constructor", "data": data}
 
     def answer_block(self, slug: str) -> dict[str, Any]:
-        """Эталон: шаги в правильном порядке с вложенностью."""
+        """Эталон: шаги в правильном порядке с вложенностью или схема с внешними ключами."""
+        if self.kind == "schema":
+            schema = [
+                {
+                    "name": t.name,
+                    "fields": [
+                        {"name": c.name, **({"ref": c.ref} if c.ref else {})} for c in t.columns
+                    ],
+                }
+                for t in self.tables
+            ]
+            return {"type": "constructor", "data": {"kind": "schema", "schema": schema}}
         solution = [
             {"id": self._piece_id(slug, s.text), "text": s.text.strip(), "indent": s.indent}
             for s in self.steps
