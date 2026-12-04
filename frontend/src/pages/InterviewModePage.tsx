@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Chip, CircularProgress, Container, Divider, LinearProgress, Stack, Typography } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
@@ -9,14 +9,20 @@ import {
 } from '@mui/icons-material';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { CategoryChip, DifficultyChip, EmptyState } from '../components/ui';
+import { BitHost } from '../components/ui/BitHost';
+import { bitSay, pickLine } from '../components/ui/bitVoice';
+import { INTERVIEW_ROLE, markedLine, questionLine, resultsLine, SETUP_LINE, SILENCE_LINES, startLine } from '../components/interview/bitInterview';
 import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
 import { InterviewResults } from '../components/interview/InterviewResults';
 import { InterviewSetup } from '../components/interview/InterviewSetup';
+import { GradeScale } from '../components/interview/GradeScale';
 import { ScoreBadge } from '../components/interview/ScoreBadge';
+import { MASTERY_LABEL, useMasteryColor } from '../components/ui/masteryLevels';
 import {
   buildPlan,
   DEFAULT_OPTIONS,
+  SELF_TO_LEVEL,
   type InterviewOptions,
   type InterviewSession,
   loadSession,
@@ -71,10 +77,21 @@ interface QuestionViewProps {
   onChange: (patch: Partial<QuestionResult>) => void;
 }
 
+/** Пауза без ответа, после которой Бит подсказывает, с чего начать. */
+const SILENCE_MS = 45_000;
+
 const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   const { c } = useTokens();
   const card = useInterviewCard(question.id);
   const ai = useAIReviewStatus();
+  const hasAnswer = Boolean(result?.answer?.trim() || result?.self);
+
+  // Молчание на вопросе: Бит один раз мягко подталкивает начать
+  useEffect(() => {
+    if (hasAnswer) return;
+    const timer = window.setTimeout(() => bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' }), SILENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [hasAnswer]);
 
   return (
     <Box sx={{ p: { xs: 2.5, sm: 4 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}>
@@ -105,6 +122,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         result={result}
         onChange={onChange}
         ai={ai.data}
+        aiPending={ai.isPending}
         answerBlocks={card.data?.answers?.[0]?.content}
         answersLoading={card.isPending}
         answersFailed={card.isError}
@@ -113,8 +131,8 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   );
 };
 
-const Frame = ({ children }: { children: ReactNode }) => (
-  <Container maxWidth="md" sx={{ pt: { xs: 2, md: 4 }, pb: { xs: 6, md: 10 } }}>
+const Frame = ({ children, wide }: { children: ReactNode; wide?: boolean }) => (
+  <Container maxWidth={wide ? 'lg' : 'md'} sx={{ pt: { xs: 2, md: 4 }, pb: { xs: 6, md: 10 } }}>
     {children}
   </Container>
 );
@@ -128,6 +146,7 @@ export const InterviewModePage = () => {
   const navigate = useNavigate();
   const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
   const { c } = useTokens();
+  const masteryColor = useMasteryColor();
 
   const questionsQuery = useCompanyQuestionsWithContent(companyId);
   const { completed } = useProgress();
@@ -166,10 +185,34 @@ export const InterviewModePage = () => {
     [plan],
   );
 
+  /** Сколько вопросов в только что начатом собеседовании: Бит объявит старт вместе с первым вопросом. */
+  const startedRef = useRef(0);
   const start = (options: InterviewOptions) => {
-    setSession(newSession(buildPlan(questions, options, completed), options));
+    const ids = buildPlan(questions, options, completed);
+    setSession(newSession(ids, options));
+    startedRef.current = ids.length;
     navigate(`${base}/0`);
   };
+
+  // Бит ведёт собеседование: объявляет каждый вопрос и подводит итоги
+  const currentId = currentQuestion?.id;
+  useEffect(() => {
+    if (!currentQuestion) return;
+    const revisit = Boolean(session?.results[currentQuestion.id]?.answer?.trim() || session?.results[currentQuestion.id]?.self);
+    const line = questionLine(currentIndex, plan.length, currentQuestion, revisit);
+    if (startedRef.current && currentIndex === 0) {
+      bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
+      startedRef.current = 0;
+    } else bitSay(line.text, line.tone);
+    // объявляем только при смене вопроса, не на каждую правку ответа
+  }, [currentId, currentIndex]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const showingResults = questionIndex === 'results' && Boolean(session);
+  useEffect(() => {
+    if (!showingResults || !session) return;
+    const line = resultsLine(session);
+    bitSay(line.text, line.tone);
+  }, [showingResults]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finish = () => {
     setSession((prev) => (prev ? { ...prev, finishedAt: Date.now() } : newSession(plan, DEFAULT_OPTIONS)));
@@ -196,6 +239,7 @@ export const InterviewModePage = () => {
     return (
       <Frame>
         {backButton}
+        <BitHost role={INTERVIEW_ROLE} fallback={SETUP_LINE} />
         {questions.length === 0 ? (
           <EmptyState icon={<QuizIcon />} title="Нет вопросов" description="У этой компании пока нет вопросов для собеседования." />
         ) : (
@@ -219,6 +263,7 @@ export const InterviewModePage = () => {
     if (!session) return <Navigate to={`${base}/setup`} replace />;
     return (
       <Frame>
+        <BitHost role={INTERVIEW_ROLE} fallback="Подвожу итоги…" />
         <InterviewResults
           session={session}
           questions={byId}
@@ -230,7 +275,11 @@ export const InterviewModePage = () => {
             setSession(newSession(ids, { ...session.options, count: 0 }));
             navigate(`${base}/0`);
           }}
-          onMarkCompleted={(ids) => ids.forEach((id) => toggleCompleted.mutate({ id, on: true }))}
+          onMarkCompleted={(ids) => {
+            const line = markedLine(ids.length);
+            bitSay(line.text, line.tone);
+            ids.forEach((id) => toggleCompleted.mutate({ id, on: true }));
+          }}
         />
       </Frame>
     );
@@ -257,8 +306,10 @@ export const InterviewModePage = () => {
   const progress = ((currentIndex + 1) / plan.length) * 100;
   const currentResult = session?.results[currentQuestion.id];
 
+  const aiAvailable = Boolean(ai.data?.enabled) && ai.data!.used_today < ai.data!.daily_limit;
+
   return (
-    <Frame>
+    <Frame wide>
       <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 2.5 }}>
         <Button
           variant="text"
@@ -291,12 +342,14 @@ export const InterviewModePage = () => {
             {plan.map((id, i) => {
               const r = session.results[id];
               const done = Boolean(r?.answer?.trim() || r?.self);
+              // точка окрашена уровнем, который поставил ИИ (или сам кандидат, когда ИИ недоступен)
+              const fill = r?.self ? masteryColor(SELF_TO_LEVEL[r.self]).fg : done ? c.accent : 'transparent';
               return (
                 <Box
                   key={id}
                   component="button"
                   type="button"
-                  aria-label={`Вопрос ${i + 1}${done ? ', есть ответ' : ''}`}
+                  aria-label={`Вопрос ${i + 1}${r?.self ? `, ${MASTERY_LABEL[SELF_TO_LEVEL[r.self]].toLowerCase()}` : done ? ', есть ответ' : ''}`}
                   aria-current={i === currentIndex ? 'step' : undefined}
                   onClick={() => navigate(`${base}/${i}`)}
                   sx={{
@@ -305,8 +358,9 @@ export const InterviewModePage = () => {
                     width: 10,
                     height: 10,
                     borderRadius: '50%',
-                    border: `1px solid ${i === currentIndex ? c.accent : c.borderStrong}`,
-                    backgroundColor: done ? c.accent : 'transparent',
+                    border: `1px solid ${i === currentIndex ? c.text : fill === 'transparent' ? c.borderStrong : fill}`,
+                    boxShadow: i === currentIndex ? `0 0 0 2px ${c.bg}, 0 0 0 3px ${c.accent}` : 'none',
+                    backgroundColor: fill,
                     '&:focus-visible': { outline: `2px solid ${c.accent}`, outlineOffset: 2 },
                   }}
                 />
@@ -316,33 +370,40 @@ export const InterviewModePage = () => {
         )}
       </Box>
 
-      <QuestionView
-        key={currentQuestion.id}
-        question={currentQuestion}
-        result={currentResult}
-        onChange={(patch) => updateResult(currentQuestion.id, patch)}
-      />
-
-      <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ mt: 3 }}>
-        <Button
-          variant="outlined"
-          size="large"
-          startIcon={<ArrowBackIcon />}
-          onClick={() => navigate(`${base}/${currentIndex - 1}`)}
-          disabled={currentIndex === 0}
-        >
-          Назад
-        </Button>
-        {currentResult?.review && <ScoreBadge score={currentResult.review.score} size="sm" />}
-        <Button
-          variant="contained"
-          size="large"
-          endIcon={isLast ? <CheckCircleIcon /> : <ArrowForwardIcon />}
-          onClick={() => (isLast ? finish() : navigate(`${base}/${currentIndex + 1}`))}
-        >
-          {isLast ? 'Итоги' : 'Далее'}
-        </Button>
-      </Stack>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 280px' }, gap: 3, alignItems: 'start' }}>
+        <Box sx={{ minWidth: 0 }}>
+          <BitHost role={INTERVIEW_ROLE} fallback={`Вопрос ${currentIndex + 1} из ${plan.length}. Я слушаю.`} />
+          <QuestionView
+            key={currentQuestion.id}
+            question={currentQuestion}
+            result={currentResult}
+            onChange={(patch) => updateResult(currentQuestion.id, patch)}
+          />
+          <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ mt: 3 }}>
+            <Button
+              variant="outlined"
+              size="large"
+              startIcon={<ArrowBackIcon />}
+              onClick={() => navigate(`${base}/${currentIndex - 1}`)}
+              disabled={currentIndex === 0}
+            >
+              Назад
+            </Button>
+            {currentResult?.review && <ScoreBadge score={currentResult.review.score} size="sm" />}
+            <Button
+              variant="contained"
+              size="large"
+              endIcon={isLast ? <CheckCircleIcon /> : <ArrowForwardIcon />}
+              onClick={() => (isLast ? finish() : navigate(`${base}/${currentIndex + 1}`))}
+            >
+              {isLast ? 'Итоги' : 'Далее'}
+            </Button>
+          </Stack>
+        </Box>
+        <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
+          <GradeScale result={currentResult} aiAvailable={aiAvailable} />
+        </Box>
+      </Box>
     </Frame>
   );
 };

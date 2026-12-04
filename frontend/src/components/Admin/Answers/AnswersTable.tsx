@@ -20,6 +20,8 @@ import { radius, useTokens } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
 import type { Answer } from '../../../types';
 import { PublishToggle } from '../Questions/PublishToggle';
+import { ContentSourceChip } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { formatAnswerDate, getContentPreview } from './utils';
 
 interface AnswersTableProps {
@@ -72,6 +74,7 @@ export const AnswersTable = ({
               {answers.map((answer) => {
                 const blockCount = answer.content?.length || 0;
                 const hasCode = answer.content?.some((block) => block.type === 'code');
+                const managed = isContentManaged(answer);
                 return (
                   <TableRow key={answer.id} hover>
                     <TableCell>
@@ -91,6 +94,7 @@ export const AnswersTable = ({
                       <Typography variant="caption" sx={{ color: c.textSubtle }}>
                         Обновлён: {formatAnswerDate(answer.updated_at || answer.created_at)}
                       </Typography>
+                      {managed && <ContentSourceChip />}
                     </TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.75} alignItems="center">
@@ -108,24 +112,35 @@ export const AnswersTable = ({
                       <PublishToggle
                         published={Boolean(answer.is_published)}
                         updating={updatingIds.has(answer.id)}
+                        disabled={managed}
                         onToggle={() => onTogglePublished(answer)}
                       />
                     </TableCell>
                     <TableCell align="right">
                       <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                        <Tooltip title="Редактировать">
-                          <IconButton aria-label="Редактировать" onClick={() => onEdit(answer)} sx={actionButtonSx}>
-                            <EditIcon fontSize="small" />
-                          </IconButton>
+                        <Tooltip title={editHint(managed, 'Редактировать')}>
+                          <span>
+                            <IconButton
+                              aria-label="Редактировать"
+                              onClick={() => onEdit(answer)}
+                              disabled={managed}
+                              sx={actionButtonSx}
+                            >
+                              <EditIcon fontSize="small" />
+                            </IconButton>
+                          </span>
                         </Tooltip>
-                        <Tooltip title="Удалить">
-                          <IconButton
-                            aria-label="Удалить"
-                            onClick={() => onDelete(answer)}
-                            sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
+                        <Tooltip title={editHint(managed, 'Удалить')}>
+                          <span>
+                            <IconButton
+                              aria-label="Удалить"
+                              onClick={() => onDelete(answer)}
+                              disabled={managed}
+                              sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
+                            >
+                              <DeleteIcon fontSize="small" />
+                            </IconButton>
+                          </span>
                         </Tooltip>
                       </Stack>
                     </TableCell>

@@ -15,6 +15,8 @@ import { RoadmapCard } from './RoadmapCard';
 import { RoadmapDetail } from './RoadmapDetail';
 import { RoadmapFilters } from './RoadmapFilters';
 import { buildSteps, getProgress } from './roadmapUtils';
+import { bitSay } from '../../components/ui/bitVoice';
+import { openLine, professionLine, stepLine, toggleLine } from './bitRoadmap';
 
 const toggleInSet = (set: Set<string>, value: string, include: boolean): Set<string> => {
   const next = new Set(set);
@@ -122,6 +124,13 @@ export const RoadmapsPage = () => {
     setExpandedSteps(new Set(current ? [current.id] : []));
   }
 
+  // Открыли роадмап (детали и прогресс готовы) — Бит рассказывает, где мы на маршруте
+  useEffect(() => {
+    if (!expandedFor || !selectedRoadmap || expandedFor !== selectedRoadmap.slug) return;
+    const line = openLine(selectedRoadmap.title, steps);
+    bitSay(line.text, line.tone);
+  }, [expandedFor]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleCloseRoadmap = () => {
     setSelectedSlug(null);
     setExpandedFor(null);
@@ -133,13 +142,27 @@ export const RoadmapsPage = () => {
   };
 
   const handleToggleStep = (stepId: string) => {
+    const step = steps.find((s) => s.id === stepId);
+    if (step && !expandedSteps.has(stepId)) {
+      const line = stepLine(step);
+      bitSay(line.text, line.tone);
+    }
     setExpandedSteps(new Set([stepId]));
+  };
+
+  const handleProfessionChange = (value: string) => {
+    setSelectedProfession(value);
+    const count = roadmaps.filter((rm) => !value || rm.profession.toLowerCase() === value.toLowerCase()).length;
+    const line = professionLine(value, count);
+    bitSay(line.text, line.tone);
   };
 
   const handleToggleCompletion = async (itemId: string, completed: boolean) => {
     if (!selectedRoadmap) return;
 
     setPendingItems((prev) => toggleInSet(prev, itemId, true));
+    const line = toggleLine(steps, itemId, completed);
+    bitSay(line.text, line.tone);
     try {
       // Один вопрос может входить в несколько роадмапов: состояние берётся из общего кэша progress.
       await toggleCompleted.mutateAsync({ id: itemId, on: completed });
@@ -201,7 +224,7 @@ export const RoadmapsPage = () => {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           profession={selectedProfession}
-          onProfessionChange={setSelectedProfession}
+          onProfessionChange={handleProfessionChange}
           professions={professions}
           resultCount={filteredRoadmaps.length}
           onReset={handleClearFilters}

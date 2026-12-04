@@ -1,12 +1,13 @@
-import { useEffect, useId, useState } from 'react';
+import { type MutableRefObject, useEffect, useId, useRef, useState } from 'react';
 import { Box, Button, ClickAwayListener, Dialog, DialogContent, DialogTitle, Grow, IconButton, Popper, Stack, Typography } from '@mui/material';
 import { ArrowForward, Close, Loop } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
 import { useTokens } from '../../theme/tokens';
-import bit from '../../assets/mascot/bit.webp';
-import { useBitVoice } from './bitVoice';
+import { bitMove, useBitHosted, useBitPose, useBitVoice } from './bitVoice';
 import type { BitTone } from './bitVoice';
+import { BitAvatar } from './BitAvatar';
+import { useBitSenses } from './bitSenses';
 
 type TipSet = [string, string];
 
@@ -56,6 +57,9 @@ function getSection(pathname: string) {
   return 'home';
 }
 
+/** Реплика моложе этого — ответ на текущий клик, «клик мимо» её не закрывает. */
+const CLICK_REPLY_MS = 400;
+
 const comments = [
   'Компилирую улыбку',
   'Нашёл баг в кофе',
@@ -63,49 +67,7 @@ const comments = [
   'Код сам себя не прочтёт',
 ];
 
-const BitAvatar = ({ talking = false }: { talking?: boolean }) => (
-  <Box
-    component="span"
-    aria-hidden
-    sx={{
-      position: 'relative', height: { xs: 37, md: 42 }, aspectRatio: '197 / 250', flexShrink: 0,
-      transformOrigin: '50% 82%',
-      '@media (prefers-reduced-motion: no-preference)': {
-        animation: talking ? 'bit-talk .5s ease-in-out 3' : 'bit-greeting 10s ease-in-out infinite',
-      },
-      // реплика: Бит подпрыгивает и покачивается
-      '@keyframes bit-talk': {
-        '0%, 100%': { transform: 'none' },
-        '30%': { transform: 'translateY(-4px) rotate(-6deg)' },
-        '60%': { transform: 'translateY(0) scaleY(.94) rotate(4deg)' },
-      },
-      '@keyframes bit-greeting': {
-        '0%, 19%, 100%': { transform: 'none' },
-        '5%': { transform: 'translateX(-1px) rotate(-5deg)' },
-        '7%': { transform: 'translateX(1px) rotate(4deg)' },
-        '12%': { transform: 'translateY(2px) scaleY(.92) rotate(-2deg)' },
-        '16%': { transform: 'translateY(-1px) rotate(2deg)' },
-      },
-    }}
-  >
-    <Box component="img" decoding="async" src={bit} alt="" sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
-    <Box
-      component="span"
-      sx={{
-        position: 'absolute', top: '34%', left: '70%', width: '11%', height: '11%', borderRadius: '28%',
-        bgcolor: '#34312d', opacity: 0, display: 'grid', placeItems: 'center',
-        '&::after': { content: '""', width: '70%', minHeight: '1px', borderRadius: 2, bgcolor: '#b8eeac' },
-        '@media (prefers-reduced-motion: no-preference)': { animation: 'bit-wink 10s ease-in-out infinite' },
-        '@keyframes bit-wink': {
-          '0%, 8%, 15%, 100%': { opacity: 0 },
-          '9%, 13%': { opacity: 1 },
-        },
-      }}
-    />
-  </Box>
-);
-
-const MascotPanel = ({ pathname }: { pathname: string }) => {
+const MascotPanel = ({ pathname, selfRef }: { pathname: string; selfRef: MutableRefObject<HTMLElement | null> }) => {
   const titleId = useId();
   const { isAuthenticated } = useAuth();
   const { c, shadow } = useTokens();
@@ -119,7 +81,11 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
   const [hiddenId, setHiddenId] = useState(0);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [arrow, setArrow] = useState<HTMLElement | null>(null);
-  const said = voice && voice.id > seenId && voice.id > hiddenId && !open ? voice : null;
+  // Когда на странице есть ведущий (BitHost), реплики показывает он, а не облачко в шапке.
+  const hosted = useBitHosted();
+  const { mood } = useBitPose();
+  const fresh = voice && voice.id > seenId && voice.id > hiddenId ? voice : null;
+  const said = fresh && !open && !hosted ? fresh : null;
   useEffect(() => {
     if (!voice) return;
     const timer = window.setTimeout(() => setHiddenId(voice.id), 6500);
@@ -134,7 +100,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
     return () => window.clearInterval(timer);
   }, []);
 
-  const comment = comments[commentIndex];
+  const comment = mood === 'sleeping' ? 'Сплю… тапни, если что' : mood === 'thinking' ? 'Думаю…' : mood === 'listening' ? 'Слушаю…' : comments[commentIndex];
   const keepPracticing = section === 'questions' || section === 'roadmap' || section === 'interview';
   const to = section === 'account' ? '/' : isAuthenticated ? '/questions' : '/register';
   const action = section === 'account' ? 'К демовопросу' : isAuthenticated ? 'К вопросам' : 'Начать подготовку';
@@ -142,7 +108,11 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
   return (
     <>
       <Button
-        ref={setAnchor}
+        ref={(el: HTMLButtonElement | null) => {
+          setAnchor(el);
+          selfRef.current = el;
+        }}
+        onPointerEnter={() => bitMove('perk')}
         aria-label="Открыть подсказку Бита"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -156,7 +126,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
           '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 3 },
         }}
       >
-        <BitAvatar key={said?.id ?? 'idle'} talking={Boolean(said)} />
+        <BitAvatar />
         <Box component="span" sx={{ display: 'grid', minWidth: 0 }}>
           <Typography component="span" sx={{ fontWeight: 750, fontSize: '0.8rem', lineHeight: 1.15 }}>Бит</Typography>
           <Typography
@@ -164,7 +134,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
             aria-hidden
             sx={{ display: { xs: 'none', lg: 'block' }, width: 132, fontSize: '0.71rem', color: c.textMuted, overflow: 'hidden', textOverflow: 'ellipsis' }}
           >
-            {said ? said.text : comment}
+            {said ? said.text : hosted && fresh ? fresh.text : comment}
           </Typography>
         </Box>
       </Button>
@@ -182,7 +152,8 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
         {({ TransitionProps }) => (
           <Grow {...TransitionProps} style={{ transformOrigin: 'top right' }} timeout={220}>
             <Box>
-              <ClickAwayListener onClickAway={() => voice && setHiddenId(voice.id)}>
+              {/* клик мимо закрывает облачко, но не реплику, которую Бит сказал в ответ на этот же клик */}
+              <ClickAwayListener onClickAway={() => voice && Date.now() - voice.at > CLICK_REPLY_MS && setHiddenId(voice.id)}>
                 <Box
                   onClick={() => voice && setHiddenId(voice.id)}
                   sx={{
@@ -232,7 +203,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
         }}
       >
         <DialogTitle id={titleId} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pb: 1 }}>
-          <Box component="img" decoding="async" src={bit} alt="" width={52} height={52} sx={{ objectFit: 'contain' }} />
+          <BitAvatar height={52} />
           Бит
           <IconButton aria-label="Закрыть подсказку" onClick={() => setOpen(false)} sx={{ ml: 'auto' }}>
             <Close />
@@ -269,5 +240,8 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
 
 export const PracticeMascot = () => {
   const { pathname } = useLocation();
-  return <MascotPanel key={pathname} pathname={pathname} />;
+  // «Чувства» живут вне панели: панель пересоздаётся на каждой странице, а сон и счётчик кликов — нет.
+  const selfRef = useRef<HTMLElement | null>(null);
+  useBitSenses(selfRef);
+  return <MascotPanel key={pathname} pathname={pathname} selfRef={selfRef} />;
 };

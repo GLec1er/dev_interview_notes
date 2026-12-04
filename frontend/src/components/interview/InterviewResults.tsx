@@ -100,7 +100,11 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                 </Typography>
                 <Typography variant="caption" component="div" sx={{ color: label.color }}>
                   {label.text}
-                  {result?.self && !result.review ? ` · уровень: ${SELF_LABEL[result.self]}` : ''}
+                  {result?.revealed && !result.review
+                    ? ' · подсмотрен эталон'
+                    : result?.self && !result.review
+                      ? ` · своя оценка: ${SELF_LABEL[result.self]}`
+                      : ''}
                 </Typography>
               </Box>
               {result?.review && <ScoreBadge score={result.review.score} size="sm" />}

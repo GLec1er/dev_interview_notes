@@ -1,7 +1,11 @@
-import type { AIReview, Question } from '../../types';
+import type { AIReview, MasteryLevel, Question } from '../../types';
 
-/** Самооценка, когда ИИ не используется (или в дополнение к нему). */
+/** Уровень по вопросу: ставит ИИ, сам кандидат — только если ИИ недоступен. */
 export type SelfMark = 'knew' | 'partial' | 'missed';
+
+/** В сессии уровень хранится по-старому (knew/partial/missed), в прогрессе — как степень знания. */
+export const SELF_TO_LEVEL: Record<SelfMark, MasteryLevel> = { knew: 'passed', partial: 'partial', missed: 'failed' };
+export const LEVEL_TO_SELF: Record<MasteryLevel, SelfMark> = { passed: 'knew', partial: 'partial', failed: 'missed' };
 
 export interface QuestionResult {
   answer: string;
@@ -9,6 +13,8 @@ export interface QuestionResult {
   /** Текст, который проверял ИИ: если ответ потом правили, оценка относится к старой версии. */
   reviewedAnswer?: string;
   self?: SelfMark;
+  /** Эталон открыт до оценки: вопрос засчитан как «Не прошёл», проверка ИИ закрыта. */
+  revealed?: boolean;
 }
 
 export interface InterviewOptions {
@@ -92,6 +98,7 @@ export type Outcome = 'strong' | 'ok' | 'weak' | 'skipped';
 
 /** Итог по вопросу: оценка ИИ важнее самооценки. */
 export const outcomeOf = (result: QuestionResult | undefined): Outcome => {
+  if (result?.revealed && !result.review) return 'weak';
   if (result?.review) {
     if (result.review.score >= STRONG_SCORE) return 'strong';
     return result.review.score >= WEAK_SCORE ? 'ok' : 'weak';

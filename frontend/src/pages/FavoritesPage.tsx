@@ -9,6 +9,10 @@ import { useCategories } from '../queries/questions';
 import type { FavoriteItem, FavoritesResponse } from '../types';
 import { DifficultyChip, EmptyState, PageHeader, SearchInput } from '../components/ui';
 import { useTokens, wideFrame } from '../theme/tokens';
+import { bitSay, pickLine } from '../components/ui/bitVoice';
+import { plural } from '../utils/difficulty';
+
+const Q: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
 
 const LIMIT = 10;
 export const FavoritesPage = () => {
@@ -32,10 +36,23 @@ export const FavoritesPage = () => {
   const loading = list.isFetching;
   const error = actionError || (list.isError && !result ? 'Не удалось загрузить избранные вопросы. Попробуйте позже.' : '');
   useEffect(() => { const t = setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
+  // Бит-хранитель полки: здоровается с полкой при входе и комментирует пустой поиск
+  const total = result?.total;
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current || total === undefined || query || category) return;
+    greeted.current = true;
+    if (total === 0) bitSay('Полка пока пустая. Жми ♥ на вопросе — я запомню, куда положил.', 'calm');
+    else bitSay(pickLine('fav:shelf', [`На полке ${total} ${plural(total, Q)}. Возьми любой и ответь без подсказки.`, `${total} ${plural(total, Q)} ждут реванша. Начни с самого старого.`]), 'focus');
+  }, [total, query, category]);
+  useEffect(() => {
+    if (query && total === 0) bitSay(`По «${query}» на полке пусто. Попробуй слово покороче.`, 'calm', { move: 'shake' });
+  }, [query, total]);
   const mutate = async (item: FavoriteItem, restore: boolean) => {
     if (locks.current.has(item.question_id)) return;
     locks.current.add(item.question_id);
     setPending(new Set(locks.current));
+    bitSay(restore ? `Вернул «${item.question_title}» на полку!` : `Убрал «${item.question_title}». Передумаешь — внизу есть «Отменить».`, restore ? 'cheer' : 'calm');
     try {
       if (!restore) {
         // Убираем строку сразу; после ответа сервера список всё равно перезапрашивается.

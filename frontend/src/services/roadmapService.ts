@@ -1,4 +1,5 @@
 import api from './api';
+import type { ContentSource } from '../types';
 
 export interface RoadmapItem {
   id: string;
@@ -9,6 +10,7 @@ export interface RoadmapItem {
   title?: string | null;
   created_at: string;
   updated_at: string;
+  source?: ContentSource;
   // Новые поля для вопроса
   question?: {
     id: string;
@@ -33,6 +35,7 @@ export interface RoadmapListResponse {
   questions_count?: number;
   created_at: string;
   updated_at: string;
+  source?: ContentSource;
 }
 
 export interface RoadmapResponse extends RoadmapListResponse {

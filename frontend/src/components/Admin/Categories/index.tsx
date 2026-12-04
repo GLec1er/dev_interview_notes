@@ -23,7 +23,8 @@ import type { Category } from '../../../types';
 import { fonts } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState } from '../../ui';
-import { SectionHeader, StatusChip } from '../common';
+import { ContentSourceChip, SectionHeader, StatusChip } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { CategoryDialog, type CategoryFormData } from './CategoryDialog';
 
 const ITEMS_PER_PAGE = 10;
@@ -203,9 +204,12 @@ export const AdminCategories: React.FC = () => {
     return categories.map((category) => (
       <TableRow key={category.id} hover>
         <TableCell>
-          <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            {category.name}
-          </Typography>
+          <Stack direction="row" alignItems="center">
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {category.name}
+            </Typography>
+            {isContentManaged(category) && <ContentSourceChip />}
+          </Stack>
         </TableCell>
         <TableCell>
           <Typography variant="body2" color="text.secondary" sx={{ fontFamily: fonts.mono, fontSize: '0.8125rem' }}>
@@ -223,13 +227,14 @@ export const AdminCategories: React.FC = () => {
         </TableCell>
         <TableCell>
           <Stack direction="row" spacing={1} alignItems="center">
-            <Tooltip title={category.is_active ? 'Деактивировать' : 'Активировать'}>
+            <Tooltip title={editHint(isContentManaged(category), category.is_active ? 'Деактивировать' : 'Активировать')}>
               <Box sx={{ display: 'inline-flex', alignItems: 'center', minWidth: 58, justifyContent: 'center' }}>
                 {updatingIds.has(category.id) ? (
                   <CircularProgress size={20} />
                 ) : (
                   <Switch
                     checked={category.is_active}
+                    disabled={isContentManaged(category)}
                     onChange={() => handleToggleActive(category)}
                     slotProps={{ input: { 'aria-label': `Статус категории ${category.name}` } }}
                   />
@@ -241,15 +246,24 @@ export const AdminCategories: React.FC = () => {
         </TableCell>
         <TableCell align="right">
           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-            <Tooltip title="Редактировать">
-              <IconButton onClick={() => handleOpenDialog(category)} aria-label="Редактировать">
-                <EditIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(category), 'Редактировать')}>
+              <span>
+                <IconButton onClick={() => handleOpenDialog(category)} disabled={isContentManaged(category)} aria-label="Редактировать">
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
-            <Tooltip title="Удалить">
-              <IconButton onClick={() => setDeleteTarget(category)} aria-label="Удалить" sx={{ '&:hover': { color: 'error.main' } }}>
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(category), 'Удалить')}>
+              <span>
+                <IconButton
+                  onClick={() => setDeleteTarget(category)}
+                  disabled={isContentManaged(category)}
+                  aria-label="Удалить"
+                  sx={{ '&:hover': { color: 'error.main' } }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
           </Stack>
         </TableCell>

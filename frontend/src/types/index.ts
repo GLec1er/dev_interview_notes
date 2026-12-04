@@ -30,6 +30,9 @@ export interface UserUpdate {
 }
 
 // Question types
+/** content — запись импортирована из каталога content/ и в админке только для чтения. */
+export type ContentSource = 'content' | 'admin';
+
 export interface Question {
   id: string;
   title: string;
@@ -44,7 +47,7 @@ export interface Question {
   company_id?: string | null; // ID первой компании (для старых клиентов)
   companies?: QuestionCompany[];
   user_id?: string | null; // кто создал (только аудит)
-  source?: 'content' | 'admin'; // content — запись из content/ (read-only)
+  source?: ContentSource;
   answers?: Answer[]; // Ответы на вопрос
   exclude_inactive_categories?: boolean,
   is_completed?: boolean;
@@ -112,6 +115,7 @@ export interface Answer {
   created_at?: string;
   updated_at?: string;
   is_published?: boolean;
+  source?: ContentSource;
 }
 
 export interface AnswerCreate {
@@ -131,6 +135,7 @@ export interface Category {
   description?: string;
   is_active: boolean;
   question_count: number;
+  source?: ContentSource;
 }
 
 export interface CategoryCreate {
@@ -164,6 +169,7 @@ export interface Company {
   updated_at: string;
   questions_count?: number;
   completed_questions_count?: number;
+  source?: ContentSource;
 }
 
 export interface CompanyCreate {

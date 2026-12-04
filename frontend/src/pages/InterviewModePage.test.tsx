@@ -87,7 +87,9 @@ describe('InterviewModePage', () => {
       expect(u.searchParams.get('include')).toBe('content');
       expect(Number(u.searchParams.get('limit'))).toBeLessThanOrEqual(100);
     }
-    fireEvent.click(screen.getByRole('button', { name: 'Показать эталон' }));
+    // эталон до ответа — «сдаться»: сначала подтверждение
+    fireEvent.click(screen.getByRole('button', { name: 'Подсмотреть эталон' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Подсмотреть' }));
     expect(await screen.findByText('Answer for q0')).toBeInTheDocument();
     // следующая карточка прогрета заранее
     await waitFor(() => expect(detailCalls).toContain('q1'));
@@ -113,7 +115,7 @@ describe('InterviewModePage', () => {
     expect(await screen.findByText('Question body 2')).toBeInTheDocument();
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
     // без ИИ кнопки проверки нет, самооценка доступна
-    expect(screen.queryByRole('button', { name: 'Проверить с ИИ' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сдать ответ' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Не прошёл' }));
     // самооценка сразу попадает в прогресс как степень знания
     await waitFor(() => expect(mastery.saved).toEqual([['q2', 'failed']]));
@@ -150,8 +152,8 @@ describe('InterviewModePage', () => {
       }),
     );
     renderPage('/companies/c1/interview/0');
-    expect(await screen.findByText('ИИ-проверок сегодня: осталось 26 из 30')).toBeInTheDocument();
-    const check = screen.getByRole('button', { name: 'Проверить с ИИ' });
+    expect(await screen.findByText('Проверок сегодня: 26 из 30')).toBeInTheDocument();
+    const check = screen.getByRole('button', { name: 'Сдать ответ' });
     expect(check).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Ваш ответ'), { target: { value: '  Потоки и GIL  ' } });
     fireEvent.click(check);
@@ -159,11 +161,12 @@ describe('InterviewModePage', () => {
     expect(posted).toEqual([{ answer: 'Потоки и GIL' }]);
     expect(screen.getByText('А что с multiprocessing?')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Оценка 6 из 10').length).toBeGreaterThan(0);
-    expect(screen.getByText('ИИ-проверок сегодня: осталось 25 из 30')).toBeInTheDocument();
-    // оценка 6 из 10 — предложен уровень «Частично», он сохранён и его можно сменить
+    expect(screen.getByText('Проверок сегодня: 25 из 30')).toBeInTheDocument();
+    // оценка 6 из 10 — уровень «Частично» ставит ИИ, сам кандидат его не выбирает
     await waitFor(() => expect(mastery.saved).toEqual([['q0', 'partial']]));
-    expect(screen.getByRole('button', { name: 'Частично' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Уровень предложен по оценке ИИ/)).toBeInTheDocument();
+    expect(screen.getByText('Оценка ИИ: 6/10')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Шкала оценки' }).querySelector('[aria-current="true"]')).toHaveTextContent('Частично');
+    expect(screen.queryByRole('group', { name: 'Своя оценка ответа' })).not.toBeInTheDocument();
     // правка ответа после проверки помечает оценку как устаревшую
     fireEvent.change(screen.getByLabelText('Ваш ответ'), { target: { value: 'Потоки, GIL и asyncio' } });
     expect(screen.getByText(/оценка относится к прошлой версии/)).toBeInTheDocument();
@@ -179,8 +182,8 @@ describe('InterviewModePage', () => {
     );
     renderPage('/companies/c1/interview/0');
     fireEvent.change(await screen.findByLabelText('Ваш ответ'), { target: { value: 'ответ' } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Проверить с ИИ' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Проверить с ИИ' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать ответ' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
     expect(await screen.findByText('Лимит ИИ-проверок на сегодня исчерпан (30).')).toBeInTheDocument();
   });
 

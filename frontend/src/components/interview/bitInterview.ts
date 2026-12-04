@@ -1,0 +1,84 @@
+import { pickLine } from '../ui/bitVoice';
+import type { BitTone } from '../ui/bitVoice';
+import { plural } from '../../utils/difficulty';
+import type { Question } from '../../types';
+import type { InterviewSession, SelfMark } from './session';
+import { STRONG_SCORE } from './session';
+
+/** Реплики Бита-интервьюера. */
+
+type Line = { text: string; tone: BitTone };
+const Q: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
+
+export const INTERVIEW_ROLE = 'Бит · интервьюер';
+
+export const SETUP_LINE = 'Сегодня я интервьюер. Выбери, сколько вопросов и какой сложности, — и начнём.';
+
+export const startLine = (count: number): Line => ({
+  tone: 'cheer',
+  text: `Начинаем! ${count} ${plural(count, Q)}. Отвечай так, будто я сижу напротив.`,
+});
+
+const BY_DIFFICULTY: Record<Question['difficulty'], { tone: BitTone; lines: string[] }> = {
+  easy: { tone: 'calm', lines: ['Разминочный. Ответь коротко и по делу.', 'Простой — значит, проверяют базу. Не торопись.'] },
+  medium: { tone: 'focus', lines: ['Классика собеседований. Сначала определение, потом пример.', 'Такой спрашивают часто. Расскажи, как это устроено внутри.'] },
+  hard: { tone: 'fire', lines: ['Со звёздочкой. Проговори идею, детали подтянутся.', 'Сложный. Если не уверен — рассуждай вслух, это тоже засчитывается.'] },
+};
+
+export const questionLine = (index: number, total: number, question: Question, revisit: boolean): Line => {
+  const head = `Вопрос ${index + 1} из ${total}.`;
+  if (revisit) return { tone: 'calm', text: `${head} Возвращаемся — можно дополнить ответ.` };
+  if (total > 1 && index === total - 1) return { tone: 'fire', text: `${head} Последний! Финишная прямая.` };
+  const { tone, lines } = BY_DIFFICULTY[question.difficulty] ?? BY_DIFFICULTY.medium;
+  return { tone, text: `${head} ${pickLine(`iq:${question.difficulty}`, lines)}` };
+};
+
+export const SILENCE_LINES = [
+  'Тишина в эфире… Начни с того, что точно знаешь.',
+  'Застрял? Назови, для чего это нужно, — дальше пойдёт легче.',
+  'Можно надиктовать ответ: жми «Надиктовать», я послушаю.',
+];
+
+export const selfLine = (mark: SelfMark): Line =>
+  mark === 'knew'
+    ? { tone: 'cheer', text: pickLine('self:knew', ['Чётко! Записываю в сильные стороны.', 'Уверенный ответ. Следующий!']) }
+    : mark === 'partial'
+      ? { tone: 'focus', text: pickLine('self:partial', ['Наполовину — уже хорошо. Глянь эталон и добей пробел.', 'Записал «частично». После собеседования вернёмся.']) }
+      : { tone: 'calm', text: pickLine('self:missed', ['Не страшно, на собеседовании такое бывает. Отмечу на повтор.', 'Честно — это плюс. Разберём после итогов.']) };
+
+export const reviewLine = (score: number): Line =>
+  score >= 9
+    ? { tone: 'cheer', text: `${score}/10! Я бы тебя нанял.` }
+    : score >= STRONG_SCORE
+      ? { tone: 'cheer', text: `${score}/10 — хороший ответ. Глянь, что ИИ советует добавить.` }
+      : score >= 5
+        ? { tone: 'focus', text: `${score}/10. База есть, но интервьюер копнул бы глубже — смотри «Чего не хватает».` }
+        : { tone: 'fire', text: `${score}/10. Не расстраивайся: открой эталон и попробуй ещё раз своими словами.` };
+
+export const REVIEW_FAILED: Line = { tone: 'calm', text: 'ИИ не ответил. Оцени себя сам — это тоже считается.' };
+
+/** Эталон открыт до ответа: вопрос не засчитан. */
+export const revealLine = (): Line => ({
+  tone: 'calm',
+  text: pickLine('reveal', [
+    'Подсмотрел — значит, «не прошёл». Зато теперь запомнишь: прочитай и перескажи своими словами.',
+    'Засчитываю как «не прошёл». На настоящем собеседовании шпаргалки не будет — разберём после итогов.',
+  ]),
+});
+export const DICTATION_LINE: Line = { tone: 'focus', text: 'Слушаю! Говори как на настоящем собеседовании.' };
+
+export const resultsLine = (session: InterviewSession): Line => {
+  const results = session.ids.map((id) => session.results[id]);
+  const answered = results.filter((r) => r?.answer?.trim() || r?.self).length;
+  const strong = results.filter((r) => r?.self === 'knew' || (r?.review && r.review.score >= STRONG_SCORE)).length;
+  const total = session.ids.length;
+  if (!answered) return { tone: 'calm', text: 'Ни одного ответа — ничего, такое собеседование тоже чему-то учит. Попробуем ещё раз?' };
+  if (strong === total) return { tone: 'cheer', text: `Все ${total} — уверенно. Оффер почти в кармане!` };
+  if (strong * 2 >= total) return { tone: 'cheer', text: `Уверенно на ${strong} из ${total}. Добей остальные — и можно на реальное собеседование.` };
+  return { tone: 'focus', text: `Ответов: ${answered} из ${total}, уверенно — ${strong}. Ниже список, что повторить.` };
+};
+
+export const markedLine = (count: number): Line => ({
+  tone: 'cheer',
+  text: `Отметил ${count} ${plural(count, Q)} как пройденные. Прогресс растёт!`,
+});
