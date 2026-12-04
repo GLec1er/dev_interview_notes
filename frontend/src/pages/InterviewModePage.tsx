@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Chip, CircularProgress, Container, Divider, LinearProgress, Stack, Typography } from '@mui/material';
+import { Box, Button, Chip, CircularProgress, Container, Divider, Stack, Typography } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
   ArrowForward as ArrowForwardIcon,
@@ -29,14 +29,13 @@ import { findSequenceTask, withoutConstructor } from '../components/interview/co
 import { InterviewResults } from '../components/interview/InterviewResults';
 import { InterviewSetup } from '../components/interview/InterviewSetup';
 import { GradeScale } from '../components/interview/GradeScale';
+import { QuestionSteps } from '../components/interview/QuestionSteps';
 import { ScoreBadge } from '../components/interview/ScoreBadge';
-import { MASTERY_LABEL, useMasteryColor } from '../components/ui/masteryLevels';
 import {
   buildPlan,
   DEFAULT_OPTIONS,
   isAnswered,
   scoreOf,
-  SELF_TO_LEVEL,
   type InterviewOptions,
   type InterviewSession,
   loadSession,
@@ -204,8 +203,6 @@ export const InterviewFlow = ({
   setupDefaults,
 }: InterviewFlowProps) => {
   const navigate = useNavigate();
-  const { c } = useTokens();
-  const masteryColor = useMasteryColor();
 
   const { completed } = useProgress();
   const toggleCompleted = useToggleCompleted();
@@ -365,7 +362,6 @@ export const InterviewFlow = ({
   }
 
   const isLast = currentIndex === plan.length - 1;
-  const progress = ((currentIndex + 1) / plan.length) * 100;
   const currentResult = session?.results[currentQuestion.id];
 
   const aiAvailable = Boolean(ai.data?.enabled) && ai.data!.used_today < ai.data!.daily_limit;
@@ -384,53 +380,7 @@ export const InterviewFlow = ({
         {session && <ElapsedTimer startedAt={session.startedAt} />}
       </Stack>
 
-      <Box sx={{ mb: 3 }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1 }}>
-          <Typography variant="body2" sx={{ color: c.textMuted }}>
-            Вопрос
-          </Typography>
-          <Typography variant="body2" sx={{ color: c.text, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-            {currentIndex + 1} / {plan.length}
-          </Typography>
-        </Stack>
-        <LinearProgress
-          variant="determinate"
-          value={progress}
-          aria-label={`Вопрос ${currentIndex + 1} из ${plan.length}`}
-          sx={{ height: 4, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }}
-        />
-        {session && plan.length <= 30 && (
-          <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.5 }} aria-label="Навигация по вопросам">
-            {plan.map((id, i) => {
-              const r = session.results[id];
-              const done = isAnswered(r);
-              // точка окрашена уровнем, который поставил ИИ (или сам кандидат, когда ИИ недоступен)
-              const fill = r?.self ? masteryColor(SELF_TO_LEVEL[r.self]).fg : done ? c.accent : 'transparent';
-              return (
-                <Box
-                  key={id}
-                  component="button"
-                  type="button"
-                  aria-label={`Вопрос ${i + 1}${r?.self ? `, ${MASTERY_LABEL[SELF_TO_LEVEL[r.self]].toLowerCase()}` : done ? ', есть ответ' : ''}`}
-                  aria-current={i === currentIndex ? 'step' : undefined}
-                  onClick={() => navigate(`${base}/${i}`)}
-                  sx={{
-                    all: 'unset',
-                    cursor: 'pointer',
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    border: `1px solid ${i === currentIndex ? c.text : fill === 'transparent' ? c.borderStrong : fill}`,
-                    boxShadow: i === currentIndex ? `0 0 0 2px ${c.bg}, 0 0 0 3px ${c.accent}` : 'none',
-                    backgroundColor: fill,
-                    '&:focus-visible': { outline: `2px solid ${c.accent}`, outlineOffset: 2 },
-                  }}
-                />
-              );
-            })}
-          </Stack>
-        )}
-      </Box>
+      <QuestionSteps plan={plan} session={session} currentIndex={currentIndex} onOpen={(i) => navigate(`${base}/${i}`)} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 280px' }, gap: 3, alignItems: 'start' }}>
         <Box sx={{ minWidth: 0 }}>
