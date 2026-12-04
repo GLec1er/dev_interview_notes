@@ -154,9 +154,9 @@ def blocks_to_text(blocks: list[dict[str, Any]] | None, limit: int) -> str:
 
 
 def _constructor_text(data: dict[str, Any]) -> str:
-    """Задание-конструктор в промпте: алгоритм кандидат собирает из блоков, его балл считается без ИИ.
+    """Задание-конструктор в промпте: решение кандидат собирает из блоков, его балл считается без ИИ.
 
-    В вопросе — что объяснить словами, в эталоне — правильный порядок шагов как ориентир.
+    В вопросе — что объяснить словами, в эталоне — шаги или схема как ориентир.
     """
     if data.get("solution"):
         steps = "\n".join(
@@ -164,9 +164,21 @@ def _constructor_text(data: dict[str, Any]) -> str:
             for i, s in enumerate(data["solution"], 1)
         )
         return f"Reference algorithm steps (graded separately):\n{steps}"
+    if data.get("schema"):
+        tables = "; ".join(
+            f"{t.get('name', '')}("
+            + ", ".join(
+                f"{f.get('name', '')} -> {f['ref']}" if f.get("ref") else str(f.get("name", ""))
+                for f in t.get("fields") or []
+            )
+            + ")"
+            for t in data["schema"]
+        )
+        return f"Reference schema (graded separately): {tables}"
     if data.get("mode") == "with_text" and data.get("text_prompt"):
+        what = "database schema" if data.get("kind") == "schema" else "algorithm"
         return (
-            "[The candidate assembles the algorithm from blocks; that part is graded separately "
+            f"[The candidate assembles the {what} from blocks; that part is graded separately "
             "without you. Grade ONLY the written answer to this task:] " + str(data["text_prompt"])
         )
     return ""

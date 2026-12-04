@@ -238,20 +238,37 @@ export interface ConstructorStep extends ConstructorPiece {
 /** replace — конструктор вместо текстового ответа, with_text — сборка плюс объяснение словами. */
 export type ConstructorMode = 'replace' | 'with_text';
 
+/** sequence — алгоритм из шагов, schema — схема БД из полей и внешних ключей. */
+export type ConstructorKind = 'sequence' | 'schema';
+
+/** Поле эталонной схемы: ref — таблица, на которую ссылается внешний ключ. */
+export interface SchemaFieldRef {
+  name: string;
+  ref?: string;
+}
+
+export interface SchemaTableRef {
+  name: string;
+  fields: SchemaFieldRef[];
+}
+
 /**
- * Задание-конструктор: кандидат собирает алгоритм из блоков.
- * В вопросе лежат перемешанные куски (pieces), в эталонном ответе — решение (solution).
+ * Задание-конструктор: кандидат собирает решение из блоков.
+ * В вопросе лежат перемешанные куски (pieces; для схемы ещё имена таблиц — tables),
+ * в эталонном ответе — решение (solution) или схема (schema).
  */
 export interface ConstructorBlock extends BlockBase {
   type: 'constructor';
   data?: {
-    kind: 'sequence';
+    kind: ConstructorKind;
     mode?: ConstructorMode;
     prompt?: string;
     /** with_text: что объяснить словами — эту часть оценивает ИИ. */
     text_prompt?: string;
     pieces?: ConstructorPiece[];
+    tables?: string[];
     solution?: ConstructorStep[];
+    schema?: SchemaTableRef[];
   };
 }
 
@@ -265,12 +282,14 @@ export interface ContentBlock {
     url?: string;
     alt?: string;
     caption?: string;
-    kind?: 'sequence';
+    kind?: ConstructorKind;
     mode?: ConstructorMode;
     prompt?: string;
     text_prompt?: string;
     pieces?: ConstructorPiece[];
+    tables?: string[];
     solution?: ConstructorStep[];
+    schema?: SchemaTableRef[];
   };
   order?: number;
 }

@@ -52,12 +52,15 @@ def validate_content_structure(contents: list[dict[str, Any]]) -> list[dict[str,
     return contents
 
 
-CONSTRUCTOR_KINDS = ("sequence",)
+CONSTRUCTOR_KINDS = ("sequence", "schema")
 CONSTRUCTOR_MODES = ("replace", "with_text")
 
 
 def _validate_constructor(data: Any) -> None:
-    """Блок конструктора: в вопросе — перемешанные куски (pieces), в ответе — эталон (solution)."""
+    """Блок конструктора: в вопросе — перемешанные куски (pieces), в ответе — эталон.
+
+    Эталон sequence — шаги (solution), эталон schema — таблицы с полями (schema).
+    """
     if not isinstance(data, dict) or data.get("kind") not in CONSTRUCTOR_KINDS:
         raise ValueError(f"Constructor-блок: data.kind должен быть одним из {CONSTRUCTOR_KINDS}")
     mode = data.get("mode", "replace")
@@ -65,6 +68,17 @@ def _validate_constructor(data: Any) -> None:
         raise ValueError(f"Constructor-блок: data.mode должен быть одним из {CONSTRUCTOR_MODES}")
     if mode == "with_text" and not str(data.get("text_prompt", "")).strip():
         raise ValueError("Constructor-блок with_text должен содержать data.text_prompt")
+    if "pieces" not in data and data["kind"] == "schema":
+        _validate_schema(data.get("schema"))
+        return
+    if "pieces" in data and data["kind"] == "schema":
+        tables = data.get("tables")
+        if (
+            not isinstance(tables, list)
+            or not tables
+            or not all(isinstance(t, str) and t.strip() for t in tables)
+        ):
+            raise ValueError("Constructor-блок schema должен содержать непустой data.tables")
     items = data.get("pieces") if "pieces" in data else data.get("solution")
     if not isinstance(items, list) or not items:
         raise ValueError("Constructor-блок должен содержать непустой data.pieces или data.solution")
@@ -79,3 +93,21 @@ def _validate_constructor(data: Any) -> None:
         ids.append(item["id"])
     if len(set(ids)) != len(ids):
         raise ValueError("id кусков конструктора должны быть уникальны")
+
+
+def _validate_schema(schema: Any) -> None:
+    """Эталонная схема: таблицы с непустыми полями, ref — на таблицу из этой же схемы."""
+    if not isinstance(schema, list) or not schema:
+        raise ValueError("Constructor-блок schema должен содержать непустой data.schema")
+    names = [t.get("name") if isinstance(t, dict) else None for t in schema]
+    if not all(isinstance(n, str) and n.strip() for n in names) or len(set(names)) != len(names):
+        raise ValueError("Таблицы схемы должны иметь уникальные непустые имена")
+    for table in schema:
+        fields = table.get("fields")
+        if not isinstance(fields, list) or not fields:
+            raise ValueError(f"Таблица {table['name']}: нужны поля")
+        for f in fields:
+            if not isinstance(f, dict) or not str(f.get("name", "")).strip():
+                raise ValueError(f"Таблица {table['name']}: у поля нет имени")
+            if f.get("ref") is not None and f["ref"] not in names:
+                raise ValueError(f"Таблица {table['name']}: ссылка на неизвестную таблицу")

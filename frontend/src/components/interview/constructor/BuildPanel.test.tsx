@@ -8,7 +8,7 @@ import type { AIReview, AIReviewStatus, ContentBlock } from '../../../types';
 import { GradeScale } from '../GradeScale';
 import type { QuestionResult } from '../session';
 import { BuildPanel } from './BuildPanel';
-import type { SequenceTask } from './sequence';
+import type { ConstructorTask } from './task';
 
 const setMastery = vi.fn();
 const reviewMutate = vi.fn();
@@ -19,7 +19,8 @@ vi.mock('../../../queries/interview', () => ({
 }));
 
 const STEPS = ['Завести стек', 'Для каждого символа', 'Положить в стек'];
-const task: SequenceTask = {
+const task: ConstructorTask = {
+  kind: 'sequence',
   prompt: 'Соберите алгоритм',
   // куски вперемешку, плюс отвлекающий
   pieces: [
@@ -30,7 +31,7 @@ const task: SequenceTask = {
   ],
   mode: 'replace',
 };
-const withTextTask: SequenceTask = { ...task, mode: 'with_text', textPrompt: 'Объясните сложность' };
+const withTextTask: ConstructorTask = { ...task, mode: 'with_text', textPrompt: 'Объясните сложность' };
 const aiOn = { enabled: true, daily_limit: 30, used_today: 0 } as AIReviewStatus;
 const aiOff = { enabled: false, daily_limit: 0, used_today: 0 } as AIReviewStatus;
 const answer: ContentBlock[] = [
@@ -49,7 +50,7 @@ const answer: ContentBlock[] = [
 ];
 
 let latest: QuestionResult | undefined;
-const Harness = ({ initial, t = task, ai }: { initial?: QuestionResult; t?: SequenceTask; ai?: AIReviewStatus }) => {
+const Harness = ({ initial, t = task, ai, blocks = answer }: { initial?: QuestionResult; t?: ConstructorTask; ai?: AIReviewStatus; blocks?: ContentBlock[] }) => {
   const [result, setResult] = useState<QuestionResult | undefined>(initial);
   return (
     <>
@@ -63,21 +64,21 @@ const Harness = ({ initial, t = task, ai }: { initial?: QuestionResult; t?: Sequ
             return latest;
           })
         }
-        answerBlocks={answer}
+        answerBlocks={blocks}
         answersLoading={false}
         answersFailed={false}
         ai={ai}
       />
-      <GradeScale result={result} aiAvailable={Boolean(ai?.enabled)} build={t.mode} />
+      <GradeScale result={result} aiAvailable={Boolean(ai?.enabled)} build={t.mode} kind={t.kind} />
     </>
   );
 };
 
-const renderPanel = (initial?: QuestionResult, t?: SequenceTask, ai?: AIReviewStatus) =>
+const renderPanel = (initial?: QuestionResult, t?: ConstructorTask, ai?: AIReviewStatus, blocks?: ContentBlock[]) =>
   render(
     <ThemeProvider>
       <MuiThemeProvider theme={darkTheme}>
-        <Harness initial={initial} t={t} ai={ai} />
+        <Harness initial={initial} t={t} ai={ai} blocks={blocks} />
       </MuiThemeProvider>
     </ThemeProvider>,
   );
@@ -232,5 +233,103 @@ describe('BuildPanel with_text', () => {
     expect(latest?.self).toBe('missed');
     expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'failed' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать ответ' })).toBeDisabled());
+  });
+});
+
+const schemaTask: ConstructorTask = {
+  kind: 'schema',
+  prompt: 'Разложите поля по таблицам',
+  tables: ['users', 'posts'],
+  pieces: [
+    { id: 'uid', text: 'user_id' },
+    { id: 'u1', text: 'id' },
+    { id: 'x', text: 'user_email' },
+    { id: 'e', text: 'email' },
+    { id: 'p1', text: 'id' },
+  ],
+  mode: 'replace',
+};
+const schemaAnswer: ContentBlock[] = [
+  { type: 'paragraph', data: { text: 'Суть' } },
+  {
+    type: 'constructor',
+    data: {
+      kind: 'schema',
+      schema: [
+        { name: 'users', fields: [{ name: 'id' }, { name: 'email' }] },
+        { name: 'posts', fields: [{ name: 'id' }, { name: 'user_id', ref: 'users' }] },
+      ],
+    },
+  },
+];
+
+/** Поле из списка — в таблицу через меню (как тап на телефоне). */
+const put = (text: string, table: string) => {
+  fireEvent.click(screen.getAllByRole('button', { name: `Поле ${text}: выбрать таблицу` })[0]);
+  fireEvent.click(screen.getByRole('menuitem', { name: table }));
+};
+const tableFields = (table: string) => within(screen.getByRole('group', { name: `Таблица ${table}` })).queryAllByRole('listitem');
+
+describe('BuildPanel schema', () => {
+  beforeEach(() => {
+    setMastery.mockReset();
+    latest = undefined;
+  });
+
+  it('lays out fields by tables, marks the foreign key and grades the schema without AI', () => {
+    renderPanel(undefined, schemaTask, undefined, schemaAnswer);
+    expect(screen.getByText('Балл посчитается по эталону сразу после сдачи схемы.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Как раскладывать' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Сдать схему' })).toBeDisabled();
+
+    put('id', 'users');
+    put('email', 'users');
+    put('id', 'posts');
+    put('user_id', 'posts');
+    expect(tableFields('users')).toHaveLength(2);
+    expect(tableFields('posts')).toHaveLength(2);
+    expect(screen.getByText('Поле «user_id» — в таблице posts')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Внешний ключ поля user_id'), { target: { value: 'users' } });
+    expect(latest?.build?.fields).toContainEqual({ id: 'uid', table: 'posts', ref: 'users' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать схему' }));
+    expect(latest?.build?.score).toBe(10);
+    expect(latest?.self).toBe('knew');
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'passed' });
+    expect(screen.getByText('Поля на месте 4 из 4 · ключи 1 из 1')).toBeInTheDocument();
+    expect(screen.getByText('Схема: 10/10')).toBeInTheDocument();
+    // после сдачи схема только для чтения
+    expect(screen.queryByLabelText('Внешний ключ поля user_id')).not.toBeInTheDocument();
+  });
+
+  it('marks a misplaced field, a distractor and a missing key', () => {
+    renderPanel(undefined, schemaTask, undefined, schemaAnswer);
+    put('id', 'users');
+    put('id', 'posts');
+    put('user_id', 'posts');
+    put('email', 'posts');
+    put('user_email', 'users');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать схему' }));
+    // поля: 3 из 4 + ключи 0 из 1 → 6, минус 2 за лишнее поле
+    expect(latest?.build?.score).toBe(4);
+    expect(latest?.build?.missing).toEqual(['users.email']);
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'failed' });
+    expect(screen.getByText('не в той таблице')).toBeInTheDocument();
+    expect(screen.getByText('лишнее поле')).toBeInTheDocument();
+    expect(screen.getByText('не отмечен внешний ключ')).toBeInTheDocument();
+  });
+
+  it('moves a field to another table and back to the pool with Delete', () => {
+    renderPanel(undefined, schemaTask, undefined, schemaAnswer);
+    put('email', 'posts');
+    fireEvent.click(screen.getByRole('button', { name: 'Перенести в другую таблицу' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'users' }));
+    expect(latest?.build?.fields).toEqual([{ id: 'e', table: 'users' }]);
+
+    fireEvent.keyDown(screen.getByLabelText('email'), { key: 'Delete' });
+    expect(latest?.build?.fields).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Поле email: выбрать таблицу' })).toBeInTheDocument();
   });
 });

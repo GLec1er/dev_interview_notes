@@ -102,8 +102,39 @@ const extractData = (block: ContentBlock): BlockData => {
 const ConstructorBlockView = ({ block }: { block: ContentBlock }) => {
   const { c } = useTokens();
   const solution = block.data?.solution;
+  const schema = block.data?.schema;
   const pieces = block.data?.pieces;
+  const tables = block.data?.tables;
   const rowSx = { fontFamily: fonts.mono, fontSize: '0.8125rem', lineHeight: 1.5, color: c.text, overflowWrap: 'anywhere' } as const;
+
+  if (schema?.length) {
+    return (
+      <Box component="figure" sx={{ m: 0, mb: 2.5, p: 2, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
+        <Typography variant="overline" component="figcaption" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.6, mb: 1 }}>
+          Эталонная схема
+        </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1 }}>
+          {schema.map((table) => (
+            <Box key={table.name} sx={{ border: `1px solid ${c.border}`, borderRadius: `${radius.md}px`, overflow: 'hidden', minWidth: 0 }}>
+              <Box sx={{ ...rowSx, fontWeight: 650, px: 1.25, py: 0.5, bgcolor: c.surface2, borderBottom: `1px solid ${c.border}` }}>{table.name}</Box>
+              <Box component="ul" sx={{ m: 0, px: 1.25, py: 0.75, listStyle: 'none', display: 'grid', gap: 0.25 }}>
+                {table.fields.map((f) => (
+                  <Box component="li" key={f.name} sx={rowSx}>
+                    {f.name}
+                    {f.ref && (
+                      <Box component="span" sx={{ color: c.accent }}>
+                        {' '}→ {f.ref}
+                      </Box>
+                    )}
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    );
+  }
 
   if (solution?.length) {
     return (
@@ -134,13 +165,30 @@ const ConstructorBlockView = ({ block }: { block: ContentBlock }) => {
           {block.data.prompt}
         </Typography>
       )}
-      <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
-        {pieces.map((p) => (
-          <Box component="li" key={p.id} sx={rowSx}>
-            {p.text}
-          </Box>
-        ))}
-      </Box>
+      {tables?.length ? (
+        <>
+          <Typography variant="body2" sx={{ mb: 0.75 }}>
+            Таблицы:{' '}
+            <Box component="span" sx={rowSx}>
+              {tables.join(', ')}
+            </Box>
+          </Typography>
+          <Typography variant="body2">
+            Поля:{' '}
+            <Box component="span" sx={rowSx}>
+              {pieces.map((p) => p.text).join(', ')}
+            </Box>
+          </Typography>
+        </>
+      ) : (
+        <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
+          {pieces.map((p) => (
+            <Box component="li" key={p.id} sx={rowSx}>
+              {p.text}
+            </Box>
+          ))}
+        </Box>
+      )}
       {block.data?.text_prompt && (
         <Typography variant="body2" sx={{ mt: 1.25 }}>
           <Box component="span" sx={{ fontWeight: 600 }}>
@@ -150,7 +198,9 @@ const ConstructorBlockView = ({ block }: { block: ContentBlock }) => {
         </Typography>
       )}
       <Typography variant="caption" component="p" sx={{ mt: 1.25, mb: 0, color: c.textMuted }}>
-        Собрать решение из этих блоков можно в режиме собеседования: порядок и вложенность проверятся автоматически.
+        {tables?.length
+          ? 'Разложить поля по таблицам можно в режиме собеседования: места полей и внешние ключи проверятся автоматически.'
+          : 'Собрать решение из этих блоков можно в режиме собеседования: порядок и вложенность проверятся автоматически.'}
       </Typography>
     </Box>
   );

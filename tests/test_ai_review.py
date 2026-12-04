@@ -264,3 +264,29 @@ def test_blocks_to_text_scopes_constructor_with_text_to_the_written_part():
         [{"type": "constructor", "data": {"kind": "sequence", "solution": solution}}], 10_000
     )
     assert "1. Шаг A" in reference and "2.   Шаг B" in reference
+
+
+def test_blocks_to_text_renders_constructor_schema():
+    question = [
+        {
+            "type": "constructor",
+            "data": {
+                "kind": "schema",
+                "mode": "with_text",
+                "prompt": "Разложите",
+                "text_prompt": "Объясните 3NF",
+                "tables": ["users", "posts"],
+                "pieces": [{"id": "a", "text": "user_id"}],
+            },
+        }
+    ]
+    out = blocks_to_text(question, 10_000)
+    assert "database schema" in out and "Объясните 3NF" in out and "user_id" not in out
+    schema = [
+        {"name": "users", "fields": [{"name": "id"}]},
+        {"name": "posts", "fields": [{"name": "id"}, {"name": "user_id", "ref": "users"}]},
+    ]
+    reference = blocks_to_text(
+        [{"type": "constructor", "data": {"kind": "schema", "schema": schema}}], 10_000
+    )
+    assert "users(id); posts(id, user_id -> users)" in reference
