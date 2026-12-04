@@ -9,7 +9,7 @@ import type { Category, Question } from '../../types';
 /** Сколько вопросов темы показываем в навигаторе: с запасом больше самой крупной темы. */
 const TOPIC_LIMIT = 500;
 
-const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
+const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
 
 const DIFFICULTY_LABEL: Record<Question['difficulty'], string> = { easy: 'Лёгкий', medium: 'Средний', hard: 'Сложный' };
 

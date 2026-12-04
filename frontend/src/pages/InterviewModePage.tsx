@@ -169,29 +169,53 @@ const Frame = ({ children, wide }: { children: ReactNode; wide?: boolean }) => (
   </Container>
 );
 
-/**
- * Режим собеседования по компании.
- * `/interview/setup` — параметры, `/interview/<n>` — n-й вопрос плана, `/interview/results` — итоги.
- * План и ответы лежат в localStorage по компании: перезагрузка и выход не теряют прогресс.
- */
-export const InterviewModePage = () => {
-  const navigate = useNavigate();
-  const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
+interface InterviewFlowProps {
+  /** Ключ сессии в localStorage: id компании или «roadmap:<slug>:<шаг>». */
+  sessionKey: string | undefined;
+  /** setup | results | номер вопроса плана. */
+  questionIndex: string | undefined;
+  questions: Question[];
+  loading: boolean;
+  /** Адрес собеседования: `${base}/setup`, `${base}/<n>`, `${base}/results`. */
+  base: string;
+  backUrl: string;
+  backLabel: string;
+  emptyText: string;
+  setupTitle?: string;
+  setupDefaults?: InterviewOptions;
+}
 
-  const questionsQuery = useCompanyQuestionsWithContent(companyId);
+/**
+ * Собеседование с Битом по готовому списку вопросов (компания, шаг роадмапа).
+ * `setup` — параметры, `<n>` — n-й вопрос плана, `results` — итоги.
+ * План и ответы лежат в localStorage по ключу сессии: перезагрузка и выход не теряют прогресс.
+ */
+export const InterviewFlow = ({
+  sessionKey,
+  questionIndex,
+  questions: source,
+  loading,
+  base,
+  backUrl,
+  backLabel,
+  emptyText,
+  setupTitle,
+  setupDefaults,
+}: InterviewFlowProps) => {
+  const navigate = useNavigate();
+
   const { completed } = useProgress();
   const toggleCompleted = useToggleCompleted();
   const ai = useAIReviewStatus();
   const prefetchQuestion = usePrefetchQuestion();
-  const questions = useMemo(() => questionsQuery.data ?? [], [questionsQuery.data]);
+  const questions = source;
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
 
-  const [session, setSession] = useState<InterviewSession | null>(() => loadSession(companyId));
-  useEffect(() => saveSession(companyId, session), [companyId, session]);
+  const [session, setSession] = useState<InterviewSession | null>(() => loadSession(sessionKey));
+  useEffect(() => saveSession(sessionKey, session), [sessionKey, session]);
 
-  const base = `/companies/${companyId}/interview`;
-  const questionsUrl = `/companies/${companyId}/questions`;
-  // Старые ссылки /interview/<n> без сессии: весь список компании по порядку
+  const questionsUrl = backUrl;
+  // Старые ссылки /interview/<n> без сессии: весь список по порядку
   const plan = useMemo(
     () => (session?.ids ?? questions.map((q) => q.id)).filter((id) => byId.has(id)),
     [session, questions, byId],
@@ -251,7 +275,7 @@ export const InterviewModePage = () => {
     navigate(`${base}/results`);
   };
 
-  if (questionsQuery.isPending) {
+  if (loading) {
     return (
       <Frame>
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 12 }}>
@@ -263,7 +287,7 @@ export const InterviewModePage = () => {
 
   const backButton = (
     <Button variant="text" startIcon={<ArrowBackIcon />} onClick={() => navigate(questionsUrl)} sx={{ ml: -1.5, mb: 2, minWidth: 0 }}>
-      К вопросам компании
+      {backLabel}
     </Button>
   );
 
@@ -273,13 +297,15 @@ export const InterviewModePage = () => {
         {backButton}
         <BitHost role={INTERVIEW_ROLE} fallback={SETUP_LINE} />
         {questions.length === 0 ? (
-          <EmptyState icon={<QuizIcon />} title="Нет вопросов" description="У этой компании пока нет вопросов для собеседования." />
+          <EmptyState icon={<QuizIcon />} title="Нет вопросов" description={emptyText} />
         ) : (
           <InterviewSetup
             questions={questions}
             completed={completed}
             ai={ai.data}
             current={session}
+            title={setupTitle}
+            defaults={setupDefaults}
             onStart={start}
             onResume={() => {
               const firstOpen = session ? session.ids.findIndex((id) => !isAnswered(session.results[id])) : -1;
@@ -301,6 +327,7 @@ export const InterviewModePage = () => {
           questions={byId}
           completed={completed}
           backTo={questionsUrl}
+          backLabel={backLabel}
           onOpen={(i) => navigate(`${base}/${i}`)}
           onNew={() => navigate(`${base}/setup`)}
           onRetry={(ids) => {
@@ -323,7 +350,7 @@ export const InterviewModePage = () => {
         <EmptyState
           icon={<QuizIcon />}
           title="Вопрос не найден"
-          description={questions.length === 0 ? 'У этой компании пока нет вопросов для собеседования.' : undefined}
+          description={questions.length === 0 ? emptyText : undefined}
           action={
             <Button variant="outlined" onClick={() => navigate(`${base}/setup`)}>
               Настроить собеседование
@@ -390,5 +417,24 @@ export const InterviewModePage = () => {
         </Box>
       </Box>
     </Frame>
+  );
+};
+
+/** Собеседование по вопросам компании: `/companies/:companyId/interview/:questionIndex`. */
+export const InterviewModePage = () => {
+  const { companyId, questionIndex } = useParams<{ companyId: string; questionIndex: string }>();
+  const questionsQuery = useCompanyQuestionsWithContent(companyId);
+  const questions = useMemo(() => questionsQuery.data ?? [], [questionsQuery.data]);
+  return (
+    <InterviewFlow
+      sessionKey={companyId}
+      questionIndex={questionIndex}
+      questions={questions}
+      loading={questionsQuery.isPending}
+      base={`/companies/${companyId}/interview`}
+      backUrl={`/companies/${companyId}/questions`}
+      backLabel="К вопросам компании"
+      emptyText="У этой компании пока нет вопросов для собеседования."
+    />
   );
 };

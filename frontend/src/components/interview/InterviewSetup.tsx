@@ -30,14 +30,17 @@ interface InterviewSetupProps {
   current: InterviewSession | null;
   onStart: (options: InterviewOptions) => void;
   onResume: () => void;
+  /** Заголовок и параметры по умолчанию: у шага роадмапа — все вопросы по порядку. */
+  title?: string;
+  defaults?: InterviewOptions;
 }
 
 /** Параметры собеседования: сколько вопросов, в каком порядке, какие. */
-export const InterviewSetup = ({ questions, completed, ai, current, onStart, onResume }: InterviewSetupProps) => {
+export const InterviewSetup = ({ questions, completed, ai, current, onStart, onResume, title = 'Пробное собеседование', defaults = DEFAULT_OPTIONS }: InterviewSetupProps) => {
   const { c } = useTokens();
   const isAdmin = Boolean(useAuth().user?.is_admin);
   const hasNew = questions.some((q) => !completed.has(q.id));
-  const [options, setOptions] = useState<InterviewOptions>(() => ({ ...(current?.options ?? DEFAULT_OPTIONS), onlyNew: hasNew && (current?.options.onlyNew ?? true) }));
+  const [options, setOptions] = useState<InterviewOptions>(() => ({ ...(current?.options ?? defaults), onlyNew: hasNew && (current?.options.onlyNew ?? true) }));
   const available = useMemo(() => eligibleQuestions(questions, options, completed).length, [questions, options, completed]);
   const planned = options.count > 0 ? Math.min(options.count, available) : available;
   const set = (patch: Partial<InterviewOptions>) => setOptions((o) => ({ ...o, ...patch }));
@@ -47,8 +50,8 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
 
   return (
     <Box sx={{ p: { xs: 2.5, sm: 4 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}>
-      <Typography variant="h4" component="h1" sx={{ mb: 1 }}>
-        Пробное собеседование
+      <Typography variant="h4" component="h1" sx={{ mb: 1, overflowWrap: 'anywhere' }}>
+        {title}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: '60ch' }}>
         Отвечайте своими словами, как интервьюеру. ИИ оценит ответ по шкале 0–10, покажет пробелы и ошибки и задаст уточняющий вопрос.
