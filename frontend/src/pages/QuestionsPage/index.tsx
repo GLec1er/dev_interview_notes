@@ -1,48 +1,53 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
+  ButtonBase,
   Container,
   FormControl,
   InputLabel,
-  List,
-  ListItemButton,
-  ListItemText,
   LinearProgress,
   MenuItem,
   Pagination,
   Select,
   Skeleton,
   Stack,
+  Typography,
   useMediaQuery,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
-import { AddOutlined, ErrorOutlineOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
+import { AddOutlined, Close, ErrorOutlineOutlined, QuizOutlined, SearchOffOutlined } from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
 import { keys } from '../../queries/keys';
-import { useCompletionStats } from '../../queries/progress';
-import { useCategories, useQuestionList } from '../../queries/questions';
+import { useCategoryStats, useCompletionStats } from '../../queries/progress';
+import { fetchQuestionList, useCategories, useQuestionList } from '../../queries/questions';
 import { useAuth } from '../../context/auth-context';
-import type { Question } from '../../types';
 import { EmptyState, FilterBar, PageHeader, SearchInput } from '../../components/ui';
 import { radius, useTokens, wideFrame } from '../../theme/tokens';
-import { plural } from '../../utils/difficulty';
-import { ProgressStrip } from './ProgressStrip';
-import { QuestionsFilters } from './QuestionsFilters';
-import { DEFAULT_SORT_BY, DEFAULT_SORT_DIR, LIMITS, applyPatch, hasActiveFilters, parseListState, serializeListState } from './urlState';
-import type { ListState } from './urlState';
+import { DIFFICULTY_LABELS, plural } from '../../utils/difficulty';
+import { CategoryChips, CategoryNav } from './CategoryNav';
+import { ProgressOverview } from './ProgressOverview';
+import type { MasterySummary } from './ProgressOverview';
+import { DifficultyFilter, SortSelect, StatusFilter } from './QuestionsFilters';
+import { LIMITS, applyPatch, hasActiveFilters, parseListState, serializeListState, statusFilter } from './urlState';
+import type { ListState, Status } from './urlState';
 import { QuestionListItem } from './QuestionListItem';
 import { CreateQuestionDialog } from './CreateQuestionDialog';
 
 const QUESTION_FORMS: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
+const SECTION_FORMS: [string, string, string] = ['разделе', 'разделах', 'разделах'];
+const STATUS_LABELS: Record<Exclude<Status, ''>, string> = { new: 'Не начаты', review: 'Повторить', done: 'Знаю', todo: 'Не пройдены' };
 
-const NO_COUNTS = { easy: 0, medium: 0, hard: 0 };
+/** Поле ввода в фокусе — горячие клавиши страницы не перехватываем. */
+const isTyping = (el: Element | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 export const QuestionsPage = () => {
   const { user } = useAuth();
   const theme = useTheme();
   const { c } = useTokens();
+  const navigate = useNavigate();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -55,7 +60,7 @@ export const QuestionsPage = () => {
 
   // Всё состояние списка живёт в URL: Back/forward и перезагрузка восстанавливают фильтры и страницу.
   const state = useMemo(() => parseListState(searchParams), [searchParams]);
-  const { page, limit, sort: sortBy, dir: sortDir, difficulty, completed: isCompletedFilter } = state;
+  const { page, limit, sort: sortBy, dir: sortDir, difficulty, status } = state;
   const debouncedSearch = state.q;
   // Свежие параметры для update(), которую зовут и из отложенных эффектов; обновляем после рендера, а не во время него.
   const latestParams = useRef(searchParams);
@@ -90,12 +95,26 @@ export const QuestionsPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  // «/» — к поиску, Esc в поиске — очистить и выйти из поля.
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(document.activeElement)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === 'Escape' && document.activeElement === searchRef.current) {
+        setSearch('');
+        searchRef.current?.blur();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Категория хранится в URL как slug (?category=python), API ждёт id.
   const categorySlug = state.category;
-  const categoryId = useMemo(
-    () => (categorySlug ? (categories.find((cat) => cat.slug === categorySlug)?.id ?? '') : ''),
-    [categories, categorySlug],
-  );
+  const category = useMemo(() => (categorySlug ? categories.find((cat) => cat.slug === categorySlug) : undefined), [categories, categorySlug]);
+  const categoryId = category?.id ?? '';
   const waitingForCategory = Boolean(categorySlug) && isLoadingCategories;
   const unknownCategory = Boolean(categorySlug) && !isLoadingCategories && !categoryId;
 
@@ -107,10 +126,19 @@ export const QuestionsPage = () => {
     setSearchParams(next, { replace: true, preventScrollReset: true });
   }, [unknownCategory, setSearchParams]);
 
+  // Прогресс: общий и по разделам.
   const statsQuery = useCompletionStats();
-  const completion = statsQuery.data
-    ? { completed: statsQuery.data.total_completed, total: statsQuery.data.total, percentage: statsQuery.data.overall_percentage }
+  const categoryStatsQuery = useCategoryStats();
+  const overall: MasterySummary | null = statsQuery.data
+    ? { total: statsQuery.data.total ?? 0, passed: statsQuery.data.total_completed ?? 0, partial: statsQuery.data.total_partial ?? 0, failed: statsQuery.data.total_failed ?? 0 }
     : null;
+  const byCategory = useMemo(() => {
+    if (!categoryStatsQuery.data) return null;
+    return new Map<string, MasterySummary>(
+      categoryStatsQuery.data.map((s) => [s.category_id, { total: s.total_count, passed: s.completed_count, partial: s.partial_count ?? 0, failed: s.failed_count ?? 0 }]),
+    );
+  }, [categoryStatsQuery.data]);
+  const scopeSummary = categoryId ? (byCategory?.get(categoryId) ?? null) : overall;
 
   // Всегда показываем только опубликованные вопросы; поиск, сортировка и счётчики сложности считает сервер.
   const baseFilters = {
@@ -122,28 +150,44 @@ export const QuestionsPage = () => {
     published: true,
     excludeInactiveCategories: true,
   };
-  const list = useQuestionList({ ...baseFilters, page, limit, isCompleted: isCompletedFilter }, !waitingForCategory);
+  const listFilters = { ...baseFilters, ...statusFilter(status) };
+  const list = useQuestionList({ ...listFilters, page, limit }, !waitingForCategory);
 
-  // «Следующий вопрос»: первый невыполненный при тех же фильтрах (без фильтра «сложность» учитывается как есть).
-  const nextEnabled = !waitingForCategory && isCompletedFilter !== true;
-  const nextQuery = useQuestionList({ ...baseFilters, page: 1, limit: 1, isCompleted: false }, nextEnabled);
-  const nextQuestion = nextEnabled ? (nextQuery.data?.items[0] ?? null) : null;
-  const nextLoading = nextEnabled && (nextQuery.isPending || nextQuery.isPlaceholderData);
+  // «Следующий вопрос»: первый неизученный (или из «Повторить» / «Не начаты») при тех же фильтрах.
+  const showNext = status !== 'done';
+  const nextFilters = status === 'new' || status === 'review' ? listFilters : { ...baseFilters, isCompleted: false };
+  const nextQuery = useQuestionList({ ...nextFilters, page: 1, limit: 1 }, !waitingForCategory && showNext);
+  const nextQuestion = showNext ? (nextQuery.data?.items[0] ?? null) : null;
+  const nextLoading = waitingForCategory || (showNext && (nextQuery.isPending || nextQuery.isPlaceholderData));
 
   const result = list.data;
   const failed = list.isError;
   const isLoading = waitingForCategory || list.isPending || list.isPlaceholderData;
   const total = result?.total ?? 0;
   const totalPages = Math.ceil(total / limit);
-  const counts = result?.facets?.difficulty ?? NO_COUNTS;
-
+  const counts = result?.facets?.difficulty ?? null;
   const visibleQuestions = result?.items ?? [];
+  const allCount = categories.reduce((n, cat) => n + (cat.question_count ?? 0), 0);
+
+  // Случайный вопрос из текущей выборки: страница размером 1 со случайным номером.
+  const [randomLoading, setRandomLoading] = useState(false);
+  const handleRandom = async () => {
+    if (!total) return;
+    setRandomLoading(true);
+    try {
+      const filters = { ...listFilters, page: 1 + Math.floor(Math.random() * total), limit: 1 };
+      const data = await qc.fetchQuery({ queryKey: keys.questions.list(filters), queryFn: ({ signal }) => fetchQuestionList(filters, signal) });
+      const picked = data.items[0];
+      if (picked) navigate(`/questions/${picked.slug}`);
+    } finally {
+      setRandomLoading(false);
+    }
+  };
 
   const handleCategoryChange = (id: string) => update({ category: categories.find((cat) => cat.id === id)?.slug ?? '' });
-  const handleDifficultyChange = (value: string) => update({ difficulty: value as ListState['difficulty'] });
-  const handleCompletionFilterSelect = (filter: boolean | undefined) => update({ completed: filter });
-  const setSortBy = (value: string) => update({ sort: value });
-  const setSortDir = (value: string) => update({ dir: value as ListState['dir'] });
+  const handleDifficultyChange = (value: ListState['difficulty']) => update({ difficulty: value });
+  const handleStatusChange = (value: Status) => update({ status: value });
+  const handleSortChange = (sort: string, dir: ListState['dir']) => update({ sort, dir });
   const setPage = (value: number) => update({ page: value });
 
   const handleResetFilters = () => {
@@ -160,31 +204,35 @@ export const QuestionsPage = () => {
     void qc.invalidateQueries({ queryKey: ['categories'] });
   };
 
-  const activeCount = [
-    Boolean(categorySlug),
-    Boolean(difficulty),
-    isCompletedFilter !== undefined,
-    sortBy !== DEFAULT_SORT_BY || sortDir !== DEFAULT_SORT_DIR,
-  ].filter(Boolean).length;
   const hasAnyFilter = hasActiveFilters(state);
+  const activeChips = [
+    category && { key: 'category', label: category.name },
+    state.q && { key: 'q', label: `«${state.q}»` },
+    difficulty && { key: 'difficulty', label: DIFFICULTY_LABELS[difficulty] },
+    status && { key: 'status', label: STATUS_LABELS[status] },
+  ].filter((x): x is { key: 'category' | 'q' | 'difficulty' | 'status'; label: string } => Boolean(x));
+  const removeFilter = (key: (typeof activeChips)[number]['key']) => {
+    if (key === 'q') setSearch('');
+    else update({ [key]: '' });
+  };
+  const mobileFilterCount = [difficulty, status].filter(Boolean).length;
 
-  const description = isLoading && !result
-    ? 'Обновляем список вопросов…'
-    : result
-    ? hasAnyFilter && !isLoading
-      ? `Найдено ${total} ${plural(total, QUESTION_FORMS)}`
-      : `${total} ${plural(total, QUESTION_FORMS)} для подготовки к собеседованиям`
+  const rangeStart = total ? (page - 1) * limit + 1 : 0;
+  const rangeEnd = Math.min(page * limit, total);
+  const description = categories.length
+    ? `${allCount} ${plural(allCount, QUESTION_FORMS)} в ${categories.length} ${plural(categories.length, SECTION_FORMS)} — отмечайте, что уже знаете, и возвращайтесь к слабым местам.`
     : 'Вопросы для подготовки к собеседованиям';
-
-  const getCategoryName = (question: Question) =>
-    categories.find((cat) => cat.id === question.category_id)?.name ?? question.category?.name ?? null;
+  const resultsLabel = isLoading && !result ? 'Загружаем вопросы…' : `${total} ${plural(total, QUESTION_FORMS)}`;
 
   const renderList = () => {
     if (isLoading && (!result || result.items.length === 0)) {
       return (
-        <Stack spacing={1.25}>
+        <Stack spacing={0}>
           {Array.from({ length: Math.max(1, Math.min(limit, result?.items.length || 6)) }).map((_, i) => (
-            <Skeleton key={i} variant="rounded" height={92} sx={{ borderRadius: `${radius.lg}px` }} />
+            <Box key={i} sx={{ px: 2, py: 1.5, borderBottom: `1px solid ${c.border}` }}>
+              <Skeleton variant="text" width={`${55 + ((i * 17) % 35)}%`} sx={{ fontSize: '1rem' }} />
+              <Skeleton variant="text" width="30%" sx={{ fontSize: '.75rem' }} />
+            </Box>
           ))}
         </Stack>
       );
@@ -205,8 +253,9 @@ export const QuestionsPage = () => {
       );
     }
 
-    const questionsToRender = visibleQuestions;
-    if (!isLoading && questionsToRender.length === 0) {
+    if (!isLoading && visibleQuestions.length === 0) {
+      if (status === 'review' && !state.q && !difficulty)
+        return <EmptyState icon={<QuizOutlined />} title="Повторять нечего" description="Вопросы с отметкой «Частично» или «Не прошёл» появятся здесь." />;
       return hasAnyFilter ? (
         <EmptyState
           icon={<SearchOffOutlined />}
@@ -225,11 +274,12 @@ export const QuestionsPage = () => {
 
     return (
       <Box>
-        {questionsToRender.map((question) => (
+        {visibleQuestions.map((question) => (
           <QuestionListItem
             key={question.id}
             question={question}
-            categoryName={getCategoryName(question)}
+            // в выбранном разделе его название в каждой строке — лишний шум
+            categoryName={categoryId ? null : (categories.find((cat) => cat.id === question.category_id)?.name ?? question.category?.name ?? null)}
             currentUserId={user?.id || undefined}
           />
         ))}
@@ -238,171 +288,183 @@ export const QuestionsPage = () => {
   };
 
   return (
-      <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
+    <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <PageHeader
         title="Вопросы"
+        description={description}
         actions={
           user?.is_admin ? (
-            <Button
-              color="secondary"
-              variant="contained"
-              startIcon={<AddOutlined sx={{ fontSize: 18 }} />}
-              onClick={() => setOpenDialog(true)}
-            >
+            <Button color="secondary" variant="contained" startIcon={<AddOutlined sx={{ fontSize: 18 }} />} onClick={() => setOpenDialog(true)}>
               Вопрос
             </Button>
           ) : undefined
         }
       />
 
-      <Box sx={{ display: 'block', '@media (min-width:1024px)': { display: 'grid', gridTemplateColumns: '180px minmax(0,1fr)' }, gap: { md: 2.5, lg: 3.5 }, alignItems: 'start' }}>
-        <Box component="aside" aria-label="Фильтры вопросов" sx={{ display: 'none', '@media (min-width:1024px)': { display: 'block' }, position: 'sticky', top: 'calc(var(--app-header-height, 64px) + 16px)', maxHeight: 'calc(100vh - var(--app-header-height, 64px) - 32px)', overflowY: 'auto', minWidth: 0 }}>
-          <Box sx={{ pr: 1.5, borderRight: `1px solid ${c.border}` }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1, pb: 1.2 }}>
-              <Box component="span" sx={{ fontSize: '.75rem', fontWeight: 700, color: 'text.secondary' }}>Разделы</Box>
-            </Stack>
-            <Button fullWidth onClick={() => handleCategoryChange('')} aria-pressed={!categoryId} sx={{
-              justifyContent: 'flex-start', minHeight: 34, px: 1, mb: .5, borderRadius: 1.5,
-              fontWeight: !categoryId ? 700 : 500, color: !categoryId ? c.accent : c.textMuted,
-              bgcolor: !categoryId ? c.accentSoft : 'transparent',
-              '&:hover': { bgcolor: 'action.hover' },
-            }}>
-              Все вопросы <Box component="span" sx={{ ml: 'auto', fontSize: '.75rem', color: 'text.secondary' }}>{categories.reduce((n, category) => n + (category.question_count ?? 0), 0)}</Box>
-            </Button>
-            <List dense disablePadding>
-              {categories.map((category) => (
-                <ListItemButton key={category.id} selected={category.id === categoryId} aria-pressed={category.id === categoryId} onClick={() => handleCategoryChange(category.id)} sx={{ borderRadius: 1.5, minWidth: 0, minHeight: 34, px: 1, mb: .25, '&.Mui-selected': { bgcolor: c.accentSoft, color: c.accent, '&:hover': { bgcolor: c.accentSoft } } }}>
-                  <ListItemText primary={category.name} primaryTypographyProps={{ noWrap: false, sx: { fontSize: '.86rem', lineHeight: 1.25, fontWeight: category.id === categoryId ? 650 : 500, overflowWrap: 'anywhere' } }} />
-                  {typeof category.question_count === 'number' && <Box component="span" sx={{ color: category.id === categoryId ? 'text.primary' : 'text.secondary', fontSize: '.75rem', fontWeight: 650, ml: 1 }}>{category.question_count}</Box>}
-                </ListItemButton>
-              ))}
-            </List>
-            <Stack spacing={1.5} sx={{ mt: 1, '& .MuiFormControl-root': { width: '100%', minWidth: 0 } }}>
-              <QuestionsFilters
-                categoryId={categoryId}
-                onCategoryChange={handleCategoryChange}
-                difficulty={difficulty}
-                onDifficultyChange={handleDifficultyChange}
-                isCompleted={isCompletedFilter}
-                onCompletedChange={handleCompletionFilterSelect}
-                sortBy={sortBy}
-                onSortByChange={setSortBy}
-                sortDir={sortDir}
-                onSortDirChange={setSortDir}
-                categories={categories}
-                isLoadingCategories={isLoadingCategories}
-                showCategory={false}
-                showSort={false}
-              />
-            </Stack>
-            {hasAnyFilter && <Button size="small" onClick={handleResetFilters} sx={{ mt: 1, ml: .5 }}>Сбросить фильтры</Button>}
-          </Box>
-        </Box>
-        <Stack spacing={2} sx={{ minWidth: 0 }}>
-        <Box sx={{
-          '& > :first-of-type': { minWidth: 0, flex: 1 },
-          '@media (min-width:1024px)': {
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 1.5, py: 1.25,
-            border: 0, borderRadius: 0, background: 'transparent',
-          },
-        }}>
-        <FilterBar
-          desktopLeadingOnly
-          leading={<SearchInput value={search} onChange={setSearch} placeholder="Поиск вопросов" />}
-          activeCount={activeCount}
-          onReset={handleResetFilters}
+      <Box
+        sx={{
+          display: 'block',
+          '@media (min-width:1024px)': { display: 'grid', gridTemplateColumns: '220px minmax(0,1fr)' },
+          gap: { md: 3, lg: 4 },
+          alignItems: 'start',
+        }}
+      >
+        <Box
+          component="aside"
+          sx={{
+            display: 'none',
+            '@media (min-width:1024px)': { display: 'block' },
+            position: 'sticky',
+            top: 'calc(var(--app-header-height, 64px) + 16px)',
+            maxHeight: 'calc(100vh - var(--app-header-height, 64px) - 32px)',
+            overflowY: 'auto',
+            minWidth: 0,
+            scrollbarWidth: 'thin',
+          }}
         >
-          <QuestionsFilters
-            categoryId={categoryId}
-            onCategoryChange={handleCategoryChange}
-            difficulty={difficulty}
-            onDifficultyChange={handleDifficultyChange}
-            isCompleted={isCompletedFilter}
-            onCompletedChange={handleCompletionFilterSelect}
-            sortBy={sortBy}
-            onSortByChange={setSortBy}
-            sortDir={sortDir}
-            onSortDirChange={setSortDir}
+          <CategoryNav
             categories={categories}
-            isLoadingCategories={isLoadingCategories}
+            activeId={categoryId}
+            onSelect={handleCategoryChange}
+            loading={isLoadingCategories}
+            progress={byCategory}
+            totalCount={allCount}
+            overall={overall}
           />
-        </FilterBar>
+        </Box>
 
-        <Stack direction="row" spacing={1.5} justifyContent="flex-end" sx={{ flexShrink: 0, display: 'none', '@media (min-width:1024px)': { display: 'flex' }, '& .MuiFormControl-root': { minWidth: 152 } }}>
-          <QuestionsFilters
-            categoryId={categoryId}
-            onCategoryChange={handleCategoryChange}
-            difficulty={difficulty}
-            onDifficultyChange={handleDifficultyChange}
-            isCompleted={isCompletedFilter}
-            onCompletedChange={handleCompletionFilterSelect}
-            sortBy={sortBy}
-            onSortByChange={setSortBy}
-            sortDir={sortDir}
-            onSortDirChange={setSortDir}
-            categories={categories}
-            isLoadingCategories={isLoadingCategories}
-            showCategory={false}
-            showDifficulty={false}
-            showStatus={false}
+        <Stack spacing={2} sx={{ minWidth: 0 }}>
+          <Box sx={{ '@media (min-width:1024px)': { display: 'none' } }}>
+            <CategoryChips categories={categories} activeId={categoryId} onSelect={handleCategoryChange} />
+          </Box>
+
+          <ProgressOverview
+            scope={category?.name ?? 'Все вопросы'}
+            summary={scopeSummary}
+            status={status}
+            onStatusSelect={handleStatusChange}
+            next={nextQuestion}
+            nextLoading={nextLoading}
+            showNext={showNext}
+            onRandom={() => void handleRandom()}
+            randomDisabled={isLoading || total === 0}
+            randomLoading={randomLoading}
           />
-        </Stack>
-        </Box>
 
-        <Box sx={{ display: 'block', maxWidth: { xs: 220, sm: 240 }, '@media (min-width:1024px)': { display: 'none' } }}>
-          <QuestionsFilters categoryId={categoryId} onCategoryChange={handleCategoryChange} difficulty={difficulty} onDifficultyChange={handleDifficultyChange} isCompleted={isCompletedFilter} onCompletedChange={handleCompletionFilterSelect} sortBy={sortBy} onSortByChange={setSortBy} sortDir={sortDir} onSortDirChange={setSortDir} categories={categories} isLoadingCategories={isLoadingCategories} showCategory={false} showDifficulty={false} showStatus={false} showSortDirection={false} />
-        </Box>
-
-        {nextEnabled && (nextQuestion || nextLoading || isLoading) && <Box aria-busy={isLoading || nextLoading} sx={{ height: 96, boxSizing: 'border-box', px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, border: `1px solid ${c.border}`, borderLeft: `3px solid ${c.accent}`, borderRadius: '6px', bgcolor: c.accentSoft, minWidth: 0 }}>
-          <Box sx={{ minWidth: 0, flex: 1 }}><Box sx={{ color: c.accent, fontSize: '.75rem' }}>Следующий вопрос</Box><Box sx={{ fontSize: '.875rem', fontWeight: 650, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{nextQuestion && !nextLoading && !isLoading ? nextQuestion.title : 'Обновляем…'}</Box></Box>
-          {nextQuestion && !nextLoading && !isLoading && <Button component={RouterLink} to={`/questions/${nextQuestion.slug}`} variant="contained" sx={{ flexShrink: 0, bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Открыть →</Button>}
-        </Box>}
-
-        <Box aria-label={description} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderRadius: '7px', overflow: 'hidden', bgcolor: c.panel }}>
-          {(result || completion) && <ProgressStrip completion={completion} counts={counts} activeDifficulty={difficulty} onDifficultySelect={handleDifficultyChange} />}
-          <Box aria-hidden sx={{ display: { xs: 'none', md: 'grid' }, gridTemplateColumns: 'minmax(0,1fr) 110px minmax(100px,.34fr) 40px', gap: 1.25, px: 2, py: 1, fontSize: '.75rem', color: c.textMuted, bgcolor: c.panelHead, borderBottom: `1px solid ${c.border}` }}><span>Вопрос</span><span>Сложность</span><span>Компании</span><span /></Box>
-          {isLoading && result?.items.length ? <LinearProgress aria-label="Обновляем список вопросов" sx={{ position: 'absolute', top: 0, insetInline: 0, height: 2 }} /> : null}
-          <Box sx={{ opacity: isLoading && result?.items.length ? 0.62 : 1 }}>{renderList()}</Box>
-        </Box>
-
-        {visibleQuestions.length > 0 && (
-          <Stack
-            direction={{ xs: 'column-reverse', sm: 'row' }}
-            spacing={2}
-            alignItems="center"
-            justifyContent="space-between"
-            sx={{ pt: 1 }}
-          >
-            <FormControl size="small" sx={{ minWidth: 130 }}>
-              <InputLabel id="questions-limit-label">На странице</InputLabel>
-              <Select
-                labelId="questions-limit-label"
-                label="На странице"
-                value={String(limit)}
-                disabled={isLoading}
-                onChange={(e) => update({ limit: Number(e.target.value) })}
+          {/* Поиск и фильтры: на десктопе в одну строку, на телефоне фильтры уходят в нижнюю панель. */}
+          <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap" sx={{ rowGap: 1.25 }}>
+            <Box sx={{ flex: '1 1 260px', minWidth: 0, maxWidth: { lg: 420 } }}>
+              <FilterBar desktopLeadingOnly activeCount={mobileFilterCount} onReset={handleResetFilters}
+                leading={
+                  <SearchInput
+                    value={search}
+                    onChange={setSearch}
+                    placeholder="Поиск по вопросам"
+                    inputRef={searchRef}
+                    hint={
+                      <Box component="kbd" sx={{ display: { xs: 'none', md: 'inline-flex' }, px: 0.75, py: 0.1, fontSize: '.7rem', fontFamily: 'inherit', color: c.textSubtle, border: `1px solid ${c.border}`, borderRadius: '5px' }}>
+                        /
+                      </Box>
+                    }
+                  />
+                }
               >
-                {LIMITS.map((n) => (
-                  <MenuItem key={n} value={String(n)}>
-                    {n}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            {totalPages > 1 && (
-              <Pagination
-                count={totalPages}
-                page={page}
-                disabled={isLoading}
-                onChange={(_, value) => setPage(value)}
-                shape="rounded"
-                siblingCount={isMobile ? 0 : 1}
-                boundaryCount={1}
-                sx={{ '& .MuiPaginationItem-root': { minWidth: 36, height: 36 } }}
-              />
-            )}
+                <Box>
+                  <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>Сложность</Typography>
+                  <DifficultyFilter value={difficulty} counts={counts} onChange={handleDifficultyChange} />
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.75 }}>Статус</Typography>
+                  <StatusFilter value={status} onChange={handleStatusChange} />
+                </Box>
+              </FilterBar>
+            </Box>
+            <Stack direction="row" gap={1.5} flexWrap="wrap" sx={{ display: 'none', '@media (min-width:1024px)': { display: 'flex' } }}>
+              {/* статус на десктопе выбирается в карточке прогресса (Знаю / Повторить / Не начаты) */}
+              <DifficultyFilter value={difficulty} counts={counts} onChange={handleDifficultyChange} />
+            </Stack>
           </Stack>
-        )}
+
+          <Box aria-label={resultsLabel} aria-busy={isLoading} sx={{ minWidth: 0, position: 'relative', border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, overflow: 'hidden', bgcolor: c.panel }}>
+            <Stack
+              direction={{ xs: 'column', sm: 'row' }}
+              alignItems={{ xs: 'stretch', sm: 'center' }}
+              justifyContent="space-between"
+              gap={1.25}
+              sx={{ px: 2, py: 1.25, bgcolor: c.panelHead, borderBottom: `1px solid ${c.border}` }}
+            >
+              <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap" sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontSize: '.875rem', fontWeight: 700, mr: 0.5 }} aria-live="polite">
+                  {isLoading && !result ? 'Загружаем…' : total ? `${rangeStart}–${rangeEnd} из ${total}` : '0 вопросов'}
+                </Typography>
+                {activeChips.map((chip) => (
+                  <ButtonBase
+                    key={chip.key}
+                    onClick={() => removeFilter(chip.key)}
+                    aria-label={`Убрать фильтр: ${chip.label}`}
+                    sx={{
+                      gap: 0.5,
+                      pl: 1,
+                      pr: 0.6,
+                      height: 26,
+                      borderRadius: 99,
+                      fontSize: '.75rem',
+                      color: c.text,
+                      bgcolor: c.accentSoft,
+                      border: `1px solid ${c.accentBorder}`,
+                      maxWidth: 220,
+                      '&:hover': { borderColor: c.accent },
+                      '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 1 },
+                    }}
+                  >
+                    <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chip.label}</Box>
+                    <Close sx={{ fontSize: 14, color: c.textMuted }} />
+                  </ButtonBase>
+                ))}
+                {activeChips.length > 1 && (
+                  <Button size="small" onClick={handleResetFilters} sx={{ minWidth: 0, px: 1, fontSize: '.75rem' }}>
+                    Сбросить всё
+                  </Button>
+                )}
+              </Stack>
+              <SortSelect sort={sortBy} dir={sortDir} onChange={handleSortChange} fullWidth={isMobile} />
+            </Stack>
+            {isLoading && result?.items.length ? <LinearProgress aria-label="Обновляем список вопросов" sx={{ position: 'absolute', top: 0, insetInline: 0, height: 2 }} /> : null}
+            <Box sx={{ opacity: isLoading && result?.items.length ? 0.62 : 1, transition: 'opacity .15s' }}>{renderList()}</Box>
+          </Box>
+
+          {visibleQuestions.length > 0 && (
+            <Stack direction={{ xs: 'column-reverse', sm: 'row' }} spacing={2} alignItems="center" justifyContent="space-between" sx={{ pt: 0.5 }}>
+              <FormControl size="small" sx={{ minWidth: 130 }}>
+                <InputLabel id="questions-limit-label">На странице</InputLabel>
+                <Select
+                  labelId="questions-limit-label"
+                  label="На странице"
+                  value={String(limit)}
+                  disabled={isLoading}
+                  onChange={(e) => update({ limit: Number(e.target.value) })}
+                >
+                  {LIMITS.map((n) => (
+                    <MenuItem key={n} value={String(n)}>
+                      {n}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              {totalPages > 1 && (
+                <Pagination
+                  count={totalPages}
+                  page={page}
+                  disabled={isLoading}
+                  onChange={(_, value) => setPage(value)}
+                  shape="rounded"
+                  siblingCount={isMobile ? 0 : 1}
+                  boundaryCount={1}
+                  sx={{ '& .MuiPaginationItem-root': { minWidth: 36, height: 36 } }}
+                />
+              )}
+            </Stack>
+          )}
         </Stack>
       </Box>
 

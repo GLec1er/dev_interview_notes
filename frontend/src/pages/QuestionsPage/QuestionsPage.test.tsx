@@ -31,17 +31,21 @@ describe('QuestionsPage URL state', () => {
     );
     const { router } = renderRoutes('/questions?difficulty=hard&page=2');
 
-    await screen.findByRole('link', { name: 'Question 11' });
+    // заголовок есть и в строке списка, и в карточке «Продолжить»
+    await screen.findAllByRole('link', { name: 'Question 11' });
     const first = calls.find((p) => p.get('page_number') === '2');
     expect(first?.get('difficulty')).toBe('hard');
     expect(first?.get('limit')).toBe('10');
 
-    fireEvent.mouseDown(screen.getAllByRole('combobox', { name: /Статус/ })[0]);
-    fireEvent.click(await screen.findByRole('option', { name: 'Выполненные' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Знаю/ }));
 
     await waitFor(() => expect(router.state.location.search).toBe('?difficulty=hard&status=done'));
     await waitFor(() =>
-      expect(calls.some((p) => p.get('page_number') === '1' && p.get('is_completed') === 'true' && p.get('difficulty') === 'hard')).toBe(true),
+      expect(calls.some((p) => p.get('page_number') === '1' && p.get('progress') === 'passed' && p.get('difficulty') === 'hard')).toBe(true),
     );
+
+    // активный фильтр виден чипом и снимается одним кликом
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать фильтр: Сложный' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?status=done'));
   });
 });

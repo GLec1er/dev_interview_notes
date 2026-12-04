@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STATE, applyPatch, parseListState, serializeListState } from './urlState';
+import { DEFAULT_STATE, applyPatch, parseListState, serializeListState, statusFilter } from './urlState';
 
 const parse = (qs: string) => parseListState(new URLSearchParams(qs));
 
@@ -13,7 +13,7 @@ describe('parseListState', () => {
       category: 'python',
       q: 'hooks',
       difficulty: 'hard',
-      completed: true,
+      status: 'done',
       sort: 'title',
       dir: 'asc',
       page: 3,
@@ -21,8 +21,8 @@ describe('parseListState', () => {
     });
   });
 
-  it('maps status=todo to completed=false', () => {
-    expect(parse('status=todo').completed).toBe(false);
+  it.each(['new', 'review', 'done', 'todo'])('keeps status=%s', (status) => {
+    expect(parse(`status=${status}`).status).toBe(status);
   });
 
   it.each(['page=0', 'page=-2', 'page=abc', 'page=1.5', 'page=', 'page=99999999999'])('falls back for invalid %s', (qs) => {
@@ -35,7 +35,7 @@ describe('parseListState', () => {
 
   it('falls back per field without affecting valid ones', () => {
     const s = parse('difficulty=impossible&status=maybe&sort=id&dir=up&page=2');
-    expect(s).toMatchObject({ difficulty: '', completed: undefined, sort: 'updated_at', dir: 'desc', page: 2 });
+    expect(s).toMatchObject({ difficulty: '', status: '', sort: 'updated_at', dir: 'desc', page: 2 });
   });
 
   it('trims q and ignores overlong q', () => {
@@ -50,8 +50,8 @@ describe('serializeListState', () => {
   });
 
   it('writes only non-default values', () => {
-    const qs = serializeListState({ ...DEFAULT_STATE, difficulty: 'hard', page: 2, limit: 50, completed: false, dir: 'asc' });
-    expect(qs.toString()).toBe('difficulty=hard&status=todo&dir=asc&page=2&limit=50');
+    const qs = serializeListState({ ...DEFAULT_STATE, difficulty: 'hard', page: 2, limit: 50, status: 'review', dir: 'asc' });
+    expect(qs.toString()).toBe('difficulty=hard&status=review&dir=asc&page=2&limit=50');
   });
 
   it('keeps foreign params and round-trips', () => {
@@ -69,5 +69,15 @@ describe('applyPatch', () => {
 
   it('keeps the explicit page when only page changes', () => {
     expect(applyPatch(DEFAULT_STATE, { page: 4 }).page).toBe(4);
+  });
+});
+
+describe('statusFilter', () => {
+  it('maps statuses to API params', () => {
+    expect(statusFilter('')).toEqual({});
+    expect(statusFilter('new')).toEqual({ progress: 'new' });
+    expect(statusFilter('review')).toEqual({ progress: 'review' });
+    expect(statusFilter('done')).toEqual({ progress: 'passed' });
+    expect(statusFilter('todo')).toEqual({ isCompleted: false });
   });
 });

@@ -1284,6 +1284,11 @@ export interface components {
             /** Completed Count */
             completed_count: number;
             /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /**
              * Partial Count
              * @default 0
              */
@@ -3405,6 +3410,7 @@ export interface operations {
                 company_id?: string | null;
                 q?: string | null;
                 is_completed?: boolean | null;
+                progress?: ("new" | "review" | "passed") | null;
                 exclude_inactive_categories?: boolean | null;
                 sort_by?: "created_at" | "updated_at" | "title" | "difficulty" | "position";
                 sort_dir?: components["schemas"]["SortDirection"];

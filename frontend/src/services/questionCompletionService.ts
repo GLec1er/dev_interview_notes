@@ -52,6 +52,7 @@ export const questionCompletionService = {
       category_name: string;
       completed_count: number;
       partial_count?: number;
+      failed_count?: number;
       total_count: number;
       percentage: number;
     }>;

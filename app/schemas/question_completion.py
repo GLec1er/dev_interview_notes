@@ -49,6 +49,7 @@ class CategoryCompletionStats(BaseModel):
     category_name: str
     completed_count: int
     partial_count: int = 0
+    failed_count: int = 0
     total_count: int
     percentage: float
 

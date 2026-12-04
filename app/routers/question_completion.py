@@ -251,17 +251,6 @@ async def get_completion_stats_by_category(
     # Получаем статистику по категориям
     stats = await service.get_user_completion_stats_by_category(current_user)
 
-    # Преобразуем в объекты CategoryCompletionStats
-    items = [
-        CategoryCompletionStats(
-            category_id=stat["category_id"],
-            category_name=stat["category_name"],
-            completed_count=stat["completed_count"],
-            partial_count=stat["partial_count"],
-            total_count=stat["total_count"],
-            percentage=stat["percentage"],
-        )
-        for stat in stats
-    ]
+    items = [CategoryCompletionStats(**stat) for stat in stats]
 
     return CategoryCompletionStatsListResponse(items=items)

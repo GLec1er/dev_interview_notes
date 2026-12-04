@@ -160,3 +160,13 @@ export const useCompletionStats = () => {
     queryFn: () => questionCompletionService.getCompletionStats(),
   });
 };
+
+/** Прогресс по разделам: прошёл / частично / не прошёл из общего числа вопросов раздела. */
+export const useCategoryStats = () => {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: [...keys.stats, 'by-category'],
+    enabled: isAuthenticated,
+    queryFn: async () => (await questionCompletionService.getCompletionStatsByCategory()).items,
+  });
+};

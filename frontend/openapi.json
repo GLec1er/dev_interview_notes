@@ -575,6 +575,11 @@
             "title": "Completed Count",
             "type": "integer"
           },
+          "failed_count": {
+            "default": 0,
+            "title": "Failed Count",
+            "type": "integer"
+          },
           "partial_count": {
             "default": 0,
             "title": "Partial Count",
@@ -4730,6 +4735,27 @@
                 }
               ],
               "title": "Is Completed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "progress",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "new",
+                    "review",
+                    "passed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress"
             }
           },
           {
