@@ -30,7 +30,8 @@ import type { RoadmapListResponse } from '../../../services/roadmapService';
 import { fonts } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState } from '../../ui';
-import { SectionHeader, StatusChip } from '../common';
+import { ContentSourceChip, SectionHeader, StatusChip } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { RoadmapDialog, type RoadmapFormData } from './RoadmapDialog';
 
 const COLUMNS = 7;
@@ -231,9 +232,12 @@ export const AdminRoadmaps = () => {
     return roadmaps.map((roadmap) => (
       <TableRow key={roadmap.id} hover>
         <TableCell sx={{ maxWidth: { xs: 320, lg: 560 } }}>
-          <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            {roadmap.title}
-          </Typography>
+          <Stack direction="row" alignItems="center">
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              {roadmap.title}
+            </Typography>
+            {isContentManaged(roadmap) && <ContentSourceChip />}
+          </Stack>
           {roadmap.description && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
               {roadmap.description.length > 200 ? `${roadmap.description.substring(0, 200)}…` : roadmap.description}
@@ -256,13 +260,14 @@ export const AdminRoadmaps = () => {
         </TableCell>
         <TableCell>
           <Stack direction="row" spacing={1} alignItems="center">
-            <Tooltip title={roadmap.is_active ? 'Деактивировать' : 'Активировать'}>
+            <Tooltip title={editHint(isContentManaged(roadmap), roadmap.is_active ? 'Деактивировать' : 'Активировать')}>
               <Box sx={{ display: 'inline-flex', alignItems: 'center', minWidth: 58, justifyContent: 'center' }}>
                 {updatingIds.has(roadmap.id) ? (
                   <CircularProgress size={20} />
                 ) : (
                   <Switch
                     checked={roadmap.is_active}
+                    disabled={isContentManaged(roadmap)}
                     onChange={() => handleToggleActive(roadmap)}
                     slotProps={{ input: { 'aria-label': `Статус роадмапа ${roadmap.title}` } }}
                   />
@@ -279,15 +284,24 @@ export const AdminRoadmaps = () => {
                 <OpenIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Редактировать">
-              <IconButton onClick={() => handleOpenDialog(roadmap)} aria-label="Редактировать">
-                <EditIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(roadmap), 'Редактировать')}>
+              <span>
+                <IconButton onClick={() => handleOpenDialog(roadmap)} disabled={isContentManaged(roadmap)} aria-label="Редактировать">
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
-            <Tooltip title="Удалить">
-              <IconButton onClick={() => setDeleteTarget(roadmap)} aria-label="Удалить" sx={{ '&:hover': { color: 'error.main' } }}>
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(roadmap), 'Удалить')}>
+              <span>
+                <IconButton
+                  onClick={() => setDeleteTarget(roadmap)}
+                  disabled={isContentManaged(roadmap)}
+                  aria-label="Удалить"
+                  sx={{ '&:hover': { color: 'error.main' } }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
           </Stack>
         </TableCell>

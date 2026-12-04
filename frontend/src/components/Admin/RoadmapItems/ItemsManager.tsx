@@ -32,7 +32,8 @@ import type { RoadmapItem, RoadmapItemCreate, RoadmapListResponse, RoadmapRespon
 import type { Category, Question } from '../../../types';
 import { plural } from '../../../utils/difficulty';
 import { CategoryChip, ConfirmDialog, EmptyState } from '../../ui';
-import { SectionHeader } from '../common';
+import { ContentManagedNotice, SectionHeader } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { ItemDialog } from './ItemDialog';
 
 const COLUMNS = 5;
@@ -79,6 +80,8 @@ interface ItemsManagerProps {
 }
 
 export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
+  // Шаги роадмапа из content/ правятся в YAML: API ответит 409 на любую правку.
+  const locked = isContentManaged(roadmap);
   const [roadmapDetail, setRoadmapDetail] = useState<RoadmapResponse | null>(null);
   const [items, setItems] = useState<RoadmapItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -297,7 +300,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
               title="Шагов пока нет"
               description="Добавьте первый шаг и выберите для него вопросы."
               action={
-                <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
+                <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()} disabled={locked}>
                   Добавить шаг
                 </Button>
               }
@@ -314,7 +317,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
               <span>
                 <IconButton
                   onClick={() => handleMoveItem(item.id, 'up')}
-                  disabled={isMoving || index === 0}
+                  disabled={locked || isMoving || index === 0}
                   aria-label="Переместить выше"
                 >
                   <UpIcon fontSize="small" />
@@ -331,7 +334,7 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
               <span>
                 <IconButton
                   onClick={() => handleMoveItem(item.id, 'down')}
-                  disabled={isMoving || index === sortedItems.length - 1}
+                  disabled={locked || isMoving || index === sortedItems.length - 1}
                   aria-label="Переместить ниже"
                 >
                   <DownIcon fontSize="small" />
@@ -371,18 +374,18 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
         </TableCell>
         <TableCell align="right">
           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-            <Tooltip title="Редактировать">
+            <Tooltip title={editHint(locked, 'Редактировать')}>
               <span>
-                <IconButton onClick={() => handleOpenDialog(item)} disabled={isMoving} aria-label="Редактировать">
+                <IconButton onClick={() => handleOpenDialog(item)} disabled={locked || isMoving} aria-label="Редактировать">
                   <EditIcon fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title="Удалить">
+            <Tooltip title={editHint(locked, 'Удалить')}>
               <span>
                 <IconButton
                   onClick={() => setDeleteTarget(item)}
-                  disabled={isMoving}
+                  disabled={locked || isMoving}
                   aria-label="Удалить"
                   sx={{ '&:hover': { color: 'error.main' } }}
                 >
@@ -410,11 +413,13 @@ export const ItemsManager = ({ roadmap, onBack }: ItemsManagerProps) => {
             : `${roadmap.profession} · ${sortedItems.length} ${plural(sortedItems.length, ['шаг', 'шага', 'шагов'])}`
         }
         action={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => handleOpenDialog()} disabled={locked}>
             Добавить шаг
           </Button>
         }
       />
+
+      {locked && <ContentManagedNotice file={`content/roadmaps/${roadmap.slug}.yaml`} />}
 
       {error && !openDialog && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>

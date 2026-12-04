@@ -30,7 +30,8 @@ import type { Company, CompanyCreate, CompanyUpdate, Question } from '../../../t
 import { fonts, radius, useTokens } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState, SearchInput } from '../../ui';
-import { SectionHeader, StatusChip } from '../common';
+import { ContentSourceChip, SectionHeader, StatusChip } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { CompanyDialog, type CompanyFormData } from './CompanyDialog';
 import { CompanyQuestionsDialog } from './CompanyQuestionsDialog';
 
@@ -231,6 +232,7 @@ export const AdminCompanies: React.FC = () => {
             <Typography variant="body2" sx={{ fontWeight: 500 }}>
               {company.name}
             </Typography>
+            {isContentManaged(company) && <ContentSourceChip />}
           </Stack>
         </TableCell>
         <TableCell>
@@ -249,15 +251,24 @@ export const AdminCompanies: React.FC = () => {
                 <QuestionsIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Редактировать">
-              <IconButton onClick={() => handleOpenDialog(company)} aria-label="Редактировать">
-                <EditIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(company), 'Редактировать')}>
+              <span>
+                <IconButton onClick={() => handleOpenDialog(company)} disabled={isContentManaged(company)} aria-label="Редактировать">
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
-            <Tooltip title="Удалить">
-              <IconButton onClick={() => setDeleteTarget(company)} aria-label="Удалить" sx={{ '&:hover': { color: 'error.main' } }}>
-                <DeleteIcon fontSize="small" />
-              </IconButton>
+            <Tooltip title={editHint(isContentManaged(company), 'Удалить')}>
+              <span>
+                <IconButton
+                  onClick={() => setDeleteTarget(company)}
+                  disabled={isContentManaged(company)}
+                  aria-label="Удалить"
+                  sx={{ '&:hover': { color: 'error.main' } }}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </span>
             </Tooltip>
           </Stack>
         </TableCell>

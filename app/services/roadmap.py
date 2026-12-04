@@ -258,6 +258,7 @@ class RoadmapService:
             detail = details[roadmap.id]
             result.append(
                 RoadmapListResponse(
+                    source=roadmap.source,
                     id=roadmap.id,
                     title=roadmap.title,
                     slug=roadmap.slug,
@@ -422,6 +423,7 @@ class RoadmapService:
         """Конвертировать Roadmap в RoadmapResponse."""
         items = [
             RoadmapItemResponse(
+                source=item.source,
                 id=item.id,
                 roadmap_id=item.roadmap_id,
                 category_id=item.category_id,
@@ -435,6 +437,7 @@ class RoadmapService:
         ]
 
         return RoadmapResponse(
+            source=roadmap.source,
             id=roadmap.id,
             title=roadmap.title,
             slug=roadmap.slug,

@@ -27,6 +27,7 @@ class RoadmapItemUpdate(BaseModel):
 class RoadmapItemResponse(BaseModel):
     """Схема ответа для элемента roadmap."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     roadmap_id: UUID
     category_id: UUID
@@ -81,6 +82,7 @@ class RoadmapResponse(BaseModel):
 class RoadmapListResponse(BaseModel):
     """Ответ с списком roadmaps."""
 
+    source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     title: str
     slug: str

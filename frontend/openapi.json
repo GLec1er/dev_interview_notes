@@ -2789,6 +2789,12 @@
             "title": "Roadmap Id",
             "type": "string"
           },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
+            "type": "string"
+          },
           "title": {
             "anyOf": [
               {
@@ -2868,6 +2874,12 @@
           },
           "slug": {
             "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "default": "admin",
+            "description": "content — запись из content/ (read-only в админке)",
+            "title": "Source",
             "type": "string"
           },
           "steps_count": {

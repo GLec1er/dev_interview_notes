@@ -1,7 +1,6 @@
 import {
   Box,
   Button,
-  Chip,
   CircularProgress,
   IconButton,
   Stack,
@@ -21,6 +20,8 @@ import { CategoryChip, DifficultyChip, EmptyState } from '../../ui';
 import { radius, useTokens } from '../../../theme/tokens';
 import type { Category, Question } from '../../../types';
 import { PublishToggle } from './PublishToggle';
+import { ContentSourceChip } from '../common';
+import { editHint, isContentManaged } from '../contentManaged';
 import { ADMIN_PAGE_SIZES } from '../../../queries/admin';
 
 interface QuestionsTableProps {
@@ -122,11 +123,7 @@ export const QuestionsTable = ({
                     <Typography variant="caption" sx={{ color: c.textSubtle, wordBreak: 'break-all' }}>
                       {question.slug}
                     </Typography>
-                    {question.source === 'content' && (
-                      <Tooltip title="Запись управляется каталогом content/: правьте YAML в репозитории">
-                        <Chip label="из content/" size="small" variant="outlined" sx={{ ml: 1 }} />
-                      </Tooltip>
-                    )}
+                    {isContentManaged(question) && <ContentSourceChip />}
                   </TableCell>
                   <TableCell>
                     <CategoryChip name={getCategoryDisplayName(question)} />
@@ -138,31 +135,35 @@ export const QuestionsTable = ({
                     <PublishToggle
                       published={question.is_published}
                       updating={updatingIds.has(question.id)}
-                      disabled={question.source === 'content'}
+                      disabled={isContentManaged(question)}
                       onToggle={() => onTogglePublished(question)}
                     />
                   </TableCell>
                   <TableCell align="right">
                     <Stack direction="row" spacing={0.5} justifyContent="flex-end">
-                      <Tooltip title="Редактировать">
-                        <IconButton
-                          aria-label="Редактировать"
-                          onClick={() => onEdit(question)}
-                          disabled={question.source === 'content'}
-                          sx={actionButtonSx}
-                        >
-                          <EditIcon fontSize="small" />
-                        </IconButton>
+                      <Tooltip title={editHint(isContentManaged(question), 'Редактировать')}>
+                        <span>
+                          <IconButton
+                            aria-label="Редактировать"
+                            onClick={() => onEdit(question)}
+                            disabled={isContentManaged(question)}
+                            sx={actionButtonSx}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </span>
                       </Tooltip>
-                      <Tooltip title="Удалить">
-                        <IconButton
-                          aria-label="Удалить"
-                          onClick={() => onDelete(question)}
-                          disabled={question.source === 'content'}
-                          sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
+                      <Tooltip title={editHint(isContentManaged(question), 'Удалить')}>
+                        <span>
+                          <IconButton
+                            aria-label="Удалить"
+                            onClick={() => onDelete(question)}
+                            disabled={isContentManaged(question)}
+                            sx={{ ...actionButtonSx, '&:hover': { color: c.danger, backgroundColor: c.dangerSoft } }}
+                          >
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     </Stack>
                   </TableCell>

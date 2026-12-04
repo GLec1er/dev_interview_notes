@@ -349,6 +349,27 @@ async def test_api_blocks_changes_to_content_category_company_roadmap_answer(
     ).status_code == 409
 
 
+async def test_admin_lists_expose_content_source_for_read_only_ui(
+    engine, admin_client, session, catalog
+):
+    """Админка отключает правку по полю source: оно нужно во всех списках, которые она читает."""
+    await apply_content(catalog)
+    api = "/api/v1"
+    cats = (await admin_client.get(f"{api}/questions/categories/?include_inactive=true")).json()
+    assert {c["source"] for c in cats["items"]} == {"content"}
+    companies = (await admin_client.get(f"{api}/companies/")).json()
+    assert {c["source"] for c in companies["items"]} == {"content"}
+    roadmaps = (await admin_client.get(f"{api}/roadmaps/")).json()
+    assert [r["source"] for r in roadmaps] == ["content"]
+    detail = (await admin_client.get(f"{api}/roadmaps/python")).json()
+    assert detail["source"] == "content"
+    assert {i["source"] for i in detail["roadmap_items"]} == {"content"}
+    ans = await session.scalar(select(Answer))
+    answers = (await admin_client.get(f"{api}/questions/{ans.question_id}/answers/")).json()
+    items = answers["items"] if isinstance(answers, dict) else answers
+    assert {a["source"] for a in items} == {"content"}
+
+
 async def test_admin_created_records_stay_editable_and_expose_source(admin_client):
     r = await admin_client.post(
         "/api/v1/questions/categories/", json={"name": "Ручная", "slug": "manual"}

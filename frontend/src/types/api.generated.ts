@@ -2353,6 +2353,12 @@ export interface components {
              * Format: uuid
              */
             roadmap_id: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
             /** Title */
             title?: string | null;
             /**
@@ -2391,6 +2397,12 @@ export interface components {
             questions_count?: number | null;
             /** Slug */
             slug: string;
+            /**
+             * Source
+             * @description content — запись из content/ (read-only в админке)
+             * @default admin
+             */
+            source: string;
             /** Steps Count */
             steps_count?: number | null;
             /** Title */

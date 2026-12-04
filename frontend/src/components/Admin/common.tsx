@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Box, Chip, Stack, Typography } from '@mui/material';
+import { Alert, Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { useTokens } from '../../theme/tokens';
+import { CONTENT_MANAGED_HINT } from './contentManaged';
 
 interface SectionHeaderProps {
   title: string;
@@ -51,3 +52,18 @@ export const StatusChip = ({ active, activeLabel, inactiveLabel }: StatusChipPro
     />
   );
 };
+
+
+export const ContentSourceChip = () => (
+  <Tooltip title={CONTENT_MANAGED_HINT}>
+    <Chip label="из content/" size="small" variant="outlined" sx={{ ml: 1 }} />
+  </Tooltip>
+);
+
+/** Плашка над списком, целиком управляемым content/ (например, шаги роадмапа). */
+export const ContentManagedNotice = ({ file }: { file: string }) => (
+  <Alert severity="info" sx={{ mb: 2 }}>
+    Управляется каталогом content/ — меняйте файл <code>{file}</code> в репозитории. Изменения применятся при
+    следующем деплое.
+  </Alert>
+);
