@@ -113,7 +113,7 @@ describe('InterviewModePage', () => {
     expect(screen.getByText('2 вопроса из 2 подходящих')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Начать' }));
     expect(await screen.findByText('Question body 2')).toBeInTheDocument();
-    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    expect(screen.getByText('Вопрос 1 из 2')).toBeInTheDocument();
     // без ИИ кнопки проверки нет, самооценка доступна
     expect(screen.queryByRole('button', { name: 'Сдать ответ' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Не прошёл' }));
