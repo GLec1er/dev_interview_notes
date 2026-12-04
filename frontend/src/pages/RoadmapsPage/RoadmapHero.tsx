@@ -1,7 +1,8 @@
 import { Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { ArrowForward as ArrowForwardIcon, RecordVoiceOverOutlined as InterviewIcon } from '@mui/icons-material';
 import type { RoadmapDetail } from '../../services/roadmapService';
-import { BadgeMedal } from '../../components/achievements/BadgeMedal';
+import { Seal } from '../../components/achievements/InkStamp';
+import { VISA_INK } from '../../components/achievements/passport';
 import { rankStatus } from '../../components/achievements/achievements';
 import type { Badge } from '../../components/achievements/achievements';
 import { radius, useTokens } from '../../theme/tokens';
@@ -149,7 +150,7 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
         </Box>
 
         <Stack
-          direction={{ xs: 'row', md: 'column' }}
+          direction={{ xs: 'column', sm: 'row', md: 'column' }}
           spacing={2.5}
           alignItems="center"
           sx={{
@@ -161,26 +162,28 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
           }}
         >
           <Ring percent={progress.percent} />
-          <Box sx={{ minWidth: 0, textAlign: { md: 'center' } }}>
+          <Box sx={{ minWidth: 0, textAlign: { xs: 'center', sm: 'left', md: 'center' } }}>
             <Typography variant="caption" sx={{ color: c.textMuted }}>
               {progress.completed} из {progress.total} {plural(progress.total, ['вопроса', 'вопросов', 'вопросов'])} ·{' '}
               {steps.length} {plural(steps.length, ['шаг', 'шага', 'шагов'])}
             </Typography>
             {shownRank && (
-              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mt: 1.5, justifyContent: { md: 'center' } }}>
-                <BadgeMedal tier={shownRank.tier} glyph={shownRank.glyph} unlocked={Boolean(rank)} size={40} />
+              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ mt: 1.5, justifyContent: { xs: 'center', sm: 'flex-start', md: 'center' } }}>
+                <Box sx={{ color: c.textSubtle }}>
+                  <Seal ink={VISA_INK[shownRank.tier as keyof typeof VISA_INK]} glyph={shownRank.glyph} unlocked={Boolean(rank)} size={44} />
+                </Box>
                 <Box sx={{ textAlign: 'left', minWidth: 0 }}>
                   <Typography variant="caption" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.2 }}>
-                    {rank ? 'Ваш ранг' : 'Первый ранг'}
+                    {rank ? 'Ваша виза' : 'Первая виза'}
                   </Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, overflowWrap: 'break-word' }}>
                     {shownRank.title}
                   </Typography>
                 </Box>
               </Stack>
             )}
             {next && (
-              <Typography variant="caption" sx={{ display: 'block', mt: 1, color: c.textMuted, maxWidth: 220 }}>
+              <Typography variant="caption" sx={{ display: 'block', mt: 1, mx: { xs: 'auto', sm: 0, md: 'auto' }, color: c.textMuted, maxWidth: 220 }}>
                 До «{next.title}» — {left} {plural(left, ['вопрос', 'вопроса', 'вопросов'])}
               </Typography>
             )}

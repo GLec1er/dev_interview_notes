@@ -7,7 +7,7 @@ import type { Difficulty } from '../../utils/difficulty';
  * Ничего не хранится на сервере, поэтому снятая отметка снимает и значок.
  */
 
-/** Уровень значка: веха (первый шаг, экватор) и три ранга роадмапа. */
+/** Уровень значка: веха (штамп шага, экватор) и три ранга роадмапа. */
 export type BadgeTier = 'milestone' | 'bronze' | 'silver' | 'gold';
 
 export interface Badge {
@@ -25,6 +25,24 @@ export interface Badge {
   roadmapSlug?: string;
   /** Оффер компании: рисуется именным пропуском, а не медалью. */
   offer?: OfferInfo;
+  /** Отметка в паспорте роадмапа: штамп за шаг, экватор или виза ранга. */
+  stamp?: StampInfo;
+}
+
+/**
+ * Паспорт разработчика: роадмап — это маршрут, поэтому за каждый пройденный шаг в паспорт
+ * ставится штамп, за половину пути — штамп «Экватор», а ранги выдаются визами.
+ */
+export interface StampInfo {
+  kind: 'step' | 'equator' | 'visa';
+  roadmapTitle: string;
+  /** Центр штампа: номер шага, «½» или знак роадмапа. */
+  mark: string;
+  /** Подпись под штампом: название шага или ранга. */
+  caption: string;
+  /** Номер шага (для штампа шага). */
+  stepIndex?: number;
+  stepId?: string;
 }
 
 /** Грейд пропуска зависит от того, сколько вопросов компании пришлось пройти. */
@@ -80,6 +98,8 @@ interface RoadmapLike {
 }
 
 interface StepLike {
+  id: string;
+  title: string;
   completed: number;
   total: number;
 }
@@ -91,20 +111,21 @@ export const roadmapBadges = (roadmap: RoadmapLike, steps: StepLike[]): Badge[] 
   const base = { group: title, roadmapSlug: slug };
   const badges: Badge[] = [];
 
-  const first = steps.find((s) => s.total > 0);
-  if (first) {
+  steps.forEach((step, index) => {
+    if (step.total === 0) return;
     badges.push({
       ...base,
-      id: `rm:${slug}:first-step`,
-      title: 'Первый шаг',
-      description: 'Закройте первый шаг маршрута',
+      id: `rm:${slug}:step:${step.id}`,
+      title: `Шаг ${index + 1}: ${step.title}`,
+      description: 'Закройте все вопросы шага',
       tier: 'milestone',
-      glyph: '1',
-      progress: first.completed,
-      target: first.total,
-      unlocked: first.completed >= first.total,
+      glyph: String(index + 1),
+      progress: step.completed,
+      target: step.total,
+      unlocked: step.completed >= step.total,
+      stamp: { kind: 'step', roadmapTitle: title, mark: String(index + 1), caption: step.title, stepIndex: index, stepId: step.id },
     });
-  }
+  });
   if (total >= 2) {
     const half = Math.ceil(total / 2);
     badges.push({
@@ -117,6 +138,7 @@ export const roadmapBadges = (roadmap: RoadmapLike, steps: StepLike[]): Badge[] 
       progress: Math.min(done, half),
       target: half,
       unlocked: done >= half,
+      stamp: { kind: 'equator', roadmapTitle: title, mark: '½', caption: 'Половина пути' },
     });
   }
 
@@ -141,6 +163,7 @@ export const roadmapBadges = (roadmap: RoadmapLike, steps: StepLike[]): Badge[] 
       progress: poolDone,
       target: pool.length,
       unlocked: pool.length > 0 && poolDone >= pool.length,
+      stamp: { kind: 'visa', roadmapTitle: title, mark: glyph, caption: ranks[i] },
     });
   });
   return badges;
@@ -148,7 +171,7 @@ export const roadmapBadges = (roadmap: RoadmapLike, steps: StepLike[]): Badge[] 
 
 /** Текущий ранг роадмапа и что нужно до следующего. */
 export const rankStatus = (badges: Badge[]) => {
-  const ranks = badges.filter((b) => b.tier !== 'milestone');
+  const ranks = badges.filter((b) => b.stamp?.kind === 'visa');
   const current = [...ranks].reverse().find((b) => b.unlocked) ?? null;
   const next = ranks.find((b) => !b.unlocked) ?? null;
   return { current, next, left: next ? next.target - next.progress : 0 };

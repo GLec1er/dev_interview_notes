@@ -6,7 +6,8 @@ import { useAuth } from '../../context/auth-context';
 import { CompanyLogo } from '../../pages/CompaniesPage/CompanyLogo';
 import { plural } from '../../utils/difficulty';
 import type { OfferInfo } from './achievements';
-import { GRADE_LABEL, GRADE_RARITY, barcode, companyHue } from './companies';
+import { GRADE_LABEL, GRADE_RARITY, barcode } from './companies';
+import { useBrandPalette } from './brandColors';
 
 const SIZES = { sm: 128, md: 184, lg: 248 } as const;
 
@@ -51,7 +52,7 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
   const ref = useRef<HTMLDivElement>(null);
   const width = SIZES[size];
   const k = width / 184;
-  const hue = companyHue(offer.name);
+  const brand = useBrandPalette(offer.slug, offer.logoUrl);
   const holder = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'Кандидат';
   const bars = barcode(offer.companyId);
 
@@ -101,7 +102,7 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
         transform: 'perspective(900px) rotateX(var(--rx)) rotateY(var(--ry))',
         transition: 'transform .25s ease-out, box-shadow .25s ease',
         boxShadow: unlocked
-          ? `0 ${10 * k}px ${30 * k}px rgba(0,0,0,.45), 0 0 ${24 * k}px hsla(${hue} 90% 60% / .18)`
+          ? `0 ${10 * k}px ${30 * k}px rgba(0,0,0,.45), 0 0 ${26 * k}px ${brand.glow}`
           : '0 6px 16px rgba(0,0,0,.35)',
         userSelect: 'none',
         '@media (prefers-reduced-motion: reduce)': { transform: 'none' },
@@ -128,7 +129,8 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
             alignSelf: 'stretch',
             flexShrink: 0,
             height: `${46 * k}px`,
-            background: `linear-gradient(135deg, hsl(${hue} 62% 30%), hsl(${(hue + 40) % 360} 70% 46%))`,
+            background: brand.header,
+            borderBottom: `${3 * k}px solid ${brand.accent}`,
             position: 'relative',
             display: 'flex',
             alignItems: 'flex-end',
@@ -153,13 +155,13 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
           <Typography sx={{ color: '#fff', fontSize: 9 * k, fontWeight: 800, letterSpacing: '.18em' }}>OFFER</Typography>
           <Typography
             sx={{
-              color: '#fff',
+              color: brand.onAccent,
               fontSize: 8.5 * k,
-              fontWeight: 700,
+              fontWeight: 800,
               px: `${6 * k}px`,
               py: `${1.5 * k}px`,
               borderRadius: 99,
-              backgroundColor: 'rgba(255,255,255,.2)',
+              backgroundColor: brand.accent,
               letterSpacing: '.06em',
             }}
           >

@@ -5,6 +5,7 @@ import { radius, useTokens } from '../../theme/tokens';
 import { BadgeGrid } from './BadgeTile';
 import { BadgeUnlockDialog } from './BadgeUnlockDialog';
 import { OfferCollection } from './OfferCollection';
+import { PassportBook } from './PassportBook';
 import { useAchievements, useBadgeCelebration } from './useAchievements';
 
 /** Витрина всех значков: общие и по каждому роадмапу. Якорь `#achievements`. */
@@ -90,7 +91,7 @@ export const AchievementsPanel = () => {
             <Box key={r.detail.slug}>
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1.5 }}>
                 <Typography variant="subtitle2" sx={{ color: c.textMuted }}>
-                  Роадмап «{r.detail.title}»
+                  Паспорт · {r.detail.title}
                 </Typography>
                 <Typography
                   component={RouterLink}
@@ -101,7 +102,7 @@ export const AchievementsPanel = () => {
                   Открыть маршрут →
                 </Typography>
               </Stack>
-              <BadgeGrid badges={r.badges} />
+              <PassportBook slug={r.detail.slug} title={r.detail.title} badges={r.badges} dense />
             </Box>
           ))}
         </Stack>

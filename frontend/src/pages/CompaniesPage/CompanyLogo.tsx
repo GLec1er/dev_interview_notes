@@ -2,12 +2,7 @@ import { useState } from 'react';
 import { Box } from '@mui/material';
 import { radius, useTokens } from '../../theme/tokens';
 import type { Company } from '../../types';
-
-const bundledLogos = import.meta.glob<string>('../../assets/company-logos/*.png', {
-  eager: true,
-  import: 'default',
-  query: '?url&no-inline',
-});
+import { bundledLogoUrl } from './logoAssets';
 
 interface CompanyLogoProps {
   company: Pick<Company, 'slug' | 'name' | 'logo_url'>;
@@ -17,7 +12,7 @@ interface CompanyLogoProps {
 export const CompanyLogo = ({ company, size = 44 }: CompanyLogoProps) => {
   const { c } = useTokens();
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const bundledUrl = bundledLogos[`../../assets/company-logos/${company.slug}.png`];
+  const bundledUrl = bundledLogoUrl(company.slug);
   const logoUrl = company.logo_url && company.logo_url !== failedUrl ? company.logo_url : bundledUrl;
   const [failedBundledUrl, setFailedBundledUrl] = useState<string | null>(null);
   const showImage = Boolean(logoUrl) && logoUrl !== failedBundledUrl;

@@ -3,7 +3,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Box, Button, Container, Grid, LinearProgress, Skeleton, Stack, Typography } from '@mui/material';
 import {
   ArrowForward as ArrowForwardIcon,
-  EmojiEventsOutlined as TrophyIcon,
+  BookOutlined as PassportIcon,
   MapOutlined as MapIcon,
   SearchOff as SearchOffIcon,
 } from '@mui/icons-material';
@@ -94,7 +94,8 @@ export const RoadmapsPage = () => {
         .sort((a, b) => b.done / b.total - a.done / a.total)[0] ?? null,
     [achievements.roadmaps],
   );
-  const earned = achievements.all.filter((b) => b.unlocked).length;
+  const stamps = achievements.roadmaps.flatMap((r) => r.badges.filter((b) => b.stamp?.kind === 'step'));
+  const stamped = stamps.filter((b) => b.unlocked).length;
 
   const filteredRoadmaps = useMemo(() => {
     let filtered = roadmaps;
@@ -202,7 +203,7 @@ export const RoadmapsPage = () => {
                     roadmap={roadmap}
                     done={entry ? entry.done : null}
                     total={entry ? entry.total : null}
-                    ranks={entry ? entry.badges.filter((b) => b.tier !== 'milestone') : []}
+                    ranks={entry ? entry.badges.filter((b) => b.stamp?.kind === 'visa') : []}
                   />
                 </Grid>
               );
@@ -217,16 +218,16 @@ export const RoadmapsPage = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <PageHeader
         title="Роадмапы"
-        description="Маршруты подготовки: шаги в порядке изучения, собеседование с Битом на каждом шаге и значки за прохождение."
+        description="Маршруты подготовки: шаги в порядке изучения, собеседование с Битом на каждом шаге, штампы в паспорт за шаги и визы за ранги."
         actions={
-          achievements.all.length > 0 && (
+          stamps.length > 0 && (
             <Button
               variant="outlined"
               component={RouterLink}
               to="/profile#achievements"
-              startIcon={<TrophyIcon sx={{ color: c.accent }} />}
+              startIcon={<PassportIcon sx={{ color: c.accent }} />}
             >
-              Значки: {earned} из {achievements.all.length}
+              Паспорт: {stamped} из {stamps.length} штампов
             </Button>
           )
         }

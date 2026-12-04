@@ -17,18 +17,32 @@ const byId = (badges: ReturnType<typeof roadmapBadges>) => new Map(badges.map((b
 describe('roadmapBadges', () => {
   it('ранги накопительные: все лёгкие → лёгкие и средние → весь роадмап', () => {
     const items = [item('e1', 'easy', true), item('e2', 'easy', true), item('m1', 'medium', true), item('h1', 'hard', false)];
-    const b = byId(roadmapBadges(roadmap(items), [{ completed: 2, total: 2 }]));
+    const b = byId(roadmapBadges(roadmap(items), [{ id: 's1', title: 'Основы', completed: 2, total: 2 }]));
     expect(b.get('bronze')).toMatchObject({ title: 'Питонист', unlocked: true });
     expect(b.get('silver')).toMatchObject({ title: 'Суперпитонист', unlocked: true });
     expect(b.get('gold')).toMatchObject({ title: 'Гиперпитонист', unlocked: false, progress: 3, target: 4 });
-    expect(b.get('first-step')?.unlocked).toBe(true);
+    expect(b.get('s1')).toMatchObject({ unlocked: true, title: 'Шаг 1: Основы', stamp: { kind: 'step', mark: '1' } });
     expect(b.get('half')?.unlocked).toBe(true);
   });
 
   it('без вопросов нужной сложности ранг не выдаётся даром', () => {
     const items = [item('m1', 'medium', false), item('h1', 'hard', false)];
-    const b = byId(roadmapBadges(roadmap(items), [{ completed: 0, total: 2 }]));
+    const b = byId(roadmapBadges(roadmap(items), [{ id: 's1', title: 'Основы', completed: 0, total: 2 }]));
     expect(b.get('bronze')).toMatchObject({ unlocked: false, target: 2 });
+  });
+
+  it('штамп за каждый непустой шаг, ранги — визы', () => {
+    const steps = [
+      { id: 'a', title: 'A', completed: 1, total: 1 },
+      { id: 'b', title: 'B', completed: 0, total: 0 },
+      { id: 'c', title: 'C', completed: 1, total: 2 },
+    ];
+    const badges = roadmapBadges(roadmap([item('e1', 'easy', true)]), steps);
+    expect(badges.filter((x) => x.stamp?.kind === 'step').map((x) => [x.stamp?.mark, x.unlocked])).toEqual([
+      ['1', true],
+      ['3', false],
+    ]);
+    expect(badges.filter((x) => x.stamp?.kind === 'visa').map((x) => x.tier)).toEqual(['bronze', 'silver', 'gold']);
   });
 
   it('неизвестный роадмап получает общие названия рангов', () => {

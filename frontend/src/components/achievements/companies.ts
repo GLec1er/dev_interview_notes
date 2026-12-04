@@ -152,13 +152,6 @@ export const companyBadges = (offers: Badge[]): Badge[] => {
   return badges;
 };
 
-/** Детерминированный оттенок компании для пропуска (по названию). */
-export const companyHue = (name: string) => {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-};
-
 /** Полоски штрихкода пропуска: ширины 1..3, стабильные для id. */
 export const barcode = (id: string, count = 28) => {
   let seed = 0;

@@ -1,7 +1,8 @@
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Chip, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
 import type { RoadmapListResponse } from '../../services/roadmapService';
-import { BadgeMedal } from '../../components/achievements/BadgeMedal';
+import { Seal } from '../../components/achievements/InkStamp';
+import { VISA_INK } from '../../components/achievements/passport';
 import type { Badge } from '../../components/achievements/achievements';
 import { radius, useTokens } from '../../theme/tokens';
 import { plural } from '../../utils/difficulty';
@@ -98,11 +99,11 @@ export const RoadmapCard = ({ roadmap, done, total, ranks }: RoadmapCardProps) =
             {done != null && total ? ` · ${done}/${total}` : ''}
           </Typography>
           {ranks.length > 0 && (
-            <Stack direction="row" spacing={0.25} aria-label="Ранги роадмапа">
+            <Stack direction="row" spacing={0.5} aria-label="Визы рангов роадмапа" sx={{ color: c.textSubtle }}>
               {ranks.map((rank) => (
                 <Tooltip key={rank.id} title={`${rank.title}${rank.unlocked ? ' · получен' : ` · ${rank.progress}/${rank.target}`}`}>
                   <Box>
-                    <BadgeMedal tier={rank.tier} glyph={rank.glyph} unlocked={rank.unlocked} size={26} />
+                    <Seal ink={VISA_INK[rank.tier as keyof typeof VISA_INK]} glyph={rank.glyph} unlocked={rank.unlocked} size={28} />
                   </Box>
                 </Tooltip>
               ))}

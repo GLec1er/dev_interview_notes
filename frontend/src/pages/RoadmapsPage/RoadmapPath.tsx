@@ -1,7 +1,8 @@
 import { Box, ButtonBase, Typography, keyframes, useMediaQuery, useTheme } from '@mui/material';
 import { Check as CheckIcon, LockOutlined as LockIcon } from '@mui/icons-material';
 import { radius, useTokens } from '../../theme/tokens';
-import { BadgeMedal } from '../../components/achievements/BadgeMedal';
+import { Seal } from '../../components/achievements/InkStamp';
+import { VISA_INK } from '../../components/achievements/passport';
 import type { Badge } from '../../components/achievements/achievements';
 import type { RoadmapStep } from './roadmapUtils';
 
@@ -178,7 +179,9 @@ export const RoadmapPath = ({ steps, selectedId, onSelect, finish }: RoadmapPath
               zIndex: 2,
             }}
           >
-            <BadgeMedal tier="gold" glyph={finish.glyph} unlocked={finish.unlocked} size={72} />
+            <Box sx={{ color: c.textSubtle, borderRadius: '50%', boxShadow: finish.unlocked ? '0 0 22px rgba(232,184,74,.35)' : 'none' }}>
+              <Seal ink={VISA_INK.gold} glyph={finish.glyph} unlocked={finish.unlocked} size={72} />
+            </Box>
           </Box>
           <Box
             sx={{
@@ -195,7 +198,7 @@ export const RoadmapPath = ({ steps, selectedId, onSelect, finish }: RoadmapPath
               {finish.unlocked ? 'Финиш · получено' : 'Финиш'}
             </Typography>
             <Typography variant="body2" sx={{ fontWeight: 700 }}>
-              Значок «{finish.title}»
+              Золотая виза «{finish.title}»
             </Typography>
           </Box>
         </Box>

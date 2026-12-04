@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/ui';
 import { bitSay } from '../../components/ui/bitVoice';
 import { useProgress, useToggleCompleted } from '../../queries/progress';
 import { layout, radius, useTokens, wideFrame } from '../../theme/tokens';
-import { BadgeGrid } from '../../components/achievements/BadgeTile';
+import { PassportBook } from '../../components/achievements/PassportBook';
 import { BadgeUnlockDialog } from '../../components/achievements/BadgeUnlockDialog';
 import { useAchievements, useBadgeCelebration } from '../../components/achievements/useAchievements';
 import { RoadmapHero } from './RoadmapHero';
@@ -126,7 +126,13 @@ export const RoadmapPage = () => {
 
   const blockedBy = selectedStep?.status === 'future' ? currentStep : null;
   const finish = entry.badges.find((b) => b.tier === 'gold') ?? null;
-  const earned = entry.badges.filter((b) => b.unlocked).length;
+  const stamps = entry.badges.filter((b) => b.stamp?.kind === 'step');
+  const visas = entry.badges.filter((b) => b.stamp?.kind === 'visa');
+  const openFromPassport = (stepId: string) => {
+    selectStep(stepId);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }));
+  };
 
   return (
     <Container maxWidth={false} sx={{ ...wideFrame, pt: { xs: 2, md: 3 }, pb: { xs: 6, md: 10 } }}>
@@ -210,16 +216,16 @@ export const RoadmapPage = () => {
         </Box>
       )}
 
-      <Box component="section" aria-labelledby="roadmap-badges" sx={{ mt: { xs: 4, md: 6 } }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 2 }}>
-          <Typography id="roadmap-badges" variant="h5" component="h2">
-            Значки маршрута
+      <Box component="section" aria-labelledby="roadmap-passport" sx={{ mt: { xs: 4, md: 6 } }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ sm: 'baseline' }} spacing={0.5} sx={{ mb: 2 }}>
+          <Typography id="roadmap-passport" variant="h5" component="h2">
+            Паспорт маршрута
           </Typography>
           <Typography variant="body2" sx={{ color: c.textMuted, fontVariantNumeric: 'tabular-nums' }}>
-            {earned} из {entry.badges.length}
+            Штампов {stamps.filter((b) => b.unlocked).length} из {stamps.length} · виз {visas.filter((b) => b.unlocked).length} из {visas.length}
           </Typography>
         </Stack>
-        <BadgeGrid badges={entry.badges} />
+        <PassportBook slug={entry.detail.slug} title={entry.detail.title} badges={entry.badges} onSelectStep={openFromPassport} />
       </Box>
 
       <BadgeUnlockDialog badges={celebration.fresh} onClose={celebration.dismiss} />
