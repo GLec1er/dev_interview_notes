@@ -2,8 +2,8 @@ import { Box, Stack, Typography } from '@mui/material';
 import { MasteryIcon } from '../ui/Mastery';
 import { MASTERY_LABEL, MASTERY_LEVELS, useMasteryColor } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
-import type { MasteryLevel } from '../../types';
-import { SELF_TO_LEVEL, type QuestionResult } from './session';
+import type { ConstructorMode, MasteryLevel } from '../../types';
+import { SELF_TO_LEVEL, type QuestionResult, scoreOf, textScoreOf } from './session';
 
 /** Что стоит за каждым уровнем: диапазон оценки ИИ и как его заработать. */
 const SCALE: Record<MasteryLevel, { range: string; hint: string }> = {
@@ -14,8 +14,22 @@ const SCALE: Record<MasteryLevel, { range: string; hint: string }> = {
 
 const HOW_TO = ['Суть в одной фразе', 'Как это устроено', 'Пример из практики', 'Подводные камни'];
 
+/** Откуда уровень: для сборки с текстом — итог и обе части. */
+const withTextSource = (result: QuestionResult) => {
+  const final = scoreOf(result);
+  const build = result.build?.score;
+  const text = textScoreOf(result);
+  if (result.revealed && final === undefined) return 'Подсмотрен эталон';
+  if (final !== undefined) return `Итог: ${final}/10 (сборка ${build}, объяснение ${text})`;
+  if (build !== undefined) return `Сборка: ${build}/10, объяснение ещё не оценено`;
+  if (text !== undefined) return `Объяснение: ${text}/10, сборка не сдана`;
+  return null;
+};
+
 const sourceOf = (result: QuestionResult | undefined) =>
-  result?.review
+  result?.withText
+    ? withTextSource(result)
+    : result?.review
     ? `Оценка ИИ: ${result.review.score}/10`
     : result?.build?.score !== undefined
       ? `Сборка: ${result.build.score}/10`
@@ -34,11 +48,30 @@ const BUILD_SCALE: Record<MasteryLevel, string> = {
 
 const BUILD_HOW_TO = ['Что нужно до цикла', 'Заголовок цикла или условия', 'Тело — с отступом вправо', 'Лишние блоки не брать'];
 
+/** Сборка с текстом: уровень по среднему двух частей. */
+const WITH_TEXT_SCALE: Record<MasteryLevel, string> = {
+  passed: 'В среднем 8+: и сборка, и объяснение сильные',
+  partial: 'В среднем 5–7: одна из частей хромает',
+  failed: 'Обе части слабые или подсмотренный эталон',
+};
+
+const WITH_TEXT_HOW_TO = ['Собрать алгоритм из блоков', 'Сдать сборку', 'Объяснить словами, что спрошено', 'Итог — среднее двух баллов'];
+
 /**
  * Шкала собеседования сбоку от вопроса: какие уровни можно получить и за что.
  * Полученный уровень подсвечивается, но выставляет его ИИ, а не кандидат.
  */
-export const GradeScale = ({ result, aiAvailable, build = false }: { result: QuestionResult | undefined; aiAvailable: boolean; build?: boolean }) => {
+export const GradeScale = ({
+  result,
+  aiAvailable,
+  build = false,
+}: {
+  result: QuestionResult | undefined;
+  aiAvailable: boolean;
+  /** Задание-конструктор: replace — только сборка, with_text — сборка и объяснение. */
+  build?: false | ConstructorMode;
+}) => {
+  const withText = build === 'with_text';
   const { c } = useTokens();
   const color = useMasteryColor();
   const current = result?.self ? SELF_TO_LEVEL[result.self] : null;
@@ -70,7 +103,7 @@ export const GradeScale = ({ result, aiAvailable, build = false }: { result: Que
                     <Typography sx={{ fontSize: '.875rem', fontWeight: 650, color: active ? fg : c.text }}>{MASTERY_LABEL[level]}</Typography>
                     <Typography sx={{ fontSize: '.75rem', fontVariantNumeric: 'tabular-nums', color: c.textMuted, flexShrink: 0 }}>{SCALE[level].range}</Typography>
                   </Stack>
-                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{build ? BUILD_SCALE[level] : SCALE[level].hint}</Typography>
+                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{withText ? WITH_TEXT_SCALE[level] : build ? BUILD_SCALE[level] : SCALE[level].hint}</Typography>
                 </Box>
               </Box>
             );
@@ -78,7 +111,9 @@ export const GradeScale = ({ result, aiAvailable, build = false }: { result: Que
         </Stack>
         <Typography role="status" variant="caption" component="p" sx={{ mt: 1.25, color: source ? c.text : c.textMuted, fontWeight: source ? 600 : 400 }}>
           {source ??
-            (build
+            (withText
+              ? 'Сборку оценит эталон, объяснение — ИИ; итог — среднее.'
+              : build
               ? 'Балл посчитается по эталону сразу после сдачи сборки.'
               : aiAvailable
                 ? 'Оценку поставит ИИ, когда сдадите ответ.'
@@ -88,10 +123,10 @@ export const GradeScale = ({ result, aiAvailable, build = false }: { result: Que
 
       <Box component="section" aria-label="Как отвечать" sx={{ p: 2, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
         <Typography variant="overline" component="h2" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.6, mb: 1 }}>
-          {build ? 'Как собирать' : 'Как отвечать'}
+          {build === 'replace' ? 'Как собирать' : 'Как отвечать'}
         </Typography>
         <Box component="ol" sx={{ m: 0, p: 0, listStyle: 'none', counterReset: 'step' }}>
-          {(build ? BUILD_HOW_TO : HOW_TO).map((step) => (
+          {(withText ? WITH_TEXT_HOW_TO : build ? BUILD_HOW_TO : HOW_TO).map((step) => (
             <Box
               component="li"
               key={step}

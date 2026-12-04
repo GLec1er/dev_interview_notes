@@ -100,10 +100,40 @@ def test_loader_rejects_broken_build(tmp_path, body, needle):
     assert any("gil.yaml" in e and needle in e for e in errors), errors
 
 
+def test_with_text_mode_passes_the_written_task_to_the_question(tmp_path):
+    root = make_catalog(tmp_path)
+    add_build(
+        root,
+        BUILD.replace(
+            "  prompt: Соберите алгоритм из блоков\n",
+            "  mode: with_text\n  prompt: Соберите алгоритм из блоков\n  text_prompt: Объясните сложность\n",
+        ),
+    )
+    content = load_content(root)
+    assert content.errors == []
+    data = build_question_blocks(gil(content))[-1]["data"]
+    assert data["mode"] == "with_text" and data["text_prompt"] == "Объясните сложность"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        BUILD.replace("kind: sequence", "kind: sequence\n  mode: with_text"),
+        BUILD.replace("kind: sequence", "kind: sequence\n  text_prompt: Объясните сложность"),
+    ],
+)
+def test_text_prompt_is_required_exactly_for_with_text(tmp_path, body):
+    root = make_catalog(tmp_path)
+    add_build(root, body)
+    assert any("text_prompt" in e for e in load_content(root).errors)
+
+
 @pytest.mark.parametrize(
     "data",
     [
         None,
+        {"kind": "sequence", "mode": "mixed", "pieces": [{"id": "a", "text": "x"}]},
+        {"kind": "sequence", "mode": "with_text", "pieces": [{"id": "a", "text": "x"}]},
         {"kind": "graph", "pieces": [{"id": "a", "text": "x"}]},
         {"kind": "sequence", "pieces": []},
         {"kind": "sequence", "solution": [{"id": "a", "text": " "}]},

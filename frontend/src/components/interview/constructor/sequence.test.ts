@@ -101,7 +101,11 @@ describe('content blocks', () => {
   ];
 
   it('finds the task in the question and the solution in the answer', () => {
-    expect(findSequenceTask(question)).toEqual({ prompt: 'Соберите', pieces: [{ id: 'a', text: 'A' }] });
+    expect(findSequenceTask(question)).toEqual({ prompt: 'Соберите', pieces: [{ id: 'a', text: 'A' }], mode: 'replace' });
+    const withText: ContentBlock = { type: 'constructor', data: { ...question[1].data!, kind: 'sequence', mode: 'with_text', text_prompt: 'Объясните' } };
+    expect(findSequenceTask([withText])).toMatchObject({ mode: 'with_text', textPrompt: 'Объясните' });
+    const noPrompt: ContentBlock = { type: 'constructor', data: { ...question[1].data!, kind: 'sequence', mode: 'with_text' } };
+    expect(findSequenceTask([noPrompt])?.mode).toBe('replace');
     expect(findSequenceTask(answer)).toBeNull();
     expect(findSequenceSolution(answer)).toBe(solution);
     expect(findSequenceSolution(undefined)).toBeNull();

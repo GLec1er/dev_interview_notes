@@ -163,6 +163,14 @@ interface AnswerPanelProps {
   answerBlocks: ContentBlock[] | undefined;
   answersLoading: boolean;
   answersFailed: boolean;
+  /**
+   * Текстовая часть задания-конструктора: уровень и эталон ведёт родитель,
+   * панель не трогает прогресс и не показывает свой эталон.
+   */
+  part?: boolean;
+  /** Подпись и подсказка поля ответа. */
+  label?: string;
+  placeholder?: string;
 }
 
 /**
@@ -170,7 +178,19 @@ interface AnswerPanelProps {
  * Уровень ставит ИИ по оценке; сам кандидат оценивает себя, только когда ИИ недоступен или не ответил.
  * Эталон, открытый до оценки, засчитывает вопрос как «Не прошёл».
  */
-export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answerBlocks, answersLoading, answersFailed }: AnswerPanelProps) => {
+export const AnswerPanel = ({
+  questionId,
+  result,
+  onChange,
+  ai,
+  aiPending,
+  answerBlocks,
+  answersLoading,
+  answersFailed,
+  part = false,
+  label = 'Ваш ответ',
+  placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
+}: AnswerPanelProps) => {
   const { c } = useTokens();
   const masteryColor = useMasteryColor();
   const [showReference, setShowReference] = useState(false);
@@ -225,7 +245,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
       bitSay(line.text, line.tone);
     }
     onChange({ self: value ?? undefined });
-    setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null });
+    if (!part) setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null });
   };
 
   const runCheck = () => {
@@ -239,7 +259,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
           bitSay(line.text, line.tone);
           const level = levelFromScore(data.score);
           onChange({ review: data, reviewedAnswer: text, self: LEVEL_TO_SELF[level] });
-          setMastery.mutate({ id: questionId, level });
+          if (!part) setMastery.mutate({ id: questionId, level });
         },
         onError: () => bitSay(REVIEW_FAILED.text, REVIEW_FAILED.tone),
       },
@@ -261,8 +281,8 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
   return (
     <Box>
       <TextField
-        label="Ваш ответ"
-        placeholder="Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни"
+        label={label}
+        placeholder={placeholder}
         multiline
         minRows={5}
         maxRows={18}
@@ -327,17 +347,19 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
             </Button>
           </span>
         </Tooltip>
-        <Button
-          variant={referenceFree ? 'outlined' : 'text'}
-          color={referenceFree ? 'primary' : 'inherit'}
-          onClick={() => (referenceFree ? setShowReference((v) => !v) : setConfirmReveal(true))}
-          disabled={review.isPending}
-          startIcon={showReference ? <VisibilityOffIcon /> : referenceFree ? <VisibilityIcon /> : <FlagIcon />}
-          aria-expanded={showReference}
-          sx={referenceFree ? undefined : { color: c.textMuted }}
-        >
-          {showReference ? 'Скрыть эталон' : referenceFree ? 'Показать эталон' : 'Подсмотреть эталон'}
-        </Button>
+        {!part && (
+          <Button
+            variant={referenceFree ? 'outlined' : 'text'}
+            color={referenceFree ? 'primary' : 'inherit'}
+            onClick={() => (referenceFree ? setShowReference((v) => !v) : setConfirmReveal(true))}
+            disabled={review.isPending}
+            startIcon={showReference ? <VisibilityOffIcon /> : referenceFree ? <VisibilityIcon /> : <FlagIcon />}
+            aria-expanded={showReference}
+            sx={referenceFree ? undefined : { color: c.textMuted }}
+          >
+            {showReference ? 'Скрыть эталон' : referenceFree ? 'Показать эталон' : 'Подсмотреть эталон'}
+          </Button>
+        )}
         {ai?.enabled && (
           <Typography variant="caption" color="text.secondary" sx={{ ml: { sm: 'auto' } }}>
             {remaining > 0 ? `Проверок сегодня: ${remaining} из ${ai.daily_limit}` : 'Лимит ИИ-проверок на сегодня исчерпан'}
@@ -345,7 +367,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
         )}
       </Stack>
 
-      {revealed && !result?.review && <RevealedAlert />}
+      {revealed && !result?.review && !part && <RevealedAlert />}
       {review.isError && (
         <Alert severity="warning" sx={{ mt: 2 }}>
           {aiReviewErrorMessage(review.error)}
@@ -353,7 +375,7 @@ export const AnswerPanel = ({ questionId, result, onChange, ai, aiPending, answe
       )}
       {result?.review && <ReviewCard review={result.review} stale={result.reviewedAnswer !== undefined && result.reviewedAnswer !== answer.trim()} />}
 
-      {showReference && <ReferenceAnswer blocks={answerBlocks} loading={answersLoading} failed={answersFailed} />}
+      {showReference && !part && <ReferenceAnswer blocks={answerBlocks} loading={answersLoading} failed={answersFailed} />}
 
       {manualReason && (
         <Box sx={{ mt: 3, p: 2, border: `1px dashed ${c.borderStrong}`, borderRadius: `${radius.md}px` }}>

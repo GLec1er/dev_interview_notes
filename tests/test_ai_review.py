@@ -232,3 +232,35 @@ def test_blocks_to_text_keeps_prose_and_code_but_drops_mermaid_and_sources():
     assert "Суть" in out and "print(1)" in out and "Поток" in out and "Осторожно" in out
     assert "A-->B" not in out and "example.com" not in out
     assert len(blocks_to_text(blocks, 5)) == 5
+
+
+def test_blocks_to_text_scopes_constructor_with_text_to_the_written_part():
+    pieces = [{"id": "a", "text": "Шаг A"}, {"id": "b", "text": "Шаг B"}]
+    question = [
+        {"type": "paragraph", "data": {"text": "Условие"}},
+        {
+            "type": "constructor",
+            "data": {
+                "kind": "sequence",
+                "mode": "with_text",
+                "prompt": "Соберите",
+                "text_prompt": "Объясните сложность",
+                "pieces": pieces,
+            },
+        },
+    ]
+    out = blocks_to_text(question, 10_000)
+    assert "Grade ONLY the written answer" in out and "Объясните сложность" in out
+    # куски задания модели не нужны: порядок она оценивать не должна
+    assert "Шаг A" not in out
+    replace_only = [{"type": "constructor", "data": {"kind": "sequence", "pieces": pieces}}]
+    assert blocks_to_text(replace_only, 10_000) == ""
+
+    solution = [
+        {"id": "a", "text": "Шаг A", "indent": 0},
+        {"id": "b", "text": "Шаг B", "indent": 1},
+    ]
+    reference = blocks_to_text(
+        [{"type": "constructor", "data": {"kind": "sequence", "solution": solution}}], 10_000
+    )
+    assert "1. Шаг A" in reference and "2.   Шаг B" in reference

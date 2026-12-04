@@ -148,7 +148,28 @@ def blocks_to_text(blocks: list[dict[str, Any]] | None, limit: int) -> str:
             parts.append(f"```{data.get('language') or ''}\n{code}\n```")
         elif kind in ("diagram", "image") and data.get("caption"):
             parts.append(f"[{kind}] {data['caption']}")
+        elif kind == "constructor":
+            parts.append(_constructor_text(data))
     return "\n\n".join(p.strip() for p in parts if p.strip())[:limit]
+
+
+def _constructor_text(data: dict[str, Any]) -> str:
+    """Задание-конструктор в промпте: алгоритм кандидат собирает из блоков, его балл считается без ИИ.
+
+    В вопросе — что объяснить словами, в эталоне — правильный порядок шагов как ориентир.
+    """
+    if data.get("solution"):
+        steps = "\n".join(
+            f"{i}. {'  ' * int(s.get('indent') or 0)}{s.get('text', '')}"
+            for i, s in enumerate(data["solution"], 1)
+        )
+        return f"Reference algorithm steps (graded separately):\n{steps}"
+    if data.get("mode") == "with_text" and data.get("text_prompt"):
+        return (
+            "[The candidate assembles the algorithm from blocks; that part is graded separately "
+            "without you. Grade ONLY the written answer to this task:] " + str(data["text_prompt"])
+        )
+    return ""
 
 
 def build_payload(

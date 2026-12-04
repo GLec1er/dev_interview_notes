@@ -235,13 +235,24 @@ export interface ConstructorStep extends ConstructorPiece {
   indent: number;
 }
 
+/** replace — конструктор вместо текстового ответа, with_text — сборка плюс объяснение словами. */
+export type ConstructorMode = 'replace' | 'with_text';
+
 /**
  * Задание-конструктор: кандидат собирает алгоритм из блоков.
  * В вопросе лежат перемешанные куски (pieces), в эталонном ответе — решение (solution).
  */
 export interface ConstructorBlock extends BlockBase {
   type: 'constructor';
-  data?: { kind: 'sequence'; mode?: 'replace'; prompt?: string; pieces?: ConstructorPiece[]; solution?: ConstructorStep[] };
+  data?: {
+    kind: 'sequence';
+    mode?: ConstructorMode;
+    prompt?: string;
+    /** with_text: что объяснить словами — эту часть оценивает ИИ. */
+    text_prompt?: string;
+    pieces?: ConstructorPiece[];
+    solution?: ConstructorStep[];
+  };
 }
 
 /** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
@@ -255,8 +266,9 @@ export interface ContentBlock {
     alt?: string;
     caption?: string;
     kind?: 'sequence';
-    mode?: 'replace';
+    mode?: ConstructorMode;
     prompt?: string;
+    text_prompt?: string;
     pieces?: ConstructorPiece[];
     solution?: ConstructorStep[];
   };

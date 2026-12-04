@@ -56,9 +56,18 @@ export const reviewLine = (score: number): Line =>
         : { tone: 'fire', text: `${score}/10. Не расстраивайся: открой эталон и попробуй ещё раз своими словами.` };
 
 /** Вопрос-конструктор: объявляем формат вместо обычной подсказки по сложности. */
-export const buildQuestionLine = (index: number, total: number, revisit: boolean): Line => {
+export const buildQuestionLine = (index: number, total: number, revisit: boolean, withText = false): Line => {
   const head = `Вопрос ${index + 1} из ${total}.`;
   if (revisit) return { tone: 'calm', text: `${head} Возвращаемся к сборке.` };
+  if (withText) {
+    return {
+      tone: 'focus',
+      text: `${head} ${pickLine('build:text', [
+        'Две части: собери алгоритм из блоков, потом объясни словами то, что спрошено. Итог — среднее.',
+        'Сначала конструктор, потом пара фраз своими словами. Оцениваю обе части.',
+      ])}`,
+    };
+  }
   return {
     tone: 'focus',
     text: `${head} ${pickLine('build:start', [
@@ -83,6 +92,16 @@ export const buildLine = (score: number): Line =>
       : score >= 5
         ? { tone: 'focus', text: `${score}/10. Каркас верный, но порядок или вложенность хромают — смотри пометки.` }
         : { tone: 'fire', text: `${score}/10. Открой эталон и пройди алгоритм по шагам, потом соберём ещё раз.` };
+
+/** Обе части задания с текстом оценены: итог — среднее. */
+export const combinedLine = (score: number, build: number, text: number): Line => {
+  const parts = `Сборка ${build}, объяснение ${text}`;
+  return score >= STRONG_SCORE
+    ? { tone: 'cheer', text: `Итог ${score}/10. ${parts} — так и отвечают на собеседовании.` }
+    : score >= 5
+      ? { tone: 'focus', text: `Итог ${score}/10. ${parts}: подтяни слабую часть, и будет зачёт.` }
+      : { tone: 'fire', text: `Итог ${score}/10. ${parts}. Открой эталон и разбери обе части.` };
+};
 
 export const REVIEW_FAILED: Line = { tone: 'calm', text: 'ИИ не ответил. Оцени себя сам — это тоже считается.' };
 
