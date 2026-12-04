@@ -111,6 +111,9 @@ async def test_key_encrypted_with_another_secret_is_reported(no_env_key, admin_c
     "payload",
     [
         {"api_key": "two words"},
+        {"api_key": "sk-ключ-0123456789"},
+        {"api_key": "sk-caf\u00e9-0123456789"},
+        {"api_key": "sk-\x7f-0123456789"},
         {"model": "bad model!"},
         {"daily_limit_per_user": -1},
         {"daily_limit_per_user": 100000},
@@ -145,4 +148,21 @@ async def test_connection_check_without_key_does_not_call_provider(
 ):
     body = (await admin_client.post(f"{URL}/test", json={})).json()
     assert body == {"ok": False, "model": "openai/gpt-5.6-luna", "message": "Ключ не задан"}
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize("bad_key", ["sk-ключ-0123456789", "sk-caf\u00e9", "sk-\u2028x"])
+async def test_connection_check_rejects_non_ascii_key(no_env_key, admin_client, provider, bad_key):
+    """Не-ASCII ключ не кодируется в заголовок Authorization: 422 вместо 500 от httpx."""
+    r = await admin_client.post(f"{URL}/test", json={"api_key": bad_key})
+    assert r.status_code == 422, r.text
+    assert provider.calls == []
+
+
+async def test_connection_check_reports_non_ascii_env_key(monkeypatch, admin_client, provider):
+    monkeypatch.setattr(settings, "ai", AISettings(AI_API_KEY="sk-ключ-0123456789"))
+    r = await admin_client.post(f"{URL}/test", json={})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is False and "недопустимые символы" in body["message"]
     assert provider.calls == []

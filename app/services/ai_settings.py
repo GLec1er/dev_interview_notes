@@ -33,6 +33,7 @@ from app.schemas.ai_settings import (
     AIModelOption,
     AITestResult,
     AIUsage,
+    is_header_safe_key,
 )
 
 KeySource = Literal["admin", "env"]
@@ -221,6 +222,13 @@ async def check_connection(
     use_model = model or cfg.model
     if not key:
         return AITestResult(ok=False, model=use_model, message="Ключ не задан")
+    if not is_header_safe_key(key):
+        # Схема запроса такой ключ не пропустит; сюда попадает ключ из окружения или старой строки БД
+        return AITestResult(
+            ok=False,
+            model=use_model,
+            message="Ключ содержит недопустимые символы: введите его заново",
+        )
     try:
         response = await client.post(
             f"{cfg.base_url.rstrip('/')}/chat/completions",
