@@ -8,10 +8,10 @@ export const SORT_FIELDS = ['updated_at', 'created_at', 'title', 'difficulty'] a
 export const MAX_QUERY_LENGTH = 200;
 
 /**
- * Статус изучения: '' — все, new — без отметки, review — «частично» или «не прошёл», done — прошёл,
- * todo — всё, что ещё не пройдено (старые ссылки ?status=todo).
+ * Статус изучения: '' — все, due — пора повторить сегодня (интервальное повторение), new — без отметки,
+ * review — «частично» или «не прошёл», done — прошёл, todo — всё, что ещё не пройдено (старые ссылки ?status=todo).
  */
-export const STATUSES = ['new', 'review', 'done', 'todo'] as const;
+export const STATUSES = ['due', 'new', 'review', 'done', 'todo'] as const;
 export type Status = '' | (typeof STATUSES)[number];
 
 export interface ListState {
@@ -100,5 +100,5 @@ export const hasActiveFilters = (s: ListState) =>
   Boolean(s.category || s.q || s.difficulty || s.status || s.sort !== DEFAULT_SORT_BY || s.dir !== DEFAULT_SORT_DIR);
 
 /** Параметры API для статуса изучения. */
-export const statusFilter = (status: Status): { progress?: 'new' | 'review' | 'passed'; isCompleted?: boolean } =>
+export const statusFilter = (status: Status): { progress?: 'new' | 'review' | 'passed' | 'due'; isCompleted?: boolean } =>
   status === 'todo' ? { isCompleted: false } : status === 'done' ? { progress: 'passed' } : status ? { progress: status } : {};

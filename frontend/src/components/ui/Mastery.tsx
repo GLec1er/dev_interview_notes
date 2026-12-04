@@ -1,5 +1,5 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { Box, Button, CircularProgress, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip, alpha, type SxProps, type Theme } from '@mui/material';
+import { Box, Button, CircularProgress, IconButton, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem, Tooltip, alpha, type SxProps, type Theme } from '@mui/material';
 import {
   CheckCircle as PassedIcon,
   HighlightOff as FailedIcon,
@@ -20,18 +20,23 @@ interface MenuProps {
   onClose: () => void;
   level: MasteryLevel | null;
   onSelect: (level: MasteryLevel | null) => void;
+  /** Пора повторить: та же оценка засчитывается как повторение, а не игнорируется. */
+  due?: boolean;
 }
 
-const MasteryMenu = ({ anchorEl, onClose, level, onSelect }: MenuProps) => {
+const MasteryMenu = ({ anchorEl, onClose, level, onSelect, due = false }: MenuProps) => {
   const color = useMasteryColor();
   const pick = (value: MasteryLevel | null) => {
     onClose();
-    if (value !== level) onSelect(value);
+    if (value !== level || (due && value !== null)) onSelect(value);
   };
   return (
     <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={onClose} slotProps={{ paper: { sx: { minWidth: 240 } } }}>
+      {due && (
+        <ListSubheader sx={{ lineHeight: 1.4, py: 1, whiteSpace: 'normal', maxWidth: 280 }}>Пора повторить: ответьте по памяти и отметьте заново</ListSubheader>
+      )}
       {MASTERY_LEVELS.map((value) => (
-        <MenuItem key={value} selected={value === level} onClick={() => pick(value)}>
+        <MenuItem key={value} selected={!due && value === level} onClick={() => pick(value)}>
           <ListItemIcon sx={{ color: color(value).fg }}>
             <MasteryIcon level={value} />
           </ListItemIcon>
@@ -59,17 +64,18 @@ interface ControlProps {
   level: MasteryLevel | null;
   onSelect: (level: MasteryLevel | null) => void;
   disabled?: boolean;
+  due?: boolean;
 }
 
 /** Иконка-статус в строке списка: по клику — выбор степени знания. */
-export const MasteryIconButton = ({ level, onSelect, disabled, size = 40 }: ControlProps & { size?: number }) => {
+export const MasteryIconButton = ({ level, onSelect, disabled, due, size = 40 }: ControlProps & { size?: number }) => {
   const { c } = useTokens();
   const color = useMasteryColor();
   const menu = useMenuAnchor();
-  const label = disabled ? 'Статус прохождения недоступен' : `Степень знания: ${masteryText(level)}. Изменить`;
+  const label = disabled ? 'Статус прохождения недоступен' : `Степень знания: ${masteryText(level)}${due ? ', пора повторить' : ''}. Изменить`;
   return (
     <>
-      <Tooltip title={disabled ? label : masteryText(level)}>
+      <Tooltip title={disabled ? label : due ? `${masteryText(level)} · пора повторить` : masteryText(level)}>
         <span>
           <IconButton
             aria-label={label}
@@ -82,7 +88,7 @@ export const MasteryIconButton = ({ level, onSelect, disabled, size = 40 }: Cont
           </IconButton>
         </span>
       </Tooltip>
-      <MasteryMenu anchorEl={menu.anchorEl} onClose={menu.close} level={level} onSelect={onSelect} />
+      <MasteryMenu anchorEl={menu.anchorEl} onClose={menu.close} level={level} onSelect={onSelect} due={due} />
     </>
   );
 };
@@ -92,6 +98,7 @@ export const MasteryButton = ({
   level,
   onSelect,
   disabled,
+  due,
   loading,
   sx,
   emptyLabel = 'Отметить знание',
@@ -116,7 +123,7 @@ export const MasteryButton = ({
         {level ? MASTERY_LABEL[level] : emptyLabel}
         {children}
       </Button>
-      <MasteryMenu anchorEl={menu.anchorEl} onClose={menu.close} level={level} onSelect={onSelect} />
+      <MasteryMenu anchorEl={menu.anchorEl} onClose={menu.close} level={level} onSelect={onSelect} due={due} />
     </>
   );
 };

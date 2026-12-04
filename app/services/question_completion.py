@@ -1,5 +1,6 @@
 """Сервис для работы с отметками выполнения вопросов."""
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -36,14 +37,19 @@ class QuestionCompletionService:
             raise NotFoundError("Вопрос не найден")
         await self.repository.mark_question_complete(user_id, question_id)
 
-    async def set_level(self, current_user, question_id: UUID, level: str | None) -> None:
-        """Поставить степень знания или снять отметку (``None``). Невидимый вопрос — 404."""
+    async def set_level(
+        self, current_user, question_id: UUID, level: str | None
+    ) -> datetime | None:
+        """Поставить степень знания или снять отметку (``None``); вернуть срок повторения.
+
+        Невидимый вопрос — 404.
+        """
         if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
         if level is None:
             await self.repository.unmark_question_complete(current_user.id, question_id)
-        else:
-            await self.repository.set_level(current_user.id, question_id, level)
+            return None
+        return await self.repository.set_level(current_user.id, question_id, level)
 
     async def get_level(self, user_id: UUID, question_id: UUID) -> str | None:
         completion = await self.repository.get_completion(user_id, question_id)

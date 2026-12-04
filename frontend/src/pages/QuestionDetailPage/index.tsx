@@ -8,6 +8,7 @@ import {
   ArrowForward as ArrowForwardIcon,
   DeleteOutline as DeleteIcon,
   EditOutlined as EditIcon,
+  EventRepeatRounded,
   KeyboardArrowUp as ScrollTopIcon,
 } from '@mui/icons-material';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +38,9 @@ import { QuestionHeader } from './QuestionHeader';
 import { useQuestionAdmin } from './useQuestionAdmin';
 import { bitSay, pickLine } from '../../components/ui/bitVoice';
 import type { Notify, Severity } from './utils';
+
+/** «11 декабря» — дата следующего повторения. Срок — начало дня по Москве, поэтому и день берём московский. */
+const reviewDate = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
 
 export const QuestionDetailPage = () => {
   // Параметр маршрута: slug (или id в старых ссылках).
@@ -72,6 +76,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const setMastery = useSetMastery();
   const toggleFavorite = useToggleFavorite();
   const level = question ? progress.levelOf(question.id) : null;
+  const due = Boolean(question && progress.due.has(question.id));
   const isCompleted = level === 'passed';
   const masteryColor = useMasteryColor();
   const isBookmarked = question ? progress.favorites.has(question.id) : false;
@@ -154,8 +159,25 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
     );
   };
 
+  const handleSetLevel = (next: MasteryLevel | null) => {
+    if (!question) return;
+    setMastery.mutate(
+      { id: question.id, level: next },
+      {
+        onSuccess: (data) =>
+          notify(next ? `Отмечено: ${MASTERY_LABEL[next]}${data.next_review_at ? ` · повторим ${reviewDate(data.next_review_at)}` : ''}` : 'Отметка снята'),
+        onError: (err) => {
+          console.error('Failed to set mastery:', err);
+          notify('Ошибка при обновлении статуса', 'error');
+        },
+      },
+    );
+  };
+
   const handleToggleCompletion = () => {
     if (!question) return;
+    // Пора повторить: «D» подтверждает «Прошёл» заново, а не снимает отметку
+    if (due) return handleSetLevel('passed');
     const on = !isCompleted;
     toggleCompleted.mutate(
       { id: question.id, on },
@@ -163,20 +185,6 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
         onSuccess: () => notify(on ? 'Отмечено: Прошёл' : 'Отметка снята'),
         onError: (err) => {
           console.error('Failed to toggle completion:', err);
-          notify('Ошибка при обновлении статуса', 'error');
-        },
-      },
-    );
-  };
-
-  const handleSetLevel = (next: MasteryLevel | null) => {
-    if (!question) return;
-    setMastery.mutate(
-      { id: question.id, level: next },
-      {
-        onSuccess: () => notify(next ? `Отмечено: ${MASTERY_LABEL[next]}` : 'Отметка снята'),
-        onError: (err) => {
-          console.error('Failed to set mastery:', err);
           notify('Ошибка при обновлении статуса', 'error');
         },
       },
@@ -195,7 +203,8 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const goNext = () => nextSlug && navigate(`/questions/${nextSlug}`);
   const handleCompleteAndNext = () => {
-    if (question && !isCompleted) toggleCompleted.mutate({ id: question.id, on: true });
+    if (question && due) handleSetLevel('passed');
+    else if (question && !isCompleted) toggleCompleted.mutate({ id: question.id, on: true });
     goNext();
   };
 
@@ -231,6 +240,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const actionProps = {
     level,
+    due,
     // Статус прохождения ещё не загружен: нажатие не имело бы смысла
     completionLoading: isAuthenticated && !progress.isSuccess,
     onSetLevel: handleSetLevel,
@@ -353,20 +363,28 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                   flexWrap: 'wrap',
                   alignItems: 'center',
                   gap: 1.5,
-                  border: `1px solid ${level ? masteryColor(level).fg : c.border}`,
+                  border: `1px solid ${due ? c.accent : level ? masteryColor(level).fg : c.border}`,
                   borderRadius: `${radius.xl}px`,
-                  bgcolor: level ? masteryColor(level).bg : c.surface,
+                  bgcolor: due ? c.accentSoft : level ? masteryColor(level).bg : c.surface,
                 }}
               >
-                {level && <MasteryIcon level={level} fontSize="medium" sx={{ color: masteryColor(level).fg }} />}
+                {due ? (
+                  <EventRepeatRounded fontSize="medium" sx={{ color: c.accent }} />
+                ) : (
+                  level && <MasteryIcon level={level} fontSize="medium" sx={{ color: masteryColor(level).fg }} />
+                )}
                 <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
-                  <Typography sx={{ fontWeight: 650 }}>{level ? `Ваша отметка: ${MASTERY_LABEL[level].toLowerCase()}` : 'Насколько хорошо вы знаете ответ?'}</Typography>
+                  <Typography sx={{ fontWeight: 650 }}>
+                    {due ? 'Пора повторить этот вопрос' : level ? `Ваша отметка: ${MASTERY_LABEL[level].toLowerCase()}` : 'Насколько хорошо вы знаете ответ?'}
+                  </Typography>
                   <Typography variant="body2" sx={{ color: c.textMuted }}>
-                    {level === 'passed'
-                      ? 'Вопрос засчитан в прогрессе.'
-                      : level
-                        ? 'В прогрессе засчитываются только вопросы с отметкой «Прошёл». Вернитесь к нему позже.'
-                        : 'Отметьте честно: «Прошёл» — можете ответить полностью, «Частично» — знаете суть, но есть пробелы.'}
+                    {due
+                      ? `Прошлая отметка: ${MASTERY_LABEL[level ?? 'failed'].toLowerCase()}. Ответьте по памяти и отметьте заново — так знание закрепится.`
+                      : level === 'passed'
+                        ? 'Вопрос засчитан. Вернём его на повторение, пока не забылся: через 7, 21, 60 дней.'
+                        : level
+                          ? 'Вопрос вернётся на повторение: «Не прошёл» — завтра, «Частично» — через 3 дня.'
+                          : 'Отметьте честно: «Прошёл» — можете ответить полностью, «Частично» — знаете суть, но есть пробелы.'}
                   </Typography>
                 </Box>
                 <Stack direction="row" spacing={0.75} role="group" aria-label="Степень знания">
@@ -374,20 +392,21 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                     <Button
                       key={value}
                       size="small"
-                      variant={level === value ? 'contained' : 'outlined'}
-                      aria-pressed={level === value}
+                      variant={!due && level === value ? 'contained' : 'outlined'}
+                      aria-pressed={!due && level === value}
                       disabled={actionProps.completionLoading}
-                      onClick={() => handleSetLevel(level === value ? null : value)}
+                      // до срока повторное нажатие снимает отметку; когда пора повторить — ставит оценку заново
+                      onClick={() => handleSetLevel(!due && level === value ? null : value)}
                       startIcon={<MasteryIcon level={value} />}
-                      sx={level === value ? { bgcolor: masteryColor(value).fg, '&:hover': { bgcolor: masteryColor(value).fg } } : { color: masteryColor(value).fg, borderColor: c.border }}
+                      sx={!due && level === value ? { bgcolor: masteryColor(value).fg, '&:hover': { bgcolor: masteryColor(value).fg } } : { color: masteryColor(value).fg, borderColor: c.border }}
                     >
                       {MASTERY_LABEL[value]}
                     </Button>
                   ))}
                 </Stack>
                 {nextSlug ? (
-                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={level ? goNext : handleCompleteAndNext} disabled={!level && actionProps.completionLoading}>
-                    {level ? 'Следующий вопрос' : 'Прошёл, дальше'}
+                  <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={level && !due ? goNext : handleCompleteAndNext} disabled={(!level || due) && actionProps.completionLoading}>
+                    {level && !due ? 'Следующий вопрос' : 'Прошёл, дальше'}
                   </Button>
                 ) : (
                   <Button variant="contained" component={RouterLink} to="/questions">

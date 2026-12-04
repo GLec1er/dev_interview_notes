@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     UniqueConstraint,
     func,
@@ -54,6 +55,18 @@ class QuestionCompletion(Base):
         server_default=PASSED,
         comment="passed | partial | failed",
     )
+    stage: Mapped[int] = mapped_column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="Ступень интервального повторения: сколько раз подряд «прошёл»",
+    )
+    next_review_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True),
+        nullable=True,
+        comment="Когда вопрос снова пора повторить",
+    )
 
     ############# Metadata #############
     completed_at: Mapped[datetime] = mapped_column(
@@ -84,6 +97,7 @@ class QuestionCompletion(Base):
         ),
         # Индекс для быстрого поиска по пользователю и дате
         Index("idx_completions_user_completed_at", "user_id", "completed_at"),
+        Index("idx_completions_user_next_review", "user_id", "next_review_at"),
         # Индекс для быстрого подсчета выполненных вопросов
         Index("idx_completions_question_count", "question_id", "completed_at"),
         # Частичный индекс для активных пользователей
@@ -93,6 +107,48 @@ class QuestionCompletion(Base):
             "question_id",
             postgresql_where=user_id.is_not(None),
         ),
+    )
+
+
+class QuestionAttempt(Base):
+    """История оценок вопроса: каждая засчитанная отметка (для динамики знаний)."""
+
+    __tablename__ = "question_attempts"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        comment="Уникальный идентификатор записи",
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        comment="ID пользователя",
+    )
+    question_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("questions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="ID вопроса",
+    )
+    level: Mapped[str] = mapped_column(
+        String(16), nullable=False, comment="passed | partial | failed"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        comment="Когда поставлена оценка",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "level IN ('passed', 'partial', 'failed')", name="ck_question_attempts_level"
+        ),
+        Index("idx_attempts_user_question_created", "user_id", "question_id", "created_at"),
     )
 
 

@@ -7,7 +7,7 @@ export const CategoryProgress = ({ items }: { items: CategoryStat[] }) => {
   const { c } = useTokens();
 
   return (
-    <ProfileCard title="Прогресс по темам">
+    <ProfileCard title="Готовность по темам">
       <Box
         sx={{
           display: 'grid',
@@ -27,13 +27,18 @@ export const CategoryProgress = ({ items }: { items: CategoryStat[] }) => {
                 color="text.secondary"
                 sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
               >
-                {category.completed_count} из {category.total_count} · {category.percentage.toFixed(0)}%
+                {(category.due_count ?? 0) > 0 && (
+                  <Box component="span" sx={{ color: c.accent, fontWeight: 600 }}>
+                    повторить {category.due_count} ·{' '}
+                  </Box>
+                )}
+                знаю {category.completed_count} из {category.total_count} · {Math.round(category.readiness ?? 0)}%
               </Typography>
             </Stack>
             <LinearProgress
               variant="determinate"
-              value={Math.min(category.percentage, 100)}
-              aria-label={`${category.category_name}: ${category.completed_count} из ${category.total_count}`}
+              value={Math.min(category.readiness ?? 0, 100)}
+              aria-label={`${category.category_name}: готовность ${Math.round(category.readiness ?? 0)}%, знаю ${category.completed_count} из ${category.total_count}`}
               sx={{ height: 4, backgroundColor: c.surface2, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }}
             />
           </Box>

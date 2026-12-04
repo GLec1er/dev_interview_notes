@@ -50,6 +50,7 @@ interface QuestionRailProps extends QuestionActionsProps {
 
 export const QuestionRail = ({
   level,
+  due,
   completionLoading,
   onSetLevel,
   isBookmarked,
@@ -77,6 +78,7 @@ export const QuestionRail = ({
         <Stack spacing={1}>
           <MasteryButton
             level={level}
+            due={due}
             onSelect={onSetLevel}
             disabled={completionLoading}
             loading={completionLoading}

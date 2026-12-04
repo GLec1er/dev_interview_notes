@@ -575,6 +575,11 @@
             "title": "Completed Count",
             "type": "integer"
           },
+          "due_count": {
+            "default": 0,
+            "title": "Due Count",
+            "type": "integer"
+          },
           "failed_count": {
             "default": 0,
             "title": "Failed Count",
@@ -587,6 +592,11 @@
           },
           "percentage": {
             "title": "Percentage",
+            "type": "number"
+          },
+          "readiness": {
+            "default": 0.0,
+            "title": "Readiness",
             "type": "number"
           },
           "total_count": {
@@ -1260,6 +1270,12 @@
       "CompletionStatsResponse": {
         "description": "Статистика выполнения вопросов.",
         "properties": {
+          "due_count": {
+            "default": 0,
+            "description": "Вопросов, которые пора повторить сегодня",
+            "title": "Due Count",
+            "type": "integer"
+          },
           "easy_completed": {
             "title": "Easy Completed",
             "type": "integer"
@@ -1274,6 +1290,12 @@
           },
           "overall_percentage": {
             "title": "Overall Percentage",
+            "type": "number"
+          },
+          "readiness": {
+            "default": 0.0,
+            "description": "Готовность, %: оценки с учётом забывания после срока повторения",
+            "title": "Readiness",
             "type": "number"
           },
           "total": {
@@ -1723,6 +1745,19 @@
             ],
             "title": "Level"
           },
+          "next_review_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Когда вопрос снова пора повторить (null — отметки нет)",
+            "title": "Next Review At"
+          },
           "question_id": {
             "format": "uuid",
             "title": "Question Id",
@@ -1745,6 +1780,15 @@
               "type": "string"
             },
             "title": "Completed Ids",
+            "type": "array"
+          },
+          "due_ids": {
+            "description": "Пора повторить: срок интервального повторения наступил",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Due Ids",
             "type": "array"
           },
           "failed_ids": {
@@ -4759,7 +4803,8 @@
                   "enum": [
                     "new",
                     "review",
-                    "passed"
+                    "passed",
+                    "due"
                   ],
                   "type": "string"
                 },
@@ -6262,7 +6307,7 @@
     },
     "/api/v1/questions/{question_id}/mastery": {
       "put": {
-        "description": "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Идемпотентно.",
+        "description": "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно.",
         "operationId": "set_question_mastery_api_v1_questions__question_id__mastery_put",
         "parameters": [
           {

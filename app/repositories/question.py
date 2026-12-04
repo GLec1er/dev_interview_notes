@@ -202,6 +202,10 @@ class QuestionRepository(
                 clauses.append(~exists().where(*mine))
             elif progress == "passed":
                 clauses.append(exists().where(*mine, QuestionCompletion.level == PASSED))
+            elif progress == "due":
+                clauses.append(
+                    exists().where(*mine, QuestionCompletion.next_review_at <= func.now())
+                )
             else:
                 clauses.append(exists().where(*mine, QuestionCompletion.level != PASSED))
         return clauses

@@ -1,18 +1,56 @@
 """Репозиторий для работы с отметками выполнения вопросов."""
 
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, case, delete, extract, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.loggers import log
 from app.db.models.auth import User
 from app.db.models.question import Category, Question
-from app.db.models.question_utils import PASSED, QuestionCompletion
+from app.db.models.question_utils import PASSED, QuestionAttempt, QuestionCompletion
 from app.repositories.base import BaseRepository
 from app.repositories.question import visible_questions_clause
+from app.services.spaced_repetition import ReviewState, schedule
+
+#: Вклад оценки в готовность, пока срок повторения не прошёл.
+LEVEL_WEIGHT = {PASSED: 1.0, "partial": 0.5, "failed": 0.0}
+
+
+def strength_expr():
+    """Насколько вопрос «держится» сейчас, 0..1 (NULL — отметки нет).
+
+    До срока повторения — вес оценки. После срока знание тает вдвое за каждый пропущенный
+    интервал: ``0.5 ** (просрочка / интервал)``. Ответ, повторённый через 7 дней, но
+    просроченный на неделю, весит 0.5; на две недели — 0.25.
+    """
+    weight = case(
+        *((QuestionCompletion.level == lvl, w) for lvl, w in LEVEL_WEIGHT.items()), else_=0.0
+    )
+    overdue = extract("epoch", func.now() - QuestionCompletion.next_review_at)
+    interval = func.greatest(
+        extract("epoch", QuestionCompletion.next_review_at - QuestionCompletion.completed_at),
+        86400,
+    )
+    decay = case(
+        (
+            and_(
+                QuestionCompletion.next_review_at.is_not(None),
+                QuestionCompletion.next_review_at < func.now(),
+            ),
+            func.power(0.5, overdue / interval),
+        ),
+        else_=1.0,
+    )
+    return weight * decay
+
+
+def due_clause():
+    """Отметка, которую пора повторить (срок наступил)."""
+    return QuestionCompletion.next_review_at <= func.now()
 
 
 class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict]):
@@ -35,19 +73,64 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         """Отметить вопрос пройденным (идемпотентно); «частично»/«не прошёл» меняется на passed."""
         await self.set_level(user_id, question_id, PASSED)
 
-    async def set_level(self, user_id: UUID, question_id: UUID, level: str) -> None:
-        """Поставить степень знания; upsert, безопасен при параллельных запросах."""
-        stmt = pg_insert(QuestionCompletion).values(
-            user_id=user_id, question_id=question_id, level=level
-        )
-        await self.session.execute(
-            stmt.on_conflict_do_update(
-                index_elements=["user_id", "question_id"],
-                set_={"level": stmt.excluded.level, "completed_at": func.now()},
-                where=QuestionCompletion.level != stmt.excluded.level,
+    async def set_level(
+        self, user_id: UUID, question_id: UUID, level: str, now: datetime | None = None
+    ) -> datetime | None:
+        """Поставить оценку и назначить следующее повторение; вернуть его срок.
+
+        Строка блокируется (``FOR UPDATE``), поэтому параллельные запросы не продвинут серию
+        дважды. Повторная та же оценка до срока ничего не меняет и в историю не пишется.
+        """
+        now = now or datetime.now(timezone.utc)
+        row = await self._locked(user_id, question_id)
+        if row is None:
+            first = schedule(None, level, now)
+            assert first is not None
+            inserted = await self.session.scalar(
+                pg_insert(QuestionCompletion)
+                .values(
+                    user_id=user_id,
+                    question_id=question_id,
+                    level=first.level,
+                    stage=first.stage,
+                    next_review_at=first.next_review_at,
+                    completed_at=now,
+                )
+                .on_conflict_do_nothing(index_elements=["user_id", "question_id"])
+                .returning(QuestionCompletion.id)
             )
+            if inserted is not None:
+                self._log_attempt(user_id, question_id, level, now)
+                return first.next_review_at
+            # параллельный запрос успел вставить строку — дальше как с существующей
+            row = await self._locked(user_id, question_id)
+            assert row is not None
+
+        prev = ReviewState(row.level, row.stage, row.next_review_at)
+        nxt = schedule(prev, level, now)
+        if nxt is None:
+            return row.next_review_at
+        row.level, row.stage, row.next_review_at = nxt.level, nxt.stage, nxt.next_review_at
+        row.completed_at = now
+        self._log_attempt(user_id, question_id, level, now)
+        log.info(f"✅ Вопрос {question_id}: {level}, повторить {nxt.next_review_at:%Y-%m-%d}")
+        return nxt.next_review_at
+
+    async def _locked(self, user_id: UUID, question_id: UUID) -> QuestionCompletion | None:
+        return await self.session.scalar(
+            select(QuestionCompletion)
+            .where(
+                QuestionCompletion.user_id == user_id,
+                QuestionCompletion.question_id == question_id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        log.info(f"✅ Вопрос {question_id}: уровень {level} для пользователя {user_id}")
+
+    def _log_attempt(self, user_id: UUID, question_id: UUID, level: str, now: datetime) -> None:
+        self.session.add(
+            QuestionAttempt(user_id=user_id, question_id=question_id, level=level, created_at=now)
+        )
 
     async def unmark_question_complete(
         self,
@@ -132,6 +215,8 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                     func.count(QuestionCompletion.id).filter(QuestionCompletion.level == PASSED),
                     func.count(QuestionCompletion.id).filter(QuestionCompletion.level == "partial"),
                     func.count(QuestionCompletion.id).filter(QuestionCompletion.level == "failed"),
+                    func.coalesce(func.sum(strength_expr()), 0.0),
+                    func.count(QuestionCompletion.id).filter(due_clause()),
                 )
                 .select_from(Question)
                 .outerjoin(
@@ -147,11 +232,13 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         ).all()
         total = {"easy": 0, "medium": 0, "hard": 0}
         done = {"easy": 0, "medium": 0, "hard": 0}
-        partial = failed = 0
-        for difficulty, count, completed, part, fail in rows:
+        partial = failed = due = 0
+        strength = 0.0
+        for difficulty, count, completed, part, fail, held, due_now in rows:
             key = difficulty.value if hasattr(difficulty, "value") else difficulty
             total[key], done[key] = count, completed
             partial, failed = partial + part, failed + fail
+            strength, due = strength + float(held), due + due_now
         all_total, all_done = sum(total.values()), sum(done.values())
         return {
             "total": all_total,
@@ -165,6 +252,8 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             "total_hard": total["hard"],
             "hard_completed": done["hard"],
             "overall_percentage": percentage(all_done, all_total),
+            "readiness": readiness(strength, all_total),
+            "due_count": due,
         }
 
     async def get_user_completion_stats_by_category(self, user: User) -> list[dict[str, Any]]:
@@ -183,6 +272,8 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 func.count(QuestionCompletion.id)
                 .filter(QuestionCompletion.level == "failed")
                 .label("failed_count"),
+                func.coalesce(func.sum(strength_expr()), 0.0).label("strength"),
+                func.count(QuestionCompletion.id).filter(due_clause()).label("due_count"),
             )
             .select_from(Category)
             .join(
@@ -208,8 +299,10 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 "failed_count": failed,
                 "total_count": total,
                 "percentage": percentage(completed, total),
+                "readiness": readiness(float(strength), total),
+                "due_count": due,
             }
-            for category_id, name, total, completed, partial, failed in rows
+            for category_id, name, total, completed, partial, failed, strength, due in rows
         ]
 
 
@@ -218,3 +311,10 @@ def percentage(done: int, total: int) -> float:
     if total <= 0:
         return 0.0
     return round(min(done, total) / total * 100, 2)
+
+
+def readiness(strength: float, total: int) -> float:
+    """Готовность, %: сумма «силы» ответов (см. ``strength_expr``) от числа вопросов."""
+    if total <= 0:
+        return 0.0
+    return round(min(strength, total) / total * 100, 1)

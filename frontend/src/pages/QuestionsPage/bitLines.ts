@@ -55,7 +55,13 @@ export const difficultyLine = (d: Difficulty | '', count: number | undefined): L
   return { tone: 'calm', text: 'Все уровни вперемешку — почти как на настоящем интервью.' };
 };
 
-export const statusLine = (status: Status, counts: { fresh: number; review: number; passed: number } | null): Line => {
+export const statusLine = (status: Status, counts: { fresh: number; review: number; passed: number; due?: number } | null): Line => {
+  if (status === 'due') {
+    const n = counts?.due ?? 0;
+    return n
+      ? { tone: 'focus', text: pickLine('s:due', [`${q(n)} пора освежить. Вспомни ответ до того, как откроешь эталон.`, `Память любит повторы: ${q(n)} ${wait(n)} сегодня.`]) }
+      : { tone: 'cheer', text: 'На сегодня всё повторено. Остальное вернётся в свой срок!' };
+  }
   if (status === 'new') {
     const n = counts?.fresh ?? 0;
     return { tone: 'cheer', text: n ? `Неизведанные земли: ${q(n)} ${wait(n)} первого ответа. Начни с одного.` : 'Нетронутых вопросов не осталось. Бип-бип, это впечатляет!' };
@@ -64,7 +70,7 @@ export const statusLine = (status: Status, counts: { fresh: number; review: numb
     const n = counts?.review ?? 0;
     return n
       ? { tone: 'focus', text: pickLine('s:review', [`Повторение — мать учения. ${q(n)} ${wait(n)} реванша.`, `${q(n)} на доработку. Закрой ответ и перескажи суть своими словами.`]) }
-      : { tone: 'cheer', text: 'Повторять нечего — всё, что начато, доведено до конца!' };
+      : { tone: 'cheer', text: 'Слабых мест нет — всё, что начато, доведено до конца!' };
   }
   if (status === 'done') {
     const n = counts?.passed ?? 0;

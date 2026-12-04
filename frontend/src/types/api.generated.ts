@@ -712,7 +712,7 @@ export interface paths {
         get?: never;
         /**
          * Set Question Mastery
-         * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Идемпотентно.
+         * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно.
          */
         put: operations["set_question_mastery_api_v1_questions__question_id__mastery_put"];
         post?: never;
@@ -1284,6 +1284,11 @@ export interface components {
             /** Completed Count */
             completed_count: number;
             /**
+             * Due Count
+             * @default 0
+             */
+            due_count: number;
+            /**
              * Failed Count
              * @default 0
              */
@@ -1295,6 +1300,11 @@ export interface components {
             partial_count: number;
             /** Percentage */
             percentage: number;
+            /**
+             * Readiness
+             * @default 0
+             */
+            readiness: number;
             /** Total Count */
             total_count: number;
         };
@@ -1644,6 +1654,12 @@ export interface components {
          * @description Статистика выполнения вопросов.
          */
         CompletionStatsResponse: {
+            /**
+             * Due Count
+             * @description Вопросов, которые пора повторить сегодня
+             * @default 0
+             */
+            due_count: number;
             /** Easy Completed */
             easy_completed: number;
             /** Hard Completed */
@@ -1652,6 +1668,12 @@ export interface components {
             medium_completed: number;
             /** Overall Percentage */
             overall_percentage: number;
+            /**
+             * Readiness
+             * @description Готовность, %: оценки с учётом забывания после срока повторения
+             * @default 0
+             */
+            readiness: number;
             /** Total */
             total: number;
             /** Total Completed */
@@ -1877,6 +1899,11 @@ export interface components {
             /** Level */
             level: ("passed" | "partial" | "failed") | null;
             /**
+             * Next Review At
+             * @description Когда вопрос снова пора повторить (null — отметки нет)
+             */
+            next_review_at?: string | null;
+            /**
              * Question Id
              * Format: uuid
              */
@@ -1891,6 +1918,11 @@ export interface components {
         ProgressResponse: {
             /** Completed Ids */
             completed_ids?: string[];
+            /**
+             * Due Ids
+             * @description Пора повторить: срок интервального повторения наступил
+             */
+            due_ids?: string[];
             /** Failed Ids */
             failed_ids?: string[];
             /** Favorite Ids */
@@ -3422,7 +3454,7 @@ export interface operations {
                 company_id?: string | null;
                 q?: string | null;
                 is_completed?: boolean | null;
-                progress?: ("new" | "review" | "passed") | null;
+                progress?: ("new" | "review" | "passed" | "due") | null;
                 exclude_inactive_categories?: boolean | null;
                 sort_by?: "created_at" | "updated_at" | "title" | "difficulty" | "position";
                 sort_dir?: components["schemas"]["SortDirection"];

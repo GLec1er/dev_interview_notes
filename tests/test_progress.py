@@ -34,6 +34,7 @@ async def test_progress_is_per_user_and_empty_by_default(user_client, admin_clie
         "completed_ids": [],
         "partial_ids": [],
         "failed_ids": [],
+        "due_ids": [],
         "favorite_ids": [],
     }
 
@@ -49,6 +50,7 @@ async def test_progress_hides_questions_that_became_invisible(user_client, sessi
         "completed_ids": [],
         "partial_ids": [],
         "failed_ids": [],
+        "due_ids": [],
         "favorite_ids": [],
     }
 
@@ -111,7 +113,9 @@ async def test_mastery_levels_land_in_progress_and_stats(user_client, session):
     q1, q2, q3, q4 = [await make_question(session, cat) for _ in range(4)]
     for q, level in ((q1, "passed"), (q2, "partial"), (q3, "failed")):
         r = await mastery(user_client, q.id, level)
-        assert r.status_code == 200 and r.json() == {"question_id": str(q.id), "level": level}
+        body = r.json()
+        assert r.status_code == 200 and (body["question_id"], body["level"]) == (str(q.id), level)
+        assert body["next_review_at"] is not None
 
     body = (await user_client.get("/api/v1/me/progress")).json()
     assert (body["completed_ids"], body["partial_ids"], body["failed_ids"]) == (

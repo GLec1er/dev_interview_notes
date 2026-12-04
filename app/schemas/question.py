@@ -226,9 +226,12 @@ class QuestionFilterParams(BaseModel):
 
     # доп.фильтры
     is_completed: bool | None = None
-    progress: Literal["new", "review", "passed"] | None = Field(
+    progress: Literal["new", "review", "passed", "due"] | None = Field(
         None,
-        description="Степень знания: new — без отметки, review — частично или не прошёл, passed — прошёл",
+        description=(
+            "Степень знания: new — без отметки, review — частично или не прошёл, "
+            "passed — прошёл, due — пора повторить (срок повторения наступил)"
+        ),
     )
     exclude_inactive_categories: bool | None = None
 

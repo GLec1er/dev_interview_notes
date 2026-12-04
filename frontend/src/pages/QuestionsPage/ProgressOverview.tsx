@@ -1,6 +1,6 @@
 import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, ButtonBase, CircularProgress, Skeleton, Stack, Tooltip, Typography } from '@mui/material';
-import { ArrowForward, ShuffleRounded } from '@mui/icons-material';
+import { ArrowForward, EventRepeatRounded, ShuffleRounded } from '@mui/icons-material';
 import type { Question } from '../../types';
 import { useTokens } from '../../theme/tokens';
 import { getDifficultyColors, getDifficultyLabel } from '../../utils/difficulty';
@@ -11,6 +11,10 @@ export interface MasterySummary {
   passed: number;
   partial: number;
   failed: number;
+  /** Готовность, %: оценки с учётом забывания (считает сервер). */
+  readiness: number;
+  /** Пора повторить сегодня. */
+  due: number;
 }
 
 interface ProgressOverviewProps {
@@ -23,6 +27,8 @@ interface ProgressOverviewProps {
   nextLoading: boolean;
   /** false — блок «Следующий вопрос» не показываем (например, фильтр «Знаю»). */
   showNext: boolean;
+  /** Следующий вопрос взят из очереди «На сегодня». */
+  nextIsDue: boolean;
   onRandom: () => void;
   randomDisabled: boolean;
   randomLoading: boolean;
@@ -38,6 +44,7 @@ export const ProgressOverview = ({
   next,
   nextLoading,
   showNext,
+  nextIsDue,
   onRandom,
   randomDisabled,
   randomLoading,
@@ -45,13 +52,15 @@ export const ProgressOverview = ({
   const { c, mode } = useTokens();
   const review = summary ? summary.partial + summary.failed : 0;
   const fresh = summary ? Math.max(0, summary.total - summary.passed - review) : 0;
-  const rawPercent = summary ? pct(summary.passed, summary.total) : 0;
+  const rawPercent = summary?.readiness ?? 0;
   // 2 из 1100 — это не «0%»: до 10% показываем один знак после запятой
   const percent = rawPercent > 0 && rawPercent < 10 ? rawPercent.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) : String(Math.round(rawPercent));
+  const due = summary?.due ?? 0;
+  const dueActive = status === 'due';
 
   const legend: Array<{ value: Exclude<Status, '' | 'todo'>; label: string; count: number; color: string; hint: string }> = [
     { value: 'done', label: 'Знаю', count: summary?.passed ?? 0, color: c.success, hint: 'Отмечены как «Прошёл»' },
-    { value: 'review', label: 'Повторить', count: review, color: c.warning, hint: '«Частично» и «Не прошёл»' },
+    { value: 'review', label: 'Слабые', count: review, color: c.warning, hint: '«Частично» и «Не прошёл»' },
     { value: 'new', label: 'Не начаты', count: fresh, color: c.textSubtle, hint: 'Без отметки' },
   ];
 
@@ -79,11 +88,11 @@ export const ProgressOverview = ({
       <Box sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}>
         <Stack direction="row" alignItems="baseline" justifyContent="space-between" gap={1} sx={{ mb: 1.25 }}>
           <Typography sx={{ fontSize: '.75rem', fontWeight: 650, color: c.textMuted, textTransform: 'uppercase', letterSpacing: '.06em' }} noWrap>
-            Прогресс · {scope}
+            Готовность · {scope}
           </Typography>
           {summary && (
             <Typography sx={{ fontSize: '.75rem', color: c.textMuted, flexShrink: 0 }}>
-              {summary.passed} из {summary.total}
+              знаю {summary.passed} из {summary.total}
             </Typography>
           )}
         </Stack>
@@ -91,9 +100,18 @@ export const ProgressOverview = ({
         {summary ? (
           <>
             <Stack direction="row" alignItems="center" gap={1.5}>
-              <Typography sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 750, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
-                {percent}%
-              </Typography>
+              <Tooltip
+                describeChild
+                title="«Прошёл» — 100%, «Частично» — 50%, «Не прошёл» — 0. Если не повторить вопрос в срок, его вес тает: вдвое за каждый пропущенный интервал."
+              >
+                <Typography
+                  tabIndex={0}
+                  aria-label={`Готовность ${percent}%`}
+                  sx={{ fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 750, lineHeight: 1, fontVariantNumeric: 'tabular-nums', cursor: 'help' }}
+                >
+                  {percent}%
+                </Typography>
+              </Tooltip>
               <Box
                 role="img"
                 aria-label={`Знаю ${summary.passed}, частично ${summary.partial}, не прошёл ${summary.failed}, не начаты ${fresh}`}
@@ -105,6 +123,34 @@ export const ProgressOverview = ({
               </Box>
             </Stack>
             <Stack direction="row" gap={0.75} flexWrap="wrap" sx={{ mt: 1.75 }}>
+              {due > 0 && (
+                <Tooltip describeChild title={dueActive ? 'Показать все' : 'Срок повторения наступил: ответьте ещё раз, пока не забылось'}>
+                  <ButtonBase
+                    onClick={() => onStatusSelect(dueActive ? '' : 'due')}
+                    aria-pressed={dueActive}
+                    sx={{
+                      gap: 0.75,
+                      px: 1.1,
+                      py: 0.5,
+                      borderRadius: 99,
+                      fontSize: '.8rem',
+                      fontWeight: 600,
+                      color: dueActive ? c.onAccent : c.accent,
+                      border: `1px solid ${c.accent}`,
+                      bgcolor: dueActive ? c.accent : c.accentSoft,
+                      transition: 'background-color .15s, color .15s',
+                      '&:hover': { bgcolor: dueActive ? c.accentHover : c.surfaceHover },
+                      '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 2 },
+                    }}
+                  >
+                    <EventRepeatRounded sx={{ fontSize: 15 }} />
+                    На сегодня
+                    <Box component="span" sx={{ fontWeight: 750, fontVariantNumeric: 'tabular-nums' }}>
+                      {due}
+                    </Box>
+                  </ButtonBase>
+                </Tooltip>
+              )}
               {legend.map((item) => {
                 const active = status === item.value;
                 return (
@@ -162,7 +208,7 @@ export const ProgressOverview = ({
         >
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontSize: '.75rem', fontWeight: 650, color: c.accent, textTransform: 'uppercase', letterSpacing: '.06em', mb: 0.75 }}>
-              {status === 'review' ? 'Повторить' : status === 'new' ? 'Начать' : 'Продолжить'}
+              {nextIsDue ? `Повторить сегодня · ${due}` : status === 'review' ? 'Повторить' : status === 'new' ? 'Начать' : 'Продолжить'}
             </Typography>
             {nextLoading ? (
               <Skeleton variant="text" width="85%" sx={{ fontSize: '1rem' }} />
@@ -194,7 +240,9 @@ export const ProgressOverview = ({
                 </Stack>
               </>
             ) : (
-              <Typography sx={{ fontSize: '.9rem', color: c.textMuted }}>Здесь всё пройдено — загляните в другой раздел.</Typography>
+              <Typography sx={{ fontSize: '.9rem', color: c.textMuted }}>
+                {dueActive ? 'На сегодня всё повторено. Следующие вопросы вернутся в свой срок.' : 'Здесь всё пройдено — загляните в другой раздел.'}
+              </Typography>
             )}
           </Box>
           <Stack direction="row" gap={1} flexWrap="wrap">
@@ -207,6 +255,11 @@ export const ProgressOverview = ({
                 sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}
               >
                 Открыть
+              </Button>
+            )}
+            {nextIsDue && !dueActive && (
+              <Button variant="outlined" onClick={() => onStatusSelect('due')} startIcon={<EventRepeatRounded sx={{ fontSize: 18 }} />}>
+                Все {due}
               </Button>
             )}
             <Button

@@ -104,6 +104,8 @@ export interface MyProgress {
   completed_ids: string[];
   partial_ids?: string[];
   failed_ids?: string[];
+  /** Пора повторить: срок интервального повторения наступил (вопрос есть и в своём уровне). */
+  due_ids?: string[];
   favorite_ids: string[];
 }
 

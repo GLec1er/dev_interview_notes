@@ -25,7 +25,7 @@ export const reactMastery = (level: MasteryLevel | null) => {
     return bitSay(pickLine('m:passed', [
       'Засчитано! Ещё один вопрос в копилку.',
       'Бип-бип, зелёная лампочка! Так держать.',
-      'Чисто. Через неделю проверим, не остыло ли.',
+      'Чисто. Вернусь с ним позже — проверим, не остыло ли.',
     ]), 'cheer', quiet);
   }
   if (level === 'partial') {
