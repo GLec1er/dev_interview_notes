@@ -1,10 +1,12 @@
 import { useEffect, useId, useState } from 'react';
-import { Box, Button, Dialog, DialogContent, DialogTitle, IconButton, Stack, Typography } from '@mui/material';
+import { Box, Button, ClickAwayListener, Dialog, DialogContent, DialogTitle, Grow, IconButton, Popper, Stack, Typography } from '@mui/material';
 import { ArrowForward, Close, Loop } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
 import { useTokens } from '../../theme/tokens';
 import bit from '../../assets/mascot/bit.webp';
+import { useBitVoice } from './bitVoice';
+import type { BitTone } from './bitVoice';
 
 type TipSet = [string, string];
 
@@ -61,14 +63,22 @@ const comments = [
   'Код сам себя не прочтёт',
 ];
 
-const BitAvatar = () => (
+const BitAvatar = ({ talking = false }: { talking?: boolean }) => (
   <Box
     component="span"
     aria-hidden
     sx={{
       position: 'relative', height: { xs: 37, md: 42 }, aspectRatio: '197 / 250', flexShrink: 0,
       transformOrigin: '50% 82%',
-      '@media (prefers-reduced-motion: no-preference)': { animation: 'bit-greeting 10s ease-in-out infinite' },
+      '@media (prefers-reduced-motion: no-preference)': {
+        animation: talking ? 'bit-talk .5s ease-in-out 3' : 'bit-greeting 10s ease-in-out infinite',
+      },
+      // реплика: Бит подпрыгивает и покачивается
+      '@keyframes bit-talk': {
+        '0%, 100%': { transform: 'none' },
+        '30%': { transform: 'translateY(-4px) rotate(-6deg)' },
+        '60%': { transform: 'translateY(0) scaleY(.94) rotate(4deg)' },
+      },
       '@keyframes bit-greeting': {
         '0%, 19%, 100%': { transform: 'none' },
         '5%': { transform: 'translateX(-1px) rotate(-5deg)' },
@@ -103,6 +113,19 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
   const [alternate, setAlternate] = useState(false);
   const [commentIndex, setCommentIndex] = useState(0);
   const section = getSection(pathname);
+  // Реплики (bitSay) показываются облачком под Битом; сказанное до перехода на страницу не повторяем.
+  const voice = useBitVoice();
+  const [seenId] = useState(() => voice?.id ?? 0);
+  const [hiddenId, setHiddenId] = useState(0);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [arrow, setArrow] = useState<HTMLElement | null>(null);
+  const said = voice && voice.id > seenId && voice.id > hiddenId && !open ? voice : null;
+  useEffect(() => {
+    if (!voice) return;
+    const timer = window.setTimeout(() => setHiddenId(voice.id), 6500);
+    return () => window.clearTimeout(timer);
+  }, [voice]);
+  const toneColor: Record<BitTone, string> = { calm: c.accent, cheer: c.success, fire: c.danger, focus: c.warning };
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -119,6 +142,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
   return (
     <>
       <Button
+        ref={setAnchor}
         aria-label="Открыть подсказку Бита"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -132,7 +156,7 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
           '&.Mui-focusVisible': { outline: `2px solid ${c.accent}`, outlineOffset: 3 },
         }}
       >
-        <BitAvatar />
+        <BitAvatar key={said?.id ?? 'idle'} talking={Boolean(said)} />
         <Box component="span" sx={{ display: 'grid', minWidth: 0 }}>
           <Typography component="span" sx={{ fontWeight: 750, fontSize: '0.8rem', lineHeight: 1.15 }}>Бит</Typography>
           <Typography
@@ -140,10 +164,56 @@ const MascotPanel = ({ pathname }: { pathname: string }) => {
             aria-hidden
             sx={{ display: { xs: 'none', lg: 'block' }, width: 132, fontSize: '0.71rem', color: c.textMuted, overflow: 'hidden', textOverflow: 'ellipsis' }}
           >
-            {comment}
+            {said ? said.text : comment}
           </Typography>
         </Box>
       </Button>
+      <Box component="span" role="status" aria-live="polite" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+        {said ? `Бит: ${said.text}` : ''}
+      </Box>
+      <Popper open={Boolean(said) && Boolean(anchor)} anchorEl={anchor} placement="bottom-end" transition sx={{ zIndex: (t) => t.zIndex.appBar + 1 }}
+        modifiers={[
+          { name: 'offset', options: { offset: [0, 10] } },
+          { name: 'preventOverflow', options: { padding: 8 } },
+          // хвостик всегда указывает на Бита, даже если облачко прижато к краю экрана
+          { name: 'arrow', enabled: Boolean(arrow), options: { element: arrow, padding: 14 } },
+        ]}
+      >
+        {({ TransitionProps }) => (
+          <Grow {...TransitionProps} style={{ transformOrigin: 'top right' }} timeout={220}>
+            <Box>
+              <ClickAwayListener onClickAway={() => voice && setHiddenId(voice.id)}>
+                <Box
+                  onClick={() => voice && setHiddenId(voice.id)}
+                  sx={{
+                    position: 'relative',
+                    maxWidth: { xs: 'calc(100vw - 24px)', sm: 300 },
+                    px: 1.75,
+                    py: 1.25,
+                    borderRadius: '14px',
+                    border: `1px solid ${c.borderStrong}`,
+                    borderTop: `3px solid ${said ? toneColor[said.tone] : c.accent}`,
+                    bgcolor: c.surface,
+                    boxShadow: shadow.lg,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Box
+                    ref={setArrow}
+                    aria-hidden
+                    sx={{
+                      position: 'absolute', top: -9, width: 12, height: 12,
+                      '&::before': { content: '""', position: 'absolute', inset: 0, bgcolor: said ? toneColor[said.tone] : c.accent, transform: 'rotate(45deg)', borderRadius: '2px' },
+                    }}
+                  />
+                  <Typography sx={{ fontSize: '.72rem', fontWeight: 750, color: said ? toneColor[said.tone] : c.accent, mb: 0.25 }}>Бит</Typography>
+                  <Typography sx={{ fontSize: '.875rem', lineHeight: 1.45, color: c.text }}>{said?.text}</Typography>
+                </Box>
+              </ClickAwayListener>
+            </Box>
+          </Grow>
+        )}
+      </Popper>
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
