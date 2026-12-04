@@ -1,12 +1,66 @@
 import { useEffect, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Chip, Container, LinearProgress, Pagination, Stack, Typography } from '@mui/material';
 import { BusinessOutlined as BusinessIcon, SearchOff as SearchOffIcon } from '@mui/icons-material';
 import { EmptyState, PageHeader, SearchInput } from '../../components/ui';
 import { useCompanyList } from '../../queries/companies';
-import { useTokens } from '../../theme/tokens';
+import { radius, useTokens } from '../../theme/tokens';
+import { OfferCollection } from '../../components/achievements/OfferCollection';
+import { BadgeUnlockDialog } from '../../components/achievements/BadgeUnlockDialog';
+import { useAchievements, useBadgeCelebration } from '../../components/achievements/useAchievements';
 import { CompanyCard } from './CompanyCard';
 
 const PAGE_LIMIT = 12;
+
+/** Панель офферов: сколько пропусков собрано и какие ближе всего. */
+const OffersPanel = () => {
+  const { c } = useTokens();
+  const achievements = useAchievements();
+  const celebration = useBadgeCelebration(achievements.celebratable, achievements.ready);
+  const offers = achievements.offers;
+  const earned = offers.filter((o) => o.unlocked).length;
+  if (offers.length === 0) return null;
+  return (
+    <Box
+      component="section"
+      aria-labelledby="offers-title"
+      sx={{
+        mb: 3,
+        p: { xs: 2, sm: 2.5 },
+        border: `1px solid ${c.border}`,
+        borderRadius: `${radius.lg}px`,
+        background: `linear-gradient(120deg, ${c.surface}, ${c.panel})`,
+        display: 'grid',
+        gridTemplateColumns: { xs: 'minmax(0,1fr)', md: '280px minmax(0,1fr)' },
+        gap: { xs: 2, md: 3 },
+        alignItems: 'center',
+      }}
+    >
+      <Box>
+        <Typography variant="overline" sx={{ color: '#E8B84A' }}>
+          Коллекция пропусков
+        </Typography>
+        <Typography id="offers-title" variant="h5" component="h2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+          Офферы: {earned} из {offers.length}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          Проходите вопросы компании по воронке: отклик → скрининг → техсекция → финал. Все вопросы — оффер и именной пропуск.
+          Чем больше вопросов у компании, тем круче пропуск: Junior, Middle или голографический Senior.
+        </Typography>
+        <Typography
+          component={RouterLink}
+          to="/profile#achievements"
+          variant="body2"
+          sx={{ display: 'inline-block', mt: 1.5, color: c.accent, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+        >
+          Все достижения →
+        </Typography>
+      </Box>
+      <OfferCollection offers={offers} nearest={earned > 0 ? 4 : 6} />
+      <BadgeUnlockDialog badges={celebration.fresh} onClose={celebration.dismiss} />
+    </Box>
+  );
+};
 
 export const CompaniesPage = () => {
   const { c } = useTokens();
@@ -69,6 +123,7 @@ export const CompaniesPage = () => {
           <Chip label="Есть вопросы" onClick={() => { setHasQuestions((value) => !value); setPage(1); }} aria-pressed={hasQuestions} variant={hasQuestions ? 'filled' : 'outlined'} color={hasQuestions ? 'primary' : 'default'} sx={{ height: 40 }} />
         </Stack>
       </PageHeader>
+      <OffersPanel />
       {renderContent()}
       {!isError && loaded && loaded.total > 0 && (
         <Stack aria-busy={isLoading} direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems="center" justifyContent="space-between" sx={{ mt: 3 }}>

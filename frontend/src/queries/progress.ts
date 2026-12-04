@@ -128,8 +128,8 @@ export const useToggleCompleted = () =>
   useToggle(
     'completed_ids',
     (id, on) => (on ? questionCompletionService.markQuestionComplete(id) : questionCompletionService.unmarkQuestionComplete(id)),
-    // списки вопросов: фильтр «выполнено» и блок «Следующий вопрос» зависят от прогресса
-    [keys.stats, ['questions', 'list']],
+    // списки вопросов (фильтр «выполнено», «Следующий вопрос») и прогресс компаний зависят от отметки
+    [keys.stats, ['questions', 'list'], keys.companies.all],
     (on) => reactMastery(on ? 'passed' : null),
   );
 

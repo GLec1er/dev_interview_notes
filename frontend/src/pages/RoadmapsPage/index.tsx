@@ -76,7 +76,7 @@ const ContinueBanner = ({ entry }: { entry: RoadmapWithProgress }) => {
 export const RoadmapsPage = () => {
   const { c } = useTokens();
   const achievements = useAchievements();
-  const celebration = useBadgeCelebration(achievements.all, achievements.ready);
+  const celebration = useBadgeCelebration(achievements.celebratable, achievements.ready);
   const professionsQuery = useProfessions();
   const roadmapsQuery = achievements.listQuery;
   const roadmaps = useMemo(() => roadmapsQuery.data ?? [], [roadmapsQuery.data]);

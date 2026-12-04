@@ -23,6 +23,20 @@ export interface Badge {
   target: number;
   unlocked: boolean;
   roadmapSlug?: string;
+  /** Оффер компании: рисуется именным пропуском, а не медалью. */
+  offer?: OfferInfo;
+}
+
+/** Грейд пропуска зависит от того, сколько вопросов компании пришлось пройти. */
+export type OfferGrade = 'junior' | 'middle' | 'senior';
+
+export interface OfferInfo {
+  companyId: string;
+  name: string;
+  slug: string;
+  logoUrl?: string;
+  grade: OfferGrade;
+  questions: number;
 }
 
 export const TIER_LABEL: Record<BadgeTier, string> = {

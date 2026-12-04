@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Container, FormControl, IconButton, InputLabel, LinearProgress, MenuItem, Select, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Container, FormControl, IconButton, InputLabel, MenuItem, Select, Skeleton, Stack, Typography } from '@mui/material';
 import {
   PlayArrowRounded as PlayArrowIcon,
   QuizOutlined as QuizIcon,
@@ -18,6 +18,11 @@ import { useTokens, wideFrame } from '../theme/tokens';
 import { getDifficultyColors, getDifficultyLabel } from '../utils/difficulty';
 import type { Question } from '../types';
 import { CompanyLogo } from './CompaniesPage/CompanyLogo';
+import { CompanyFunnel } from '../components/achievements/CompanyFunnel';
+import { PassCard } from '../components/achievements/PassCard';
+import { toOfferInfo } from '../components/achievements/companies';
+import { BadgeUnlockDialog } from '../components/achievements/BadgeUnlockDialog';
+import { useAchievements, useBadgeCelebration } from '../components/achievements/useAchievements';
 
 const NO_QUESTIONS: Question[] = [];
 
@@ -30,6 +35,8 @@ export const CompanyQuestionsPage = () => {
   const questionsQuery = useCompanyQuestions(companyId);
   const progress = useProgress();
   const setMastery = useSetMastery();
+  const achievements = useAchievements();
+  const celebration = useBadgeCelebration(achievements.celebratable, achievements.ready);
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
   const [completionError, setCompletionError] = useState(false);
   const [search, setSearch] = useState('');
@@ -79,7 +86,6 @@ export const CompanyQuestionsPage = () => {
   const categoryIds = new Set(questions.map(question => question.category_id).filter(Boolean));
   const commonCategory = categoryIds.size === 1 ? questions.find(question => question.category?.name)?.category?.name : undefined;
   const completedCount = questions.filter((q) => completed.has(q.id)).length;
-  const completionPercent = questions.length > 0 ? Math.round((completedCount / questions.length) * 100) : 0;
 
   const handleStartInterview = () => {
     navigate(`/companies/${companyId}/interview/setup`);
@@ -135,14 +141,17 @@ export const CompanyQuestionsPage = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
       <Button onClick={() => navigate('/companies')} sx={{ mb: 2 }}>← Компании</Button>
       {(statusesError || completionError) && <Alert severity="error" sx={{ mb: 2 }}>Не удалось загрузить или сохранить статус прохождения. Обновите страницу и попробуйте снова.</Alert>}
-      <Box sx={{ mb: 4, border: `1px solid ${c.border}`, borderRadius: '12px', bgcolor: c.panel, display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1fr) minmax(250px, 30%)' }, overflow: 'hidden' }}>
+      <Box sx={{ mb: 4, border: `1px solid ${c.border}`, borderRadius: '12px', bgcolor: c.panel, display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0,1fr) minmax(320px, 38%)', lg: 'minmax(0,1fr) auto minmax(340px, 32%)' }, overflow: 'hidden' }}>
         <Stack direction="row" spacing={2} alignItems="flex-start" sx={{ p: { xs: 2, md: 3 }, minWidth: 0 }}>
           <CompanyLogo company={company} size={64} />
           <Box sx={{ minWidth: 0 }}><Typography component="h1" sx={{ fontSize: { xs: '1.8rem', md: '2.5rem' }, lineHeight: 1.05, fontWeight: 750, letterSpacing: '-.04em', overflowWrap: 'anywhere' }}>{company.name}</Typography><Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: '60ch', overflowWrap: 'anywhere' }}>{company.description}</Typography></Box>
         </Stack>
-        <Box sx={{ p: 2, bgcolor: c.panelHead, borderLeft: { md: `1px solid ${c.border}` }, borderTop: { xs: `1px solid ${c.border}`, md: 0 } }}>
-          <Stack direction="row" justifyContent="space-between" gap={2}><Typography variant="caption" color="text.secondary">Прогресс</Typography><Typography variant="caption" sx={{ fontWeight: 700 }}>{completedCount} из {questions.length}</Typography></Stack>
-          <LinearProgress variant="determinate" value={completionPercent} aria-label={`Пройдено ${completedCount} из ${questions.length}`} sx={{ my: 1.25, height: 5, bgcolor: c.track, '& .MuiLinearProgress-bar': { backgroundColor: c.accent } }} />
+        <Box sx={{ display: { xs: 'none', lg: 'grid' }, placeItems: 'center', px: 3, py: 2.5 }}>
+          <PassCard offer={toOfferInfo(company, questions.length)} unlocked={questions.length > 0 && completedCount >= questions.length} left={questions.length - completedCount} size="sm" />
+        </Box>
+        <Box sx={{ p: 2.5, bgcolor: c.panelHead, borderLeft: { md: `1px solid ${c.border}` }, borderTop: { xs: `1px solid ${c.border}`, md: 0 }, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2 }}>
+          <Stack direction="row" justifyContent="space-between" gap={2}><Typography variant="caption" color="text.secondary">Путь к офферу</Typography><Typography variant="caption" sx={{ fontWeight: 700 }} aria-label={`Пройдено ${completedCount} из ${questions.length}`}>{completedCount} из {questions.length}</Typography></Stack>
+          <CompanyFunnel done={completedCount} total={questions.length} />
           <Button variant="contained" fullWidth startIcon={<PlayArrowIcon />} disabled={!questions.length || statusesError} onClick={handleStartInterview} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>Начать собеседование</Button>
         </Box>
       </Box>
@@ -162,6 +171,7 @@ export const CompanyQuestionsPage = () => {
         </Box>
         {questions.length > 0 && <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: .75, borderTop: `1px solid ${c.border}` }}><Typography variant="caption" color="text.secondary" aria-live="polite">{filteredQuestions.length ? `${start + 1}–${Math.min(start + pageSize, filteredQuestions.length)} из ${filteredQuestions.length}` : '0 вопросов'}</Typography><Box><IconButton aria-label="Предыдущая страница" disabled={visiblePage <= 1} onClick={() => setPage(visiblePage - 1)}><ChevronLeft /></IconButton><IconButton aria-label="Следующая страница" disabled={visiblePage >= pageCount} onClick={() => setPage(visiblePage + 1)}><ChevronRight /></IconButton></Box></Stack>}
       </Box>
+      <BadgeUnlockDialog badges={celebration.fresh} onClose={celebration.dismiss} />
     </Container>
   );
 };

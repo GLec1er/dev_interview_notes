@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import api from '../services/api';
+import { useAuth } from '../context/auth-context';
 import { companyService } from '../services/companyService';
 import type { Company, CompanyListResponse, Question } from '../types';
 import { keys } from './keys';
@@ -56,3 +57,25 @@ export const useCompanyQuestions = (id: string | undefined) =>
       return { items, total: first.total };
     },
   });
+
+/**
+ * Все компании с вопросами и прогрессом пользователя — для воронки и офферов.
+ * Компаний немного (десятки), поэтому берём их страницами по 100 одним запросом.
+ */
+export const useCompaniesProgress = () => {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: keys.companies.list({ all: true, hasQuestions: true }),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+    queryFn: async ({ signal }): Promise<Company[]> => {
+      const items: Company[] = [];
+      for (let page = 1; ; page++) {
+        const data = await companyService.getCompaniesWithQuestions(page, 100, false, '', { hasQuestions: true, signal });
+        items.push(...data.items);
+        if (data.items.length < 100 || items.length >= data.total) break;
+      }
+      return items;
+    },
+  });
+};

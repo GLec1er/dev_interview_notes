@@ -4,6 +4,7 @@ import { Box, LinearProgress, Skeleton, Stack, Typography } from '@mui/material'
 import { radius, useTokens } from '../../theme/tokens';
 import { BadgeGrid } from './BadgeTile';
 import { BadgeUnlockDialog } from './BadgeUnlockDialog';
+import { OfferCollection } from './OfferCollection';
 import { useAchievements, useBadgeCelebration } from './useAchievements';
 
 /** Витрина всех значков: общие и по каждому роадмапу. Якорь `#achievements`. */
@@ -12,7 +13,7 @@ export const AchievementsPanel = () => {
   const { hash } = useLocation();
   const ref = useRef<HTMLElement>(null);
   const achievements = useAchievements();
-  const celebration = useBadgeCelebration(achievements.all, achievements.ready);
+  const celebration = useBadgeCelebration(achievements.celebratable, achievements.ready);
   const earned = achievements.all.filter((b) => b.unlocked).length;
   const total = achievements.all.length;
 
@@ -54,6 +55,29 @@ export const AchievementsPanel = () => {
         </Stack>
       ) : (
         <Stack spacing={3.5} sx={{ mt: 3 }}>
+          {achievements.offers.length > 0 && (
+            <Box>
+              <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mb: 1.5 }}>
+                <Typography variant="subtitle2" sx={{ color: c.textMuted }}>
+                  Офферы · {achievements.offers.filter((o) => o.unlocked).length} из {achievements.offers.length}
+                </Typography>
+                <Typography
+                  component={RouterLink}
+                  to="/companies"
+                  variant="caption"
+                  sx={{ color: c.accent, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+                >
+                  К компаниям →
+                </Typography>
+              </Stack>
+              <OfferCollection offers={achievements.offers} nearest={3} />
+              {achievements.company.length > 0 && (
+                <Box sx={{ mt: 2 }}>
+                  <BadgeGrid badges={achievements.company} />
+                </Box>
+              )}
+            </Box>
+          )}
           {achievements.general.length > 0 && (
             <Box>
               <Typography variant="subtitle2" sx={{ mb: 1.5, color: c.textMuted }}>

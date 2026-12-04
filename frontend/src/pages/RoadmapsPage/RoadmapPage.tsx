@@ -32,7 +32,7 @@ export const RoadmapPage = () => {
   const achievements = useAchievements();
   const progress = useProgress();
   const toggleCompleted = useToggleCompleted();
-  const celebration = useBadgeCelebration(achievements.all, achievements.ready);
+  const celebration = useBadgeCelebration(achievements.celebratable, achievements.ready);
 
   const entry = achievements.roadmaps.find((r) => r.detail.slug === slug) ?? null;
   const listed = achievements.listQuery.data?.some((r) => r.slug === slug);

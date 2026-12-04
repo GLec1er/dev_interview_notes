@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { useAuth } from '../../context/auth-context';
 import { useRoadmapDetails, useRoadmaps } from '../../queries/roadmaps';
 import { useCompletionStats, useProgress } from '../../queries/progress';
+import { useCompaniesProgress } from '../../queries/companies';
 import type { RoadmapDetail } from '../../services/roadmapService';
 import { buildSteps } from '../../pages/RoadmapsPage/roadmapUtils';
 import type { RoadmapStep } from '../../pages/RoadmapsPage/roadmapUtils';
 import { freshUnlocks, generalBadges, loadSeen, roadmapBadges, saveSeen } from './achievements';
 import type { Badge } from './achievements';
+import { companyBadges, offerBadge } from './companies';
 
 export interface RoadmapWithProgress {
   detail: RoadmapDetail;
@@ -23,10 +25,12 @@ export interface RoadmapWithProgress {
 export const useAchievements = () => {
   const { isAuthenticated } = useAuth();
   const list = useRoadmaps();
-  const slugs = useMemo(() => (list.data ?? []).map((r) => r.slug), [list.data]);
+  // Ответ не массив (старый бэкенд, мок) — считаем, что роадмапов нет
+  const slugs = useMemo(() => (Array.isArray(list.data) ? list.data : []).map((r) => r.slug), [list.data]);
   const detailQueries = useRoadmapDetails(slugs);
   const progress = useProgress();
   const stats = useCompletionStats();
+  const companies = useCompaniesProgress();
 
   // useQueries отдаёт новый массив на каждый рендер: пересчитываем, только когда данные обновились
   const detailsKey = detailQueries.map((q) => q.dataUpdatedAt).join(',');
@@ -51,14 +55,24 @@ export const useAchievements = () => {
     return generalBadges(stats.data, finished, roadmaps.length);
   }, [stats.data, roadmaps]);
 
-  const all = useMemo(() => [...roadmaps.flatMap((r) => r.badges), ...general], [roadmaps, general]);
+  /** Офферы по всем компаниям с вопросами (полученные и нет). */
+  const offers = useMemo(() => (Array.isArray(companies.data) ? companies.data : []).filter((co) => (co.questions_count ?? 0) > 0).map(offerBadge), [companies.data]);
+  const company = useMemo(() => companyBadges(offers), [offers]);
+
+  /** Значки на витрине (офферы считаются отдельно — это коллекция пропусков). */
+  const all = useMemo(() => [...roadmaps.flatMap((r) => r.badges), ...general, ...company], [roadmaps, general, company]);
+  /** С чем поздравлять: значки и полученные офферы. */
+  const celebratable = useMemo(() => [...all, ...offers], [all, offers]);
   const detailsReady = !list.isPending && detailQueries.every((q) => !q.isPending);
-  const ready = isAuthenticated && detailsReady && progress.isSuccess && stats.isSuccess;
+  const ready = isAuthenticated && detailsReady && progress.isSuccess && stats.isSuccess && companies.isSuccess;
 
   return {
     roadmaps,
     general,
+    company,
+    offers,
     all,
+    celebratable,
     ready,
     listQuery: list,
     detailQueries,
