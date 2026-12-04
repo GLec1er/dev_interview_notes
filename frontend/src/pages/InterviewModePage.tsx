@@ -11,9 +11,21 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { CategoryChip, DifficultyChip, EmptyState } from '../components/ui';
 import { BitHost } from '../components/ui/BitHost';
 import { bitSay, pickLine } from '../components/ui/bitVoice';
-import { INTERVIEW_ROLE, markedLine, questionLine, resultsLine, SETUP_LINE, SILENCE_LINES, startLine } from '../components/interview/bitInterview';
+import {
+  BUILD_SILENCE_LINES,
+  buildQuestionLine,
+  INTERVIEW_ROLE,
+  markedLine,
+  questionLine,
+  resultsLine,
+  SETUP_LINE,
+  SILENCE_LINES,
+  startLine,
+} from '../components/interview/bitInterview';
 import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
+import { BuildPanel } from '../components/interview/constructor/BuildPanel';
+import { findSequenceTask, withoutConstructor } from '../components/interview/constructor/sequence';
 import { InterviewResults } from '../components/interview/InterviewResults';
 import { InterviewSetup } from '../components/interview/InterviewSetup';
 import { GradeScale } from '../components/interview/GradeScale';
@@ -22,6 +34,8 @@ import { ScoreBadge } from '../components/interview/ScoreBadge';
 import {
   buildPlan,
   DEFAULT_OPTIONS,
+  isAnswered,
+  scoreOf,
   type InterviewOptions,
   type InterviewSession,
   loadSession,
@@ -83,21 +97,28 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   const { c } = useTokens();
   const card = useInterviewCard(question.id);
   const ai = useAIReviewStatus();
-  const hasAnswer = Boolean(result?.answer?.trim() || result?.self);
+  const hasAnswer = isAnswered(result);
+  const task = useMemo(() => findSequenceTask(question.content), [question.content]);
+  const blocks = useMemo(() => withoutConstructor(question.content ?? []), [question.content]);
 
   // Молчание на вопросе: Бит один раз мягко подталкивает начать
   useEffect(() => {
     if (hasAnswer) return;
-    const timer = window.setTimeout(() => bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' }), SILENCE_MS);
+    const timer = window.setTimeout(
+      () => (task ? bitSay(pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' }) : bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' })),
+      SILENCE_MS,
+    );
     return () => window.clearTimeout(timer);
-  }, [hasAnswer]);
+  }, [hasAnswer, task]);
 
   return (
     <Box sx={{ p: { xs: 2.5, sm: 4 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}>
       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75, mb: 2 }}>
         <DifficultyChip difficulty={question.difficulty} />
         {question.category?.name && <CategoryChip name={question.category.name} />}
+        {task && <Chip size="small" variant="outlined" label="Конструктор" />}
         {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
+        {result?.build?.score !== undefined && <Chip size="small" label={`Сборка: ${result.build.score}/10`} />}
       </Stack>
 
       <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere', mb: 3 }}>
@@ -105,8 +126,8 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
       </Typography>
 
       <Box sx={{ color: c.text }}>
-        {question.content && question.content.length > 0 ? (
-          <ContentRenderer blocks={question.content} />
+        {blocks.length > 0 ? (
+          <ContentRenderer blocks={blocks} />
         ) : (
           <Typography variant="body2" color="text.secondary">
             Текст вопроса не загружен
@@ -116,16 +137,28 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
 
       <Divider sx={{ my: 3 }} />
 
-      <AnswerPanel
-        questionId={question.id}
-        result={result}
-        onChange={onChange}
-        ai={ai.data}
-        aiPending={ai.isPending}
-        answerBlocks={card.data?.answers?.[0]?.content}
-        answersLoading={card.isPending}
-        answersFailed={card.isError}
-      />
+      {task ? (
+        <BuildPanel
+          questionId={question.id}
+          task={task}
+          result={result}
+          onChange={onChange}
+          answerBlocks={card.data?.answers?.[0]?.content}
+          answersLoading={card.isPending}
+          answersFailed={card.isError}
+        />
+      ) : (
+        <AnswerPanel
+          questionId={question.id}
+          result={result}
+          onChange={onChange}
+          ai={ai.data}
+          aiPending={ai.isPending}
+          answerBlocks={card.data?.answers?.[0]?.content}
+          answersLoading={card.isPending}
+          answersFailed={card.isError}
+        />
+      )}
     </Box>
   );
 };
@@ -195,8 +228,10 @@ export const InterviewModePage = () => {
   const currentId = currentQuestion?.id;
   useEffect(() => {
     if (!currentQuestion) return;
-    const revisit = Boolean(session?.results[currentQuestion.id]?.answer?.trim() || session?.results[currentQuestion.id]?.self);
-    const line = questionLine(currentIndex, plan.length, currentQuestion, revisit);
+    const revisit = isAnswered(session?.results[currentQuestion.id]);
+    const line = findSequenceTask(currentQuestion.content)
+      ? buildQuestionLine(currentIndex, plan.length, revisit)
+      : questionLine(currentIndex, plan.length, currentQuestion, revisit);
     if (startedRef.current && currentIndex === 0) {
       bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
       startedRef.current = 0;
@@ -247,7 +282,7 @@ export const InterviewModePage = () => {
             current={session}
             onStart={start}
             onResume={() => {
-              const firstOpen = session ? session.ids.findIndex((id) => !session.results[id]?.answer?.trim() && !session.results[id]?.self) : -1;
+              const firstOpen = session ? session.ids.findIndex((id) => !isAnswered(session.results[id])) : -1;
               navigate(`${base}/${Math.max(0, firstOpen)}`);
             }}
           />
@@ -339,7 +374,7 @@ export const InterviewModePage = () => {
             >
               Назад
             </Button>
-            {currentResult?.review && <ScoreBadge score={currentResult.review.score} size="sm" />}
+            {scoreOf(currentResult) !== undefined && <ScoreBadge score={scoreOf(currentResult)!} size="sm" />}
             <Button
               variant="contained"
               size="large"
@@ -351,7 +386,7 @@ export const InterviewModePage = () => {
           </Stack>
         </Box>
         <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
-          <GradeScale result={currentResult} aiAvailable={aiAvailable} />
+          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={Boolean(findSequenceTask(currentQuestion.content))} />
         </Box>
       </Box>
     </Frame>

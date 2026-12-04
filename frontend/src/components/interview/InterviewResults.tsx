@@ -12,7 +12,7 @@ import { radius, useTokens } from '../../theme/tokens';
 import type { Question } from '../../types';
 import { ScoreBadge } from './ScoreBadge';
 import { useScoreColors } from './score';
-import { type InterviewSession, type Outcome, STRONG_SCORE, summarize } from './session';
+import { type InterviewSession, type Outcome, scoreOf, STRONG_SCORE, summarize } from './session';
 import { formatElapsed } from './time';
 
 const SELF_LABEL = { knew: 'прошёл', partial: 'частично', missed: 'не прошёл' } as const;
@@ -100,14 +100,16 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                 </Typography>
                 <Typography variant="caption" component="div" sx={{ color: label.color }}>
                   {label.text}
-                  {result?.revealed && !result.review
+                  {result?.revealed && scoreOf(result) === undefined
                     ? ' · подсмотрен эталон'
-                    : result?.self && !result.review
-                      ? ` · своя оценка: ${SELF_LABEL[result.self]}`
-                      : ''}
+                    : result?.build?.score !== undefined && !result.review
+                      ? ' · конструктор'
+                      : result?.self && scoreOf(result) === undefined
+                        ? ` · своя оценка: ${SELF_LABEL[result.self]}`
+                        : ''}
                 </Typography>
               </Box>
-              {result?.review && <ScoreBadge score={result.review.score} size="sm" />}
+              {scoreOf(result) !== undefined && <ScoreBadge score={scoreOf(result)!} size="sm" />}
             </Stack>
           );
         })}

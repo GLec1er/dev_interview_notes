@@ -42,4 +42,20 @@ describe('interview session', () => {
     // эталон после оценки ИИ — разбор ошибок, оценка остаётся
     expect(outcomeOf({ answer: 'x', review: review(9), revealed: true })).toBe('strong');
   });
+
+  it('grades constructor questions by the build score and counts an unsubmitted build as answered', () => {
+    const order = [{ id: 'a', indent: 0 }];
+    expect(outcomeOf({ answer: '', build: { order, score: 9 }, self: 'knew' })).toBe('strong');
+    expect(outcomeOf({ answer: '', build: { order, score: 6 }, self: 'partial' })).toBe('weak');
+    expect(outcomeOf({ answer: '', build: { order } })).toBe('ok');
+    expect(outcomeOf({ answer: '', build: { order: [] } })).toBe('skipped');
+    expect(outcomeOf({ answer: '', build: { order }, revealed: true, self: 'missed' })).toBe('weak');
+
+    const s = newSession(['a', 'b'], DEFAULT_OPTIONS, 0);
+    s.results = { a: { answer: '', build: { order, score: 10 } }, b: { answer: 'x', review: review(6) } };
+    const sum = summarize(s);
+    expect(sum.average).toBe(8);
+    expect(sum.reviewed).toBe(2);
+    expect(sum.strongIds).toEqual(['a']);
+  });
 });

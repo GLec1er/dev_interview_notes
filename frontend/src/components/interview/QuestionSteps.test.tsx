@@ -36,6 +36,17 @@ describe('QuestionSteps', () => {
     for (const label of ['Прошёл', 'Частично', 'Не прошёл', 'Без оценки', 'Не начат']) expect(screen.getByText(label)).toBeInTheDocument();
   });
 
+  it('counts a constructor build as an answer and names its score', () => {
+    const session = newSession(['a', 'b'], DEFAULT_OPTIONS, 0);
+    session.results = {
+      a: { answer: '', build: { order: [], score: 6 }, self: 'partial' },
+      b: { answer: '', build: { order: [{ id: 's1' }] as never } },
+    };
+    renderSteps(<QuestionSteps plan={['a', 'b']} session={session} currentIndex={0} onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Вопрос 1: частично (сборка 6/10)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Вопрос 2: есть ответ, не оценён' })).toBeInTheDocument();
+  });
+
   it('falls back to a progress bar for a single question', () => {
     renderSteps(<QuestionSteps plan={['a']} session={newSession(['a'], DEFAULT_OPTIONS, 0)} currentIndex={0} onOpen={() => {}} />);
     expect(screen.getByRole('progressbar', { name: 'Вопрос 1 из 1' })).toBeInTheDocument();

@@ -19,7 +19,7 @@ import { useAuth } from '../../context/auth-context';
 import { plural } from '../../utils/difficulty';
 import { radius, useTokens } from '../../theme/tokens';
 import type { AIReviewStatus, Question } from '../../types';
-import { DEFAULT_OPTIONS, eligibleQuestions, type InterviewOptions, type InterviewSession } from './session';
+import { DEFAULT_OPTIONS, eligibleQuestions, type InterviewOptions, type InterviewSession, isAnswered } from './session';
 
 const COUNTS = [5, 10, 20, 0];
 
@@ -42,7 +42,7 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
   const planned = options.count > 0 ? Math.min(options.count, available) : available;
   const set = (patch: Partial<InterviewOptions>) => setOptions((o) => ({ ...o, ...patch }));
   const resumable = current && !current.finishedAt && current.ids.length > 0;
-  const touched = resumable ? current.ids.filter((id) => current.results[id]?.answer?.trim() || current.results[id]?.self).length : 0;
+  const touched = resumable ? current.ids.filter((id) => isAnswered(current.results[id])).length : 0;
   const remaining = ai ? Math.max(0, ai.daily_limit - ai.used_today) : 0;
 
   return (
