@@ -126,7 +126,8 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
         <Box
           sx={{
             alignSelf: 'stretch',
-            height: `${58 * k}px`,
+            flexShrink: 0,
+            height: `${46 * k}px`,
             background: `linear-gradient(135deg, hsl(${hue} 62% 30%), hsl(${(hue + 40) % 360} 70% 46%))`,
             position: 'relative',
             display: 'flex',
@@ -166,8 +167,9 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
           </Typography>
         </Box>
 
-        <Box sx={{ mt: `${-22 * k}px`, borderRadius: `${12 * k}px`, boxShadow: '0 4px 12px rgba(0,0,0,.25)', lineHeight: 0 }}>
-          <CompanyLogo company={{ slug: offer.slug, name: offer.name, logo_url: offer.logoUrl }} size={Math.round(52 * k)} />
+        {/* логотип целиком под шапкой, чтобы его ничего не перекрывало */}
+        <Box sx={{ mt: `${16 * k}px`, borderRadius: `${12 * k}px`, boxShadow: '0 2px 10px rgba(0,0,0,.12)', lineHeight: 0 }}>
+          <CompanyLogo company={{ slug: offer.slug, name: offer.name, logo_url: offer.logoUrl }} size={Math.round(60 * k)} />
         </Box>
 
         <Typography
@@ -221,37 +223,31 @@ export const PassCard = ({ offer, unlocked, left = 0, size = 'md', interactive =
       </Box>
 
       {!unlocked && (
+        // замок — капсулой в пустом поле между названием и «Сотрудник», чтобы не закрывать логотип
         <Box
           sx={{
             position: 'absolute',
-            inset: 0,
-            display: 'grid',
-            placeItems: 'center',
-            textAlign: 'center',
+            top: `${178 * k}px`,
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: `${4 * k}px`,
+            px: `${showLeft && left > 0 ? 9 * k : 7 * k}px`,
+            py: `${5 * k}px`,
+            borderRadius: 99,
+            whiteSpace: 'nowrap',
             color: '#e4e4e7',
-            px: 1,
+            backgroundColor: 'rgba(10,10,11,.78)',
+            boxShadow: '0 0 0 1px rgba(255,255,255,.12)',
           }}
         >
-          <Box
-            sx={{
-              display: 'grid',
-              placeItems: 'center',
-              width: 52 * k,
-              height: 52 * k,
-              borderRadius: '50%',
-              backgroundColor: 'rgba(10,10,11,.72)',
-              boxShadow: '0 0 0 1px rgba(255,255,255,.12)',
-            }}
-          >
-            <LockIcon sx={{ fontSize: 24 * k }} />
-          </Box>
-          <Box sx={{ position: 'absolute', bottom: '34%', left: 0, right: 0 }}>
-            {showLeft && left > 0 && (
-              <Typography sx={{ display: 'inline-block', fontSize: 10.5 * k, fontWeight: 700, lineHeight: 1.25, px: 1, py: 0.25, borderRadius: 99, backgroundColor: 'rgba(10,10,11,.72)' }}>
-                ещё {left} {plural(left, ['вопрос', 'вопроса', 'вопросов'])}
-              </Typography>
-            )}
-          </Box>
+          <LockIcon sx={{ fontSize: 15 * k }} />
+          {showLeft && left > 0 && (
+            <Typography component="span" sx={{ fontSize: 10.5 * k, fontWeight: 700, lineHeight: 1 }}>
+              ещё {left} {plural(left, ['вопрос', 'вопроса', 'вопросов'])}
+            </Typography>
+          )}
         </Box>
       )}
     </Box>
