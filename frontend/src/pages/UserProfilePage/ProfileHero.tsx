@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { Alert, Box, Chip, Collapse, Skeleton, Stack, Typography } from '@mui/material';
 import {
@@ -15,6 +16,7 @@ import { days } from '../../components/study/study';
 import type { Badge } from '../../components/achievements/achievements';
 import { AvatarUploader } from './AvatarUploader';
 import { ProfileCard } from './common';
+import { tabHref } from './tabs';
 import type { CompletionStats } from './common';
 
 // С числом месяц идёт в родительном падеже: «с 5 декабря 2026 г.», а не «с декабрь»
@@ -143,7 +145,11 @@ export const ProfileHero = ({ user, stats, badges, badgesReady }: ProfileHeroPro
             color={c.warning}
             loading={!badgesReady}
             value={`${earned} из ${badges.length}`}
-            hint={<Box component="a" href="#achievements" sx={{ color: 'inherit' }}>к витрине</Box>}
+            hint={
+              <Box component={RouterLink} to={tabHref('achievements')} sx={{ color: 'inherit' }}>
+                к витрине
+              </Box>
+            }
           />
           <Kpi
             icon={<AutoAwesomeOutlined />}

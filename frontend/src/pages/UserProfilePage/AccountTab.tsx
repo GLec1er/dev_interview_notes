@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Box, Stack, Tab, Tabs } from '@mui/material';
+import { Alert, Box, Stack, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/auth-context';
 import type { User } from '../../types';
@@ -8,12 +8,10 @@ import { ProfileForm } from './ProfileForm';
 import type { ProfileFormValues } from './ProfileForm';
 import { SecurityPanel } from './SecurityPanel';
 
-type SettingsTab = 'data' | 'security';
-
-export const ProfileSettings = ({ user }: { user: User }) => {
+/** Вкладка «Аккаунт»: личные данные и безопасность рядом, без вложенных вкладок. */
+export const AccountTab = ({ user }: { user: User }) => {
   const navigate = useNavigate();
   const { updateProfile, logout, error: authError, clearError } = useAuth();
-  const [tab, setTab] = useState<SettingsTab>('data');
   const [isSaving, setIsSaving] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [localError, setLocalError] = useState('');
@@ -68,18 +66,15 @@ export const ProfileSettings = ({ user }: { user: User }) => {
   const errorText = authError || localError;
 
   return (
-    <ProfileCard sx={{ p: 0 }}>
-      <Tabs
-        value={tab}
-        onChange={(_, value: SettingsTab) => setTab(value)}
-        aria-label="Настройки профиля"
-        sx={{ px: { xs: 1, sm: 2 } }}
-      >
-        <Tab value="data" label="Личные данные" />
-        <Tab value="security" label="Безопасность" />
-      </Tabs>
-
-      <Box sx={{ p: { xs: 2, sm: 3 } }}>
+    <Box
+      sx={{
+        display: 'grid',
+        gap: 3,
+        alignItems: 'start',
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 7fr) minmax(0, 5fr)' },
+      }}
+    >
+      <ProfileCard title="Личные данные">
         {(errorText || successMessage) && (
           <Stack spacing={1.5} sx={{ mb: 2.5 }}>
             {errorText && (
@@ -100,20 +95,21 @@ export const ProfileSettings = ({ user }: { user: User }) => {
             )}
           </Stack>
         )}
-
-        {tab === 'data' ? (
-          <ProfileForm
-            // Пересоздаём форму, когда профиль в контексте изменился, чтобы поля совпадали с сохранёнными данными.
-            key={`${user.id}|${user.first_name}|${user.last_name}`}
-            user={user}
-            isSaving={isSaving}
-            onSubmit={handleSave}
-            onReset={handleReset}
-          />
-        ) : (
-          <SecurityPanel user={user} isLoggingOut={isLoggingOut} onLogout={handleLogout} />
-        )}
-      </Box>
-    </ProfileCard>
+        <ProfileForm
+          // Пересоздаём форму, когда профиль в контексте изменился, чтобы поля совпадали с сохранёнными данными.
+          key={`${user.id}|${user.first_name}|${user.last_name}`}
+          user={user}
+          isSaving={isSaving}
+          onSubmit={handleSave}
+          onReset={handleReset}
+        />
+      </ProfileCard>
+      <ProfileCard title="Безопасность">
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          Статус аккаунта и выход на этом устройстве.
+        </Typography>
+        <SecurityPanel user={user} isLoggingOut={isLoggingOut} onLogout={handleLogout} />
+      </ProfileCard>
+    </Box>
   );
 };

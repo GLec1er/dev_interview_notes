@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link as RouterLink, useLocation } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { Box, LinearProgress, Skeleton, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import { radius, useTokens } from '../../theme/tokens';
 import { BadgeGrid } from './BadgeTile';
-import { BadgeUnlockDialog } from './BadgeUnlockDialog';
 import { nextBadges } from './achievements';
 import type { Badge } from './achievements';
-import { useAchievements, useBadgeCelebration } from './useAchievements';
+import { useAchievements } from './useAchievements';
 
 type Filter = 'all' | 'earned' | 'progress';
 
@@ -21,21 +20,17 @@ const EMPTY: Record<Exclude<Filter, 'all'>, string> = {
   progress: 'Нет начатых значков. Оцените пару вопросов — и прогресс появится.',
 };
 
-/** Витрина всех значков: общие и по каждому роадмапу. Якорь `#achievements`. */
+/**
+ * Витрина всех значков: общие и по каждому роадмапу. Поздравление с новыми значками живёт
+ * на странице профиля, а не здесь: оно должно срабатывать на любой вкладке.
+ */
 export const AchievementsPanel = () => {
   const { c } = useTokens();
-  const { hash } = useLocation();
-  const ref = useRef<HTMLElement>(null);
   const achievements = useAchievements();
-  const celebration = useBadgeCelebration(achievements.all, achievements.ready);
   const [filter, setFilter] = useState<Filter>('all');
   const earned = achievements.all.filter((b) => b.unlocked).length;
   const total = achievements.all.length;
   const next = useMemo(() => nextBadges(achievements.all, 3), [achievements.all]);
-
-  useEffect(() => {
-    if (hash === '#achievements' && achievements.ready) ref.current?.scrollIntoView({ block: 'start' });
-  }, [hash, achievements.ready]);
 
   const groups = [
     { key: 'general', title: 'Общие', link: null as string | null, badges: achievements.general },
@@ -52,10 +47,8 @@ export const AchievementsPanel = () => {
   return (
     <Box
       component="section"
-      id="achievements"
-      ref={ref}
       aria-labelledby="achievements-title"
-      sx={{ p: { xs: 2, sm: 3 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface, scrollMarginTop: 80 }}
+      sx={{ p: { xs: 2, sm: 3 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}
     >
       <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 2, rowGap: 1 }}>
         <Stack direction="row" alignItems="baseline" spacing={1.5}>
@@ -133,7 +126,6 @@ export const AchievementsPanel = () => {
           )}
         </Stack>
       )}
-      <BadgeUnlockDialog badges={celebration.fresh} onClose={celebration.dismiss} />
     </Box>
   );
 };

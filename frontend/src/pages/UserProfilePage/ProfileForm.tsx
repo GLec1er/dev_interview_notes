@@ -57,7 +57,7 @@ export const ProfileForm = ({ user, isSaving, onSubmit, onReset }: ProfileFormPr
             required
           />
         </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
+        <Grid size={12}>
           <TextField
             label="Email"
             value={user.email}
