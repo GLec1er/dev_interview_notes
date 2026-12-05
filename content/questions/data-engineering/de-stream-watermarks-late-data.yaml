@@ -1,0 +1,81 @@
+slug: de-stream-watermarks-late-data
+title: "Что такое watermark и как обрабатывать опоздавшие события?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Считаем агрегаты по окнам в event time, но события приходят не по порядку. Как движок понимает, что окно можно закрыть и выдать результат? Что делать с событиями, которые пришли после этого?"
+hints:
+  - "Ждать все события окна бесконечно нельзя — состояние будет расти вечно. Нужна оценка «старше этого времени событий почти наверняка больше не будет». Откуда её взять?"
+  - "1. Определение: монотонная оценка прогресса event time, обычно максимум увиденного минус допустимая задержка.\n2. Когда окно выдаёт результат и освобождает состояние.\n3. Что делать с опоздавшими: отбросить, обновить результат, отправить в отдельный поток.\n4. Компромисс задержки и полноты, настройки во Flink и Spark."
+answer:
+  - p: "Watermark — это утверждение движка «событий с event time меньше W больше не ожидается». Обычно его считают как максимальный увиденный event time минус допустимую задержку (bounded out-of-orderness). Окно `[start, end)` закрывается и выдаёт результат, когда watermark переходит `end`; после этого его состояние можно удалить. События старше watermark считаются опоздавшими: их отбрасывают, применяют как поправку в пределах allowed lateness или отправляют в отдельный поток для дозагрузки."
+  - h: "Зачем нужен watermark"
+  - p: "В event time поток приходит не по порядку, поэтому по одному событию нельзя понять, что окно 10:00–10:01 полностью собрано. Без ограничения пришлось бы хранить каждое окно вечно. Watermark — компромисс между задержкой и полнотой: большая допустимая задержка даёт полные результаты, но позже и с большим состоянием; маленькая — быстрые результаты, но больше опоздавших. Watermark монотонен: он никогда не уменьшается, даже если пришло старое событие."
+  - h: "Симуляция"
+  - code: |
+      SIZE, LATENESS = 10, 5            # окна по 10 с, допускаем опоздание на 5 с
+      arrivals = [2, 8, 11, 6, 17, 4, 23, 13, 9]   # event time в порядке прихода
+
+      windows, closed, max_ts = {}, set(), 0
+      for ts in arrivals:
+          start = ts - ts % SIZE
+          if start in closed:
+              print(f"late  ts={ts:<2} окно [{start},{start + SIZE}) уже закрыто")
+              continue
+          windows[start] = windows.get(start, 0) + 1
+          max_ts = max(max_ts, ts)
+          watermark = max_ts - LATENESS
+          for s in sorted(windows):
+              if s + SIZE <= watermark:          # конец окна не позже watermark
+                  print(f"emit  [{s},{s + SIZE}) count={windows.pop(s)} wm={watermark}")
+                  closed.add(s)
+      print("open", sorted(windows))
+    lang: python
+    runnable: true
+    expect: "emit  [0,10) count=3 wm=12\nlate  ts=4  окно [0,10) уже закрыто\nlate  ts=9  окно [0,10) уже закрыто\nopen [10, 20]"
+  - p: |
+      Трассировка: событие 6 пришло после 11, но watermark был 6, и окно `[0,10)` ещё ждало — его подобрали. Событие 17 подняло watermark до 12, окно закрылось с count = 3. События 4 и 9 опоздали.
+
+      | Приход | max event | Watermark | Действие |
+      |---|---|---|---|
+      | 2, 8, 11 | 11 | 6 | копим |
+      | 6 | 11 | 6 | в окно [0,10) |
+      | 17 | 17 | 12 | emit [0,10) = 3 |
+      | 4 | 17 | 12 | опоздало |
+      | 23, 13 | 23 | 18 | [10,20) ждёт до wm ≥ 20 |
+      | 9 | 23 | 18 | опоздало |
+  - h: "Что делать с опоздавшими"
+  - p: "- **Отбросить** (поведение по умолчанию): проще всего, но данные теряются молча — обязательно считайте метрику числа отброшенных.\n- **Allowed lateness** (Flink): окно выдаёт результат по watermark, но держит состояние ещё N времени; каждое опоздавшее событие пересчитывает окно и выдаёт обновлённый результат. Приёмник должен уметь upsert по ключу окна.\n- **Side output** (Flink `sideOutputLateData`): опоздавшие уходят в отдельный поток, их пишут в таблицу и досчитывают батчем.\n- **Батчевая сверка**: стрим даёт быстрый предварительный результат, а ночной батч по сырым данным в озере пересчитывает вчерашний день начисто. Это самый надёжный вариант для денег."
+  - diagram: |
+      flowchart TB
+        E["Событие"] --> Q{"ts ≥ watermark?"}
+        Q -->|да| W["Окно, обычный путь"]
+        Q -->|нет| L{"В allowed lateness?"}
+        L -->|да| U["Пересчёт окна, upsert"]
+        L -->|нет| S["Side output / drop"]
+    caption: "Маршрут события зависит от того, насколько оно отстало от watermark."
+  - h: "Flink и Spark"
+  - code: |
+      # Spark Structured Streaming: watermark = max(event_ts) - 10 минут
+      counts = (
+          events.withWatermark("event_ts", "10 minutes")
+          .groupBy(F.window("event_ts", "5 minutes"), "page")
+          .count()
+      )
+      query = counts.writeStream.outputMode("append").format("delta").start(path)
+
+      # Flink (Java DSL, по смыслу):
+      # WatermarkStrategy.forBoundedOutOfOrderness(Duration.ofMinutes(10))
+      #     .withIdleness(Duration.ofMinutes(1))
+      # .window(TumblingEventTimeWindows.of(Time.minutes(5)))
+      # .allowedLateness(Time.minutes(30)).sideOutputLateData(lateTag)
+    lang: python
+  - p: "В Spark режим `append` выдаёт окно один раз, когда watermark его прошёл, а `update` выдаёт промежуточные результаты при каждом микробатче. Состояние окон старше watermark Spark удаляет. При нескольких входных потоках Spark по умолчанию берёт минимальный watermark (`spark.sql.streaming.multipleWatermarkPolicy=min`)."
+  - warning: "Watermark берётся по минимуму среди партиций источника. Если одна партиция Kafka перестала получать данные, её watermark стоит на месте, и все окна перестают закрываться — результат «завис». Во Flink для этого есть `withIdleness`, который исключает простаивающие партиции. Обратная ловушка — событие с меткой из будущего (сбитые часы клиента) резко поднимает максимум, и все честные события становятся опоздавшими."
+  - info: "Уточняющие вопросы интервьюера: как выбрать допустимую задержку (по перцентилю реальной задержки событий); что будет с watermark, если одна партиция простаивает; чем `append` отличается от `update` в Spark; как гарантировать корректность финансовых агрегатов при опоздавших данных (стрим + батчевая сверка)."
+sources:
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/#allowed-lateness
+  - https://spark.apache.org/docs/latest/structured-streaming-programming-guide.html#handling-late-data-and-watermarking
+  - https://www.oreilly.com/radar/the-world-beyond-batch-streaming-102/

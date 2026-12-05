@@ -23,3 +23,6 @@
 - slug: ai-coding
   name: AI coding
   description: "Работа с ИИ-помощником в небольшом репозитории: требования, патчи, тесты, проверка"
+- slug: data-engineering
+  name: Data engineering
+  description: "Пайплайны данных: моделирование хранилищ, форматы и lakehouse, Spark, Airflow, dbt, Kafka, стриминг, CDC и качество данных"

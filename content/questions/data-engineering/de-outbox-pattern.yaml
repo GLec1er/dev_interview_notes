@@ -1,0 +1,82 @@
+slug: de-outbox-pattern
+title: "Что такое паттерн transactional outbox?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Сервис сохраняет заказ в PostgreSQL и должен опубликовать событие `OrderCreated` в Kafka. Почему нельзя просто сделать `INSERT`, а затем `producer.send()`? Как эту задачу решает transactional outbox?"
+hints:
+  - "Перечисли все места, где процесс может упасть между записью в базу и отправкой в брокер, и посмотри, в каком состоянии останутся две системы."
+  - "1. Проблема двойной записи: база и брокер не участвуют в одной транзакции.\n2. Таблица outbox, которая пишется в той же транзакции, что и бизнес-данные.\n3. Relay: опрос таблицы или CDC, что публикуется и когда.\n4. Гарантии: at-least-once, порядок, идемпотентность потребителей, чистка таблицы."
+answer:
+  - p: "Запись в базу и отправка в Kafka — две разные системы без общей транзакции (dual write): упал между ними — заказ есть, события нет, или наоборот. Outbox решает это так: в той же транзакции, что и бизнес-изменение, сервис пишет событие в таблицу `outbox` своей базы. Отдельный relay (опрос таблицы или CDC, например Debezium) читает outbox и публикует события в брокер. Атомарность даёт транзакция базы, доставку — at-least-once relay, поэтому потребители должны быть идемпотентными."
+  - h: "Проблема двойной записи"
+  - p: |
+      | Порядок | Падение между шагами | Результат |
+      |---|---|---|
+      | БД, потом Kafka | после COMMIT | заказ без события |
+      | Kafka, потом БД | после send | событие о несуществующем заказе |
+      | send в транзакции БД | COMMIT не прошёл | событие о несуществующем заказе |
+  - p: "Распределённые транзакции (XA/2PC) между PostgreSQL и Kafka не поддерживаются, да и были бы дорогими. Outbox сводит задачу к одной локальной транзакции: событие становится такими же данными, как заказ."
+  - h: "Как устроено"
+  - code: |
+      CREATE TABLE orders (id int PRIMARY KEY, status text NOT NULL);
+      CREATE TABLE outbox (
+        id bigserial PRIMARY KEY,
+        aggregate_id text NOT NULL,
+        event_type text NOT NULL,
+        payload jsonb NOT NULL,
+        sent_at timestamptz
+      );
+
+      -- бизнес-изменение и событие — в одной транзакции
+      BEGIN;
+      INSERT INTO orders VALUES (42, 'created');
+      INSERT INTO outbox (aggregate_id, event_type, payload)
+      VALUES ('42', 'OrderCreated', '{"order_id": 42}');
+      COMMIT;
+
+      -- откат забирает и заказ, и событие: рассинхрона нет
+      BEGIN;
+      INSERT INTO orders VALUES (43, 'created');
+      INSERT INTO outbox (aggregate_id, event_type, payload)
+      VALUES ('43', 'OrderCreated', '{"order_id": 43}');
+      ROLLBACK;
+
+      -- relay: забрать пачку неотправленных, опубликовать в Kafka, отметить
+      WITH batch AS (
+        SELECT id FROM outbox WHERE sent_at IS NULL
+        ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
+      )
+      UPDATE outbox o SET sent_at = now()
+      FROM batch WHERE o.id = batch.id
+      RETURNING o.id, o.aggregate_id, o.event_type;
+
+      SELECT count(*) FROM orders;
+      SELECT count(*) FROM outbox WHERE sent_at IS NULL;
+    lang: sql
+    runnable: true
+    expect: "1|42|OrderCreated\n1\n0"
+  - p: "В реальном relay `UPDATE ... RETURNING` выполняется в транзакции, а `COMMIT` делается только после подтверждения от Kafka (`acks=all`). Если relay упал после отправки, но до коммита, событие уйдёт повторно — это и есть at-least-once."
+  - diagram: |
+      sequenceDiagram
+        participant App as Сервис
+        participant DB as PostgreSQL
+        participant R as Relay / Debezium
+        participant K as Kafka
+        App->>DB: BEGIN, INSERT orders, INSERT outbox, COMMIT
+        R->>DB: читает outbox (опрос или WAL)
+        R->>K: publish OrderCreated, key = 42
+        K-->>R: ack
+        R->>DB: отметить отправленным
+    caption: "Сервис пишет только в свою базу; публикацией занимается отдельный процесс."
+  - h: "Два вида relay"
+  - p: "- **Polling publisher**: процесс раз в N сотен миллисекунд выбирает неотправленные строки (`FOR UPDATE SKIP LOCKED` позволяет запустить несколько экземпляров), публикует и отмечает или удаляет. Просто, но добавляет нагрузку и задержку, а порядок при нескольких экземплярах нужно продумать.\n- **Transaction log tailing**: Debezium читает вставки в `outbox` из WAL, а Outbox Event Router (SMT) превращает строку в сообщение: топик по `aggregatetype`, ключ — `aggregateid`, тело — `payload`. Строку можно удалять сразу после вставки в той же транзакции: в WAL она уже есть, а таблица не растёт."
+  - h: "Гарантии и ограничения"
+  - p: "Порядок событий одного агрегата сохраняется, если ключ сообщения — id агрегата и relay публикует в порядке `id` (или LSN). Доставка at-least-once, поэтому у события должен быть уникальный `event_id`, а потребитель хранит обработанные id (inbox) или применяет события через upsert. Outbox также удобен для data engineering: события домена с явным контрактом надёжнее, чем сырой CDC внутренних таблиц сервиса, где любое переименование колонки ломает пайплайн."
+  - warning: "Таблица outbox с polling-relay быстро разрастается: отправленные строки надо регулярно удалять или партиционировать по времени и отрезать старые партиции. И не публикуйте из того же процесса «на всякий случай» прямо после коммита — получите гонку и двойную отправку без гарантий порядка."
+  - info: "Уточняющие вопросы интервьюера: чем outbox отличается от обычного CDC таблиц; как сохранить порядок событий одного заказа; что будет, если relay упал после отправки и до отметки; как потребитель отличает повтор (event_id, inbox); зачем удалять строку outbox сразу при log tailing."
+sources:
+  - https://microservices.io/patterns/data/transactional-outbox.html
+  - https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html
+  - https://www.postgresql.org/docs/15/sql-select.html#SQL-FOR-UPDATE-SHARE
