@@ -1,0 +1,59 @@
+slug: de-spark-memory-oom
+title: "Почему падает Spark с OOM и как устроена память executor?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Джоба падает с `java.lang.OutOfMemoryError` или с «Container killed by YARN for exceeding memory limits». Как устроена память executor'а и driver'а, какие бывают причины OOM и что вы проверите в первую очередь?"
+hints:
+  - "Сначала пойми, какой процесс упал: driver или executor, и кто его убил — сама JVM или менеджер ресурсов. От этого зависит, в какую часть памяти смотреть."
+  - "1. Раскладка памяти контейнера: heap, unified memory (execution и storage), overhead.\n2. Spill: почему Spark обычно не падает, а сбрасывает на диск.\n3. Типичные причины для driver и для executor.\n4. Диагностика по Spark UI и порядок исправлений."
+answer:
+  - p: "Контейнер executor'а — это JVM-куча (`spark.executor.memory`) плюс память вне кучи (`spark.executor.memoryOverhead`: Python-воркеры, сетевые буферы, off-heap). Внутри кучи большая часть — unified memory, общая для вычислений (shuffle, сортировки, хеш-таблицы join'ов и агрегаций) и кэша. Вычисления при нехватке сбрасываются на диск (spill), поэтому OOM чаще всего означает, что что-то не умеет сбрасываться: огромная партиция от перекоса, broadcast-таблица, `collect()` на driver или Python-процессы, вылезшие за overhead."
+  - h: "Раскладка памяти"
+  - diagram: |
+      flowchart TB
+        C["Контейнер executor'а"] --> H["Heap: spark.executor.memory"]
+        C --> O["memoryOverhead: max(384 МБ, 10%)<br/>Python, netty, off-heap"]
+        H --> R["Reserved 300 МБ"]
+        H --> U["Unified: memory.fraction = 0.6"]
+        H --> UM["User memory: 0.4<br/>объекты UDF, метаданные"]
+        U --> E["Execution: shuffle, sort, join"]
+        U --> S["Storage: cache, broadcast<br/>storageFraction = 0.5"]
+    caption: "Execution и Storage делят unified memory гибко: execution может вытеснить кэш до границы storageFraction."
+  - p: "Внутри unified memory граница подвижная: execution может занять свободную память storage и даже вытеснить кэшированные блоки (до доли `spark.memory.storageFraction`), а storage не может отобрать память у работающих вычислений. Память для execution делится между одновременно работающими task'ами: при 4 ядрах каждый task получает от 1/8 до 1/4 пула. Больше ядер на executor — меньше памяти на task."
+  - h: "Spill — штатный режим"
+  - p: "Сортировки, shuffle-запись и хеш-агрегации в Spark умеют сбрасывать данные на диск, когда не получают память. В Spark UI это видно как **Spill (Memory)** и **Spill (Disk)** у task'ов. Spill замедляет, но не роняет джобу. OOM возникает там, где структура должна быть в памяти целиком: одна строка или значение (гигантский массив после `collect_list`), хеш-таблица broadcast'а, буфер одной группы окна, объекты пользовательского кода."
+  - h: "Типичные причины"
+  - p: |
+      | Где | Причина | Что делать |
+      |---|---|---|
+      | Driver | `collect`, `toPandas` | писать в хранилище, `limit` |
+      | Driver | broadcast большой таблицы | снять хинт, порог |
+      | Driver | миллионы мелких файлов | компакция, меньше task |
+      | Executor | перекос: огромная партиция | salting, AQE skew |
+      | Executor | мало партиций после shuffle | больше `shuffle.partitions` |
+      | Контейнер | Python UDF, pandas | `memoryOverhead`, Arrow батчи |
+  - p: "- **Driver** хранит план, метаданные task'ов и файлов и всё, что вы на него притащили. Списки из сотен тысяч файлов в S3 и десятки тысяч task'ов тоже съедают его память.\n- **Executor: перекос.** Один ключ даёт партицию в десятки гигабайт; при sort-merge join или окне её буферы не влезают. Медиана task'ов в UI маленькая, максимум огромный.\n- **«Container killed … exceeding memory limits»** — это не JVM OOM: контейнер превысил лимит YARN/Kubernetes целиком, обычно из-за памяти вне кучи (Python-воркеры с pandas UDF, off-heap буферы). Лечится увеличением `memoryOverhead` или уменьшением батчей Arrow (`spark.sql.execution.arrow.maxRecordsPerBatch`), а не `executor.memory`.\n- **Ошибки GC** (`GC overhead limit exceeded`, task'и с огромным GC Time) — куча почти заполнена долгоживущими объектами, часто кэшем."
+  - h: "Порядок диагностики"
+  - code: |
+      # 1. Кто упал: в логах driver или executor, текст ошибки
+      # 2. Spark UI → Stages: Max vs Median по Shuffle Read и Spill, GC Time
+      # 3. Конфигурация, которую обычно правят (в spark-submit / конфиге сессии)
+      conf = {
+          "spark.executor.memory": "8g",
+          "spark.executor.memoryOverhead": "2g",      # Python и off-heap
+          "spark.executor.cores": "4",                 # меньше ядер = больше памяти на task
+          "spark.sql.shuffle.partitions": "2000",      # меньше данных на task
+          "spark.sql.adaptive.enabled": "true",        # склейка и skew join
+          "spark.sql.autoBroadcastJoinThreshold": "-1",  # если падает на broadcast
+          "spark.driver.maxResultSize": "2g",          # защитный предел для collect
+      }
+    lang: python
+  - p: "Порядок мыслей: сначала уменьшить объём данных на task (больше партиций, фильтры раньше, убрать перекос), потом убрать то, что не умеет spill'иться (`collect`, неоправданный broadcast, `collect_list` по большим группам), и только потом добавлять память. Просто удвоить `executor.memory` при перекосе бесполезно: перекошенная партиция растёт вместе с данными."
+  - warning: "Не путайте OOM executor'а с потерей executor'а из-за OOM: в UI это выглядит как `ExecutorLostFailure` и повторы stage с `FetchFailedException`, потому что вместе с executor'ом пропали его shuffle-файлы. Первичная причина — в логе упавшего executor'а (stderr контейнера), а не в стектрейсе driver'а."
+  - info: "Уточняющие вопросы интервьюера: почему 4 executor'а по 4 ядра лучше одного на 16 ядер с той же памятью (GC и параллельные task'и делят пул); что ограничивает `spark.driver.maxResultSize`; почему `collect_list` в `groupBy` опасен; как Kubernetes убивает pod за память и что увидишь в событиях пода (OOMKilled)."
+sources:
+  - https://spark.apache.org/docs/latest/tuning.html#memory-management-overview
+  - https://spark.apache.org/docs/latest/configuration.html#memory-management
+  - https://spark.apache.org/docs/latest/configuration.html#application-properties

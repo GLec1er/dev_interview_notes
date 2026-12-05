@@ -72,3 +72,17 @@ answer:
 sources:
   - https://leetcode.com/problems/binary-search/
   - https://docs.python.org/3/library/bisect.html
+practice:
+  entry: search
+  starter: |
+    def search(nums, target):
+        """Индекс target в отсортированном nums или -1, за O(log n)."""
+        pass
+  cases:
+  - {args: [[-1, 0, 3, 5, 9, 12], 9], expected: 4, example: true}
+  - {args: [[-1, 0, 3, 5, 9, 12], 2], expected: -1, example: true}
+  - {args: [[], 1], expected: -1}
+  - {args: [[7], 7], expected: 0}
+  - {args: [[1, 3], 3], expected: 1}
+  - {args: [[1, 3], 0], expected: -1}
+  - {args: [[1, 3, 5, 7, 9, 11], 1], expected: 0}

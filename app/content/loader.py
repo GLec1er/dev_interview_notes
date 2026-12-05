@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -305,6 +306,157 @@ class BuildTask(Strict):
         return {"type": "constructor", "data": {"kind": self.kind, "solution": solution}}
 
 
+PRACTICE_COMPARE = ("exact", "unordered", "unordered_deep", "float")
+# SQL: порядок строк важен (в условии есть сортировка) или нет
+SQL_PRACTICE_COMPARE = ("unordered", "ordered")
+# Тесты едут в браузер вместе с вопросом: держим их компактными
+PRACTICE_MAX_JSON = 20_000
+
+
+class PracticeCase(Strict):
+    """Тест. Python: аргументы вызова и ожидаемый результат (JSON-значения).
+    SQL: данные (setup — INSERT поверх общей схемы) и ожидаемые строки результата."""
+
+    args: list[Any] | None = None
+    setup: str | None = Field(default=None, max_length=5000)
+    expected: Any
+    # Пример из условия: виден сразу и запускается кнопкой «Запустить»
+    example: bool = False
+
+
+class PracticeTask(Strict):
+    """Задача с запуском кода. Python: кандидат пишет функцию entry, браузер проверяет её на тестах.
+    SQL: кандидат пишет запрос к таблицам из schema, PGlite в браузере сверяет строки результата.
+
+    Эталон для проверки тестов в CI. Python: последний runnable python-блок ответа, где определена
+    функция entry (или поле solution). SQL: поле solution.
+    """
+
+    lang: Literal["python", "sql"] = "python"
+    entry: str | None = Field(default=None, min_length=1, max_length=60)
+    starter: str = Field(min_length=1, max_length=2000)
+    compare: str | None = None
+    # SQL: общая схема (CREATE TABLE …) и имена колонок результата для заголовков таблиц
+    schema_sql: str | None = Field(default=None, alias="schema", min_length=1, max_length=5000)
+    columns: list[str] | None = Field(default=None, min_length=1, max_length=12)
+    cases: list[PracticeCase] = Field(min_length=3, max_length=30)
+    # Эталон, если в ответе нет блока с функцией entry; для SQL — обязателен
+    solution: str | None = None
+
+    @model_validator(mode="after")
+    def check_task(self) -> PracticeTask:
+        if self.lang == "python":
+            self._check_python()
+        else:
+            self._check_sql()
+        if not any(c.example for c in self.cases):
+            raise ValueError("нужен хотя бы один тест-пример (example: true) из условия")
+        if all(c.example for c in self.cases):
+            raise ValueError("кроме примеров нужны дополнительные тесты (краевые случаи)")
+        try:
+            size = len(json.dumps(self._api_cases(), ensure_ascii=False, allow_nan=False))
+        except (TypeError, ValueError) as e:
+            hint = (
+                " (даты и время пишите строкой в кавычках: '2024-01-05')"
+                if self.lang == "sql"
+                else ""
+            )
+            raise ValueError(f"тесты должны быть JSON-значениями{hint}: {e}") from e
+        if size > PRACTICE_MAX_JSON:
+            raise ValueError(f"тесты слишком большие ({size} > {PRACTICE_MAX_JSON} символов JSON)")
+        return self
+
+    def _check_python(self) -> None:
+        if self.schema_sql is not None or self.columns is not None:
+            raise ValueError("schema и columns — только для lang: sql")
+        if self.entry is None or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", self.entry):
+            raise ValueError("entry: имя функции Python")
+        if not re.search(rf"^def {re.escape(self.entry)}\(", self.starter, re.M):
+            raise ValueError(f"starter должен объявлять def {self.entry}(...)")
+        self.compare = self.compare or "exact"
+        if self.compare not in PRACTICE_COMPARE:
+            raise ValueError(f"compare для python: одно из {', '.join(PRACTICE_COMPARE)}")
+        for c in self.cases:
+            if c.args is None or c.setup is not None:
+                raise ValueError(
+                    "тест python-задачи: args (список аргументов) и expected, без setup"
+                )
+
+    def _check_sql(self) -> None:
+        if self.entry is not None:
+            raise ValueError("entry — только для python: SQL-задача проверяет результат запроса")
+        if not self.schema_sql or not self.columns:
+            raise ValueError(
+                "SQL-задаче нужны schema (CREATE TABLE …) и columns (колонки результата)"
+            )
+        if not self.solution:
+            raise ValueError("SQL-задаче нужен эталон в поле solution")
+        self.compare = self.compare or "unordered"
+        if self.compare not in SQL_PRACTICE_COMPARE:
+            raise ValueError(f"compare для sql: одно из {', '.join(SQL_PRACTICE_COMPARE)}")
+        if self.compare == "ordered" and not re.search(r"\border\s+by\b", self.solution, re.I):
+            raise ValueError(
+                "compare: ordered, а в solution нет ORDER BY — порядок строк не определён"
+            )
+        width = len(self.columns)
+        for i, c in enumerate(self.cases, 1):
+            if c.args is not None:
+                raise ValueError("тест SQL-задачи: setup (данные) и expected (строки), без args")
+            rows = c.expected
+            if not isinstance(rows, list) or not all(isinstance(r, list) for r in rows):
+                raise ValueError(f"тест {i}: expected — список строк, строка — список значений")
+            for row in rows:
+                if len(row) != width:
+                    raise ValueError(
+                        f"тест {i}: строка {row} — {len(row)} значений, а колонок {width}"
+                    )
+                for cell in row:
+                    if cell is not None and not isinstance(cell, str | int | float | bool):
+                        raise ValueError(
+                            f"тест {i}: значение {cell!r} — пишите текст, число, true/false или null "
+                            "(даты — строкой в кавычках: '2024-01-05')"
+                        )
+
+    def _api_cases(self) -> list[dict[str, Any]]:
+        if self.lang == "sql":
+            return [
+                {
+                    **({"setup": c.setup.rstrip("\n") + "\n"} if c.setup else {}),
+                    "expected": c.expected,
+                    **({"example": True} if c.example else {}),
+                }
+                for c in self.cases
+            ]
+        return [
+            {"args": c.args, "expected": c.expected, **({"example": True} if c.example else {})}
+            for c in self.cases
+        ]
+
+    def reference(self, answer: list[Block]) -> str | None:
+        """Код эталона для проверки тестов: поле solution или блок ответа с функцией entry."""
+        if self.solution or self.lang == "sql":
+            return self.solution
+        pattern = re.compile(rf"^def {re.escape(self.entry or '')}\(", re.M)
+        found = [
+            b.code
+            for b in answer
+            if b.code is not None and b.lang == "python" and b.runnable and pattern.search(b.code)
+        ]
+        return found[-1] if found else None
+
+    def question_block(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"lang": self.lang}
+        if self.lang == "sql":
+            data["schema_sql"] = self.schema_sql.rstrip("\n") + "\n"  # type: ignore[union-attr]
+            data["columns"] = self.columns
+        else:
+            data["entry"] = self.entry
+        data["starter"] = self.starter.rstrip("\n") + "\n"
+        data["compare"] = self.compare
+        data["cases"] = self._api_cases()
+        return {"type": "practice", "data": data}
+
+
 def _norm(text: str) -> str:
     return " ".join(text.split()).lower()
 
@@ -332,6 +484,8 @@ class QuestionEntry(Strict):
     hints: list[str] = Field(default_factory=list)
     # Необязательное задание-конструктор (собирается в режиме собеседования)
     build: BuildTask | None = None
+    # Необязательная задача с запуском кода и тестами (редактор на странице вопроса)
+    practice: PracticeTask | None = None
     sources: list[HttpUrl] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -486,6 +640,12 @@ def _cross_check(content: Content) -> None:
         for c in linked:
             if c not in company_slugs:
                 errors.append(f"{where}: неизвестная компания {c}")
+        if q.build and q.practice:
+            errors.append(f"{where}: build и practice в одном вопросе не поддерживаются")
+        if q.practice and q.practice.reference(q.answer) is None:
+            errors.append(
+                f"{where}: practice: нет эталона — runnable python-блока в ответе с def {q.practice.entry}(...) или поля solution"
+            )
         if q.answer[0].kind != "p":
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
         if not any(b.is_visual for b in q.answer):
@@ -553,10 +713,12 @@ def question_positions(content: Content) -> dict[str, int]:
 
 
 def build_question_blocks(q: QuestionEntry) -> list[dict[str, Any]]:
-    """Блоки вопроса для API: текст условия, затем куски конструктора, если он есть."""
+    """Блоки вопроса для API: текст условия, затем куски конструктора или задача с тестами."""
     blocks = [b.to_api() for b in q.question]
     if q.build:
         blocks.append(q.build.question_block(q.slug))
+    if q.practice:
+        blocks.append(q.practice.question_block())
     return blocks
 
 

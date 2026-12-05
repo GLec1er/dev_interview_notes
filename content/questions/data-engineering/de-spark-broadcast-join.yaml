@@ -1,0 +1,62 @@
+slug: de-spark-broadcast-join
+title: "Когда Spark использует broadcast join и какие ещё бывают стратегии join?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Как Spark выбирает физическую стратегию join? Когда срабатывает broadcast join, как его принудительно включить и чем он опасен?"
+hints:
+  - "Join двух больших таблиц требует свести строки с одинаковым ключом вместе. А если одна из таблиц крошечная — обязательно ли двигать большую?"
+  - "1. Broadcast hash join: как работает и когда выбирается.\n2. Порог `autoBroadcastJoinThreshold` и хинт `broadcast`.\n3. Sort-merge и shuffle hash join, broadcast nested loop.\n4. Риски: память driver и executor'ов, неверная статистика, тип join'а."
+answer:
+  - p: "Если одна сторона join'а маленькая, Spark собирает её на driver и рассылает копию каждому executor'у (broadcast hash join): большая таблица соединяется на месте, без shuffle. Автоматически это происходит, когда оценка размера стороны меньше `spark.sql.autoBroadcastJoinThreshold` (10 МБ по умолчанию), принудительно — хинтом `broadcast(df)`. Иначе для equi-join двух больших таблиц используется sort-merge join (оба shuffle и сортировка) или shuffle hash join, а для join без равенства — broadcast nested loop или декартово произведение."
+  - h: "Как работает broadcast hash join"
+  - p: "1. Spark выполняет план маленькой стороны и собирает результат на **driver**.\n2. Driver строит из него хеш-таблицу и рассылает её executor'ам (через torrent-подобный механизм, блоками).\n3. Каждый task большой стороны читает свою партицию и ищет совпадения в локальной хеш-таблице. Это узкая операция: никакого shuffle большой таблицы, никакого перекоса по ключам.\n\nОтсюда ограничение: маленькая сторона должна помещаться в память driver'а и каждого executor'а (с запасом на десериализованную хеш-таблицу, она в разы больше Parquet на диске). Максимум жёстко ограничен 8 ГБ."
+  - h: "Стратегии и порядок выбора"
+  - p: |
+      Для equi-join Spark по порядку смотрит на хинты, потом на размеры и тип join'а:
+
+      | Стратегия | Shuffle | Когда |
+      |---|---|---|
+      | Broadcast hash | нет | сторона < порога или хинт |
+      | Shuffle hash | обе стороны | хинт или `preferSortMergeJoin=false` |
+      | Sort-merge | обе + сортировка | по умолчанию для больших |
+      | Broadcast nested loop | нет | нет равенства, сторона мала |
+      | Cartesian | да | нет равенства, обе большие |
+  - p: "**Sort-merge join** — рабочая лошадка: обе стороны перераспределяются по ключу, сортируются внутри партиции и сливаются одним проходом. Масштабируется на любые объёмы, умеет spill на диск. **Shuffle hash join** экономит сортировку: после shuffle по меньшей стороне каждой партиции строится хеш-таблица; быстрее, но партиция меньшей стороны должна влезать в память. **Broadcast nested loop** — для условий вроде `a.ts BETWEEN b.start AND b.end`: каждую строку сравнивает с каждой строкой разосланной стороны, на больших данных очень медленно."
+  - diagram: |
+      flowchart TB
+        A["Есть хинт?"] -->|да| H["стратегия из хинта"]
+        A -->|нет| B["Условие с равенством?"]
+        B -->|да, сторона < порога| C["Broadcast hash join"]
+        B -->|да, обе большие| D["Sort-merge join"]
+        B -->|нет, сторона мала| E["Broadcast nested loop"]
+        B -->|нет, обе большие| F["Cartesian product"]
+    caption: "Упрощённо: без хинтов Spark выбирает по типу условия и оценке размеров."
+  - h: "Пример"
+  - code: |
+      from pyspark.sql import functions as F
+
+      spark.conf.set("spark.sql.autoBroadcastJoinThreshold", str(50 * 1024**2))
+
+      # явный хинт: справочник стран после фильтра точно маленький
+      enriched = orders.join(F.broadcast(countries), "country_code", "left")
+      enriched.explain()  # BroadcastHashJoin ... BroadcastExchange
+
+      # то же в SQL
+      spark.sql("""
+          SELECT /*+ BROADCAST(c) */ o.*, c.name
+          FROM orders o LEFT JOIN countries c USING (country_code)
+      """)
+
+      # отключить автоматический broadcast совсем
+      spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
+    lang: python
+  - h: "Какую сторону можно разослать"
+  - p: "Разослать можно не любую сторону: для `LEFT OUTER` — только правую, для `RIGHT OUTER` — только левую, для `FULL OUTER` broadcast hash join невозможен вовсе. Если вы поставили хинт на левую таблицу в left join, Spark его проигнорирует и выберет sort-merge."
+  - warning: "Главный риск — неверная оценка размера. Порог сравнивается со статистикой из плана: для таблицы без статистики или после сложного фильтра и UDF оценка может быть сильно занижена, и Spark попытается разослать гигабайты. Итог — OOM на driver или ошибка «Cannot broadcast the table that is larger than 8GB» и `spark.sql.broadcastTimeout` (300 с). Хинт `broadcast` отключает эту защиту: вы берёте ответственность за размер на себя."
+  - info: "Уточняющие вопросы интервьюера: почему broadcast join лечит skew (большая сторона не перемешивается по ключу); как AQE переключает sort-merge на broadcast по фактическому размеру после shuffle (`spark.sql.adaptive.autoBroadcastJoinThreshold`); что даёт `ANALYZE TABLE ... COMPUTE STATISTICS`; какие ещё хинты есть (`MERGE`, `SHUFFLE_HASH`, `SHUFFLE_REPLICATE_NL`)."
+sources:
+  - https://spark.apache.org/docs/latest/sql-performance-tuning.html#join-strategy-hints-for-sql-queries
+  - https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-hints.html
+  - https://spark.apache.org/docs/latest/configuration.html#runtime-sql-configuration

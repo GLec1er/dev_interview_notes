@@ -1,0 +1,60 @@
+slug: de-spark-window-functions
+title: "Как использовать оконные функции в PySpark DataFrame API?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Есть DataFrame событий `(user_id, ts, event_id, amount)` с дублями. Как в PySpark оставить последнюю версию каждого события, посчитать для каждого пользователя разницу с предыдущей покупкой и нарастающий итог? Чем окна дороги?"
+hints:
+  - "Нужно смотреть на соседние строки того же пользователя, не схлопывая их в одну, как это делает groupBy. Какой объект в PySpark описывает «соседей» строки?"
+  - "1. Спецификация окна: `partitionBy`, `orderBy`, рамка `rowsBetween`/`rangeBetween`.\n2. Ранжирующие функции и дедупликация через `row_number`.\n3. `lag`/`lead` и агрегаты по окну для нарастающего итога.\n4. Цена: shuffle и сортировка, окно без `partitionBy`, перекос."
+answer:
+  - p: "Окно задаётся объектом `Window`: `partitionBy` — по каким ключам группировать строки, `orderBy` — порядок внутри группы, `rowsBetween`/`rangeBetween` — рамка для агрегатов. Функция применяется через `.over(w)` и, в отличие от `groupBy`, сохраняет все строки. Дедупликация — `row_number()` по убыванию версии и фильтр `rn = 1`; разница с предыдущей строкой — `lag`; нарастающий итог — `sum().over(...)` с рамкой от начала до текущей строки. Под капотом — shuffle по ключам `partitionBy` и сортировка внутри партиции."
+  - h: "Пример"
+  - code: |
+      from pyspark.sql import Window, functions as F
+
+      # 1. Дедупликация: последняя версия каждого события
+      w_dedup = Window.partitionBy("event_id").orderBy(F.col("ingested_at").desc())
+      events = (
+          raw.withColumn("rn", F.row_number().over(w_dedup))
+          .where("rn = 1")
+          .drop("rn")
+      )
+
+      # 2. lag и нарастающий итог по пользователю
+      w_user = Window.partitionBy("user_id").orderBy("ts", "event_id")
+      w_running = w_user.rowsBetween(Window.unboundedPreceding, Window.currentRow)
+
+      result = (
+          events
+          .withColumn("prev_ts", F.lag("ts").over(w_user))
+          .withColumn("gap_sec", F.col("ts").cast("long") - F.col("prev_ts").cast("long"))
+          .withColumn("running_amount", F.sum("amount").over(w_running))
+          .withColumn("purchase_no", F.row_number().over(w_user))
+      )
+    lang: python
+  - p: |
+      Что получится для одного пользователя:
+
+      | ts | amount | prev_ts | running_amount | purchase_no |
+      |---|---|---|---|---|
+      | 10:00 | 100 | null | 100 | 1 |
+      | 10:05 | 50 | 10:00 | 150 | 2 |
+      | 11:00 | 30 | 10:05 | 180 | 3 |
+  - h: "Рамка окна"
+  - p: "- `rowsBetween(start, end)` считает строки физически: `-2, 0` — текущая и две предыдущие (скользящее среднее по трём строкам).\n- `rangeBetween(start, end)` считает по значению ключа сортировки: `-3600, 0` по `ts` в секундах — все события за последний час, сколько бы их ни было. Сортировка тогда должна быть по одному числовому выражению.\n- Если указан `orderBy`, а рамка нет, по умолчанию берётся `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`: строки с одинаковым значением сортировки попадают в рамку вместе, и «нарастающий итог» скачком включит все ничьи. Поэтому для итога явно ставят `rowsBetween` и добавляют в сортировку уникальный тай-брейкер (`event_id`).\n- Без `orderBy` рамка — вся партиция: `sum(...).over(Window.partitionBy(\"user_id\"))` даёт итог по пользователю в каждой строке."
+  - h: "Как это исполняется"
+  - diagram: |
+      flowchart TB
+        A["events"] --> B["Exchange: hash по user_id"]
+        B --> C["Sort по user_id, ts, event_id"]
+        C --> D["Window: lag, sum, row_number"]
+        D --> E["результат: все строки сохранены"]
+    caption: "Окна с одинаковыми partitionBy и orderBy вычисляются за один shuffle и одну сортировку."
+  - p: "Spark перераспределяет данные по ключам `partitionBy`, сортирует каждую партицию и проходит по ней, держа в памяти буфер текущей группы. Несколько функций с одинаковой спецификацией окна выполняются в одном операторе `Window`; разные спецификации — это дополнительные сортировки, а иногда и shuffle. Дедупликация по `event_id` и аналитика по `user_id` выше — два обмена."
+  - warning: "Окно без `partitionBy` (`Window.orderBy(\"ts\")`) Spark выполняет в одной партиции на одном executor'е и пишет предупреждение «No Partition Defined for Window operation! Moving all data to a single partition». На больших данных это OOM или часы работы. То же при перекосе: пользователь-бот с миллиардом событий — одна гигантская группа, которую надо целиком отсортировать и держать буфер."
+  - info: "Уточняющие вопросы интервьюера: чем `row_number`, `rank` и `dense_rank` различаются на ничьих; почему `dropDuplicates([\"event_id\"])` не подходит, когда нужна именно последняя версия (он оставляет произвольную строку); как посчитать сессии по разрыву больше 30 минут (`lag` + флаг начала сессии + нарастающая сумма флагов); как сделать то же в Spark SQL через `OVER (PARTITION BY ... ORDER BY ...)`."
+sources:
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.Window.html
+  - https://spark.apache.org/docs/latest/sql-ref-syntax-qry-select-window.html

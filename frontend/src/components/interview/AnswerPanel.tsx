@@ -182,6 +182,8 @@ interface AnswerPanelProps {
   /** Подпись и подсказка поля ответа. */
   label?: string;
   placeholder?: string;
+  /** Что добавить к ответу для ИИ (код кандидата и результат тестов); в поле ответа не показывается. */
+  reviewContext?: string;
   /** Уточняющие вопросы ИИ после проверки (выключаются в настройках собеседования). */
   followUps?: boolean;
   /** Строгий таймер: время вышло — поле закрывается, ответ сдаётся на проверку как есть. */
@@ -206,6 +208,7 @@ export const AnswerPanel = ({
   part = false,
   label = 'Ваш ответ',
   placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
+  reviewContext,
   followUps = false,
   timeUp = false,
 }: AnswerPanelProps) => {
@@ -273,8 +276,10 @@ export const AnswerPanel = ({
   const runCheck = () => {
     if (speech.listening) speech.stop();
     const text = answer.trim();
+    // контекст (код) обрезается, а не ответ: лимит запроса — ANSWER_MAX символов
+    const payload = reviewContext ? `${text}\n\n${reviewContext}`.slice(0, ANSWER_MAX) : text;
     review.mutate(
-      { questionId, answer: text, ...hintsArg },
+      { questionId, answer: payload, ...hintsArg },
       {
         onSuccess: (data) => {
           // уточнения — только у самостоятельного вопроса: у части конструктора итог считает сборка

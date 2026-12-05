@@ -199,7 +199,7 @@ export interface CompanyListResponse {
 }
 
 // Content block types
-export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram' | 'constructor';
+export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram' | 'constructor' | 'practice';
 export type ProgrammingLanguage = 'python' | 'sql' | 'bash' | 'html' | 'css' | 'json' | 'yaml' | 'markdown' | 'text' | 'other';
 
 interface BlockBase {
@@ -276,6 +276,40 @@ export interface ConstructorBlock extends BlockBase {
   };
 }
 
+/** Способ сравнения результата с ожидаемым в тестах задачи с запуском кода. */
+export type PracticeCompare = 'exact' | 'unordered' | 'unordered_deep' | 'float';
+
+/** Тест: аргументы вызова и ожидаемый результат; example — пример из условия, идёт в «Запустить». */
+export interface PracticeCase {
+  args: unknown[];
+  expected: unknown;
+  example?: boolean;
+}
+
+/** SQL-задача: порядок строк результата важен (ordered) или нет. */
+export type SqlPracticeCompare = 'unordered' | 'ordered';
+
+/** Ячейка ожидаемой строки результата SQL-задачи. */
+export type SqlCell = string | number | boolean | null;
+
+/** Тест SQL-задачи: данные поверх общей схемы и ожидаемые строки; example — идёт в «Запустить». */
+export interface SqlPracticeCase {
+  setup?: string;
+  expected: SqlCell[][];
+  example?: boolean;
+}
+
+/**
+ * Задача с запуском кода. Python: кандидат пишет функцию entry, браузер проверяет её на тестах.
+ * SQL: кандидат пишет запрос к таблицам schema, PGlite в браузере сверяет строки результата.
+ */
+export interface PracticeBlock extends BlockBase {
+  type: 'practice';
+  data?:
+    | { lang: 'python'; entry: string; starter: string; compare?: PracticeCompare; cases: PracticeCase[] }
+    | { lang: 'sql'; schema_sql: string; columns: string[]; starter: string; compare?: SqlPracticeCompare; cases: SqlPracticeCase[] };
+}
+
 /** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
 export interface ContentBlock {
   type: ContentType;
@@ -294,12 +328,20 @@ export interface ContentBlock {
     tables?: string[];
     solution?: ConstructorStep[];
     schema?: SchemaTableRef[];
+    lang?: 'python' | 'sql';
+    entry?: string;
+    starter?: string;
+    compare?: PracticeCompare | SqlPracticeCompare;
+    cases?: PracticeCase[] | SqlPracticeCase[];
+    /** SQL-задача: общая схема (CREATE TABLE …) и колонки результата. */
+    schema_sql?: string;
+    columns?: string[];
   };
   order?: number;
 }
 
 /** Строгая форма блока для новых компонентов и сгенерированных типов (union по type). */
-export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock | ConstructorBlock;
+export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock | ConstructorBlock | PracticeBlock;
 
 export const isCodeBlock = (b: ContentBlock): b is ContentBlock & { type: 'code' } =>
   b.type === 'code';

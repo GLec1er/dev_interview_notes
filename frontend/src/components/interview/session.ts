@@ -1,6 +1,7 @@
 import type { AIReview, MasteryLevel, Question } from '../../types';
 import type { FieldMark, PlacedField } from './constructor/schema';
 import type { PlacedStep, StepMark } from './constructor/sequence';
+import type { RunOutcome } from '../practice/task';
 import { capScore } from '../hints/ladder';
 
 /** Уровень по вопросу: ставит ИИ, сам кандидат — только если ИИ недоступен. */
@@ -22,7 +23,9 @@ export interface QuestionResult {
   hints?: number;
   /** Задание-конструктор: собранный порядок, после сдачи — балл и пометки строк. */
   build?: BuildResult;
-  /** Конструктор рядом с текстом: итог — среднее балла сборки и балла ответа. */
+  /** Задача с запуском кода: код кандидата, после сдачи — балл тестов. */
+  code?: CodeResult;
+  /** Конструктор или код рядом с текстом: итог — среднее балла сборки (тестов) и балла ответа. */
   withText?: boolean;
   /** Самооценка текстовой части, когда ИИ недоступен (в with_text `self` — итоговый уровень). */
   textSelf?: SelfMark;
@@ -75,6 +78,14 @@ export interface BuildResult {
   missing?: string[];
 }
 
+export interface CodeResult {
+  code: string;
+  /** Балл 0..10 за тесты фиксируется первой сдачей: дальше код можно чинить, но балл не меняется. */
+  score?: number;
+  /** Результат сдачи: какие тесты прошли. */
+  outcome?: RunOutcome;
+}
+
 /** Самооценка текстовой части в баллах: середина диапазона уровня. */
 export const TEXT_SELF_SCORE: Record<SelfMark, number> = { knew: 9, partial: 6, missed: 2 };
 
@@ -88,16 +99,16 @@ export const textScoreOf = (result: QuestionResult | undefined): number | undefi
  */
 export const scoreOf = (result: QuestionResult | undefined): number | undefined => {
   if (result?.withText) {
-    const build = result.build?.score;
+    const build = result.build?.score ?? result.code?.score;
     const text = textScoreOf(result);
     return build === undefined || text === undefined ? undefined : Math.floor((build + text) / 2);
   }
-  return aiScoreOf(result) ?? result?.build?.score;
+  return aiScoreOf(result) ?? result?.build?.score ?? result?.code?.score;
 };
 
 /** На вопрос ответили: есть текст, оценка или начатая сборка. */
 export const isAnswered = (result: QuestionResult | undefined) =>
-  Boolean(result?.answer?.trim() || result?.self || result?.build?.order.length || result?.build?.fields?.length);
+  Boolean(result?.answer?.trim() || result?.self || result?.build?.order.length || result?.build?.fields?.length || result?.code);
 
 export interface InterviewOptions {
   /** 0 — все подходящие вопросы. */

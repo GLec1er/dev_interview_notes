@@ -1,0 +1,115 @@
+slug: db-redis-rate-limiting
+title: "Как сделать rate limiting на Redis?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно ограничить API: не больше N запросов пользователя за минуту, причём сервисов много и они за балансировщиком. Как это сделать на Redis? Сравните fixed window, sliding window и token bucket."
+hints:
+  - "Счётчик должен быть общим для всех инстансов сервиса. Подумай, что произойдёт на стыке двух минут, если просто считать запросы «в текущей минуте»."
+  - "1. Fixed window: счётчик на окно с TTL, атомарность пары команд, всплеск на границе окон.\n2. Sliding log на Sorted Set и sliding window counter: точность против памяти.\n3. Token bucket: равномерный темп плюс допустимый всплеск, состояние в хеше.\n4. Почему нужен Lua-скрипт; что делать при недоступности Redis."
+answer:
+  - p: "Состояние лимитера держат в Redis, чтобы все инстансы сервиса видели один счётчик. **Fixed window** — `INCR` ключа с номером минуты и TTL: просто и дёшево, но на стыке окон пропускает до 2N запросов. **Sliding log** — Sorted Set с временем каждого запроса: точно, но память O(N) на пользователя. **Sliding window counter** — взвешенная сумма текущего и прошлого окна: почти точно и O(1). **Token bucket** — ведро на N жетонов, которое пополняется с постоянной скоростью: допускает короткий всплеск и задаёт средний темп. Всё, что состоит больше чем из одной команды, выполняют Lua-скриптом, иначе параллельные запросы проскочат между проверкой и записью."
+  - h: "Сравнение алгоритмов"
+  - p: |-
+      | Алгоритм | Структура Redis | Память | Точность |
+      |---|---|---|---|
+      | Fixed window | String + `INCR`, TTL | O(1) | всплеск 2N на стыке |
+      | Sliding log | Sorted Set, score = время | O(N) | точный |
+      | Sliding window counter | два счётчика | O(1) | приближённый |
+      | Token bucket | Hash: tokens, ts | O(1) | темп + всплеск |
+  - h: "Fixed window"
+  - code: |
+      -- KEYS[1] = rl:user42:<номер минуты>, ARGV[1] = лимит, ARGV[2] = окно в секундах
+      local n = redis.call("INCR", KEYS[1])
+      if n == 1 then
+        redis.call("EXPIRE", KEYS[1], ARGV[2])
+      end
+      return n <= tonumber(ARGV[1]) and 1 or 0
+    lang: text
+  - p: "`INCR` и `EXPIRE` отдельными командами из приложения — классическая ошибка: если процесс упадёт между ними, ключ останется без TTL, и пользователь окажется заблокирован навсегда. В скрипте пара атомарна. Альтернатива без Lua — `MULTI` с `INCR` и `EXPIRE ... NX` (Redis 7.0+)."
+  - h: "Sliding log и sliding window counter"
+  - p: "Sliding log хранит каждый запрос: `ZREMRANGEBYSCORE key 0 <now − окно>` выбрасывает старые, `ZCARD` считает оставшиеся, `ZADD key now <id>` добавляет новый, `EXPIRE` подчищает ключ. Это честное окно «последние 60 секунд», но при лимите 10 000 в час на пользователя память растёт пропорционально. Sliding window counter хранит только два счётчика и оценивает: `prev × (1 − доля прошедшей части текущего окна) + curr`. Так делают Cloudflare и многие API-шлюзы: ошибка мала, если трафик внутри окна распределён равномерно."
+  - h: "Token bucket"
+  - code: |
+      -- KEYS[1] = bucket:user42; ARGV: capacity, rate (жетонов/с), now (мс)
+      local cap, rate, now = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+      local s = redis.call("HMGET", KEYS[1], "tokens", "ts")
+      local tokens = tonumber(s[1]) or cap
+      local ts = tonumber(s[2]) or now
+      tokens = math.min(cap, tokens + (now - ts) / 1000 * rate)
+      local allowed = 0
+      if tokens >= 1 then
+        tokens = tokens - 1
+        allowed = 1
+      end
+      redis.call("HSET", KEYS[1], "tokens", tokens, "ts", now)
+      redis.call("PEXPIRE", KEYS[1], math.ceil(cap / rate * 1000))
+      return allowed
+    lang: text
+  - p: "Время лучше брать на сервере (`redis.call('TIME')`) или передавать с одних и тех же часов: при расхождении часов у инстансов приложения ведро будет пополняться неравномерно. Ведро проще, чем лог, объяснять клиентам: «в среднем 5 в минуту, но можно сразу 5 подряд»."
+  - h: "Симуляция: всплеск на стыке окон"
+  - p: "Лимит 5 запросов за 60 секунд. Пользователь шлёт 5 запросов в конце первой минуты, 5 в начале второй и один через минуту. Функции повторяют логику Redis-структур в памяти, чтобы пример запускался без сервера:"
+  - code: |
+      from collections import deque
+
+      LIMIT, WINDOW = 5, 60.0  # не больше 5 запросов за 60 секунд
+
+
+      def fixed_window(times):
+          counters = {}                     # аналог INCR rl:<user>:<номер окна>
+          result = []
+          for t in times:
+              window = int(t // WINDOW)
+              counters[window] = counters.get(window, 0) + 1
+              result.append(counters[window] <= LIMIT)
+          return result
+
+
+      def sliding_log(times):
+          log = deque()                     # аналог Sorted Set: score = время запроса
+          result = []
+          for t in times:
+              while log and log[0] <= t - WINDOW:   # ZREMRANGEBYSCORE старше окна
+                  log.popleft()
+              ok = len(log) < LIMIT                 # ZCARD
+              if ok:
+                  log.append(t)                     # ZADD только принятых
+              result.append(ok)
+          return result
+
+
+      def token_bucket(times, rate=LIMIT / WINDOW, capacity=LIMIT):
+          tokens, last = float(capacity), None  # в Redis: HSET bucket tokens ts
+          result = []
+          for t in times:
+              if last is not None:
+                  tokens = min(capacity, tokens + (t - last) * rate)
+              last = t
+              ok = tokens >= 1
+              if ok:
+                  tokens -= 1
+              result.append(ok)
+          return result
+
+
+      # 5 запросов в конце первой минуты и 5 в начале второй: всплеск на стыке окон
+      times = [55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 120]
+      for name, algo in [("fixed", fixed_window), ("sliding", sliding_log),
+                         ("bucket", token_bucket)]:
+          marks = "".join("+" if ok else "-" for ok in algo(times))
+          print(f"{name:<8} {marks}  принято {marks.count('+')}")
+    lang: python
+    runnable: true
+    expect: |-
+      fixed    +++++++++++  принято 11
+      sliding  +++++-----+  принято 6
+      bucket   +++++-----+  принято 6
+  - p: "Fixed window пропустил 10 запросов за 10 секунд: секунды 55–59 попали в одно окно, 60–64 — в следующее. Скользящее окно и ведро отклонили второй всплеск и снова пустили запрос через минуту."
+  - warning: "Подводные камни:\n- Ключ лимитера должен включать то, что ограничиваем: пользователя, API-ключ или IP плюс маршрут. Лимит только по IP режет всех за одним NAT.\n- Отвечайте `429 Too Many Requests` с заголовком `Retry-After`, иначе клиенты будут долбить без паузы.\n- Решите заранее, что делать при недоступности Redis: fail-open (пропускать, сервис жив, но без защиты) или fail-closed (отказывать). Для защиты от злоупотреблений обычно fail-open с локальным лимитом в памяти.\n- В Redis Cluster все ключи одного скрипта должны быть в одном слоте: для sliding window counter используйте hash tag `rl:{user42}:...`.\n- Горячий ключ одного крупного клиента нагружает один узел; при очень большом трафике лимит считают локально и периодически синхронизируют."
+  - info: "Что ещё спросят на собеседовании:\n- Чем token bucket отличается от leaky bucket (выравнивание выходного потока очередью)?\n- Где ставить лимитер: в API-шлюзе (nginx `limit_req`, Envoy) или в коде сервиса?\n- Как ограничить «стоимость» запроса, а не их число (списывать несколько жетонов)?\n- Как протестировать лимитер, не дожидаясь реального времени (подставные часы, как в симуляции)?"
+sources:
+  - https://redis.io/glossary/rate-limiting/
+  - https://redis.io/docs/latest/commands/incr/
+  - https://redis.io/docs/latest/develop/interact/programmability/eval-intro/
+  - https://blog.cloudflare.com/counting-things-a-lot-of-different-things/

@@ -21,6 +21,8 @@ import { MASTERY_LABEL, MASTERY_LEVELS, useMasteryColor } from '../../components
 import type { MasteryLevel } from '../../types';
 import { isUuid, useCategories, useQuestionDetail } from '../../queries/questions';
 import { ContentRendererQuestion } from '../../components/ContentRendererQuestion';
+import { PracticeSection } from '../../components/practice/PracticeSection';
+import { findPracticeTask } from '../../components/practice/task';
 import { ConfirmDialog, PageHeader } from '../../components/ui';
 import { collectOutline } from '../../components/contentOutline';
 import { layout, radius, useTokens, wideFrame } from '../../theme/tokens';
@@ -64,6 +66,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const detail = useQuestionDetail(slugOrId);
   const question = detail.data ?? null;
   const answers = useMemo(() => question?.answers ?? [], [question]);
+  const practiceTask = useMemo(() => findPracticeTask(question?.content), [question]);
   const categories = useCategories({ includeInactive: true }).data ?? [];
   const category = question?.category ?? categories.find((cat) => cat.id === question?.category_id) ?? null;
   const prevSlug = question?.prev_slug ?? question?.prev_id ?? null;
@@ -358,6 +361,15 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
               </Typography>
               <ContentRendererQuestion blocks={question.content} />
             </Box>
+
+            {practiceTask && (
+              <PracticeSection
+                task={practiceTask}
+                slug={question.slug ?? question.id}
+                canMarkPassed={!actionProps.completionLoading && (level !== 'passed' || due)}
+                onMarkPassed={() => handleSetLevel('passed')}
+              />
+            )}
 
             <AnswersSection
               answers={answers}

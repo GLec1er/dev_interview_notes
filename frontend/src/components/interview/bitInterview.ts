@@ -90,6 +90,48 @@ export const buildQuestionLine = (index: number, total: number, revisit: boolean
   };
 };
 
+/** Задача с кодом: две части — функция (или SQL-запрос) на тестах и объяснение подхода. */
+export const codeQuestionLine = (index: number, total: number, revisit: boolean, lang: 'python' | 'sql' = 'python'): Line => {
+  const head = `Вопрос ${index + 1} из ${total}.`;
+  if (revisit) return { tone: 'calm', text: `${head} ${lang === 'sql' ? 'Возвращаемся к запросу.' : 'Возвращаемся к коду.'}` };
+  if (lang === 'sql') {
+    return {
+      tone: 'focus',
+      text: `${head} ${pickLine('sql:start', [
+        'Пишем SQL! Запрос проверят на нескольких наборах данных, потом объясни, почему он верный. Итог — среднее.',
+        'Задача с базой: «Запустить» гоняет пример сколько угодно, «Сдать код» — один раз на все наборы данных.',
+      ])}`,
+    };
+  }
+  return {
+    tone: 'focus',
+    text: `${head} ${pickLine('code:start', [
+      'Пишем код! Функцию проверят тесты, потом объясни подход и сложность. Итог — среднее.',
+      'Задача с редактором: «Запустить» гоняет примеры сколько угодно, «Сдать код» — один раз на все тесты.',
+    ])}`,
+  };
+};
+
+export const CODE_SILENCE_LINES = [
+  'Начни с простого решения, которое проходит примеры, — оптимизировать будем потом.',
+  'Проговори себе вход и выход функции. Какой краевой случай самый коварный?',
+  '«Запустить» ничего не стоит: прогоняй примеры, сколько нужно.',
+];
+
+export const SQL_SILENCE_LINES = [
+  'Начни с запроса, который даёт пример, — потом подумай про NULL, дубликаты и пустые таблицы.',
+  'Какие колонки в ответе и сколько строк должно выйти? С этого удобно начать.',
+  '«Запустить» ничего не стоит: смотри, что вернул запрос, и поправляй.',
+];
+
+/** Код сдан: балл по тестам. */
+export const codeLine = (score: number, passed: number, total: number): Line =>
+  passed === total
+    ? { tone: 'cheer', text: `Все ${total} тестов прошли — ${score}/10! Теперь объясни, почему это работает и сколько стоит.` }
+    : score >= 5
+      ? { tone: 'focus', text: `Тесты ${passed} из ${total}, ${score}/10. В объяснении скажи, какой случай упустил.` }
+      : { tone: 'fire', text: `Тесты ${passed} из ${total}. Не беда: объясни идею — за неё тоже баллы.` };
+
 export const BUILD_SILENCE_LINES = [
   'С чего начинается алгоритм? Найди блок, который нужен до цикла.',
   'Тело цикла сдвигается вправо: кнопка с отступом или Alt+→.',
@@ -121,8 +163,8 @@ export const buildLine = (score: number, kind: ConstructorKind = 'sequence'): Li
         : { tone: 'fire', text: `${score}/10. Открой эталон и пройди алгоритм по шагам, потом соберём ещё раз.` };
 
 /** Обе части задания с текстом оценены: итог — среднее. */
-export const combinedLine = (score: number, build: number, text: number, kind: ConstructorKind = 'sequence'): Line => {
-  const parts = `${kind === 'schema' ? 'Схема' : 'Сборка'} ${build}, объяснение ${text}`;
+export const combinedLine = (score: number, build: number, text: number, kind: ConstructorKind | 'code' = 'sequence'): Line => {
+  const parts = `${kind === 'code' ? 'Тесты' : kind === 'schema' ? 'Схема' : 'Сборка'} ${build}, объяснение ${text}`;
   return score >= STRONG_SCORE
     ? { tone: 'cheer', text: `Итог ${score}/10. ${parts} — так и отвечают на собеседовании.` }
     : score >= 5

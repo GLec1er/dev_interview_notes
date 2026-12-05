@@ -69,3 +69,16 @@ answer:
 sources:
   - https://leetcode.com/problems/climbing-stairs/
   - https://en.wikipedia.org/wiki/Dynamic_programming
+practice:
+  entry: climb
+  starter: |
+    def climb(n):
+        """Число способов подняться на n ступенек шагами по 1 или 2 (n ≥ 1)."""
+        pass
+  cases:
+  - {args: [2], expected: 2, example: true}
+  - {args: [3], expected: 3, example: true}
+  - {args: [1], expected: 1}
+  - {args: [5], expected: 8}
+  - {args: [10], expected: 89}
+  - {args: [45], expected: 1836311903}
