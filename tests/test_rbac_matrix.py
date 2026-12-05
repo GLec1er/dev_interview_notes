@@ -57,6 +57,7 @@ MATRIX = {
     ("GET", "/api/v1/me/streak"): (401, 200, 200),
     ("PUT", "/api/v1/me/daily-goal"): (401, 422, 422),
     ("POST", "/api/v1/questions/{question_id}/ai-review"): (401, 422, 422),
+    ("POST", "/api/v1/ai-reviews/{review_id}/follow-up"): (401, 422, 422),
     ("GET", "/api/v1/admin/ai-settings"): (401, 403, 200),
     ("PUT", "/api/v1/admin/ai-settings"): (401, 403, 200),
     ("POST", "/api/v1/admin/ai-settings/test"): (401, 403, 200),

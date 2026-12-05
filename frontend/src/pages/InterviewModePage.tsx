@@ -34,6 +34,7 @@ import { GradeScale } from '../components/interview/GradeScale';
 import { QuestionSteps } from '../components/interview/QuestionSteps';
 import { ScoreBadge } from '../components/interview/ScoreBadge';
 import {
+  aiScoreOf,
   buildPlan,
   DEFAULT_OPTIONS,
   isAnswered,
@@ -90,12 +91,14 @@ interface QuestionViewProps {
   question: Question;
   result: QuestionResult | undefined;
   onChange: (patch: Partial<QuestionResult>) => void;
+  /** Уточняющие вопросы ИИ включены в настройках собеседования. */
+  followUps: boolean;
 }
 
 /** Пауза без ответа, после которой Бит подсказывает, с чего начать. */
 const SILENCE_MS = 45_000;
 
-const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
+const QuestionView = ({ question, result, onChange, followUps }: QuestionViewProps) => {
   const { c } = useTokens();
   const card = useInterviewCard(question.id);
   const ai = useAIReviewStatus();
@@ -119,7 +122,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         <DifficultyChip difficulty={question.difficulty} />
         {question.category?.name && <CategoryChip name={question.category.name} />}
         {task && <Chip size="small" variant="outlined" label="Конструктор" />}
-        {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
+        {result?.review && !result.withText && <Chip size="small" label={`ИИ: ${aiScoreOf(result)}/10`} />}
         {result?.build?.score !== undefined && <Chip size="small" label={`${task?.kind === 'schema' ? 'Схема' : 'Сборка'}: ${result.build.score}/10`} />}
       </Stack>
 
@@ -161,6 +164,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
           answerBlocks={card.data?.answers?.[0]?.content}
           answersLoading={card.isPending}
           answersFailed={card.isError}
+          followUps={followUps}
           hints={card.data?.hints ?? question.hints}
         />
       )}
@@ -397,6 +401,7 @@ export const InterviewFlow = ({
             question={currentQuestion}
             result={currentResult}
             onChange={(patch) => updateResult(currentQuestion.id, patch)}
+            followUps={session?.options.followUps ?? true}
           />
           <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ mt: 3 }}>
             <Button

@@ -33,10 +33,11 @@ import { radius, useTokens } from '../../theme/tokens';
 import type { AIReview, AIReviewStatus, ContentBlock } from '../../types';
 import { ScoreBadge } from './ScoreBadge';
 import { scoreLabel } from './score';
-import { LEVEL_TO_SELF, SELF_TO_LEVEL, type QuestionResult, type SelfMark } from './session';
+import { hasOpenFollowUp, LEVEL_TO_SELF, SELF_TO_LEVEL, type QuestionResult, type SelfMark } from './session';
 import { appendDictation, useSpeechRecognition } from './useSpeechRecognition';
 import { bitSay, holdBitMood } from '../ui/bitVoice';
-import { DICTATION_LINE, REVIEW_FAILED, revealLine, reviewLine, selfLine } from './bitInterview';
+import { DICTATION_LINE, REVIEW_FAILED, revealLine, reviewFollowUpLine, reviewLine, selfLine } from './bitInterview';
+import { FollowUpThread } from './FollowUpThread';
 import { HintCards } from '../hints/HintLadder';
 import { capLevel, HINT_SCORE_CAP, MAX_HINTS, withHints } from '../hints/ladder';
 import { hintLine } from '../hints/bitHints';
@@ -60,7 +61,7 @@ const ReviewList = ({ title, items, color }: { title: string; items: string[]; c
     </Box>
   ) : null;
 
-export const ReviewCard = ({ review, stale }: { review: AIReview; stale: boolean }) => {
+export const ReviewCard = ({ review, stale, threaded = false }: { review: AIReview; stale: boolean; threaded?: boolean }) => {
   const { c } = useTokens();
   const [showImproved, setShowImproved] = useState(false);
   return (
@@ -94,7 +95,7 @@ export const ReviewCard = ({ review, stale }: { review: AIReview; stale: boolean
         <ReviewList title="Сильные стороны" items={review.strengths} color={c.success} />
         <ReviewList title="Чего не хватает" items={review.gaps} color={c.warning} />
         <ReviewList title="Ошибки" items={review.mistakes} color={c.danger} />
-        {review.follow_up && (
+        {review.follow_up && !threaded && (
           <Box sx={{ p: 1.5, borderLeft: `3px solid ${c.accent}`, backgroundColor: c.accentSoft, borderRadius: '4px' }}>
             <Typography variant="overline" component="h3" sx={{ color: c.accent, display: 'block', lineHeight: 1.6 }}>
               Уточняющий вопрос интервьюера
@@ -181,6 +182,8 @@ interface AnswerPanelProps {
   /** Подпись и подсказка поля ответа. */
   label?: string;
   placeholder?: string;
+  /** Уточняющие вопросы ИИ после проверки (выключаются в настройках собеседования). */
+  followUps?: boolean;
 }
 
 /**
@@ -201,6 +204,7 @@ export const AnswerPanel = ({
   part = false,
   label = 'Ваш ответ',
   placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
+  followUps = false,
 }: AnswerPanelProps) => {
   const { c } = useTokens();
   const masteryColor = useMasteryColor();
@@ -270,10 +274,12 @@ export const AnswerPanel = ({
       { questionId, answer: text, ...hintsArg },
       {
         onSuccess: (data) => {
-          const line = reviewLine(data.score);
+          // уточнения — только у самостоятельного вопроса: у части конструктора итог считает сборка
+          const ask = followUps && !part && data.follow_up ? data.follow_up : '';
+          const line = ask ? reviewFollowUpLine(data.score, ask) : reviewLine(data.score);
           bitSay(line.text, line.tone);
           const level = levelFromScore(data.score);
-          onChange({ review: data, reviewedAnswer: text, self: LEVEL_TO_SELF[level] });
+          onChange({ review: data, reviewedAnswer: text, self: LEVEL_TO_SELF[level], followUps: ask ? [{ question: ask }] : undefined });
           if (!part) setMastery.mutate({ id: questionId, level, ...hintsArg });
         },
         onError: () => bitSay(REVIEW_FAILED.text, REVIEW_FAILED.tone),
@@ -292,6 +298,8 @@ export const AnswerPanel = ({
     bitSay(line.text, line.tone, { move: 'shake' });
   };
   const referenceFree = graded || revealed;
+  // пока интервьюер ждёт ответа на уточнение, эталон закрыт: на собеседовании его не подсмотреть
+  const followUpOpen = !part && hasOpenFollowUp(result);
 
   const takeHint = () => {
     const next = hintsTaken + 1;
@@ -386,7 +394,8 @@ export const AnswerPanel = ({
             variant={referenceFree ? 'outlined' : 'text'}
             color={referenceFree ? 'primary' : 'inherit'}
             onClick={() => (referenceFree ? setShowReference((v) => !v) : setConfirmReveal(true))}
-            disabled={review.isPending}
+            disabled={review.isPending || (followUpOpen && !showReference)}
+            title={followUpOpen && !showReference ? 'Сначала ответьте на уточняющий вопрос' : undefined}
             startIcon={showReference ? <VisibilityOffIcon /> : referenceFree ? <VisibilityIcon /> : <FlagIcon />}
             aria-expanded={showReference}
             sx={referenceFree ? undefined : { color: c.textMuted }}
@@ -412,7 +421,29 @@ export const AnswerPanel = ({
           {aiReviewErrorMessage(review.error)}
         </Alert>
       )}
-      {result?.review && <ReviewCard review={result.review} stale={result.reviewedAnswer !== undefined && result.reviewedAnswer !== answer.trim()} />}
+      {result?.review && (
+        <ReviewCard
+          review={result.review}
+          stale={result.reviewedAnswer !== undefined && result.reviewedAnswer !== answer.trim()}
+          threaded={Boolean(result.followUps?.length)}
+        />
+      )}
+      {result?.review && result.followUps?.length && !part ? (
+        <FollowUpThread
+          key={result.review.review_id}
+          reviewId={result.review.review_id}
+          mainScore={result.review.score}
+          hints={result.review.hints ?? 0}
+          reviewedAnswer={result.reviewedAnswer ?? answer.trim()}
+          entries={result.followUps}
+          aiEnabled={Boolean(ai?.enabled)}
+          onChange={(entries, final) => {
+            const level = levelFromScore(final);
+            onChange({ followUps: entries, self: LEVEL_TO_SELF[level] });
+            setMastery.mutate({ id: questionId, level, ...(result.review?.hints ? { hints: result.review.hints } : {}) });
+          }}
+        />
+      ) : null}
 
       {showReference && !part && <ReferenceAnswer blocks={answerBlocks} loading={answersLoading} failed={answersFailed} />}
 

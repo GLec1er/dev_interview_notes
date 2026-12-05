@@ -14,7 +14,7 @@ import { radius, useTokens } from '../../theme/tokens';
 import type { Question } from '../../types';
 import { ScoreBadge } from './ScoreBadge';
 import { useScoreColors } from './score';
-import { type InterviewSession, type Outcome, scoreOf, STRONG_SCORE, summarize } from './session';
+import { followUpScores, hasOpenFollowUp, type InterviewSession, type Outcome, scoreOf, STRONG_SCORE, summarize } from './session';
 import { formatElapsed } from './time';
 import { hintsText } from '../hints/ladder';
 
@@ -106,6 +106,8 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                 </Typography>
                 <Typography variant="caption" component="div" sx={{ color: label.color }}>
                   {label.text}
+                  {followUpScores(result).length > 0 && ` · с уточнениями (${followUpScores(result).join(', ')})`}
+                  {hasOpenFollowUp(result) && ' · уточнение без ответа'}
                   {result?.revealed && scoreOf(result) === undefined
                     ? ' · подсмотрен эталон'
                     : result?.withText && scoreOf(result) !== undefined
