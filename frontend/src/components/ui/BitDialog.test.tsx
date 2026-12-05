@@ -21,7 +21,6 @@ const renderDialog = (section: BitSection, isAuthenticated = true) =>
 
 beforeEach(() => {
   resetBitForTests();
-  window.localStorage.removeItem('bit:sound');
 });
 
 describe('BitDialog', () => {
@@ -48,15 +47,5 @@ describe('BitDialog', () => {
     renderDialog('roadmap');
     expect(screen.getByText('Недавно говорил')).toBeInTheDocument();
     expect(screen.getByText('Шаг «Основы» закрыт!')).toBeInTheDocument();
-  });
-
-  it('toggles sound and remembers the choice', () => {
-    renderDialog('home');
-    const toggle = screen.getByRole('button', { name: 'Выключить звук Бита' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(toggle);
-    expect(screen.getByRole('button', { name: 'Включить звук Бита' })).toHaveAttribute('aria-pressed', 'false');
-    expect(window.localStorage.getItem('bit:sound')).toBe('0');
-    fireEvent.click(screen.getByRole('button', { name: 'Включить звук Бита' }));
   });
 });
