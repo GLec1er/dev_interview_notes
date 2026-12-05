@@ -1,6 +1,7 @@
 """Собеседование «как в компании X на грейд Y»: подбор вопросов, ответы, отчёт, история."""
 
 import random
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.db.models.ai_review import AIReview
@@ -179,6 +180,7 @@ async def test_report_uses_server_side_ai_score_with_follow_ups_and_self_marks(
                 model="m",
                 status="completed",
                 score=4,
+                created_at=datetime(2026, 12, 5, 10, 0, 1, tzinfo=UTC),
                 follow_up="Почему не хеш-таблица?",
             ),
             AIReview(
@@ -189,6 +191,7 @@ async def test_report_uses_server_side_ai_score_with_follow_ups_and_self_marks(
                 model="m",
                 status="skipped",
                 score=0,
+                created_at=datetime(2026, 12, 5, 10, 0, 2, tzinfo=UTC),
             ),
         ]
     )
