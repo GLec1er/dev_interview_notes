@@ -66,3 +66,61 @@ sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
 - https://en.wikipedia.org/wiki/Pareto_principle
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE customer_revenue (
+      customer text NOT NULL,
+      revenue  numeric NOT NULL
+    );
+  columns: [customer, revenue, share_before_pct]
+  starter: |
+    -- Клиенты по revenue по убыванию, при равной выручке — по customer.
+    -- Клиент входит в набор, пока сумма выручки всех клиентов ПЕРЕД ним в этом порядке
+    -- строго меньше 80% общей выручки.
+    -- Колонки: customer, revenue, share_before_pct = round(100 * сумма_до_клиента / общая, 1).
+    -- При нулевой общей выручке набор пуст. Порядок строк — тот же, что выше.
+    WITH ranked AS (
+      SELECT customer, revenue,
+             sum(revenue) OVER (ORDER BY revenue DESC, customer) AS running,
+             sum(revenue) OVER () AS total
+      FROM customer_revenue
+    )
+    SELECT customer, revenue,
+           round(100 * (running - revenue) / NULLIF(total, 0), 1) AS share_before_pct
+    FROM ranked
+    WHERE running <= 0.8 * total
+    ORDER BY revenue DESC, customer;
+  solution: |
+    WITH ranked AS (
+      SELECT customer, revenue,
+             sum(revenue) OVER (ORDER BY revenue DESC, customer) AS running,
+             sum(revenue) OVER () AS total
+      FROM customer_revenue
+    )
+    SELECT customer, revenue,
+           round(100 * (running - revenue) / NULLIF(total, 0), 1) AS share_before_pct
+    FROM ranked
+    WHERE (running - revenue) < 0.8 * total
+    ORDER BY revenue DESC, customer;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customer_revenue VALUES
+        ('a', 500), ('b', 300), ('c', 100), ('d', 60), ('e', 40), ('f', 0);
+    expected: [[a, 500, 0.0], [b, 300, 50.0]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO customer_revenue VALUES ('x', 799), ('y', 1), ('z', 200);
+    expected: [[x, 799, 0.0], [z, 200, 79.9]]
+  - setup: |
+      INSERT INTO customer_revenue VALUES ('b', 400), ('c', 200), ('a', 400);
+    expected: [[a, 400, 0.0], [b, 400, 40.0]]
+  - setup: |
+      INSERT INTO customer_revenue VALUES ('solo', 42);
+    expected: [[solo, 42, 0.0]]
+  - setup: |
+      INSERT INTO customer_revenue VALUES ('p', 0), ('q', 0);
+    expected: []

@@ -53,3 +53,48 @@ answer:
 - info: "Пользователи без единой строки в `membership` в результат не попадают, но им и не положено: у них нет ни A, ни B. Если нужно отчитаться по всей аудитории (например, «нет ни одного сервиса»), берите ведущей таблицу пользователей и LEFT JOIN. Уточняющие вопросы интервьюера: как найти пользователей с A, но без B (`bool_or(A) AND NOT coalesce(bool_or(B), false)`); как обобщить на «ровно k из списка сервисов»."
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE membership (
+      user_id int NOT NULL,
+      service text
+    );
+  columns: [user_id]
+  starter: |
+    -- Пользователи, у которых есть ровно один из сервисов 'A' и 'B' (не оба и не ни одного).
+    -- Другие сервисы игнорируются, NULL — не A и не B, дубликаты разрешены.
+    -- Порядок строк: по user_id.
+    SELECT user_id
+    FROM membership
+    GROUP BY user_id
+    HAVING count(DISTINCT service) = 1
+    ORDER BY user_id;
+  solution: |
+    SELECT user_id
+    FROM membership
+    GROUP BY user_id
+    HAVING coalesce(bool_or(service = 'A'), false)
+        <> coalesce(bool_or(service = 'B'), false)
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO membership VALUES
+        (1, 'A'), (1, 'A'), (2, 'A'), (2, 'B'),
+        (3, 'B'), (3, NULL), (4, NULL), (5, 'C');
+    expected: [[1], [3]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO membership VALUES (1, 'C'), (2, NULL), (3, 'C'), (3, 'D');
+    expected: []
+  - setup: |
+      INSERT INTO membership VALUES
+        (1, 'A'), (1, 'C'), (2, 'B'), (2, 'B'), (2, NULL),
+        (3, 'A'), (3, 'B'), (3, 'B');
+    expected: [[1], [2]]
+  - setup: |
+      INSERT INTO membership VALUES (1, 'a'), (2, 'A'), (2, 'b');
+    expected: [[2]]

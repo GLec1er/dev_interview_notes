@@ -65,3 +65,45 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-comparison.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE a (
+      id     int PRIMARY KEY,
+      region text
+    );
+    CREATE TABLE b (
+      region text,
+      mgr    text NOT NULL
+    );
+  columns: [id, mgr]
+  starter: |
+    -- Каждая строка a и менеджер из b с тем же регионом; NULL-регион
+    -- совпадает с NULL-регионом. Нет пары — mgr = '-'.
+    -- Если подходящих строк в b несколько — по строке на каждую. Порядок не важен.
+    SELECT a.id, coalesce(b.mgr, '-') AS mgr
+    FROM a
+    LEFT JOIN b ON a.region = b.region;
+  solution: |
+    SELECT a.id, coalesce(b.mgr, '-') AS mgr
+    FROM a
+    LEFT JOIN b ON a.region IS NOT DISTINCT FROM b.region;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO a VALUES (1, 'eu'), (2, NULL), (3, 'us');
+      INSERT INTO b VALUES ('eu', 'kim'), (NULL, 'unassigned'), ('asia', 'lee');
+    expected: [[1, kim], [2, unassigned], [3, '-']]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO a VALUES (1, NULL), (2, 'eu');
+    expected: [[1, '-'], [2, '-']]
+  - setup: |
+      INSERT INTO a VALUES (1, NULL), (2, 'eu');
+      INSERT INTO b VALUES (NULL, 'x'), (NULL, 'y'), ('eu', 'kim');
+    expected: [[1, x], [1, y], [2, kim]]
+  - setup: |
+      INSERT INTO a VALUES (1, ''), (2, NULL);
+      INSERT INTO b VALUES ('', 'empty'), (NULL, 'unknown');
+    expected: [[1, empty], [2, unknown]]

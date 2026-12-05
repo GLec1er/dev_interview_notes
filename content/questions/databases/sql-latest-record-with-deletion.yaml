@@ -76,3 +76,66 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE revisions (
+      item_id int NOT NULL,
+      id      int PRIMARY KEY,
+      ts      int NOT NULL,
+      deleted boolean NOT NULL,
+      value   text
+    );
+  columns: [item_id, value]
+  starter: |
+    -- Для каждого item_id — value его последней версии по (ts, id): больший ts позже,
+    -- при равном ts позже версия с большим id.
+    -- Если последняя версия — удаление (deleted), объект не выводить.
+    -- NULL в value действующей версии — обычное значение, его выводить.
+    -- Порядок строк: по item_id.
+    WITH ranked AS (
+      SELECT *,
+             row_number() OVER (PARTITION BY item_id ORDER BY ts DESC, id DESC) AS rn
+      FROM revisions
+      WHERE NOT deleted
+    )
+    SELECT item_id, value
+    FROM ranked
+    WHERE rn = 1
+    ORDER BY item_id;
+  solution: |
+    WITH ranked AS (
+      SELECT *,
+             row_number() OVER (PARTITION BY item_id ORDER BY ts DESC, id DESC) AS rn
+      FROM revisions
+    )
+    SELECT item_id, value
+    FROM ranked
+    WHERE rn = 1 AND NOT deleted
+    ORDER BY item_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO revisions VALUES
+        (1, 1, 1, false, 'A'), (1, 2, 2, true, NULL),
+        (2, 3, 1, true, NULL), (2, 4, 2, false, 'B'),
+        (3, 5, 1, false, NULL),
+        (4, 6, 1, false, 'X'), (4, 7, 1, true, NULL);
+    expected: [[2, B], [3, null]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO revisions VALUES
+        (5, 20, 3, false, 'новое'), (5, 10, 3, false, 'старое'), (5, 30, 1, false, 'древнее');
+    expected: [[5, новое]]
+  - setup: |
+      INSERT INTO revisions VALUES
+        (1, 1, 1, false, 'A'), (1, 2, 5, true, NULL), (1, 3, 2, false, 'B'),
+        (2, 4, 1, true, NULL);
+    expected: []
+  - setup: |
+      INSERT INTO revisions VALUES
+        (1, 1, 10, false, 'v1'), (1, 2, 20, true, NULL), (1, 3, 30, false, 'v3'),
+        (2, 9, 7, false, NULL), (2, 8, 7, false, 'x');
+    expected: [[1, v3], [2, null]]

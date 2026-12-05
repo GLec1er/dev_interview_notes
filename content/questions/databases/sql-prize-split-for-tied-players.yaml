@@ -60,3 +60,73 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE scores (player text PRIMARY KEY, pts int NOT NULL);
+    CREATE TABLE prizes (place int PRIMARY KEY, amount numeric NOT NULL);
+  columns: [player, pts, place, prize]
+  starter: |
+    -- Места по pts по убыванию; игроки с равными очками занимают одно место (номер первой
+    -- позиции группы), а следующие места пропускаются (90, 80, 80, 70 → 1, 2, 2, 4).
+    -- Группа с равными очками делит поровну сумму призов всех позиций, которые она занимает;
+    -- позиции без строки в prizes дают 0.
+    -- Колонки: player, pts, place, prize = round(доля, 2), 0 если призов нет.
+    -- Порядок строк: по place, затем по player.
+    WITH ranked AS (
+      SELECT player, pts,
+             rank() OVER (ORDER BY pts DESC) AS place,
+             count(*) OVER (PARTITION BY pts) AS tied
+      FROM scores
+    )
+    SELECT r.player, r.pts, r.place,
+           coalesce(round(avg(p.amount), 2), 0) AS prize
+    FROM ranked r
+    LEFT JOIN prizes p ON p.place BETWEEN r.place AND r.place + r.tied - 1
+    GROUP BY r.player, r.pts, r.place, r.tied
+    ORDER BY r.place, r.player;
+  solution: |
+    WITH ranked AS (
+      SELECT player, pts,
+             rank() OVER (ORDER BY pts DESC) AS place,
+             count(*) OVER (PARTITION BY pts) AS tied
+      FROM scores
+    )
+    SELECT r.player, r.pts, r.place,
+           coalesce(round(sum(p.amount) / r.tied, 2), 0) AS prize
+    FROM ranked r
+    LEFT JOIN prizes p ON p.place BETWEEN r.place AND r.place + r.tied - 1
+    GROUP BY r.player, r.pts, r.place, r.tied
+    ORDER BY r.place, r.player;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO scores VALUES ('ann', 90), ('bob', 80), ('cat', 80), ('dan', 80),
+        ('eve', 70), ('fox', 70), ('gus', 50);
+      INSERT INTO prizes VALUES (1, 100), (2, 60), (3, 30), (4, 10), (5, 8);
+    expected:
+    - [ann, 90, 1, 100.00]
+    - [bob, 80, 2, 33.33]
+    - [cat, 80, 2, 33.33]
+    - [dan, 80, 2, 33.33]
+    - [eve, 70, 5, 4.00]
+    - [fox, 70, 5, 4.00]
+    - [gus, 50, 7, 0]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO scores VALUES ('a', 10), ('b', 5);
+    expected: [[a, 10, 1, 0], [b, 5, 2, 0]]
+  - setup: |
+      INSERT INTO scores VALUES ('d', 50), ('c', 50), ('b', 50), ('a', 50);
+      INSERT INTO prizes VALUES (1, 100), (2, 50);
+    expected: [[a, 50, 1, 37.50], [b, 50, 1, 37.50], [c, 50, 1, 37.50], [d, 50, 1, 37.50]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', 90), ('b', 80), ('x', 80), ('c', 70);
+      INSERT INTO prizes VALUES (1, 40), (2, 30), (3, 20), (4, 10);
+    expected: [[a, 90, 1, 40], [b, 80, 2, 25], [x, 80, 2, 25], [c, 70, 4, 10]]
+  - setup: |
+      INSERT INTO scores VALUES ('solo', 5);
+      INSERT INTO prizes VALUES (1, 7), (2, 3);
+    expected: [[solo, 5, 1, 7]]

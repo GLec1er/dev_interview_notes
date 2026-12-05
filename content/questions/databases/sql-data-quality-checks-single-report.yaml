@@ -84,3 +84,117 @@ sources:
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE customers (id int, email text);
+    CREATE TABLE orders (id int, customer_id int, amount numeric, created_at date);
+  columns: [check_name, bad_rows]
+  starter: |
+    -- Ровно шесть строк «название проверки, число плохих строк» (ноль нарушений — значение 0):
+    --   amount_is_null                — amount IS NULL;
+    --   amount_not_positive           — amount <= 0;
+    --   created_after_cutoff          — created_at позже 2024-06-30;
+    --   customer_id_is_null           — customer_id IS NULL;
+    --   orphan_customer_id            — customer_id не NULL, но такого id нет в customers
+    --                                   (в customers.id тоже бывает NULL);
+    --   duplicate_order_id_extra_rows — лишние строки из-за повторов id: группа из k строк даёт k - 1.
+    -- Порядок строк: по check_name.
+    SELECT 'amount_is_null' AS check_name, count(*) FILTER (WHERE amount IS NULL) AS bad_rows FROM orders
+    UNION ALL
+    SELECT 'amount_not_positive', count(*) FILTER (WHERE amount <= 0) FROM orders
+    UNION ALL
+    SELECT 'created_after_cutoff', count(*) FILTER (WHERE created_at > DATE '2024-06-30') FROM orders
+    UNION ALL
+    SELECT 'customer_id_is_null', count(*) FILTER (WHERE customer_id IS NULL) FROM orders
+    UNION ALL
+    SELECT 'orphan_customer_id', count(*) FROM orders
+    WHERE customer_id NOT IN (SELECT id FROM customers)
+    UNION ALL
+    SELECT 'duplicate_order_id_extra_rows', sum(cnt - 1)
+    FROM (SELECT count(*) AS cnt FROM orders GROUP BY id HAVING count(*) > 1) g
+    ORDER BY 1;
+  solution: |
+    WITH one_pass AS (
+      SELECT count(*) FILTER (WHERE amount IS NULL)                  AS amount_null,
+             count(*) FILTER (WHERE amount <= 0)                     AS amount_le_0,
+             count(*) FILTER (WHERE created_at > DATE '2024-06-30')  AS after_cutoff,
+             count(*) FILTER (WHERE customer_id IS NULL)             AS customer_null
+      FROM orders
+    ),
+    orphans AS (
+      SELECT count(*) AS n
+      FROM orders o
+      WHERE o.customer_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM customers c WHERE c.id = o.customer_id)
+    ),
+    dups AS (
+      SELECT coalesce(sum(cnt - 1), 0)::bigint AS n
+      FROM (SELECT count(*) AS cnt FROM orders GROUP BY id HAVING count(*) > 1) g
+    )
+    SELECT v.check_name, v.bad_rows
+    FROM one_pass p, orphans o, dups d
+    CROSS JOIN LATERAL (VALUES
+      ('amount_is_null',                p.amount_null),
+      ('amount_not_positive',           p.amount_le_0),
+      ('created_after_cutoff',          p.after_cutoff),
+      ('customer_id_is_null',           p.customer_null),
+      ('orphan_customer_id',            o.n),
+      ('duplicate_order_id_extra_rows', d.n)
+    ) AS v(check_name, bad_rows)
+    ORDER BY v.check_name;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'a@x.ru'), (2, 'b@x.ru'), (3, 'c@x.ru');
+      INSERT INTO orders VALUES
+        (1, 1, 100, '2024-05-01'), (2, 2, NULL, '2024-05-02'), (3, 9, 50, '2024-05-03'),
+        (4, 3, -20, '2024-05-04'), (5, 1, 70, '2024-07-15'), (5, 1, 70, '2024-07-15'),
+        (6, NULL, 30, '2024-05-06');
+    expected:
+    - [amount_is_null, 1]
+    - [amount_not_positive, 1]
+    - [created_after_cutoff, 2]
+    - [customer_id_is_null, 1]
+    - [duplicate_order_id_extra_rows, 1]
+    - [orphan_customer_id, 1]
+  - setup: ''
+    expected:
+    - [amount_is_null, 0]
+    - [amount_not_positive, 0]
+    - [created_after_cutoff, 0]
+    - [customer_id_is_null, 0]
+    - [duplicate_order_id_extra_rows, 0]
+    - [orphan_customer_id, 0]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'a@x.ru'), (NULL, 'ghost@x.ru');
+      INSERT INTO orders VALUES (1, 1, 10, '2024-01-01'), (2, 5, 10, '2024-01-01');
+    expected:
+    - [amount_is_null, 0]
+    - [amount_not_positive, 0]
+    - [created_after_cutoff, 0]
+    - [customer_id_is_null, 0]
+    - [duplicate_order_id_extra_rows, 0]
+    - [orphan_customer_id, 1]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'a@x.ru');
+      INSERT INTO orders VALUES
+        (7, 1, 0, '2024-06-30'), (7, 1, 0, '2024-06-30'), (7, 1, 0, '2024-06-30'),
+        (8, 1, 5, '2024-01-01'), (8, 1, 5, '2024-01-01');
+    expected:
+    - [amount_is_null, 0]
+    - [amount_not_positive, 3]
+    - [created_after_cutoff, 0]
+    - [customer_id_is_null, 0]
+    - [duplicate_order_id_extra_rows, 3]
+    - [orphan_customer_id, 0]
+  - setup: |
+      INSERT INTO orders VALUES (1, NULL, NULL, '2024-07-01'), (2, 4, 15, '2024-02-01');
+    expected:
+    - [amount_is_null, 1]
+    - [amount_not_positive, 0]
+    - [created_after_cutoff, 1]
+    - [customer_id_is_null, 1]
+    - [duplicate_order_id_extra_rows, 0]
+    - [orphan_customer_id, 1]

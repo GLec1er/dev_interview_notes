@@ -70,3 +70,67 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE parts (
+      parent text NOT NULL,
+      child  text NOT NULL,
+      qty    int NOT NULL
+    );
+  columns: [part, total_qty]
+  starter: |
+    -- Сколько каждой детали нужно на одно изделие 'bike'.
+    -- parts: в узел parent входит qty штук child; узлы вложены на любую глубину, циклов нет.
+    -- Деталь — элемент без собственных потомков; промежуточные узлы не выводятся.
+    -- Количество по пути — произведение qty, по детали — сумма по всем путям.
+    -- Порядок строк не важен.
+    WITH RECURSIVE explode(child, qty) AS (
+      SELECT child, qty FROM parts WHERE parent = 'bike'
+      UNION
+      SELECT p.child, e.qty * p.qty
+      FROM explode e
+      JOIN parts p ON p.parent = e.child
+    )
+    SELECT child AS part, sum(qty) AS total_qty
+    FROM explode e
+    WHERE NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent = e.child)
+    GROUP BY child;
+  solution: |
+    WITH RECURSIVE explode(child, qty) AS (
+      SELECT child, qty FROM parts WHERE parent = 'bike'
+      UNION ALL
+      SELECT p.child, e.qty * p.qty
+      FROM explode e
+      JOIN parts p ON p.parent = e.child
+    )
+    SELECT child AS part, sum(qty) AS total_qty
+    FROM explode e
+    WHERE NOT EXISTS (SELECT 1 FROM parts p WHERE p.parent = e.child)
+    GROUP BY child;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO parts VALUES
+        ('bike', 'frame', 1), ('bike', 'wheel', 2),
+        ('wheel', 'spoke', 36), ('wheel', 'tire', 1),
+        ('frame', 'bolt', 4), ('wheel', 'bolt', 2);
+    expected: [[bolt, 8], [spoke, 72], [tire, 2]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO parts VALUES ('bike', 'seat', 1), ('bike', 'bell', 2);
+    expected: [[seat, 1], [bell, 2]]
+  - setup: |
+      INSERT INTO parts VALUES
+        ('bike', 'frame', 1), ('frame', 'bolt', 4),
+        ('car', 'bolt', 100), ('car', 'frame', 2);
+    expected: [[bolt, 4]]
+  - setup: |
+      INSERT INTO parts VALUES ('bike', 'a', 2), ('a', 'b', 3), ('b', 'c', 4);
+    expected: [[c, 24]]
+  - setup: |
+      INSERT INTO parts VALUES
+        ('bike', 'left', 1), ('bike', 'right', 1),
+        ('left', 'screw', 2), ('right', 'screw', 2);
+    expected: [[screw, 4]]

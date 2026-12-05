@@ -57,3 +57,60 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html
 - https://www.postgresql.org/docs/15/sql-select.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE order_items (
+      order_id int NOT NULL,
+      product  text NOT NULL
+    );
+  columns: [product_a, product_b, orders]
+  starter: |
+    -- Неупорядоченные пары товаров, встречавшиеся вместе хотя бы в двух разных заказах.
+    -- Пара выводится один раз: product_a < product_b; orders — число разных заказов с парой
+    -- (товар, записанный в заказе несколько раз, считается один раз).
+    -- Порядок строк: orders по убыванию, затем product_a, product_b.
+    SELECT a.product AS product_a, b.product AS product_b, count(*) AS orders
+    FROM order_items a
+    JOIN order_items b ON b.order_id = a.order_id AND a.product < b.product
+    GROUP BY a.product, b.product
+    HAVING count(*) >= 2
+    ORDER BY orders DESC, product_a, product_b;
+  solution: |
+    WITH items AS (
+      SELECT DISTINCT order_id, product FROM order_items
+    )
+    SELECT a.product AS product_a, b.product AS product_b, count(*) AS orders
+    FROM items a
+    JOIN items b ON b.order_id = a.order_id AND a.product < b.product
+    GROUP BY a.product, b.product
+    HAVING count(*) >= 2
+    ORDER BY orders DESC, product_a, product_b;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO order_items VALUES
+        (1, 'bread'), (1, 'milk'), (1, 'milk'), (1, 'jam'),
+        (2, 'bread'), (2, 'milk'),
+        (3, 'milk'), (3, 'jam'),
+        (4, 'bread'), (4, 'jam'), (4, 'milk'),
+        (5, 'tea');
+    expected: [[bread, milk, 3], [jam, milk, 3], [bread, jam, 2]]
+  - setup: |
+      INSERT INTO order_items VALUES (1, 'bread'), (1, 'milk'), (1, 'milk'), (2, 'milk'), (3, 'bread');
+    expected: []
+  - setup: |
+      INSERT INTO order_items VALUES
+        (1, 'tea'), (1, 'sugar'), (2, 'sugar'), (2, 'tea'),
+        (3, 'apple'), (3, 'pear'), (4, 'pear'), (4, 'apple'), (4, 'apple');
+    expected: [[apple, pear, 2], [sugar, tea, 2]]
+  - setup: |
+      INSERT INTO order_items VALUES
+        (1, 'a'), (1, 'b'), (2, 'a'), (2, 'b'), (3, 'a'), (3, 'b'), (3, 'c'), (4, 'c'), (4, 'b');
+    expected: [[a, b, 3], [b, c, 2]]
+  - setup: |
+      INSERT INTO order_items VALUES (1, 'tea'), (2, 'tea'), (3, 'milk');
+    expected: []
+  - setup: ''
+    expected: []

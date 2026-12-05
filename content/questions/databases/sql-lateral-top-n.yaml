@@ -87,3 +87,77 @@ sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL,
+      city text
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int,
+      amount      int,
+      created_at  date NOT NULL
+    );
+  columns: [name, order_id, created_at, amount]
+  starter: |
+    -- Для каждого клиента — два его последних заказа по created_at;
+    -- при одинаковой дате более поздним считается заказ с большим id.
+    -- Клиент без заказов выводится одной строкой с NULL в колонках заказа.
+    -- Порядок строк не важен.
+    SELECT c.name, o.id AS order_id, o.created_at, o.amount
+    FROM customers c
+    JOIN LATERAL (
+      SELECT x.id, x.created_at, x.amount
+      FROM orders x
+      WHERE x.customer_id = c.id
+      ORDER BY x.created_at DESC
+      LIMIT 2
+    ) o ON true;
+  solution: |
+    SELECT c.name, o.id AS order_id, o.created_at, o.amount
+    FROM customers c
+    LEFT JOIN LATERAL (
+      SELECT x.id, x.created_at, x.amount
+      FROM orders x
+      WHERE x.customer_id = c.id
+      ORDER BY x.created_at DESC, x.id DESC
+      LIMIT 2
+    ) o ON true;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL), (2, 'Ольга', NULL), (3, 'Пётр', NULL), (4, 'Света', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected:
+    - [Иван, 5, '2024-03-01', 250]
+    - [Иван, 2, '2024-01-20', 300]
+    - [Ольга, 6, '2024-03-10', 400]
+    - [Ольга, 3, '2024-02-03', 700]
+    - [Пётр, 4, '2024-02-15', 100]
+    - [Света, null, null, null]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва');
+    expected: [[Иван, null, null, null]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 100, '2024-01-01'), (2, 1, 200, '2024-01-05'),
+        (3, 1, 300, '2024-01-05'), (4, 1, 400, '2024-01-05');
+    expected: [[Иван, 4, '2024-01-05', 400], [Иван, 3, '2024-01-05', 300]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL);
+      INSERT INTO orders VALUES
+        (10, 1, 100, '2024-03-01'), (11, 1, 200, '2024-01-01'), (12, 1, 300, '2024-02-01');
+    expected: [[Иван, 10, '2024-03-01', 100], [Иван, 12, '2024-02-01', 300]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL), (2, 'Ольга', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 100, '2024-01-01'), (2, 99, 200, '2024-01-02'), (3, NULL, 300, '2024-01-03');
+    expected: [[Иван, 1, '2024-01-01', 100], [Ольга, null, null, null]]

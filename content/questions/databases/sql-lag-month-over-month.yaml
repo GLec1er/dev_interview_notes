@@ -71,3 +71,67 @@ sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE monthly (
+      month   date PRIMARY KEY,   -- первое число месяца
+      revenue int  NOT NULL
+    );
+  columns: [month, revenue, prev, growth_pct]
+  starter: |
+    -- Для каждого месяца: выручка, выручка предыдущего месяца (prev) и прирост в процентах
+    -- growth_pct = 100 * (revenue - prev) / prev, округлённый round(..., 1).
+    -- Месяцы в таблице идут подряд, без пропусков. У первого месяца prev и growth_pct — NULL;
+    -- если prev = 0, growth_pct — NULL.
+    -- Порядок строк: по month.
+    SELECT month, revenue,
+           lag(revenue) OVER (ORDER BY month) AS prev,
+           round(100 * (revenue - lag(revenue) OVER (ORDER BY month))
+                 / lag(revenue) OVER (ORDER BY month), 1) AS growth_pct
+    FROM monthly
+    ORDER BY month;
+  solution: |
+    SELECT month, revenue,
+           lag(revenue) OVER w AS prev,
+           round(100.0 * (revenue - lag(revenue) OVER w)
+                 / nullif(lag(revenue) OVER w, 0), 1) AS growth_pct
+    FROM monthly
+    WINDOW w AS (ORDER BY month)
+    ORDER BY month;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO monthly VALUES
+        ('2024-01-01', 800), ('2024-02-01', 800), ('2024-03-01', 650), ('2024-04-01', 975);
+    expected:
+    - ['2024-01-01', 800, null, null]
+    - ['2024-02-01', 800, 800, 0]
+    - ['2024-03-01', 650, 800, -18.8]
+    - ['2024-04-01', 975, 650, 50]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO monthly VALUES ('2024-05-01', 500);
+    expected: [['2024-05-01', 500, null, null]]
+  - setup: |
+      INSERT INTO monthly VALUES ('2024-01-01', 0), ('2024-02-01', 100), ('2024-03-01', 0);
+    expected:
+    - ['2024-01-01', 0, null, null]
+    - ['2024-02-01', 100, 0, null]
+    - ['2024-03-01', 0, 100, -100]
+  - setup: |
+      INSERT INTO monthly VALUES ('2024-03-01', 300), ('2024-01-01', 100), ('2024-02-01', 150);
+    expected:
+    - ['2024-01-01', 100, null, null]
+    - ['2024-02-01', 150, 100, 50]
+    - ['2024-03-01', 300, 150, 100]
+  - setup: |
+      INSERT INTO monthly VALUES
+        ('2024-01-01', 3), ('2024-02-01', 4), ('2024-03-01', 3), ('2024-04-01', 2);
+    expected:
+    - ['2024-01-01', 3, null, null]
+    - ['2024-02-01', 4, 3, 33.3]
+    - ['2024-03-01', 3, 4, -25]
+    - ['2024-04-01', 2, 3, -33.3]

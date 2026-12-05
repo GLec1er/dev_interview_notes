@@ -60,3 +60,50 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE orders (
+      user_id int NOT NULL,
+      id      int PRIMARY KEY,
+      ts      int NOT NULL,
+      amount  numeric NOT NULL CHECK (amount >= 0)
+    );
+  columns: [user_id, id, share]
+  starter: |
+    -- Для каждого клиента: id последнего заказа (наибольший ts, при равном ts — наибольший id)
+    -- и share — доля суммы этого заказа во всей сумме заказов клиента, round(..., 2).
+    -- Если общая сумма клиента 0 — share = NULL. Порядок строк: по user_id.
+    SELECT DISTINCT ON (user_id)
+           user_id, id,
+           round(amount / sum(amount) OVER (PARTITION BY user_id ORDER BY ts DESC, id DESC), 2) AS share
+    FROM orders
+    ORDER BY user_id, ts DESC, id DESC;
+  solution: |
+    WITH x AS (
+      SELECT user_id, id, amount,
+             row_number() OVER (PARTITION BY user_id ORDER BY ts DESC, id DESC) AS rn,
+             sum(amount) OVER (PARTITION BY user_id) AS total
+      FROM orders
+    )
+    SELECT user_id, id, round(amount / nullif(total, 0), 2) AS share
+    FROM x
+    WHERE rn = 1
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES (1, 1, 1, 2), (1, 2, 2, 3), (2, 3, 1, 0);
+    expected: [[1, 2, 0.6], [2, 3, null]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES (5, 10, 7, 1), (5, 11, 7, 3), (5, 9, 3, 4);
+    expected: [[5, 11, 0.38]]
+  - setup: |
+      INSERT INTO orders VALUES (6, 20, 1, 5), (6, 21, 2, 0);
+    expected: [[6, 21, 0]]
+  - setup: |
+      INSERT INTO orders VALUES (7, 30, 5, 1), (7, 31, 2, 3), (3, 40, 1, 10);
+    expected: [[3, 40, 1], [7, 30, 0.25]]

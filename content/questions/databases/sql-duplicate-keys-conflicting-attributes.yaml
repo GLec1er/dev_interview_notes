@@ -58,3 +58,70 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/queries-select-lists.html#QUERIES-DISTINCT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE price_feed (
+      sku      text NOT NULL,
+      price    numeric,
+      currency text,
+      source   text
+    );
+  columns: [sku, rows, naive_distinct_prices, distinct_rows, kind]
+  starter: |
+    -- Для каждого sku, который встречается больше одного раза:
+    -- rows — число строк, naive_distinct_prices — count(DISTINCT price),
+    -- distinct_rows — число различных пар (price, currency), где NULL считается значением
+    -- (две пары (NULL, NULL) одинаковы, (30, RUB) и (NULL, RUB) различны),
+    -- kind — 'exact_duplicate', если все пары одинаковы, иначе 'conflict'.
+    -- Порядок строк не важен.
+    SELECT sku,
+           count(*) AS rows,
+           count(DISTINCT price) AS naive_distinct_prices,
+           count(DISTINCT price) AS distinct_rows,
+           CASE WHEN count(DISTINCT price) <= 1 THEN 'exact_duplicate'
+                ELSE 'conflict' END AS kind
+    FROM price_feed
+    GROUP BY sku
+    HAVING count(*) > 1;
+  solution: |
+    SELECT sku,
+           count(*) AS rows,
+           count(DISTINCT price) AS naive_distinct_prices,
+           count(DISTINCT (price, currency)) AS distinct_rows,
+           CASE
+             WHEN count(DISTINCT (price, currency)) = 1 THEN 'exact_duplicate'
+             ELSE 'conflict'
+           END AS kind
+    FROM price_feed
+    GROUP BY sku
+    HAVING count(*) > 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO price_feed VALUES
+        ('A1', 10, 'RUB', 'feed1'), ('A1', 10, 'RUB', 'feed2'),
+        ('B2', 20, 'RUB', 'feed1'), ('B2', 25, 'RUB', 'feed2'),
+        ('C3', 30, 'RUB', 'feed1'), ('C3', NULL, 'RUB', 'feed2'),
+        ('D4', 40, 'RUB', 'feed1'),
+        ('E5', NULL, NULL, 'feed1'), ('E5', NULL, NULL, 'feed2');
+    expected:
+    - [A1, 2, 1, 1, exact_duplicate]
+    - [B2, 2, 2, 2, conflict]
+    - [C3, 2, 1, 2, conflict]
+    - [E5, 2, 0, 1, exact_duplicate]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO price_feed VALUES ('D4', 40, 'RUB', 'feed1'), ('F6', NULL, NULL, 'feed2');
+    expected: []
+  - setup: |
+      INSERT INTO price_feed VALUES
+        ('G7', 10, 'RUB', 'feed1'), ('G7', 10, 'USD', 'feed2'),
+        ('H8', NULL, 'RUB', 'feed1'), ('H8', NULL, NULL, 'feed2');
+    expected: [[G7, 2, 1, 2, conflict], [H8, 2, 0, 2, conflict]]
+  - setup: |
+      INSERT INTO price_feed VALUES
+        ('I9', 5, 'RUB', 'feed1'), ('I9', 5, 'RUB', 'feed2'), ('I9', 5, 'RUB', 'feed3'),
+        ('J10', 5, 'RUB', 'feed1'), ('J10', 5, 'RUB', 'feed2'), ('J10', NULL, 'RUB', 'feed3');
+    expected: [[I9, 3, 1, 1, exact_duplicate], [J10, 3, 1, 2, conflict]]

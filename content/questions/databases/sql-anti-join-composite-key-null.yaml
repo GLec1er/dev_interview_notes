@@ -45,3 +45,56 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
 - https://www.postgresql.org/docs/15/functions-comparison.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE shipped_lines (
+      order_id int NOT NULL,
+      line_no  int
+    );
+    CREATE TABLE invoice_lines (
+      order_id int NOT NULL,
+      line_no  int
+    );
+  columns: [order_id, line_no]
+  starter: |
+    -- Отгруженные позиции без счёта: в invoice_lines нет строки с тем же order_id и тем же line_no.
+    -- NULL в line_no считается значением «линия не указана»: NULL совпадает с NULL, но не с числом.
+    -- Каждая строка shipped_lines выводится как есть (повторы сохраняются), порядок не важен.
+    SELECT s.order_id, s.line_no
+    FROM shipped_lines s
+    WHERE (s.order_id, s.line_no) NOT IN (SELECT order_id, line_no FROM invoice_lines);
+  solution: |
+    SELECT s.order_id, s.line_no
+    FROM shipped_lines s
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM invoice_lines i
+      WHERE i.order_id = s.order_id
+        AND i.line_no IS NOT DISTINCT FROM s.line_no
+    );
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO shipped_lines VALUES (10, 1), (10, 2), (11, 1), (12, NULL), (14, 1);
+      INSERT INTO invoice_lines VALUES (10, 1), (10, NULL), (11, NULL), (12, NULL), (13, 5);
+    expected: [[10, 2], [11, 1], [14, 1]]
+  - setup: |
+      INSERT INTO shipped_lines VALUES (1, 1), (1, 2), (2, 1);
+      INSERT INTO invoice_lines VALUES (1, 1), (2, 2);
+    expected: [[1, 2], [2, 1]]
+  - setup: |
+      INSERT INTO shipped_lines VALUES (5, NULL), (6, NULL);
+      INSERT INTO invoice_lines VALUES (5, NULL);
+    expected: [[6, null]]
+  - setup: |
+      INSERT INTO shipped_lines VALUES (7, 1), (7, 2);
+      INSERT INTO invoice_lines VALUES (7, NULL), (8, 1);
+    expected: [[7, 1], [7, 2]]
+  - setup: |
+      INSERT INTO shipped_lines VALUES (3, 1), (3, 1), (3, 2);
+      INSERT INTO invoice_lines VALUES (3, 2), (3, 2);
+    expected: [[3, 1], [3, 1]]
+  - setup: |
+      INSERT INTO invoice_lines VALUES (1, 1);
+    expected: []

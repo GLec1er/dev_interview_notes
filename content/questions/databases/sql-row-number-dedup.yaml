@@ -83,3 +83,53 @@ answer:
     - Чем DELETE ... USING с самосоединением хуже? Условие вида c.id > d.id при совпадающих email работает, но для «самой ранней по дате» становится запутанным; оконная функция выражает правило напрямую.
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE contacts (
+      id         int PRIMARY KEY,
+      email      text NOT NULL,
+      created_at date
+    );
+  columns: [id, email]
+  starter: |
+    -- Для каждой почты остаётся одна самая ранняя запись: по created_at, при равной дате —
+    -- с меньшим id; запись без даты (NULL) считается самой поздней.
+    -- Почты сравниваются как есть, с учётом регистра.
+    -- Вернуть id и email строк, которые будут удалены (все, кроме оставляемых).
+    -- Порядок строк не важен.
+    SELECT id, email
+    FROM (
+      SELECT id, email,
+             rank() OVER (PARTITION BY email ORDER BY created_at) AS rn
+      FROM contacts
+    ) t
+    WHERE rn > 1;
+  solution: |
+    SELECT id, email
+    FROM (
+      SELECT id, email,
+             row_number() OVER (PARTITION BY email ORDER BY created_at, id) AS rn
+      FROM contacts
+    ) t
+    WHERE rn > 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO contacts VALUES
+        (1, 'a@x.io', '2024-01-03'), (2, 'a@x.io', '2024-01-01'),
+        (3, 'b@x.io', '2024-02-01'), (4, 'a@x.io', '2024-03-01'),
+        (5, 'b@x.io', '2024-02-01');
+    expected: [[1, a@x.io], [4, a@x.io], [5, b@x.io]]
+  - setup: |
+      INSERT INTO contacts VALUES (1, 'a@x.io', '2024-01-01'), (2, 'b@x.io', '2024-01-01');
+    expected: []
+  - setup: |
+      INSERT INTO contacts VALUES (1, 'a@x.io', NULL), (2, 'a@x.io', '2024-05-01'), (3, 'a@x.io', NULL);
+    expected: [[1, a@x.io], [3, a@x.io]]
+  - setup: |
+      INSERT INTO contacts VALUES
+        (5, 'c@x.io', '2024-01-01'), (3, 'c@x.io', '2024-01-01'), (4, 'C@x.io', '2024-01-01');
+    expected: [[5, c@x.io]]
+  - setup: ''
+    expected: []

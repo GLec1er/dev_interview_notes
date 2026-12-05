@@ -81,3 +81,92 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (
+      user_id int NOT NULL,
+      step    text NOT NULL,
+      ts      timestamp NOT NULL
+    );
+  columns: [step, users]
+  starter: |
+    -- Воронка view → cart → buy. Пользователь дошёл до view, если у него есть view;
+    -- до cart — если есть cart строго позже какого-то его view; до buy — если есть buy
+    -- строго позже такого cart. Одновременные события порядок не дают.
+    -- Повторные события не удваивают счёт: users — число пользователей.
+    -- Вернуть ровно три строки (step, users) в порядке view, cart, buy; шаг без пользователей — 0.
+    SELECT s.step, count(DISTINCT e.user_id) AS users
+    FROM (VALUES (1, 'view'), (2, 'cart'), (3, 'buy')) AS s(n, step)
+    LEFT JOIN events e ON e.step = s.step
+    GROUP BY s.n, s.step
+    ORDER BY s.n;
+  solution: |
+    WITH v AS (
+      SELECT user_id, min(ts) AS t FROM events WHERE step = 'view' GROUP BY user_id
+    ), c AS (
+      SELECT e.user_id, min(e.ts) AS t
+      FROM events e JOIN v ON v.user_id = e.user_id
+      WHERE e.step = 'cart' AND e.ts > v.t
+      GROUP BY e.user_id
+    ), b AS (
+      SELECT e.user_id, min(e.ts) AS t
+      FROM events e JOIN c ON c.user_id = e.user_id
+      WHERE e.step = 'buy' AND e.ts > c.t
+      GROUP BY e.user_id
+    )
+    SELECT step, users
+    FROM (
+      SELECT 1 AS n, 'view' AS step, count(*) AS users FROM v
+      UNION ALL SELECT 2, 'cart', count(*) FROM c
+      UNION ALL SELECT 3, 'buy', count(*) FROM b
+    ) f
+    ORDER BY n;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES
+        (1, 'view', '2026-03-01 10:00'), (1, 'cart', '2026-03-01 10:05'),
+        (1, 'buy',  '2026-03-01 10:09'),
+        (2, 'cart', '2026-03-01 09:00'), (2, 'view', '2026-03-01 10:00'),
+        (2, 'buy',  '2026-03-01 11:00'),
+        (3, 'view', '2026-03-01 10:00'), (3, 'cart', '2026-03-01 10:00'),
+        (4, 'view', '2026-03-01 08:00'), (4, 'cart', '2026-03-01 09:00'),
+        (4, 'view', '2026-03-01 09:30'), (4, 'buy',  '2026-03-01 09:15'),
+        (5, 'buy',  '2026-03-01 12:00'),
+        (6, 'view', '2026-03-01 07:00'), (6, 'cart', '2026-03-01 07:30'),
+        (6, 'buy',  '2026-03-01 07:30');
+    expected: [[view, 5], [cart, 3], [buy, 2]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 'view', '2026-03-01 10:00'), (1, 'cart', '2026-03-01 09:00'),
+        (1, 'cart', '2026-03-01 11:00'), (1, 'buy',  '2026-03-01 10:30'),
+        (1, 'buy',  '2026-03-01 12:00'),
+        (2, 'view', '2026-03-01 10:00'), (2, 'cart', '2026-03-01 11:00'),
+        (2, 'buy',  '2026-03-01 10:30'),
+        (3, 'view', '2026-03-01 08:00'), (3, 'view', '2026-03-01 08:10'),
+        (3, 'cart', '2026-03-01 08:20'), (3, 'view', '2026-03-01 08:30'),
+        (3, 'buy',  '2026-03-01 08:40');
+    expected: [[view, 3], [cart, 3], [buy, 2]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 'view', '2026-03-01 10:00'), (1, 'cart', '2026-03-01 10:00'),
+        (1, 'buy',  '2026-03-01 10:00'),
+        (2, 'view', '2026-03-01 10:00'), (2, 'cart', '2026-03-01 10:01'),
+        (2, 'buy',  '2026-03-01 10:01');
+    expected: [[view, 2], [cart, 1], [buy, 0]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 'buy',  '2026-03-01 10:00'),
+        (2, 'cart', '2026-03-01 10:00'), (2, 'buy', '2026-03-01 11:00'),
+        (3, 'view', '2026-03-01 10:00'), (3, 'buy', '2026-03-01 11:00');
+    expected: [[view, 1], [cart, 0], [buy, 0]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 'cart', '2026-03-01 07:00'), (1, 'view', '2026-03-01 08:00'),
+        (1, 'buy',  '2026-03-01 08:30'), (1, 'cart', '2026-03-01 09:00'),
+        (1, 'buy',  '2026-03-01 09:30');
+    expected: [[view, 1], [cart, 1], [buy, 1]]
+  - setup: ''
+    expected: [[view, 0], [cart, 0], [buy, 0]]

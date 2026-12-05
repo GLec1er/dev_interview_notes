@@ -81,3 +81,54 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-TRUNC
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-EXTRACT
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sale (
+      d      date NOT NULL,
+      amount int  NOT NULL
+    );
+  columns: [fq, total]
+  starter: |
+    -- Суммы по финансовым кварталам. Финансовый год начинается 1 апреля
+    -- и называется по году окончания: 2026-04-01 — первый день FY2027.
+    -- fq — метка вида 'FY2027-Q1', total — сумма amount; только кварталы с продажами.
+    -- Порядок по метке fq.
+    SELECT 'FY' || extract(year FROM d) || '-Q' || extract(quarter FROM d) AS fq,
+           sum(amount) AS total
+    FROM sale
+    GROUP BY 1
+    ORDER BY 1;
+  solution: |
+    SELECT 'FY' || extract(year FROM d + interval '9 months')::int
+           || '-Q' || extract(quarter FROM d + interval '9 months')::int AS fq,
+           sum(amount) AS total
+    FROM sale
+    GROUP BY 1
+    ORDER BY 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sale VALUES
+        ('2026-03-31', 1), ('2026-04-01', 2), ('2026-06-30', 4), ('2026-07-01', 8),
+        ('2026-12-31', 16), ('2027-01-01', 32), ('2027-03-31', 64),
+        ('2027-04-01', 128), ('2027-01-05', 256), ('2027-01-02', 512);
+    expected:
+    - [FY2026-Q4, 1]
+    - [FY2027-Q1, 6]
+    - [FY2027-Q2, 8]
+    - [FY2027-Q3, 16]
+    - [FY2027-Q4, 864]
+    - [FY2028-Q1, 128]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sale VALUES ('2026-03-31', 1), ('2026-04-01', 2);
+    expected: [[FY2026-Q4, 1], [FY2027-Q1, 2]]
+  - setup: |
+      INSERT INTO sale VALUES ('2026-12-31', 5), ('2027-01-01', 7), ('2026-09-30', 3), ('2026-10-01', 9);
+    expected: [[FY2027-Q2, 3], [FY2027-Q3, 14], [FY2027-Q4, 7]]
+  - setup: |
+      INSERT INTO sale VALUES ('2027-04-01', 1), ('2025-06-15', 2), ('2026-10-01', 4), ('2025-06-16', 8);
+    expected: [[FY2026-Q1, 10], [FY2027-Q3, 4], [FY2028-Q1, 1]]

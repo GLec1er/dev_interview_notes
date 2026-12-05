@@ -73,3 +73,74 @@ sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS
 - https://www.postgresql.org/docs/15/functions-datetime.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE users (
+      id     int  PRIMARY KEY,
+      signup date NOT NULL
+    );
+    CREATE TABLE activity (
+      user_id int  NOT NULL,
+      day     date NOT NULL
+    );
+  columns: [signup, cohort, classic_d3, rolling_d3]
+  starter: |
+    -- Для каждой даты регистрации (когорты): размер когорты; classic_d3 — сколько
+    -- пользователей когорты активны ровно в день signup + 3; rolling_d3 — сколько
+    -- активны в день signup + 3 или позже. В activity возможны повторы.
+    -- Каждый пользователь считается не больше одного раза в каждом столбце.
+    -- Порядок строк: по signup.
+    SELECT u.signup,
+           count(*) AS cohort,
+           count(*) FILTER (WHERE a.day = u.signup + 3) AS classic_d3,
+           count(*) FILTER (WHERE a.day >= u.signup + 3) AS rolling_d3
+    FROM users u
+    LEFT JOIN activity a ON a.user_id = u.id
+    GROUP BY u.signup
+    ORDER BY u.signup;
+  solution: |
+    SELECT u.signup,
+           count(*) AS cohort,
+           count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM activity a
+             WHERE a.user_id = u.id AND a.day = u.signup + 3)) AS classic_d3,
+           count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM activity a
+             WHERE a.user_id = u.id AND a.day >= u.signup + 3)) AS rolling_d3
+    FROM users u
+    GROUP BY u.signup
+    ORDER BY u.signup;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO users VALUES
+        (1, '2026-03-01'), (2, '2026-03-01'), (3, '2026-03-01'),
+        (4, '2026-03-02'), (5, '2026-03-02'), (6, '2026-03-03');
+      INSERT INTO activity VALUES
+        (1, '2026-03-01'), (1, '2026-03-04'),
+        (2, '2026-03-02'), (2, '2026-03-07'),
+        (3, '2026-03-01'),
+        (4, '2026-03-05'), (4, '2026-03-05'),
+        (5, '2026-03-03'), (5, '2026-03-10'),
+        (6, '2026-03-04');
+    expected:
+    - ['2026-03-01', 3, 1, 2]
+    - ['2026-03-02', 2, 1, 2]
+    - ['2026-03-03', 1, 0, 0]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO users VALUES (1, '2026-03-01'), (2, '2026-03-01');
+    expected: [['2026-03-01', 2, 0, 0]]
+  - setup: |
+      INSERT INTO users VALUES (1, '2026-03-01'), (2, '2026-03-10');
+      INSERT INTO activity VALUES
+        (1, '2026-03-04'), (1, '2026-03-04'), (1, '2026-03-05'), (1, '2026-03-09'),
+        (2, '2026-03-02');
+    expected: [['2026-03-01', 1, 1, 1], ['2026-03-10', 1, 0, 0]]
+  - setup: |
+      INSERT INTO users VALUES (1, '2026-02-27'), (2, '2026-02-27');
+      INSERT INTO activity VALUES (1, '2026-03-02'), (2, '2026-03-01');
+    expected: [['2026-02-27', 2, 1, 1]]

@@ -50,3 +50,58 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-datetime.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (
+      user_id int         NOT NULL,
+      id      int         PRIMARY KEY,
+      ts      timestamptz NOT NULL
+    );
+  columns: [user_id]
+  starter: |
+    -- Пользователи, у которых между соседними событиями (порядок ts, id) есть пауза
+    -- строго больше 24 часов. Пауза ровно 24 часа не подходит, одно событие — тоже.
+    -- Каждый user_id один раз, по возрастанию.
+    SELECT user_id
+    FROM events
+    GROUP BY user_id
+    HAVING max(ts) - min(ts) > interval '24 hours'
+    ORDER BY user_id;
+  solution: |
+    WITH x AS (
+      SELECT user_id, ts,
+             lag(ts) OVER (PARTITION BY user_id ORDER BY ts, id) AS prev
+      FROM events
+    )
+    SELECT DISTINCT user_id
+    FROM x
+    WHERE ts - prev > interval '24 hours'
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES
+        (1, 1, '2026-01-01 00:00+00'), (1, 2, '2026-01-02 00:00:01+00'),
+        (2, 3, '2026-01-01 00:00+00'), (2, 4, '2026-01-02 00:00+00'),
+        (3, 5, '2026-01-01 00:00+00');
+    expected: [[1]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 1, '2026-01-01 00:00+00'), (1, 2, '2026-01-01 20:00+00'), (1, 3, '2026-01-02 16:00+00'),
+        (2, 4, '2026-01-01 00:00+00'), (2, 5, '2026-01-02 00:00+00'), (2, 6, '2026-01-03 00:00+00');
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES
+        (5, 1, '2026-01-10 00:00+00'), (5, 2, '2026-01-01 00:00+00'), (5, 3, '2026-01-05 00:00+00'),
+        (2, 4, '2026-01-01 00:00+00'), (2, 5, '2026-01-02 00:00:01+00'),
+        (9, 6, '2026-01-01 00:00+00');
+    expected: [[2], [5]]
+  - setup: |
+      INSERT INTO events VALUES
+        (3, 1, '2026-01-01 23:00+03'), (3, 2, '2026-01-02 22:30+00'),
+        (4, 3, '2026-01-01 12:00+00'), (4, 4, '2026-01-02 15:00+03');
+    expected: [[3]]

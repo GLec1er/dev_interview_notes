@@ -68,3 +68,62 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-matching.html#FUNCTIONS-POSIX-REGEXP
 - https://www.postgresql.org/docs/15/functions-string.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE access_log (
+      id   int PRIMARY KEY,
+      line text
+    );
+  columns: [id, method, route, status, ms]
+  starter: |
+    -- Разобрать строки формата «МЕТОД путь статус время_в_мсms», например
+    -- 'GET /api/items?id=7 200 35ms'. Под формат должна подходить вся строка:
+    -- метод — заглавные латинские буквы, путь — без пробелов, статус — ровно 3 цифры,
+    -- время — от 1 до 9 цифр и сразу 'ms'; между полями по одному пробелу.
+    -- Вернуть id, method, route (путь до первого '?'), status и ms (int).
+    -- Строки не по формату и NULL пропустить. Порядок не важен.
+    SELECT id, m[1] AS method, split_part(m[2], '?', 1) AS route,
+           m[3]::int AS status, m[4]::int AS ms
+    FROM (
+      SELECT id, regexp_match(line, '([A-Z]+) (\S+) (\d{3}) (\d+)ms') AS m
+      FROM access_log
+    ) t
+    WHERE m IS NOT NULL;
+  solution: |
+    SELECT id, m[1] AS method, split_part(m[2], '?', 1) AS route,
+           m[3]::int AS status, m[4]::int AS ms
+    FROM (
+      SELECT id, regexp_match(line, '^([A-Z]+) (\S+) (\d{3}) (\d{1,9})ms$') AS m
+      FROM access_log
+    ) t
+    WHERE m IS NOT NULL;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO access_log VALUES
+        (1, 'GET /api/items?id=7 200 35ms'),
+        (2, 'POST /api/items 201 120ms'),
+        (3, 'GET /health 200 2ms'),
+        (4, 'GET /api/items?id=9 500 1500ms'),
+        (5, 'malformed line'),
+        (6, 'GET /x 200 99999999999ms');
+    expected:
+    - [1, GET, /api/items, 200, 35]
+    - [2, POST, /api/items, 201, 120]
+    - [3, GET, /health, 200, 2]
+    - [4, GET, /api/items, 500, 1500]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO access_log VALUES (1, 'malformed line'), (2, NULL), (3, '');
+    expected: []
+  - setup: |
+      INSERT INTO access_log VALUES
+        (1, 'xx GET /a 200 5ms'), (2, 'GET /a 200 5ms tail'), (3, 'get /a 200 5ms'),
+        (4, 'GET /a 2000 5ms'), (5, 'GET /b 404 0ms');
+    expected: [[5, GET, /b, 404, 0]]
+  - setup: |
+      INSERT INTO access_log VALUES
+        (1, 'DELETE /api/x?y=1&z=2 204 999999999ms'), (2, 'PUT /p? 200 1ms');
+    expected: [[1, DELETE, /api/x, 204, 999999999], [2, PUT, /p, 200, 1]]

@@ -49,3 +49,52 @@ answer:
 - info: "Уточняющие вопросы: чем `percentile_cont` отличается от `percentile_disc`; как посчитать медиану в СУБД без этих функций (через `row_number()` и `count(*)` внутри группы, взяв средний один или два элемента); как получить несколько квантилей сразу (`percentile_cont(ARRAY[0.25, 0.5, 0.75])`)."
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE ratings (
+      category text NOT NULL,
+      score    numeric
+    );
+  columns: [category, known, median]
+  starter: |
+    -- Для каждой категории: число известных (не NULL) оценок и их медиана.
+    -- Медиана при чётном числе значений — среднее двух центральных (percentile_cont).
+    -- Категория только с NULL-оценками остаётся в выводе: known = 0, median = NULL.
+    -- Порядок строк: по category.
+    SELECT category,
+           count(*) AS known,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY coalesce(score, 0)) AS median
+    FROM ratings
+    GROUP BY category
+    ORDER BY category;
+  solution: |
+    SELECT category,
+           count(score) AS known,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY score) AS median
+    FROM ratings
+    GROUP BY category
+    ORDER BY category;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO ratings VALUES
+        ('A', 1), ('A', 3), ('A', 5), ('A', NULL),
+        ('B', NULL),
+        ('C', 2), ('C', 3);
+    expected: [[A, 3, 3], [B, 0, null], [C, 2, 2.5]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO ratings VALUES ('D', 10), ('D', 1), ('D', 4), ('D', 7);
+    expected: [[D, 4, 5.5]]
+  - setup: |
+      INSERT INTO ratings VALUES ('X', 2), ('X', NULL), ('X', 2), ('X', 9), ('X', NULL), ('X', 2);
+    expected: [[X, 4, 2]]
+  - setup: |
+      INSERT INTO ratings VALUES ('Z', NULL), ('Y', 7), ('Z', NULL);
+    expected: [[Y, 1, 7], [Z, 0, null]]
+  - setup: |
+      INSERT INTO ratings VALUES ('E', 1.25), ('E', 0.5);
+    expected: [[E, 2, 0.875]]

@@ -74,3 +74,63 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE visits (
+      user_id int  NOT NULL,
+      day     date NOT NULL
+    );
+  columns: [day, new_users, returning_users]
+  starter: |
+    -- Для каждого дня, в котором были визиты: число новых пользователей (первый визит
+    -- в истории пришёлся на этот день) и вернувшихся (активны в этот день, первый визит раньше).
+    -- Пользователь считается за день один раз, даже при нескольких визитах.
+    -- Порядок строк: по day.
+    WITH f AS (
+      SELECT user_id, day, min(day) OVER (PARTITION BY user_id) AS first_day
+      FROM visits
+    )
+    SELECT day,
+           count(*) FILTER (WHERE day = first_day) AS new_users,
+           count(*) FILTER (WHERE day > first_day) AS returning_users
+    FROM f
+    GROUP BY day
+    ORDER BY day;
+  solution: |
+    WITH d AS (
+      SELECT DISTINCT user_id, day FROM visits
+    ), f AS (
+      SELECT user_id, day, min(day) OVER (PARTITION BY user_id) AS first_day FROM d
+    )
+    SELECT day,
+           count(*) FILTER (WHERE day = first_day) AS new_users,
+           count(*) FILTER (WHERE day > first_day) AS returning_users
+    FROM f
+    GROUP BY day
+    ORDER BY day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO visits VALUES
+        (1, '2026-01-01'), (1, '2026-01-01'), (1, '2026-01-02'), (1, '2026-01-03'),
+        (2, '2026-01-01'), (2, '2026-01-03'),
+        (3, '2026-01-02'), (3, '2026-01-03');
+    expected:
+    - ['2026-01-01', 2, 0]
+    - ['2026-01-02', 1, 1]
+    - ['2026-01-03', 0, 3]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO visits VALUES (1, '2026-01-05'), (1, '2026-01-05'), (1, '2026-01-05');
+    expected: [['2026-01-05', 1, 0]]
+  - setup: |
+      INSERT INTO visits VALUES
+        (1, '2026-01-01'), (1, '2026-01-10'),
+        (2, '2026-01-01'), (2, '2026-01-10'), (2, '2026-01-10');
+    expected: [['2026-01-01', 2, 0], ['2026-01-10', 0, 2]]
+  - setup: |
+      INSERT INTO visits VALUES (1, '2026-02-03'), (1, '2026-02-01'), (2, '2026-02-03');
+    expected: [['2026-02-01', 1, 0], ['2026-02-03', 1, 1]]

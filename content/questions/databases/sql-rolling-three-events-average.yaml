@@ -57,3 +57,56 @@ answer:
     - Можно ли использовать окно w для нескольких функций? Да: WINDOW объявляет окно один раз, и sum, count, avg считаются за одну сортировку.
 sources:
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (
+      user_id  int NOT NULL,
+      event_id int PRIMARY KEY,
+      ts       int NOT NULL,
+      value    numeric
+    );
+  columns: [user_id, event_id, avg3]
+  starter: |
+    -- Для каждого события: среднее value по текущей и двум предыдущим строкам того же
+    -- пользователя в порядке (ts, event_id). NULL в окне занимает место, но в среднее
+    -- не входит; если все значения окна NULL — результат NULL.
+    -- avg3 округлить до 2 знаков: round(..., 2).
+    -- Порядок строк: по user_id, затем по event_id.
+    SELECT user_id, event_id,
+           round(avg(value) OVER (PARTITION BY user_id ORDER BY ts, event_id), 2) AS avg3
+    FROM events
+    ORDER BY user_id, event_id;
+  solution: |
+    SELECT user_id, event_id,
+           round(avg(value) OVER w, 2) AS avg3
+    FROM events
+    WINDOW w AS (PARTITION BY user_id ORDER BY ts, event_id
+                 ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)
+    ORDER BY user_id, event_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES (1, 1, 1, 2), (1, 2, 2, NULL), (1, 3, 3, 4), (1, 4, 4, 6), (2, 5, 1, NULL);
+    expected: [[1, 1, 2], [1, 2, 2], [1, 3, 3], [1, 4, 5], [2, 5, null]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES (1, 10, 1, 10), (1, 5, 1, 20), (1, 7, 2, 30), (1, 8, 3, 60);
+    expected: [[1, 5, 20], [1, 7, 20], [1, 8, 33.33], [1, 10, 15]]
+  - setup: |
+      INSERT INTO events VALUES (1, 1, 1, 1), (1, 2, 2, NULL), (1, 3, 3, NULL), (1, 4, 4, NULL);
+    expected: [[1, 1, 1], [1, 2, 1], [1, 3, 1], [1, 4, null]]
+  - setup: |
+      INSERT INTO events VALUES
+        (2, 1, 1, 100), (1, 2, 1, 1), (2, 3, 2, 200), (1, 4, 2, 2),
+        (1, 5, 3, 3), (2, 6, 3, 300), (1, 6000, 9, 10);
+    expected:
+    - [1, 2, 1]
+    - [1, 4, 1.5]
+    - [1, 5, 2]
+    - [1, 6000, 5]
+    - [2, 1, 100]
+    - [2, 3, 150]
+    - [2, 6, 200]

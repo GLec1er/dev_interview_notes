@@ -73,3 +73,53 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-union.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-EXCEPT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE expected (sku text);
+    CREATE TABLE scanned  (sku text);
+  columns: [kind, sku]
+  starter: |
+    -- Расхождения инвентаризации с учётом количества: по строке на каждую единицу.
+    -- kind = 'missing' — ожидалась, но не отсканирована; kind = 'extra' — отсканирована сверх ожидания.
+    -- Артикул, ожидаемый m раз и отсканированный n раз, даёт max(m − n, 0) строк missing
+    -- и max(n − m, 0) строк extra. NULL-артикулы сравниваются между собой как равные.
+    -- Порядок строк не важен.
+    SELECT 'missing' AS kind, sku FROM (
+      SELECT sku FROM expected EXCEPT SELECT sku FROM scanned
+    ) m
+    UNION ALL
+    SELECT 'extra', sku FROM (
+      SELECT sku FROM scanned EXCEPT SELECT sku FROM expected
+    ) x;
+  solution: |
+    SELECT 'missing' AS kind, sku FROM (
+      SELECT sku FROM expected EXCEPT ALL SELECT sku FROM scanned
+    ) m
+    UNION ALL
+    SELECT 'extra', sku FROM (
+      SELECT sku FROM scanned EXCEPT ALL SELECT sku FROM expected
+    ) x;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO expected VALUES ('a'), ('a'), ('b'), ('c');
+      INSERT INTO scanned VALUES ('a'), ('b'), ('b'), ('d');
+    expected: [[missing, a], [missing, c], [extra, b], [extra, d]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO expected VALUES ('a'), ('b'), ('a');
+      INSERT INTO scanned VALUES ('a'), ('a'), ('b');
+    expected: []
+  - setup: |
+      INSERT INTO expected VALUES ('a'), ('a');
+    expected: [[missing, a], [missing, a]]
+  - setup: |
+      INSERT INTO expected VALUES ('a'), ('a'), ('a');
+      INSERT INTO scanned VALUES ('a'), ('b');
+    expected: [[missing, a], [missing, a], [extra, b]]
+  - setup: |
+      INSERT INTO expected VALUES (NULL), (NULL), ('x');
+      INSERT INTO scanned VALUES (NULL);
+    expected: [[missing, null], [missing, x]]

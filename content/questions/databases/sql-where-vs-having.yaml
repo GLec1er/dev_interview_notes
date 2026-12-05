@@ -75,3 +75,47 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/tutorial-agg.html
 - https://www.postgresql.org/docs/15/sql-select.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL,
+      amount      numeric NOT NULL,
+      created_at  date NOT NULL
+    );
+  columns: [customer_id, total]
+  starter: |
+    -- Клиенты, у которых сумма заказов, сделанных начиная с 2024-02-01 (включительно),
+    -- не меньше 700. total — эта сумма (заказы до февраля в неё не входят).
+    -- Порядок строк не важен.
+    SELECT customer_id, sum(amount) AS total
+    FROM orders
+    GROUP BY customer_id
+    HAVING sum(amount) >= 700;
+  solution: |
+    SELECT customer_id, sum(amount) AS total
+    FROM orders
+    WHERE created_at >= DATE '2024-02-01'
+    GROUP BY customer_id
+    HAVING sum(amount) >= 700;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected: [[2, 1100]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 400, '2024-02-01'), (2, 1, 300, '2024-05-01'),
+        (3, 2, 400, '2024-01-31'), (4, 2, 600, '2024-02-02');
+    expected: [[1, 700]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 5000, '2023-12-31'), (2, 2, 699.99, '2024-03-01');
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 300, '2024-01-15'), (2, 1, 800, '2024-02-15'), (3, 3, 700, '2025-01-01');
+    expected: [[1, 800], [3, 700]]
+  - setup: ''
+    expected: []

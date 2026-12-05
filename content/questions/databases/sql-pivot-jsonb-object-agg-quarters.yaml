@@ -59,3 +59,64 @@ sources:
 - https://www.postgresql.org/docs/15/functions-json.html
 - https://www.postgresql.org/docs/15/datatype-json.html
 - https://www.postgresql.org/docs/15/tablefunc.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sales (
+      product text NOT NULL,
+      quarter text NOT NULL,
+      amount  int NOT NULL
+    );
+  columns: [product, by_q, q2, total]
+  starter: |
+    -- Строка на товар: by_q — объект jsonb «квартал → сумма amount за квартал»
+    -- (каждый квартал товара — один ключ, повторы строк суммируются),
+    -- q2 — значение ключа 'Q2' из объекта (0, если ключа нет),
+    -- total — сумма всех значений объекта. Порядок строк: по product.
+    SELECT product,
+           jsonb_object_agg(quarter, amount) AS by_q,
+           (jsonb_object_agg(quarter, amount) ->> 'Q2')::int AS q2,
+           sum(amount) AS total
+    FROM sales
+    GROUP BY product
+    ORDER BY product;
+  solution: |
+    WITH t AS (
+      SELECT product, quarter, sum(amount) AS total
+      FROM sales
+      GROUP BY product, quarter
+    ), p AS (
+      SELECT product, jsonb_object_agg(quarter, total) AS by_q
+      FROM t
+      GROUP BY product
+    )
+    SELECT product,
+           by_q,
+           coalesce((by_q ->> 'Q2')::numeric, 0) AS q2,
+           (SELECT sum(value::numeric) FROM jsonb_each_text(by_q)) AS total
+    FROM p
+    ORDER BY product;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES
+        ('pen', 'Q1', 10), ('pen', 'Q1', 5), ('pen', 'Q3', 7),
+        ('ink', 'Q2', 20), ('ink', 'Q4', 1), ('ink', 'Q4', 2),
+        ('pad', 'Q1', 4);
+    expected:
+    - [ink, '{"Q2": 20, "Q4": 3}', 20, 23]
+    - [pad, '{"Q1": 4}', 0, 4]
+    - [pen, '{"Q1": 15, "Q3": 7}', 0, 22]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sales VALUES
+        ('x', '2026-Q1', 5), ('x', 'Q5', 1), ('x', 'Q10', 2), ('x', 'Q2', 3);
+    expected: [[x, '{"Q2": 3, "Q5": 1, "Q10": 2, "2026-Q1": 5}', 3, 11]]
+  - setup: |
+      INSERT INTO sales VALUES ('y', 'Q2', 4), ('y', 'Q2', 6);
+    expected: [[y, '{"Q2": 10}', 10, 10]]
+  - setup: |
+      INSERT INTO sales VALUES ('z', 'Q1', 0), ('w', 'Q3', 2), ('w', 'Q3', 3);
+    expected: [[w, '{"Q3": 5}', 0, 5], [z, '{"Q1": 0}', 0, 0]]

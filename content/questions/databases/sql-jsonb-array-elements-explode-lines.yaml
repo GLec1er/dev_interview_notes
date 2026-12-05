@@ -68,3 +68,46 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-json.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (id int PRIMARY KEY, payload jsonb);
+  columns: [sku, units, revenue]
+  starter: |
+    -- payload->'lines' — массив объектов {sku, qty, price}; массив бывает пустым, ключа может не быть.
+    -- По каждому проданному sku: units — сумма qty, revenue — сумма qty * price (numeric).
+    SELECT l->>'sku' AS sku,
+           count(*) AS units,
+           sum((l->>'price')::numeric) AS revenue
+    FROM orders o
+    CROSS JOIN LATERAL jsonb_array_elements(o.payload->'lines') AS l
+    GROUP BY 1;
+  solution: |
+    SELECT l->>'sku' AS sku,
+           sum((l->>'qty')::int) AS units,
+           sum((l->>'qty')::int * (l->>'price')::numeric) AS revenue
+    FROM orders o
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(o.payload->'lines', '[]')) AS l
+    GROUP BY l->>'sku';
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, '{"lines": [{"sku": "a", "qty": 2, "price": 3.5},
+                        {"sku": "b", "qty": 1, "price": 10}]}'),
+        (2, '{"lines": [{"sku": "a", "qty": 1, "price": 3.5}]}'),
+        (3, '{"lines": []}'),
+        (4, '{}');
+    expected: [[a, 3, 10.5], [b, 1, 10]]
+  - setup: |
+      INSERT INTO orders VALUES (1, '{"lines": [{"sku": "x", "qty": 3, "price": 2.25}]}');
+    expected: [[x, 3, 6.75]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, '{"lines": [{"sku": "a", "qty": 1, "price": 1}, {"sku": "a", "qty": 2, "price": 1.5}]}');
+    expected: [[a, 3, 4.0]]
+  - setup: |
+      INSERT INTO orders VALUES (1, '{"lines": []}'), (2, '{}');
+    expected: []
+  - setup: ''
+    expected: []

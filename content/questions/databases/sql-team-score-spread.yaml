@@ -60,3 +60,47 @@ answer:
     - Как посчитать размах без крайних выбросов? Например, `percentile_cont(0.9) WITHIN GROUP (ORDER BY score) - percentile_cont(0.1) …` — тоже игнорирует NULL.
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE scores (
+      team  text NOT NULL,
+      score numeric
+    );
+  columns: [team, spread]
+  starter: |
+    -- Для каждой команды: размах max(score) - min(score), если известно хотя бы два значения
+    -- score (повторы считаются отдельными измерениями); иначе spread — NULL.
+    -- Команда, у которой все оценки NULL, тоже выводится (с NULL).
+    -- Порядок строк: по team.
+    SELECT team,
+           CASE WHEN count(*) >= 2 THEN max(score) - min(score) END AS spread
+    FROM scores
+    GROUP BY team
+    ORDER BY team;
+  solution: |
+    SELECT team,
+           CASE WHEN count(score) >= 2 THEN max(score) - min(score) END AS spread
+    FROM scores
+    GROUP BY team
+    ORDER BY team;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO scores VALUES
+        ('A', 2), ('A', 5), ('A', NULL), ('B', 4),
+        ('C', 7), ('C', 7), ('D', NULL);
+    expected: [[A, 3], [B, null], [C, 0], [D, null]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO scores VALUES ('E', 4), ('E', NULL), ('F', NULL), ('F', NULL);
+    expected: [[E, null], [F, null]]
+  - setup: |
+      INSERT INTO scores VALUES
+        ('X', -1.5), ('X', 2), ('X', 0.25), ('Y', 10), ('Y', 10), ('Y', NULL);
+    expected: [[X, 3.5], [Y, 0]]
+  - setup: |
+      INSERT INTO scores VALUES ('beta', 1), ('beta', 2), ('alpha', 5), ('alpha', 1);
+    expected: [[alpha, 4], [beta, 1]]

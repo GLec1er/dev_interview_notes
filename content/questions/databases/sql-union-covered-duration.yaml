@@ -123,3 +123,78 @@ sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/rangetypes.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE shifts (
+      room   text NOT NULL,
+      starts timestamp NOT NULL,
+      ends   timestamp NOT NULL CHECK (ends > starts)
+    );
+  columns: [room, covered_minutes]
+  starter: |
+    -- Для каждой комнаты — время, покрытое хотя бы одной сменой, в минутах
+    -- (число, может быть дробным); пересечения и вложения считать один раз.
+    -- Порядок строк — по room.
+    SELECT room, sum(extract(epoch FROM ends - starts)) / 60 AS covered_minutes
+    FROM shifts
+    GROUP BY room
+    ORDER BY room;
+  solution: |
+    WITH marked AS (
+      SELECT room, starts, ends,
+             max(ends) OVER (PARTITION BY room ORDER BY starts, ends
+                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)
+               AS prev_end
+      FROM shifts
+    ), grouped AS (
+      SELECT *, count(*) FILTER (WHERE prev_end IS NULL OR starts > prev_end)
+                  OVER (PARTITION BY room ORDER BY starts, ends
+                        ROWS UNBOUNDED PRECEDING) AS grp
+      FROM marked
+    ), merged AS (
+      SELECT room, grp, min(starts) AS s, max(ends) AS e
+      FROM grouped
+      GROUP BY room, grp
+    )
+    SELECT room, sum(extract(epoch FROM e - s)) / 60 AS covered_minutes
+    FROM merged
+    GROUP BY room
+    ORDER BY room;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO shifts VALUES
+        ('A', '2026-04-01 09:00', '2026-04-01 10:00'),
+        ('A', '2026-04-01 09:30', '2026-04-01 10:30'),
+        ('A', '2026-04-01 10:30', '2026-04-01 11:00'),
+        ('A', '2026-04-01 13:00', '2026-04-01 14:00'),
+        ('A', '2026-04-01 13:15', '2026-04-01 13:45'),
+        ('B', '2026-04-01 08:00', '2026-04-01 12:00'),
+        ('B', '2026-04-01 09:00', '2026-04-01 10:00'),
+        ('B', '2026-04-01 12:30', '2026-04-01 13:00');
+    expected: [[A, 180], [B, 270]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        ('A', '2026-04-01 13:00', '2026-04-01 14:00'),
+        ('A', '2026-04-01 13:15', '2026-04-01 13:45'),
+        ('A', '2026-04-01 13:50', '2026-04-01 14:10');
+    expected: [[A, 70]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        ('A', '2026-04-01 09:00', '2026-04-01 10:00'),
+        ('A', '2026-04-01 09:00', '2026-04-01 10:00');
+    expected: [[A, 60]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        ('A', '2026-04-01 09:00:00', '2026-04-01 09:00:30'),
+        ('A', '2026-04-01 09:00:15', '2026-04-01 09:00:45');
+    expected: [[A, 0.75]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        ('B', '2026-04-01 10:00', '2026-04-01 10:30'),
+        ('A', '2026-04-01 23:30', '2026-04-02 00:30');
+    expected: [[A, 60], [B, 30]]
+  - setup: ''
+    expected: []

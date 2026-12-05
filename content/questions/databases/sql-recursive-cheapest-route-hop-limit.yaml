@@ -79,3 +79,67 @@ answer:
     - Что изменится при отрицательных ценах? Цикл с отрицательной суммой делает «самый дешёвый маршрут» неограниченным без лимита шагов, и отсечение повторных городов уже может менять ответ.
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE flights (src text, dst text, price int);
+  columns: [city, cost, hops, path]
+  starter: |
+    -- Направленные рейсы с положительной ценой; в графе бывают циклы.
+    -- Для каждого города, кроме самого A, достижимого из A не более чем за 3 перелёта, —
+    -- самый дешёвый маршрут из не более чем 3 перелётов: cost (сумма цен), hops и path
+    -- в виде 'A>B>C'. При равной стоимости — меньше перелётов, затем путь, меньший
+    -- лексикографически. Порядок строк не важен.
+    WITH RECURSIVE routes(city, hops, cost, path) AS (
+        SELECT 'A'::text, 0, 0, ARRAY['A']
+      UNION ALL
+        SELECT f.dst, r.hops + 1, r.cost + f.price, r.path || f.dst
+        FROM routes r
+        JOIN flights f ON f.src = r.city
+        WHERE r.hops <= 3
+    )
+    SELECT DISTINCT ON (city) city, cost, hops, array_to_string(path, '>') AS path
+    FROM routes
+    WHERE city <> 'A'
+    ORDER BY city, cost, hops, routes.path;
+  solution: |
+    WITH RECURSIVE routes(city, hops, cost, path) AS (
+        SELECT 'A'::text, 0, 0, ARRAY['A']
+      UNION ALL
+        SELECT f.dst, r.hops + 1, r.cost + f.price, r.path || f.dst
+        FROM routes r
+        JOIN flights f ON f.src = r.city
+        WHERE r.hops < 3
+    )
+    SELECT DISTINCT ON (city) city, cost, hops, array_to_string(path, '>') AS path
+    FROM routes
+    WHERE city <> 'A'
+    ORDER BY city, cost, hops, routes.path;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO flights VALUES
+        ('A', 'B', 50), ('A', 'C', 200), ('B', 'C', 40), ('C', 'D', 30), ('B', 'D', 150),
+        ('D', 'E', 20), ('C', 'E', 100), ('E', 'A', 10), ('A', 'D', 400), ('D', 'F', 5),
+        ('F', 'G', 1), ('G', 'H', 1);
+    expected:
+    - [B, 50, 1, A>B]
+    - [C, 90, 2, A>B>C]
+    - [D, 120, 3, A>B>C>D]
+    - [E, 190, 3, A>B>C>E]
+    - [F, 205, 3, A>B>D>F]
+    - [G, 406, 3, A>D>F>G]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO flights VALUES ('B', 'C', 1), ('C', 'A', 1);
+    expected: []
+  - setup: |
+      INSERT INTO flights VALUES ('A', 'B', 1), ('B', 'C', 1), ('C', 'D', 1), ('D', 'E', 1), ('A', 'E', 100);
+    expected: [[B, 1, 1, A>B], [C, 2, 2, A>B>C], [D, 3, 3, A>B>C>D], [E, 100, 1, A>E]]
+  - setup: |
+      INSERT INTO flights VALUES ('A', 'B', 10), ('A', 'C', 5), ('C', 'B', 5), ('B', 'A', 1);
+    expected: [[B, 10, 1, A>B], [C, 5, 1, A>C]]
+  - setup: |
+      INSERT INTO flights VALUES ('A', 'C', 1), ('C', 'D', 1), ('A', 'B', 1), ('B', 'D', 1);
+    expected: [[B, 1, 1, A>B], [C, 1, 1, A>C], [D, 2, 2, A>B>D]]
