@@ -3538,6 +3538,16 @@ export interface components {
              */
             total_partial: number;
         };
+        /** CountryCount */
+        CountryCount: {
+            /** Count */
+            count: number;
+            /**
+             * Country
+             * @description ISO 3166-1 alpha-2
+             */
+            country: string;
+        };
         /** CurrencyCount */
         CurrencyCount: {
             /** Count */
@@ -3691,6 +3701,11 @@ export interface components {
              * @default []
              */
             companies: string[];
+            /**
+             * Countries
+             * @default []
+             */
+            countries: string[];
             /** Currency */
             currency?: string | null;
             /**
@@ -4053,6 +4068,11 @@ export interface components {
             company: string;
             /** Compensation */
             compensation: components["schemas"]["Compensation"][];
+            /**
+             * Countries
+             * @description Страны ISO 3166-1 alpha-2
+             */
+            countries: string[];
             /** Description */
             description: string;
             /**
@@ -4110,6 +4130,11 @@ export interface components {
             role_group: string | null;
             /** Score */
             score: number;
+            /**
+             * Score Parts
+             * @description Из чего сложился score: слова в названии, навыки, штрафы
+             */
+            score_parts: components["schemas"]["ScorePart"][];
             /** Skills */
             skills: string[];
             /** Source Company */
@@ -4142,6 +4167,11 @@ export interface components {
             company: string;
             /** Compensation */
             compensation: components["schemas"]["Compensation"][];
+            /**
+             * Countries
+             * @description Страны ISO 3166-1 alpha-2
+             */
+            countries: string[];
             /**
              * First Seen At
              * Format: date-time
@@ -4180,6 +4210,11 @@ export interface components {
             role_group: string | null;
             /** Score */
             score: number;
+            /**
+             * Score Parts
+             * @description Из чего сложился score: слова в названии, навыки, штрафы
+             */
+            score_parts: components["schemas"]["ScorePart"][];
             /** Stage */
             stage: ("queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed") | null;
             /** Title */
@@ -4210,10 +4245,20 @@ export interface components {
         };
         /** JobPage */
         JobPage: {
+            /**
+             * Countries
+             * @description Сколько вакансий по странам при тех же фильтрах, кроме фильтра стран
+             */
+            countries: components["schemas"]["CountryCount"][];
             /** Items */
             items: components["schemas"]["JobListItem"][];
             /** Total */
             total: number;
+            /**
+             * Without Country
+             * @description Вакансии без страны: «Remote», «Europe»
+             */
+            without_country: number;
         };
         /**
          * JobPrepare
@@ -5450,6 +5495,11 @@ export interface components {
              * @default []
              */
             companies: string[];
+            /**
+             * Countries
+             * @default []
+             */
+            countries: string[];
             /** Currency */
             currency?: string | null;
             /**
@@ -5894,6 +5944,13 @@ export interface components {
              * @default
              */
             quote: string;
+        };
+        /** ScorePart */
+        ScorePart: {
+            /** Label */
+            label: string;
+            /** Points */
+            points: number;
         };
         /** SecurityEventOut */
         SecurityEventOut: {
@@ -8362,6 +8419,8 @@ export interface operations {
             query?: {
                 q?: string | null;
                 regions?: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+                /** @description Страны ISO 3166-1 alpha-2: US, DE… */
+                countries?: string[];
                 workplace?: ("remote" | "hybrid" | "onsite")[];
                 roles?: ("backend" | "platform" | "data" | "applied-ai")[];
                 companies?: string[];

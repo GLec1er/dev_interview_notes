@@ -138,6 +138,8 @@ class JobPosting(Base):
     # NULL — ещё не посчитано: досчитывает app/scripts/jobs_sources.py после миграции.
     move_axes: Mapped[list[str] | None] = mapped_column(ARRAY(String(12)), nullable=True)
     fx_currencies: Mapped[list[str] | None] = mapped_column(ARRAY(String(3)), nullable=True)
+    # Страны (ISO 3166-1 alpha-2) для карты и фильтра — app/services/jobs/geo.py
+    countries: Mapped[list[str] | None] = mapped_column(ARRAY(String(2)), nullable=True)
     first_seen_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
     last_seen_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
     # Источник успешно опрошен, а вакансии в ответе нет — закрыта

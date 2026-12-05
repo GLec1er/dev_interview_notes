@@ -24,9 +24,15 @@ const job: JobListItem = {
   title: 'Senior Python Engineer',
   location: 'London',
   regions: ['eu'],
+  countries: ['GB'],
   workplace: 'hybrid',
   remote: false,
   score: 62,
+  score_parts: [
+    { label: 'Python в названии', points: 15 },
+    { label: 'Senior', points: 8 },
+    { label: 'Python', points: 12 },
+  ],
   matched: ['python'],
   warnings: [],
   role_group: 'python',
@@ -44,6 +50,12 @@ const job: JobListItem = {
   application_id: null,
   stage: null,
 };
+
+const COUNTRIES = [
+  { country: 'US', count: 30 },
+  { country: 'GB', count: 1 },
+];
+const page = (items: JobListItem[], total = items.length) => ({ items, total, countries: COUNTRIES, without_country: 2 });
 
 const application = (stage: Application['stage']): Application => ({
   id: APP,
@@ -187,7 +199,9 @@ describe('JobsPage', () => {
       ...base(),
       http.get(`${BASE}/jobs`, ({ request }) => {
         feedUrls.push(request.url);
-        return HttpResponse.json({ items: [body ? { ...job, application_id: APP, stage: 'queued' } : job], total: 1 });
+        const offset = new URL(request.url).searchParams.get('offset');
+        const item = body ? { ...job, application_id: APP, stage: 'queued' as const } : job;
+        return HttpResponse.json(page([{ ...item, title: offset === '20' ? 'Second page job' : job.title }], 45));
       }),
       http.post(`${BASE}/jobs/applications`, async ({ request }) => {
         body = await request.json();
@@ -197,18 +211,34 @@ describe('JobsPage', () => {
     renderRoutes('/jobs');
 
     const card = await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
-    expect(within(card).getByText('score 62')).toBeInTheDocument();
-    expect(within(card).getByText('резюме 75%')).toBeInTheDocument();
+    expect(within(card).getByLabelText('score 62')).toBeInTheDocument();
+    expect(within(card).getByText('Резюме 75%')).toBeInTheDocument();
+    // Почему в подборке: слагаемые score
+    expect(within(card).getByText('Python в названии')).toBeInTheDocument();
+    expect(within(card).getByText('+15')).toBeInTheDocument();
+    expect(screen.getByText('45 вакансий из 1 подходят под фильтры')).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: /Откликнуться/ })).toHaveAttribute('href', job.apply_url);
 
     fireEvent.click(within(card).getByRole('button', { name: 'В очередь' }));
     await waitFor(() => expect(body).toEqual({ posting_id: POSTING, stage: 'queued' }));
     expect(await within(card).findByText(/В очереди/)).toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'География' }));
-    fireEvent.click(await screen.findByRole('option', { name: /США/ }));
+    // Страницы вместо «Показать ещё»
+    fireEvent.click(screen.getByRole('button', { name: 'Страница 2' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/offset=20/));
+    expect(await screen.findByRole('article', { name: /Second page job/ })).toBeInTheDocument();
+
+    // Страны: чип под картой и сама карта; фильтр сбрасывает страницу на первую
+    fireEvent.click(screen.getByRole('button', { name: 'Великобритания · 1' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/countries=GB/));
+    expect(feedUrls.at(-1)).toMatch(/offset=0/);
+    const usa = await screen.findByRole('button', { name: 'США: 30 вакансий' });
+    fireEvent.click(usa);
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/countries=GB&countries=US/));
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Регион' }));
     fireEvent.click(await screen.findByRole('option', { name: /Европа/ }));
-    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/regions=us&regions=eu|regions=eu&regions=us/));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/regions=eu/));
   });
 
   it('marks a queued job as sent and moves it to the tracker', async () => {
@@ -257,11 +287,32 @@ describe('JobsPage', () => {
     renderRoutes('/jobs/resume');
 
     expect(await screen.findByText('Резюме ещё нет')).toBeInTheDocument();
+    expect(screen.getByText(/Перетащите резюме в PDF/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Название версии'), { target: { value: 'Backend EN' } });
     fireEvent.change(screen.getByLabelText('Текст резюме'), { target: { value: 'Python developer, 6 years' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
     expect(await screen.findByRole('button', { name: /Backend EN/ })).toBeInTheDocument();
     expect(screen.getByText(/Основное/)).toBeInTheDocument();
+  });
+
+  it('reads a dropped PDF resume into the editor', async () => {
+    let uploaded = false;
+    server.use(
+      ...base(),
+      http.get(`${BASE}/jobs/resumes`, () => HttpResponse.json([])),
+      http.post(`${BASE}/jobs/resumes/import`, () => {
+        uploaded = true;
+        return HttpResponse.json({ title: 'cv', text: 'Python developer from PDF', pages: 2 });
+      }),
+    );
+    renderRoutes('/jobs/resume');
+    const zone = (await screen.findByText(/Перетащите резюме в PDF/)).closest('label') as HTMLElement;
+    const file = new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' });
+    fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+    await waitFor(() => expect(uploaded).toBe(true));
+    expect(await screen.findByDisplayValue('Python developer from PDF')).toBeInTheDocument();
+    expect(screen.getByLabelText('Название версии')).toHaveValue('cv');
+    expect(screen.getByText(/Текст из PDF \(2 стр\.\)/)).toBeInTheDocument();
   });
 
   it('lets the admin start a collection run and toggle a source', async () => {
@@ -327,7 +378,7 @@ describe('JobsPage', () => {
       ...base(),
       http.get(`${BASE}/jobs`, ({ request }) => {
         feedUrls.push(request.url);
-        return HttpResponse.json({ items: [job], total: 1 });
+        return HttpResponse.json(page([job]));
       }),
       http.post(`${BASE}/jobs/searches`, async ({ request }) => {
         saved = await request.json();

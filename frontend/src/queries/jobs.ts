@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../services/api';
 import type {
   Application,
@@ -42,7 +42,7 @@ const jobKeys = {
   funnel: (filters: object) => ['jobs', 'funnel', filters] as const,
 };
 
-const PAGE = 30;
+export const FEED_PAGE = 20;
 // FastAPI ждёт списки как ?regions=us&regions=eu, а не regions[]=us
 const listParams = { indexes: null } as const;
 
@@ -64,6 +64,7 @@ export const filterParams = (f: JobFilters) => {
 export const feedQuery = (f: JobFilters): FeedQuery => ({
   q: f.q || null,
   regions: f.regions,
+  countries: f.countries,
   workplace: f.workplace,
   roles: f.roles,
   companies: f.companies,
@@ -76,19 +77,20 @@ export const feedQuery = (f: JobFilters): FeedQuery => ({
   sort: f.sort,
 });
 
-export const useJobsFeed = (filters: JobFilters) => {
+/** Страница ленты (с 1). Вместе с вакансиями приходят счётчики стран для карты. */
+export const useJobsFeed = (filters: JobFilters, page: number) => {
   const params = filterParams(filters);
-  return useInfiniteQuery({
-    queryKey: jobKeys.feed(params),
-    initialPageParam: 0,
+  return useQuery({
+    queryKey: jobKeys.feed({ ...params, page }),
     placeholderData: keepPreviousData,
-    queryFn: async ({ pageParam, signal }) =>
-      (await api.get<JobPage>('/jobs', { params: { ...params, limit: PAGE, offset: pageParam }, paramsSerializer: listParams, signal }))
-        .data,
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((n, p) => n + p.items.length, 0);
-      return loaded < last.total ? loaded : undefined;
-    },
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<JobPage>('/jobs', {
+          params: { ...params, limit: FEED_PAGE, offset: (page - 1) * FEED_PAGE },
+          paramsSerializer: listParams,
+          signal,
+        })
+      ).data,
   });
 };
 

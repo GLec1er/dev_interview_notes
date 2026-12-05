@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
   Alert,
@@ -6,13 +6,14 @@ import {
   Box,
   Button,
   Checkbox,
-  CircularProgress,
+  Collapse,
   FormControl,
   FormControlLabel,
   InputLabel,
   ListItemText,
   MenuItem,
   OutlinedInput,
+  Pagination,
   Select,
   Skeleton,
   Stack,
@@ -21,12 +22,14 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { WorkOutline } from '@mui/icons-material';
+import { HelpOutline, WorkOutline } from '@mui/icons-material';
 import { EmptyState, FilterBar, SearchInput } from '../../components/ui';
-import { useJobsFeed, useJobsMeta } from '../../queries/jobs';
+import { FEED_PAGE, useJobsFeed, useJobsMeta } from '../../queries/jobs';
+import { radius, useTokens } from '../../theme/tokens';
 import type { FeedSort, FeedView, JobFilters, MoveAxis } from '../../types/jobs';
 import { useJobFilters } from './filters';
-import { DEFAULT_FILTERS, REGIONS, ROLES, WORKPLACES, activeFilterCount, dateTime } from './format';
+import { CountryMap } from './CountryMap';
+import { DEFAULT_FILTERS, REGIONS, ROLES, WORKPLACES, activeFilterCount, dateTime, vacancies } from './format';
 import { JobCard } from './JobCard';
 import { Searches } from './Searches';
 
@@ -70,6 +73,33 @@ function MultiSelect<T extends string>({
   );
 }
 
+/** Как сборщик отбирает вакансии — ответ на «почему в ленте именно это». */
+const HowPicked = () => {
+  const { c } = useTokens();
+  return (
+    <Box sx={{ p: 2, borderRadius: `${radius.md}px`, border: `1px solid ${c.border}`, backgroundColor: c.surface2 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        Как отбираются вакансии
+      </Typography>
+      <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { mb: 0.5 }, typography: 'body2', color: 'text.secondary' }}>
+        <li>Сервер по расписанию обходит карьерные сайты компаний из каталога (Greenhouse, Lever, Ashby, hh.ru и др.).</li>
+        <li>Остаются только Python-роли: Backend и API, Platform, Data Engineering, Applied AI. Java, фронтенд, менеджеры и т. п. отбрасываются по названию и описанию.</li>
+        <li>
+          Каждой вакансии считается <strong>score</strong>: плюс за слова в названии (Python, Backend, Senior…) и навыки в описании (FastAPI, PostgreSQL, Kafka…), минус за
+          ограничения (гражданство США, security clearance, немецкий). В ленту попадают вакансии со score от 20.
+        </li>
+        <li>
+          <strong>Совпадение с резюме</strong> — доля навыков вакансии, найденных в вашем основном резюме.
+        </li>
+        <li>Страна берётся из локации вакансии; закрытые вакансии пропадают после следующего сбора.</li>
+      </Box>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+        Из чего сложился score конкретной вакансии — в блоке «Почему в подборке» на карточке.
+      </Typography>
+    </Box>
+  );
+};
+
 const SORTS: { value: FeedSort; label: string }[] = [
   { value: 'score', label: 'По score' },
   { value: 'match', label: 'По совпадению с резюме' },
@@ -80,7 +110,13 @@ export const FeedTab = () => {
   const [filters, setFilters] = useJobFilters();
   const [q, setQ] = useState(filters.q);
   const meta = useJobsMeta();
-  const feed = useJobsFeed(filters);
+  // Страница сбрасывается на первую при любой смене фильтров
+  const filtersKey = JSON.stringify(filters);
+  const [paging, setPaging] = useState({ key: filtersKey, page: 1 });
+  const page = paging.key === filtersKey ? paging.page : 1;
+  const feed = useJobsFeed(filters, page);
+  const [howOpen, setHowOpen] = useState(false);
+  const listTop = useRef<HTMLDivElement>(null);
   const set = <K extends keyof JobFilters>(key: K, value: JobFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
 
   // Поиск с задержкой: не дёргаем API на каждую букву
@@ -89,8 +125,16 @@ export const FeedTab = () => {
     return () => clearTimeout(t);
   }, [q, setFilters]);
 
-  const items = feed.data?.pages.flatMap((p) => p.items) ?? [];
-  const total = feed.data?.pages[0]?.total ?? 0;
+  const items = feed.data?.items ?? [];
+  const total = feed.data?.total ?? 0;
+  const pages = Math.ceil(total / FEED_PAGE);
+  const totalOpen = meta.data?.total_open ?? 0;
+  const goTo = (p: number) => {
+    setPaging({ key: filtersKey, page: p });
+    listTop.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
+  const toggleCountry = (code: string) =>
+    setFilters((f) => ({ ...f, countries: f.countries.includes(code) ? f.countries.filter((x) => x !== code) : [...f.countries, code] }));
   const hasResume = !!meta.data?.has_resume;
   const companies = meta.data?.companies ?? [];
   const currencies = meta.data?.currencies ?? [];
@@ -126,6 +170,17 @@ export const FeedTab = () => {
           {hint}
         </Typography>
       )}
+      {feed.data ? (
+        <CountryMap
+          counts={feed.data.countries}
+          withoutCountry={feed.data.without_country}
+          selected={filters.countries}
+          onToggle={toggleCountry}
+          onClear={() => set('countries', [])}
+        />
+      ) : (
+        <Skeleton variant="rounded" height={120} />
+      )}
       <FilterBar
         activeCount={activeFilterCount(filters)}
         onReset={() => {
@@ -157,7 +212,7 @@ export const FeedTab = () => {
             </Select>
           </FormControl>
         )}
-        <MultiSelect label="География" value={filters.regions} options={REGIONS} onChange={(v) => set('regions', v)} />
+        <MultiSelect label="Регион" value={filters.regions} options={REGIONS} onChange={(v) => set('regions', v)} />
         <MultiSelect label="Формат" value={filters.workplace} options={WORKPLACES} onChange={(v) => set('workplace', v)} />
         <MultiSelect label="Направление" value={filters.roles} options={ROLES} onChange={(v) => set('roles', v)} />
         <Autocomplete
@@ -203,10 +258,18 @@ export const FeedTab = () => {
       </FilterBar>
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-        <Typography variant="body2" color="text.secondary">
-          {feed.isPending ? 'Загрузка…' : `Найдено: ${total}`}
-          {meta.data?.last_collected_at && ` · сбор ${dateTime(meta.data.last_collected_at)}`}
-        </Typography>
+        <Box ref={listTop} sx={{ scrollMarginTop: 80 }}>
+          <Typography variant="subtitle1" component="p" sx={{ fontWeight: 650 }}>
+            {feed.isPending ? 'Загрузка…' : totalOpen && total !== totalOpen ? `${vacancies(total)} из ${totalOpen.toLocaleString('ru-RU')} подходят под фильтры` : `${vacancies(total)} в ленте`}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {pages > 1 && `Страница ${page} из ${pages} · `}
+            {meta.data?.last_collected_at ? `последний сбор ${dateTime(meta.data.last_collected_at)} · ` : ''}
+            <Button size="small" startIcon={<HelpOutline fontSize="small" />} onClick={() => setHowOpen((v) => !v)} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
+              Как отбираются вакансии?
+            </Button>
+          </Typography>
+        </Box>
         <FormControl size="small" sx={{ minWidth: 220 }}>
           <InputLabel id="jobs-sort">Сортировка</InputLabel>
           <Select labelId="jobs-sort" label="Сортировка" value={filters.sort} onChange={(e) => set('sort', e.target.value as FeedSort)}>
@@ -219,9 +282,13 @@ export const FeedTab = () => {
         </FormControl>
       </Stack>
 
+      <Collapse in={howOpen} unmountOnExit>
+        <HowPicked />
+      </Collapse>
+
       {meta.data && !hasResume && (
-        <Alert severity="info" action={<Button component={RouterLink} to="/jobs/resume" size="small">Добавить</Button>}>
-          Добавьте резюме — у каждой вакансии появится процент совпадения навыков.
+        <Alert severity="info" action={<Button component={RouterLink} to="/jobs/resume" size="small">Загрузить</Button>}>
+          Загрузите резюме (PDF или текст) — у каждой вакансии появится процент совпадения навыков.
         </Alert>
       )}
 
@@ -249,11 +316,15 @@ export const FeedTab = () => {
           ))}
         </Stack>
       )}
-      {feed.hasNextPage && (
+      {pages > 1 && (
         <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-          <Button variant="outlined" onClick={() => feed.fetchNextPage()} disabled={feed.isFetchingNextPage} startIcon={feed.isFetchingNextPage ? <CircularProgress size={14} /> : undefined}>
-            Показать ещё
-          </Button>
+          <Pagination count={pages} page={page} onChange={(_, p) => goTo(p)} color="primary" shape="rounded"
+            siblingCount={1}
+            boundaryCount={1}
+            getItemAriaLabel={(type, p, selected) =>
+              type === 'page' ? `Страница ${p}${selected ? ', текущая' : ''}` : type === 'next' ? 'Следующая страница' : type === 'previous' ? 'Предыдущая страница' : type === 'first' ? 'Первая страница' : 'Последняя страница'
+            }
+          />
         </Box>
       )}
     </Stack>

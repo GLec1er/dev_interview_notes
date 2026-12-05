@@ -44,6 +44,7 @@ const fromQuery = (f: FeedQuery): JobFilters => ({
   ...DEFAULT_FILTERS,
   q: f.q ?? '',
   regions: f.regions,
+  countries: f.countries ?? [],
   workplace: f.workplace,
   roles: f.roles,
   companies: f.companies,
