@@ -5,6 +5,7 @@ import type { Question } from '../../types';
 import { useTokens } from '../../theme/tokens';
 import { getDifficultyColors, getDifficultyLabel } from '../../utils/difficulty';
 import type { Status } from './urlState';
+import { StreakStrip } from '../../components/study/StreakStrip';
 
 export interface MasterySummary {
   total: number;
@@ -182,6 +183,7 @@ export const ProgressOverview = ({
                 );
               })}
             </Stack>
+            <StreakStrip />
           </>
         ) : (
           <>

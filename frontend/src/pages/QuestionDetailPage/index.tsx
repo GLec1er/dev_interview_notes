@@ -37,6 +37,7 @@ import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
 import { useQuestionAdmin } from './useQuestionAdmin';
 import { bitSay, pickLine } from '../../components/ui/bitVoice';
+import { MyQuestionPanel } from '../../components/study/MyQuestionPanel';
 import type { Notify, Severity } from './utils';
 
 /** «11 декабря» — дата следующего повторения. Срок — начало дня по Москве, поэтому и день берём московский. */
@@ -415,6 +416,8 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                 )}
               </Box>
             )}
+
+            {isAuthenticated && <MyQuestionPanel questionId={question.id} spaced={answers.length === 0 || answerHidden} />}
 
             {(prevSlug || nextSlug) && (
               <Stack
