@@ -171,9 +171,11 @@ async def engine():
 def app(engine):
     from app.core.main import create_app
     from app.routers import auth as auth_router
+    from app.routers import mfa as mfa_router
     from app.routers import users as users_router
 
     auth_router.limiter.enabled = False
+    mfa_router.limiter.enabled = False
     users_router.limiter.enabled = False
     return create_app()
 

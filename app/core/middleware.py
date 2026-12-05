@@ -140,3 +140,53 @@ class ServerTimingMiddleware:
             await self.app(scope, receive, send_with_timing)
         finally:
             _timing.reset(token)
+
+
+# ---------------------------------------------------------------- CSRF: проверка Origin
+_UNSAFE_METHODS = frozenset({b"POST", b"PUT", b"PATCH", b"DELETE"})
+
+
+class OriginCheckMiddleware:
+    """Отклоняет изменяющие запросы с чужим ``Origin`` (защита от CSRF поверх SameSite=Lax).
+
+    Разрешены: запросы без Origin (curl, серверные клиенты — у них нет кук браузера),
+    Origin из CORS_ORIGINS и тот же хост, что в ``Host`` (фронт и API на одном домене).
+    """
+
+    def __init__(self, app: ASGIApp, allowed_origins: list[str], on_reject=None) -> None:
+        self.app = app
+        self.allowed = {o.rstrip("/").lower() for o in allowed_origins if o != "*"}
+        self.allow_any = "*" in allowed_origins
+        self.on_reject = on_reject
+
+    def _allowed(self, origin: str, host: str) -> bool:
+        if self.allow_any or origin in self.allowed:
+            return True
+        netloc = origin.split("://", 1)[-1]
+        return bool(host) and netloc == host
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"].encode() not in _UNSAFE_METHODS:
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope["headers"])
+        origin = headers.get(b"origin", b"").decode("latin-1").rstrip("/").lower()
+        host = headers.get(b"host", b"").decode("latin-1").lower()
+        if not origin or self._allowed(origin, host):
+            await self.app(scope, receive, send)
+            return
+        logger.warning(f"🚫 Запрос с чужим Origin отклонён: {origin} {scope['path']}")
+        if self.on_reject is not None:
+            await self.on_reject(scope, origin)
+        body = b'{"detail":"Origin not allowed","code":"origin_rejected"}'
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 403,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})

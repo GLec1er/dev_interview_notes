@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Response, status
+from fastapi import Depends, HTTPException, Request, Response, status
 
 from app.core.auth import oauth2_scheme, security
 from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import User
 from app.repositories.user import UserRepository
+from app.services.security_events import touch_last_seen
 
 
 async def set_cookies(
@@ -41,6 +42,7 @@ async def set_cookies(
 
 
 async def get_current_user(
+    request: Request,
     token: str | None = Depends(oauth2_scheme),
     session: SessionDep = None,
 ) -> User | None:
@@ -68,6 +70,7 @@ async def get_current_user(
         if payload.get("tv", 0) != user.token_version:
             return None
 
+        await touch_last_seen(user.id, request.client.host if request.client else None)
         return user
 
     except HTTPException:

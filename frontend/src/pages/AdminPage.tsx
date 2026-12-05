@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert,
@@ -27,6 +27,11 @@ import {
   QuestionAnswer as QuestionsIcon,
   AutoAwesomeOutlined as AIIcon,
   CreditCardOutlined as BillingIcon,
+  DashboardOutlined as OverviewIcon,
+  TimelineOutlined as ActivityIcon,
+  ShieldOutlined as SecurityIcon,
+  HistoryOutlined as AuditIcon,
+  FeedbackOutlined as FeedbackIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../context/auth-context';
 import { layout, radius, useTokens, wideFrame } from '../theme/tokens';
@@ -47,7 +52,18 @@ const AdminArchitecture = lazy(() =>
   import('../components/Admin/Architecture').then((m) => ({ default: m.AdminArchitecture })),
 );
 
-const ArchitectureSection: React.FC = () => (
+// Мониторинг и безопасность — отдельные чанки: основной чанк админки ограничен size-limit.
+const AdminOverview = lazy(() => import('../components/Admin/Overview').then((m) => ({ default: m.AdminOverview })));
+const AdminActivity = lazy(() => import('../components/Admin/Activity').then((m) => ({ default: m.AdminActivity })));
+const AdminSecurity = lazy(() => import('../components/Admin/Security').then((m) => ({ default: m.AdminSecurity })));
+const AdminAuditLog = lazy(() => import('../components/Admin/AuditLog').then((m) => ({ default: m.AdminAuditLog })));
+const AdminFeedback = lazy(() => import('../components/Admin/Feedback').then((m) => ({ default: m.AdminFeedback })));
+
+const UserDetailsDrawer = lazy(() =>
+  import('../components/Admin/Users/UserDetailsDrawer').then((m) => ({ default: m.UserDetailsDrawer })),
+);
+
+const Lazy: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <Suspense
     fallback={
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
@@ -55,11 +71,31 @@ const ArchitectureSection: React.FC = () => (
       </Box>
     }
   >
-    <AdminArchitecture />
+    {children}
   </Suspense>
 );
 
+/** Клик по пользователю в ленте или отзыве открывает его карточку. */
+const WithUserDrawer: React.FC<{ render: (open: (id: string) => void) => React.ReactNode }> = ({ render }) => {
+  const [userId, setUserId] = useState<string | null>(null);
+  return (
+    <>
+      <Lazy>{render(setUserId)}</Lazy>
+      {userId && (
+        <Suspense fallback={null}>
+          <UserDetailsDrawer userId={userId} onClose={() => setUserId(null)} />
+        </Suspense>
+      )}
+    </>
+  );
+};
+
 const SECTIONS = [
+  { slug: 'overview', label: 'Обзор', icon: <OverviewIcon fontSize="small" />, content: <Lazy><AdminOverview /></Lazy> },
+  { slug: 'activity', label: 'Активность', icon: <ActivityIcon fontSize="small" />, content: <WithUserDrawer render={(open) => <AdminActivity onOpenUser={open} />} /> },
+  { slug: 'security', label: 'Безопасность', icon: <SecurityIcon fontSize="small" />, content: <Lazy><AdminSecurity /></Lazy> },
+  { slug: 'audit', label: 'Журнал действий', icon: <AuditIcon fontSize="small" />, content: <Lazy><AdminAuditLog /></Lazy> },
+  { slug: 'feedback', label: 'Отзывы', icon: <FeedbackIcon fontSize="small" />, content: <WithUserDrawer render={(open) => <AdminFeedback onOpenUser={open} />} /> },
   { slug: 'questions', label: 'Вопросы', icon: <QuestionsIcon fontSize="small" />, content: <AdminQuestions /> },
   { slug: 'answers', label: 'Ответы', icon: <AnswersIcon fontSize="small" />, content: <AdminAnswers /> },
   { slug: 'categories', label: 'Категории', icon: <CategoriesIcon fontSize="small" />, content: <AdminCategories /> },
@@ -69,7 +105,7 @@ const SECTIONS = [
   { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
   { slug: 'ai', label: 'ИИ-проверка', icon: <AIIcon fontSize="small" />, content: <AdminAISettings /> },
   { slug: 'billing', label: 'Подписки', icon: <BillingIcon fontSize="small" />, content: <AdminBilling /> },
-  { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <ArchitectureSection /> },
+  { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <Lazy><AdminArchitecture /></Lazy> },
 ];
 
 export const AdminPage: React.FC = () => {
@@ -108,7 +144,7 @@ export const AdminPage: React.FC = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: 6 }}>
       <PageHeader
         title="Админка"
-        description="Управление вопросами, ответами, категориями, компаниями, роадмапами, пользователями, ИИ-проверкой и подписками."
+        description="Контроль активности и безопасности, управление контентом, пользователями, ИИ-проверкой и подписками."
       />
 
       {isMobile && (

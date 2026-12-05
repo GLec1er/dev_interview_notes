@@ -1,12 +1,25 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Alert, Box, Button, IconButton, InputAdornment, Link, Stack, TextField, Typography } from '@mui/material';
 import { ArrowBack, Visibility, VisibilityOff } from '@mui/icons-material';
-import { useAuth } from '../context/auth-context';
+import { MFA_REQUIRED, useAuth } from '../context/auth-context';
 import { getApiErrorMessage } from '../lib/apiError';
 import { safeReturnTo } from '../lib/returnTo';
 
 const linkSx = { display: 'inline-flex', alignItems: 'center', minHeight: 36, fontWeight: 500 } as const;
+
+/** Ответы бэкенда на английском → понятный текст */
+const LOGIN_ERRORS: Record<string, string> = {
+  'Invalid credentials': 'Неверный email или пароль',
+  'Invalid otp code': 'Неверный код из приложения. Проверьте время на телефоне и попробуйте следующий код',
+};
+
+const loginErrorText = (message: string) => {
+  if (LOGIN_ERRORS[message]) return LOGIN_ERRORS[message];
+  const locked = /Account locked for (\d+) minutes|Try again in (\d+) minutes/.exec(message);
+  if (locked) return `Слишком много неудачных попыток. Аккаунт временно заблокирован на ${locked[1] ?? locked[2]} мин.`;
+  return message;
+};
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -17,6 +30,13 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [localError, setLocalError] = useState('');
+  const [mfaStep, setMfaStep] = useState(false);
+  const [otp, setOtp] = useState('');
+  const otpRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mfaStep) otpRef.current?.focus();
+  }, [mfaStep]);
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,19 +47,29 @@ export const LoginPage: React.FC = () => {
       setLocalError('Пожалуйста, заполните все поля');
       return;
     }
+    if (mfaStep && otp.replace(/\s/g, '').length !== 6) {
+      setLocalError('Введите 6-значный код из приложения-аутентификатора');
+      return;
+    }
 
     try {
       setIsLoading(true);
-      await login(email, password);
+      await login(email, password, mfaStep ? otp.replace(/\s/g, '') : undefined);
       navigate(returnTo, { replace: true });
     } catch (err: unknown) {
-      setLocalError(
-        getApiErrorMessage(err, 'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.'),
-      );
+      const message = getApiErrorMessage(err, 'Вход в систему не удался. Пожалуйста, проверьте свои учетные данные.');
+      if (message === MFA_REQUIRED) {
+        clearError();
+        setMfaStep(true);
+        return;
+      }
+      if (mfaStep) setOtp('');
+      clearError();
+      setLocalError(loginErrorText(message));
     } finally {
       setIsLoading(false);
     }
-  }, [email, password, login, navigate, clearError, returnTo]);
+  }, [email, password, otp, mfaStep, login, navigate, clearError, returnTo]);
 
   const handleShowPassword = useCallback(() => {
     setShowPassword((prev) => !prev);
@@ -85,7 +115,10 @@ export const LoginPage: React.FC = () => {
             autoComplete="email"
             fullWidth
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setMfaStep(false);
+            }}
             disabled={isLoading}
           />
 
@@ -96,7 +129,10 @@ export const LoginPage: React.FC = () => {
               autoComplete="current-password"
               fullWidth
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setMfaStep(false);
+              }}
               disabled={isLoading}
               slotProps={{
                 input: {
@@ -122,8 +158,22 @@ export const LoginPage: React.FC = () => {
             </Box>
           </Box>
 
+          {mfaStep && (
+            <TextField
+              label="Код из приложения"
+              helperText="Включена двухфакторная защита: введите 6 цифр из Google Authenticator, 1Password или аналога"
+              inputRef={otpRef}
+              autoComplete="one-time-code"
+              fullWidth
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/[^\d\s]/g, '').slice(0, 7))}
+              disabled={isLoading}
+              slotProps={{ htmlInput: { inputMode: 'numeric', 'aria-label': 'Код из приложения' } }}
+            />
+          )}
+
           <Button type="submit" variant="contained" size="large" fullWidth loading={isLoading}>
-            Войти
+            {mfaStep ? 'Подтвердить' : 'Войти'}
           </Button>
         </Stack>
       </Box>

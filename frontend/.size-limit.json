@@ -1,6 +1,6 @@
 [
   { "name": "initial JS: entry + react + mui (gzip)", "path": ["dist/assets/entry-*.js", "dist/assets/react-*.js", "dist/assets/mui-*.js"], "limit": "255 kB", "gzip": true },
-  { "name": "admin chunk incl. admin-only MUI components (gzip, loaded for admins only)", "path": "dist/assets/AdminPage-*.js", "limit": "40 kB", "gzip": true },
+  { "name": "admin chunk incl. admin-only MUI components and section nav; monitoring/security sections are separate lazy chunks (gzip, loaded for admins only)", "path": "dist/assets/AdminPage-*.js", "limit": "44 kB", "gzip": true },
   { "name": "syntax highlighter chunk (gzip, lazy)", "path": "dist/assets/HighlightedCode-*.js", "limit": "30 kB", "gzip": true },
   { "name": "code editor chunk: CodeMirror without grammars (gzip, lazy: opened task only)", "path": "dist/assets/CodeEditor-*.js", "limit": "110 kB", "gzip": true },
   { "name": "Python grammar for the editor (gzip, lazy: Python tasks only)", "path": "dist/assets/langPython-*.js", "limit": "25 kB", "gzip": true },

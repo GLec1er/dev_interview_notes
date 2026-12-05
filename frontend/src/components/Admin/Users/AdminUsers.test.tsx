@@ -65,7 +65,8 @@ describe('AdminUsers', () => {
     expect(requests[0].get('page_number')).toBe('1');
 
     // Страница размером 100 + вторая страница: пользователь №110 доступен.
-    fireEvent.mouseDown(screen.getByRole('combobox'));
+    // последний combobox — «Строк на странице» (до него — сортировка)
+    fireEvent.mouseDown(screen.getAllByRole('combobox').at(-1)!);
     fireEvent.click(await screen.findByRole('option', { name: '100' }));
     await waitFor(() => expect(requests.some((r) => r.get('limit') === '100' && r.get('page_number') === '1')).toBe(true));
     fireEvent.click(await screen.findByRole('button', { name: 'Следующая страница' }));

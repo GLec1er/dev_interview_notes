@@ -107,6 +107,6 @@ describe('router', () => {
   it('redirects /admin to the first section', async () => {
     asUser({ is_admin: true });
     const { router } = renderRoutes('/admin');
-    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/questions'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/admin/overview'));
   });
 });

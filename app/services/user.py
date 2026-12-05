@@ -2,12 +2,13 @@ import asyncio
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, NoReturn
 
 from fastapi import BackgroundTasks
 from pwdlib.exceptions import PwdlibError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import totp
 from app.core.auth import SecurityUtils
 from app.core.configs import settings
 from app.core.loggers import log
@@ -15,8 +16,19 @@ from app.repositories.password_reset import PasswordResetRepository
 from app.repositories.user import UserRepository
 from app.schemas.user import UserCreate, UserLogin
 from app.services.email import EmailService
+from app.services.security_events import (
+    RequestMeta,
+    SecurityEventType,
+    ip_seen_for_user,
+    prime_last_seen,
+    record_event,
+)
 
 RESET_COOLDOWN_SECONDS = 60
+
+
+class MfaRequiredError(ValueError):
+    """Пароль верный, но у аккаунта включена 2FA и код не передан."""
 
 
 class AuthService:
@@ -52,8 +64,12 @@ class AuthService:
     async def login(
         self,
         login_data: UserLogin,
+        meta: RequestMeta | None = None,
+        background_tasks: BackgroundTasks | None = None,
     ) -> dict[str, Any]:
-        """Аутентификация пользователя"""
+        """Аутентификация пользователя (пароль, затем код 2FA, если она включена)."""
+        meta = meta or RequestMeta()
+        email = login_data.email.lower().strip()
 
         current_time = datetime.now(timezone.utc)
         await asyncio.sleep(0.1)
@@ -62,6 +78,12 @@ class AuthService:
         user = await self.user_repository.get_for_login(login_data.email.lower().strip())
         if not user:
             log.warning(f"⚠️ Попытка входа с несуществующим email: {login_data.email[:10]}...")
+            await record_event(
+                SecurityEventType.LOGIN_FAILED,
+                meta,
+                email=email,
+                details={"reason": "unknown_email"},
+            )
             raise ValueError("Invalid credentials")
 
         # 2. Проверяем/разблокируем при необходимости
@@ -78,6 +100,13 @@ class AuthService:
             lock_time_min = (user.locked_until - current_time).total_seconds() // 60
             log.warning(
                 f"🚫 Заблокированный аккаунт: {user.email}, осталось: {int(lock_time_min)} мин"
+            )
+            await record_event(
+                SecurityEventType.LOGIN_FAILED,
+                meta,
+                user_id=user.id,
+                email=user.email,
+                details={"reason": "locked"},
             )
             raise ValueError(
                 f"Account is temporarily locked. Try again in {int(lock_time_min)} minutes"
@@ -97,23 +126,11 @@ class AuthService:
             password_valid, new_hash = False, None
 
         if not password_valid:
-            # 6. 💥 Атомарно обрабатываем неудачную попытку
-            attempts, locked_until = await self.user_repository.increment_failed_login_attempts(
-                user.id
-            )
-            # Счётчик должен сохраниться, хотя дальше будет исключение (транзакция откатится)
-            await self.user_repository.session.commit()
+            await self._fail_attempt(user, meta, current_time, "bad_password")
 
-            # После увеличения счетчика проверяем, не заблокировался ли пользователь
-            if locked_until and locked_until > current_time:
-                lock_time_min = (locked_until - current_time).total_seconds() // 60
-                log.warning(f"🚫 Аккаунт заблокирован после {attempts} попыток: {user.email}")
-                raise ValueError(
-                    f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes"
-                )
-
-            log.warning(f"⚠️ Неверный пароль: {user.email}, попытка #{attempts}")
-            raise ValueError("Invalid credentials")
+        # 6b. 2FA: пароль верный, нужен код из приложения
+        if user.totp_enabled_at is not None:
+            await self._check_otp(user, login_data.otp_code, meta, current_time)
 
         # 7. ✅ Успешный вход — сбрасываем счётчик
         await self.user_repository.reset_failed_login_attempts(user.id)
@@ -123,14 +140,94 @@ class AuthService:
             await self.user_repository.rehash_password(user.id, new_hash)
 
         # 8. Обновляем last_login
-        await self.user_repository.update_last_login(user.id)
+        await self.user_repository.update_last_login(user.id, meta.ip)
         await self.user_repository.session.commit()
+        prime_last_seen(user.id)
 
         log.info(f"✅ Успешный вход: {user.email}")
+        await self._record_success(user, meta, background_tasks)
         return {
             "user": user,
             "tokens": self.security.create_tokens(user.id, user.token_version),
         }
+
+    async def _fail_attempt(
+        self, user, meta: RequestMeta, current_time: datetime, reason: str
+    ) -> NoReturn:
+        """Учесть неудачную попытку (пароль или код 2FA) и бросить ValueError."""
+        attempts, locked_until = await self.user_repository.increment_failed_login_attempts(user.id)
+        # Счётчик должен сохраниться, хотя дальше будет исключение (транзакция откатится)
+        await self.user_repository.session.commit()
+
+        if locked_until and locked_until > current_time:
+            lock_time_min = (locked_until - current_time).total_seconds() // 60
+            log.warning(f"🚫 Аккаунт заблокирован после {attempts} попыток: {user.email}")
+            await record_event(
+                SecurityEventType.ACCOUNT_LOCKED,
+                meta,
+                user_id=user.id,
+                email=user.email,
+                details={"reason": reason, "attempts": attempts, "minutes": int(lock_time_min)},
+            )
+            raise ValueError(
+                f"Too many failed attempts. Account locked for {int(lock_time_min)} minutes"
+            )
+
+        log.warning(f"⚠️ Неудачный вход ({reason}): {user.email}, попытка #{attempts}")
+        await record_event(
+            SecurityEventType.MFA_FAILED if reason == "bad_otp" else SecurityEventType.LOGIN_FAILED,
+            meta,
+            user_id=user.id,
+            email=user.email,
+            details={"reason": reason, "attempts": attempts},
+        )
+        raise ValueError("Invalid otp code" if reason == "bad_otp" else "Invalid credentials")
+
+    async def _check_otp(
+        self, user, otp_code: str | None, meta: RequestMeta, current_time: datetime
+    ) -> None:
+        if not otp_code or not otp_code.strip():
+            # Не попытка: первый шаг входа, фронт покажет поле для кода
+            raise MfaRequiredError("mfa_required")
+        stored = await self.user_repository.get_totp_secret(user.id)
+        secret = totp.decrypt_secret(stored)
+        if secret is None:
+            log.error(f"❌ Секрет 2FA пользователя {user.id} не расшифровывается (SECRET_KEY?)")
+        step = totp.verify(secret, otp_code, user.totp_last_step) if secret else None
+        if step is None:
+            await self._fail_attempt(user, meta, current_time, "bad_otp")
+        await self.user_repository.set_totp_last_step(user.id, step)
+
+    async def _record_success(
+        self, user, meta: RequestMeta, background_tasks: BackgroundTasks | None
+    ) -> None:
+        is_admin = getattr(user, "is_admin", False)
+        if is_admin and not await ip_seen_for_user(user.id, meta.ip):
+            await record_event(
+                SecurityEventType.ADMIN_LOGIN_NEW_IP,
+                meta,
+                user_id=user.id,
+                email=user.email,
+            )
+            if background_tasks is not None:
+                background_tasks.add_task(
+                    self.email_service.send_security_alert,
+                    user.email,
+                    user.first_name,
+                    "Вход в аккаунт администратора с нового IP",
+                    [
+                        f"IP: {meta.ip or 'неизвестен'}",
+                        f"Браузер: {meta.user_agent or 'неизвестен'}",
+                        "Если это были не вы — смените пароль и отзовите сессии в админке.",
+                    ],
+                )
+        await record_event(
+            SecurityEventType.LOGIN_SUCCESS,
+            meta,
+            user_id=user.id,
+            email=user.email,
+            details={"admin": is_admin, "mfa": user.totp_enabled_at is not None},
+        )
 
     @staticmethod
     def hash_reset_token(token: str) -> str:
@@ -177,8 +274,11 @@ class AuthService:
             reset_url,
         )
 
-    async def reset_password(self, token: str, new_password: str) -> None:
-        """Сменить пароль по одноразовому токену. ValueError — токен недействителен."""
+    async def reset_password(self, token: str, new_password: str) -> Any:
+        """Сменить пароль по одноразовому токену; вернуть id пользователя.
+
+        ValueError — токен недействителен.
+        """
         session = self.user_repository.session
         now = datetime.now(timezone.utc)
 
@@ -200,3 +300,4 @@ class AuthService:
         await self.user_repository.set_password_no_commit(user_id, hashed_password)
         await session.commit()
         log.info(f"✅ Пароль сброшен по токену для пользователя: {user_id}")
+        return user_id

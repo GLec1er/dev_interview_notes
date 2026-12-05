@@ -5,7 +5,7 @@ import { resetUserData } from '../lib/queryClient';
 import type { ReactNode } from 'react';
 import { authService } from '../services/authService';
 import type { User } from '../types';
-import { AuthContext } from './auth-context';
+import { AuthContext, MFA_REQUIRED } from './auth-context';
 import type { AuthContextType } from './auth-context';
 import { isAxiosError } from 'axios';
 import { getApiErrorMessage } from '../lib/apiError';
@@ -44,14 +44,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return () => onSessionExpired(null);
   }, [qc]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string, otpCode?: string) => {
     try {
       setError(null);
-      const userData = await authService.login({ email, password });
+      const userData = await authService.login(otpCode ? { email, password, otp_code: otpCode } : { email, password });
       resetUserData(qc, keys.me, userData);
     } catch (err: unknown) {
       const errorMessage = getApiErrorMessage(err, 'Login failed');
-      setError(errorMessage);
+      // Второй шаг входа (код 2FA) — не ошибка: страница входа покажет поле для кода
+      if (errorMessage !== MFA_REQUIRED) setError(errorMessage);
       throw err;
     }
   }, [qc]);

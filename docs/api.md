@@ -107,6 +107,10 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `DELETE` | `/auth/me/avatar` | Authenticated | Удаляет загруженное фото и очищает avatar_url — показываются инициалы |
 | `POST` | `/auth/forgot-password` | Public | Всегда отвечает одинаково; если аккаунт есть, отправляет ссылку для сброса |
 | `POST` | `/auth/reset-password` | Public | Сброс пароля по токену из письма |
+| `GET` | `/auth/mfa` | Authenticated | Статус 2FA текущего пользователя |
+| `POST` | `/auth/mfa/setup` | Authenticated | Выпустить секрет 2FA |
+| `POST` | `/auth/mfa/enable` | Authenticated | Подтвердить код и включить 2FA |
+| `POST` | `/auth/mfa/disable` | Authenticated | Выключить 2FA (нужен текущий код) |
 | `GET` | `/users/` | Admin | Получение списка всех пользователей (только для админа) |
 | `GET` | `/users/{user_id}` | Admin | Получение пользователя по ID (только для админа) |
 | `GET` | `/users/{user_id}/avatar` | Authenticated | Фото профиля: своё — любому пользователю, чужое — только админу |
@@ -114,6 +118,17 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `PATCH` | `/users/{user_id}` | Admin | Частичное обновление: меняются только переданные поля (только для админа) |
 | `DELETE` | `/users/{user_id}` | Admin | Удаление пользователя по ID (только для админа) |
 | `POST` | `/users/feedback` | Authenticated | Отправка отзыва или предложения. Отзыв сохраняется, письмо уходит в фоне: ответ 202 не зависит от доступности SMTP |
+| `GET` | `/admin/overview` | Admin | Сводка: пользователи, активность, безопасность и графики за 30 дней |
+| `GET` | `/admin/activity` | Admin | Лента действий пользователей (новые сверху) |
+| `GET` | `/admin/security-events` | Admin | Журнал событий безопасности |
+| `GET` | `/admin/audit-log` | Admin | Журнал действий администраторов |
+| `GET` | `/admin/audit-log/entities` | Admin | Сущности, встречающиеся в журнале действий |
+| `GET` | `/admin/feedback` | Admin | Отзывы пользователей |
+| `POST` | `/admin/feedback/{feedback_id}/read` | Admin | Отметить отзыв прочитанным |
+| `GET` | `/admin/users/{user_id}` | Admin | Карточка пользователя: статистика, сессии, история |
+| `POST` | `/admin/users/{user_id}/revoke-sessions` | Admin | Разлогинить пользователя на всех устройствах |
+| `POST` | `/admin/users/{user_id}/unlock` | Admin | Снять блокировку после неудачных входов |
+| `DELETE` | `/admin/users/{user_id}/mfa` | Admin | Сбросить 2FA другого пользователя (потерян телефон) и отозвать его сессии |
 <!-- endpoints:end -->
 
 System routes outside the prefix: `GET /` (welcome payload), `GET /health/live` (liveness, no DB access) and `GET /health/ready` (readiness: `200` when the database answers, `503` with `{"status": "unavailable"}` otherwise).

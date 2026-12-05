@@ -152,3 +152,42 @@ class EmailService:
         except Exception as e:
             log.error(f"❌ Ошибка при отправке письма сброса пароля: {e}")
             return False
+
+    def build_security_alert_message(
+        self, to_email: str, first_name: str, subject: str, lines: list[str]
+    ) -> MIMEMultipart:
+        """Короткое письмо-оповещение безопасности; все подставляемые строки экранируются."""
+        message = MIMEMultipart("alternative")
+        message["Subject"] = " ".join(f"{subject} - InterviewBox".split())
+        message["From"] = f"{self.email_settings.sender_name} <{self.email_settings.sender_email}>"
+        message["To"] = " ".join(to_email.split())
+        items = "".join(f"<li>{escape(line)}</li>" for line in lines)
+        when = datetime.now().strftime("%d.%m.%Y %H:%M")
+        html = (
+            '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>'
+            '<body style="font-family: -apple-system, Segoe UI, Roboto, sans-serif; color: #2D3748;">'
+            f"<h2>{escape(subject)}</h2>"
+            f"<p>Привет, {escape(first_name)}! {escape(when)} произошло событие безопасности:</p>"
+            f"<ul>{items}</ul>"
+            "<p style='color:#718096;font-size:13px'>Письмо отправлено автоматически.</p>"
+            "</body></html>"
+        )
+        text = f"{subject}\n\n" + "\n".join(lines)
+        message.attach(MIMEText(text, "plain", "utf-8"))
+        message.attach(MIMEText(html, "html", "utf-8"))
+        return message
+
+    async def send_security_alert(
+        self, to_email: str, first_name: str, subject: str, lines: list[str]
+    ) -> bool:
+        """Отправить оповещение безопасности. Ошибка SMTP только логируется."""
+        try:
+            message = self.build_security_alert_message(to_email, first_name, subject, lines)
+            async with aiosmtplib.SMTP(**smtp_client_kwargs(self.email_settings)) as smtp:
+                await smtp.login(self.email_settings.smtp_user, self.email_settings.smtp_password)
+                await smtp.send_message(message)
+            log.info("✅ Оповещение безопасности отправлено")
+            return True
+        except Exception as e:
+            log.error(f"❌ Ошибка при отправке оповещения безопасности: {e}")
+            return False
