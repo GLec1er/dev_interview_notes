@@ -8491,6 +8491,54 @@
         "title": "ScorePart",
         "type": "object"
       },
+      "SdProgressItem": {
+        "description": "Сводка по начатой главе для списка: шаг и сколько шагов пройдено (числа считает сама глава).",
+        "properties": {
+          "chapter": {
+            "title": "Chapter",
+            "type": "string"
+          },
+          "done": {
+            "description": "Сколько шагов пройдено: state.done — число или {id шага: true}",
+            "title": "Done",
+            "type": "integer"
+          },
+          "step": {
+            "description": "Открытый шаг, с нуля",
+            "title": "Step",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapter",
+          "step",
+          "done",
+          "updated_at"
+        ],
+        "title": "SdProgressItem",
+        "type": "object"
+      },
+      "SdProgressListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SdProgressItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SdProgressListResponse",
+        "type": "object"
+      },
       "SdProgressRequest": {
         "properties": {
           "state": {
@@ -14603,6 +14651,33 @@
         "summary": "Get My Progress",
         "tags": [
           "Progress"
+        ]
+      }
+    },
+    "/api/v1/me/sd-progress": {
+      "get": {
+        "description": "Начатые главы симулятора: шаг и сколько шагов пройдено, свежие сверху",
+        "operationId": "list_sd_progress_api_v1_me_sd_progress_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdProgressListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Sd Progress",
+        "tags": [
+          "System Design Lab"
         ]
       }
     },

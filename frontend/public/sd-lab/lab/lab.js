@@ -74,6 +74,7 @@
     return Object.assign(f, {
       step: Math.max(0, Math.min(L.steps.length - 1, s.step | 0)),
       visited: obj(s.visited), req: obj(s.req), reqChecked: !!s.reqChecked, palClosed: obj(s.palClosed),
+      done: num('', s.done) ? s.done : 0,
       est: pick(f.est, obj(s.est), num),
       graph: { nodes, edges },
       deep: { params: pick(f.deep.params, obj(deep.params), num), choices: pick(f.deep.choices, obj(deep.choices), (k, v) => (opts[k] || []).includes(v)) },
@@ -221,6 +222,8 @@
   }
   function renderSteps() {
     const done = L.steps.filter(stepDone).length;
+    // Сколько шагов пройдено, видно и в списке глав InterviewBox: число кладём в сохранение (load его не читает, пересчитывает).
+    if ((st.done || 0) !== done) { st.done = done; save(); }
     $('#hero-meta').innerHTML = `<span class="hchip">${L.steps.length} шагов</span><span class="hchip"><i class="ring" style="--p:${done / L.steps.length * 100}%"></i>пройдено ${done} / ${L.steps.length}</span><span class="hchip">шаг ${st.step + 1}: ${esc(step().title)}</span><button type="button" class="hchip ivbtn${st.interview ? ' on' : ''}" id="ivGo" title="Таймер на ${IV_MIN} минут, пустая карта, подсказки и эталон скрыты">${st.interview ? '🎤 Идёт интервью: закончить' : '🎤 Пробное интервью'}</button>`;
     $('#ivGo').onclick = () => (st.interview ? ivAskFinish() : ivStart());
     $('#steps').innerHTML = L.steps.map((s, i) => { const done = i !== st.step && stepDone(s);
