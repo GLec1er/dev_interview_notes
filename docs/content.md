@@ -8,7 +8,7 @@
 
 ```
 content/
-  categories.yaml                      # категории (Python, Базы данных, Алгоритмы)
+  categories.yaml                      # категории (Python, Databases, Algorithms, ...)
   images/<category>/<name>.svg         # картинки к вопросам (png, jpg, webp, svg, gif)
   companies.yaml                       # компании
   questions/<category>/<slug>.yaml     # один вопрос с ответом на файл
