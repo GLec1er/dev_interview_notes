@@ -131,7 +131,7 @@ async def _usage(session: AsyncSession, since: datetime) -> tuple[int, int, Deci
                 func.count(AIReview.id),
                 func.count(AIReview.id).filter(AIReview.status == "failed"),
                 func.coalesce(func.sum(AIReview.cost_rub), 0),
-            ).where(AIReview.created_at >= since)
+            ).where(AIReview.created_at >= since, AIReview.status != "skipped")
         )
     ).one()
     return int(row[0]), int(row[1]), Decimal(row[2] or 0).quantize(Decimal("0.01"))

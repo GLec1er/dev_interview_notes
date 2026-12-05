@@ -4,6 +4,9 @@ export const keys = {
   progress: ['progress'] as const,
   stats: ['stats'] as const,
   aiReviewStatus: ['ai-review', 'status'] as const,
+  notes: ['notes'] as const,
+  streak: ['streak'] as const,
+  history: (questionId: string) => ['history', questionId] as const,
   categories: (opts: object = {}) => ['categories', opts] as const,
   questions: {
     all: ['questions'] as const,
@@ -18,5 +21,11 @@ export const keys = {
     questions: (id: string, opts: object = {}) => ['companies', 'questions', id, opts] as const,
   },
   favorites: (filters: object) => ['favorites', filters] as const,
+  mock: {
+    preview: (companyId: string, grade: string) => ['mock', 'preview', companyId, grade] as const,
+    history: (companyId: string) => ['mock', 'history', companyId] as const,
+    one: (id: string) => ['mock', 'one', id] as const,
+    report: (id: string) => ['mock', 'report', id] as const,
+  },
   admin: (section: string, filters: object = {}) => ['admin', section, filters] as const,
 };
