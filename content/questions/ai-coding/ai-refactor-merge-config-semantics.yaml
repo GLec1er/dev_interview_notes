@@ -19,6 +19,9 @@ question:
 - code: "def test_deep_merge():\n    base = {\"db\": {\"host\": \"h\", \"port\": 1}, \"debug\": False}\n    over = {\"db\": {\"port\": 2}}\n    assert merge_config(base, over) == {\"db\": {\"host\": \"h\", \"port\": 2}, \"debug\": False}\n\n\ndef test_none_keeps_base():\n    assert merge_config({\"a\": 1}, {\"a\": None}) == {\"a\": 1}\n\n\ndef test_scalar_replaces_dict_and_back():\n    assert merge_config({\"a\": {\"x\": 1}}, {\"a\": 5}) == {\"a\": 5}\n    assert merge_config({\"a\": 5}, {\"a\": {\"x\": 1}}) == {\"a\": {\"x\": 1}}\n\n\ndef test_new_keys_after_base_keys():\n    out = merge_config({\"a\": 1}, {\"b\": 2})\n    assert list(out) == [\"a\", \"b\"]\n\n\ndef test_inputs_not_mutated():\n    base = {\"db\": {\"host\": \"h\"}}\n    over = {\"db\": {\"port\": 2}}\n    merge_config(base, over)\n    assert base == {\"db\": {\"host\": \"h\"}}\n    assert over == {\"db\": {\"port\": 2}}\n"
   lang: python
 - p: Сделайте рефакторинг на меньшие функции и объясните, какие два теста мгновенно краснеют на `{**base, **override}`.
+hints:
+  - "Чем `{**base, **override}` отличается от текущей функции на вложенных словарях и на значении `None` в `override`?"
+  - "1. Характеризационные тесты: глубина слияния, `None` как «не задано», порядок ключей, неизменность входов.\n2. Сравнить однострочник по каждому свойству: какие тесты краснеют.\n3. Если упрощать — вынести решение для одного ключа в отдельную функцию, сохранив рекурсию.\n4. Оговорить, что явный сброс в `None` — это другой контракт."
 answer:
 - p: '`{**base, **override}` — самое популярное «упрощение» слияния, но устроено оно иначе: слияние поверхностное, а `None` из `override` затирает значение. Это не рефакторинг, а смена семантики. Характеризационные тесты нужны именно здесь: они описывают скрытые правила текущей функции (глубина, `None`, порядок ключей, неизменяемость входа), которые легко потерять при «очевидной» замене.'
 - h: Чем однострочник отличается

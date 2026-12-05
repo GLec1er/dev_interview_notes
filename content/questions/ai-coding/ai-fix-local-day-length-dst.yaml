@@ -12,6 +12,9 @@ question:
 - code: "from datetime import date\n\n\ndef test_regular_day(ns):\n    f = ns[\"hours_in_local_day\"]\n    assert f(date(2024, 6, 1), \"Europe/Berlin\") == 24\n    assert f(date(2024, 6, 1), \"UTC\") == 24\n\n\ndef test_spring_forward_and_fall_back(ns):\n    f = ns[\"hours_in_local_day\"]\n    assert f(date(2024, 3, 31), \"Europe/Berlin\") == 23\n    assert f(date(2024, 10, 27), \"Europe/Berlin\") == 25\n\n\ndef test_half_hour_shift(ns):\n    assert ns[\"hours_in_local_day\"](date(2024, 10, 6), \"Australia/Lord_Howe\") == 23.5\n\n\ndef test_standard_offset_change_without_dst(ns):\n    # Москва 26.10.2014 перешла с UTC+4 на UTC+3 (не летнее время)\n    assert ns[\"hours_in_local_day\"](date(2014, 10, 26), \"Europe/Moscow\") == 25\n"
   lang: python
 - p: 'Критерии: длина суток считается как разность реальных моментов (в UTC) между локальными полуночами; корректна для переходов на летнее время, получасовых сдвигов и смены стандартного смещения.'
+hints:
+  - "Оба значения aware и используют один и тот же объект `ZoneInfo`. Что Python делает при вычитании таких `datetime`: учитывает смещения или нет?"
+  - "1. Правило `datetime`: при общем `tzinfo` вычитание идёт по «настенному» времени, `utcoffset()` не вызывается.\n2. Перевести оба момента в UTC (или вычесть `timestamp()`) и только потом считать разность.\n3. Почему патч через `dst()` ненадёжен: смена стандартного смещения пояса в нём не видна.\n4. Тесты: обычный день, весенний и осенний переходы, получасовой сдвиг (Lord Howe)."
 answer:
 - p: |
     **Кратко (20 секунд).** Если у двух aware-значений `datetime` один и тот же объект `tzinfo`, Python вычитает их по «настенному» времени и смещения не учитывает. Полночь и следующая полночь в одном `ZoneInfo` всегда отличаются на 24 часа «на часах». Чтобы получить реальную длительность, оба момента нужно сначала перевести в UTC (или вычесть `timestamp()`).

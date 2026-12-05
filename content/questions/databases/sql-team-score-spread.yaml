@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
 - p: 'Таблица scores(team text not null,score numeric) содержит оценки, в том числе NULL. Для каждой команды верните размах max(score)−min(score), если известно хотя бы два значения; иначе NULL. Повторные значения считаются отдельными измерениями. Пример A: 2,5,NULL → 3; B: 4 → NULL; C: 7,7 → 0. Сортировка по team.'
+hints:
+  - "Чем `count(score)` отличается от `count(*)` и как отличить «одно измерение» от «двух одинаковых», если в обоих случаях max − min = 0?"
+  - "1. `GROUP BY team`, агрегаты по столбцу пропускают NULL.\n2. `CASE WHEN count(score) >= 2 THEN max(score) - min(score) END` — без `ELSE`.\n3. Почему не `WHERE score IS NOT NULL` и не `HAVING`: команды должны остаться с NULL.\n4. Уточнить, считать ли повторы: `count(DISTINCT score)` меняет правило."
 answer:
 - p: |
     Группируем по `team` и считаем `max(score) - min(score)` только когда `count(score) >= 2`, иначе возвращаем NULL через `CASE` без ветки `ELSE`. Ключ задачи — помнить, что `count(score)`, `min` и `max` пропускают NULL, а `count(*)` — нет.

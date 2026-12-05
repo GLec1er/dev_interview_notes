@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
 - p: Таблица events(user_id int not null, event_id int primary key, ts int not null, value numeric) содержит события. Для каждого события найдите среднее value текущей и двух предыдущих строк того же пользователя по (ts,event_id), игнорируя NULL. Если все значения окна NULL, результат NULL. Пример значения 2,NULL,4,6 → 2,2,3,5. Для единственного NULL результат NULL. Верните user_id, event_id и среднее, сортировка по ним.
+hints:
+  - "Рамка окна состоит из физических строк — что тогда занимает место строка с NULL и участвует ли она в среднем?"
+  - "1. `avg(value) OVER (PARTITION BY user_id ORDER BY ts, event_id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)`.\n2. `avg` пропускает NULL и возвращает NULL, если известных значений нет.\n3. Что будет без явной рамки (рамка по умолчанию).\n4. Проверить на примере 2, NULL, 4, 6 и одиночном NULL."
 answer:
 - p: 'Нужна оконная функция avg(value) с рамкой ROWS BETWEEN 2 PRECEDING AND CURRENT ROW внутри PARTITION BY user_id ORDER BY ts, event_id. Рамка ROWS берёт ровно текущую и две предыдущие строки пользователя, avg сам пропускает NULL, а если известных значений в рамке нет, возвращает NULL — именно это требует условие.'
 - h: Как считается рамка

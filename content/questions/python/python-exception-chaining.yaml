@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
   - p: "Чем отличается raise X from Y от простого raise X внутри except? Что делает raise from None?"
+hints:
+  - "Когда внутри `except` возникает новое исключение, куда девается старое? Сохраняет ли Python связь между ними без твоей помощи?"
+  - "1. Неявная цепочка: `__context__` и текст «During handling…».\n2. Явная причина через `from`: `__cause__` и изменённый текст трейсбека.\n3. `from None` и флаг `__suppress_context__`: что скрывается и когда это уместно.\n4. Практика: оборачивать низкоуровневые ошибки в свои, не теряя причины."
 answer:
   - p: "Если исключение возникает внутри `except` (или `finally`), Python автоматически записывает обрабатываемое исключение в `__context__` нового и печатает «During handling of the above exception, another exception occurred». Явный `raise New from old` дополнительно кладёт `old` в `__cause__` и меняет текст на «The above exception was the direct cause». `raise New from None` скрывает контекст из трейсбека."
   - h: "Три атрибута и что они меняют"

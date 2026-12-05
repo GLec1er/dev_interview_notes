@@ -238,7 +238,7 @@ class QuestionRepository(
             func.count().over().label("total_count"),
         ]
         if include_content:
-            columns.append(Question.content)
+            columns += [Question.content, Question.hints]
         stmt = (
             select(*columns)
             .select_from(Question)
@@ -272,7 +272,7 @@ class QuestionRepository(
         item_cls = QuestionListItemWithContent if include_content else QuestionListItem
         items = []
         for r in rows:
-            extra = {"content": r.content} if include_content else {}
+            extra = {"content": r.content, "hints": r.hints} if include_content else {}
             items.append(
                 item_cls(
                     id=r.id,

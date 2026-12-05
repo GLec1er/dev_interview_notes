@@ -12,6 +12,9 @@ question:
 - code: "from decimal import Decimal\n\n\ndef test_returns_decimal_cents(ns):\n    got = ns[\"invoice_total\"]([(0.1, 3)], 0)\n    assert isinstance(got, Decimal) and got == Decimal(\"0.30\")\n\n\ndef test_half_up_rounding(ns):\n    assert ns[\"invoice_total\"]([(2.675, 1)], 0) == Decimal(\"2.68\")\n\n\ndef test_vat_applied_once_to_subtotal(ns):\n    assert ns[\"invoice_total\"]([(19.99, 3)], 20) == Decimal(\"71.96\")\n\n\ndef test_ten_dimes(ns):\n    assert ns[\"invoice_total\"]([(0.1, 10)], 0) == Decimal(\"1.00\")\n"
   lang: python
 - p: 'Критерии: результат `Decimal` с двумя знаками; округление «половина вверх» (как в бумажном расчёте); НДС считается один раз от суммы; вход остаётся числами `float`/`int`, как их отдаёт JSON.'
+hints:
+  - "Как на самом деле хранится `2.675` во `float` и по какому правилу его округляет `round`? В чём считают деньги, чтобы такого не было?"
+  - "1. Воспроизвести: `0.1 * 3`, `round(2.675, 2)` и накопление ошибки при умножении на НДС.\n2. Перевести вход в `Decimal` через `str`, всю арифметику вести точно.\n3. Округление `ROUND_HALF_UP` до копеек один раз в конце; результат — `Decimal`.\n4. Вызывающий код не меняется; тесты на «неудобные» числа и на НДС."
 answer:
 - p: |
     **Кратко (20 секунд).** `float` хранит не `2.675`, а ближайшую двоичную дробь, и `round` округляет именно её (к тому же по правилу «к чётному»). Деньги считают в `Decimal` или в целых копейках: вход переводят через `Decimal(str(x))`, вся арифметика точная, а округление `ROUND_HALF_UP` делается один раз в конце.

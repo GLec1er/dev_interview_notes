@@ -9,6 +9,9 @@ question:
     customers(id, name, city)
     orders(id, customer_id, amount, created_at)
   lang: text
+hints:
+  - "Как написать подзапрос «последние два заказа этого клиента», если ему нужно видеть строку клиента из внешней таблицы?"
+  - "1. `JOIN LATERAL` с `ORDER BY created_at DESC, id DESC LIMIT 2`; `LEFT ... ON true` для клиентов без заказов.\n2. Альтернатива: `row_number()` с `PARTITION BY customer_id` и фильтр по номеру.\n3. LATERAL как вложенный цикл и какой индекс ему нужен.\n4. Когда выигрывает каждый вариант; зачем тайбрейкер."
 answer:
 - p: "`JOIN LATERAL` позволяет подзапросу справа ссылаться на строку клиента слева, поэтому внутри можно написать обычный `ORDER BY created_at DESC, id DESC LIMIT 2` «для этого клиента». Оконный вариант нумерует все заказы через `row_number() OVER (PARTITION BY customer_id ORDER BY ...)` и оставляет `rn <= 2`. LATERAL выигрывает при индексе и большом числе заказов на клиента, окно — когда нужно обработать почти всю таблицу."
 - h: Как выполняется LATERAL

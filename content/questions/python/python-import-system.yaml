@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
   - p: "Что происходит при import? Что такое sys.modules, sys.path и кэш импортов?"
+hints:
+  - "Что Python проверяет в самую первую очередь при `import json`, и почему второй импорт того же модуля почти бесплатный?"
+  - "1. Кэш `sys.modules` и повторный импорт без перевыполнения.\n2. Поиск: finders из `sys.meta_path`, `sys.path`, `ModuleSpec` и loader.\n3. Модуль кладётся в кэш до исполнения кода; пакеты, `__init__.py`, `__path__`.\n4. Байткод в `__pycache__`, `importlib.reload` и его ограничения."
 answer:
   - p: "При `import x` Python сначала ищет `x` в кэше `sys.modules`. Если модуля там нет, finders из `sys.meta_path` по очереди ищут его (обычно обходя каталоги из `sys.path`) и возвращают спецификацию со ссылкой на loader. Loader создаёт объект модуля, тот кладётся в `sys.modules` и только потом исполняется его код, один раз сверху вниз. Повторный импорт берёт готовый объект из кэша и код не перевыполняет."
   - code: "import sys\n\nprint(\"json\" in sys.modules)\nimport json\nprint(\"json\" in sys.modules)\nimport json as j2\nprint(j2 is sys.modules[\"json\"] is json)\nprint(json.__name__, json.__spec__.name)\n"
