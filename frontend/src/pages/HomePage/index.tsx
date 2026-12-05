@@ -5,7 +5,7 @@ import { wideFrame } from '../../theme/tokens';
 import { HeroSection } from './HeroSection';
 import { CategoriesSection } from './CategoriesSection';
 import { CompaniesSection } from './CompaniesSection';
-import { HowItWorksSection } from './HowItWorksSection';
+import { ShowcaseSection } from './ShowcaseSection';
 import { CtaSection } from './CtaSection';
 
 export const HomePage = () => {
@@ -23,6 +23,7 @@ export const HomePage = () => {
     <Box sx={{ pb: { xs: 4, md: 5 } }}>
       <HeroSection isAuthenticated={isAuthenticated} stats={data?.stats} />
       <Container maxWidth={false} sx={wideFrame}>
+        <ShowcaseSection />
         {hasError ? (
           <Box role="alert" sx={{ py: 6 }}>
             <Typography>Не удалось загрузить темы и компании.</Typography>
@@ -34,7 +35,6 @@ export const HomePage = () => {
             {showCompanies && <CompaniesSection companies={companies} isLoading={isLoading} />}
           </>
         )}
-        <HowItWorksSection />
         <CtaSection isAuthenticated={isAuthenticated} />
       </Container>
     </Box>
