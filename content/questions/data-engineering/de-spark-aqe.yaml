@@ -1,0 +1,54 @@
+slug: de-spark-aqe
+title: "Что делает Adaptive Query Execution в Spark?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Что такое Adaptive Query Execution (AQE)? Какие оптимизации он делает во время выполнения, какими настройками управляется и в каких случаях не помогает?"
+hints:
+  - "Обычный оптимизатор выбирает план до запуска по оценкам размеров. В какой момент выполнения у Spark появляются точные цифры и что можно пересмотреть, узнав их?"
+  - "1. Идея: перепланирование на границах stage по реальной статистике shuffle.\n2. Склейка мелких партиций после shuffle.\n3. Смена стратегии join (sort-merge → broadcast или shuffle hash).\n4. Разбиение перекошенных партиций; ограничения и настройки."
+answer:
+  - p: "AQE перепланирует запрос во время выполнения. Spark исполняет план по stage, и после каждого shuffle знает точный размер каждой партиции. На этих цифрах AQE пересобирает оставшуюся часть плана: склеивает мелкие партиции после shuffle, меняет sort-merge join на broadcast, если сторона оказалась маленькой, и режет перекошенные партиции в join'ах. Включён по умолчанию с Spark 3.2 (`spark.sql.adaptive.enabled`)."
+  - h: "Как это устроено"
+  - p: "Статический оптимизатор Catalyst выбирает физический план по статистике таблиц, а после фильтров, join'ов и UDF эти оценки часто ошибаются на порядки. AQE делит физический план на **query stages** по точкам обмена (shuffle и broadcast). Каждый stage материализуется, и его выход сопровождается `MapOutputStatistics` — размеры всех партиций. Затем оптимизатор заново применяет правила к ещё не выполненной части плана, уже с реальными размерами, и запускает следующий stage."
+  - diagram: |
+      flowchart TB
+        A["Начальный план"] --> B["Выполнить stage до shuffle"]
+        B --> C["Статистика: размеры партиций"]
+        C --> D["Переоптимизировать остаток плана"]
+        D -->|есть ещё stage| B
+        D -->|всё| E["Результат"]
+    caption: "AQE чередует выполнение stage и переоптимизацию по фактическим размерам."
+  - h: "Три главные оптимизации"
+  - p: |
+      | Оптимизация | Что делает | Ключевая настройка |
+      |---|---|---|
+      | Coalesce partitions | склеивает мелкие партиции | `coalescePartitions.enabled` |
+      | Switch join | SMJ → broadcast или SHJ | `adaptive.autoBroadcastJoinThreshold` |
+      | Skew join | режет большие партиции | `skewJoin.enabled` |
+
+      Все настройки с префиксом `spark.sql.adaptive.`.
+  - p: "**Склейка партиций.** После shuffle партиций столько, сколько задано `spark.sql.shuffle.partitions` (или `coalescePartitions.initialPartitionNum`). AQE объединяет соседние маленькие партиции до целевого размера `advisoryPartitionSizeInBytes` (64 МБ по умолчанию). Поэтому можно ставить число shuffle-партиций с запасом и не подбирать его под каждую джобу.\n\n**Смена стратегии join.** Если после фильтров одна сторона оказалась меньше `spark.sql.adaptive.autoBroadcastJoinThreshold` (по умолчанию равен обычному порогу), sort-merge join превращается в broadcast hash join. Shuffle большой стороны к этому моменту мог уже быть записан, но AQE читает его локально (local shuffle reader) и экономит сеть и сортировку. Если все партиции меньше `maxShuffledHashJoinLocalMapThreshold`, может выбрать shuffle hash join вместо sort-merge.\n\n**Skew join.** Партиция считается перекошенной, если она больше `skewJoin.skewedPartitionFactor` (5) × медиана и больше `skewedPartitionThresholdInBytes` (256 МБ). AQE делит её на куски примерно целевого размера, а соответствующую партицию другой стороны дублирует для каждого куска."
+  - h: "Как проверить"
+  - code: |
+      spark.conf.set("spark.sql.adaptive.enabled", "true")
+      spark.conf.set("spark.sql.adaptive.coalescePartitions.enabled", "true")
+      spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", "128m")
+      spark.conf.set("spark.sql.adaptive.skewJoin.enabled", "true")
+      spark.conf.set("spark.sql.shuffle.partitions", "2000")   # потолок
+
+      res = big.join(other, "user_id").groupBy("country").count()
+      res.explain()   # AdaptiveSparkPlan isFinalPlan=false
+      res.collect()
+      res.explain()   # isFinalPlan=true: AQEShuffleRead coalesced / skewed,
+                      # возможно BroadcastHashJoin вместо SortMergeJoin
+    lang: python
+  - p: "В Spark UI на вкладке SQL / DataFrame финальный план показывает узлы `AQEShuffleRead` с пометками `coalesced` и `skewed`, а в деталях — сколько партиций было и стало."
+  - h: "Где AQE не поможет"
+  - p: "- **Первый stage.** Чтение источника идёт по статическому плану: число task'ов на сканировании задаёт `maxPartitionBytes`, а не AQE.\n- **Перекос в агрегации.** Skew-оптимизация работает только для join'ов (sort-merge и shuffle hash). Перекошенный `groupBy` нужно солить вручную.\n- **Нет shuffle — нет статистики.** Запрос без обменов AQE не трогает.\n- **Streaming.** В Structured Streaming AQE не применяется.\n- **Перекос внутри одного ключа в обеих сторонах** или в `FULL OUTER` join: разделить можно не всегда.\n- **Broadcast-решение запоздало.** Если shuffle большой стороны уже выполнен, переключение на broadcast экономит только сортировку и join, а не сам shuffle write."
+  - warning: "Изменение плана на лету меняет число и размеры выходных файлов от запуска к запуску: склейка зависит от реальных данных. Если downstream-процесс рассчитывает на фиксированное число партиций (например, bucketing или ровно N файлов), проверяйте это явно. И помните, что `advisoryPartitionSizeInBytes` — совет, а не гарантия: перекошенная партиция без join'а останется большой."
+  - info: "Уточняющие вопросы интервьюера: почему с AQE можно поставить `shuffle.partitions` большим и не бояться мелких task'ов; что такое dynamic partition pruning и чем он отличается от AQE (DPP фильтрует партиции факт-таблицы по результату фильтра измерения, работает и без AQE); как AQE ведёт себя с кэшированными DataFrame; почему `explain()` до действия показывает `isFinalPlan=false`."
+sources:
+  - https://spark.apache.org/docs/latest/sql-performance-tuning.html#adaptive-query-execution
+  - https://docs.databricks.com/aws/en/optimizations/aqe

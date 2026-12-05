@@ -36,7 +36,7 @@ interface BuildPanelProps {
   aiPending?: boolean;
 }
 
-const PartHeading = ({ n, title, children }: { n: number; title: string; children: ReactNode }) => {
+export const PartHeading = ({ n, title, children }: { n: number; title: string; children: ReactNode }) => {
   const { c } = useTokens();
   return (
     <Box sx={{ mb: 2 }}>

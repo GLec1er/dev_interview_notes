@@ -1,0 +1,63 @@
+slug: de-spark-repartition-vs-coalesce
+title: "Чем repartition отличается от coalesce?"
+category: data-engineering
+difficulty: easy
+companies: []
+question:
+  - p: "Чем `repartition(n)` отличается от `coalesce(n)` в Spark? Что выбрать, чтобы на выходе джобы получилось 10 файлов вместо 2000?"
+hints:
+  - "Одна из операций может только склеивать соседние партиции, не трогая строки, а другая перемешивает всё заново. Что из этого следует для цены и для равномерности?"
+  - "1. Что делает каждая операция физически: shuffle или склейка.\n2. Можно ли увеличить число партиций.\n3. Равномерность размеров и разбиение по колонке.\n4. Как выбор влияет на параллелизм предыдущих шагов."
+answer:
+  - p: "`repartition(n)` делает полный shuffle: строки заново раскладываются по n партициям (по кругу или по хешу колонок), партиции получаются равными, число можно и увеличить, и уменьшить. `coalesce(n)` только уменьшает число партиций, склеивая соседние на тех же executor'ах без shuffle: это дёшево, но размеры могут быть неравными, а параллелизм предыдущих узких шагов падает до n."
+  - h: "Сравнение"
+  - p: |
+      | | `repartition(n)` | `coalesce(n)` |
+      |---|---|---|
+      | Shuffle | да, полный | нет |
+      | Увеличить число | да | нет (останется как было) |
+      | Размер партиций | ровный | как получится |
+      | По колонкам | `repartition(n, "col")` | нет |
+      | Новый stage | да | нет |
+  - diagram: |
+      flowchart TB
+        subgraph R["repartition(2): shuffle"]
+          A1["P1"] --> B1["Q1"]
+          A1 --> B2["Q2"]
+          A2["P2"] --> B1
+          A2 --> B2
+          A3["P3"] --> B1
+          A3 --> B2
+        end
+        subgraph C["coalesce(2): склейка"]
+          C1["P1"] --> D1["Q1"]
+          C2["P2"] --> D1
+          C3["P3"] --> D2["Q2"]
+        end
+    caption: "repartition перемешивает строки из всех партиций, coalesce просто объединяет соседние партиции."
+  - h: "Что выбрать для числа файлов"
+  - p: "Число файлов при записи равно числу партиций в последнем stage (умноженному на число значений колонок `partitionBy`, если запись партиционирована). Если результат уже лёгкий и нужно просто собрать 2000 мелких партиций в 10, подойдёт `coalesce(10)`: обмена нет. Если перед записью тяжёлые вычисления (UDF, парсинг), `coalesce(10)` сожмёт до 10 task'ов и всю цепочку до него, потому что узкие шаги выполняются в том же stage. Тогда лучше `repartition(10)`: тяжёлая часть идёт широко, а shuffle в конце режет результат на 10 ровных кусков."
+  - code: |
+      from pyspark.sql import functions as F
+
+      # дёшево: агрегат уже маленький
+      daily.coalesce(10).write.mode("overwrite").parquet("s3://mart/daily/")
+
+      # тяжёлая обработка: не сжимаем параллелизм парсинга
+      parsed = raw.withColumn("payload", F.from_json("value", schema))
+      parsed.repartition(10).write.parquet("s3://silver/events/")
+
+      # партиционированная запись: по одному файлу на день, а не 200 на день
+      (events.repartition("event_date")
+             .write.partitionBy("event_date")
+             .parquet("s3://silver/events_by_day/"))
+    lang: python
+  - p: "`repartition(\"event_date\")` перед `partitionBy(\"event_date\")` кладёт все строки одного дня в одну партицию, поэтому в каждой папке получается один файл. Без него каждый из 200 task'ов может записать свой кусок в каждый день: 200 × 365 мелких файлов."
+  - h: "Другие варианты"
+  - p: "- `repartitionByRange(n, \"col\")` — разбиение по диапазонам значений (с сэмплированием), удобно перед записью отсортированных данных.\n- В SQL — хинты `/*+ REPARTITION(10) */`, `/*+ COALESCE(10) */`, `/*+ REBALANCE */`. `REBALANCE` с AQE выравнивает размеры выходных партиций и расщепляет перекошенные.\n- С AQE после shuffle Spark сам склеивает мелкие партиции, и ручной `coalesce` часто не нужен.\n- Для табличных форматов (Delta, Iceberg) есть отдельные механизмы: optimized writes и компакция."
+  - warning: "`repartition(1)` или `coalesce(1)` на большом объёме — это один task, один executor и один огромный файл: долго и риск OOM. Один файл на выходе почти никогда не нужен для данных в озере; если нужен для выгрузки — делайте его из уже небольшого результата. И `repartition(n, \"col\")` с колонкой низкой кардинальности (например, `country` с тремя значениями) даст три непустые партиции из n — остальные будут пустыми, а одна, возможно, огромной."
+  - info: "Уточняющие вопросы интервьюера: почему `coalesce(1000)` у DataFrame из 200 партиций ничего не меняет; сколько файлов будет при `partitionBy(\"day\")` без repartition; как узнать текущее число партиций (`df.rdd.getNumPartitions()`); что такое `spark.sql.files.maxRecordsPerFile`."
+sources:
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.repartition.html
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.coalesce.html
+  - https://spark.apache.org/docs/latest/sql-performance-tuning.html#coalescing-post-shuffle-partitions

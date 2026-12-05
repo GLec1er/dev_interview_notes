@@ -1,0 +1,62 @@
+slug: de-airflow-operators-vs-sensors
+title: "Чем оператор отличается от сенсора в Airflow?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Чем сенсор отличается от обычного оператора? Что такое режимы poke и reschedule и зачем нужны deferrable-операторы?"
+hints:
+  - "Представьте сто задач, каждая из которых часами ждёт появления файла. Что они при этом занимают в кластере и чем за это платят остальные задачи?"
+  - "1. Оператор делает работу, сенсор ждёт условия.\n2. Режим poke: слот воркера занят всё ожидание.\n3. Режим reschedule: слот освобождается между проверками.\n4. Deferrable и triggerer, плюс таймауты и soft_fail."
+answer:
+  - p: "Оператор выполняет работу (запустить SQL, скопировать файл), а сенсор — особый оператор, который ждёт условия: файл в S3, партицию в таблице, завершение задачи в другом DAG. В режиме `poke` сенсор держит слот воркера всё время ожидания, в `reschedule` освобождает его между проверками. Deferrable-операторы идут дальше: ожидание передаётся асинхронному процессу triggerer, и воркер не занят вообще."
+  - h: "Как работает сенсор"
+  - p: "Сенсор наследует `BaseSensorOperator` и реализует `poke(context)`, который возвращает `True`, когда условие выполнено. Airflow вызывает его каждые `poke_interval` секунд, пока не наступит успех или `timeout`. По таймауту задача падает (`AirflowSensorTimeout`) или, при `soft_fail=True`, помечается `skipped`. Типичные сенсоры: `S3KeySensor`, `SqlSensor`, `ExternalTaskSensor`, `FileSensor`, `DateTimeSensor`."
+  - h: "Три способа ждать"
+  - p: |
+      | Способ | Слот воркера | Когда брать |
+      |---|---|---|
+      | poke | занят всё время | ждать секунды или минуты |
+      | reschedule | только на проверку | ждать часами, редкие проверки |
+      | deferrable | не занят | много долгих ожиданий |
+  - p: "**Poke**: задача висит в состоянии `running` и в цикле спит между проверками, занимая процесс и слот пула. **Reschedule**: после неудачной проверки задача завершается в состоянии `up_for_reschedule`, освобождает слот, и планировщик запускает её снова через `poke_interval`. Каждая проверка — новый запуск процесса, поэтому частые проверки (раз в несколько секунд) в этом режиме дороги. **Deferrable**: оператор вызывает `self.defer(trigger=...)`, задача уходит в состояние `deferred`, а асинхронный trigger крутится в процессе `triggerer` (тысячи ожиданий в одном event loop). Когда событие наступило, задача возобновляется на воркере в методе-продолжении."
+  - diagram: |
+      stateDiagram-v2
+        [*] --> running
+        running --> success: условие выполнено
+        running --> up_for_reschedule: reschedule
+        up_for_reschedule --> running: через poke_interval
+        running --> deferred: defer()
+        deferred --> running: trigger сработал
+        running --> failed: timeout
+    caption: "В reschedule и deferred задача не держит слот воркера, пока ждёт."
+  - h: "Пример"
+  - code: |
+      from airflow.providers.amazon.aws.sensors.s3 import S3KeySensor
+
+      wait_file = S3KeySensor(
+          task_id="wait_orders_file",
+          bucket_name="raw",
+          bucket_key="orders/{{ ds }}/_SUCCESS",
+          mode="reschedule",        # не держать слот, пока ждём
+          poke_interval=10 * 60,    # проверять раз в 10 минут
+          timeout=6 * 60 * 60,      # сдаться через 6 часов
+          soft_fail=False,
+      )
+
+      # deferrable-вариант того же ожидания: ждёт triggerer, а не воркер
+      wait_file_async = S3KeySensor(
+          task_id="wait_orders_file_async",
+          bucket_name="raw",
+          bucket_key="orders/{{ ds }}/_SUCCESS",
+          deferrable=True,
+      )
+    lang: python
+  - h: "Чем опасны сенсоры"
+  - p: "Главная проблема — **голодание слотов** (slot starvation). Если в пуле 16 слотов, а 16 сенсоров в режиме poke ждут файл, который придёт через три часа, ни одна полезная задача не стартует, хотя CPU простаивает. Лечится режимом `reschedule` или `deferrable`, отдельным пулом для сенсоров и обязательным `timeout`. Без таймаута сенсор по умолчанию ждёт 7 дней."
+  - warning: "`ExternalTaskSensor` ждёт задачу другого DAG с **той же логической датой**. Если расписания DAG разные (например, `@hourly` и `@daily`), сенсор будет ждать запуск, которого не существует, пока не упадёт по таймауту. Нужен `execution_delta` или `execution_date_fn`, а часто лучше заменить связку сенсором на data-aware scheduling (datasets/assets), где DAG запускается по факту обновления данных."
+  - info: "Уточняющие вопросы интервьюера: почему reschedule плох для проверки раз в 5 секунд; что делает процесс triggerer и что будет, если его не запустить; чем `soft_fail` отличается от падения; как без сенсора запустить DAG после обновления таблицы (datasets/assets, внешний триггер через API)."
+sources:
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/sensors.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/deferring.html
+  - https://airflow.apache.org/docs/apache-airflow/2.10.5/authoring-and-scheduling/datasets.html

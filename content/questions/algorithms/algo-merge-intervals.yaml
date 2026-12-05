@@ -120,3 +120,16 @@ answer:
 sources:
   - https://leetcode.com/problems/merge-intervals/
   - https://docs.python.org/3/howto/sorting.html
+practice:
+  entry: merge
+  starter: |
+    def merge(intervals):
+        """Объединённые интервалы [start, end], отсортированные по началу; касающиеся тоже сливаются."""
+        pass
+  cases:
+  - {args: [[[1, 3], [2, 6], [8, 10], [15, 18]]], expected: [[1, 6], [8, 10], [15, 18]], example: true}
+  - {args: [[[1, 4], [4, 5]]], expected: [[1, 5]], example: true}
+  - {args: [[[1, 10], [2, 3]]], expected: [[1, 10]]}
+  - {args: [[]], expected: []}
+  - {args: [[[1, 2], [2, 5], [5, 8], [8, 10], [19, 20], [18, 20]]], expected: [[1, 10], [18, 20]]}
+  - {args: [[[6, 7], [1, 2]]], expected: [[1, 2], [6, 7]]}

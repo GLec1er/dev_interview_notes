@@ -3,11 +3,11 @@ import { isAnswered, type QuestionResult, scoreOf } from './session';
 
 /**
  * Итог вопроса для сервера. Балл ИИ сервер считает сам по `review_id` (с уточнениями),
- * поэтому для обычного ответа шлём только id проверки. Для конструктора и конструктора
- * с текстом — балл с клиента (сборку ИИ не проверяет), для самооценки — отметку.
+ * поэтому для обычного ответа шлём только id проверки. Для конструктора, конструктора с текстом
+ * и задачи с кодом — балл с клиента (сборку и тесты ИИ не проверяет), для самооценки — отметку.
  */
 export const answerPayload = (result: QuestionResult | undefined): MockAnswerUpdate => {
-  const build = result?.build !== undefined;
+  const build = result?.build !== undefined || result?.code !== undefined;
   const aiOnly = Boolean(result?.review) && !build && !result?.withText;
   return {
     review_id: aiOnly ? result!.review!.review_id : null,

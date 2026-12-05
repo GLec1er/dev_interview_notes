@@ -1,0 +1,82 @@
+slug: de-scd2-merge-sql
+title: "Как реализовать SCD2 через MERGE в SQL?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Есть измерение `dim_customer` с историей версий (SCD2) и staging-таблица со свежим снимком клиентов из источника. Напишите загрузку, которая закрывает изменившиеся версии, открывает новые и добавляет новых клиентов. Загрузка должна быть идемпотентной: повторный запуск ничего не меняет."
+hints:
+  - "Для изменившегося клиента нужно сделать два действия над одной сущностью: обновить старую строку и вставить новую. Сможет ли одна ветка MERGE сделать оба?"
+  - "1. Структура SCD2: суррогатный ключ, интервал действия, признак текущей версии.\n2. Шаг 1: MERGE по натуральному ключу и текущей версии — закрыть изменённые, вставить новых.\n3. Шаг 2: вставить новые версии тем, у кого не осталось текущей.\n4. Одна транзакция, сравнение через IS DISTINCT FROM, проверка повторного запуска."
+answer:
+  - p: "Изменившийся клиент требует двух действий: закрыть текущую версию (UPDATE) и вставить новую (INSERT). Одна строка источника в `MERGE` попадает только в одну ветку, поэтому классический приём — два шага в одной транзакции: `MERGE` закрывает изменившиеся версии и вставляет совсем новых клиентов, затем `INSERT ... WHERE NOT EXISTS` открывает новые версии тем, у кого после первого шага не осталось текущей строки. Изменения ищут через `IS DISTINCT FROM`, чтобы NULL сравнивались корректно, и тогда повторный запуск ничего не меняет."
+  - h: "Почему одного MERGE мало"
+  - p: "`MERGE` сопоставляет каждую строку источника с целевой и выполняет ровно одно действие из первой подошедшей ветки `WHEN`. Для изменившегося клиента ветка `WHEN MATCHED` может только обновить или удалить строку, но не вставить ещё одну. В PostgreSQL 15 (где `MERGE` появился) и в стандарте SQL нет способа сделать обе операции одной веткой. Варианты обхода:"
+  - p: "- **Два шага в транзакции** (как ниже) — самый понятный и переносимый.\n- **Источник с дублированием строк.** В `USING` подают изменившихся клиентов дважды: один раз с настоящим ключом (попадёт в `MATCHED` и закроет версию) и один раз с ключом `NULL` (не сопоставится и пойдёт в `NOT MATCHED` как новая версия). Так делают в Delta Lake и Snowflake, где нужен ровно один оператор.\n- **Готовые инструменты.** `dbt snapshot` генерирует этот же код сам."
+  - diagram: |
+      flowchart TB
+        S["stg_customer: свежий снимок"] --> M["MERGE по customer_id<br/>и is_current"]
+        M -->|"изменился"| C["закрыть версию:<br/>valid_to, is_current=false"]
+        M -->|"нет в измерении"| N["вставить первую версию"]
+        C --> I["INSERT новых версий<br/>без текущей строки"]
+    caption: "Два шага в одной транзакции: MERGE закрывает и добавляет новых, INSERT открывает новые версии."
+  - h: "Решение"
+  - code: |
+      CREATE TABLE dim_customer (
+        sk          serial PRIMARY KEY,
+        customer_id int  NOT NULL,
+        city        text NOT NULL,
+        valid_from  date NOT NULL,
+        valid_to    date NOT NULL DEFAULT '9999-12-31',
+        is_current  bool NOT NULL DEFAULT true
+      );
+      CREATE UNIQUE INDEX ON dim_customer (customer_id) WHERE is_current;
+      INSERT INTO dim_customer (customer_id, city, valid_from)
+      VALUES (1, 'Москва', '2026-01-01'), (2, 'Казань', '2026-01-01');
+
+      CREATE TABLE stg_customer (customer_id int PRIMARY KEY, city text NOT NULL);
+      INSERT INTO stg_customer VALUES (1, 'Самара'), (2, 'Казань'), (3, 'Пермь');
+
+      CREATE PROCEDURE load_dim_customer(load_date date) LANGUAGE plpgsql AS $$
+      BEGIN
+        -- 1. закрыть изменившиеся версии и вставить новых клиентов
+        MERGE INTO dim_customer d
+        USING stg_customer s
+           ON d.customer_id = s.customer_id AND d.is_current
+        WHEN MATCHED AND d.city IS DISTINCT FROM s.city THEN
+          UPDATE SET valid_to = load_date, is_current = false
+        WHEN NOT MATCHED THEN
+          INSERT (customer_id, city, valid_from)
+          VALUES (s.customer_id, s.city, load_date);
+        -- 2. открыть новую версию тем, у кого только что закрыли текущую
+        INSERT INTO dim_customer (customer_id, city, valid_from)
+        SELECT s.customer_id, s.city, load_date
+        FROM stg_customer s
+        WHERE NOT EXISTS (SELECT 1 FROM dim_customer d
+                          WHERE d.customer_id = s.customer_id AND d.is_current);
+      END $$;
+
+      CALL load_dim_customer('2026-03-01');
+      CALL load_dim_customer('2026-03-01');  -- повтор ничего не меняет
+      SELECT customer_id, city, valid_from, valid_to, is_current
+      FROM dim_customer ORDER BY customer_id, valid_from;
+    lang: sql
+    runnable: true
+    expect: "1|Москва|2026-01-01|2026-03-01|f\n1|Самара|2026-03-01|9999-12-31|t\n2|Казань|2026-01-01|9999-12-31|t\n3|Пермь|2026-03-01|9999-12-31|t"
+  - p: |
+      Клиент 1 переехал и получил вторую версию, клиент 2 не изменился, клиент 3 новый. Второй вызов ничего не сделал: у всех текущая версия совпадает со staging.
+
+      | customer_id | Шаг 1: MERGE | Шаг 2: INSERT |
+      |---|---|---|
+      | 1 | закрыть Москву | открыть Самару |
+      | 2 | ничего | ничего |
+      | 3 | вставить Пермь | ничего |
+  - h: "Детали, о которых спросят"
+  - p: "- **Процедура — одна транзакция.** `CALL` выполняет оба шага атомарно: читатель не увидит клиента без текущей версии. Частичный уникальный индекс `WHERE is_current` страхует от двух текущих версий при гонке двух загрузок.\n- **Полуоткрытый интервал.** `valid_to` закрытой версии равен `valid_from` новой, условие поиска версии — `valid_from <= ts AND ts < valid_to`. Так нет ни дыр, ни перекрытий.\n- **Много атрибутов.** Сравнивать каждую колонку через `IS DISTINCT FROM` громоздко — часто хранят `row_hash = md5(concat_ws('|', city, segment, ...))` и сравнивают хеши.\n- **Удаления в источнике.** Клиентов, исчезнувших из полного снимка, закрывают отдельным `UPDATE ... WHERE NOT EXISTS` (в PostgreSQL 17 появилась ветка `WHEN NOT MATCHED BY SOURCE`). Для инкрементального staging удаление приходит явным флагом из CDC.\n- **Дата версии.** Лучше брать дату изменения из источника (`updated_at`), а не дату загрузки, иначе перезапуск через день даст другие интервалы."
+  - warning: "Если в staging окажутся две строки на один `customer_id`, `MERGE` упадёт с ошибкой «MERGE command cannot affect row a second time» (это правильно: иначе исход зависел бы от порядка строк). Staging нужно предварительно дедуплицировать, а если источник отдаёт несколько изменений за период, обрабатывать их по порядку или оставлять последнее."
+  - info: "Уточняющие вопросы интервьюера: как сделать то же одним оператором MERGE в Delta Lake или Snowflake; как обработать изменение задним числом; как загрузить факты с ключом нужной версии; чем этот код отличается от того, что генерирует `dbt snapshot` со стратегиями `timestamp` и `check`."
+sources:
+  - https://www.postgresql.org/docs/15/sql-merge.html
+  - https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/type-2/
+  - https://docs.delta.io/latest/delta-update.html#slowly-changing-data-scd-type-2-operation-into-delta-tables
+  - https://docs.getdbt.com/docs/build/snapshots

@@ -83,3 +83,15 @@ answer:
 sources:
 - https://leetcode.com/problems/flood-fill/
 - https://en.wikipedia.org/wiki/Flood_fill
+practice:
+  entry: flood_fill
+  starter: |
+    def flood_fill(image, sr, sc, color):
+        """Изображение после заливки из (sr, sc) новым цветом color (соседи по сторонам)."""
+        pass
+  cases:
+  - {args: [[[1, 1, 1], [1, 1, 0], [1, 0, 1]], 1, 1, 2], expected: [[2, 2, 2], [2, 2, 0], [2, 0, 1]], example: true}
+  - {args: [[[0, 0, 0], [0, 0, 0]], 0, 0, 0], expected: [[0, 0, 0], [0, 0, 0]]}
+  - {args: [[[1, 2], [2, 2]], 0, 1, 3], expected: [[1, 3], [3, 3]]}
+  - {args: [[[0]], 0, 0, 5], expected: [[5]]}
+  - {args: [[[1, 0, 1], [0, 1, 0]], 1, 1, 7], expected: [[1, 0, 1], [0, 7, 0]]}

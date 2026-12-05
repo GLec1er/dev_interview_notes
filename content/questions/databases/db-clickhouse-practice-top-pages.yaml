@@ -1,0 +1,94 @@
+slug: db-clickhouse-practice-top-pages
+title: "ClickHouse SQL: топ страниц, перцентили по часам и топ-N в группе"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "В ClickHouse есть таблица просмотров `page_views(event_time, country, page, user_id, load_time_ms)`. Предложите для неё схему с `ORDER BY` и напишите запросы:"
+  - p: "1. Топ-5 страниц по числу уникальных пользователей за вчера. Какую функцию подсчёта уникальных выбрать?\n2. 95-й перцентиль времени загрузки по часам за вчера, включая часы без просмотров.\n3. Топ-3 страницы по просмотрам в каждой стране за вчера."
+hints:
+  - "В ClickHouse многие задачи, которые в PostgreSQL решаются оконными функциями и точными подсчётами, имеют специальные приближённые функции и синтаксис. Начни со схемы: по каким колонкам фильтруют все три запроса?"
+  - "1. Схема: партиция по месяцу, ORDER BY начинается с даты, LowCardinality для страны.\n2. Уникальные: uniq против uniqExact — точность против памяти.\n3. Перцентиль: quantile с параметром, toStartOfHour, ORDER BY ... WITH FILL для пустых часов.\n4. Топ-N в группе: LIMIT n BY вместо row_number()."
+answer:
+  - p: "Все три запроса фильтруют по дате, поэтому ключ сортировки начинается с даты, а страна хранится как `LowCardinality(String)`. Уникальных пользователей считают `uniq` (приближённо, быстро, мало памяти) или `uniqExact` (точно, но память растёт с числом уникальных). Перцентиль — `quantile(0.95)(x)` по `toStartOfHour(event_time)`, а пропущенные часы дорисовывает `ORDER BY ... WITH FILL`. Топ-N в каждой группе в ClickHouse пишется без оконных функций: `LIMIT 3 BY country`."
+  - h: "Схема"
+  - code: |
+      CREATE TABLE page_views
+      (
+          event_time   DateTime,
+          event_date   Date DEFAULT toDate(event_time),
+          country      LowCardinality(String),
+          page         String,
+          user_id      UInt64,
+          load_time_ms UInt32
+      )
+      ENGINE = MergeTree
+      PARTITION BY toYYYYMM(event_date)
+      ORDER BY (event_date, country, page);
+    lang: sql
+  - p: "`event_date` в начале ключа позволяет читать только гранулы за нужный день; `country` и `page` дальше по ключу улучшают сжатие и ускоряют группировку по ним."
+  - h: "1. Топ-5 страниц по уникальным пользователям"
+  - code: |
+      SELECT
+          page,
+          uniq(user_id)      AS users,        -- приближённо, погрешность ~1%
+          uniqExact(user_id) AS users_exact   -- точно, память O(уникальных)
+      FROM page_views
+      WHERE event_date = yesterday()
+      GROUP BY page
+      ORDER BY users DESC
+      LIMIT 5;
+    lang: sql
+  - p: |-
+      | Функция | Точность | Память | Когда брать |
+      |---|---|---|---|
+      | `uniqExact` | точно | растёт с числом уникальных | деньги, отчётность, малые множества |
+      | `uniq` | ~1%, детерминированно | ограничена | дашборды, по умолчанию |
+      | `uniqCombined` | точнее `uniq` (HLL-гибрид) | в разы меньше `uniq` | очень большие множества |
+      | `uniqHLL12` | хуже | минимальная | не рекомендуется документацией |
+
+      На больших объёмах `uniqExact` по `page` может упереться в память: она держит хеш-таблицу всех `user_id` для каждой страницы. `uniq` хранит выборку фиксированного размера, а его состояние можно сохранять через `uniqState` и сливать в материализованных представлениях.
+  - h: "2. p95 времени загрузки по часам"
+  - code: |
+      SELECT
+          toStartOfHour(event_time)          AS hour,
+          count()                            AS views,
+          quantile(0.95)(load_time_ms)       AS p95_ms,
+          quantiles(0.5, 0.99)(load_time_ms) AS p50_p99_ms
+      FROM page_views
+      WHERE event_date = yesterday()
+      GROUP BY hour
+      ORDER BY hour WITH FILL
+          FROM toStartOfDay(yesterday()) TO toStartOfDay(today())
+          STEP INTERVAL 1 HOUR;
+    lang: sql
+  - p: "Параметрические агрегаты в ClickHouse пишутся с двумя парами скобок: `quantile(уровень)(колонка)`. Обычный `quantile` приближённый (reservoir sampling на 8192 значения) и может слегка отличаться между запусками; точные — `quantileExact`, устойчивые к выбросам и сливаемые — `quantileTDigest`. `quantiles(...)` считает несколько уровней за один проход и возвращает массив. `WITH FILL` добавляет строки для часов без данных — без него график будет «склеивать» пропуски."
+  - h: "3. Топ-3 страницы в каждой стране"
+  - code: |
+      SELECT country, page, count() AS views
+      FROM page_views
+      WHERE event_date = yesterday()
+      GROUP BY country, page
+      ORDER BY country, views DESC
+      LIMIT 3 BY country;
+    lang: sql
+  - p: |-
+      `LIMIT n BY key` оставляет первые n строк для каждого значения ключа после сортировки — это заменяет конструкцию с `row_number() OVER (PARTITION BY country ORDER BY views DESC) <= 3` из PostgreSQL и обычно работает быстрее. Пример результата:
+
+      | country | page | views |
+      |---|---|---|
+      | DE | /pricing | 9 120 |
+      | DE | / | 8 410 |
+      | DE | /docs | 3 007 |
+      | RU | / | 15 230 |
+      | RU | /catalog | 11 950 |
+      | RU | /cart | 6 118 |
+
+      `LIMIT 3 BY country` можно совмещать с обычным `LIMIT`: `LIMIT 3 BY country LIMIT 100` — сначала по 3 на страну, потом не больше 100 строк всего.
+  - warning: "Подводные камни: `count(DISTINCT user_id)` в ClickHouse по умолчанию превращается в `uniqExact` (настройка `count_distinct_implementation`) — точный, но тяжёлый; сравнивать `uniq` за день с суммой `uniq` по часам нельзя — уникальные не складываются; при неудачном ключе (`ORDER BY user_id`) фильтр по дате читает всю таблицу; `LIMIT BY` без `ORDER BY` вернёт произвольные 3 строки. Время храните в UTC или явно указывайте часовой пояс в `toStartOfHour(event_time, 'Europe/Moscow')`."
+  - info: "Что ещё спросят на собеседовании:\n- Как ускорить первый запрос, если его зовут постоянно (материализованное представление с `uniqState` или projection)?\n- Чем `quantileTDigest` удобнее для предагрегации?\n- Как сделать `LIMIT BY` по нескольким колонкам?\n- Что вернёт `topK(3)(page)` и чем он отличается от точного топа?"
+sources:
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/reference/uniq
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/reference/quantile
+  - https://clickhouse.com/docs/en/sql-reference/statements/select/limit-by
+  - https://clickhouse.com/docs/en/sql-reference/statements/select/order-by#order-by-expr-with-fill-modifier

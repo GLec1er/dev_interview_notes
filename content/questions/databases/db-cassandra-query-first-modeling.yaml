@@ -1,0 +1,86 @@
+slug: db-cassandra-query-first-modeling
+title: "Как спроектировать таблицы Cassandra от запросов: задача про мессенджер"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Мессенджер хранит сообщения в Cassandra. Нужны запросы: (1) последние 50 сообщений чата, с подгрузкой более старых; (2) список чатов пользователя, отсортированный по времени последнего сообщения; (3) все сообщения конкретного автора за день — для модерации. Спроектируйте таблицы и объясните, как синхронно писать в них."
+hints:
+  - "В реляционной базе схему строят от сущностей, а запросы подстраивают JOIN-ами. Здесь JOIN нет: начни со списка запросов и для каждого спроси, какой ключ партиции он указывает."
+  - "1. Каждому запросу — своя таблица: partition key из условия равенства, clustering key из сортировки.\n2. Ограничение размера партиции: бакеты по времени.\n3. Денормализация: одно сообщение пишется в несколько таблиц.\n4. Как писать согласованно: logged batch, его цена и альтернативы."
+answer:
+  - p: "В Cassandra схему строят от запросов: на каждый запрос — таблица, где partition key берётся из условия равенства, а clustering key задаёт нужную сортировку. Одно сообщение денормализуется в несколько таблиц, а партиции ограничиваются по размеру бакетами по времени. Для этой задачи нужны три таблицы: сообщения по чату, чаты по пользователю и сообщения по автору и дню; запись в них объединяют logged batch, понимая его цену."
+  - h: "От запросов к таблицам"
+  - p: |-
+      | Запрос | Partition key | Clustering key |
+      |---|---|---|
+      | Лента чата | `(chat_id, bucket)` | `msg_id timeuuid DESC` |
+      | Чаты пользователя | `user_id` | `last_at DESC, chat_id` |
+      | Модерация по автору | `(author_id, day)` | `msg_id timeuuid` |
+  - code: |
+      CREATE TABLE messages_by_chat (
+        chat_id   uuid,
+        bucket    text,          -- месяц: '2026-12'
+        msg_id    timeuuid,
+        author_id uuid,
+        body      text,
+        PRIMARY KEY ((chat_id, bucket), msg_id)
+      ) WITH CLUSTERING ORDER BY (msg_id DESC);
+
+      CREATE TABLE chats_by_user (
+        user_id    uuid,
+        last_at    timestamp,
+        chat_id    uuid,
+        chat_title text,
+        last_text  text,
+        PRIMARY KEY ((user_id), last_at, chat_id)
+      ) WITH CLUSTERING ORDER BY (last_at DESC, chat_id ASC);
+
+      CREATE TABLE messages_by_author_day (
+        author_id uuid,
+        day       date,
+        msg_id    timeuuid,
+        chat_id   uuid,
+        body      text,
+        PRIMARY KEY ((author_id, day), msg_id)
+      );
+    lang: sql
+  - p: "Почему так:\n- **`timeuuid`** вместо `timestamp` в clustering key: время плюс случайная часть, поэтому два сообщения в одну миллисекунду не перезапишут друг друга.\n- **Бакет по месяцу** в partition key чата: без него старый активный чат вырастет в партицию на гигабайты. Подгрузка старых сообщений идёт по бакетам назад, пока не наберётся 50.\n- **`(author_id, day)`** для модерации: запрос и так задаёт день, а партиция не растёт бесконечно."
+  - code: |
+      -- 1. последние 50 сообщений; следующая страница: msg_id < последнего показанного
+      SELECT msg_id, author_id, body FROM messages_by_chat
+      WHERE chat_id = ? AND bucket = '2026-12' LIMIT 50;
+
+      SELECT msg_id, author_id, body FROM messages_by_chat
+      WHERE chat_id = ? AND bucket = '2026-12' AND msg_id < ? LIMIT 50;
+
+      -- 3. модерация
+      SELECT msg_id, chat_id, body FROM messages_by_author_day
+      WHERE author_id = ? AND day = '2026-12-05';
+    lang: sql
+  - h: "Ловушка с изменяемым clustering key"
+  - p: "В `chats_by_user` время последнего сообщения стоит в clustering key ради сортировки. Но ключ нельзя обновить: при каждом новом сообщении приходится **удалить** строку со старым `last_at` и вставить новую. Это рождает tombstones, а для удаления нужно знать прежнее значение — его хранят в отдельной таблице `chat_last_at (user_id, chat_id) → last_at`. В активных системах такую «сортированную по активности» ленту часто держат в Redis Sorted Set, а Cassandra остаётся источником истины."
+  - h: "Синхронная запись в несколько таблиц"
+  - code: |
+      BEGIN BATCH
+        INSERT INTO messages_by_chat (chat_id, bucket, msg_id, author_id, body)
+        VALUES (?, '2026-12', ?, ?, ?);
+        INSERT INTO messages_by_author_day (author_id, day, msg_id, chat_id, body)
+        VALUES (?, '2026-12-05', ?, ?, ?);
+      APPLY BATCH;
+    lang: sql
+  - p: "Logged batch гарантирует **атомарность в смысле «в итоге применятся все»**: координатор сначала пишет batchlog на две другие ноды, затем выполняет мутации; если координатор упадёт, batchlog доиграют. Изоляции нет: читатель может увидеть сообщение в одной таблице раньше, чем в другой. Цена — дополнительная запись batchlog и нагрузка на один координатор, который ходит в разные партиции на разных узлах. Batch в Cassandra — инструмент согласованности, а не ускорения: пачка вставок в **разные** партиции ради скорости медленнее параллельных асинхронных запросов."
+  - p: "Сравнение с реляционной моделью:"
+  - p: |-
+      | Аспект | PostgreSQL | Cassandra |
+      |---|---|---|
+      | Отправная точка | сущности, 3НФ | список запросов |
+      | Связи | JOIN, внешние ключи | денормализация, копии |
+      | Новый запрос | индекс или запрос | часто новая таблица и backfill |
+      | Согласованность копий | транзакция | batch или приложение |
+  - warning: "Типичные ошибки: начать с ER-диаграммы и перенести таблицы «как в Postgres», а потом лечить запросы `ALLOW FILTERING`; забыть бакеты и получить партиции на миллионы строк; использовать `UNLOGGED BATCH` по разным партициям как bulk-insert. Ещё одна: материализованные представления Cassandra выглядят как автоматическая денормализация, но помечены экспериментальными из-за рассинхронизации с базовой таблицей."
+  - info: "Что ещё спросят на собеседовании:\n- Как выбрать размер бакета (оценка: сообщений в день × размер строки, цель — десятки мегабайт на партицию).\n- Как добавить новый запрос в работающую систему: новая таблица, двойная запись, backfill через Spark.\n- Когда batch оправдан: несколько строк одной партиции — атомарно и изолированно на одной реплике."
+sources:
+  - https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/index.html
+  - https://cassandra.apache.org/doc/latest/cassandra/developing/data-modeling/data-modeling_queries.html
+  - https://cassandra.apache.org/doc/latest/cassandra/developing/cql/dml.html#batch_statement

@@ -1,0 +1,139 @@
+slug: db-clickhouse-practice-funnel
+title: "ClickHouse SQL: воронка конверсии и удержание пользователей"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "В ClickHouse есть таблица событий `events(event_time, user_id, event)`, где `event` — `view`, `cart` или `purchase`. Напишите запросы:"
+  - p: "1. Воронка за день: сколько пользователей посмотрели товар, затем добавили в корзину, затем купили — шаги строго по порядку и в пределах часа от просмотра.\n2. Удержание: из пришедших 1 декабря сколько вернулись на следующий день (D1) и через неделю (D7).\n3. Как то же самое выглядело бы в PostgreSQL и почему в ClickHouse проще?"
+hints:
+  - "Воронку удобно считать не по событиям, а по пользователям: для каждого определить, до какого шага он дошёл. Нет ли в ClickHouse агрегата, который делает это за один проход по его событиям?"
+  - "1. Схема: ORDER BY (user_id, event_time), чтобы события пользователя лежали рядом.\n2. windowFunnel(окно)(время, условие1, условие2, условие3) даёт уровень на пользователя, затем countIf по уровням.\n3. retention(условия) возвращает массив флагов D0/D1/D7, затем sum по элементам.\n4. sequenceMatch для произвольных шаблонов и сравнение с self-join в PostgreSQL."
+answer:
+  - p: "В ClickHouse воронку считают в два шага: агрегат `windowFunnel(окно)(event_time, cond1, cond2, cond3)` для каждого пользователя возвращает **номер последнего пройденного шага** цепочки, уложившейся в окно, а внешний запрос считает `countIf(level >= k)` для каждого шага. Удержание — агрегат `retention(cond1, cond2, ...)`: он возвращает массив флагов «выполнено первое условие и i-е», которые суммируются по пользователям. В PostgreSQL то же требует нескольких self-join или оконных функций и заметно длиннее."
+  - h: "Схема"
+  - code: |
+      CREATE TABLE events
+      (
+          event_time DateTime,
+          user_id    UInt64,
+          event      LowCardinality(String)  -- view, cart, purchase
+      )
+      ENGINE = MergeTree
+      PARTITION BY toYYYYMM(event_time)
+      ORDER BY (user_id, event_time);
+    lang: sql
+  - h: "1. Воронка через windowFunnel"
+  - code: |
+      SELECT
+          countIf(level >= 1) AS viewed,
+          countIf(level >= 2) AS added_to_cart,
+          countIf(level >= 3) AS purchased,
+          round(purchased / viewed * 100, 1) AS conversion_pct
+      FROM
+      (
+          SELECT
+              user_id,
+              windowFunnel(3600)(                 -- окно в секундах
+                  event_time,
+                  event = 'view',
+                  event = 'cart',
+                  event = 'purchase'
+              ) AS level
+          FROM events
+          WHERE event_time >= '2026-12-01 00:00:00'
+            AND event_time <  '2026-12-02 00:00:00'
+          GROUP BY user_id
+      );
+    lang: sql
+  - p: |-
+      `windowFunnel` ищет цепочку, начинающуюся с события первого условия, и проверяет, что следующие шаги идут по порядку и укладываются в окно от начала цепочки. Из всех возможных стартов выбирается лучший уровень. Режимы уточняют поведение: `'strict_order'` — между шагами не должно быть посторонних событий, `'strict_deduplication'` — повтор шага обрывает цепочку, `'strict_increase'` — время шагов строго растёт. Пример на четырёх пользователях:
+
+      | user_id | События | level |
+      |---|---|---|
+      | 1 | view 10:00 → cart 10:05 → purchase 10:20 | 3 |
+      | 2 | view 11:00 → cart 11:30 → purchase 13:00 | 2 (покупка вне окна) |
+      | 3 | cart 12:00 → view 12:10 | 1 (корзина до просмотра) |
+      | 4 | view 09:00 | 1 |
+
+      Итог: viewed = 4, added_to_cart = 2, purchased = 1.
+  - h: "2. Удержание через retention"
+  - code: |
+      SELECT
+          sum(r[1]) AS d0,
+          sum(r[2]) AS d1,
+          sum(r[3]) AS d7,
+          round(d1 / d0 * 100, 1) AS d1_pct
+      FROM
+      (
+          SELECT
+              user_id,
+              retention(
+                  toDate(event_time) = '2026-12-01',
+                  toDate(event_time) = '2026-12-02',
+                  toDate(event_time) = '2026-12-08'
+              ) AS r
+          FROM events
+          WHERE toDate(event_time) IN ('2026-12-01', '2026-12-02', '2026-12-08')
+          GROUP BY user_id
+      );
+    lang: sql
+  - p: "`retention` возвращает массив: `r[1]` = 1, если выполнено первое условие (пользователь был 1 декабря); `r[i]` = 1, если выполнены и первое, и i-е условия. Поэтому вернувшиеся, но не пришедшие 1 декабря, в D1 и D7 не попадают — когорта определяется первым условием. Здесь «пришедшие» упрощённо означает «активные 1 декабря»; для настоящей когорты новичков первое условие строят по дате первого события пользователя."
+  - h: "Произвольные шаблоны: sequenceMatch"
+  - code: |
+      -- пользователи, купившие не позже часа после просмотра, без требования корзины
+      SELECT count()
+      FROM
+      (
+          SELECT user_id
+          FROM events
+          GROUP BY user_id
+          HAVING sequenceMatch('(?1)(?t<=3600)(?2)')(
+              event_time, event = 'view', event = 'purchase')
+      );
+    lang: sql
+  - p: "`sequenceMatch` проверяет шаблон в стиле регулярного выражения над событиями пользователя: `(?N)` — событие N-го условия, `.*` — любые события, `(?t<=3600)` — ограничение по времени между соседними шагами. `sequenceCount` считает, сколько раз шаблон встретился."
+  - h: "3. То же в PostgreSQL"
+  - p: "Специальных агрегатов нет, поэтому каждый шаг — отдельный CTE с self-join по пользователю и условием по времени. Упрощённо, окно считается от первого просмотра пользователя (а `windowFunnel` перебирает все старты):"
+  - code: |
+      CREATE TEMP TABLE events (user_id int, event_time timestamp, event text);
+      INSERT INTO events VALUES
+        (1, '2026-12-01 10:00', 'view'),
+        (1, '2026-12-01 10:05', 'cart'),
+        (1, '2026-12-01 10:20', 'purchase'),
+        (2, '2026-12-01 11:00', 'view'),
+        (2, '2026-12-01 11:30', 'cart'),
+        (2, '2026-12-01 13:00', 'purchase'),  -- позже часового окна
+        (3, '2026-12-01 12:00', 'cart'),      -- корзина раньше просмотра
+        (3, '2026-12-01 12:10', 'view'),
+        (4, '2026-12-01 09:00', 'view');
+      -- упрощённо: окно в 1 час от первого просмотра пользователя
+      WITH v AS (
+        SELECT user_id, min(event_time) AS t1
+        FROM events WHERE event = 'view'
+        GROUP BY user_id
+      ), c AS (
+        SELECT v.user_id, v.t1, min(e.event_time) AS t2
+        FROM v
+        JOIN events e ON e.user_id = v.user_id AND e.event = 'cart'
+         AND e.event_time > v.t1 AND e.event_time <= v.t1 + interval '1 hour'
+        GROUP BY v.user_id, v.t1
+      ), p AS (
+        SELECT DISTINCT c.user_id
+        FROM c
+        JOIN events e ON e.user_id = c.user_id AND e.event = 'purchase'
+         AND e.event_time > c.t2 AND e.event_time <= c.t1 + interval '1 hour'
+      )
+      SELECT 'view', count(*) FROM v
+      UNION ALL SELECT 'cart', count(*) FROM c
+      UNION ALL SELECT 'purchase', count(*) FROM p;
+    lang: sql
+    runnable: true
+    expect: "view|4\ncart|2\npurchase|1"
+  - p: "Каждый новый шаг добавляет ещё один join по таблице событий; на миллиардах строк это тяжело. В ClickHouse `windowFunnel` проходит по событиям пользователя один раз — а благодаря `ORDER BY (user_id, event_time)` они ещё и лежат рядом на диске."
+  - warning: "Подводные камни: окно `windowFunnel` для `DateTime` задаётся в секундах, для `DateTime64` — в единицах его точности; события с одинаковым временем могут засчитаться в неожиданном порядке (помогает `strict_increase`); фильтр `WHERE` по дню обрезает цепочки, начатые перед полуночью; `retention` не считает когорту новичков сам — первое условие нужно задать правильно. И проверяйте, что `user_id` у анонимных и залогиненных событий склеен, иначе воронка «теряет» пользователей на шаге входа."
+  - info: "Что ещё спросят на собеседовании:\n- Как посчитать воронку в разрезе источника трафика (`GROUP BY` внешнего запроса по `argMin(source, event_time)`)?\n- Чем `strict_order` отличается от `strict_deduplication`?\n- Как предагрегировать удержание для дашборда на годы данных?\n- Как написать ту же воронку в PostgreSQL через оконные функции (`lead`/`min ... OVER`) вместо self-join?"
+sources:
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/parametric-functions#windowfunnel
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/parametric-functions#retention
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/parametric-functions#sequencematch

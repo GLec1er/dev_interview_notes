@@ -1,0 +1,60 @@
+slug: de-parquet-predicate-pushdown
+title: "Как Parquet помогает читать меньше данных: projection и predicate pushdown?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое projection pushdown и predicate pushdown при чтении Parquet? Какие метаданные для этого используются и как сделать, чтобы фильтр действительно пропускал данные?"
+hints:
+  - "Движок ещё не прочитал ни одного значения, но уже знает, что в этом куске файла все даты из января. Откуда он это знает и что из этого следует?"
+  - "1. Projection: читаем только нужные column chunk'и.\n2. Predicate: статистики min/max на row group и на страницах, bloom filter.\n3. Почему от сортировки данных зависит, сработает ли пропуск.\n4. Какие фильтры нельзя протолкнуть."
+answer:
+  - p: "Projection pushdown — читаем только колонки из `SELECT`, остальные column chunk'и даже не скачиваем. Predicate pushdown — фильтр из `WHERE` сравнивается со статистиками min/max (и bloom filter'ами) row groups и страниц, и куски, где подходящих строк заведомо нет, пропускаются целиком. Работает это хорошо, только если данные отсортированы или кластеризованы по колонке фильтра: иначе в каждом куске min/max покрывают почти весь диапазон."
+  - h: "Projection pushdown"
+  - p: "Footer Parquet хранит смещение и размер каждого column chunk. Движок (Spark, Trino, DuckDB, pyarrow) строит список нужных колонок по плану запроса и делает range-запросы только к ним. Для широкой таблицы это сокращает чтение в десятки раз. Поэтому `SELECT *` в аналитике — анти-паттерн: он отключает главное преимущество колоночного формата."
+  - h: "Predicate pushdown: три уровня"
+  - p: |
+      | Уровень | Что хранится | Что даёт |
+      |---|---|---|
+      | Row group | min, max, null_count | пропуск целой row group |
+      | Page index | min/max каждой страницы | пропуск страниц внутри chunk |
+      | Bloom filter | вероятностное множество | `=` по высокой кардинальности |
+      | Словарь | все значения chunk'а | точная проверка `=`/`IN` |
+  - p: "Для фильтра `amount > 1000` row group с `max(amount) = 800` пропускается без чтения. Page index (ColumnIndex + OffsetIndex, появился в формате 2.x) делает то же на уровне страниц. Bloom filter нужен для равенства по колонкам вроде `user_id`: min/max там почти бесполезны (в каждом куске разброс от маленьких до больших id), а bloom filter говорит «этого значения здесь точно нет». Если chunk целиком закодирован словарём, некоторые читатели проверяют значение прямо по dictionary page."
+  - diagram: |
+      flowchart TB
+        Q["WHERE event_date = '2024-03-02'"] --> F["Читаем footer"]
+        F --> R1["RG1: min 03-01, max 03-01"]
+        F --> R2["RG2: min 03-02, max 03-02"]
+        F --> R3["RG3: min 03-01, max 03-05"]
+        R1 -->|пропуск| X["не читаем"]
+        R2 -->|читаем| Y["нужные колонки"]
+        R3 -->|читаем| Y
+    caption: "RG3 читается зря: данные в ней не отсортированы, диапазон min/max покрывает искомую дату."
+  - h: "Почему важна сортировка"
+  - p: "Статистики полезны, только если значения внутри куска лежат кучно. Если писать события в случайном порядке, каждая row group содержит все даты и всех пользователей, min/max у всех одинаковые, и пропускать нечего. Поэтому перед записью данные сортируют или кластеризуют по колонкам частых фильтров: `sortWithinPartitions` в Spark, `WRITE ORDERED BY` в Iceberg, `OPTIMIZE ... ZORDER BY` в Delta. Z-order (или Hilbert-кривая) помогает, когда фильтруют по двум-трём колонкам: сохраняет локальность сразу по нескольким измерениям."
+  - code: |
+      -- Spark SQL: запись с сортировкой внутри файлов
+      INSERT OVERWRITE events_sorted
+      SELECT * FROM events_raw
+      DISTRIBUTE BY event_date SORT BY event_date, user_id;
+
+      -- Проверяем, что фильтр проталкивается в скан
+      EXPLAIN SELECT user_id, amount FROM events_sorted
+      WHERE event_date = DATE '2024-03-02' AND amount > 1000;
+      -- в плане: PushedFilters: [IsNotNull(amount), GreaterThan(amount,1000), ...]
+      --          ReadSchema: struct<user_id:bigint,amount:double>
+    lang: sql
+  - h: "Что не проталкивается"
+  - p: |
+      - Фильтр по выражению от колонки: `WHERE date(ts) = '2024-03-02'` или `lower(country) = 'ru'`. Статистики хранятся по сырым значениям, и движок не всегда может перенести функцию на min/max. Лучше хранить отдельную колонку `event_date`.
+      - Фильтр через UDF — для оптимизатора это чёрный ящик.
+      - Несовпадение типов: строковая колонка сравнивается с числом, срабатывает cast колонки, и pushdown пропадает.
+      - Статистики могут отсутствовать: старые писатели не писали min/max для строк (баг с порядком UTF-8), длинные строки статистики обрезают, а некоторые писатели статистики выключают.
+  - warning: "Pushdown на уровне row group не гарантирует фильтрацию строк: читатель всё равно применит фильтр повторно к прочитанным данным. Не путайте его с partition pruning: тот отбрасывает целые каталоги по пути файла ещё до открытия footer'ов и работает только для колонок партиционирования."
+  - info: "Уточняющие вопросы интервьюера: почему bloom filter бесполезен для `>` и `<`; как проверить в плане Spark, что фильтр протолкнулся (`PushedFilters`); чем Z-order лучше обычной сортировки по двум колонкам; зачем хранить статистики для NULL (`IS NULL` тоже можно пропускать по `null_count`)."
+sources:
+  - https://parquet.apache.org/docs/file-format/pageindex/
+  - https://parquet.apache.org/docs/file-format/bloomfilter/
+  - https://spark.apache.org/docs/latest/sql-data-sources-parquet.html
+  - https://docs.delta.io/latest/optimizations-oss.html

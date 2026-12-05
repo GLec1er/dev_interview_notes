@@ -1,0 +1,68 @@
+slug: de-kafka-exactly-once
+title: "Как Kafka обеспечивает exactly-once: идемпотентный продюсер и транзакции?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Как устроены идемпотентный продюсер и транзакции в Kafka? Что именно гарантирует exactly-once и где эта гарантия заканчивается?"
+hints:
+  - "Разбери две разные проблемы: брокер получил одну и ту же запись дважды из-за ретрая, и приложение записало результат, но упало до сохранения прогресса чтения."
+  - "1. Идемпотентный продюсер: идентификатор продюсера и номера последовательности.\n2. Транзакции: `transactional.id`, атомарная запись в несколько партиций вместе с offset'ами.\n3. Читатель: `isolation.level=read_committed`, маркеры транзакций.\n4. Fencing «зомби» и границы гарантии: внешние системы."
+answer:
+  - p: "Exactly-once в Kafka собран из двух механизмов. Идемпотентный продюсер убирает дубли от ретраев: брокер помнит последний номер последовательности для каждой пары (producer id, партиция) и отбрасывает повтор. Транзакции делают атомарными запись в несколько партиций и коммит offset'ов входного топика, а консьюмеры с `read_committed` не видят незакоммиченное. Гарантия действует для цикла «прочитал из Kafka → записал в Kafka»; внешнему приёмнику нужна своя идемпотентность."
+  - h: "Идемпотентный продюсер"
+  - p: "Без идемпотентности ретрай опасен: брокер записал батч, но ответ потерялся по сети, продюсер отправил батч снова — в логе два экземпляра. С `enable.idempotence=true` (по умолчанию с Kafka 3.0, требует `acks=all`) брокер выдаёт продюсеру `producer id` (PID) и эпоху, а продюсер нумерует батчи в каждой партиции. Брокер хранит последние номера и принимает только следующий по порядку: повтор отклоняется как дубликат, пропуск — как ошибка последовательности. Заодно сохраняется порядок при `max.in.flight.requests.per.connection` до 5. Ограничение: PID живёт в рамках одной сессии продюсера, после рестарта он новый, и дубль между сессиями не ловится."
+  - h: "Транзакции"
+  - p: "Транзакционный продюсер получает постоянный `transactional.id`. На старте `initTransactions()` регистрирует его у transaction coordinator (лог состояний — внутренний топик `__transaction_state`) и повышает эпоху. Дальше цикл: `beginTransaction()`, отправка записей в любые партиции, `sendOffsetsToTransaction(offsets, groupMetadata)` — offset'ы входного топика тоже становятся частью транзакции, — затем `commitTransaction()`. Координатор по two-phase протоколу пишет в каждую затронутую партицию маркер COMMIT или ABORT. Записи появляются в логе сразу, но консьюмер с `isolation.level=read_committed` читает только до last stable offset и пропускает записи откатившихся транзакций."
+  - diagram: |
+      sequenceDiagram
+        participant A as Приложение
+        participant TC as Координатор
+        participant O as Выходной топик
+        participant G as consumer offsets
+        A->>TC: beginTransaction
+        A->>O: send результатов
+        A->>G: sendOffsetsToTransaction
+        A->>TC: commitTransaction
+        TC->>O: маркер COMMIT
+        TC->>G: маркер COMMIT
+    caption: "Результаты и прогресс чтения фиксируются одной транзакцией: либо оба, либо ничего."
+  - h: "Fencing зомби"
+  - p: "Если экземпляр приложения «завис» (GC-пауза, сетевое разделение), оркестратор поднимет замену с тем же `transactional.id`. Новый `initTransactions()` повышает эпоху, и брокер отвергает запросы старого экземпляра с устаревшей эпохой (`ProducerFencedException`), а его незавершённую транзакцию откатывает. Так два процесса не допишут результаты одной и той же входной партиции. Kafka Streams включает всё это одной настройкой `processing.guarantee=exactly_once_v2`."
+  - code: |
+      producer.init_transactions()
+      while True:
+          records = consumer.poll(1.0)
+          if not records:
+              continue
+          producer.begin_transaction()
+          try:
+              for r in records:
+                  producer.produce("orders_enriched", key=r.key(), value=enrich(r))
+              producer.send_offsets_to_transaction(
+                  consumer.position(consumer.assignment()),
+                  consumer.consumer_group_metadata(),
+              )
+              producer.commit_transaction()
+          except KafkaException:
+              producer.abort_transaction()   # затем перечитать с закоммиченных offset'ов
+    lang: python
+  - p: "Схема в стиле confluent-kafka: консьюмер создаётся с `enable.auto.commit=false` и `isolation.level=read_committed`, продюсер — с `transactional.id`. Offset'ы коммитит не консьюмер, а транзакция продюсера."
+  - p: |
+      Что от чего защищает:
+
+      | Механизм | Защищает от | Не защищает от |
+      |---|---|---|
+      | Идемпотентность | дублей ретраев | рестарта продюсера |
+      | Транзакции | частичной записи | побочных эффектов вне Kafka |
+      | read_committed | чтения отката | задержки до коммита |
+      | Fencing | зомби-экземпляров | неверного `transactional.id` |
+  - h: "Где гарантия заканчивается"
+  - p: "Транзакция Kafka охватывает только Kafka. Если обработчик отправил письмо, вызвал HTTP API или записал строку в PostgreSQL, откат транзакции этого не отменит, а повторная обработка повторит эффект. Для таких приёмников делают идемпотентную запись (UPSERT по id события, перезапись партиции) или хранят offset в той же транзакции приёмника, как это делают коннекторы с exactly-once (например, Kafka Connect source с EOS из KIP-618 или Flink с two-phase commit sink). Цена транзакций — задержка: `read_committed`-консьюмер ждёт коммита, поэтому end-to-end латентность растёт до интервала коммита."
+  - warning: "Частая ошибка — считать, что `enable.idempotence=true` уже даёт exactly-once для всего пайплайна. Она убирает только дубли ретраев одного продюсера в рамках сессии. Повторная обработка после падения консьюмера, рестарт продюсера и запись во внешние системы по-прежнему дают дубли."
+  - info: "Уточняющие вопросы интервьюера: зачем `transactional.id` должен быть стабильным и как его назначают при масштабировании; что такое last stable offset и как долгая транзакция тормозит читателей; почему `read_uncommitted`-консьюмер видит отменённые записи; как получить exactly-once при записи из Kafka в S3 или PostgreSQL."
+sources:
+  - https://kafka.apache.org/documentation/#semantics
+  - https://kafka.apache.org/documentation/#producerconfigs_transactional.id
+  - https://cwiki.apache.org/confluence/display/KAFKA/KIP-98+-+Exactly+Once+Delivery+and+Transactional+Messaging
+  - https://docs.confluent.io/kafka/design/delivery-semantics.html

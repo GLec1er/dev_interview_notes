@@ -1,0 +1,85 @@
+slug: de-dbt-tests
+title: "Как тестировать данные в dbt?"
+category: data-engineering
+difficulty: easy
+companies: []
+question:
+  - p: "Какие тесты есть в dbt, как они устроены внутри и как с их помощью не пустить в витрину дубли, пустые ключи и «висячие» ссылки?"
+hints:
+  - "Любую проверку данных можно сформулировать как запрос, который ищет плохие строки. Что тогда значит «тест прошёл»?"
+  - "1. Принцип: тест — это SELECT, который возвращает нарушения.\n2. Встроенные generic-тесты и где их объявляют.\n3. Singular-тесты, пакеты, severity и store_failures.\n4. Unit-тесты логики модели и место тестов в `dbt build`."
+answer:
+  - p: "Тест в dbt — это SELECT, который ищет строки-нарушения: если запрос вернул хотя бы одну строку, тест упал. Есть четыре встроенных **generic**-теста, которые объявляют в YAML рядом с моделью: `unique`, `not_null`, `accepted_values`, `relationships`. Произвольную проверку пишут как **singular**-тест — SQL-файл в папке `tests/`. С версии 1.8 есть ещё **unit**-тесты: они проверяют логику модели на заданных входных строках, не трогая реальные данные."
+  - h: "Generic-тесты в YAML"
+  - code: |
+      # models/marts/schema.yml
+      version: 2
+      models:
+        - name: fct_orders
+          columns:
+            - name: order_id
+              data_tests: [unique, not_null]
+            - name: status
+              data_tests:
+                - accepted_values:
+                    values: ['new', 'paid', 'refund']
+            - name: user_id
+              data_tests:
+                - relationships:
+                    to: ref('dim_users')
+                    field: user_id
+                    config:
+                      severity: warn       # не валить сборку, а предупредить
+    lang: yaml
+  - p: "dbt компилирует каждый такой тест в запрос и считает строки. В версиях до 1.8 ключ назывался `tests:`, теперь `data_tests:` (старое имя тоже работает). Тест можно повесить и на модель, и на `source`: проверять сырые данные полезно до того, как ошибка разойдётся по витринам."
+  - h: "Во что компилируются тесты"
+  - p: "Упрощённые эквиваленты четырёх встроенных тестов на данных с типичными дефектами: дубль заказа, пустой пользователь, опечатка в статусе и ссылка на несуществующего пользователя. Каждый запрос считает нарушения; ненулевое число — упавший тест."
+  - code: |
+      CREATE TABLE dim_users (user_id int, country text);
+      CREATE TABLE fct_orders (order_id int, user_id int, status text, amount int);
+      INSERT INTO dim_users VALUES (1, 'RU'), (2, 'KZ');
+      INSERT INTO fct_orders VALUES
+        (100, 1, 'paid', 500), (101, 2, 'paid', 300), (101, 2, 'paid', 300),
+        (102, NULL, 'new', 100), (103, 9, 'refnd', -50);
+
+      -- unique(order_id): тест падает, если запрос вернул строки
+      SELECT 'unique', count(*) FROM (
+        SELECT order_id FROM fct_orders GROUP BY order_id HAVING count(*) > 1) f;
+      -- not_null(user_id)
+      SELECT 'not_null', count(*) FROM fct_orders WHERE user_id IS NULL;
+      -- accepted_values(status, ['new', 'paid', 'refund'])
+      SELECT 'accepted_values', count(*) FROM fct_orders
+      WHERE status NOT IN ('new', 'paid', 'refund');
+      -- relationships(user_id -> dim_users.user_id)
+      SELECT 'relationships', count(*) FROM fct_orders o
+      LEFT JOIN dim_users u USING (user_id)
+      WHERE o.user_id IS NOT NULL AND u.user_id IS NULL;
+    lang: sql
+    runnable: true
+    expect: "unique|1\nnot_null|1\naccepted_values|1\nrelationships|1"
+  - p: "Обратите внимание: `relationships` пропускает `NULL` — пустую ссылку ловит отдельный `not_null`. Так же устроены и сгенерированные dbt запросы."
+  - h: "Виды тестов"
+  - p: |
+      | Вид | Где живёт | Что проверяет |
+      |---|---|---|
+      | generic встроенный | YAML модели | ключи, домены, ссылки |
+      | generic из пакета | YAML, пакет | диапазоны, свежесть, объёмы |
+      | singular | `tests/*.sql` | любое бизнес-правило |
+      | unit (1.8+) | YAML, `unit_tests:` | логику SQL модели |
+      | source freshness | `sources.yml` | что загрузчик жив |
+  - p: "- **Singular-тест** — файл вроде `tests/assert_revenue_non_negative.sql` с запросом `select * from {{ ref('fct_orders') }} where amount < 0 and status != 'refund'`.\n- **Пакеты**: `dbt-utils` (`unique_combination_of_columns`, `expression_is_true`, `recency`), `dbt-expectations` — порт проверок в стиле Great Expectations (диапазоны, регулярки, число строк). Свой generic-тест пишут макросом `{% test name(model, column_name) %}`.\n- **Настройки**: `severity: warn|error`, пороги `warn_if`/`error_if` (например, `\">10\"`), `where` для проверки только свежего среза, `store_failures: true` сохраняет плохие строки в таблицу для разбора.\n- **Unit-тесты** задают `given` (входные строки для `ref`/`source`) и `expect` (ожидаемый результат модели): это тесты кода, а не данных, их гоняют в CI до деплоя."
+  - diagram: |
+      flowchart TB
+        S["source + freshness"] --> A["stg_orders"]
+        A --> T1["тесты stg_orders"]
+        T1 -->|прошли| B["fct_orders"]
+        T1 -->|упали| X["потомки пропущены"]
+        B --> T2["тесты fct_orders"]
+    caption: "dbt build запускает тесты сразу после модели: упавший тест не пускает ошибку дальше по графу."
+  - warning: "Тест на всей таблице фактов в миллиарды строк — это полный скан при каждом запуске. Для больших инкрементальных моделей ограничивайте проверку свежим срезом (`config: where: \"created_at >= current_date - 3\"`), а полные проверки гоняйте реже. И помните: зелёные тесты проверяют только то, что вы описали, — они не ловят тихое падение объёма данных без тестов на число строк или свежесть."
+  - info: "Уточняющие вопросы интервьюера: почему `relationships` не ловит NULL; чем `dbt test` отличается от `dbt build`; как сделать тест предупреждением, а не ошибкой; чем unit-тест отличается от data-теста; какие проверки вы бы добавили на таблицу фактов в первую очередь (ключ, not_null, ссылки, свежесть, объём)."
+sources:
+  - https://docs.getdbt.com/docs/build/data-tests
+  - https://docs.getdbt.com/docs/build/unit-tests
+  - https://docs.getdbt.com/reference/resource-configs/severity
+  - https://docs.getdbt.com/reference/resource-configs/store_failures

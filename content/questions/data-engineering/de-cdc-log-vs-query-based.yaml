@@ -1,0 +1,73 @@
+slug: de-cdc-log-vs-query-based
+title: "Что такое CDC: log-based против query-based и как работает Debezium?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно непрерывно переносить изменения из таблиц PostgreSQL в хранилище. Чем query-based CDC (опрос по `updated_at`) отличается от log-based? Как устроен Debezium и какие у него риски в эксплуатации?"
+hints:
+  - "Строку за минуту между двумя опросами обновили дважды, а соседнюю удалили. Что увидит запрос `WHERE updated_at > :last`, и где база сама записала все эти изменения?"
+  - "1. Query-based: опрос по колонке времени и его слепые зоны.\n2. Log-based: чтение журнала транзакций (WAL, binlog).\n3. Debezium: коннектор Kafka Connect, начальный снапшот, формат события.\n4. Эксплуатация: replication slot и рост WAL, изменения схемы."
+answer:
+  - p: "CDC (change data capture) — поток изменений строк из базы-источника. Query-based CDC периодически выбирает строки с `updated_at` больше прошлого водяного знака: это просто, но не видно удалений и промежуточных состояний, а источник нагружается запросами. Log-based CDC читает журнал транзакций (WAL в PostgreSQL, binlog в MySQL) и получает каждое изменение с порядком и типом операции. Debezium — набор log-based коннекторов для Kafka Connect, который пишет каждое изменение событием в топик Kafka."
+  - h: "Слепые зоны query-based"
+  - code: |
+      CREATE TABLE accounts (
+        id int PRIMARY KEY,
+        status text NOT NULL,
+        updated_at timestamptz NOT NULL
+      );
+      INSERT INTO accounts VALUES
+        (1, 'active',  '2026-12-01 10:00'),
+        (2, 'active',  '2026-12-01 10:00');
+
+      -- запуск выгрузки №1: водяной знак = '2026-12-01 09:00'
+      SELECT id, status FROM accounts
+      WHERE updated_at > '2026-12-01 09:00' ORDER BY id;
+
+      -- между запусками: два изменения одной строки и удаление другой
+      UPDATE accounts SET status = 'blocked', updated_at = '2026-12-01 10:05' WHERE id = 1;
+      UPDATE accounts SET status = 'active',  updated_at = '2026-12-01 10:07' WHERE id = 1;
+      DELETE FROM accounts WHERE id = 2;
+
+      -- запуск №2: водяной знак = '2026-12-01 10:00'
+      SELECT id, status FROM accounts
+      WHERE updated_at > '2026-12-01 10:00' ORDER BY id;
+    lang: sql
+    runnable: true
+    expect: "1|active\n2|active\n1|active"
+  - p: "Второй запуск вернул только `1|active`: блокировку аккаунта на две минуты (важную для антифрода) и удаление аккаунта 2 хранилище не увидело. Кроме того, `updated_at` должен честно обновляться каждым кодом, пишущим в таблицу (триггер или ORM), а транзакция, начатая раньше и закоммиченная позже прошлого запуска, может «проскочить» водяной знак — его отодвигают назад с запасом и дедуплицируют."
+  - h: "Log-based CDC"
+  - p: "База и так записывает каждое изменение в журнал для восстановления и репликации. Log-based CDC подключается к нему как реплика: в PostgreSQL через логическую репликацию (`wal_level=logical`, плагин декодирования `pgoutput`, публикация и replication slot), в MySQL — как реплика, читающая binlog в формате ROW. Так видны все `INSERT`, `UPDATE` и `DELETE` в порядке коммита, с номером позиции в журнале (LSN), а нагрузка на таблицы минимальна."
+  - p: |
+      | | Query-based | Log-based |
+      |---|---|---|
+      | Удаления | не видны (нужен soft delete) | видны |
+      | Промежуточные версии | теряются | все |
+      | Нагрузка на источник | запросы к таблицам | чтение журнала |
+      | Требования | колонка `updated_at`, индекс | права репликации, настройки |
+      | Задержка | интервал опроса | секунды |
+  - h: "Как работает Debezium"
+  - diagram: |
+      flowchart TB
+        PG["PostgreSQL: WAL"] -->|"replication slot,<br/>pgoutput"| D["Debezium connector<br/>(Kafka Connect)"]
+        D --> T["Топик на таблицу:<br/>server.public.accounts"]
+        T --> S["Sink: хранилище, озеро,<br/>ClickHouse, поиск"]
+    caption: "Debezium читает журнал как реплика и раскладывает изменения по топикам."
+  - p: "При первом запуске коннектор делает начальный снапшот: читает таблицы целиком (события с `op = r`) и запоминает позицию журнала, с которой продолжит стриминг. Дальше каждое изменение — событие с конвертом: `before` (строка до изменения, для `UPDATE`/`DELETE` в PostgreSQL нужен `REPLICA IDENTITY FULL`, иначе только ключ), `after`, `op` (`c`, `u`, `d`, `r`), `source` (LSN, транзакция, таблица) и `ts_ms`. Ключ сообщения — первичный ключ строки, поэтому все изменения строки лежат в одной партиции по порядку. Удаление сопровождается tombstone для компактированных топиков. Позиция чтения хранится в offset-топике Kafka Connect, и после рестарта коннектор продолжит с неё."
+  - code: |
+      {
+        "before": {"id": 1, "status": "active"},
+        "after": {"id": 1, "status": "blocked"},
+        "op": "u",
+        "source": {"table": "accounts", "lsn": 24023128, "txId": 771},
+        "ts_ms": 1764583500000
+      }
+    lang: json
+  - warning: "Главный эксплуатационный риск — replication slot. Слот гарантирует, что PostgreSQL не удалит WAL, пока коннектор его не подтвердил. Если коннектор остановился на выходные или упал, WAL копится и может заполнить диск основной базы. Нужны алерт на `pg_replication_slots` (отставание `confirmed_flush_lsn`), лимит `max_slot_wal_keep_size` и процедура удаления брошенного слота. Второй риск — изменения схемы (новая колонка, смена типа): сериализуйте события через Schema Registry с правилами совместимости и договоритесь с командой источника."
+  - info: "Уточняющие вопросы интервьюера: как Debezium делает снапшот большой таблицы без долгой блокировки (incremental snapshot через сигнальную таблицу); что даёт `REPLICA IDENTITY FULL` и сколько он стоит; как собрать из потока изменений актуальную таблицу в хранилище (MERGE по ключу с порядком по LSN); чем CDC отличается от outbox."
+sources:
+  - https://debezium.io/documentation/reference/stable/connectors/postgresql.html
+  - https://debezium.io/documentation/reference/stable/architecture.html
+  - https://www.postgresql.org/docs/15/logical-replication.html
+  - https://www.postgresql.org/docs/15/view-pg-replication-slots.html
