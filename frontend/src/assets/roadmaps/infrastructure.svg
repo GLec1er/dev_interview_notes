@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1d33"/>
+      <stop offset="1" stop-color="#363a63"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#c9cdff" fill-opacity=".18"/>
+    </pattern>
+  </defs>
+  <rect width="960" height="420" fill="url(#bg)"/>
+  <rect width="960" height="420" fill="url(#dots)"/>
+
+  <!-- стойка серверов -->
+  <g stroke="#d4d8ff" stroke-width="2">
+    <rect x="80" y="70" width="190" height="280" rx="10" fill="#24274a"/>
+    <rect x="98" y="90" width="154" height="52" rx="6" fill="#2e3260"/>
+    <rect x="98" y="156" width="154" height="52" rx="6" fill="#2e3260"/>
+    <rect x="98" y="222" width="154" height="52" rx="6" fill="#2e3260"/>
+    <rect x="98" y="288" width="154" height="44" rx="6" fill="#2e3260"/>
+  </g>
+  <g fill="#d4d8ff" fill-opacity=".55">
+    <rect x="114" y="112" width="70" height="7" rx="3"/><rect x="114" y="178" width="56" height="7" rx="3"/>
+    <rect x="114" y="244" width="78" height="7" rx="3"/><rect x="114" y="306" width="48" height="7" rx="3"/>
+  </g>
+  <g fill="#7be0b0"><circle cx="228" cy="116" r="6"/><circle cx="228" cy="182" r="6"/><circle cx="228" cy="310" r="6"/></g>
+  <circle cx="228" cy="248" r="6" fill="#ffb27a"/>
+
+  <!-- сеть к кластеру -->
+  <g fill="none" stroke="#d4d8ff" stroke-width="2" stroke-opacity=".6">
+    <path d="M270 150 C 330 150, 340 130, 400 130"/>
+    <path d="M270 260 C 330 260, 340 290, 400 290"/>
+  </g>
+  <path d="M270 205 H 400" fill="none" stroke="#ffd27a" stroke-width="3"/>
+  <g fill="#ffd27a"><circle cx="300" cy="205" r="5"/><circle cx="350" cy="205" r="5"/></g>
+
+  <!-- кластер: узлы-шестиугольники с контейнерами -->
+  <g stroke="#d4d8ff" stroke-width="2" fill="#2a2e58">
+    <path d="M500 64 l64 37 v74 l-64 37 l-64 -37 v-74 z"/>
+    <path d="M630 140 l64 37 v74 l-64 37 l-64 -37 v-74 z"/>
+    <path d="M500 216 l64 37 v74 l-64 37 l-64 -37 v-74 z"/>
+  </g>
+  <g fill="#3d4385" stroke="#ffd27a" stroke-width="2">
+    <rect x="474" y="114" width="52" height="24" rx="4"/><rect x="474" y="146" width="52" height="24" rx="4" fill="#ffd27a" fill-opacity=".25"/>
+    <rect x="604" y="190" width="52" height="24" rx="4" fill="#ffd27a" fill-opacity=".25"/><rect x="604" y="222" width="52" height="24" rx="4"/>
+    <rect x="474" y="266" width="52" height="24" rx="4"/><rect x="474" y="298" width="52" height="24" rx="4"/>
+  </g>
+  <g fill="none" stroke="#d4d8ff" stroke-width="2" stroke-opacity=".45" stroke-dasharray="6 6">
+    <path d="M564 160 L 586 172"/>
+    <path d="M564 300 L 586 268"/>
+  </g>
+
+  <!-- TLS-замок -->
+  <g transform="translate(790 82)">
+    <path d="M18 40 v-14 a22 22 0 0 1 44 0 v14" fill="none" stroke="#ffffff" stroke-width="5"/>
+    <rect x="4" y="40" width="72" height="56" rx="10" fill="#ffd27a"/>
+    <circle cx="40" cy="62" r="7" fill="#24274a"/>
+    <rect x="37" y="64" width="6" height="16" rx="3" fill="#24274a"/>
+  </g>
+
+  <!-- график наблюдаемости -->
+  <g>
+    <rect x="740" y="232" width="160" height="110" rx="10" fill="#24274a" stroke="#d4d8ff" stroke-width="2"/>
+    <polyline points="756,316 784,296 808,306 834,262 858,282 884,252" fill="none" stroke="#7be0b0" stroke-width="3"/>
+    <line x1="756" y1="326" x2="884" y2="326" stroke="#d4d8ff" stroke-opacity=".4" stroke-width="2"/>
+    <rect x="756" y="246" width="54" height="6" rx="3" fill="#d4d8ff" fill-opacity=".55"/>
+  </g>
+  <path d="M694 214 C 720 214, 716 286, 740 286" fill="none" stroke="#d4d8ff" stroke-width="2" stroke-opacity=".6"/>
+</svg>
