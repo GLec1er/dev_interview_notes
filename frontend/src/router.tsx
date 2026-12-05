@@ -69,6 +69,10 @@ export const routes: RouteObject[] = [
                     path: 'companies/:companyId/interview/:questionIndex',
                     lazy: () => import('./pages/InterviewModePage').then((m) => ({ Component: m.InterviewModePage })),
                   },
+                  {
+                    path: 'companies/:companyId/mock/:mockId/:questionIndex',
+                    lazy: () => import('./pages/MockInterviewPage').then((m) => ({ Component: m.MockInterviewPage })),
+                  },
                   { path: 'questions', lazy: () => import('./pages/QuestionsPage').then((m) => ({ Component: m.QuestionsPage })) },
                   {
                     path: 'questions/:questionId',

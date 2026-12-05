@@ -1,5 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Button, Chip, CircularProgress, Container, Divider, Stack, Typography } from '@mui/material';
+import { type MutableRefObject, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Box, Button, Chip, CircularProgress, Container, Divider, Stack, Typography } from '@mui/material';
 import {
   ArrowBack as ArrowBackIcon,
   ArrowForward as ArrowForwardIcon,
@@ -17,12 +17,19 @@ import {
   buildQuestionLine,
   INTERVIEW_ROLE,
   markedLine,
+  mockStartLine,
+  QUESTION_OVER_LINE,
+  QUESTION_STRICT_LINE,
+  QUESTION_WARN_LINE,
   questionLine,
   resultsLine,
   SETUP_LINE,
   SILENCE_LINES,
   startLine,
+  TOTAL_OVER_LINE,
+  TOTAL_WARN_LINE,
 } from '../components/interview/bitInterview';
+import { InterviewTimer } from '../components/interview/InterviewTimer';
 import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
 import { BuildPanel } from '../components/interview/constructor/BuildPanel';
@@ -34,6 +41,7 @@ import { GradeScale } from '../components/interview/GradeScale';
 import { QuestionSteps } from '../components/interview/QuestionSteps';
 import { ScoreBadge } from '../components/interview/ScoreBadge';
 import {
+  aiScoreOf,
   buildPlan,
   DEFAULT_OPTIONS,
   isAnswered,
@@ -45,11 +53,14 @@ import {
   type QuestionResult,
   saveSession,
 } from '../components/interview/session';
-import { formatElapsed } from '../components/interview/time';
+import { formatElapsed, type TimerEvent } from '../components/interview/time';
 import { useAIReviewStatus, useCompanyQuestionsWithContent, useInterviewCard, usePrefetchQuestion } from '../queries/interview';
 import { useProgress, useToggleCompleted } from '../queries/progress';
 import { radius, useTokens } from '../theme/tokens';
-import type { Question } from '../types';
+import type { MockInterview, Question } from '../types';
+
+/** Сколько можно добавить к общему времени (как на сервере): 3 × 10 минут. */
+const MAX_EXTRA_SECONDS = 1800;
 
 /** Время с начала собеседования: считается от startedAt сессии, переживает перезагрузку. */
 const ElapsedTimer = ({ startedAt }: { startedAt: number }) => {
@@ -90,12 +101,16 @@ interface QuestionViewProps {
   question: Question;
   result: QuestionResult | undefined;
   onChange: (patch: Partial<QuestionResult>) => void;
+  /** Уточняющие вопросы ИИ включены в настройках собеседования. */
+  followUps: boolean;
+  /** Строгий таймер: время на вопрос вышло, ответ сдаётся как есть. */
+  timeUp?: boolean;
 }
 
 /** Пауза без ответа, после которой Бит подсказывает, с чего начать. */
 const SILENCE_MS = 45_000;
 
-const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
+const QuestionView = ({ question, result, onChange, followUps, timeUp = false }: QuestionViewProps) => {
   const { c } = useTokens();
   const card = useInterviewCard(question.id);
   const ai = useAIReviewStatus();
@@ -119,7 +134,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         <DifficultyChip difficulty={question.difficulty} />
         {question.category?.name && <CategoryChip name={question.category.name} />}
         {task && <Chip size="small" variant="outlined" label="Конструктор" />}
-        {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
+        {result?.review && !result.withText && <Chip size="small" label={`ИИ: ${aiScoreOf(result)}/10`} />}
         {result?.build?.score !== undefined && <Chip size="small" label={`${task?.kind === 'schema' ? 'Схема' : 'Сборка'}: ${result.build.score}/10`} />}
       </Stack>
 
@@ -161,6 +176,8 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
           answerBlocks={card.data?.answers?.[0]?.content}
           answersLoading={card.isPending}
           answersFailed={card.isError}
+          followUps={followUps}
+          timeUp={timeUp}
           hints={card.data?.hints ?? question.hints}
         />
       )}
@@ -188,6 +205,21 @@ interface InterviewFlowProps {
   emptyText: string;
   setupTitle?: string;
   setupDefaults?: InterviewOptions;
+  /** Собеседование «как в компании на грейд»: план и лимиты с сервера, таймер, серверный отчёт. */
+  mock?: MockFlow;
+}
+
+/** Что режим «как в компании» добавляет к обычному собеседованию. */
+export interface MockFlow {
+  interview: MockInterview;
+  /** Сессия изменилась: итоги по вопросам уходят на сервер. */
+  onSessionChange: (session: InterviewSession) => void;
+  /** Сохранить итоги и завершить на сервере, затем откроется отчёт. */
+  onFinish: (session: InterviewSession) => Promise<void>;
+  onExtend: () => void;
+  extending: boolean;
+  /** Отчёт вместо обычных итогов. */
+  results: ReactNode;
 }
 
 /**
@@ -206,6 +238,7 @@ export const InterviewFlow = ({
   emptyText,
   setupTitle,
   setupDefaults,
+  mock,
 }: InterviewFlowProps) => {
   const navigate = useNavigate();
 
@@ -216,8 +249,30 @@ export const InterviewFlow = ({
   const questions = source;
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
 
-  const [session, setSession] = useState<InterviewSession | null>(() => loadSession(sessionKey));
-  useEffect(() => saveSession(sessionKey, session), [sessionKey, session]);
+  const [session, setSession] = useState<InterviewSession | null>(
+    () =>
+      loadSession(sessionKey) ??
+      (mock
+        ? newSession(
+            mock.interview.questions.map((q) => q.question_id),
+            { count: 0, order: 'sequential', difficulty: '', onlyNew: false, followUps: mock.interview.follow_ups },
+            Date.parse(mock.interview.started_at),
+          )
+        : null),
+  );
+  const onSessionChange = mock?.onSessionChange;
+  useEffect(() => {
+    saveSession(sessionKey, session);
+    if (session) onSessionChange?.(session);
+  }, [sessionKey, session, onSessionChange]);
+
+  // Таймер: секунды по вопросам копятся в ref и пачками уходят в сессию
+  const clock = useRef<Record<string, number> | null>(null);
+  if (clock.current === null) {
+    clock.current = Object.fromEntries(Object.entries(session?.results ?? {}).map(([id, r]) => [id, r.seconds ?? 0]));
+  }
+  const [timeUp, setTimeUp] = useState<Set<string>>(() => new Set());
+  const [totalOver, setTotalOver] = useState(false);
 
   const questionsUrl = backUrl;
   // Старые ссылки /interview/<n> без сессии: весь список по порядку
@@ -246,6 +301,7 @@ export const InterviewFlow = ({
 
   /** Сколько вопросов в только что начатом собеседовании: Бит объявит старт вместе с первым вопросом. */
   const startedRef = useRef(0);
+  const mockAnnounced = useRef(false);
   const start = (options: InterviewOptions) => {
     const ids = buildPlan(questions, options, completed);
     setSession(newSession(ids, options));
@@ -262,7 +318,11 @@ export const InterviewFlow = ({
     const line = task
       ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text', task.kind)
       : questionLine(currentIndex, plan.length, currentQuestion, revisit);
-    if (startedRef.current && currentIndex === 0) {
+    if (mock && currentIndex === 0 && !isAnswered(session?.results[currentQuestion.id]) && !mockAnnounced.current) {
+      mockAnnounced.current = true;
+      const { company_name, grade, questions: qs, total_seconds } = mock.interview;
+      bitSay(`${mockStartLine(company_name, grade, qs.length, Math.round(total_seconds / 60)).text} ${line.text}`, 'cheer');
+    } else if (startedRef.current && currentIndex === 0) {
       bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
       startedRef.current = 0;
     } else bitSay(line.text, line.tone);
@@ -271,15 +331,56 @@ export const InterviewFlow = ({
 
   const showingResults = questionIndex === 'results' && Boolean(session);
   useEffect(() => {
-    if (!showingResults || !session) return;
+    // в собеседовании «как в компании» итог объявляет отчёт: там вердикт по грейду
+    if (!showingResults || !session || mock) return;
     const line = resultsLine(session);
     bitSay(line.text, line.tone);
   }, [showingResults]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const finish = () => {
+  const [finishing, setFinishing] = useState(false);
+  const finish = async () => {
+    if (mock && session) {
+      setFinishing(true);
+      try {
+        await mock.onFinish({ ...session, finishedAt: Date.now() });
+      } finally {
+        setFinishing(false);
+      }
+    }
     setSession((prev) => (prev ? { ...prev, finishedAt: Date.now() } : newSession(plan, DEFAULT_OPTIONS)));
     navigate(`${base}/results`);
   };
+
+  const onTimerEvent = useCallback(
+    (event: TimerEvent, id: string) => {
+      if (!mock) return;
+      const strict = mock.interview.timer_mode === 'strict';
+      if (event === 'question-warn') bitSay(QUESTION_WARN_LINE.text, QUESTION_WARN_LINE.tone);
+      if (event === 'question-over') {
+        const line = strict ? QUESTION_STRICT_LINE : QUESTION_OVER_LINE;
+        bitSay(line.text, line.tone);
+        updateResult(id, { overtime: true });
+        if (strict) setTimeUp((prev) => new Set(prev).add(id));
+      }
+      if (event === 'total-warn') bitSay(TOTAL_WARN_LINE.text, TOTAL_WARN_LINE.tone);
+      if (event === 'total-over') {
+        bitSay(TOTAL_OVER_LINE.text, TOTAL_OVER_LINE.tone);
+        setTotalOver(true);
+      }
+    },
+    [mock, updateResult],
+  );
+  const commitSeconds = useCallback(
+    (id: string, seconds: number) => {
+      // без изменений не трогаем сессию: лишний ререндер и лишний PUT
+      setSession((prev) => {
+        if (!prev || (prev.results[id]?.seconds ?? 0) === seconds) return prev;
+        const old = prev.results[id] ?? { answer: '' };
+        return { ...prev, results: { ...prev.results, [id]: { ...old, seconds } } };
+      });
+    },
+    [],
+  );
 
   if (loading) {
     return (
@@ -297,6 +398,7 @@ export const InterviewFlow = ({
     </Button>
   );
 
+  if (mock && (questionIndex === 'setup' || questionIndex === 'start')) return <Navigate to={`${base}/0`} replace />;
   if (questionIndex === 'setup' || questionIndex === 'start') {
     return (
       <Frame>
@@ -323,6 +425,7 @@ export const InterviewFlow = ({
     );
   }
 
+  if (mock && questionIndex === 'results') return <Frame>{mock.results}</Frame>;
   if (questionIndex === 'results') {
     if (!session) return <Navigate to={`${base}/setup`} replace />;
     return (
@@ -384,8 +487,61 @@ export const InterviewFlow = ({
         >
           Выйти из собеседования
         </Button>
-        {session && <ElapsedTimer startedAt={session.startedAt} />}
+        {mock?.interview.finished_at ? null : mock ? (
+          <InterviewTimer
+            currentId={currentQuestion.id}
+            mode={mock.interview.timer_mode}
+            questionSeconds={mock.interview.question_seconds}
+            totalSeconds={mock.interview.total_seconds + mock.interview.extra_seconds}
+            clock={clock as MutableRefObject<Record<string, number>>}
+            onCommit={commitSeconds}
+            onEvent={onTimerEvent}
+          />
+        ) : (
+          session && <ElapsedTimer startedAt={session.startedAt} />
+        )}
       </Stack>
+
+      {mock?.interview.finished_at && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => navigate(`${base}/results`)}>
+              К отчёту
+            </Button>
+          }
+        >
+          Собеседование завершено: можно перечитать ответы, но в отчёт изменения уже не попадут.
+        </Alert>
+      )}
+
+      {mock && totalOver && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2.5 }}
+          action={
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+              <Button
+                color="inherit"
+                size="small"
+                disabled={mock.extending || mock.interview.extra_seconds >= MAX_EXTRA_SECONDS}
+                onClick={() => {
+                  mock.onExtend();
+                  setTotalOver(false);
+                }}
+              >
+                Ещё 10 минут
+              </Button>
+              <Button color="inherit" size="small" variant="outlined" disabled={finishing} onClick={() => void finish()}>
+                Завершить и посмотреть отчёт
+              </Button>
+            </Stack>
+          }
+        >
+          Время собеседования вышло.
+        </Alert>
+      )}
 
       <QuestionSteps plan={plan} session={session} currentIndex={currentIndex} onOpen={(i) => navigate(`${base}/${i}`)} />
 
@@ -397,6 +553,8 @@ export const InterviewFlow = ({
             question={currentQuestion}
             result={currentResult}
             onChange={(patch) => updateResult(currentQuestion.id, patch)}
+            followUps={session?.options.followUps ?? true}
+            timeUp={timeUp.has(currentQuestion.id)}
           />
           <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center" sx={{ mt: 3 }}>
             <Button
@@ -413,9 +571,10 @@ export const InterviewFlow = ({
               variant="contained"
               size="large"
               endIcon={isLast ? <CheckCircleIcon /> : <ArrowForwardIcon />}
-              onClick={() => (isLast ? finish() : navigate(`${base}/${currentIndex + 1}`))}
+              disabled={finishing}
+              onClick={() => (isLast ? void finish() : navigate(`${base}/${currentIndex + 1}`))}
             >
-              {isLast ? 'Итоги' : 'Далее'}
+              {isLast ? (mock ? 'Завершить' : 'Итоги') : 'Далее'}
             </Button>
           </Stack>
         </Box>

@@ -138,6 +138,7 @@ describe('InterviewModePage', () => {
       http.post(`${BASE}/questions/q0/ai-review`, async ({ request }) => {
         posted.push(await request.json());
         return HttpResponse.json({
+          review_id: 'r1',
           score: 6,
           summary: 'Основа верна',
           strengths: ['Назван GIL'],
@@ -159,7 +160,8 @@ describe('InterviewModePage', () => {
     fireEvent.click(check);
     expect(await screen.findByText('Нет про asyncio')).toBeInTheDocument();
     expect(posted).toEqual([{ answer: 'Потоки и GIL' }]);
-    expect(screen.getByText('А что с multiprocessing?')).toBeInTheDocument();
+    // уточнение интервьюера — с полем для ответа
+    expect(screen.getByRole('region', { name: 'Уточняющие вопросы' })).toHaveTextContent('1. А что с multiprocessing?');
     expect(screen.getAllByLabelText('Оценка 6 из 10').length).toBeGreaterThan(0);
     expect(screen.getByText('Проверок сегодня: 25 из 30')).toBeInTheDocument();
     // оценка 6 из 10 — уровень «Частично» ставит ИИ, сам кандидат его не выбирает
@@ -170,6 +172,100 @@ describe('InterviewModePage', () => {
     // правка ответа после проверки помечает оценку как устаревшую
     fireEvent.change(screen.getByLabelText('Ваш ответ'), { target: { value: 'Потоки, GIL и asyncio' } });
     expect(screen.getByText(/оценка относится к прошлой версии/)).toBeInTheDocument();
+  });
+
+  it('asks follow-up questions after the review and folds their scores into the final one', async () => {
+    const followUps: unknown[] = [];
+    const mastery = masteryLog();
+    server.use(
+      mastery.handler,
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: true, model: 'm', daily_limit: 30, used_today: 0 })),
+      http.get(`${BASE}/companies/c1/questions`, () => HttpResponse.json({ items: [light('q0', 0)], total: 1 })),
+      http.get(`${BASE}/questions/:id`, ({ params }) => HttpResponse.json({ ...light(String(params.id), 0, false), answers: [] })),
+      http.post(`${BASE}/questions/q0/ai-review`, () =>
+        HttpResponse.json({
+          review_id: 'r1',
+          score: 8,
+          summary: 'Хорошо',
+          strengths: [],
+          gaps: [],
+          mistakes: [],
+          improved_answer: '',
+          follow_up: 'А если данных в 100 раз больше?',
+          model: 'm',
+          used_today: 1,
+          daily_limit: 30,
+        }),
+      ),
+      http.post(`${BASE}/ai-reviews/r1/follow-up`, async ({ request }) => {
+        const body = (await request.json()) as { answer: string | null; history: string[] };
+        followUps.push(body);
+        if (body.answer === null) {
+          return HttpResponse.json({
+            follow_up_id: 'f2', score: 0, comment: 'Без ответа', next_follow_up: null, final_score: 5,
+            follow_ups: [{ question: 'А если данных в 100 раз больше?', score: 4, skipped: false }, { question: 'Почему не хеш-таблица?', score: 0, skipped: true }],
+          });
+        }
+        return HttpResponse.json({
+          follow_up_id: 'f1', score: 4, comment: 'Про шардирование не сказано', next_follow_up: 'Почему не хеш-таблица?', final_score: 7,
+          follow_ups: [{ question: 'А если данных в 100 раз больше?', score: 4, skipped: false }],
+        });
+      }),
+    );
+    renderPage('/companies/c1/interview/0');
+    fireEvent.change(await screen.findByLabelText('Ваш ответ'), { target: { value: 'B-дерево' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать ответ' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+
+    const thread = await screen.findByRole('region', { name: 'Уточняющие вопросы' });
+    expect(thread).toHaveTextContent('1. А если данных в 100 раз больше?');
+    // пока уточнение ждёт ответа, эталон закрыт
+    expect(screen.getByRole('button', { name: 'Показать эталон' })).toBeDisabled();
+    await waitFor(() => expect(mastery.saved).toEqual([['q0', 'passed']]));
+
+    fireEvent.change(screen.getByLabelText('Ответ на уточнение'), { target: { value: ' Шардировать по ключу ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ответить' }));
+    expect(await screen.findByText('Про шардирование не сказано')).toBeInTheDocument();
+    expect(followUps).toEqual([{ answer: 'Шардировать по ключу', history: ['B-дерево'] }]);
+    // (2·8 + 4) / 3 = 6.67 → 7: уровень опускается до «Частично»
+    expect(thread).toHaveTextContent('Итог по вопросу: 7/10');
+    expect(screen.getByText('Итог с уточнениями: 7/10 (ответ 8, уточнения 4)')).toBeInTheDocument();
+    await waitFor(() => expect(mastery.saved.at(-1)).toEqual(['q0', 'partial']));
+
+    expect(thread).toHaveTextContent('2. Почему не хеш-таблица?');
+    fireEvent.click(screen.getByRole('button', { name: 'Не знаю' }));
+    await waitFor(() => expect(thread).toHaveTextContent('Итог по вопросу: 5/10'));
+    expect(followUps.at(-1)).toEqual({ answer: null, history: ['B-дерево', 'Шардировать по ключу'] });
+    expect(screen.queryByLabelText('Ответ на уточнение')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать эталон' })).toBeEnabled();
+    expect(screen.getAllByLabelText('Оценка 5 из 10').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the follow-up only as a hint when follow-ups are switched off in setup', async () => {
+    window.localStorage.setItem(
+      'interview:v1:c1',
+      JSON.stringify({ v: 1, ids: ['q0'], startedAt: 0, options: { count: 1, order: 'sequential', difficulty: '', onlyNew: false, followUps: false }, results: {} }),
+    );
+    server.use(
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: true, model: 'm', daily_limit: 30, used_today: 0 })),
+      http.get(`${BASE}/companies/c1/questions`, () => HttpResponse.json({ items: [light('q0', 0)], total: 1 })),
+      http.get(`${BASE}/questions/:id`, ({ params }) => HttpResponse.json({ ...light(String(params.id), 0, false), answers: [] })),
+      http.post(`${BASE}/questions/q0/ai-review`, () =>
+        HttpResponse.json({
+          review_id: 'r1', score: 8, summary: 'Хорошо', strengths: [], gaps: [], mistakes: [], improved_answer: '',
+          follow_up: 'А если данных в 100 раз больше?', model: 'm', used_today: 1, daily_limit: 30,
+        }),
+      ),
+    );
+    renderPage('/companies/c1/interview/0');
+    fireEvent.change(await screen.findByLabelText('Ваш ответ'), { target: { value: 'B-дерево' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Сдать ответ' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+    expect(await screen.findByText('А если данных в 100 раз больше?')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Уточняющие вопросы' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Показать эталон' })).toBeEnabled();
   });
 
   it('shows the server message when the AI limit is exhausted', async () => {

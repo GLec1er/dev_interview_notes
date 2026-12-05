@@ -2,7 +2,7 @@ import { Box, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
 import { MASTERY_LABEL, useMasteryColor } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
 import type { MasteryLevel } from '../../types';
-import { isAnswered, SELF_TO_LEVEL, type InterviewSession, type QuestionResult } from './session';
+import { isAnswered, SELF_TO_LEVEL, type InterviewSession, type QuestionResult, aiScoreOf } from './session';
 
 /** Больше шагов в ряд не помещается осмысленно: дальше только полоса прогресса. */
 const MAX_STEPS = 30;
@@ -16,7 +16,7 @@ const stepLabel = (r: QuestionResult | undefined, state: StepState) => {
   if (state === 'empty') return 'ещё без ответа';
   if (state === 'answered') return 'есть ответ, не оценён';
   const how = r?.review
-    ? `ИИ ${r.review.score}/10`
+    ? `ИИ ${aiScoreOf(r)}/10`
     : r?.build?.score !== undefined
       ? `сборка ${r.build.score}/10`
       : r?.revealed
