@@ -75,6 +75,12 @@ export const routes: RouteObject[] = [
                     lazy: () => import('./pages/QuestionDetailPage').then((m) => ({ Component: m.QuestionDetailPage })),
                   },
                   { path: 'profile', lazy: () => import('./pages/UserProfilePage').then((m) => ({ Component: m.UserProfilePage })) },
+                  { path: 'jobs', lazy: () => import('./pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },
+                  { path: 'billing', lazy: () => import('./pages/BillingPage').then((m) => ({ Component: m.BillingPage })) },
+                  {
+                    path: 'billing/mock-checkout/:paymentId',
+                    lazy: () => import('./pages/BillingPage/MockCheckoutPage').then((m) => ({ Component: m.MockCheckoutPage })),
+                  },
                   { path: 'favorites', lazy: () => import('./pages/FavoritesPage').then((m) => ({ Component: m.FavoritesPage })) },
                   { path: 'roadmap', lazy: () => import('./pages/RoadmapsPage').then((m) => ({ Component: m.RoadmapsPage })) },
                   {

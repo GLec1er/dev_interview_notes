@@ -404,3 +404,76 @@ export interface AIReviewStatus {
   daily_limit: number;
   used_today: number;
 }
+
+// ==================== Подписка и оплата ====================
+
+export type BillingFeature = 'jobs.feed' | 'jobs.queue';
+export type JobsMode = 'off' | 'admin' | 'paid' | 'all';
+export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired';
+export type PaymentStatus = 'pending' | 'succeeded' | 'canceled' | 'refunded';
+
+export interface Plan {
+  code: string;
+  title: string;
+  description: string | null;
+  /** Цена в копейках. */
+  price_minor: number;
+  currency: string;
+  period_days: number;
+  features: string[];
+  limits: Record<string, number>;
+  is_active: boolean;
+}
+
+export interface Subscription {
+  id: string;
+  plan_code: string;
+  plan_title: string;
+  status: SubscriptionStatus;
+  current_period_start: string;
+  current_period_end: string;
+  cancel_at_period_end: boolean;
+  provider: string;
+  is_effective: boolean;
+}
+
+/** GET /me/access: что доступно пользователю; разделы показываются по `features`. */
+export interface Access {
+  features: string[];
+  limits: Record<string, number>;
+  subscription: Subscription | null;
+  can_purchase: boolean;
+  /** Только для админа. */
+  jobs_mode: JobsMode | null;
+}
+
+export interface Payment {
+  id: string;
+  plan_code: string;
+  plan_title: string;
+  amount_minor: number;
+  currency: string;
+  status: PaymentStatus;
+  provider: string;
+  confirmation_url: string | null;
+  created_at: string;
+  paid_at: string | null;
+}
+
+export interface AdminSubscription extends Subscription {
+  user_id: string;
+  user_email: string;
+  granted_by_email: string | null;
+}
+
+export interface AdminPayment extends Payment {
+  user_id: string;
+  user_email: string;
+}
+
+export interface PlanUpdate {
+  title?: string;
+  description?: string | null;
+  price_minor?: number;
+  is_active?: boolean;
+}

@@ -22,6 +22,7 @@ import {
 } from '@mui/material';
 import {
   AdminPanelSettingsOutlined,
+  CreditCardOutlined,
   ArrowForward,
   ChatBubbleOutline,
   Close,
@@ -37,7 +38,8 @@ import { ThemeToggle } from '../ThemeToggle';
 import { FeedbackDialog } from '../FeedbackDialog';
 import { Logo } from './Logo';
 import { PracticeMascot } from './PracticeMascot';
-import { NAV_ITEMS, getInitials } from './nav';
+import { JOBS_NAV_ITEM, NAV_ITEMS, getInitials } from './nav';
+import { hasFeature, useAccess } from '../../queries/access';
 
 export const AppHeader = () => {
   const { c, shadow } = useTokens();
@@ -48,6 +50,10 @@ export const AppHeader = () => {
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  const access = useAccess().data;
+  const navItems = hasFeature(access, 'jobs.feed') ? [...NAV_ITEMS, JOBS_NAV_ITEM] : NAV_ITEMS;
+  const showBilling = !!access && (access.can_purchase || !!access.subscription);
 
   const fullName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.email || '';
   const initials = getInitials(user?.first_name, user?.last_name, user?.email);
@@ -117,7 +123,7 @@ export const AppHeader = () => {
                 border: `1px solid ${c.border}`, backgroundColor: alpha(c.text, 0.025),
               }}
             >
-              {NAV_ITEMS.map(({ label, to, icon: Icon }) => (
+              {navItems.map(({ label, to, icon: Icon }) => (
                 <Box
                   key={to}
                   component={NavLink}
@@ -249,6 +255,11 @@ export const AppHeader = () => {
         <MenuItem onClick={() => go('/profile')}>
           <PersonOutline fontSize="small" /> Профиль
         </MenuItem>
+        {showBilling && (
+          <MenuItem onClick={() => go('/billing')}>
+            <CreditCardOutlined fontSize="small" /> Подписка
+          </MenuItem>
+        )}
         {user?.is_admin && (
           <MenuItem onClick={() => go('/admin')}>
             <AdminPanelSettingsOutlined fontSize="small" /> Админка
@@ -312,7 +323,7 @@ export const AppHeader = () => {
             },
           }}
         >
-          {NAV_ITEMS.map(({ label, to, icon: Icon }) => (
+          {navItems.map(({ label, to, icon: Icon }) => (
             <ListItemButton key={to} selected={isActive(to)} onClick={() => go(to)}>
               <ListItemIcon>
                 <Icon fontSize="small" />
@@ -331,6 +342,14 @@ export const AppHeader = () => {
                 </ListItemIcon>
                 <ListItemText primary="Профиль" />
               </ListItemButton>
+              {showBilling && (
+                <ListItemButton selected={isActive('/billing')} onClick={() => go('/billing')}>
+                  <ListItemIcon>
+                    <CreditCardOutlined fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText primary="Подписка" />
+                </ListItemButton>
+              )}
               {user?.is_admin && (
                 <ListItemButton selected={isActive('/admin')} onClick={() => go('/admin')}>
                   <ListItemIcon>

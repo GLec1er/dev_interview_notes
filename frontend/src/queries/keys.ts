@@ -4,6 +4,13 @@ export const keys = {
   progress: ['progress'] as const,
   stats: ['stats'] as const,
   aiReviewStatus: ['ai-review', 'status'] as const,
+  access: ['access'] as const,
+  billing: {
+    all: ['billing'] as const,
+    plans: ['billing', 'plans'] as const,
+    payments: ['billing', 'payments'] as const,
+    payment: (id: string) => ['billing', 'payment', id] as const,
+  },
   categories: (opts: object = {}) => ['categories', opts] as const,
   questions: {
     all: ['questions'] as const,

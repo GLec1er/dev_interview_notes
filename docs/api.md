@@ -55,6 +55,22 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/admin/ai-settings` | Admin | Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы) |
 | `PUT` | `/admin/ai-settings` | Admin | Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». Ключ хранится зашифрованным. |
 | `POST` | `/admin/ai-settings/test` | Admin | Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует) |
+| `GET` | `/me/access` | Authenticated | Платные функции, доступные пользователю, лимиты и текущая подписка. Фронтенд показывает разделы по `features`. |
+| `GET` | `/billing/plans` | Authenticated | Тарифы. Пустой список, пока оформить подписку нельзя (раздел скрыт) |
+| `POST` | `/billing/checkout` | Authenticated | Выставить счёт за тариф. Ответ содержит `confirmation_url` — туда нужно отправить пользователя. Повторный вызов в течение часа возвращает тот же незавершённый счёт. |
+| `GET` | `/billing/payments` | Authenticated | Последние 50 платежей пользователя |
+| `GET` | `/billing/payments/{payment_id}` | Authenticated | Статус своего платежа (страница возврата после оплаты) |
+| `POST` | `/billing/payments/{payment_id}/mock-complete` | Authenticated | Только при PAYMENTS_PROVIDER=mock: завершить свой платёж на странице-заглушке так, как это сделал бы платёжный провайдер. |
+| `POST` | `/billing/subscription/cancel` | Authenticated | Не продлевать подписку: доступ сохраняется до конца оплаченного периода |
+| `POST` | `/billing/subscription/resume` | Authenticated | Вернуть продление подписки, отменённое ранее |
+| `GET` | `/admin/billing/subscriptions` | Admin | Подписки, новые сверху |
+| `POST` | `/admin/billing/subscriptions` | Admin | Выдать подписку вручную (без оплаты) или продлить действующую на `days` дней |
+| `POST` | `/admin/billing/subscriptions/{subscription_id}/revoke` | Admin | Отозвать подписку: доступ пропадает сразу |
+| `GET` | `/admin/billing/payments` | Admin | Платежи, новые сверху |
+| `GET` | `/admin/billing/plans` | Admin | Все тарифы, включая выключенные |
+| `PATCH` | `/admin/billing/plans/{plan_code}` | Admin | Изменить название, описание, цену или видимость тарифа |
+| `GET` | `/admin/feature-access` | Admin | Кто видит платные разделы: off, admin, paid или all |
+| `PUT` | `/admin/feature-access` | Admin | Сменить режим доступа к разделу «Вакансии»: off — выключен, admin — только админ, paid — по подписке, all — всем вошедшим |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |
