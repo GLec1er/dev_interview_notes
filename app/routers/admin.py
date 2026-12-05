@@ -9,11 +9,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from sqlalchemy import update
 
 from app.core.authorizer import require_access
 from app.core.configs import settings
 from app.db.database import SessionDep
-from app.db.models.auth import Feedback, UserRole
+from app.db.models.auth import Feedback, User, UserRole
 from app.repositories.user import UserRepository
 from app.schemas.security import (
     ActivityItem,
@@ -24,6 +25,7 @@ from app.schemas.security import (
     Page,
     RevokeResult,
     SecurityEventOut,
+    SecurityReviewResult,
     UserDetails,
 )
 from app.services import admin_monitor
@@ -45,8 +47,8 @@ Search = Annotated[str | None, Query(max_length=200)]
     summary="Сводка: пользователи, активность, безопасность и графики за 30 дней",
     dependencies=[ADMIN_ONLY],
 )
-async def get_overview(session: SessionDep):
-    return await admin_monitor.overview(session)
+async def get_overview(session: SessionDep, current_user: CurrentActiveUser):
+    return await admin_monitor.overview(session, current_user)
 
 
 @router.get(
@@ -108,6 +110,35 @@ async def get_security_events(
     return Page[SecurityEventOut](
         items=[SecurityEventOut.model_validate(r) for r in rows], total=total
     )
+
+
+@router.post(
+    "/security-events/review",
+    response_model=SecurityReviewResult,
+    summary="Отметить критические события просмотренными (для текущего админа)",
+    description=(
+        "Журнал не меняется: у администратора запоминается момент просмотра, и счётчик "
+        "на «Обзоре» дальше считает только события после него"
+    ),
+    dependencies=[ADMIN_ONLY],
+)
+async def review_security_events(
+    request: Request, session: SessionDep, current_user: CurrentActiveUser
+):
+    previous = current_user.security_reviewed_at
+    now = datetime.now(timezone.utc)
+    await session.execute(
+        update(User)
+        .where(User.id == current_user.id)
+        .values(security_reviewed_at=now, updated_at=User.updated_at)
+    )
+    request.state.audit_diff = {
+        "security_reviewed_at": {
+            "from": previous.isoformat() if previous else None,
+            "to": now.isoformat(),
+        }
+    }
+    return SecurityReviewResult(reviewed_at=now)
 
 
 @router.get(

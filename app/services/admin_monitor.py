@@ -438,7 +438,7 @@ async def _per_day(session: AsyncSession, column, since: datetime, *where, disti
     return {str(d): int(n) for d, n in rows.all()}
 
 
-async def overview(session: AsyncSession) -> dict[str, Any]:
+async def overview(session: AsyncSession, viewer: User | None = None) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     h24 = now - timedelta(hours=24)
     d7 = now - timedelta(days=7)
@@ -511,6 +511,18 @@ async def overview(session: AsyncSession) -> dict[str, Any]:
                 SecurityEvent.severity == "critical", SecurityEvent.created_at >= h24
             ),
         ),
+        "critical_unreviewed": await _count(
+            session,
+            select(func.count(SecurityEvent.id)).where(
+                SecurityEvent.severity == "critical",
+                *(
+                    [SecurityEvent.created_at > viewer.security_reviewed_at]
+                    if viewer is not None and viewer.security_reviewed_at is not None
+                    else []
+                ),
+            ),
+        ),
+        "security_reviewed_at": viewer.security_reviewed_at if viewer is not None else None,
         "admin_actions_24h": await _count(
             session,
             select(func.count(AdminAuditLog.id)).where(AdminAuditLog.created_at >= h24),

@@ -385,3 +385,38 @@ def test_reset_mfa_cli_starts_in_a_clean_interpreter():
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+async def test_review_critical_events_resets_overview_counter(admin_client, user_client, session):
+    await user_client.get(f"{API}/admin/overview")  # критическое: попытка входа в админку
+    data = (await admin_client.get(f"{API}/admin/overview")).json()
+    assert data["critical_unreviewed"] == 1 and data["security_reviewed_at"] is None
+
+    r = await admin_client.post(f"{API}/admin/security-events/review")
+    assert r.status_code == 200
+    data = (await admin_client.get(f"{API}/admin/overview")).json()
+    assert data["critical_unreviewed"] == 0
+    assert data["security_reviewed_at"] is not None
+    # журнал не тронут, сутки по-прежнему считают событие
+    assert data["critical_events_24h"] == 1
+    assert len(await _events(session, "admin_access_denied")) == 1
+
+    await user_client.get(f"{API}/admin/audit-log")  # новое критическое после отметки
+    data = (await admin_client.get(f"{API}/admin/overview")).json()
+    assert data["critical_unreviewed"] == 1
+
+    audit = (await session.scalars(select(AdminAuditLog))).all()
+    assert any(a.action == "POST /api/v1/admin/security-events/review" for a in audit)
+    assert any(a.entity == "security-events" for a in audit)
+
+
+async def test_review_is_per_admin(app, admin_client, user_client, make_user):
+    await user_client.get(f"{API}/admin/overview")
+    other = await make_user(admin=True)
+    oc = await _login(app, other.email)
+    try:
+        await admin_client.post(f"{API}/admin/security-events/review")
+        assert (await admin_client.get(f"{API}/admin/overview")).json()["critical_unreviewed"] == 0
+        assert (await oc.get(f"{API}/admin/overview")).json()["critical_unreviewed"] == 1
+    finally:
+        await oc.aclose()
