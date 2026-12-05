@@ -1,0 +1,79 @@
+slug: db-elasticsearch-deep-pagination
+title: "Как листать глубоко в Elasticsearch: from/size, scroll и search_after"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Почему в Elasticsearch нельзя просто запросить 5000-ю страницу через `from` и `size`? Какие есть альтернативы для глубокой пагинации и выгрузки всех документов?"
+hints:
+  - "Вспомни, что индекс разбит на шарды: сколько документов каждый шард должен прислать координатору, чтобы тот собрал правильную страницу номер N?"
+  - "1. Стоимость from+size: каждый шард отдаёт from+size кандидатов, лимит max_result_window.\n2. Scroll: снимок для выгрузки, почему не для пользователей.\n3. search_after + point in time и уникальный tiebreaker в сортировке.\n4. Аналогия с keyset-пагинацией в PostgreSQL и что делать с «перейти на страницу N»."
+answer:
+  - p: "`from` + `size` заставляет **каждый шард** найти и отсортировать `from + size` лучших документов, а координатора — слить `шарды × (from + size)` кандидатов и выбросить всё, кроме последних `size`. Стоимость растёт линейно с глубиной, поэтому по умолчанию `from + size` ограничено `index.max_result_window = 10000`. Для глубокого листания используют `search_after` с курсором по значениям сортировки и point in time (PIT), а для разовой выгрузки — тот же `search_after` + PIT (раньше — scroll)."
+  - h: "Почему from/size дорогой"
+  - diagram: |
+      flowchart TB
+        C["Координатор: from=9990, size=10"] --> S1["Шард 1: top 10000"]
+        C --> S2["Шард 2: top 10000"]
+        C --> S3["Шард 3: top 10000"]
+        S1 --> M["Слить 30000 кандидатов<br/>отдать 10"]
+        S2 --> M
+        S3 --> M
+    caption: "Ради 10 документов кластер сортирует и передаёт 30 000."
+  - p: "Шард не знает, какие документы окажутся на позициях 9990–10000 в общем порядке, поэтому вынужден прислать все свои первые 10 000. Память в heap координатора и сетевой трафик растут как `число_шардов × (from + size)`. Поднять `max_result_window` можно, но это лечит симптом: глубокие запросы начнут занимать память и роняют узлы через circuit breaker."
+  - h: "Три способа"
+  - p: |-
+      | Способ | Для чего | Произвольная страница | Состояние |
+      |---|---|---|---|
+      | `from` + `size` | первые страницы выдачи | да, до 10 000 | нет |
+      | `scroll` | выгрузка (устарел для этого) | нет, только вперёд | снимок на сервере |
+      | `search_after` + PIT | глубокое листание, выгрузка | нет, только «дальше» | PIT на сервере, курсор у клиента |
+  - p: "**Scroll** фиксирует снимок индекса и держит контекст поиска на всех шардах, пока клиент не дочитает или не истечёт `scroll=1m`. Каждый открытый scroll удерживает старые сегменты от удаления слиянием и расходует ресурсы, поэтому для пользовательской пагинации его не используют, а для выгрузки документация Elastic сейчас рекомендует `search_after` + PIT."
+  - p: "**search_after** передаёт значения сортировки последнего документа предыдущей страницы — шард отдаёт только `size` документов после этой точки, и стоимость не зависит от глубины. Чтобы между запросами не вклинивались refresh и слияния (документы «перепрыгивают» между страницами), открывают **point in time**: лёгкий снимок состояния индекса. Сортировка обязана быть однозначной: при равных `created_at` порядок между страницами не определён, поэтому добавляют tiebreaker — с PIT это неявное поле `_shard_doc`."
+  - code: |
+      POST /orders/_pit?keep_alive=1m
+      # -> {"id": "46ToAwMDaWR5BXV1..."}
+
+      GET /_search
+      {
+        "size": 100,
+        "query": {"term": {"status": "paid"}},
+        "pit": {"id": "46ToAwMDaWR5BXV1...", "keep_alive": "1m"},
+        "sort": [{"created_at": "desc"}, {"_shard_doc": "asc"}]
+      }
+      # в ответе у последнего хита: "sort": [1733390000000, 4294967321]
+
+      GET /_search
+      {
+        "size": 100,
+        "query": {"term": {"status": "paid"}},
+        "pit": {"id": "46ToAwMDaWR5BXV1...", "keep_alive": "1m"},
+        "sort": [{"created_at": "desc"}, {"_shard_doc": "asc"}],
+        "search_after": [1733390000000, 4294967321]
+      }
+
+      DELETE /_pit
+      {"id": "46ToAwMDaWR5BXV1..."}
+    lang: text
+  - h: "То же самое в PostgreSQL"
+  - p: "Идея та же, что у keyset-пагинации в реляционной базе: `OFFSET 100000` заставляет СУБД прочитать и выбросить 100 000 строк, а условие «после последнего ключа» идёт по индексу сразу в нужную точку. Пара `(created_at, id)` — тот же tiebreaker, что `_shard_doc`:"
+  - code: |
+      -- медленно на глубине: читает и выбрасывает 100 000 строк
+      SELECT id, created_at FROM orders
+      ORDER BY created_at DESC, id DESC
+      LIMIT 100 OFFSET 100000;
+
+      -- keyset: курсор = значения сортировки последней строки, индекс (created_at, id)
+      SELECT id, created_at FROM orders
+      WHERE (created_at, id) < ('2026-12-01 10:00:00', 98765)
+      ORDER BY created_at DESC, id DESC
+      LIMIT 100;
+    lang: sql
+  - warning: "Подводные камни: сортировка в `search_after` без уникального поля теряет или дублирует документы на границах страниц. Забытые PIT и scroll держат ресурсы до `keep_alive` — закрывайте их явно. `search_after` не умеет «перейти на страницу 500»: интерфейс строят как «Показать ещё» или бесконечную ленту, а номер страницы ограничивают (Google тоже не показывает дальше нескольких сотен результатов). Агрегации и `track_total_hits` по умолчанию считают точно только до 10 000 — это отдельный лимит."
+  - info: "Что ещё спросят на собеседовании:\n- Как выгрузить весь индекс параллельно (`slice` для PIT или scroll)?\n- Чем `collapse` и `composite`-агрегация помогают листать уникальные значения поля?\n- Почему в OpenSearch те же ограничения: он унаследовал `max_result_window`, scroll и `search_after`, а PIT добавил в версии 2.4."
+sources:
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/paginate-search-results.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/point-in-time-api.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/index-modules.html#index-max-result-window
+  - https://opensearch.org/docs/latest/search-plugins/searching-data/paginate/
+  - https://use-the-index-luke.com/no-offset

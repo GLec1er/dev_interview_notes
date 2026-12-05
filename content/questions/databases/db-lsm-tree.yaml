@@ -1,0 +1,78 @@
+slug: db-lsm-tree
+title: "Как устроено LSM-дерево: memtable, WAL и SSTable?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Опишите путь записи и чтения в движке на LSM-дереве (RocksDB, Cassandra, ScyllaDB). Зачем нужны memtable, WAL, SSTable и компакция?"
+hints:
+  - "Представь, что диск хорошо умеет только дописывать в конец файла. Как тогда принимать случайные записи по ключам и при этом уметь их быстро найти?"
+  - "1. Путь записи: журнал на диск, затем отсортированная структура в памяти.\n2. Сброс на диск неизменяемыми отсортированными файлами.\n3. Путь чтения: от свежего к старому, что помогает не читать лишние файлы.\n4. Фоновое слияние файлов и что оно убирает."
+answer:
+  - p: "LSM-дерево (Log-Structured Merge-tree) превращает случайные записи в последовательные: запись сначала дописывается в журнал (WAL) и кладётся в отсортированную структуру в памяти (memtable). Когда memtable заполняется, она целиком сбрасывается на диск неизменяемым отсортированным файлом — SSTable. Чтение ищет ключ от самых свежих данных к старым, а фоновая компакция сливает SSTable, выкидывая перезаписанные и удалённые версии."
+  - h: "Путь записи"
+  - diagram: |
+      flowchart TB
+        W["Запись key=value"] --> L["WAL: дописать в конец"]
+        L --> M["Memtable: skiplist в памяти"]
+        M -->|"заполнилась"| I["Immutable memtable"]
+        I -->|"flush"| S0["SSTable уровня 0"]
+        S0 -->|"компакция"| S1["SSTable уровня 1..N"]
+    caption: "Запись подтверждается после WAL и memtable, на диск данные уходят пачкой."
+  - p: "- **WAL (commit log)** — журнал только на дописывание. Нужен, чтобы после падения восстановить memtable: память теряется, журнал нет. Насколько запись надёжна, решает частота `fsync` журнала.\n- **Memtable** — отсортированная структура в памяти (обычно skiplist или красно-чёрное дерево). Вставка — O(log n), без обращения к диску.\n- **Flush**: заполненная memtable становится неизменяемой, для новых записей заводится новая, а старая в фоне пишется на диск одним последовательным проходом. После этого кусок WAL можно удалить.\n- **SSTable (Sorted String Table)** — неизменяемый файл с парами ключ–значение, отсортированными по ключу. Внутри — блоки данных, разреженный индекс (первый ключ каждого блока) и фильтр Блума."
+  - h: "Путь чтения"
+  - p: "Свежая версия ключа может лежать где угодно, поэтому чтение идёт от новых данных к старым и останавливается на первой найденной версии:\n- memtable и immutable memtable;\n- SSTable уровня 0 (они могут перекрываться по ключам, проверяются все);\n- по одной SSTable на каждом следующем уровне (внутри уровня диапазоны ключей не пересекаются).\n\nЧтобы не читать с диска файлы, где ключа точно нет, у каждой SSTable есть **фильтр Блума**: он отвечает «точно нет» или «возможно есть». Внутри файла нужный блок находят по разреженному индексу, а горячие блоки держат в block cache."
+  - h: "Мини-модель"
+  - p: "Модель на Python: memtable на словаре, flush в отсортированный неизменяемый список, чтение от свежего к старому и удаление через tombstone — специальную запись «ключ удалён»:"
+  - code: |
+      TOMBSTONE = object()
+
+      class LSM:
+          def __init__(self, limit=2):
+              self.memtable, self.sstables, self.limit = {}, [], limit
+
+          def put(self, key, value):
+              self.memtable[key] = value          # WAL опущен
+              if len(self.memtable) >= self.limit:
+                  self.sstables.append(sorted(self.memtable.items()))  # flush
+                  self.memtable = {}
+
+          def delete(self, key):
+              self.put(key, TOMBSTONE)            # удаление — тоже запись
+
+          def get(self, key):
+              if key in self.memtable:
+                  v = self.memtable[key]
+                  return None if v is TOMBSTONE else v
+              for table in reversed(self.sstables):   # от новых к старым
+                  for k, v in table:
+                      if k == key:
+                          return None if v is TOMBSTONE else v
+              return None
+
+          def compact(self):
+              merged = {}
+              for table in self.sstables:             # старые перезаписываются новыми
+                  merged.update(table)
+              live = [(k, v) for k, v in sorted(merged.items()) if v is not TOMBSTONE]
+              self.sstables = [live]
+
+      db = LSM()
+      db.put("a", 1); db.put("b", 2); db.put("a", 10); db.delete("b")
+      print(len(db.sstables), db.get("a"), db.get("b"))
+      db.compact()
+      print(len(db.sstables), db.sstables[0])
+    lang: python
+    runnable: true
+    expect: |-
+      2 10 None
+      1 [('a', 10)]
+  - p: "До компакции на диске лежат две SSTable, в которых есть и старое `a=1`, и `b=2` вместе с его tombstone. Компакция сливает файлы, как шаг merge sort, оставляет последнюю версию каждого ключа и выбрасывает удалённые."
+  - h: "Где применяется"
+  - p: "| Система | Особенность |\n|---|---|\n| RocksDB / LevelDB | встраиваемый движок, leveled-компакция |\n| Cassandra, ScyllaDB | commit log + memtable на узле |\n| HBase | HFile поверх HDFS |\n| ClickHouse MergeTree | родственная идея: неизменяемые parts и слияния |"
+  - warning: "Частые ошибки на собеседовании: считать, что запись «пишет сразу в SSTable» (сначала WAL и память); забывать, что удаление — это запись tombstone, а место освобождается только после компакции; думать, что фильтр Блума помогает при поиске по диапазону (нет, только точечный ключ). Если компакция не успевает за потоком записи, растёт число SSTable на уровне 0, чтение замедляется, и RocksDB начинает притормаживать запись (write stall)."
+  - info: "Что ещё спросят на собеседовании:\n- Чем LSM отличается от B-дерева по амплификации записи и чтения?\n- Какие бывают стратегии компакции (size-tiered, leveled) и когда какая?\n- Почему SSTable неизменяемы и что это даёт для снапшотов и бэкапов?\n- Что будет с данными, если узел упал между записью в memtable и flush?"
+sources:
+  - https://github.com/facebook/rocksdb/wiki/RocksDB-Overview
+  - https://cassandra.apache.org/doc/latest/cassandra/architecture/storage-engine.html
+  - https://www.cs.umb.edu/~poneil/lsmtree.pdf

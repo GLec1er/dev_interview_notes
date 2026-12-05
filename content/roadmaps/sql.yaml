@@ -33,3 +33,9 @@ steps:
   - title: Репликация и распределение данных
     category: databases
     questions: [db-partitioning, db-replication-sync-async, db-logical-vs-physical-replication, db-replication-lag-read-your-writes, db-sharding, db-shard-key-choice]
+  - title: NoSQL и движки хранения
+    category: databases
+    questions: [db-btree-vs-lsm, db-lsm-tree, db-mongodb-document-model, db-mongodb-indexes-esr, db-cassandra-partition-clustering-key, db-cassandra-tunable-consistency, db-redis-distributed-lock]
+  - title: Аналитические и поисковые движки
+    category: databases
+    questions: [db-row-vs-column-storage, db-clickhouse-mergetree-parts, db-clickhouse-sparse-primary-index, db-clickhouse-replacing-mergetree, db-inverted-index-analyzers, db-elasticsearch-vs-postgres-fts, db-polyglot-persistence]
