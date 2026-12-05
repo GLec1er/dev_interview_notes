@@ -75,3 +75,17 @@ answer:
 sources:
   - https://leetcode.com/problems/subarray-sum-equals-k/
   - https://docs.python.org/3/library/collections.html#collections.defaultdict
+practice:
+  entry: subarray_sum
+  starter: |
+    def subarray_sum(nums, k):
+        """Число непрерывных подмассивов с суммой ровно k."""
+        pass
+  cases:
+  - {args: [[1, 1, 1], 2], expected: 2, example: true}
+  - {args: [[1, 2, 3], 3], expected: 2, example: true}
+  - {args: [[1, 2, 1, -1, 2], 3], expected: 3}
+  - {args: [[3, -3, 3, -3], 0], expected: 4}
+  - {args: [[0, 0, 0], 0], expected: 6}
+  - {args: [[2, -1, 1, 2], 2], expected: 4}
+  - {args: [[1, -1, 0], 0], expected: 3}

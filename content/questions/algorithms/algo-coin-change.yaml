@@ -69,3 +69,25 @@ answer:
   - info: "Альтернатива с тем же результатом: обход в ширину по суммам, где каждый шаг добавляет одну монету; первый раз дойдя до amount, BFS находит минимальное число монет. Он посещает только достижимые суммы и останавливается сразу после нахождения ответа, поэтому при ответе из нескольких крупных монет часто работает быстрее DP; в худшем случае оценка та же, O(S·n)."
 sources:
   - https://leetcode.com/problems/coin-change/
+practice:
+  entry: coin_change
+  starter: |
+    def coin_change(coins, amount):
+        """Наименьшее число монет на сумму amount или -1, если набрать нельзя."""
+        pass
+  solution: |
+    def coin_change(coins, amount):
+        inf = float("inf")
+        best = [0] + [inf] * amount
+        for s in range(1, amount + 1):
+            for c in coins:
+                if c <= s and best[s - c] + 1 < best[s]:
+                    best[s] = best[s - c] + 1
+        return -1 if best[amount] == inf else best[amount]
+  cases:
+  - {args: [[1, 2, 5], 11], expected: 3, example: true}
+  - {args: [[2], 3], expected: -1, example: true}
+  - {args: [[1], 0], expected: 0}
+  - {args: [[1, 3, 4], 6], expected: 2}
+  - {args: [[186, 419, 83, 408], 6249], expected: 20}
+  - {args: [[2, 5, 10, 1], 27], expected: 4}

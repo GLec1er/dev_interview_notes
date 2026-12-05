@@ -79,3 +79,23 @@ answer:
   - info: "Уточняющие вопросы интервьюера: что делать, если W порядка 10⁹ (динамика по суммарной ценности dp[v] = минимальный вес, если ценности маленькие; при n ≤ 40 — meet-in-the-middle: перебор половин и бинарный поиск); как восстановить набор предметов; чем 0/1 отличается от неограниченного и ограниченного (каждый предмет до k раз) рюкзака."
 sources:
   - https://en.wikipedia.org/wiki/Knapsack_problem
+practice:
+  entry: knapsack
+  starter: |
+    def knapsack(weights, values, cap):
+        """Максимальная ценность предметов (каждый — не больше раза) с суммарным весом ≤ cap."""
+        pass
+  solution: |
+    def knapsack(weights, values, cap):
+        best = [0] * (cap + 1)
+        for w, v in zip(weights, values):
+            for c in range(cap, w - 1, -1):
+                best[c] = max(best[c], best[c - w] + v)
+        return best[cap]
+  cases:
+  - {args: [[1, 2, 3], [6, 10, 12], 5], expected: 22, example: true}
+  - {args: [[4, 5, 1], [1, 2, 3], 4], expected: 3, example: true}
+  - {args: [[1], [10], 0], expected: 0}
+  - {args: [[1, 1, 1], [10, 20, 30], 2], expected: 50}
+  - {args: [[5], [10], 4], expected: 0}
+  - {args: [[3, 4, 5, 6], [2, 3, 4, 1], 8], expected: 6}

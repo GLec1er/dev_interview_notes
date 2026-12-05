@@ -84,3 +84,16 @@ answer:
 sources:
   - https://leetcode.com/problems/group-anagrams/
   - https://docs.python.org/3/library/collections.html#collections.defaultdict
+practice:
+  entry: group_anagrams
+  compare: unordered_deep
+  starter: |
+    def group_anagrams(words):
+        """Список групп анаграмм; порядок групп и слов внутри группы не важен."""
+        pass
+  cases:
+  - {args: [["eat", "tea", "tan", "ate", "nat", "bat"]], expected: [["eat", "tea", "ate"], ["tan", "nat"], ["bat"]], example: true}
+  - {args: [["abc", "bca", "cab", "xyz"]], expected: [["abc", "bca", "cab"], ["xyz"]], example: true}
+  - {args: [[""]], expected: [[""]]}
+  - {args: [["a"]], expected: [["a"]]}
+  - {args: [["ab", "ba", "ab", "c"]], expected: [["ab", "ba", "ab"], ["c"]]}

@@ -68,3 +68,16 @@ answer:
   - info: "Если массив пуст или в нём одна линия, ответ 0; цикл с условием i < j обрабатывает это без особых случаев."
 sources:
   - https://leetcode.com/problems/container-with-most-water/
+practice:
+  entry: max_area
+  starter: |
+    def max_area(h):
+        """Наибольшая площадь воды между двумя линиями высот h."""
+        pass
+  cases:
+  - {args: [[1, 8, 6, 2, 5, 4, 8, 3, 7]], expected: 49, example: true}
+  - {args: [[1, 1]], expected: 1}
+  - {args: [[5]], expected: 0}
+  - {args: [[3, 9, 2]], expected: 4}
+  - {args: [[6]], expected: 0}
+  - {args: [[7]], expected: 0}

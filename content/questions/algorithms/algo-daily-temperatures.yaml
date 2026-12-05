@@ -76,3 +76,15 @@ answer:
   - info: "Уточняющие вопросы: как найти ближайший больший слева (тот же стек, проход справа налево или ответ берётся из вершины до push); как решить для кругового массива (пройти индексы 0…2n−1 по модулю n); где ещё работает шаблон — Next Greater Element, наибольший прямоугольник в гистограмме, задача о «пролётах» котировок (stock span)."
 sources:
   - https://leetcode.com/problems/daily-temperatures/
+practice:
+  entry: daily_temperatures
+  starter: |
+    def daily_temperatures(t):
+        """Для каждого дня — через сколько дней станет теплее, или 0."""
+        pass
+  cases:
+  - {args: [[73, 74, 75, 71, 69, 72, 76, 73]], expected: [1, 1, 4, 2, 1, 1, 0, 0], example: true}
+  - {args: [[30, 40, 50, 60]], expected: [1, 1, 1, 0], example: true}
+  - {args: [[60, 50, 40]], expected: [0, 0, 0]}
+  - {args: [[5, 5, 6]], expected: [2, 1, 0]}
+  - {args: [[]], expected: []}

@@ -79,3 +79,18 @@ answer:
   - info: "Уточняющие вопросы: вернуть саму подстроку, а не длину (запоминать left при обновлении best); строка в Unicode или байтах (что считать символом — кодовую точку или графему); не более k различных символов (окно со счётчиками и сжатием «пока невалидно»); поток символов, который не помещается в память (окно хранит только last и границы)."
 sources:
   - https://leetcode.com/problems/longest-substring-without-repeating-characters/
+practice:
+  entry: longest_unique
+  starter: |
+    def longest_unique(s):
+        """Длина наибольшей подстроки без повторяющихся символов."""
+        pass
+  cases:
+  - {args: ["abcabcbb"], expected: 3, example: true}
+  - {args: ["bbbbb"], expected: 1, example: true}
+  - {args: ["pwwkew"], expected: 3, example: true}
+  - {args: ["abba"], expected: 2}
+  - {args: [""], expected: 0}
+  - {args: ["dvdf"], expected: 3}
+  - {args: [" "], expected: 1}
+  - {args: ["tmmzuxt"], expected: 5}

@@ -68,3 +68,16 @@ answer:
       - Как восстановить сами сделки: хранить, из какого состояния пришёл максимум, и пройти назад.
 sources:
   - https://leetcode.com/problems/best-time-to-buy-and-sell-stock-with-cooldown/
+practice:
+  entry: max_profit
+  starter: |
+    def max_profit(prices):
+        """Максимальная прибыль: сделок сколько угодно, после продажи день пропуска."""
+        pass
+  cases:
+  - {args: [[1, 2, 3, 0, 2]], expected: 3, example: true}
+  - {args: [[2, 5, 1, 2, 8]], expected: 9, example: true}
+  - {args: [[]], expected: 0}
+  - {args: [[5, 4, 3]], expected: 0}
+  - {args: [[1]], expected: 0}
+  - {args: [[1, 2, 4]], expected: 3}

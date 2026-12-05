@@ -70,3 +70,17 @@ answer:
 sources:
   - https://leetcode.com/problems/edit-distance/
   - https://en.wikipedia.org/wiki/Levenshtein_distance
+practice:
+  entry: edit_distance
+  starter: |
+    def edit_distance(a, b):
+        """Минимальное число вставок, удалений и замен, превращающих a в b."""
+        pass
+  cases:
+  - {args: ["horse", "ros"], expected: 3, example: true}
+  - {args: ["intention", "execution"], expected: 5, example: true}
+  - {args: ["", "abc"], expected: 3}
+  - {args: ["same", "same"], expected: 0}
+  - {args: ["", ""], expected: 0}
+  - {args: ["a", "b"], expected: 1}
+  - {args: ["kitten", "sitting"], expected: 3}

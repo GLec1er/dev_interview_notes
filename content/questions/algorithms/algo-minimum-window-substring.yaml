@@ -99,3 +99,16 @@ answer:
 sources:
   - https://leetcode.com/problems/minimum-window-substring/
   - https://docs.python.org/3/library/collections.html#collections.Counter
+practice:
+  entry: min_window
+  starter: |
+    def min_window(s, t):
+        """Самая короткая подстрока s со всеми символами t с учётом кратности (из равных — самая левая) или ""."""
+        pass
+  cases:
+  - {args: ["ADOBECODEBANC", "ABC"], expected: "BANC", example: true}
+  - {args: ["a", "a"], expected: "a", example: true}
+  - {args: ["a", "aa"], expected: ""}
+  - {args: ["ab", "b"], expected: "b"}
+  - {args: ["aaflslflsldkalskaaa", "aaa"], expected: "aaa"}
+  - {args: ["bba", "ab"], expected: "ba"}

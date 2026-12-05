@@ -46,6 +46,8 @@ class ContentType(str, Enum):
     DIAGRAM = "diagram"
     # Задание-конструктор: кандидат собирает решение из блоков (см. app/content/loader.py BuildTask)
     CONSTRUCTOR = "constructor"
+    # Задача с запуском кода: стартовый код и тесты (см. app/content/loader.py PracticeTask)
+    PRACTICE = "practice"
 
 
 class ProgrammingLanguage(str, Enum):

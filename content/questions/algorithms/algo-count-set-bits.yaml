@@ -68,3 +68,16 @@ answer:
 sources:
   - https://leetcode.com/problems/counting-bits/
   - https://docs.python.org/3/library/stdtypes.html#int.bit_count
+practice:
+  entry: count_bits
+  starter: |
+    def count_bits(n):
+        """Список длины n + 1: сколько единиц в двоичной записи каждого числа от 0 до n."""
+        pass
+  cases:
+  - {args: [5], expected: [0, 1, 1, 2, 1, 2], example: true}
+  - {args: [2], expected: [0, 1, 1], example: true}
+  - {args: [0], expected: [0]}
+  - {args: [1], expected: [0, 1]}
+  - {args: [16], expected: [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1]}
+  - {args: [31], expected: [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5]}

@@ -59,3 +59,16 @@ answer:
 sources:
   - https://leetcode.com/problems/house-robber/
   - https://leetcode.com/problems/house-robber-ii/
+practice:
+  entry: rob
+  starter: |
+    def rob(nums):
+        """Наибольшая сумма без двух соседних домов."""
+        pass
+  cases:
+  - {args: [[1, 2, 3, 1]], expected: 4, example: true}
+  - {args: [[2, 7, 9, 3, 1]], expected: 12, example: true}
+  - {args: [[]], expected: 0}
+  - {args: [[5]], expected: 5}
+  - {args: [[2, 1, 1, 2]], expected: 4}
+  - {args: [[2, 3, 2]], expected: 4}

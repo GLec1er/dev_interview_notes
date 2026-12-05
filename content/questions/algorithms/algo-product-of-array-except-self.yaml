@@ -65,3 +65,14 @@ answer:
   - p: "Уточняющие вопросы интервьюера: почему нельзя делить (нули); как уложиться в O(1) памяти (выходной массив + переменная); что будет с переполнением; как обобщить (тот же шаблон «префикс + суффикс» даёт максимум слева/справа в задаче о дождевой воде и сумму всех, кроме себя)."
 sources:
   - https://leetcode.com/problems/product-of-array-except-self/
+practice:
+  entry: product_except_self
+  starter: |
+    def product_except_self(nums):
+        """Список: i-й элемент — произведение всех элементов, кроме nums[i]. Без деления."""
+        pass
+  cases:
+  - {args: [[1, 2, 3, 4]], expected: [24, 12, 8, 6], example: true}
+  - {args: [[-1, 1, 0, -3, 3]], expected: [0, 0, 9, 0, 0], example: true}
+  - {args: [[0, 0, 5]], expected: [0, 0, 0]}
+  - {args: [[7]], expected: [1]}

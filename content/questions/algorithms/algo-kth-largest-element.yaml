@@ -113,3 +113,19 @@ answer:
 
 sources:
 - https://leetcode.com/problems/kth-largest-element-in-an-array/
+practice:
+  entry: find_kth_largest
+  starter: |
+    def find_kth_largest(nums, k):
+        """k-й по величине элемент (в порядке убывания, дубликаты считаются), лучше чем полной сортировкой."""
+        pass
+  solution: |
+    def find_kth_largest(nums, k):
+        return sorted(nums, reverse=True)[k - 1]
+  cases:
+  - {args: [[3, 2, 1, 5, 6, 4], 2], expected: 5, example: true}
+  - {args: [[3, 2, 3, 1, 2, 4, 5, 5, 6], 4], expected: 4, example: true}
+  - {args: [[1], 1], expected: 1}
+  - {args: [[-1, -1], 2], expected: -1}
+  - {args: [[5, 3, 4, 4, 0, 2, -4, 5], 3], expected: 4}
+  - {args: [[7, 7, 7, 1], 4], expected: 1}

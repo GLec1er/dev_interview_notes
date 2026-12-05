@@ -99,3 +99,15 @@ answer:
 sources:
 - https://leetcode.com/problems/word-ladder/
 - https://en.wikipedia.org/wiki/Breadth-first_search
+practice:
+  entry: ladder_length
+  starter: |
+    def ladder_length(begin, end, words):
+        """Число слов в кратчайшей цепочке от begin до end (обе включительно) или 0."""
+        pass
+  cases:
+  - {args: ["hit", "cog", ["hot", "dot", "dog", "lot", "log", "cog"]], expected: 5, example: true}
+  - {args: ["hit", "cog", ["hot", "dot", "dog", "lot", "log"]], expected: 0, example: true}
+  - {args: ["hit", "hot", ["hot"]], expected: 2}
+  - {args: ["a", "c", ["a", "b", "c"]], expected: 2}
+  - {args: ["lost", "cost", ["most", "fost", "cost", "host", "lost"]], expected: 2}
