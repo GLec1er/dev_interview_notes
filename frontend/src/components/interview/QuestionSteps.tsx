@@ -19,6 +19,8 @@ const stepLabel = (r: QuestionResult | undefined, state: StepState) => {
     ? `ИИ ${aiScoreOf(r)}/10`
     : r?.build?.score !== undefined
       ? `сборка ${r.build.score}/10`
+      : r?.code?.score !== undefined
+        ? `тесты ${r.code.score}/10`
       : r?.revealed
         ? 'подсмотрен эталон'
         : 'своя оценка';

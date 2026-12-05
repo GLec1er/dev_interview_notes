@@ -86,3 +86,14 @@ answer:
 sources:
 - https://leetcode.com/problems/network-delay-time/
 - https://docs.python.org/3/library/heapq.html
+practice:
+  entry: network_delay
+  starter: |
+    def network_delay(times, n, k):
+        """Время, за которое сигнал из k дойдёт до всех n узлов (рёбра [u, v, w], узлы с 1), или -1."""
+        pass
+  cases:
+  - {args: [[[2, 1, 1], [2, 3, 1], [3, 4, 1]], 4, 2], expected: 2, example: true}
+  - {args: [[[1, 2, 1]], 2, 2], expected: -1, example: true}
+  - {args: [[], 1, 1], expected: 0}
+  - {args: [[[1, 2, 4], [1, 3, 1], [3, 2, 2], [2, 4, 1]], 4, 1], expected: 4}

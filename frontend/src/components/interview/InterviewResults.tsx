@@ -111,7 +111,7 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                   {result?.revealed && scoreOf(result) === undefined
                     ? ' · подсмотрен эталон'
                     : result?.withText && scoreOf(result) !== undefined
-                      ? ` · ${result.build?.fields ? 'схема' : 'сборка'} + объяснение`
+                      ? ` · ${result.code ? 'код' : result.build?.fields ? 'схема' : 'сборка'} + объяснение`
                       : result?.build?.score !== undefined && !result.review
                       ? ' · конструктор'
                       : result?.self && scoreOf(result) === undefined

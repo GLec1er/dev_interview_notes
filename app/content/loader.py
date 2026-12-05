@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -305,6 +306,89 @@ class BuildTask(Strict):
         return {"type": "constructor", "data": {"kind": self.kind, "solution": solution}}
 
 
+PRACTICE_COMPARE = ("exact", "unordered", "unordered_deep", "float")
+# Тесты едут в браузер вместе с вопросом: держим их компактными
+PRACTICE_MAX_JSON = 20_000
+
+
+class PracticeCase(Strict):
+    """Тест: аргументы вызова функции и ожидаемый результат (JSON-значения)."""
+
+    args: list[Any]
+    expected: Any
+    # Пример из условия: виден сразу и запускается кнопкой «Запустить»
+    example: bool = False
+
+
+class PracticeTask(Strict):
+    """Задача с запуском кода: кандидат пишет функцию entry, браузер проверяет её на тестах.
+
+    Эталон для проверки тестов в CI берётся из ответа: последний runnable python-блок,
+    где определена функция entry (или явное поле solution).
+    """
+
+    lang: Literal["python"] = "python"
+    entry: str = Field(min_length=1, max_length=60)
+    starter: str = Field(min_length=1, max_length=2000)
+    compare: Literal["exact", "unordered", "unordered_deep", "float"] = "exact"
+    cases: list[PracticeCase] = Field(min_length=3, max_length=30)
+    # Эталон, если в ответе нет блока с функцией entry
+    solution: str | None = None
+
+    @model_validator(mode="after")
+    def check_task(self) -> PracticeTask:
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", self.entry):
+            raise ValueError("entry: имя функции Python")
+        if not re.search(rf"^def {re.escape(self.entry)}\(", self.starter, re.M):
+            raise ValueError(f"starter должен объявлять def {self.entry}(...)")
+        if not any(c.example for c in self.cases):
+            raise ValueError("нужен хотя бы один тест-пример (example: true) из условия")
+        if all(c.example for c in self.cases):
+            raise ValueError("кроме примеров нужны дополнительные тесты (краевые случаи)")
+        try:
+            size = len(
+                json.dumps(
+                    [c.model_dump() for c in self.cases], ensure_ascii=False, allow_nan=False
+                )
+            )
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"тесты должны быть JSON-значениями: {e}") from e
+        if size > PRACTICE_MAX_JSON:
+            raise ValueError(f"тесты слишком большие ({size} > {PRACTICE_MAX_JSON} символов JSON)")
+        return self
+
+    def reference(self, answer: list[Block]) -> str | None:
+        """Код эталона для проверки тестов: поле solution или блок ответа с функцией entry."""
+        if self.solution:
+            return self.solution
+        pattern = re.compile(rf"^def {re.escape(self.entry)}\(", re.M)
+        found = [
+            b.code
+            for b in answer
+            if b.code is not None and b.lang == "python" and b.runnable and pattern.search(b.code)
+        ]
+        return found[-1] if found else None
+
+    def question_block(self) -> dict[str, Any]:
+        return {
+            "type": "practice",
+            "data": {
+                "lang": self.lang,
+                "entry": self.entry,
+                "starter": self.starter.rstrip("\n") + "\n",
+                "compare": self.compare,
+                "cases": [
+                    {
+                        "args": c.args,
+                        "expected": c.expected,
+                        **({"example": True} if c.example else {}),
+                    }
+                    for c in self.cases
+                ],
+            },
+        }
+
+
 def _norm(text: str) -> str:
     return " ".join(text.split()).lower()
 
@@ -332,6 +416,8 @@ class QuestionEntry(Strict):
     hints: list[str] = Field(default_factory=list)
     # Необязательное задание-конструктор (собирается в режиме собеседования)
     build: BuildTask | None = None
+    # Необязательная задача с запуском кода и тестами (редактор на странице вопроса)
+    practice: PracticeTask | None = None
     sources: list[HttpUrl] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -486,6 +572,12 @@ def _cross_check(content: Content) -> None:
         for c in linked:
             if c not in company_slugs:
                 errors.append(f"{where}: неизвестная компания {c}")
+        if q.build and q.practice:
+            errors.append(f"{where}: build и practice в одном вопросе не поддерживаются")
+        if q.practice and q.practice.reference(q.answer) is None:
+            errors.append(
+                f"{where}: practice: нет эталона — runnable python-блока в ответе с def {q.practice.entry}(...) или поля solution"
+            )
         if q.answer[0].kind != "p":
             errors.append(f"{where}: ответ должен начинаться с абзаца-сути (p)")
         if not any(b.is_visual for b in q.answer):
@@ -553,10 +645,12 @@ def question_positions(content: Content) -> dict[str, int]:
 
 
 def build_question_blocks(q: QuestionEntry) -> list[dict[str, Any]]:
-    """Блоки вопроса для API: текст условия, затем куски конструктора, если он есть."""
+    """Блоки вопроса для API: текст условия, затем куски конструктора или задача с тестами."""
     blocks = [b.to_api() for b in q.question]
     if q.build:
         blocks.append(q.build.question_block(q.slug))
+    if q.practice:
+        blocks.append(q.practice.question_block())
     return blocks
 
 

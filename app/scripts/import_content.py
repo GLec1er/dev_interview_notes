@@ -3,6 +3,7 @@
 Примеры:
     python -m app.scripts.import_content --check
     python -m app.scripts.import_content --run-python
+    python -m app.scripts.import_content --run-practice
     python -m app.scripts.import_content --dump-sql /tmp/sql
     python -m app.scripts.import_content --apply --dry-run
     python -m app.scripts.import_content --apply --delete-legacy
@@ -101,6 +102,11 @@ def main() -> int:
         "--run-python", action="store_true", help="выполнить python-сниппеты с runnable: true"
     )
     parser.add_argument(
+        "--run-practice",
+        action="store_true",
+        help="проверить задачи с тестами (practice): эталон проходит все тесты, заготовка — нет",
+    )
+    parser.add_argument(
         "--dump-sql", type=Path, metavar="DIR", help="выгрузить sql-сниппеты с runnable: true"
     )
     parser.add_argument("--apply", action="store_true", help="записать контент в БД")
@@ -128,6 +134,10 @@ def main() -> int:
     failures = 0
     if args.run_python:
         failures += run_python(content)
+    if args.run_practice:
+        from app.content.practice import run_practice
+
+        failures += run_practice(content)
     if args.dump_sql:
         failures += dump_sql(content, args.dump_sql)
     if args.apply:
