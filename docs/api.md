@@ -50,11 +50,25 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
 | `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
 | `GET` | `/me/progress` | Authenticated | Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые) |
+| `GET` | `/me/notes` | Authenticated | Личные заметки к вопросам (только по видимым вопросам), свежие сверху |
+| `PUT` | `/questions/{question_id}/note` | Authenticated | Сохранить личную заметку к вопросу; пустой текст удаляет заметку |
+| `GET` | `/questions/{question_id}/history` | Authenticated | История оценок вопроса: каждая засчитанная отметка с баллом ИИ-проверки, если оценка поставлена по её итогам |
+| `GET` | `/me/streak` | Authenticated | Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве) |
+| `PUT` | `/me/daily-goal` | Authenticated | Поставить цель на день (1..100 вопросов) или убрать её (null) |
 | `GET` | `/me/ai-review/status` | Authenticated | Включена ли ИИ-проверка и сколько проверок осталось на сегодня (UTC) |
 | `POST` | `/questions/{question_id}/ai-review` | Authenticated | Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6. |
+| `POST` | `/ai-reviews/{review_id}/follow-up` | Authenticated | Ответ на уточняющий вопрос интервьюера после ИИ-проверки: оценка ответа, итоговый балл вопроса и, возможно, ещё одно уточнение (не больше двух). Суточный лимит не расходует; answer=null — «не знаю», 0 баллов без вызова ИИ. |
 | `GET` | `/admin/ai-settings` | Admin | Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы) |
 | `PUT` | `/admin/ai-settings` | Admin | Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». Ключ хранится зашифрованным. |
 | `POST` | `/admin/ai-settings/test` | Admin | Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует) |
+| `GET` | `/companies/{company_id}/mock-interviews/preview` | Authenticated | Состав собеседования по грейду до старта: свои вопросы компании и похожие |
+| `POST` | `/companies/{company_id}/mock-interviews` | Authenticated | Начать собеседование «как в компании на грейд»: сервер подбирает вопросы (свои вопросы компании, при нехватке — похожие из банка) и лимиты времени |
+| `GET` | `/companies/{company_id}/mock-interviews` | Authenticated | История собеседований пользователя по компании (последние 20) |
+| `GET` | `/mock-interviews/{interview_id}` | Authenticated | Собеседование: план вопросов, лимиты времени и итоги по вопросам |
+| `PUT` | `/mock-interviews/{interview_id}/questions/{question_id}` | Authenticated | Итог по вопросу: проверка ИИ (балл сервер считает сам), балл конструктора или самооценка, время на ответ. Текст ответа не передаётся и не хранится. |
+| `POST` | `/mock-interviews/{interview_id}/extend` | Authenticated | «Ещё 10 минут» к общему лимиту времени (не больше 30 минут сверху) |
+| `POST` | `/mock-interviews/{interview_id}/finish` | Authenticated | Завершить собеседование и получить отчёт |
+| `GET` | `/mock-interviews/{interview_id}/report` | Authenticated | Отчёт: вердикт по грейду, средний итог, слабые темы, что повторить, время |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |

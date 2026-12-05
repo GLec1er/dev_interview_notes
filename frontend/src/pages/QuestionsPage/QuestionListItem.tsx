@@ -1,7 +1,8 @@
 import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
-import { EventRepeatRounded, Star, StarBorder } from '@mui/icons-material';
+import { EventRepeatRounded, StickyNote2Outlined, Star, StarBorder } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useProgress, useSetMastery, useToggleFavorite } from '../../queries/progress';
+import { useNotes } from '../../queries/study';
 import { MasteryIconButton } from '../../components/ui/Mastery';
 import { useMasteryColor } from '../../components/ui/masteryLevels';
 import type { Question } from '../../types';
@@ -27,6 +28,7 @@ export const QuestionListItem = ({ question, categoryName, currentUserId }: Ques
   const level = isSuccess ? levelOf(question.id) : null;
   const isFavorite = favorites.has(question.id);
   const isDue = isSuccess && due.has(question.id);
+  const note = useNotes().byId.get(question.id);
 
   const isOwnQuestion = Boolean(question.user_id) && question.user_id === currentUserId;
   const companies = (question.companies ?? []).map((company) => company.name);
@@ -96,6 +98,19 @@ export const QuestionListItem = ({ question, categoryName, currentUserId }: Ques
             <EventRepeatRounded sx={{ fontSize: 13 }} />
             Пора повторить
           </Box>
+        )}
+        {note && (
+          <Tooltip title={<Box sx={{ whiteSpace: 'pre-wrap' }}>{note.length > 280 ? `${note.slice(0, 280)}…` : note}</Box>}>
+            <Box
+              component="span"
+              tabIndex={0}
+              aria-label={`Моя заметка: ${note}`}
+              sx={{ position: 'relative', zIndex: 1, display: 'inline-flex', alignItems: 'center', gap: 0.4, color: c.textMuted, cursor: 'default', borderRadius: '4px', '&:focus-visible': { outline: `2px solid ${c.accent}` } }}
+            >
+              <StickyNote2Outlined sx={{ fontSize: 13 }} />
+              Заметка
+            </Box>
+          </Tooltip>
         )}
         {categoryName && <span>{categoryName}</span>}
         {isOwnQuestion && <span>Мой вопрос</span>}

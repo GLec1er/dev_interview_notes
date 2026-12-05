@@ -27,10 +27,28 @@ const q = (id: string, title: string, difficulty = 'easy') => ({
   category: { id: 'c1', name: 'Python' },
 });
 
+const mockHandlers = [
+  http.get(`${BASE}/companies/co1/mock-interviews/preview`, () =>
+    HttpResponse.json({
+      preset: { grade: 'middle', questions: 7, minutes: 60, question_minutes: 6, pass_score: 7 },
+      total: 3,
+      company_count: 3,
+      bank_count: 0,
+      behavioral: false,
+      company_questions_total: 3,
+    }),
+  ),
+  http.get(`${BASE}/companies/co1/mock-interviews`, () => HttpResponse.json([])),
+  http.get(`${BASE}/me/ai-review/status`, () =>
+    HttpResponse.json({ enabled: true, model: 'm', daily_limit: 30, used_today: 0 }),
+  ),
+];
+
 describe('CompanyQuestionsPage', () => {
   it('loads company questions in one request and takes completion from /me/progress', async () => {
     const urls: string[] = [];
     server.use(
+      ...mockHandlers,
       http.get(`${BASE}/auth/me`, () => HttpResponse.json(user)),
       http.get(`${BASE}/me/progress`, () =>
         HttpResponse.json({ completed_ids: ['a'], favorite_ids: [] }),
@@ -56,6 +74,9 @@ describe('CompanyQuestionsPage', () => {
     renderRoutes('/companies/co1/questions');
     expect(await screen.findByText('Первый')).toBeInTheDocument();
     expect(await screen.findByText('1 из 2')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Собеседование как в компании' })).toHaveTextContent(
+      '3 вопроса за 60 мин',
+    );
     expect(
       screen.getByRole('button', { name: 'Степень знания: Прошёл. Изменить' }),
     ).toBeInTheDocument();
@@ -76,6 +97,7 @@ describe('CompanyQuestionsPage', () => {
       }),
     );
     server.use(
+      ...mockHandlers,
       http.get(`${BASE}/auth/me`, () => HttpResponse.json(user)),
       http.get(`${BASE}/me/progress`, () =>
         HttpResponse.json({
