@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { darkTheme } from '../../theme/muiTheme';
 import type { AIReviewStatus } from '../../types';
-import type { PracticeTask, RunOutcome } from '../practice/task';
+import { taskLang, type PracticeTask, type RunOutcome } from '../practice/task';
 import { CodeTaskPanel } from './CodeTaskPanel';
 import { GradeScale } from './GradeScale';
+import { codeQuestionLine } from './bitInterview';
 import { scoreOf, type QuestionResult } from './session';
 
 const setMastery = vi.fn();
@@ -71,7 +72,7 @@ const Harness = ({ ai, practice = task }: { ai: AIReviewStatus; practice?: Pract
         answersFailed={false}
         ai={ai}
       />
-      <GradeScale result={result} aiAvailable={ai.enabled} build="with_text" kind="code" />
+      <GradeScale result={result} aiAvailable={ai.enabled} build="with_text" kind={taskLang(practice) === 'sql' ? 'sql' : 'code'} />
     </>
   );
 };
@@ -153,6 +154,8 @@ describe('CodeTaskPanel', () => {
     renderPanel(aiOn, sqlTask);
     expect(screen.getByText('Часть 1 · Запрос')).toBeInTheDocument();
     expect(screen.getByText('Колонки результата: x · порядок строк важен')).toBeInTheDocument();
+    expect(screen.getByText('Написать запрос, прогнать пример')).toBeInTheDocument();
+    expect(codeQuestionLine(1, 6, false, 'sql').text).toMatch(/SQL|базой/);
     const editor = await screen.findByLabelText('Решение: SQL-запрос');
     fireEvent.change(editor, { target: { value: 'SELECT x FROM t ORDER BY x;' } });
     fireEvent.click(screen.getByRole('button', { name: 'Сдать код' }));

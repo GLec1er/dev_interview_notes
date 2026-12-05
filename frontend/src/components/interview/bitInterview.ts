@@ -90,10 +90,19 @@ export const buildQuestionLine = (index: number, total: number, revisit: boolean
   };
 };
 
-/** Задача с кодом: две части — функция на тестах и объяснение подхода. */
-export const codeQuestionLine = (index: number, total: number, revisit: boolean): Line => {
+/** Задача с кодом: две части — функция (или SQL-запрос) на тестах и объяснение подхода. */
+export const codeQuestionLine = (index: number, total: number, revisit: boolean, lang: 'python' | 'sql' = 'python'): Line => {
   const head = `Вопрос ${index + 1} из ${total}.`;
-  if (revisit) return { tone: 'calm', text: `${head} Возвращаемся к коду.` };
+  if (revisit) return { tone: 'calm', text: `${head} ${lang === 'sql' ? 'Возвращаемся к запросу.' : 'Возвращаемся к коду.'}` };
+  if (lang === 'sql') {
+    return {
+      tone: 'focus',
+      text: `${head} ${pickLine('sql:start', [
+        'Пишем SQL! Запрос проверят на нескольких наборах данных, потом объясни, почему он верный. Итог — среднее.',
+        'Задача с базой: «Запустить» гоняет пример сколько угодно, «Сдать код» — один раз на все наборы данных.',
+      ])}`,
+    };
+  }
   return {
     tone: 'focus',
     text: `${head} ${pickLine('code:start', [
@@ -107,6 +116,12 @@ export const CODE_SILENCE_LINES = [
   'Начни с простого решения, которое проходит примеры, — оптимизировать будем потом.',
   'Проговори себе вход и выход функции. Какой краевой случай самый коварный?',
   '«Запустить» ничего не стоит: прогоняй примеры, сколько нужно.',
+];
+
+export const SQL_SILENCE_LINES = [
+  'Начни с запроса, который даёт пример, — потом подумай про NULL, дубликаты и пустые таблицы.',
+  'Какие колонки в ответе и сколько строк должно выйти? С этого удобно начать.',
+  '«Запустить» ничего не стоит: смотри, что вернул запрос, и поправляй.',
 ];
 
 /** Код сдан: балл по тестам. */
