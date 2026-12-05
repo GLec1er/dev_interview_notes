@@ -1,7 +1,7 @@
 """Схемы раздела «Вакансии»: лента, резюме, очередь и трекер откликов, админка сбора."""
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
@@ -17,6 +17,8 @@ TrackerView = Literal["active", "closed", "all"]
 FeedSort = Literal["score", "new", "match"]
 FeedView = Literal["all", "move", "fx"]
 MoveAxis = Literal["visa", "relocation"]
+# Страна в формате ISO 3166-1 alpha-2 (US, DE, RU…)
+CountryCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
 Tone = Literal["found", "partial", "missing", "manual"]
 SourceStatus = Literal["ok", "empty", "error"]
 RunStatus = Literal["queued", "running", "succeeded", "failed"]
@@ -42,15 +44,24 @@ class Compensation(BaseModel):
     max: float | None = None
 
 
+class ScorePart(BaseModel):
+    label: str
+    points: int
+
+
 class JobListItem(BaseModel):
     id: UUID
     company: str
     title: str
     location: str
     regions: list[str]
+    countries: list[str] = Field(description="Страны ISO 3166-1 alpha-2")
     workplace: str | None
     remote: bool
     score: int
+    score_parts: list[ScorePart] = Field(
+        description="Из чего сложился score: слова в названии, навыки, штрафы"
+    )
     matched: list[str]
     warnings: list[str]
     role_group: str | None
@@ -69,9 +80,18 @@ class JobListItem(BaseModel):
     stage: Stage | None
 
 
+class CountryCount(BaseModel):
+    country: str = Field(description="ISO 3166-1 alpha-2")
+    count: int
+
+
 class JobPage(BaseModel):
     items: list[JobListItem]
     total: int
+    countries: list[CountryCount] = Field(
+        description="Сколько вакансий по странам при тех же фильтрах, кроме фильтра стран"
+    )
+    without_country: int = Field(description="Вакансии без страны: «Remote», «Europe»")
 
 
 class Evidence(BaseModel):
@@ -233,6 +253,7 @@ class FeedQuery(BaseModel):
 
     q: str | None = Field(default=None, max_length=200)
     regions: list[Region] = []
+    countries: list[CountryCode] = Field(default=[], max_length=50)
     workplace: list[Workplace] = []
     roles: list[RoleGroup] = []
     min_score: int = Field(default=0, ge=0, le=100)

@@ -88,6 +88,7 @@ export const todayIso = () => {
 export const DEFAULT_FILTERS: JobFilters = {
   q: '',
   regions: [],
+  countries: [],
   workplace: [],
   roles: [],
   companies: [],
@@ -105,6 +106,7 @@ export const DEFAULT_FILTERS: JobFilters = {
 
 export const activeFilterCount = (f: JobFilters) =>
   f.regions.length +
+  f.countries.length +
   f.workplace.length +
   f.roles.length +
   f.companies.length +
@@ -116,3 +118,27 @@ export const activeFilterCount = (f: JobFilters) =>
   Number(f.show_hidden) +
   Number(!!f.move_axis) +
   Number(!!f.currency);
+
+let names: Intl.DisplayNames | null = null;
+// Intl даёт «Соединенные Штаты» — привычнее коротко
+const SHORT: Record<string, string> = { US: 'США', AE: 'ОАЭ', GB: 'Великобритания', KR: 'Южная Корея' };
+/** «DE» → «Германия» (названия стран из Intl, без своего словаря). */
+export const countryName = (code: string) => {
+  if (SHORT[code]) return SHORT[code];
+  try {
+    names ??= new Intl.DisplayNames(['ru'], { type: 'region' });
+    return names.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
+/** «1 вакансия», «3 вакансии», «5 вакансий». */
+const plural = (n: number, one: string, few: string, many: string) => {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  const word = mod10 === 1 && mod100 !== 11 ? one : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? few : many;
+  return `${n.toLocaleString('ru-RU')} ${word}`;
+};
+export const vacancies = (n: number) => plural(n, 'вакансия', 'вакансии', 'вакансий');
+export const countries = (n: number) => plural(n, 'страна', 'страны', 'стран');

@@ -168,10 +168,10 @@ export const RegisterPage: React.FC = () => {
           На главную
         </Button>
         <Typography variant="h4" component="h1">
-          Регистрация
+          Создайте аккаунт
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Создайте аккаунт, чтобы сохранять прогресс и избранное
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          Бесплатно. Откроется каталог вопросов, режим собеседования и роадмапы, а прогресс будет сохраняться.
         </Typography>
       </Box>
 

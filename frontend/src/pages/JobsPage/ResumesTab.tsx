@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { Alert, Box, Button, Chip, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import { Add, DescriptionOutlined, UploadFileOutlined } from '@mui/icons-material';
 import { ConfirmDialog, EmptyState } from '../../components/ui';
@@ -18,9 +18,10 @@ const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: R
   const [text, setText] = useState(resume?.text ?? '');
   const [fileError, setFileError] = useState('');
 
-  const readFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  const { c } = useTokens();
+  const [over, setOver] = useState(false);
+
+  const readFile = async (file: File | undefined) => {
     if (!file) return;
     setFileError('');
     if (/\.pdf$/i.test(file.name)) {
@@ -50,8 +51,55 @@ const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: R
   const dirty = !resume || title !== resume.title || text !== resume.text;
   const valid = !!title.trim() && !!text.trim();
 
+  const drop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    void readFile(e.dataTransfer.files?.[0]);
+  };
+
   return (
     <Stack spacing={1.5}>
+      <Box
+        component="label"
+        onDragOver={(e: DragEvent) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={drop}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          p: 2.5,
+          cursor: pdf.isPending ? 'progress' : 'pointer',
+          border: `1.5px dashed ${over ? c.accent : c.borderStrong}`,
+          borderRadius: `${radius.md}px`,
+          backgroundColor: over ? c.accentSoft : c.surface2,
+          transition: 'background-color .15s, border-color .15s',
+          '&:hover': { borderColor: c.accent },
+          '&:focus-within': { borderColor: c.accent },
+        }}
+      >
+        <UploadFileOutlined sx={{ fontSize: 36, color: c.accent }} />
+        <Box>
+          <Typography variant="subtitle2">{pdf.isPending ? 'Читаем PDF…' : 'Перетащите резюме в PDF сюда или нажмите, чтобы выбрать файл'}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            PDF до 5 МБ и 10 страниц, также .txt и .md. Текст появится в поле ниже — проверьте его и сохраните.
+          </Typography>
+        </Box>
+        <input
+          type="file"
+          hidden
+          disabled={pdf.isPending}
+          accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            void readFile(file);
+          }}
+        />
+      </Box>
       <TextField size="small" label="Название версии" placeholder="Например, Python Backend · EN" value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
       <TextField
         multiline
@@ -70,10 +118,6 @@ const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: R
           onClick={() => save.mutate({ id: resume?.id, data: { title: title.trim(), text: text.trim() } }, { onSuccess: onSaved })}
         >
           Сохранить
-        </Button>
-        <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />} disabled={pdf.isPending}>
-          {pdf.isPending ? 'Читаем PDF…' : 'Загрузить PDF / .txt / .md'}
-          <input type="file" hidden accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown" onChange={readFile} />
         </Button>
         {onCancel && <Button onClick={onCancel}>Отмена</Button>}
       </Stack>

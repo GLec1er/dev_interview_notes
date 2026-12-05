@@ -117,9 +117,14 @@ def test_collection_signals():
     assert analysis.collection_signals(posting()) == {
         "move_axes": ["visa", "relocation"],
         "fx_currencies": [],  # офис, не удалёнка
+        "countries": ["DE"],
     }
     remote = posting(workplace="remote", mobility={})
-    assert analysis.collection_signals(remote) == {"move_axes": [], "fx_currencies": ["EUR"]}
+    assert analysis.collection_signals(remote) == {
+        "move_axes": [],
+        "fx_currencies": ["EUR"],
+        "countries": ["DE"],
+    }
     rub = posting(workplace="remote", compensation=[{"kind": "salary", "currency": "RUB"}])
     assert analysis.fx_currencies(rub) == []
 
@@ -328,6 +333,7 @@ async def test_backfill_signals_fills_old_postings(session):
     await session.commit()
     await session.refresh(old)
     assert old.move_axes == ["visa", "relocation"] and old.fx_currencies == ["USD"]
+    assert old.countries == ["DE"]
     assert await backfill_signals(session) == 0
 
 

@@ -2600,6 +2600,25 @@
         "title": "CompletionStatsResponse",
         "type": "object"
       },
+      "CountryCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2",
+            "title": "Country",
+            "type": "string"
+          }
+        },
+        "required": [
+          "country",
+          "count"
+        ],
+        "title": "CountryCount",
+        "type": "object"
+      },
       "CurrencyCount": {
         "properties": {
           "count": {
@@ -2918,6 +2937,16 @@
             },
             "maxItems": 50,
             "title": "Companies",
+            "type": "array"
+          },
+          "countries": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Countries",
             "type": "array"
           },
           "currency": {
@@ -3812,6 +3841,14 @@
             "title": "Compensation",
             "type": "array"
           },
+          "countries": {
+            "description": "Страны ISO 3166-1 alpha-2",
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -3943,6 +3980,14 @@
             "title": "Score",
             "type": "integer"
           },
+          "score_parts": {
+            "description": "Из чего сложился score: слова в названии, навыки, штрафы",
+            "items": {
+              "$ref": "#/components/schemas/ScorePart"
+            },
+            "title": "Score Parts",
+            "type": "array"
+          },
           "skills": {
             "items": {
               "type": "string"
@@ -4027,9 +4072,11 @@
           "title",
           "location",
           "regions",
+          "countries",
           "workplace",
           "remote",
           "score",
+          "score_parts",
           "matched",
           "warnings",
           "role_group",
@@ -4097,6 +4144,14 @@
               "$ref": "#/components/schemas/Compensation"
             },
             "title": "Compensation",
+            "type": "array"
+          },
+          "countries": {
+            "description": "Страны ISO 3166-1 alpha-2",
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
             "type": "array"
           },
           "first_seen_at": {
@@ -4181,6 +4236,14 @@
             "title": "Score",
             "type": "integer"
           },
+          "score_parts": {
+            "description": "Из чего сложился score: слова в названии, навыки, штрафы",
+            "items": {
+              "$ref": "#/components/schemas/ScorePart"
+            },
+            "title": "Score Parts",
+            "type": "array"
+          },
           "stage": {
             "anyOf": [
               {
@@ -4247,9 +4310,11 @@
           "title",
           "location",
           "regions",
+          "countries",
           "workplace",
           "remote",
           "score",
+          "score_parts",
           "matched",
           "warnings",
           "role_group",
@@ -4309,6 +4374,14 @@
       },
       "JobPage": {
         "properties": {
+          "countries": {
+            "description": "Сколько вакансий по странам при тех же фильтрах, кроме фильтра стран",
+            "items": {
+              "$ref": "#/components/schemas/CountryCount"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/JobListItem"
@@ -4319,11 +4392,18 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "without_country": {
+            "description": "Вакансии без страны: «Remote», «Europe»",
+            "title": "Without Country",
+            "type": "integer"
           }
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "countries",
+          "without_country"
         ],
         "title": "JobPage",
         "type": "object"
@@ -7450,6 +7530,16 @@
             "title": "Companies",
             "type": "array"
           },
+          "countries": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Countries",
+            "type": "array"
+          },
           "currency": {
             "anyOf": [
               {
@@ -8381,6 +8471,24 @@
           "label"
         ],
         "title": "ScopeOut",
+        "type": "object"
+      },
+      "ScorePart": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "points"
+        ],
+        "title": "ScorePart",
         "type": "object"
       },
       "SdProgressItem": {
@@ -13011,6 +13119,23 @@
                 "type": "string"
               },
               "title": "Regions",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Страны ISO 3166-1 alpha-2: US, DE…",
+            "in": "query",
+            "name": "countries",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Страны ISO 3166-1 alpha-2: US, DE…",
+              "items": {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "title": "Countries",
               "type": "array"
             }
           },
