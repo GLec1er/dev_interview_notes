@@ -1,7 +1,7 @@
 """sd_progress: прогресс глав System Design симулятора
 
 Revision ID: d2a6f9c41e07
-Revises: c4e8a2f17b93
+Revises: c4e8a2f61b73
 Create Date: 2026-12-12 09:00:00
 
 Новая таблица, существующие данные не меняются.
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "d2a6f9c41e07"
-down_revision: str | Sequence[str] | None = "c4e8a2f17b93"
+down_revision: str | Sequence[str] | None = "c4e8a2f61b73"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

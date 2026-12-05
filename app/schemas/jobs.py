@@ -15,6 +15,9 @@ Stage = Literal[
 ]
 TrackerView = Literal["active", "closed", "all"]
 FeedSort = Literal["score", "new", "match"]
+FeedView = Literal["all", "move", "fx"]
+MoveAxis = Literal["visa", "relocation"]
+Tone = Literal["found", "partial", "missing", "manual"]
 SourceStatus = Literal["ok", "empty", "error"]
 RunStatus = Literal["queued", "running", "succeeded", "failed"]
 
@@ -110,9 +113,17 @@ class CompanyCount(BaseModel):
     count: int
 
 
+class CurrencyCount(BaseModel):
+    currency: str
+    count: int
+
+
 class JobsMeta(BaseModel):
     total_open: int
     companies: list[CompanyCount]
+    currencies: list[CurrencyCount] = Field(
+        default=[], description="Валюты зарплат удалённых вакансий — для «Валютной удалёнки»"
+    )
     last_collected_at: datetime | None
     has_resume: bool
 
@@ -176,6 +187,8 @@ class ApplicationOut(BaseModel):
     applied_on: date | None
     next_contact_on: date | None
     notes: str
+    letter_subject: str = ""
+    letter: str = ""
     history: list[HistoryEntry]
     created_at: datetime
     updated_at: datetime
@@ -195,6 +208,8 @@ class ApplicationCreate(BaseModel):
     stage: Literal["queued", "planned", "applied"] = "planned"
     resume_id: UUID | None = None
     notes: str = Field(default="", max_length=10_000)
+    letter_subject: str = Field(default="", max_length=300)
+    letter: str = Field(default="", max_length=10_000)
 
 
 class ApplicationUpdate(BaseModel):
@@ -203,6 +218,8 @@ class ApplicationUpdate(BaseModel):
     applied_on: date | None = None
     next_contact_on: date | None = None
     notes: str | None = Field(default=None, max_length=10_000)
+    letter_subject: str | None = Field(default=None, max_length=300)
+    letter: str | None = Field(default=None, max_length=10_000)
 
 
 class QueueOut(BaseModel):
@@ -211,8 +228,8 @@ class QueueOut(BaseModel):
     items: list[ApplicationOut]
 
 
-class QueueFill(BaseModel):
-    """Фильтры ленты, из которой берутся лучшие вакансии в очередь."""
+class FeedQuery(BaseModel):
+    """Фильтры ленты: по ним «Добрать» берёт вакансии в очередь, их же хранит сохранённый поиск."""
 
     q: str | None = Field(default=None, max_length=200)
     regions: list[Region] = []
@@ -222,7 +239,207 @@ class QueueFill(BaseModel):
     with_salary: bool = False
     mobility: bool = False
     companies: list[str] = Field(default=[], max_length=50)
+    view: FeedView = Field(
+        default="all",
+        description="move — «Для переезда», fx — «Валютная удалёнка»",
+    )
+    move_axis: MoveAxis | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     sort: FeedSort = "score"
+
+
+class QueueFill(FeedQuery):
+    """Фильтры ленты, из которой берутся лучшие вакансии в очередь."""
+
+
+# ==================== Подготовка отклика ====================
+
+
+class Verdict(BaseModel):
+    tone: Tone
+    label: str
+    note: str = ""
+
+
+class RequirementCheck(BaseModel):
+    requirement: str
+    kind: Tone = Field(
+        description="found — подтверждено, partial — частично, missing — нет, manual — вручную"
+    )
+    evidence: list[str] = Field(description="Строки резюме, подтверждающие требование")
+    labels: list[str]
+    gaps: list[str] = Field(description="Навыки из требования, которых нет в найденных строках")
+    min_years: int = 0
+    has_duration: bool = False
+
+
+class AdviceOut(BaseModel):
+    requirement: str
+    action: str
+
+
+class ScopeOut(BaseModel):
+    label: str
+    quote: str = ""
+
+
+class LetterOut(BaseModel):
+    subject: str
+    body: str
+
+
+class TailorEdit(BaseModel):
+    at: int = Field(description="Номер строки резюме, к которой относится правка")
+    before: str
+    after: str
+    title: str
+    evidence: str
+    requirement: str | None = None
+    highlight: bool = False
+    section: str | None = None
+
+
+class PrepStep(BaseModel):
+    title: str
+    question: str
+    check: str
+
+
+class PrepTopic(BaseModel):
+    topic: str
+    question: str
+    check: str
+    search: str = Field(description="Запрос для поиска вопросов InterviewBox по теме")
+
+
+class PublishedProcess(BaseModel):
+    scope: str
+    stages: list[str]
+    url: str | None
+
+
+class PrepLinks(BaseModel):
+    levels_url: str
+    levels_embed: bool = Field(description="Levels.fyi отдаёт график компании для встраивания")
+    h1b_url: str
+
+
+class IBCompanyOut(BaseModel):
+    id: UUID
+    name: str
+    questions: int
+
+
+class InterviewPlan(BaseModel):
+    track: str
+    evidence: str
+    published: PublishedProcess | None
+    steps: list[PrepStep]
+    topics: list[PrepTopic]
+    links: PrepLinks
+    company: IBCompanyOut | None = Field(description="Та же компания в InterviewBox")
+
+
+class AIStatusOut(BaseModel):
+    enabled: bool
+    used_today: int
+    daily_limit: int
+
+
+class ResumeRef(BaseModel):
+    id: UUID
+    title: str
+
+
+class JobPrepare(BaseModel):
+    """Разбор вакансии под выбранную (или лучшую) версию резюме и под кандидата из РФ."""
+
+    resume: ResumeRef | None = Field(description="Версия, по которой сделан разбор")
+    best_resume_id: UUID | None = Field(description="Версия с наибольшим числом подтверждений")
+    requirements: list[RequirementCheck]
+    resume_verdict: Verdict
+    hiring: Verdict = Field(description="Условия найма для кандидата из РФ")
+    scope: ScopeOut = Field(description="Откуда можно работать")
+    countries: list[str]
+    advice: list[AdviceOut]
+    proof: list[str] = Field(description="Строки резюме, которые стоит поднять выше")
+    letter: LetterOut = Field(description="Черновик письма по шаблону; сохранённое — из трекера")
+    letter_saved: bool
+    email: str | None = Field(description="Адрес для отклика письмом, если указан в вакансии")
+    tailor: list[TailorEdit]
+    plan: InterviewPlan
+    ai: AIStatusOut
+
+
+class LetterAIRequest(BaseModel):
+    resume_id: UUID | None = None
+    notes: str = Field(default="", max_length=1000, description="Пожелания к письму")
+
+
+class LetterAIOut(LetterOut):
+    used_today: int
+    daily_limit: int
+
+
+class ResumeImportOut(BaseModel):
+    title: str
+    text: str
+    pages: int
+
+
+# ==================== Поиски, настройки, воронка ====================
+
+
+class SavedSearchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    filters: FeedQuery
+    created_at: datetime
+
+
+class SavedSearchCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    filters: FeedQuery
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Название не может быть пустым")
+        return value
+
+
+class PreferencesOut(BaseModel):
+    auto_queue: bool
+    search_id: UUID | None
+    last_auto_fill_on: date | None
+
+
+class PreferencesUpdate(BaseModel):
+    auto_queue: bool
+    search_id: UUID | None = None
+
+
+class FunnelStage(BaseModel):
+    key: Literal["applied", "screening", "interview", "offer"]
+    label: str
+    count: int
+
+
+class FunnelOption(BaseModel):
+    value: str
+    label: str
+
+
+class FunnelOut(BaseModel):
+    total: int = Field(description="Отправленных откликов в выборке")
+    stages: list[FunnelStage]
+    countries: list[str]
+    sources: list[str]
+    resumes: list[FunnelOption]
 
 
 # ==================== Админка ====================

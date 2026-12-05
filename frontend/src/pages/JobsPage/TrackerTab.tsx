@@ -24,6 +24,7 @@ import { useAddApplication, useApplications, useDeleteApplication, useUpdateAppl
 import type { Application, ApplicationPatch, Stage } from '../../types/jobs';
 import { errorText } from '../BillingPage/format';
 import { STAGES, STAGE_LABEL, dateTime, todayIso } from './format';
+import { Funnel } from './Funnel';
 
 type View = 'active' | 'closed' | 'all';
 
@@ -175,6 +176,7 @@ export const TrackerTab = () => {
 
   return (
     <Stack spacing={2.5}>
+      <Funnel />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
         <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v: View | null) => v && setView(v)} aria-label="Какие отклики показать">
           <ToggleButton value="active">В работе</ToggleButton>

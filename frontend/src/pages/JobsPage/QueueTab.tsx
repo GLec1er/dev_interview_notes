@@ -1,14 +1,54 @@
 import { Link as RouterLink } from 'react-router-dom';
-import { Alert, Box, Button, Chip, LinearProgress, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, FormControl, FormControlLabel, InputLabel, LinearProgress, MenuItem, Select, Skeleton, Stack, Switch, Typography } from '@mui/material';
 import { OpenInNew, PlaylistAddCheck } from '@mui/icons-material';
 import { EmptyState } from '../../components/ui';
 import { radius, useTokens } from '../../theme/tokens';
-import { useDeleteApplication, useFillQueue, useQueue, useUpdateApplication } from '../../queries/jobs';
+import { useDeleteApplication, useFillQueue, usePreferences, useQueue, useSavePreferences, useSearches, useUpdateApplication } from '../../queries/jobs';
 import type { Application } from '../../types/jobs';
 import { errorText } from '../BillingPage/format';
 import { useJobFilters } from './filters';
 import { MatchChip, ScoreChip } from './JobCard';
-import { activeFilterCount } from './format';
+import { activeFilterCount, fullDate } from './format';
+
+/** Раз в день сервер сам добирает очередь по выбранному сохранённому поиску. */
+const AutoQueue = () => {
+  const prefs = usePreferences();
+  const searches = useSearches();
+  const save = useSavePreferences();
+  if (!prefs.data) return null;
+  const { auto_queue: on, search_id: searchId, last_auto_fill_on: last } = prefs.data;
+  const change = (data: { auto_queue: boolean; search_id: string | null }) => save.mutate(data);
+  return (
+    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} useFlexGap flexWrap="wrap">
+      <FormControlLabel
+        control={<Switch checked={on} disabled={save.isPending} onChange={(e) => change({ auto_queue: e.target.checked, search_id: searchId })} />}
+        label="Добирать очередь каждый день"
+      />
+      {on && (
+        <FormControl size="small" sx={{ minWidth: 240 }}>
+          <InputLabel id="jobs-auto-search" shrink>
+            По поиску
+          </InputLabel>
+          {/* displayEmpty + notched: иначе «Вся лента» (пустое значение) не видна */}
+          <Select labelId="jobs-auto-search" label="По поиску" displayEmpty notched value={searchId ?? ''} onChange={(e) => change({ auto_queue: true, search_id: e.target.value || null })}>
+            <MenuItem value="">Вся лента</MenuItem>
+            {(searches.data ?? []).map((s) => (
+              <MenuItem key={s.id} value={s.id}>
+                {s.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      )}
+      {on && (
+        <Typography variant="caption" color="text.secondary">
+          {last ? `Последний раз: ${fullDate(last)}` : 'Первый раз — в течение минуты'}. Свои поиски сохраняются в ленте.
+        </Typography>
+      )}
+      {save.isError && <Alert severity="error">{errorText(save.error, 'Не удалось сохранить настройку')}</Alert>}
+    </Stack>
+  );
+};
 
 const QueueItem = ({ item }: { item: Application }) => {
   const { c } = useTokens();
@@ -77,7 +117,10 @@ export const QueueTab = () => {
             {left === 0 ? 'Лимит на сегодня исчерпан' : `Добрать ${left} лучших${filtered ? ' по фильтрам ленты' : ''}`}
           </Button>
         </Stack>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
+        <Box sx={{ mt: 1.5 }}>
+          <AutoQueue />
+        </Box>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
           Отклик пока отправляется вручную: откройте форму работодателя, отправьте резюме и нажмите «Я отправил» — вакансия перейдёт в трекер. Автоотклик появится позже.
         </Typography>
       </Box>

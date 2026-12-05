@@ -134,6 +134,10 @@ class JobPosting(Base):
     visa: Mapped[str] = mapped_column(String(12), nullable=False, default="unknown")
     relocation: Mapped[str] = mapped_column(String(12), nullable=False, default="unknown")
     details_unavailable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Подборки VacPar, считаются при сборе (analysis.move_axes / fx_currencies).
+    # NULL — ещё не посчитано: досчитывает app/scripts/jobs_sources.py после миграции.
+    move_axes: Mapped[list[str] | None] = mapped_column(ARRAY(String(12)), nullable=True)
+    fx_currencies: Mapped[list[str] | None] = mapped_column(ARRAY(String(3)), nullable=True)
     first_seen_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
     last_seen_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
     # Источник успешно опрошен, а вакансии в ответе нет — закрыта
@@ -227,6 +231,11 @@ class JobApplication(Base):
     applied_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     next_contact_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Сопроводительное письмо, с которым откликнулись (или черновик)
+    letter_subject: Mapped[str] = mapped_column(
+        String(300), nullable=False, default="", server_default=""
+    )
+    letter: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     history: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
     created_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = _ts(
@@ -248,3 +257,40 @@ class HiddenJob(Base):
         primary_key=True,
     )
     created_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
+
+
+class JobSearch(Base):
+    """Сохранённый поиск: набор фильтров ленты под именем (подборки VacPar)."""
+
+    __tablename__ = "job_searches"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_job_searches_user_name"),)
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    filters: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
+
+
+class JobPreference(Base):
+    """Настройки раздела у пользователя: автоподбор очереди раз в день."""
+
+    __tablename__ = "job_preferences"
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    auto_queue: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Поиск для автоподбора; NULL — фильтры ленты по умолчанию
+    search_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("job_searches.id", ondelete="SET NULL"), nullable=True
+    )
+    last_auto_fill_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    updated_at: Mapped[datetime] = _ts(
+        server_default=func.now(), onupdate=func.now(), nullable=False
+    )

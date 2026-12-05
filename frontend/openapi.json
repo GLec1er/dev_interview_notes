@@ -348,6 +348,29 @@
         "title": "AIReviewStatus",
         "type": "object"
       },
+      "AIStatusOut": {
+        "properties": {
+          "daily_limit": {
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "used_today": {
+            "title": "Used Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "used_today",
+          "daily_limit"
+        ],
+        "title": "AIStatusOut",
+        "type": "object"
+      },
       "AITestRequest": {
         "properties": {
           "api_key": {
@@ -913,6 +936,24 @@
         "title": "AdminSubscriptionPage",
         "type": "object"
       },
+      "AdviceOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement",
+          "action"
+        ],
+        "title": "AdviceOut",
+        "type": "object"
+      },
       "AnswerCreate": {
         "description": "Схема для создания ответа.",
         "properties": {
@@ -1059,6 +1100,18 @@
             ],
             "title": "Company"
           },
+          "letter": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Letter",
+            "type": "string"
+          },
+          "letter_subject": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Letter Subject",
+            "type": "string"
+          },
           "location": {
             "default": "",
             "maxLength": 500,
@@ -1179,6 +1232,16 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "letter": {
+            "default": "",
+            "title": "Letter",
+            "type": "string"
+          },
+          "letter_subject": {
+            "default": "",
+            "title": "Letter Subject",
             "type": "string"
           },
           "location": {
@@ -1325,6 +1388,30 @@
               }
             ],
             "title": "Applied On"
+          },
+          "letter": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter"
+          },
+          "letter_subject": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Letter Subject"
           },
           "next_contact_on": {
             "anyOf": [
@@ -1538,6 +1625,20 @@
           "request_id"
         ],
         "title": "AuditLogOut",
+        "type": "object"
+      },
+      "Body_import_resume_api_v1_jobs_resumes_import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_resume_api_v1_jobs_resumes_import_post",
         "type": "object"
       },
       "Body_send_feedback_api_v1_users_feedback_post": {
@@ -2499,6 +2600,24 @@
         "title": "CompletionStatsResponse",
         "type": "object"
       },
+      "CurrencyCount": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "count"
+        ],
+        "title": "CurrencyCount",
+        "type": "object"
+      },
       "DailyGoalRequest": {
         "properties": {
           "daily_goal": {
@@ -2787,6 +2906,148 @@
           "jobs_mode"
         ],
         "title": "FeatureAccessUpdate",
+        "type": "object"
+      },
+      "FeedQuery": {
+        "description": "Фильтры ленты: по ним «Добрать» берёт вакансии в очередь, их же хранит сохранённый поиск.",
+        "properties": {
+          "companies": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Companies",
+            "type": "array"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "min_score": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Score",
+            "type": "integer"
+          },
+          "mobility": {
+            "default": false,
+            "title": "Mobility",
+            "type": "boolean"
+          },
+          "move_axis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "visa",
+                  "relocation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move Axis"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "regions": {
+            "default": [],
+            "items": {
+              "enum": [
+                "us",
+                "eu",
+                "ca",
+                "cis",
+                "ru",
+                "ge",
+                "kz",
+                "am",
+                "cy",
+                "ae",
+                "vn",
+                "remote"
+              ],
+              "type": "string"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "roles": {
+            "default": [],
+            "items": {
+              "enum": [
+                "backend",
+                "platform",
+                "data",
+                "applied-ai"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "sort": {
+            "default": "score",
+            "enum": [
+              "score",
+              "new",
+              "match"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "view": {
+            "default": "all",
+            "description": "move — «Для переезда», fx — «Валютная удалёнка»",
+            "enum": [
+              "all",
+              "move",
+              "fx"
+            ],
+            "title": "View",
+            "type": "string"
+          },
+          "with_salary": {
+            "default": false,
+            "title": "With Salary",
+            "type": "boolean"
+          },
+          "workplace": {
+            "default": [],
+            "items": {
+              "enum": [
+                "remote",
+                "hybrid",
+                "onsite"
+              ],
+              "type": "string"
+            },
+            "title": "Workplace",
+            "type": "array"
+          }
+        },
+        "title": "FeedQuery",
         "type": "object"
       },
       "FeedbackOut": {
@@ -3087,6 +3348,99 @@
         "title": "ForgotPasswordResponse",
         "type": "object"
       },
+      "FunnelOption": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "FunnelOption",
+        "type": "object"
+      },
+      "FunnelOut": {
+        "properties": {
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "resumes": {
+            "items": {
+              "$ref": "#/components/schemas/FunnelOption"
+            },
+            "title": "Resumes",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/FunnelStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "total": {
+            "description": "Отправленных откликов в выборке",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "stages",
+          "countries",
+          "sources",
+          "resumes"
+        ],
+        "title": "FunnelOut",
+        "type": "object"
+      },
+      "FunnelStage": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "key": {
+            "enum": [
+              "applied",
+              "screening",
+              "interview",
+              "offer"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "count"
+        ],
+        "title": "FunnelStage",
+        "type": "object"
+      },
       "GradePreset": {
         "properties": {
           "grade": {
@@ -3311,6 +3665,91 @@
           "companies_with_questions_count"
         ],
         "title": "HomeStats",
+        "type": "object"
+      },
+      "IBCompanyOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "questions"
+        ],
+        "title": "IBCompanyOut",
+        "type": "object"
+      },
+      "InterviewPlan": {
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IBCompanyOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Та же компания в InterviewBox"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "links": {
+            "$ref": "#/components/schemas/PrepLinks"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublishedProcess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PrepStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/PrepTopic"
+            },
+            "title": "Topics",
+            "type": "array"
+          },
+          "track": {
+            "title": "Track",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track",
+          "evidence",
+          "published",
+          "steps",
+          "topics",
+          "links",
+          "company"
+        ],
+        "title": "InterviewPlan",
         "type": "object"
       },
       "IsFavoritedResponse": {
@@ -3889,6 +4328,127 @@
         "title": "JobPage",
         "type": "object"
       },
+      "JobPrepare": {
+        "description": "Разбор вакансии под выбранную (или лучшую) версию резюме и под кандидата из РФ.",
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceOut"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/AIStatusOut"
+          },
+          "best_resume_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Версия с наибольшим числом подтверждений",
+            "title": "Best Resume Id"
+          },
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Адрес для отклика письмом, если указан в вакансии",
+            "title": "Email"
+          },
+          "hiring": {
+            "$ref": "#/components/schemas/Verdict",
+            "description": "Условия найма для кандидата из РФ"
+          },
+          "letter": {
+            "$ref": "#/components/schemas/LetterOut",
+            "description": "Черновик письма по шаблону; сохранённое — из трекера"
+          },
+          "letter_saved": {
+            "title": "Letter Saved",
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/InterviewPlan"
+          },
+          "proof": {
+            "description": "Строки резюме, которые стоит поднять выше",
+            "items": {
+              "type": "string"
+            },
+            "title": "Proof",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/RequirementCheck"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResumeRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Версия, по которой сделан разбор"
+          },
+          "resume_verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeOut",
+            "description": "Откуда можно работать"
+          },
+          "tailor": {
+            "items": {
+              "$ref": "#/components/schemas/TailorEdit"
+            },
+            "title": "Tailor",
+            "type": "array"
+          }
+        },
+        "required": [
+          "resume",
+          "best_resume_id",
+          "requirements",
+          "resume_verdict",
+          "hiring",
+          "scope",
+          "countries",
+          "advice",
+          "proof",
+          "letter",
+          "letter_saved",
+          "email",
+          "tailor",
+          "plan",
+          "ai"
+        ],
+        "title": "JobPrepare",
+        "type": "object"
+      },
       "JobRunCreate": {
         "properties": {
           "source_ids": {
@@ -4364,6 +4924,15 @@
             "title": "Companies",
             "type": "array"
           },
+          "currencies": {
+            "default": [],
+            "description": "Валюты зарплат удалённых вакансий — для «Валютной удалёнки»",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyCount"
+            },
+            "title": "Currencies",
+            "type": "array"
+          },
           "has_resume": {
             "title": "Has Resume",
             "type": "boolean"
@@ -4392,6 +4961,77 @@
           "has_resume"
         ],
         "title": "JobsMeta",
+        "type": "object"
+      },
+      "LetterAIOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "daily_limit": {
+            "title": "Daily Limit",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "used_today": {
+            "title": "Used Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subject",
+          "body",
+          "used_today",
+          "daily_limit"
+        ],
+        "title": "LetterAIOut",
+        "type": "object"
+      },
+      "LetterAIRequest": {
+        "properties": {
+          "notes": {
+            "default": "",
+            "description": "Пожелания к письму",
+            "maxLength": 1000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "resume_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Id"
+          }
+        },
+        "title": "LetterAIRequest",
+        "type": "object"
+      },
+      "LetterOut": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "body"
+        ],
+        "title": "LetterOut",
         "type": "object"
       },
       "LevelCompanyInterview": {
@@ -5683,6 +6323,146 @@
         "title": "PlanUpdate",
         "type": "object"
       },
+      "PreferencesOut": {
+        "properties": {
+          "auto_queue": {
+            "title": "Auto Queue",
+            "type": "boolean"
+          },
+          "last_auto_fill_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Auto Fill On"
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          }
+        },
+        "required": [
+          "auto_queue",
+          "search_id",
+          "last_auto_fill_on"
+        ],
+        "title": "PreferencesOut",
+        "type": "object"
+      },
+      "PreferencesUpdate": {
+        "properties": {
+          "auto_queue": {
+            "title": "Auto Queue",
+            "type": "boolean"
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id"
+          }
+        },
+        "required": [
+          "auto_queue"
+        ],
+        "title": "PreferencesUpdate",
+        "type": "object"
+      },
+      "PrepLinks": {
+        "properties": {
+          "h1b_url": {
+            "title": "H1B Url",
+            "type": "string"
+          },
+          "levels_embed": {
+            "description": "Levels.fyi отдаёт график компании для встраивания",
+            "title": "Levels Embed",
+            "type": "boolean"
+          },
+          "levels_url": {
+            "title": "Levels Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "levels_url",
+          "levels_embed",
+          "h1b_url"
+        ],
+        "title": "PrepLinks",
+        "type": "object"
+      },
+      "PrepStep": {
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "question",
+          "check"
+        ],
+        "title": "PrepStep",
+        "type": "object"
+      },
+      "PrepTopic": {
+        "properties": {
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "search": {
+            "description": "Запрос для поиска вопросов InterviewBox по теме",
+            "title": "Search",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "question",
+          "check",
+          "search"
+        ],
+        "title": "PrepTopic",
+        "type": "object"
+      },
       "ProgressResponse": {
         "description": "Идентификаторы видимых пользователю вопросов по степени знания и избранные.\n\n``completed_ids`` — «прошёл» (полный ответ); вопросов без отметки здесь нет.",
         "properties": {
@@ -5729,6 +6509,39 @@
           }
         },
         "title": "ProgressResponse",
+        "type": "object"
+      },
+      "PublishedProcess": {
+        "properties": {
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "scope",
+          "stages",
+          "url"
+        ],
+        "title": "PublishedProcess",
         "type": "object"
       },
       "QuestionBySlugResponse": {
@@ -6637,6 +7450,18 @@
             "title": "Companies",
             "type": "array"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
           "min_score": {
             "default": 0,
             "maximum": 100.0,
@@ -6648,6 +7473,21 @@
             "default": false,
             "title": "Mobility",
             "type": "boolean"
+          },
+          "move_axis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "visa",
+                  "relocation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move Axis"
           },
           "q": {
             "anyOf": [
@@ -6707,6 +7547,17 @@
             "title": "Sort",
             "type": "string"
           },
+          "view": {
+            "default": "all",
+            "description": "move — «Для переезда», fx — «Валютная удалёнка»",
+            "enum": [
+              "all",
+              "move",
+              "fx"
+            ],
+            "title": "View",
+            "type": "string"
+          },
           "with_salary": {
             "default": false,
             "title": "With Salary",
@@ -6754,6 +7605,67 @@
           "items"
         ],
         "title": "QueueOut",
+        "type": "object"
+      },
+      "RequirementCheck": {
+        "properties": {
+          "evidence": {
+            "description": "Строки резюме, подтверждающие требование",
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "gaps": {
+            "description": "Навыки из требования, которых нет в найденных строках",
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "has_duration": {
+            "default": false,
+            "title": "Has Duration",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "found — подтверждено, partial — частично, missing — нет, manual — вручную",
+            "enum": [
+              "found",
+              "partial",
+              "missing",
+              "manual"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "min_years": {
+            "default": 0,
+            "title": "Min Years",
+            "type": "integer"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requirement",
+          "kind",
+          "evidence",
+          "labels",
+          "gaps"
+        ],
+        "title": "RequirementCheck",
         "type": "object"
       },
       "ResetPasswordRequest": {
@@ -6805,6 +7717,29 @@
           "text"
         ],
         "title": "ResumeCreate",
+        "type": "object"
+      },
+      "ResumeImportOut": {
+        "properties": {
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text",
+          "pages"
+        ],
+        "title": "ResumeImportOut",
         "type": "object"
       },
       "ResumeMatch": {
@@ -6907,6 +7842,25 @@
           "updated_at"
         ],
         "title": "ResumeOut",
+        "type": "object"
+      },
+      "ResumeRef": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ResumeRef",
         "type": "object"
       },
       "ResumeUpdate": {
@@ -7363,6 +8317,72 @@
         "title": "RoadmapUpdate",
         "type": "object"
       },
+      "SavedSearchCreate": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/FeedQuery"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "filters"
+        ],
+        "title": "SavedSearchCreate",
+        "type": "object"
+      },
+      "SavedSearchOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/FeedQuery"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "filters",
+          "created_at"
+        ],
+        "title": "SavedSearchOut",
+        "type": "object"
+      },
+      "ScopeOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "ScopeOut",
+        "type": "object"
+      },
       "SdProgressRequest": {
         "properties": {
           "state": {
@@ -7678,6 +8698,67 @@
           "is_effective"
         ],
         "title": "SubscriptionOut",
+        "type": "object"
+      },
+      "TailorEdit": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "at": {
+            "description": "Номер строки резюме, к которой относится правка",
+            "title": "At",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "highlight": {
+            "default": false,
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "requirement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirement"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "before",
+          "after",
+          "title",
+          "evidence"
+        ],
+        "title": "TailorEdit",
         "type": "object"
       },
       "TopicScore": {
@@ -8528,6 +9609,35 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Verdict": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "found",
+              "partial",
+              "missing",
+              "manual"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tone",
+          "label"
+        ],
+        "title": "Verdict",
         "type": "object"
       }
     },
@@ -11978,6 +13088,64 @@
             }
           },
           {
+            "description": "move — «Для переезда», fx — «Валютная удалёнка»",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "description": "move — «Для переезда», fx — «Валютная удалёнка»",
+              "enum": [
+                "all",
+                "move",
+                "fx"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Для view=move",
+            "in": "query",
+            "name": "move_axis",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "visa",
+                    "relocation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Для view=move",
+              "title": "Move Axis"
+            }
+          },
+          {
+            "description": "Для view=fx",
+            "in": "query",
+            "name": "currency",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z]{3}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Для view=fx",
+              "title": "Currency"
+            }
+          },
+          {
             "in": "query",
             "name": "sort",
             "required": false,
@@ -12254,9 +13422,99 @@
         ]
       }
     },
+    "/api/v1/jobs/funnel": {
+      "get": {
+        "description": "Воронка откликов: сколько отправленных дошли до скрининга, собеседования и оффера. Фильтры — страна, источник (площадка или сайт), версия резюме",
+        "operationId": "get_funnel_api_v1_jobs_funnel_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "country",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Country"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resume_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resume Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunnelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Funnel",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
     "/api/v1/jobs/meta": {
       "get": {
-        "description": "Компании для фильтра, число открытых вакансий, время последнего сбора",
+        "description": "Компании и валюты для фильтров, число открытых вакансий, время последнего сбора",
         "operationId": "jobs_meta_api_v1_jobs_meta_get",
         "responses": {
           "200": {
@@ -12407,6 +13665,215 @@
           }
         ],
         "summary": "Hide Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/postings/{posting_id}/letter-ai": {
+      "post": {
+        "description": "Письмо работодателю от ИИ по вакансии и версии резюме. Ключ и модель — из «ИИ-проверки»; свой дневной лимит jobs.ai.daily. Письмо не сохраняется: сохраните его в отклик через PATCH /jobs/applications/{id}",
+        "operationId": "letter_ai_api_v1_jobs_postings__posting_id__letter_ai_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "posting_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Posting Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterAIRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterAIOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Предыдущий запрос к ИИ ещё выполняется"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Дневной лимит писем исчерпан"
+          },
+          "502": {
+            "description": "Провайдер ИИ не ответил"
+          },
+          "503": {
+            "description": "ИИ не настроен или выключен"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Letter Ai",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/postings/{posting_id}/prepare": {
+      "get": {
+        "description": "Подготовка отклика: требования против резюме (по умолчанию — лучшая версия), условия найма для кандидата из РФ, совет, черновик письма, правки резюме, план собеседования и ссылки на вопросы InterviewBox",
+        "operationId": "prepare_job_api_v1_jobs_postings__posting_id__prepare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "posting_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Posting Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resume_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resume Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPrepare"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Prepare Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/preferences": {
+      "get": {
+        "description": "Автоочередь: раз в день сервер добирает очередь по выбранному поиску",
+        "operationId": "get_preferences_api_v1_jobs_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Preferences",
+        "tags": [
+          "Jobs"
+        ]
+      },
+      "put": {
+        "description": "Включить или выключить автоочередь и выбрать сохранённый поиск (пусто — вся лента)",
+        "operationId": "update_preferences_api_v1_jobs_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Update Preferences",
         "tags": [
           "Jobs"
         ]
@@ -12565,6 +14032,53 @@
         ]
       }
     },
+    "/api/v1/jobs/resumes/import": {
+      "post": {
+        "description": "Текст резюме из PDF (до 5 МБ и 10 страниц). Ничего не сохраняет: проверьте текст и сохраните версию через POST /jobs/resumes",
+        "operationId": "import_resume_api_v1_jobs_resumes_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_resume_api_v1_jobs_resumes_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResumeImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Import Resume",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
     "/api/v1/jobs/resumes/{resume_id}": {
       "delete": {
         "description": "Удалить версию резюме. Если она была основной, основной станет последняя изменённая",
@@ -12659,6 +14173,127 @@
           }
         ],
         "summary": "Update Resume",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/searches": {
+      "get": {
+        "description": "Сохранённые поиски ленты",
+        "operationId": "list_searches_api_v1_jobs_searches_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SavedSearchOut"
+                  },
+                  "title": "Response List Searches Api V1 Jobs Searches Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Searches",
+        "tags": [
+          "Jobs"
+        ]
+      },
+      "post": {
+        "description": "Сохранить фильтры ленты под названием (до 20)",
+        "operationId": "create_search_api_v1_jobs_searches_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedSearchCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedSearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Такое название уже есть или достигнут предел"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create Search",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/searches/{search_id}": {
+      "delete": {
+        "description": "Удалить сохранённый поиск. Если по нему шла автоочередь, она возьмёт всю ленту",
+        "operationId": "delete_search_api_v1_jobs_searches__search_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "search_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Search Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Delete Search",
         "tags": [
           "Jobs"
         ]

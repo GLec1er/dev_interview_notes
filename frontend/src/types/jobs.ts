@@ -15,7 +15,7 @@ export type ResumePatch = S['ResumeUpdate'];
 export type Application = S['ApplicationOut'];
 /** В схеме поля со значением по умолчанию помечены обязательными — на входе они необязательны. */
 type Defaults<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
-export type ApplicationInput = Defaults<S['ApplicationCreate'], 'location' | 'notes'>;
+export type ApplicationInput = Defaults<S['ApplicationCreate'], 'location' | 'notes' | 'letter' | 'letter_subject'>;
 export type ApplicationPatch = S['ApplicationUpdate'];
 export type Queue = S['QueueOut'];
 export type Stage = Application['stage'];
@@ -25,11 +25,25 @@ export type JobSourceInput = S['JobSourceCreate'];
 export type JobSourcePatch = S['JobSourceUpdate'];
 export type JobRun = S['JobRunOut'];
 export type JobsAdminOverview = S['JobsAdminOverview'];
+export type JobPrepare = S['JobPrepare'];
+export type RequirementCheck = S['RequirementCheck'];
+export type TailorEdit = S['TailorEdit'];
+export type Verdict = S['Verdict'];
+export type InterviewPlan = S['InterviewPlan'];
+export type Letter = S['LetterOut'];
+export type LetterAI = S['LetterAIOut'];
+export type ResumeImport = S['ResumeImportOut'];
+export type SavedSearch = S['SavedSearchOut'];
+export type FeedQuery = S['FeedQuery'];
+export type Preferences = S['PreferencesOut'];
+export type Funnel = S['FunnelOut'];
 
 export type Region = NonNullable<S['QueueFill']['regions']>[number];
 export type Workplace = NonNullable<S['QueueFill']['workplace']>[number];
 export type RoleGroup = NonNullable<S['QueueFill']['roles']>[number];
 export type FeedSort = NonNullable<S['QueueFill']['sort']>;
+export type FeedView = NonNullable<S['QueueFill']['view']>;
+export type MoveAxis = NonNullable<S['QueueFill']['move_axis']>;
 
 /** Фильтры ленты; те же поля уходят в «Добрать очередь». */
 export interface JobFilters {
@@ -44,5 +58,11 @@ export interface JobFilters {
   mobility: boolean;
   new_only: boolean;
   show_hidden: boolean;
+  /** Подборка: все, «Для переезда», «Валютная удалёнка». */
+  view: FeedView;
+  /** Только для view=move; '' — любая ось. */
+  move_axis: MoveAxis | '';
+  /** Только для view=fx; '' — любая валюта. */
+  currency: string;
   sort: FeedSort;
 }
