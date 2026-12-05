@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
   - p: "Как работает @contextmanager? Что полезного есть в contextlib (suppress, closing, ExitStack)?"
+hints:
+  - "Генератор умеет останавливаться в одной точке и продолжаться позже. Как это свойство помогает разделить «вход» и «выход» из блока?"
+  - "1. Что идёт до `yield`, что попадает в `as`, что выполняется после.\n2. Что происходит при исключении в блоке и почему очистку кладут в `try/finally`; когда исключение считается подавленным.\n3. Полезные утилиты: `suppress`, `closing`, `ExitStack` для заранее неизвестного числа ресурсов.\n4. Ошибки протокола: генератор без `yield` или с двумя `yield`."
 answer:
   - p: "Декоратор `@contextmanager` превращает генератор с одним `yield` в контекстный менеджер: код до `yield` это `__enter__`, значение `yield` попадает в `as`, код после это `__exit__`. Исключение из блока `with` пробрасывается в генератор в точке `yield`, поэтому очистку надо класть в `try/finally`."
   - code: "from contextlib import contextmanager\n\n@contextmanager\ndef tag(name):\n    print(f\"<{name}>\")\n    try:\n        yield name\n    finally:\n        print(f\"</{name}>\")\n\nwith tag(\"b\") as t:\n    print(\"inside\", t)\n\ntry:\n    with tag(\"i\"):\n        raise RuntimeError\nexcept RuntimeError:\n    print(\"error\")\n"

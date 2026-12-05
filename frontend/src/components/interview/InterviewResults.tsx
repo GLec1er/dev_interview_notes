@@ -16,6 +16,7 @@ import { ScoreBadge } from './ScoreBadge';
 import { useScoreColors } from './score';
 import { type InterviewSession, type Outcome, scoreOf, STRONG_SCORE, summarize } from './session';
 import { formatElapsed } from './time';
+import { hintsText } from '../hints/ladder';
 
 const SELF_LABEL = { knew: 'прошёл', partial: 'частично', missed: 'не прошёл' } as const;
 
@@ -114,6 +115,7 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                       : result?.self && scoreOf(result) === undefined
                         ? ` · своя оценка: ${SELF_LABEL[result.self]}`
                         : ''}
+                  {result?.hints ? ` · ${hintsText(result.hints)}` : ''}
                 </Typography>
                 {notes.get(id) && (
                   <Typography variant="caption" component="div" sx={{ mt: 0.25, display: 'flex', gap: 0.5, alignItems: 'flex-start', color: c.textMuted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import NotFoundError
 from app.core.loggers import log
 from app.repositories.question_completion import QuestionCompletionRepository
+from app.services.hints import cap_level
 
 
 class QuestionCompletionService:
@@ -38,18 +39,23 @@ class QuestionCompletionService:
         await self.repository.mark_question_complete(user_id, question_id)
 
     async def set_level(
-        self, current_user, question_id: UUID, level: str | None
-    ) -> datetime | None:
-        """Поставить степень знания или снять отметку (``None``); вернуть срок повторения.
+        self, current_user, question_id: UUID, level: str | None, hints: int = 0
+    ) -> tuple[str | None, datetime | None]:
+        """Поставить степень знания или снять отметку (``None``).
 
-        Невидимый вопрос — 404.
+        С двумя взятыми подсказками «прошёл» засчитывается как «частично». Возвращает
+        засчитанный уровень и срок повторения. Невидимый вопрос — 404.
         """
         if not await self.repository.question_visible(question_id, current_user):
             raise NotFoundError("Вопрос не найден")
         if level is None:
             await self.repository.unmark_question_complete(current_user.id, question_id)
-            return None
-        return await self.repository.set_level(current_user.id, question_id, level)
+            return None, None
+        level = cap_level(level, hints)
+        next_review_at = await self.repository.set_level(
+            current_user.id, question_id, level, hints=hints
+        )
+        return level, next_review_at
 
     async def get_level(self, user_id: UUID, question_id: UUID) -> str | None:
         completion = await self.repository.get_completion(user_id, question_id)

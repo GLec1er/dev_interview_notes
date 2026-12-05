@@ -1,14 +1,9 @@
-import { useSyncExternalStore } from 'react';
-import { storage } from '../../lib/storage';
-
 /**
  * Голос Бита: короткие 8-битные «бипы», синтезируются Web Audio, без файлов.
- * Включается переключателем в диалоге Бита, выбор хранится в браузере.
  */
 
 export type BitSound = 'calm' | 'cheer' | 'fire' | 'focus' | 'open' | 'poke';
 
-const KEY = 'bit:sound';
 /** Ноты (Гц): у каждого настроения своя интонация. */
 const MELODIES: Record<BitSound, number[]> = {
   cheer: [660, 880],
@@ -24,8 +19,6 @@ const VOLUME = 0.035;
 /** Чаще не пищим: серия реплик подряд звучит одним бипом. */
 const MIN_INTERVAL_MS = 300;
 
-let enabled = storage.get(KEY) !== '0';
-const listeners = new Set<() => void>();
 let ctx: AudioContext | null = null;
 let lastPlayed = 0;
 // Браузер разрешает звук только после жеста пользователя: до него молчим, а не сыплем предупреждениями
@@ -38,26 +31,8 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', unlock, { once: true, capture: true });
 }
 
-export const setBitSoundEnabled = (value: boolean) => {
-  enabled = value;
-  storage.set(KEY, value ? '1' : '0');
-  listeners.forEach((l) => l());
-};
-
-export const useBitSoundEnabled = () =>
-  useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => {
-        listeners.delete(l);
-      };
-    },
-    () => enabled,
-    () => enabled,
-  );
-
 export const playBitSound = (kind: BitSound) => {
-  if (!enabled || !unlocked || typeof window === 'undefined' || document.visibilityState !== 'visible') return;
+  if (!unlocked || typeof window === 'undefined' || document.visibilityState !== 'visible') return;
   const now = Date.now();
   if (now - lastPlayed < MIN_INTERVAL_MS) return;
   lastPlayed = now;

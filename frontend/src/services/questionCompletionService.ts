@@ -22,8 +22,9 @@ export const questionCompletionService = {
   async setMastery(
     questionId: string,
     level: MasteryLevel | null,
+    hints = 0,
   ): Promise<{ question_id: string; level: MasteryLevel | null; next_review_at?: string | null }> {
-    const response = await api.put(`/questions/${questionId}/mastery`, { level });
+    const response = await api.put(`/questions/${questionId}/mastery`, hints ? { level, hints } : { level });
     return response.data;
   },
 

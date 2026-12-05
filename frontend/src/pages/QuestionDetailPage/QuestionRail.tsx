@@ -44,6 +44,8 @@ interface QuestionRailProps extends QuestionActionsProps {
   outline: RailOutlineItem[];
   activeId: string | null;
   practice: boolean;
+  /** У вопроса есть подсказки: показываем клавишу H. */
+  hasHints?: boolean;
   onTogglePractice: () => void;
   hasPrev: boolean;
 }
@@ -63,6 +65,7 @@ export const QuestionRail = ({
   outline,
   activeId,
   practice,
+  hasHints = false,
   onTogglePractice,
 }: QuestionRailProps) => {
   const { c, shadow } = useTokens();
@@ -175,6 +178,7 @@ export const QuestionRail = ({
           {hasPrev && <><Kbd>P</Kbd><span>предыдущий</span></>}
           <Kbd>D</Kbd><span>выполнено</span>
           <Kbd>B</Kbd><span>избранное</span>
+          {practice && hasHints && <><Kbd>H</Kbd><span>подсказка</span></>}
           {practice && <><Kbd>A</Kbd><span>показать ответ</span></>}
         </Box>
       </Box>

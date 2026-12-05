@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
 - p: 'Дан DataFrame item типа string, revision типа Int64, deleted типа nullable boolean и value типа string. item, revision и deleted заполнены, revision уникален внутри item. Верните последние по revision строки только тех item, чья последняя версия не удалена; value может быть NA. Сортировка по item. Пример A: (1,False,''x''),(2,True,NA) → A исключён; B: (1,True,NA),(2,False,''y'') → B с ''y''.'
+hints:
+  - "Что важнее сделать первым: отфильтровать удалённые строки или выбрать последнюю версию? Что случится с объектом A при обратном порядке?"
+  - "1. Последняя версия каждого item: сортировка по `(item, revision)` и `drop_duplicates(keep=\"last\")`.\n2. Только потом отбросить строки с `deleted=True`.\n3. Что такое tombstone и почему удаление нельзя кодировать пустым value.\n4. Живая версия с NA в value сохраняется; сортировка и сложность."
 answer:
 - p: 'Сначала выберите последнюю версию каждого item (сортировка по `item, revision` и `drop_duplicates("item", keep="last")`), и только потом отбросьте строки с `deleted=True`. Порядок шагов и есть суть задачи: удалённая последняя версия (tombstone) должна «закрывать» объект, а не исчезать сама.'
 - h: Почему порядок важен

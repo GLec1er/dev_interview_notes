@@ -6,6 +6,7 @@ import api from '../services/api';
 import { questionCompletionService } from '../services/questionCompletionService';
 import { favoriteService } from '../services/favoriteService';
 import { reactFavorite, reactMastery } from '../components/ui/bitReactions';
+import { capLevel } from '../components/hints/ladder';
 import type { MasteryLevel, MyProgress } from '../types';
 import { keys } from './keys';
 
@@ -147,9 +148,11 @@ export const useSetMastery = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationKey: ['completed_ids'],
-    mutationFn: ({ id, level }: { id: string; level: MasteryLevel | null }) =>
-      enqueue(`completed_ids:${id}`, () => questionCompletionService.setMastery(id, level)),
-    onMutate: async ({ id, level }) => {
+    /** hints — сколько подсказок взято: с двумя «Прошёл» засчитывается как «Частично». */
+    mutationFn: ({ id, level, hints = 0 }: { id: string; level: MasteryLevel | null; hints?: number }) =>
+      enqueue(`completed_ids:${id}`, () => questionCompletionService.setMastery(id, level, hints)),
+    onMutate: async ({ id, level: asked, hints = 0 }) => {
+      const level = asked && capLevel(asked, hints);
       reactMastery(level);
       await qc.cancelQueries({ queryKey: keys.progress });
       qc.setQueryData<MyProgress>(keys.progress, (old) => withLevel(old, id, level));

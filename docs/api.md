@@ -40,7 +40,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `DELETE` | `/companies/{company_id}` | Admin | Удаление компании |
 | `GET` | `/companies/{company_id}/questions` | Authenticated | Получение вопросов компании с пагинацией |
 | `POST` | `/questions/{question_id}/complete` | Authenticated | Отметить вопрос как выполненный |
-| `PUT` | `/questions/{question_id}/mastery` | Authenticated | Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. |
+| `PUT` | `/questions/{question_id}/mastery` | Authenticated | Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. hints — сколько подсказок взято: с двумя passed засчитывается как partial. |
 | `DELETE` | `/questions/{question_id}/complete` | Authenticated | Снять отметку выполнения с вопроса |
 | `GET` | `/questions/{question_id}/is-completed` | Authenticated | Проверить, выполнен ли вопрос пользователем |
 | `GET` | `/questions/completion/stats` | Authenticated | Получить статистику выполнения вопросов |
@@ -56,7 +56,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/me/streak` | Authenticated | Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве) |
 | `PUT` | `/me/daily-goal` | Authenticated | Поставить цель на день (1..100 вопросов) или убрать её (null) |
 | `GET` | `/me/ai-review/status` | Authenticated | Включена ли ИИ-проверка и сколько проверок осталось на сегодня (UTC) |
-| `POST` | `/questions/{question_id}/ai-review` | Authenticated | Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. |
+| `POST` | `/questions/{question_id}/ai-review` | Authenticated | Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6. |
 | `GET` | `/admin/ai-settings` | Admin | Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы) |
 | `PUT` | `/admin/ai-settings` | Admin | Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». Ключ хранится зашифрованным. |
 | `POST` | `/admin/ai-settings/test` | Admin | Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует) |
