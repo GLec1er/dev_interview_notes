@@ -4,7 +4,9 @@ from datetime import date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, computed_field, field_validator
+
+from app.services.jobs import errors as source_errors
 
 Region = Literal["us", "eu", "ca", "cis", "ru", "ge", "kz", "am", "cy", "ae", "vn", "remote"]
 Workplace = Literal["remote", "hybrid", "onsite"]
@@ -22,6 +24,20 @@ CountryCode = Annotated[str, Field(pattern=r"^[A-Z]{2}$")]
 Tone = Literal["found", "partial", "missing", "manual"]
 SourceStatus = Literal["ok", "empty", "error"]
 RunStatus = Literal["queued", "running", "succeeded", "failed"]
+ErrorKind = Literal[
+    "timeout",
+    "rate_limited",
+    "forbidden",
+    "not_found",
+    "bad_request",
+    "empty",
+    "server_error",
+    "ssl",
+    "network",
+    "parser",
+    "other",
+]
+ErrorSide = Literal["site", "ours", "temporary"]
 
 
 # ==================== Лента ====================
@@ -483,7 +499,19 @@ class JobSourceOut(BaseModel):
     moved_to: str | None
     last_checked_at: datetime | None
     last_ok_at: datetime | None
+    fail_streak: int = Field(description="Сколько проверок подряд закончились ошибкой")
+    auto_disabled_at: datetime | None = Field(
+        description="Когда сборщик сам выключил источник после серии ошибок"
+    )
     jobs_count: int
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def error_kind(self) -> ErrorKind | None:
+        """Тип ошибки последней проверки (подписи и советы — JobsAdminOverview.error_kinds)."""
+        if self.last_status != "error":
+            return None
+        return source_errors.classify(self.last_error) or "other"  # type: ignore[return-value]
 
 
 class JobSourceCreate(BaseModel):
@@ -508,6 +536,45 @@ class JobSourceUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
+class JobErrorKindOut(BaseModel):
+    kind: ErrorKind
+    label: str
+    hint: str = Field(description="Что это значит и что делать")
+    side: ErrorSide = Field(
+        description="site — мешает сайт, ours — правим мы, temporary — обычно проходит само"
+    )
+    persistent: bool = Field(description="Считается для автовыключения источника")
+    count: int = Field(default=0, description="Включённых источников с такой ошибкой сейчас")
+
+
+class JobRunErrorItem(BaseModel):
+    source_id: int | None = None
+    platform: str
+    slug: str
+    company: str | None = None
+    error: str
+
+
+class JobRunErrorGroup(BaseModel):
+    kind: ErrorKind
+    label: str
+    hint: str
+    side: ErrorSide
+    count: int
+    items: list[JobRunErrorItem]
+
+
+class JobRunProgress(BaseModel):
+    phase: Literal["fetching", "saving"] = "fetching"
+    total: int = 0
+    done: int = 0
+    ok: int = 0
+    empty: int = 0
+    failed: int = 0
+    last: str | None = Field(default=None, description="Последний опрошенный источник")
+    seconds: float = 0
+
+
 class JobRunOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -520,6 +587,22 @@ class JobRunOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    progress: JobRunProgress | None = Field(
+        default=None, description="Ход сбора: пишется воркером каждые несколько секунд"
+    )
+    heartbeat_at: datetime | None = Field(
+        default=None, description="Последняя отметка жизни идущего сбора"
+    )
+    stalled: str | None = Field(
+        default=None,
+        description="Идущий сбор давно не отмечался: почему он будет помечен ошибкой",
+    )
+    retry_of: UUID | None = Field(
+        default=None, description="Повтор запуска, прерванного перезапуском воркера"
+    )
+    error_groups: list[JobRunErrorGroup] = Field(
+        default_factory=list, description="Ошибки источников, сгруппированные по типу"
+    )
 
 
 class JobRunCreate(BaseModel):
@@ -533,7 +616,18 @@ class JobsAdminOverview(BaseModel):
     sources_total: int
     sources_enabled: int
     sources_failing: int
+    sources_manual: int = Field(description="Компании без автосбора (только ссылка)")
+    sources_auto_disabled: int = Field(description="Выключены сборщиком после серии ошибок")
     postings_open: int
     interval_hours: float
-    next_scheduled_at: datetime | None
+    schedule_enabled: bool = Field(description="Плановый сбор включён (JOBS_SCHEDULE_ENABLED)")
+    next_scheduled_at: datetime | None = Field(
+        description="Следующий плановый; None — расписание выключено или полных сборов ещё не было"
+    )
+    auto_disable_after: int = Field(description="Ошибок подряд до автовыключения; 0 — выкл.")
+    active_run: JobRunOut | None = Field(description="Запуск в очереди или идущий")
+    last_success: JobRunOut | None = Field(description="Последний успешный полный сбор")
+    error_kinds: list[JobErrorKindOut] = Field(
+        description="Все типы ошибок с числом включённых источников, упавших с ними"
+    )
     runs: list[JobRunOut]

@@ -12,6 +12,8 @@ import asyncio
 import logging
 import time
 import urllib.error
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -21,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.jobs import MOBILITY_STATUSES, JobPosting, JobSource
-from app.services.jobs import analysis
+from app.services.jobs import analysis, errors
 from app.services.jobs.skills import find_skills
 from app.services.jobs.vacpar import core
 from app.services.jobs.vacpar.itrelocate import canonical_job_url
@@ -29,9 +31,17 @@ from app.services.jobs.vacpar.itrelocate import canonical_job_url
 logger = logging.getLogger(__name__)
 
 # Источники, для которых пустой ответ — норма, а не признак переезда компании
-_EMPTY_IS_OK = {"plata", "regional", "pinpoint", "smartrecruiters-vn", "itrelocate", "uscareers"}
+_EMPTY_IS_OK = {
+    "plata",
+    "regional",
+    "pinpoint",
+    "smartrecruiters-vn",
+    "itrelocate",
+    "uscareers",
+    "workday",
+}
 _UPSERT_CHUNK = 200
-_MAX_RUN_ERRORS = 60
+_MAX_RUN_ERRORS = 400
 
 
 @dataclass
@@ -77,8 +87,15 @@ def _classify(platform: str, slug: str, future) -> tuple[str, str | None, str | 
     return "error", message[:2000], moved, []
 
 
-def fetch_sources(sources: list[tuple[int, str, str]], workers: int) -> list[SourceResult]:
-    """Опрашивает источники ``(id, platform, slug)``. Синхронно: вызывать через to_thread."""
+def fetch_sources(
+    sources: list[tuple[int, str, str]],
+    workers: int,
+    on_result: Callable[[SourceResult], None] | None = None,
+) -> list[SourceResult]:
+    """Опрашивает источники ``(id, platform, slug)``. Синхронно: вызывать через to_thread.
+
+    ``on_result`` вызывается после каждого опрошенного источника (ход сбора в админке).
+    """
     ids = {(platform, slug): source_id for source_id, platform, slug in sources}
     pairs = list(ids)
     results: list[SourceResult] = []
@@ -86,10 +103,11 @@ def fetch_sources(sources: list[tuple[int, str, str]], workers: int) -> list[Sou
         return results
     for (platform, slug), future in core.collect_company_results(pairs, workers):
         state, error, moved, jobs = _classify(platform, slug, future)
-        results.append(
-            SourceResult(ids[(platform, slug)], platform, slug, state, error, moved, jobs)
-        )
+        result = SourceResult(ids[(platform, slug)], platform, slug, state, error, moved, jobs)
+        results.append(result)
         logger.info("jobs source %s:%s → %s (%d)", platform, slug, state, len(jobs))
+        if on_result is not None:
+            on_result(result)
     return results
 
 
@@ -177,8 +195,14 @@ async def save(
     results: list[SourceResult],
     picked: list[tuple[int, core.Job]],
     seen_at: datetime,
-) -> dict[str, int]:
-    """Записывает вакансии и статусы источников. Только flush — commit делает вызывающий."""
+    *,
+    auto_disable_after: int = 0,
+) -> dict[str, Any]:
+    """Записывает вакансии и статусы источников. Только flush — commit делает вызывающий.
+
+    Источник, который ``auto_disable_after`` проверок подряд падает с «постоянной»
+    ошибкой (403, 404, сертификат…), выключается; его вакансии остаются открытыми.
+    """
     by_id = {s.id: s for s in sources}
     inserted = updated = 0
     rows = [_row(by_id.get(source_id), job, seen_at) for source_id, job in picked]
@@ -213,6 +237,7 @@ async def save(
         )
         closed = result.rowcount or 0
 
+    disabled: list[int] = []
     for r in results:
         source = by_id.get(r.source_id)
         if source is None:
@@ -223,6 +248,25 @@ async def save(
         source.moved_to = r.moved_to
         if r.state != "error":
             source.last_ok_at = seen_at
+            source.fail_streak = 0
+            continue
+        source.fail_streak = (source.fail_streak or 0) + 1
+        kind = errors.describe(errors.classify(r.error) or "other")
+        if (
+            auto_disable_after
+            and source.enabled
+            and kind.persistent
+            and source.fail_streak >= auto_disable_after
+        ):
+            source.enabled = False
+            source.auto_disabled_at = seen_at
+            disabled.append(source.id)
+            logger.warning(
+                "jobs source %s:%s disabled after %d errors in a row",
+                source.platform,
+                source.slug,
+                source.fail_streak,
+            )
 
     # Число открытых вакансий у источников этого запуска
     counts = dict(
@@ -237,11 +281,38 @@ async def save(
     for source in sources:
         source.jobs_count = counts.get(source.id, 0)
     await session.flush()
-    return {"new": inserted, "updated": updated, "closed": closed}
+    return {"new": inserted, "updated": updated, "closed": closed, "auto_disabled": disabled}
+
+
+def error_items(results: list[SourceResult], sources: list[JobSource]) -> list[dict[str, Any]]:
+    """Ошибки запуска для админки: источник, тип и исходный текст."""
+    by_id = {s.id: s for s in sources}
+    items = []
+    for r in results:
+        if r.state != "error":
+            continue
+        source = by_id.get(r.source_id)
+        items.append(
+            {
+                "source_id": r.source_id,
+                "platform": r.platform,
+                "slug": r.slug,
+                "company": source.company if source else r.slug,
+                "kind": errors.classify(r.error) or "other",
+                "error": r.error,
+            }
+        )
+    return items
 
 
 async def collect(
-    session: AsyncSession, pairs: list[tuple[int, str, str]], workers: int
+    session: AsyncSession,
+    pairs: list[tuple[int, str, str]],
+    workers: int,
+    *,
+    on_result: Callable[[SourceResult], None] | None = None,
+    on_phase: Callable[[str], None] | None = None,
+    auto_disable_after: int = 0,
 ) -> dict[str, Any]:
     """Полный цикл сбора для источников ``(id, platform, slug)``. Возвращает статистику.
 
@@ -250,7 +321,9 @@ async def collect(
     используется только после опроса, для короткой записи результата.
     """
     started = time.monotonic()
-    results = await asyncio.to_thread(fetch_sources, pairs, workers)
+    results = await asyncio.to_thread(fetch_sources, pairs, workers, on_result)
+    if on_phase is not None:
+        on_phase("saving")
     await _retain_previous_details(session, results)
     picked = await asyncio.to_thread(pick, results)
     sources = list(
@@ -259,16 +332,19 @@ async def collect(
         ).all()
     )
     seen_at = datetime.now(UTC)
-    written = await save(session, sources, results, picked, seen_at)
-    errors = [f"{r.platform}:{r.slug} — {r.error}" for r in results if r.state == "error"]
+    written = await save(
+        session, sources, results, picked, seen_at, auto_disable_after=auto_disable_after
+    )
+    items = error_items(results, sources)
     return {
         "sources": len(results),
         "ok": sum(r.state == "ok" for r in results),
         "empty": sum(r.state == "empty" for r in results),
-        "failed": len(errors),
+        "failed": len(items),
         "fetched": sum(len(r.jobs) for r in results),
         "selected": len(picked),
         **written,
         "seconds": round(time.monotonic() - started, 1),
-        "errors": errors[:_MAX_RUN_ERRORS],
+        "error_kinds": dict(Counter(item["kind"] for item in items)),
+        "error_items": items[:_MAX_RUN_ERRORS],
     }

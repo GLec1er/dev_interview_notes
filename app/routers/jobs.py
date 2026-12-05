@@ -21,6 +21,7 @@ from app.schemas.jobs import (
     ApplicationOut,
     ApplicationUpdate,
     CountryCode,
+    ErrorKind,
     FeedQuery,
     FeedSort,
     FeedView,
@@ -471,6 +472,9 @@ async def admin_sources(
     never: Annotated[bool, Query(description="Только ещё не проверенные")] = False,
     platform: Annotated[str | None, Query(max_length=40)] = None,
     enabled: bool | None = None,
+    kind: Annotated[
+        ErrorKind | None, Query(description="Тип ошибки последней проверки (timeout, forbidden…)")
+    ] = None,
 ):
     return await admin.list_sources(
         session,
@@ -478,6 +482,7 @@ async def admin_sources(
         status="never" if never else last_status,
         platform=platform,
         enabled=enabled,
+        kind=kind,
     )
 
 
@@ -517,7 +522,7 @@ async def admin_update_source(
     dependencies=[_admin_only],
 )
 async def admin_start_run(body: JobRunCreate, current_user: CurrentActiveUser, session: SessionDep):
-    return await admin.start_run(session, current_user, body.source_ids)
+    return admin.run_out(await admin.start_run(session, current_user, body.source_ids))
 
 
 @router.get(
@@ -527,4 +532,4 @@ async def admin_start_run(body: JobRunCreate, current_user: CurrentActiveUser, s
     dependencies=[_admin_only],
 )
 async def admin_get_run(run_id: UUID, session: SessionDep):
-    return await admin.get_run(session, run_id)
+    return admin.run_out(await admin.get_run(session, run_id))

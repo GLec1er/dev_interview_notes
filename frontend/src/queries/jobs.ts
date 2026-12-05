@@ -271,7 +271,7 @@ export const useDeleteSearch = () => {
 
 // ==================== Админка ====================
 
-const runActive = (o?: JobsAdminOverview) => !!o?.runs.some((r) => r.status === 'queued' || r.status === 'running');
+const runActive = (o?: JobsAdminOverview) => !!o?.active_run;
 
 /** Сводка сбора; пока запуск в очереди или идёт — опрашиваем каждые 5 секунд. */
 export const useJobsAdmin = () =>
@@ -281,7 +281,7 @@ export const useJobsAdmin = () =>
     queryFn: async ({ signal }) => (await api.get<JobsAdminOverview>('/admin/jobs', { signal })).data,
   });
 
-export const useJobSources = (filters: { q?: string; status?: string; enabled?: boolean; platform?: string }) =>
+export const useJobSources = (filters: { q?: string; status?: string; enabled?: boolean; platform?: string; kind?: string }) =>
   useQuery({
     queryKey: keys.admin('jobs', { view: 'sources', ...filters }),
     placeholderData: keepPreviousData,

@@ -136,6 +136,16 @@ def parse_posting(page, url, country, workplace, relocation, make_job, today=Non
     )
 
 
+# Пустая подборка: раньше — пустой ItemList, теперь — текст «По этим фильтрам вакансий нет»
+EMPTY_LISTING = re.compile(r"По этим фильтрам вакансий нет|>\s*0 вакансий\s*<", re.I)
+
+
+def is_empty_listing(page):
+    if "ItemList" in page and re.search(r'"itemListElement"\s*:\s*\[\s*\]', page):
+        return True
+    return bool(EMPTY_LISTING.search(page))
+
+
 def fetch(slug, make_job, get_text, title_ok):
     if slug != "itrelocate":
         raise ValueError("Источник ITRelocate поддерживает идентификатор itrelocate")
@@ -153,7 +163,7 @@ def fetch(slug, make_job, get_text, title_ok):
             page = get(section if number == 1 else f"{section}?page={number}")
             rows = ROW.findall(page)
             if not rows:
-                if "ItemList" in page and re.search(r'"itemListElement"\s*:\s*\[\s*\]', page):
+                if is_empty_listing(page):
                     break
                 raise ValueError(f"ITRelocate: каталог не распознан ({section})")
             for path, body in rows:

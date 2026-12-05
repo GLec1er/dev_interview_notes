@@ -4179,6 +4179,38 @@ export interface components {
             /** Workplace */
             workplace: string | null;
         };
+        /** JobErrorKindOut */
+        JobErrorKindOut: {
+            /**
+             * Count
+             * @description Включённых источников с такой ошибкой сейчас
+             * @default 0
+             */
+            count: number;
+            /**
+             * Hint
+             * @description Что это значит и что делать
+             */
+            hint: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "timeout" | "rate_limited" | "forbidden" | "not_found" | "bad_request" | "empty" | "server_error" | "ssl" | "network" | "parser" | "other";
+            /** Label */
+            label: string;
+            /**
+             * Persistent
+             * @description Считается для автовыключения источника
+             */
+            persistent: boolean;
+            /**
+             * Side
+             * @description site — мешает сайт, ours — правим мы, temporary — обычно проходит само
+             * @enum {string}
+             */
+            side: "site" | "ours" | "temporary";
+        };
         /** JobListItem */
         JobListItem: {
             /** Application Id */
@@ -4334,6 +4366,40 @@ export interface components {
              */
             source_ids?: number[] | null;
         };
+        /** JobRunErrorGroup */
+        JobRunErrorGroup: {
+            /** Count */
+            count: number;
+            /** Hint */
+            hint: string;
+            /** Items */
+            items: components["schemas"]["JobRunErrorItem"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "timeout" | "rate_limited" | "forbidden" | "not_found" | "bad_request" | "empty" | "server_error" | "ssl" | "network" | "parser" | "other";
+            /** Label */
+            label: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "site" | "ours" | "temporary";
+        };
+        /** JobRunErrorItem */
+        JobRunErrorItem: {
+            /** Company */
+            company?: string | null;
+            /** Error */
+            error: string;
+            /** Platform */
+            platform: string;
+            /** Slug */
+            slug: string;
+            /** Source Id */
+            source_id?: number | null;
+        };
         /** JobRunOut */
         JobRunOut: {
             /**
@@ -4343,15 +4409,37 @@ export interface components {
             created_at: string;
             /** Error */
             error: string | null;
+            /**
+             * Error Groups
+             * @description Ошибки источников, сгруппированные по типу
+             */
+            error_groups?: components["schemas"]["JobRunErrorGroup"][];
             /** Finished At */
             finished_at: string | null;
+            /**
+             * Heartbeat At
+             * @description Последняя отметка жизни идущего сбора
+             */
+            heartbeat_at?: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** @description Ход сбора: пишется воркером каждые несколько секунд */
+            progress?: components["schemas"]["JobRunProgress"] | null;
+            /**
+             * Retry Of
+             * @description Повтор запуска, прерванного перезапуском воркера
+             */
+            retry_of?: string | null;
             /** Source Ids */
             source_ids: number[] | null;
+            /**
+             * Stalled
+             * @description Идущий сбор давно не отмечался: почему он будет помечен ошибкой
+             */
+            stalled?: string | null;
             /** Started At */
             started_at: string | null;
             /** Stats */
@@ -4369,6 +4457,50 @@ export interface components {
              */
             trigger: "schedule" | "manual";
         };
+        /** JobRunProgress */
+        JobRunProgress: {
+            /**
+             * Done
+             * @default 0
+             */
+            done: number;
+            /**
+             * Empty
+             * @default 0
+             */
+            empty: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Last
+             * @description Последний опрошенный источник
+             */
+            last?: string | null;
+            /**
+             * Ok
+             * @default 0
+             */
+            ok: number;
+            /**
+             * Phase
+             * @default fetching
+             * @enum {string}
+             */
+            phase: "fetching" | "saving";
+            /**
+             * Seconds
+             * @default 0
+             */
+            seconds: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
         /** JobSourceCreate */
         JobSourceCreate: {
             /** Careers Url */
@@ -4384,6 +4516,11 @@ export interface components {
         };
         /** JobSourceOut */
         JobSourceOut: {
+            /**
+             * Auto Disabled At
+             * @description Когда сборщик сам выключил источник после серии ошибок
+             */
+            auto_disabled_at: string | null;
             /** Careers Url */
             careers_url: string | null;
             /** Catalog */
@@ -4392,6 +4529,16 @@ export interface components {
             company: string;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Error Kind
+             * @description Тип ошибки последней проверки (подписи и советы — JobsAdminOverview.error_kinds).
+             */
+            readonly error_kind: ("timeout" | "rate_limited" | "forbidden" | "not_found" | "bad_request" | "empty" | "server_error" | "ssl" | "network" | "parser" | "other") | null;
+            /**
+             * Fail Streak
+             * @description Сколько проверок подряд закончились ошибкой
+             */
+            fail_streak: number;
             /** Id */
             id: number;
             /** Jobs Count */
@@ -4432,9 +4579,26 @@ export interface components {
         };
         /** JobsAdminOverview */
         JobsAdminOverview: {
+            /** @description Запуск в очереди или идущий */
+            active_run: components["schemas"]["JobRunOut"] | null;
+            /**
+             * Auto Disable After
+             * @description Ошибок подряд до автовыключения; 0 — выкл.
+             */
+            auto_disable_after: number;
+            /**
+             * Error Kinds
+             * @description Все типы ошибок с числом включённых источников, упавших с ними
+             */
+            error_kinds: components["schemas"]["JobErrorKindOut"][];
             /** Interval Hours */
             interval_hours: number;
-            /** Next Scheduled At */
+            /** @description Последний успешный полный сбор */
+            last_success: components["schemas"]["JobRunOut"] | null;
+            /**
+             * Next Scheduled At
+             * @description Следующий плановый; None — расписание выключено или полных сборов ещё не было
+             */
             next_scheduled_at: string | null;
             /** Platforms */
             platforms: string[];
@@ -4442,10 +4606,25 @@ export interface components {
             postings_open: number;
             /** Runs */
             runs: components["schemas"]["JobRunOut"][];
+            /**
+             * Schedule Enabled
+             * @description Плановый сбор включён (JOBS_SCHEDULE_ENABLED)
+             */
+            schedule_enabled: boolean;
+            /**
+             * Sources Auto Disabled
+             * @description Выключены сборщиком после серии ошибок
+             */
+            sources_auto_disabled: number;
             /** Sources Enabled */
             sources_enabled: number;
             /** Sources Failing */
             sources_failing: number;
+            /**
+             * Sources Manual
+             * @description Компании без автосбора (только ссылка)
+             */
+            sources_manual: number;
             /** Sources Total */
             sources_total: number;
         };
@@ -7168,6 +7347,8 @@ export interface operations {
                 never?: boolean;
                 platform?: string | null;
                 enabled?: boolean | null;
+                /** @description Тип ошибки последней проверки (timeout, forbidden…) */
+                kind?: ("timeout" | "rate_limited" | "forbidden" | "not_found" | "bad_request" | "empty" | "server_error" | "ssl" | "network" | "parser" | "other") | null;
             };
             header?: never;
             path?: never;

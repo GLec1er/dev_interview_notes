@@ -86,6 +86,12 @@ class JobSource(Base):
     moved_to: Mapped[str | None] = mapped_column(String(240), nullable=True)
     last_checked_at: Mapped[datetime | None] = _ts(nullable=True)
     last_ok_at: Mapped[datetime | None] = _ts(nullable=True)
+    # Сколько проверок подряд закончились ошибкой (0 — последняя прошла)
+    fail_streak: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    # Сборщик сам выключил источник после JOBS_AUTO_DISABLE_AFTER ошибок подряд
+    auto_disabled_at: Mapped[datetime | None] = _ts(nullable=True)
     jobs_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = _ts(server_default=func.now(), nullable=False)
 

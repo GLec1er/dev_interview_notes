@@ -13,6 +13,11 @@ class JobsSettings(BaseSettings):
     worker_poll_seconds: int = Field(default=60, ge=5, alias="JOBS_WORKER_POLL_SECONDS")
     # Запуск в running дольше этого срока (упал контейнер) считается неудачным
     run_timeout_minutes: int = Field(default=120, ge=10, alias="JOBS_RUN_TIMEOUT_MINUTES")
+    # Идущий сбор отмечается в базе каждые несколько секунд; молчит дольше — воркер умер
+    run_heartbeat_minutes: int = Field(default=10, ge=2, alias="JOBS_RUN_HEARTBEAT_MINUTES")
+    # После стольких ошибок подряд «постоянного» типа (403, 404, сертификат…) источник
+    # выключается, его вакансии остаются. 0 — не выключать
+    auto_disable_after: int = Field(default=6, ge=0, alias="JOBS_AUTO_DISABLE_AFTER")
     schedule_enabled: bool = Field(default=True, alias="JOBS_SCHEDULE_ENABLED")
 
     model_config = SettingsConfigDict(
