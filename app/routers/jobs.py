@@ -37,6 +37,8 @@ from app.schemas.jobs import (
     JobSourceUpdate,
     LetterAIOut,
     LetterAIRequest,
+    MatchProfile,
+    MatchProfileOut,
     MoveAxis,
     PreferencesOut,
     PreferencesUpdate,
@@ -57,6 +59,7 @@ from app.schemas.jobs import (
 from app.services.auth import CurrentActiveUser
 from app.services.billing.access import require_feature
 from app.services.jobs import admin, applications, feed, prepare, resumes, searches
+from app.services.jobs import profile as match_profile
 
 router = APIRouter(prefix=settings.app.api_prefix, tags=["Jobs"])
 
@@ -100,6 +103,9 @@ async def list_jobs(
     move_axis: Annotated[MoveAxis | None, Query(description="Для view=move")] = None,
     currency: Annotated[str | None, Query(pattern=r"^[A-Z]{3}$", description="Для view=fx")] = None,
     sort: FeedSort = "score",
+    personal: Annotated[
+        bool, Query(description="Применить ответы подбора пользователя (GET /jobs/profile)")
+    ] = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
 ):
@@ -117,6 +123,7 @@ async def list_jobs(
         move_axis=move_axis,
         currency=currency,
         sort=sort,
+        personal=personal,
     )
     filters = feed.FeedFilters.from_query(
         query, min_match=min_match, new_only=new_only, show_hidden=show_hidden
@@ -132,6 +139,32 @@ async def list_jobs(
 )
 async def jobs_meta(current_user: CurrentActiveUser, session: SessionDep):
     return await feed.meta(session, current_user)
+
+
+@router.get(
+    "/jobs/profile",
+    response_model=MatchProfileOut,
+    description=(
+        "Ответы подбора: страны и регионы, формат, направления. `onboarded=false` — "
+        "пользователь ещё не проходил знакомство с разделом"
+    ),
+    dependencies=[_feed],
+)
+async def get_profile(current_user: CurrentActiveUser, session: SessionDep):
+    return await match_profile.get_profile(session, current_user)
+
+
+@router.put(
+    "/jobs/profile",
+    response_model=MatchProfileOut,
+    description=(
+        "Сохранить ответы подбора; лента применяет их при `personal=true`. "
+        "Пустые ответы — «просто покажите вакансии»"
+    ),
+    dependencies=[_feed],
+)
+async def save_profile(body: MatchProfile, current_user: CurrentActiveUser, session: SessionDep):
+    return await match_profile.save_profile(session, current_user, body)
 
 
 @router.get(

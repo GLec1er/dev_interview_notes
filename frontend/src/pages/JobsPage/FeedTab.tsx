@@ -3,6 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import {
   Alert,
   Autocomplete,
+  Badge,
   Box,
   Button,
   Checkbox,
@@ -22,16 +23,17 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { HelpOutline, WorkOutline } from '@mui/icons-material';
-import { EmptyState, FilterBar, SearchInput } from '../../components/ui';
-import { FEED_PAGE, useJobsFeed, useJobsMeta } from '../../queries/jobs';
+import { AutoAwesomeOutlined, ExpandLess, ExpandMore, HelpOutline, Tune, WorkOutline } from '@mui/icons-material';
+import { EmptyState, SearchInput } from '../../components/ui';
+import { FEED_PAGE, useJobsFeed, useJobsMeta, useMatchProfile } from '../../queries/jobs';
 import { radius, useTokens } from '../../theme/tokens';
-import type { FeedSort, FeedView, JobFilters, MoveAxis } from '../../types/jobs';
+import type { FeedSort, FeedView, JobFilters, MatchProfile, MoveAxis } from '../../types/jobs';
 import { useJobFilters } from './filters';
 import { CountryMap } from './CountryMap';
-import { DEFAULT_FILTERS, REGIONS, ROLES, WORKPLACES, activeFilterCount, dateTime, vacancies } from './format';
+import { DEFAULT_FILTERS, REGIONS, ROLES, WORKPLACES, activeFilterCount, dateTime, isProfileEmpty, profileSummary, vacancies } from './format';
 import { JobCard } from './JobCard';
 import { Searches } from './Searches';
+import { ToggleChip } from './ToggleChip';
 
 const VIEWS: { value: FeedView; label: string; hint: string }[] = [
   { value: 'all', label: 'Все', hint: '' },
@@ -101,21 +103,89 @@ const HowPicked = () => {
 };
 
 const SORTS: { value: FeedSort; label: string }[] = [
-  { value: 'score', label: 'По score' },
   { value: 'match', label: 'По совпадению с резюме' },
+  { value: 'score', label: 'По score' },
   { value: 'new', label: 'Сначала новые' },
 ];
+
+/** Строка над лентой: почему показано именно это, и как поменять или сбросить подбор. */
+const PickBanner = ({
+  personal,
+  profile,
+  hasResume,
+  onReset,
+  onRestore,
+}: {
+  personal: boolean;
+  profile: MatchProfile | undefined;
+  hasResume: boolean;
+  onReset: () => void;
+  onRestore: () => void;
+}) => {
+  const { c } = useTokens();
+  const summary = profile ? profileSummary(profile) : '';
+  const answered = !!profile && !isProfileEmpty(profile);
+  const picked = personal && (answered || hasResume);
+  const text = !personal
+    ? 'Показаны все вакансии, без вашего подбора.'
+    : answered
+      ? `Подобрано под ${hasResume ? 'ваше резюме и ответы' : 'ваши ответы'}: ${summary}`
+      : hasResume
+        ? 'Сверху — вакансии, которые лучше всего совпадают с вашим резюме.'
+        : 'Подбора пока нет: загрузите резюме и ответьте на три вопроса — сверху окажутся подходящие вакансии.';
+  return (
+    <Box
+      role="status"
+      aria-label="Подбор"
+      sx={{
+        display: 'flex',
+        flexDirection: { xs: 'column', md: 'row' },
+        gap: 1.5,
+        alignItems: { md: 'center' },
+        justifyContent: 'space-between',
+        p: 2,
+        borderRadius: `${radius.md}px`,
+        border: `1px solid ${picked ? c.accent : c.border}`,
+        backgroundColor: picked ? c.accentSoft : c.surface2,
+      }}
+    >
+      <Stack direction="row" spacing={1.25} alignItems="flex-start" sx={{ minWidth: 0 }}>
+        <AutoAwesomeOutlined sx={{ color: picked ? c.accent : 'text.secondary', mt: '2px' }} fontSize="small" />
+        <Typography variant="body2" sx={{ fontWeight: picked ? 600 : 400 }}>
+          {text}
+        </Typography>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+        <Button size="small" variant={picked ? 'outlined' : 'contained'} component={RouterLink} to="/jobs/setup">
+          {answered ? 'Изменить подбор' : 'Настроить подбор'}
+        </Button>
+        {personal && answered && (
+          <Button size="small" color="inherit" onClick={onReset}>
+            Сбросить подбор
+          </Button>
+        )}
+        {!personal && (
+          <Button size="small" color="inherit" onClick={onRestore}>
+            Вернуть подбор
+          </Button>
+        )}
+      </Stack>
+    </Box>
+  );
+};
 
 export const FeedTab = () => {
   const [filters, setFilters] = useJobFilters();
   const [q, setQ] = useState(filters.q);
   const meta = useJobsMeta();
+  const profile = useMatchProfile();
   // Страница сбрасывается на первую при любой смене фильтров
   const filtersKey = JSON.stringify(filters);
   const [paging, setPaging] = useState({ key: filtersKey, page: 1 });
   const page = paging.key === filtersKey ? paging.page : 1;
   const feed = useJobsFeed(filters, page);
   const [howOpen, setHowOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const listTop = useRef<HTMLDivElement>(null);
   const set = <K extends keyof JobFilters>(key: K, value: JobFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
 
@@ -139,37 +209,172 @@ export const FeedTab = () => {
   const companies = meta.data?.companies ?? [];
   const currencies = meta.data?.currencies ?? [];
   const hint = VIEWS.find((v) => v.value === filters.view)?.hint;
+  const answered = !!profile.data && !isProfileEmpty(profile.data);
+  // Быстрые фильтры (новые, с зарплатой) видны всегда — не считаем их в «Ещё фильтры»
+  const more = activeFilterCount(filters) - Number(filters.new_only) - Number(filters.with_salary) + Number(filters.view !== 'all');
+  // Без резюме сервер сортирует по score — так и показываем
+  const sort = !hasResume && filters.sort === 'match' ? 'score' : filters.sort;
+  const resetFilters = () => {
+    setQ('');
+    setFilters((f) => ({ ...DEFAULT_FILTERS, personal: f.personal, sort: f.sort }));
+  };
 
   return (
     <Stack spacing={2.5}>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>
-        <ToggleButtonGroup
-          exclusive
-          size="small"
-          color="primary"
-          aria-label="Подборка"
-          value={filters.view}
-          onChange={(_, v: FeedView | null) => v && setFilters((f) => ({ ...f, view: v, move_axis: '', currency: '' }))}
-        >
-          {VIEWS.map((v) => (
-            <ToggleButton key={v.value} value={v.value} sx={{ px: 1.75 }}>
-              {v.label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        <Searches
-          filters={filters}
-          onApply={(f) => {
-            setQ(f.q);
-            setFilters(f);
-          }}
+      {/* Ждём резюме и ответы, чтобы строка подбора не мигала неверным текстом */}
+      {meta.data && !profile.isPending ? (
+        <PickBanner
+          personal={filters.personal}
+          profile={profile.data}
+          hasResume={hasResume}
+          onReset={() => setFilters((f) => ({ ...f, personal: false, sort: 'score' }))}
+          onRestore={() => setFilters((f) => ({ ...f, personal: true, sort: 'match' }))}
         />
-      </Stack>
-      {hint && (
-        <Typography variant="body2" color="text.secondary">
-          {hint}
-        </Typography>
+      ) : (
+        <Skeleton variant="rounded" height={68} />
       )}
+
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'center' }} useFlexGap flexWrap="wrap">
+        <Box sx={{ flex: { md: '1 1 260px' }, minWidth: 0, maxWidth: { md: 420 } }}>
+          <SearchInput value={q} onChange={setQ} placeholder="Название, компания, город" maxLength={200} />
+        </Box>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+          <ToggleChip label="Новые за 3 дня" on={filters.new_only} onClick={() => set('new_only', !filters.new_only)} />
+          <ToggleChip label="С зарплатой" on={filters.with_salary} onClick={() => set('with_salary', !filters.with_salary)} />
+          <Badge badgeContent={more} color="primary">
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<Tune fontSize="small" />}
+              endIcon={moreOpen ? <ExpandLess /> : <ExpandMore />}
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              Ещё фильтры
+            </Button>
+          </Badge>
+        </Stack>
+        <FormControl size="small" sx={{ minWidth: 220, ml: { md: 'auto' } }}>
+          <InputLabel id="jobs-sort">Сортировка</InputLabel>
+          <Select labelId="jobs-sort" label="Сортировка" value={sort} onChange={(e) => set('sort', e.target.value as FeedSort)}>
+            {SORTS.filter((s) => s.value !== 'match' || hasResume).map((s) => (
+              <MenuItem key={s.value} value={s.value}>
+                {s.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
+
+      <Collapse in={moreOpen}>
+        <Stack
+          spacing={2}
+          role="group"
+          aria-label="Ещё фильтры"
+          sx={{ p: 2, borderRadius: `${radius.md}px`, border: 1, borderColor: 'divider' }}
+        >
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              color="primary"
+              aria-label="Подборка"
+              value={filters.view}
+              onChange={(_, v: FeedView | null) => v && setFilters((f) => ({ ...f, view: v, move_axis: '', currency: '' }))}
+            >
+              {VIEWS.map((v) => (
+                <ToggleButton key={v.value} value={v.value} sx={{ px: 1.75 }}>
+                  {v.label}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            <Searches
+              filters={filters}
+              onApply={(f) => {
+                setQ(f.q);
+                setFilters(f);
+              }}
+            />
+          </Stack>
+          {hint && (
+            <Typography variant="body2" color="text.secondary">
+              {hint}
+            </Typography>
+          )}
+          <Stack direction="row" spacing={1.5} useFlexGap flexWrap="wrap" alignItems="center">
+            {filters.view === 'move' && (
+              <FormControl size="small" sx={{ minWidth: 160 }}>
+                <InputLabel id="jobs-axis">Поддержка</InputLabel>
+                <Select labelId="jobs-axis" label="Поддержка" value={filters.move_axis} onChange={(e) => set('move_axis', e.target.value as MoveAxis | '')}>
+                  <MenuItem value="">любая</MenuItem>
+                  <MenuItem value="visa">Визовая</MenuItem>
+                  <MenuItem value="relocation">Переезд</MenuItem>
+                </Select>
+              </FormControl>
+            )}
+            {filters.view === 'fx' && (
+              <FormControl size="small" sx={{ minWidth: 140 }}>
+                <InputLabel id="jobs-currency">Валюта</InputLabel>
+                <Select labelId="jobs-currency" label="Валюта" value={filters.currency} onChange={(e) => set('currency', e.target.value)}>
+                  <MenuItem value="">любая</MenuItem>
+                  {currencies.map((c) => (
+                    <MenuItem key={c.currency} value={c.currency}>
+                      {c.currency} ({c.count})
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+            <MultiSelect label="Регион" value={filters.regions} options={REGIONS} onChange={(v) => set('regions', v)} />
+            <MultiSelect label="Формат" value={filters.workplace} options={WORKPLACES} onChange={(v) => set('workplace', v)} />
+            <MultiSelect label="Направление" value={filters.roles} options={ROLES} onChange={(v) => set('roles', v)} />
+            <Autocomplete
+              multiple
+              size="small"
+              limitTags={1}
+              options={companies.map((c) => c.company)}
+              value={filters.companies}
+              onChange={(_, v) => set('companies', v)}
+              getOptionLabel={(name) => {
+                const n = companies.find((c) => c.company === name)?.count;
+                return n ? `${name} (${n})` : name;
+              }}
+              renderInput={(params) => <TextField {...params} label="Компании" />}
+              sx={{ minWidth: 200 }}
+            />
+            <FormControl size="small" sx={{ minWidth: 120 }}>
+              <InputLabel id="jobs-score">Score от</InputLabel>
+              <Select labelId="jobs-score" label="Score от" value={filters.min_score} onChange={(e) => set('min_score', Number(e.target.value))}>
+                {[0, 20, 30, 40, 50, 60].map((v) => (
+                  <MenuItem key={v} value={v}>
+                    {v || 'любой'}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            {hasResume && (
+              <FormControl size="small" sx={{ minWidth: 150 }}>
+                <InputLabel id="jobs-match">Совпадение от</InputLabel>
+                <Select labelId="jobs-match" label="Совпадение от" value={filters.min_match} onChange={(e) => set('min_match', Number(e.target.value))}>
+                  {[0, 30, 50, 70, 90].map((v) => (
+                    <MenuItem key={v} value={v}>
+                      {v ? `${v}%` : 'любое'}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+            <FormControlLabel control={<Checkbox size="small" checked={filters.mobility} onChange={(e) => set('mobility', e.target.checked)} />} label="Виза или релокация" />
+            <FormControlLabel control={<Checkbox size="small" checked={filters.show_hidden} onChange={(e) => set('show_hidden', e.target.checked)} />} label="Скрытые" />
+          </Stack>
+          {filters.personal && answered && (
+            <Typography variant="caption" color="text.secondary">
+              Фильтры сужают ваш подбор. Чтобы искать по всем вакансиям, нажмите «Сбросить подбор».
+            </Typography>
+          )}
+        </Stack>
+      </Collapse>
+
       {feed.data ? (
         <CountryMap
           counts={feed.data.countries}
@@ -181,106 +386,23 @@ export const FeedTab = () => {
       ) : (
         <Skeleton variant="rounded" height={120} />
       )}
-      <FilterBar
-        activeCount={activeFilterCount(filters)}
-        onReset={() => {
-          setQ('');
-          setFilters({ ...DEFAULT_FILTERS, view: filters.view, sort: filters.sort });
-        }}
-        leading={<SearchInput value={q} onChange={setQ} placeholder="Название, компания, город" maxLength={200} />}
-      >
-        {filters.view === 'move' && (
-          <FormControl size="small" sx={{ minWidth: 160 }}>
-            <InputLabel id="jobs-axis">Поддержка</InputLabel>
-            <Select labelId="jobs-axis" label="Поддержка" value={filters.move_axis} onChange={(e) => set('move_axis', e.target.value as MoveAxis | '')}>
-              <MenuItem value="">любая</MenuItem>
-              <MenuItem value="visa">Визовая</MenuItem>
-              <MenuItem value="relocation">Переезд</MenuItem>
-            </Select>
-          </FormControl>
-        )}
-        {filters.view === 'fx' && (
-          <FormControl size="small" sx={{ minWidth: 140 }}>
-            <InputLabel id="jobs-currency">Валюта</InputLabel>
-            <Select labelId="jobs-currency" label="Валюта" value={filters.currency} onChange={(e) => set('currency', e.target.value)}>
-              <MenuItem value="">любая</MenuItem>
-              {currencies.map((c) => (
-                <MenuItem key={c.currency} value={c.currency}>
-                  {c.currency} ({c.count})
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        )}
-        <MultiSelect label="Регион" value={filters.regions} options={REGIONS} onChange={(v) => set('regions', v)} />
-        <MultiSelect label="Формат" value={filters.workplace} options={WORKPLACES} onChange={(v) => set('workplace', v)} />
-        <MultiSelect label="Направление" value={filters.roles} options={ROLES} onChange={(v) => set('roles', v)} />
-        <Autocomplete
-          multiple
-          size="small"
-          limitTags={1}
-          options={companies.map((c) => c.company)}
-          value={filters.companies}
-          onChange={(_, v) => set('companies', v)}
-          getOptionLabel={(name) => {
-            const n = companies.find((c) => c.company === name)?.count;
-            return n ? `${name} (${n})` : name;
-          }}
-          renderInput={(params) => <TextField {...params} label="Компании" />}
-          sx={{ minWidth: 200 }}
-        />
-        <FormControl size="small" sx={{ minWidth: 120 }}>
-          <InputLabel id="jobs-score">Score от</InputLabel>
-          <Select labelId="jobs-score" label="Score от" value={filters.min_score} onChange={(e) => set('min_score', Number(e.target.value))}>
-            {[0, 20, 30, 40, 50, 60].map((v) => (
-              <MenuItem key={v} value={v}>
-                {v || 'любой'}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        {hasResume && (
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel id="jobs-match">Совпадение от</InputLabel>
-            <Select labelId="jobs-match" label="Совпадение от" value={filters.min_match} onChange={(e) => set('min_match', Number(e.target.value))}>
-              {[0, 30, 50, 70, 90].map((v) => (
-                <MenuItem key={v} value={v}>
-                  {v ? `${v}%` : 'любое'}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        )}
-        <FormControlLabel control={<Checkbox size="small" checked={filters.with_salary} onChange={(e) => set('with_salary', e.target.checked)} />} label="С зарплатой" />
-        <FormControlLabel control={<Checkbox size="small" checked={filters.mobility} onChange={(e) => set('mobility', e.target.checked)} />} label="Виза или релокация" />
-        <FormControlLabel control={<Checkbox size="small" checked={filters.new_only} onChange={(e) => set('new_only', e.target.checked)} />} label="Новые за 3 дня" />
-        <FormControlLabel control={<Checkbox size="small" checked={filters.show_hidden} onChange={(e) => set('show_hidden', e.target.checked)} />} label="Скрытые" />
-      </FilterBar>
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ sm: 'center' }}>
-        <Box ref={listTop} sx={{ scrollMarginTop: 80 }}>
-          <Typography variant="subtitle1" component="p" sx={{ fontWeight: 650 }}>
-            {feed.isPending ? 'Загрузка…' : totalOpen && total !== totalOpen ? `${vacancies(total)} из ${totalOpen.toLocaleString('ru-RU')} подходят под фильтры` : `${vacancies(total)} в ленте`}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {pages > 1 && `Страница ${page} из ${pages} · `}
-            {meta.data?.last_collected_at ? `последний сбор ${dateTime(meta.data.last_collected_at)} · ` : ''}
-            <Button size="small" startIcon={<HelpOutline fontSize="small" />} onClick={() => setHowOpen((v) => !v)} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
-              Как отбираются вакансии?
-            </Button>
-          </Typography>
-        </Box>
-        <FormControl size="small" sx={{ minWidth: 220 }}>
-          <InputLabel id="jobs-sort">Сортировка</InputLabel>
-          <Select labelId="jobs-sort" label="Сортировка" value={filters.sort} onChange={(e) => set('sort', e.target.value as FeedSort)}>
-            {SORTS.filter((s) => s.value !== 'match' || hasResume).map((s) => (
-              <MenuItem key={s.value} value={s.value}>
-                {s.label}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-      </Stack>
+      <Box ref={listTop} sx={{ scrollMarginTop: 80 }}>
+        <Typography variant="subtitle1" component="p" sx={{ fontWeight: 650 }}>
+          {feed.isPending
+            ? 'Загрузка…'
+            : totalOpen && total !== totalOpen
+              ? `${vacancies(total)} из ${totalOpen.toLocaleString('ru-RU')} ${filters.personal && answered ? 'подходят под ваш подбор' : 'подходят под фильтры'}`
+              : `${vacancies(total)} в ленте`}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {pages > 1 && `Страница ${page} из ${pages} · `}
+          {meta.data?.last_collected_at ? `последний сбор ${dateTime(meta.data.last_collected_at)} · ` : ''}
+          <Button size="small" startIcon={<HelpOutline fontSize="small" />} onClick={() => setHowOpen((v) => !v)} sx={{ p: 0, minWidth: 0, verticalAlign: 'baseline' }}>
+            Как отбираются вакансии?
+          </Button>
+        </Typography>
+      </Box>
 
       <Collapse in={howOpen} unmountOnExit>
         <HowPicked />
@@ -288,7 +410,7 @@ export const FeedTab = () => {
 
       {meta.data && !hasResume && (
         <Alert severity="info" action={<Button component={RouterLink} to="/jobs/resume" size="small">Загрузить</Button>}>
-          Загрузите резюме (PDF или текст) — у каждой вакансии появится процент совпадения навыков.
+          Загрузите резюме (PDF или текст) — лента отсортируется по совпадению навыков, у каждой вакансии появится процент.
         </Alert>
       )}
 
@@ -302,11 +424,31 @@ export const FeedTab = () => {
       ) : items.length === 0 ? (
         <EmptyState
           icon={<WorkOutline />}
-          title={meta.data?.total_open ? 'Ничего не нашлось' : 'Вакансий пока нет'}
+          title={!totalOpen ? 'Вакансий пока нет' : filters.personal && answered ? 'Под ваш подбор ничего не нашлось' : 'Ничего не нашлось'}
           description={
-            meta.data?.total_open
-              ? 'Попробуйте ослабить фильтры.'
-              : 'Сбор идёт на сервере по расписанию. Админ может запустить его вручную в админке → «Сбор вакансий».'
+            !totalOpen
+              ? 'Сбор идёт на сервере по расписанию. Админ может запустить его вручную в админке → «Сбор вакансий».'
+              : filters.personal && answered
+                ? 'Расширьте ответы — например, добавьте страны или удалёнку — или посмотрите все вакансии.'
+                : 'Попробуйте ослабить фильтры.'
+          }
+          action={
+            totalOpen ? (
+              <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
+                {filters.personal && answered ? (
+                  <>
+                    <Button variant="contained" component={RouterLink} to="/jobs/setup">
+                      Изменить подбор
+                    </Button>
+                    <Button onClick={() => setFilters((f) => ({ ...f, personal: false }))}>Показать все вакансии</Button>
+                  </>
+                ) : (
+                  <Button variant="contained" onClick={resetFilters}>
+                    Сбросить фильтры
+                  </Button>
+                )}
+              </Stack>
+            ) : undefined
           }
         />
       ) : (
@@ -325,6 +467,13 @@ export const FeedTab = () => {
               type === 'page' ? `Страница ${p}${selected ? ', текущая' : ''}` : type === 'next' ? 'Следующая страница' : type === 'previous' ? 'Предыдущая страница' : type === 'first' ? 'Первая страница' : 'Последняя страница'
             }
           />
+        </Box>
+      )}
+      {more + Number(filters.new_only) + Number(filters.with_salary) > 0 && items.length > 0 && (
+        <Box sx={{ textAlign: 'center' }}>
+          <Button size="small" color="inherit" onClick={resetFilters}>
+            Сбросить фильтры
+          </Button>
         </Box>
       )}
     </Stack>

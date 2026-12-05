@@ -267,6 +267,10 @@ class FeedQuery(BaseModel):
     move_axis: MoveAxis | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     sort: FeedSort = "score"
+    personal: bool = Field(
+        default=False,
+        description="Применить ответы подбора (GET /jobs/profile) поверх остальных фильтров",
+    )
 
 
 class QueueFill(FeedQuery):
@@ -431,6 +435,25 @@ class SavedSearchCreate(BaseModel):
         if not value:
             raise ValueError("Название не может быть пустым")
         return value
+
+
+class MatchProfile(BaseModel):
+    """Ответы подбора: где, в каком формате и кем ищет работу пользователь.
+
+    География — «или»: страна из списка, регион из списка (``remote`` — удалёнка откуда
+    угодно). Формат и направления — «или» внутри себя и «и» между собой. Пустой список —
+    «неважно».
+    """
+
+    countries: list[CountryCode] = Field(default=[], max_length=50)
+    regions: list[Region] = []
+    workplace: list[Workplace] = []
+    roles: list[RoleGroup] = []
+
+
+class MatchProfileOut(MatchProfile):
+    onboarded: bool = Field(description="Пользователь прошёл или пропустил знакомство с разделом")
+    updated_at: datetime | None
 
 
 class PreferencesOut(BaseModel):

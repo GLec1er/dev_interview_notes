@@ -145,7 +145,7 @@ async def auto_fill(session: AsyncSession) -> int:
         if "jobs.queue" not in access.features:
             await session.commit()
             continue
-        filters = QueueFill()
+        filters = QueueFill(personal=True)  # без поиска — по ответам подбора
         if pref.search_id is not None:
             search = await session.get(JobSearch, pref.search_id)
             if search is not None:

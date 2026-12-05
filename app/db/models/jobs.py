@@ -280,7 +280,7 @@ class JobSearch(Base):
 
 
 class JobPreference(Base):
-    """Настройки раздела у пользователя: автоподбор очереди раз в день."""
+    """Настройки раздела у пользователя: ответы подбора и автоподбор очереди раз в день."""
 
     __tablename__ = "job_preferences"
 
@@ -293,6 +293,13 @@ class JobPreference(Base):
         PG_UUID(as_uuid=True), ForeignKey("job_searches.id", ondelete="SET NULL"), nullable=True
     )
     last_auto_fill_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Ответы подбора (MatchProfile): страны, регионы, формат, направления; лента применяет
+    # их, если в запросе personal=true
+    profile: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    # Когда пользователь прошёл или пропустил знакомство с разделом; NULL — ещё не видел
+    onboarded_at: Mapped[datetime | None] = _ts(nullable=True)
     updated_at: Mapped[datetime] = _ts(
         server_default=func.now(), onupdate=func.now(), nullable=False
     )

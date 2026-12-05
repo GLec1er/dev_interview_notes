@@ -17,6 +17,8 @@ import type {
   JobSourceInput,
   JobSourcePatch,
   LetterAI,
+  MatchProfile,
+  MatchProfileOut,
   Preferences,
   Queue,
   Resume,
@@ -39,6 +41,7 @@ const jobKeys = {
   prepare: (id: string, resumeId: string | null) => ['jobs', 'prepare', id, resumeId] as const,
   searches: ['jobs', 'searches'] as const,
   preferences: ['jobs', 'preferences'] as const,
+  profile: ['jobs', 'profile'] as const,
   funnel: (filters: object) => ['jobs', 'funnel', filters] as const,
 };
 
@@ -75,6 +78,7 @@ export const feedQuery = (f: JobFilters): FeedQuery => ({
   move_axis: f.view === 'move' && f.move_axis ? f.move_axis : null,
   currency: f.view === 'fx' && f.currency ? f.currency : null,
   sort: f.sort,
+  personal: f.personal,
 });
 
 /** Страница ленты (с 1). Вместе с вакансиями приходят счётчики стран для карты. */
@@ -121,6 +125,26 @@ export const useHideJob = () => {
     mutationFn: async ({ id, hidden }: { id: string; hidden: boolean }) =>
       hidden ? api.post(`/jobs/postings/${id}/hide`) : api.delete(`/jobs/postings/${id}/hide`),
     onSettled: invalidate,
+  });
+};
+
+/** Ответы подбора; onboarded=false — пользователь ещё не проходил знакомство с разделом. */
+export const useMatchProfile = () =>
+  useQuery({
+    queryKey: jobKeys.profile,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => (await api.get<MatchProfileOut>('/jobs/profile', { signal })).data,
+  });
+
+export const useSaveMatchProfile = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: MatchProfile) => (await api.put<MatchProfileOut>('/jobs/profile', data)).data,
+    onSuccess: async (data) => {
+      qc.setQueryData(jobKeys.profile, data);
+      // Лента и очередь с personal=true зависят от ответов
+      await qc.invalidateQueries({ queryKey: ['jobs', 'feed'] });
+    },
   });
 };
 

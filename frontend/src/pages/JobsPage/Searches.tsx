@@ -55,6 +55,7 @@ const fromQuery = (f: FeedQuery): JobFilters => ({
   move_axis: f.move_axis ?? '',
   currency: f.currency ?? '',
   sort: f.sort,
+  personal: f.personal ?? false,
 });
 
 /** Выбор готового или своего поиска, сохранение текущих фильтров. */
@@ -77,7 +78,8 @@ export const Searches = ({
   const choose = (id: string) => {
     setSelected(id);
     const preset = PRESETS.find((p) => p.id === id);
-    if (preset) onApply({ ...DEFAULT_FILTERS, ...preset.filters, sort: filters.sort });
+    // Готовый поиск — вся лента, без ответов подбора
+    if (preset) onApply({ ...DEFAULT_FILTERS, ...preset.filters, personal: false, sort: filters.sort });
     const search = own.find((s) => s.id === id);
     if (search) onApply(fromQuery(search.filters));
   };
@@ -97,10 +99,10 @@ export const Searches = ({
   return (
     <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
       <FormControl size="small" sx={{ minWidth: 260 }}>
-        <InputLabel id="jobs-search">Поиск</InputLabel>
+        <InputLabel id="jobs-search">Сохранённый поиск</InputLabel>
         <Select
           labelId="jobs-search"
-          label="Поиск"
+          label="Сохранённый поиск"
           value={selected}
           onChange={(e) => choose(e.target.value)}
         >

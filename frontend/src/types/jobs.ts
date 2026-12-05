@@ -36,6 +36,8 @@ export type ResumeImport = S['ResumeImportOut'];
 export type SavedSearch = S['SavedSearchOut'];
 export type FeedQuery = S['FeedQuery'];
 export type Preferences = S['PreferencesOut'];
+export type MatchProfile = S['MatchProfile'];
+export type MatchProfileOut = S['MatchProfileOut'];
 export type Funnel = S['FunnelOut'];
 export type CountryCount = S['CountryCount'];
 export type ScorePart = S['ScorePart'];
@@ -69,4 +71,6 @@ export interface JobFilters {
   /** Только для view=fx; '' — любая валюта. */
   currency: string;
   sort: FeedSort;
+  /** Применить ответы подбора (страны, формат, направления) поверх фильтров. */
+  personal: boolean;
 }

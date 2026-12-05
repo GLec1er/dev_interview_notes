@@ -23,7 +23,7 @@ from app.schemas.jobs import (
     QueueOut,
 )
 from app.services.billing.access import DEFAULT_LIMITS, get_access
-from app.services.jobs.feed import FeedFilters, feed_query, primary_resume
+from app.services.jobs.feed import FeedFilters, feed_query, primary_resume, with_profile
 from app.services.jobs.skills import match
 from app.services.jobs.vacpar.itrelocate import canonical_job_url
 
@@ -243,7 +243,7 @@ async def fill_queue(session: AsyncSession, user: User, data: QueueFill) -> Queu
     if free <= 0:
         raise ConflictError(f"Сегодня в очередь уже взято {limit} вакансий — это дневной лимит")
     resume = await primary_resume(session, user.id)
-    filters = FeedFilters.from_query(data)
+    filters = await with_profile(session, user, FeedFilters.from_query(data))
     taken = await _existing_keys(session, user)
     candidates = (
         await session.scalars(

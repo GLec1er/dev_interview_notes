@@ -31,7 +31,7 @@ const AutoQueue = () => {
           </InputLabel>
           {/* displayEmpty + notched: иначе «Вся лента» (пустое значение) не видна */}
           <Select labelId="jobs-auto-search" label="По поиску" displayEmpty notched value={searchId ?? ''} onChange={(e) => change({ auto_queue: true, search_id: e.target.value || null })}>
-            <MenuItem value="">Вся лента</MenuItem>
+            <MenuItem value="">Мой подбор</MenuItem>
             {(searches.data ?? []).map((s) => (
               <MenuItem key={s.id} value={s.id}>
                 {s.name}
@@ -42,7 +42,7 @@ const AutoQueue = () => {
       )}
       {on && (
         <Typography variant="caption" color="text.secondary">
-          {last ? `Последний раз: ${fullDate(last)}` : 'Первый раз — в течение минуты'}. Свои поиски сохраняются в ленте.
+          {last ? `Последний раз: ${fullDate(last)}` : 'Первый раз — в течение минуты'}. «Мой подбор» — ваши ответы и резюме; свои поиски сохраняются в ленте.
         </Typography>
       )}
       {save.isError && <Alert severity="error">{errorText(save.error, 'Не удалось сохранить настройку')}</Alert>}
@@ -102,6 +102,7 @@ export const QueueTab = () => {
   const { limit, used_today: used, items } = queue.data;
   const left = Math.max(0, limit - used);
   const filtered = activeFilterCount(filters) > 0 || !!filters.q;
+  const scope = filtered ? ' по фильтрам ленты' : filters.personal ? ' из подбора' : '';
 
   return (
     <Stack spacing={2.5}>
@@ -114,7 +115,7 @@ export const QueueTab = () => {
             <LinearProgress variant="determinate" value={Math.min(100, (used / Math.max(1, limit)) * 100)} sx={{ mt: 0.75, width: 220, borderRadius: 1 }} />
           </Box>
           <Button variant="contained" startIcon={<PlaylistAddCheck />} disabled={left === 0 || fill.isPending} onClick={() => fill.mutate(filters)}>
-            {left === 0 ? 'Лимит на сегодня исчерпан' : `Добрать ${left} лучших${filtered ? ' по фильтрам ленты' : ''}`}
+            {left === 0 ? 'Лимит на сегодня исчерпан' : `Добрать ${left} лучших${scope}`}
           </Button>
         </Stack>
         <Box sx={{ mt: 1.5 }}>
@@ -131,7 +132,16 @@ export const QueueTab = () => {
           compact
           icon={<PlaylistAddCheck />}
           title="Очередь пуста"
-          description="Добавьте вакансии кнопкой «В очередь» в ленте или доберите лучшие автоматически."
+          description={
+            left
+              ? `Возьмите до ${left} вакансий на сегодня: кнопкой «Добрать» выше или «В очередь» в ленте. Потом откликайтесь по одной.`
+              : 'На сегодня лимит выбран. Завтра очередь можно пополнить снова.'
+          }
+          action={
+            <Button component={RouterLink} to="/jobs" variant="outlined">
+              Открыть вакансии
+            </Button>
+          }
         />
       ) : (
         <Stack spacing={1.5}>

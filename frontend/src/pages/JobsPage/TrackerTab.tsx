@@ -200,7 +200,14 @@ export const TrackerTab = () => {
           compact
           icon={<TimelineOutlined />}
           title={view === 'closed' ? 'Закрытых откликов нет' : 'Трекер пуст'}
-          description="Добавляйте вакансии кнопкой «В трекер» или отмечайте «Я отправил» в очереди."
+          description="Здесь появятся вакансии, на которые вы откликнулись. Отметьте «Я отправил» в очереди или добавьте вакансию кнопкой «В трекер»."
+          action={
+            view === 'closed' ? undefined : (
+              <Button component={RouterLink} to="/jobs/queue" variant="contained">
+                Открыть очередь
+              </Button>
+            )
+          }
         />
       ) : (
         <Stack spacing={1.5}>
