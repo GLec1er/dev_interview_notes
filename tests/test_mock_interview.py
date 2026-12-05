@@ -394,3 +394,22 @@ async def test_unknown_company_or_grade(user_client, session):
         f"/api/v1/companies/{co.id}/mock-interviews", json={"grade": "junior"}
     )
     assert r.status_code == 409
+
+
+async def test_finished_interview_is_frozen(user_client, session):
+    co, _, _ = await setup_company(session)
+    interview = (
+        await user_client.post(
+            f"/api/v1/companies/{co.id}/mock-interviews", json={"grade": "junior"}
+        )
+    ).json()
+    base = f"/api/v1/mock-interviews/{interview['id']}"
+    qid = interview["questions"][0]["question_id"]
+    await user_client.put(f"{base}/questions/{qid}", json={"score": 8, "answered": True})
+    report = (await user_client.post(f"{base}/finish")).json()
+    # после завершения отчёт не меняется: ни итоги, ни продление
+    r = await user_client.put(f"{base}/questions/{qid}", json={"score": 2, "answered": True})
+    assert r.status_code == 409
+    assert (await user_client.post(f"{base}/extend")).status_code == 409
+    again = (await user_client.get(f"{base}/report")).json()
+    assert again["average"] == report["average"]

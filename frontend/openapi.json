@@ -5767,6 +5767,9 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "description": "Лимит продлений исчерпан или собеседование завершено"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5884,6 +5887,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Собеседование уже завершено"
           },
           "422": {
             "content": {

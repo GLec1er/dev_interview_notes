@@ -15,6 +15,8 @@ import { useScoreColors } from './score';
 import { formatElapsed } from './time';
 
 const Q: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
+/** 7.25 → «7,3»: дробные баллы с запятой, как в остальном интерфейсе. */
+const num = (n: number) => n.toFixed(1).replace('.', ',');
 
 const VERDICT: Record<MockVerdict, { title: (grade: string) => string; severity: 'success' | 'warning' | 'error'; bit: string }> = {
   pass: {
@@ -131,16 +133,16 @@ export const MockReportView = ({ interviewId, companyId }: MockReportViewProps) 
       </Typography>
 
       <Alert severity={verdict.severity} sx={{ mb: 3 }}>
-        <b>{verdict.title(grade)}.</b> Средний итог {report.average.toFixed(1).replace('.', ',')} из 10 при пороге {String(report.pass_score).replace('.', ',')}
+        <b>{verdict.title(grade)}.</b> Средний итог {num(report.average)} из 10 при пороге {String(report.pass_score).replace('.', ',')}
         {interview.grade === 'senior' && ', и ни один сложный вопрос не ниже 5'}. Вопрос без ответа считается как 0 — как на настоящем собеседовании.
       </Alert>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: 'repeat(4, minmax(0,1fr))' }, gap: 1.5, mb: 3 }}>
         <StatCard
           label="Средний итог"
-          value={`${report.average.toFixed(1)}/10`}
+          value={`${num(report.average)}/10`}
           color={colors(Math.round(report.average)).fg}
-          hint={`порог ${report.pass_score}`}
+          hint={`порог ${String(report.pass_score).replace('.', ',')}`}
         />
         <StatCard
           label="Отвечено"
@@ -168,10 +170,10 @@ export const MockReportView = ({ interviewId, companyId }: MockReportViewProps) 
           </Typography>
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
             {report.weak_topics.map((t) => (
-              <Chip key={t.topic} size="small" label={`${t.topic} · ${t.average.toFixed(1)}`} sx={{ bgcolor: colors(Math.round(t.average)).bg, color: colors(Math.round(t.average)).fg }} />
+              <Chip key={t.topic} size="small" label={`${t.topic} · ${num(t.average)}`} sx={{ bgcolor: colors(Math.round(t.average)).bg, color: colors(Math.round(t.average)).fg }} />
             ))}
             {report.strong_topics.map((t) => (
-              <Chip key={t.topic} size="small" variant="outlined" label={`${t.topic} · ${t.average.toFixed(1)}`} sx={{ color: c.success, borderColor: c.success }} />
+              <Chip key={t.topic} size="small" variant="outlined" label={`${t.topic} · ${num(t.average)}`} sx={{ color: c.success, borderColor: c.success }} />
             ))}
           </Stack>
           {report.weak_topics.length > 0 && (

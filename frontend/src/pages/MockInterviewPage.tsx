@@ -72,13 +72,16 @@ export const MockInterviewPage = () => {
     await Promise.all(jobs);
   }, [mockId]);
 
+  // после завершения отчёт зафиксирован: итоги на сервер больше не шлём
+  const finished = Boolean(interview?.finished_at);
   const onSessionChange = useCallback(
     (session: InterviewSession) => {
+      if (finished) return;
       queued.current = session;
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => void flush(), SYNC_DELAY_MS);
     },
-    [flush],
+    [flush, finished],
   );
   // уход со страницы: отправляем то, что накопилось
   useEffect(() => () => void flush(), [flush]);

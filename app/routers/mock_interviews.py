@@ -95,6 +95,7 @@ async def get_mock_interview(
         "Итог по вопросу: проверка ИИ (балл сервер считает сам), балл конструктора или "
         "самооценка, время на ответ. Текст ответа не передаётся и не хранится."
     ),
+    responses={409: {"description": "Собеседование уже завершено"}},
     dependencies=[_read_questions],
 )
 async def save_mock_answer(
@@ -111,6 +112,7 @@ async def save_mock_answer(
     "/mock-interviews/{interview_id}/extend",
     response_model=MockInterviewOut,
     description="«Ещё 10 минут» к общему лимиту времени (не больше 30 минут сверху)",
+    responses={409: {"description": "Лимит продлений исчерпан или собеседование завершено"}},
     dependencies=[_read_questions],
 )
 async def extend_mock_interview(

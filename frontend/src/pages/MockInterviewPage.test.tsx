@@ -161,6 +161,28 @@ describe('MockInterviewPage', () => {
   }, 15_000);
 });
 
+describe('MockInterviewPage after finish', () => {
+  it('has no timer, does not sync and points to the report', async () => {
+    const puts: string[] = [];
+    server.use(
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/ai-review/status`, () => HttpResponse.json({ enabled: true, model: 'm', daily_limit: 30, used_today: 0 })),
+      http.get(`${BASE}/mock-interviews/m1`, () => HttpResponse.json({ ...interview, finished_at: '2026-12-05T10:20:00Z' })),
+      http.get(`${BASE}/questions/:id`, ({ params }) => HttpResponse.json(question(String(params.id), 0))),
+      http.put(`${BASE}/mock-interviews/m1/questions/:qid`, ({ params }) => {
+        puts.push(String(params.qid));
+        return HttpResponse.json({}, { status: 409 });
+      }),
+    );
+    wrap(<div />, '/companies/c1/mock/m1/0');
+    expect(await screen.findByText(/Собеседование завершено/)).toBeInTheDocument();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Ваш ответ'), { target: { value: 'ещё раз' } });
+    await new Promise((r) => setTimeout(r, 1800));
+    expect(puts).toEqual([]);
+  });
+});
+
 describe('MockInterviewCard', () => {
   it('shows the composition for the grade, warns about AI checks and starts an interview', async () => {
     const created: unknown[] = [];

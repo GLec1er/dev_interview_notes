@@ -330,7 +330,8 @@ export const InterviewFlow = ({
 
   const showingResults = questionIndex === 'results' && Boolean(session);
   useEffect(() => {
-    if (!showingResults || !session) return;
+    // в собеседовании «как в компании» итог объявляет отчёт: там вердикт по грейду
+    if (!showingResults || !session || mock) return;
     const line = resultsLine(session);
     bitSay(line.text, line.tone);
   }, [showingResults]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -485,7 +486,7 @@ export const InterviewFlow = ({
         >
           Выйти из собеседования
         </Button>
-        {mock ? (
+        {mock?.interview.finished_at ? null : mock ? (
           <InterviewTimer
             currentId={currentQuestion.id}
             mode={mock.interview.timer_mode}
@@ -499,6 +500,20 @@ export const InterviewFlow = ({
           session && <ElapsedTimer startedAt={session.startedAt} />
         )}
       </Stack>
+
+      {mock?.interview.finished_at && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => navigate(`${base}/results`)}>
+              К отчёту
+            </Button>
+          }
+        >
+          Собеседование завершено: можно перечитать ответы, но в отчёт изменения уже не попадут.
+        </Alert>
+      )}
 
       {mock && totalOver && (
         <Alert

@@ -428,11 +428,18 @@ async def get(session: AsyncSession, user: User, interview_id: UUID) -> MockInte
     return await _out(session, await _own(session, user, interview_id))
 
 
+def _ensure_open(interview: MockInterview) -> None:
+    """После завершения отчёт зафиксирован: ни итоги, ни время уже не меняются."""
+    if interview.finished_at is not None:
+        raise ConflictError("Собеседование уже завершено")
+
+
 async def save_answer(
     session: AsyncSession, user: User, interview_id: UUID, question_id: UUID, body: MockAnswerUpdate
 ) -> MockQuestionOut:
     """Итог по вопросу. Проверка ИИ должна быть своей и по этому же вопросу."""
     interview = await _own(session, user, interview_id)
+    _ensure_open(interview)
     item = await session.get(MockInterviewQuestion, (interview.id, question_id))
     if item is None:
         raise NotFoundError("Вопроса нет в этом собеседовании")
@@ -461,6 +468,7 @@ async def save_answer(
 async def extend(session: AsyncSession, user: User, interview_id: UUID) -> MockInterviewOut:
     """«Ещё 10 минут» к общему лимиту, не больше получаса сверху."""
     interview = await _own(session, user, interview_id)
+    _ensure_open(interview)
     if interview.extra_seconds + EXTEND_SECONDS > MAX_EXTRA_SECONDS:
         raise ConflictError("Больше времени добавить нельзя")
     interview.extra_seconds += EXTEND_SECONDS
