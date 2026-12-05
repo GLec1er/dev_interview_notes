@@ -1,0 +1,83 @@
+slug: infra-lb-algorithms-health-checks
+title: "Алгоритмы балансировки, health checks и sticky sessions"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Какие алгоритмы балансировки нагрузки вы знаете и когда какой подходит? Как балансировщик узнаёт, что бэкенд нездоров? Что такое sticky sessions и почему их стараются избегать?"
+hints:
+  - "Представь, что запросы сильно различаются по длительности, а один из бэкендов только что перезапустился и ещё греет кэши. Какой способ раздачи справится лучше простого «по очереди»?"
+  - "1. Round robin и веса, least connections, power of two choices.\n2. Хеширование по ключу и consistent hashing: зачем и сколько ключей переезжает.\n3. Активные и пассивные health checks, пороги, slow start.\n4. Sticky sessions: как реализуются, чем вредят, что делать вместо них."
+answer:
+  - p: "Базовые алгоритмы: round robin (по очереди, с весами), least connections (туда, где меньше активных запросов), random с двумя вариантами (power of two choices) и хеширование по ключу (IP, user id), в том числе consistent hashing, чтобы при изменении числа бэкендов переезжала малая часть ключей. Здоровье бэкендов проверяют активно (балансировщик сам опрашивает `/healthz`) и пассивно (по ошибкам и таймаутам живого трафика). Sticky sessions привязывают клиента к одному бэкенду; это ломает равномерность и отказоустойчивость, поэтому состояние лучше выносить в общее хранилище."
+  - h: "Алгоритмы"
+  - p: |
+      | Алгоритм | Как выбирает | Когда хорош |
+      |---|---|---|
+      | Round robin | по кругу, с весами | запросы примерно одинаковые |
+      | Least connections | меньше активных | длительность сильно разная |
+      | Power of two | лучший из 2 случайных | много LB, нет общего состояния |
+      | Hash по ключу | `hash(key) % N` | нужен один и тот же бэкенд |
+      | Consistent hash | ближайший на кольце | кэши, шардирование |
+  - p: "Round robin не учитывает, что один запрос — 5 мс, а другой — 5 секунд: медленные запросы копятся на одном бэкенде. Least connections выравнивает по текущей нагрузке. Когда балансировщиков много и у каждого своя картина, отлично работает power of two choices: выбрать два случайных бэкенда и отдать запрос менее загруженному — почти так же хорошо, как глобальный минимум, и без «стада», которое кидается на один свободный узел."
+  - h: "Consistent hashing"
+  - p: "Хеширование нужно, когда важно попадать в один и тот же бэкенд: локальный кэш, шард, upstream-кэш nginx. Наивный `hash % N` при добавлении узла перекладывает почти все ключи — кэш холодный целиком. На кольце каждый узел занимает много виртуальных точек, ключ идёт к ближайшей точке по часовой стрелке, и при добавлении четвёртого узла переезжает около четверти ключей:"
+  - code: |
+      import bisect
+      import hashlib
+
+
+      def h(s: str) -> int:
+          return int(hashlib.md5(s.encode()).hexdigest()[:8], 16)
+
+
+      class Ring:
+          def __init__(self, nodes, vnodes=100):
+              self.ring = sorted((h(f"{n}#{i}"), n) for n in nodes for i in range(vnodes))
+              self.keys = [k for k, _ in self.ring]
+
+          def get(self, key: str) -> str:
+              i = bisect.bisect(self.keys, h(key)) % len(self.ring)
+              return self.ring[i][1]
+
+
+      keys = [f"user:{i}" for i in range(10_000)]
+      before = Ring(["a", "b", "c"])
+      after = Ring(["a", "b", "c", "d"])
+      moved = sum(before.get(k) != after.get(k) for k in keys)
+      print(f"ring: moved {moved / len(keys):.0%}")
+
+      mod_moved = sum(h(k) % 3 != h(k) % 4 for k in keys)
+      print(f"mod N: moved {mod_moved / len(keys):.0%}")
+    lang: python
+    runnable: true
+    expect: "ring: moved 22%\nmod N: moved 74%"
+  - h: "Health checks"
+  - diagram: |
+      stateDiagram-v2
+        [*] --> Healthy
+        Healthy --> Unhealthy: 3 проверки подряд упали
+        Unhealthy --> Healthy: 2 проверки подряд успешны
+        Healthy --> Draining: деплой, SIGTERM
+        Draining --> [*]: соединения закрыты
+    caption: "Пороги не дают выкидывать бэкенд из-за одной случайной ошибки и возвращать его после одного удачного ответа."
+  - p: "**Активные** проверки: балансировщик раз в N секунд шлёт запрос на `/healthz` или открывает TCP-соединение. **Пассивные**: балансировщик замечает ошибки и таймауты реального трафика и временно исключает бэкенд (в nginx это `max_fails` и `fail_timeout`, в Envoy — outlier detection). После возвращения в строй полезен slow start: вес растёт постепенно, чтобы холодный бэкенд не получил сразу полную долю. Проверка здоровья должна отражать способность обслуживать трафик, но не тащить за собой все зависимости: если `/healthz` падает при недоступности общей базы, балансировщик выкинет **все** бэкенды разом."
+  - code: |
+      upstream api {
+          least_conn;
+          server 10.0.2.10:8000 max_fails=3 fail_timeout=10s;
+          server 10.0.2.11:8000 max_fails=3 fail_timeout=10s;
+          server 10.0.2.12:8000 backup;     # только если остальные недоступны
+          keepalive 32;
+      }
+    lang: text
+  - h: "Sticky sessions"
+  - p: "Липкость делают по cookie, которую ставит балансировщик, или по хешу IP клиента. Она нужна, когда сервер хранит состояние в памяти: сессии, загрузки по частям, WebSocket-комнаты. Проблемы: нагрузка распределяется неравномерно (тяжёлые клиенты прилипают к одному узлу), при падении или деплое узла все его клиенты теряют состояние, новые поды при автомасштабировании долго стоят пустыми, а хеш по IP за корпоративным NAT отправляет тысячи пользователей на один бэкенд. Лучше делать бэкенды stateless: сессии — в Redis или в подписанном токене, файлы — в объектном хранилище."
+  - warning: "Health check, который всегда отвечает 200 (процесс жив, но пул соединений с базой исчерпан или event loop висит), не защищает ни от чего. И обратное: слишком агрессивный таймаут проверки под нагрузкой выкидывает здоровые, но занятые бэкенды, а нагрузка на оставшиеся растёт — каскадный отказ."
+  - info: "Уточняющие вопросы интервьюера: почему least connections плохо работает при одном балансировщике на много клиентов с долгими соединениями; чем health check балансировщика отличается от liveness и readiness проб Kubernetes; как бэкенд аккуратно выводится из ротации при деплое (draining, readiness false, затем SIGTERM)."
+sources:
+  - https://nginx.org/en/docs/http/ngx_http_upstream_module.html
+  - https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/load_balancing/load_balancers
+  - https://www.envoyproxy.io/docs/envoy/latest/intro/arch_overview/upstream/outlier
+  - https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html
+  - https://www.eecs.harvard.edu/~michaelm/postscripts/handbook2001.pdf

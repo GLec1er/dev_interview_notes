@@ -1,0 +1,76 @@
+slug: infra-k8s-rolling-update
+title: "Rolling update в Kubernetes без 502: maxSurge, readiness и preStop"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Как Deployment выкатывает новую версию? Почему даже при корректно настроенном rolling update во время деплоя клиенты видят единичные 502 и `connection reset`, и как добиться деплоя без ошибок?"
+hints:
+  - "Распиши по времени, что происходит в момент удаления старого пода: когда процесс получает SIGTERM и когда балансировщики узнают, что слать на этот под больше нельзя."
+  - "1. Механика: новый ReplicaSet растёт, старый уменьшается; `maxSurge` и `maxUnavailable`.\n2. Readiness как ворота: старый под удаляется только после готовности нового.\n3. Гонка при завершении: SIGTERM и удаление из endpoints идут параллельно.\n4. Лечение: `preStop` sleep, graceful shutdown, `terminationGracePeriodSeconds`; откат `rollout undo`."
+answer:
+  - p: "При изменении шаблона пода Deployment создаёт новый ReplicaSet и постепенно увеличивает его, уменьшая старый, в рамках `maxSurge` (сколько подов сверх `replicas` можно добавить) и `maxUnavailable` (сколько может быть недоступно). Старый под удаляется только после того, как новый прошёл readiness. Ошибки на деплое обычно дают завершение пода: kubelet шлёт SIGTERM одновременно с тем, как под убирается из endpoints, а kube-proxy и ingress узнают об этом с задержкой и ещё секунду-другую шлют трафик в уже закрывающийся процесс. Лечится `preStop`-паузой, корректным graceful shutdown и запасом `terminationGracePeriodSeconds`."
+  - h: "Механика выкатки"
+  - code: |
+      spec:
+        replicas: 4
+        minReadySeconds: 10             # под должен быть ready 10 с, прежде чем считаться
+        revisionHistoryLimit: 5
+        progressDeadlineSeconds: 300    # не успели — Progressing=False, сигнал для CI
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 25%               # до 5 подов во время выкатки
+            maxUnavailable: 0           # никогда не опускаться ниже 4 готовых
+        template:
+          spec:
+            terminationGracePeriodSeconds: 40
+            containers:
+              - name: api
+                lifecycle:
+                  preStop:
+                    exec: {command: ["sleep", "10"]}   # или sleep-действие (k8s 1.30+)
+    lang: yaml
+  - p: |
+      Выкатка 4 реплик с `maxSurge: 1`, `maxUnavailable: 0`:
+
+      | Шаг | Старые ready | Новые | Всего подов |
+      |---|---|---|---|
+      | 0 | 4 | 0 | 4 |
+      | 1 | 4 | 1 (стартует) | 5 |
+      | 2 | 3 | 1 ready | 4 |
+      | 3 | 3 | 2 (стартует) | 5 |
+      | … | … | … | … |
+      | конец | 0 | 4 | 4 |
+  - h: "Гонка при завершении пода"
+  - diagram: |
+      sequenceDiagram
+        participant API as API-сервер
+        participant K as kubelet
+        participant P as Под (gunicorn)
+        participant LB as kube-proxy / ingress
+        API->>K: под Terminating
+        API->>LB: убрать из EndpointSlice
+        K->>P: preStop: sleep 10
+        Note over LB: 1–3 с на обновление правил
+        LB-->>P: последние запросы ещё приходят
+        K->>P: SIGTERM после preStop
+        P->>P: доделывает активные запросы, выходит
+    caption: "preStop-пауза даёт балансировщикам время перестать слать трафик до того, как процесс начнёт закрываться."
+  - p: "Без `preStop` gunicorn получает SIGTERM сразу, закрывает listening-сокет, а ingress-контроллер ещё несколько сотен миллисекунд шлёт новые соединения на старый IP: клиент получает `connection refused` и 502 от nginx. Отсюда правильный порядок: preStop-пауза (5–15 с), затем SIGTERM, приложение перестаёт принимать новые соединения, доделывает текущие запросы (`--graceful-timeout`), закрывает пул БД и выходит. Сумма `preStop + graceful timeout` должна быть меньше `terminationGracePeriodSeconds`, иначе процесс добьют SIGKILL. Время preStop входит в grace period."
+  - h: "Другие источники ошибок"
+  - p: "- **Readiness проходит слишком рано**: под объявлен готовым до прогрева (кэши, соединения с БД, загрузка модели), и первые запросы получают таймауты. Помогают честный `/readyz` и `minReadySeconds`.\n- **Keep-alive-соединения** от upstream-прокси к старому поду: приложение при завершении должно закрывать idle-соединения и отвечать `Connection: close`.\n- **Несовместимость версий**: на время выкатки одновременно работают старая и новая версии, и схема БД, форматы сообщений в очереди и кэша должны быть совместимы с обеими.\n- **Celery-воркеры**: на SIGTERM делают warm shutdown и доделывают задачи. Для длинных задач grace period нужен большой либо `acks_late` с идемпотентными задачами."
+  - code: |
+      kubectl rollout status deployment/api --timeout=5m   # ждать и вернуть ошибку в CI
+      kubectl rollout history deployment/api
+      kubectl rollout undo deployment/api                  # к предыдущей ревизии
+      kubectl rollout undo deployment/api --to-revision=7
+      kubectl rollout pause deployment/api                 # копить изменения без выкатки
+    lang: bash
+  - warning: "`rollout undo` возвращает только шаблон пода. Миграции БД, изменённые ConfigMap (если на них нет ссылки по имени с версией) и сообщения, уже записанные новой версией, он не откатывает. Поэтому миграции делают обратно совместимыми (expand/contract), а конфиги версионируют."
+  - info: "Уточняющие вопросы интервьюера: что даёт `maxUnavailable: 0` и какова цена (нужны свободные ресурсы под surge-поды); чем стратегия `Recreate` отличается и когда она нужна (одна реплика с RWO-диском); как сделать canary поверх Deployment (Argo Rollouts, два Deployment с весами в ingress); что такое PodDisruptionBudget и почему он не влияет на rolling update."
+sources:
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+  - https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+  - https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/

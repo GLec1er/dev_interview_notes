@@ -1,0 +1,70 @@
+slug: infra-linux-file-descriptors-ulimit
+title: "Файловые дескрипторы и ulimit: откуда берётся «Too many open files»?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое файловый дескриптор? Сервис под нагрузкой начинает падать с `OSError: [Errno 24] Too many open files`. Почему так происходит и как это расследовать и чинить?"
+hints:
+  - "Вспомни, что в Unix скрывается за словом «файл»: что ещё, кроме файлов на диске, процесс открывает и держит, пока обслуживает тысячи клиентов?"
+  - "1. Что такое fd: номер в таблице процесса, что за ним бывает (файлы, сокеты, пайпы).\n2. Лимиты: soft и hard `RLIMIT_NOFILE`, системный `fs.file-max`, где их задают (systemd, Docker).\n3. Диагностика: `/proc/<pid>/fd`, `lsof`, рост числа fd во времени.\n4. Причина: реальная нагрузка или утечка, и как отличить."
+answer:
+  - p: "Файловый дескриптор — небольшое целое число, индекс в таблице открытых файлов процесса. За ним может стоять файл, сокет, пайп, eventfd или epoll: в Linux почти всё ввод-вывод идёт через fd. У процесса есть лимит на число открытых дескрипторов (`RLIMIT_NOFILE`, `ulimit -n`); при его достижении `open`, `socket` и `accept` возвращают `EMFILE`. Лечат двумя способами: поднимают лимит, если нагрузка реальная, и ищут утечку, если число fd растёт без остановки."
+  - h: "Как это устроено"
+  - p: "У каждого процесса есть таблица дескрипторов: номер → ссылка на «открытый файл» ядра (позиция, флаги, inode или сокет). 0, 1, 2 — stdin, stdout, stderr. Новый дескриптор всегда получает наименьший свободный номер. Каждое входящее соединение — это fd после `accept`, каждое исходящее — fd после `socket`, плюс соединения пула к базе, файлы логов и пайпы к подпроцессам. Сервер на 10 000 одновременных клиентов требует больше 10 000 fd."
+  - diagram: |
+      flowchart LR
+        T["Таблица fd процесса<br/>0, 1, 2, 3, 4, 5"] --> F["Открытые файлы ядра<br/>позиция, флаги"]
+        F --> I["inode файла<br/>сокет TCP, пайп"]
+    caption: "Номер fd — ссылка на запись ядра; после fork или dup две ссылки ведут на одну запись."
+  - h: "Лимиты"
+  - p: |-
+      | Лимит | Где смотреть | Кто меняет |
+      |---|---|---|
+      | soft `RLIMIT_NOFILE` | `ulimit -n` | сам процесс, до hard |
+      | hard `RLIMIT_NOFILE` | `ulimit -Hn` | root |
+      | на сервис systemd | `LimitNOFILE=` | unit-файл |
+      | в контейнере | `--ulimit nofile=` | Docker, runtime |
+      | на всю систему | `fs.file-max` | sysctl |
+  - p: "Исторический дефолт soft-лимита — 1024: он рассчитан на `select()`, который не умеет работать с fd ≥ 1024. Лимиты, заданные в `/etc/security/limits.conf`, применяются только к логин-сессиям через PAM, а на сервисы systemd не действуют: для них нужен `LimitNOFILE=` в unit-файле. Текущие лимиты живого процесса видны в `/proc/<pid>/limits`."
+  - h: "Пример"
+  - code: |
+      import errno
+      import resource
+      import socket
+
+      soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+      print("soft <= hard:", hard == resource.RLIM_INFINITY or soft <= hard)
+
+      resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))  # искусственно мало
+      socks = []
+      try:
+          while True:
+              socks.append(socket.socket())   # «утечка»: сокеты не закрываются
+      except OSError as e:
+          print("EMFILE:", e.errno == errno.EMFILE, "-", e.strerror)
+
+      first = socks[0].fileno()
+      for s in socks:
+          s.close()
+      again = socket.socket()
+      print("lowest free fd reused:", again.fileno() == first)
+    lang: python
+    runnable: true
+    expect: "soft <= hard: True\nEMFILE: True - Too many open files\nlowest free fd reused: True"
+  - h: "Как расследовать"
+  - code: |
+      ls /proc/$PID/fd | wc -l                 # сколько fd открыто сейчас
+      grep 'open files' /proc/$PID/limits      # какой лимит у процесса
+      ls -l /proc/$PID/fd | awk '{print $NF}' | sed 's/:.*//' | sort | uniq -c
+      lsof -p $PID | awk '{print $5}' | sort | uniq -c   # TYPE: REG, IPv4, sock
+      ss -tanp | grep "pid=$PID" | awk '{print $1}' | sort | uniq -c  # по состояниям
+    lang: bash
+  - p: "Смотрят на динамику. Если число fd держится на уровне, близком к лимиту, при пиковой нагрузке — лимит просто мал, его поднимают. Если число растёт монотонно и не падает в спокойные часы — утечка: файлы, открытые без `with`, HTTP-клиент, который создаётся на каждый запрос и не закрывается, соединения в `CLOSE_WAIT` (удалённая сторона закрыла, а наш код так и не вызвал `close`)."
+  - warning: "Поднять `LimitNOFILE` до миллиона и забыть — плохой ответ, если причина в утечке: сервис просто упадёт позже, а `CLOSE_WAIT`-соединения продолжат копиться. И наоборот: лимит 1024 для прокси или сервиса с большим пулом соединений — реальное ограничение, которое надо поднимать."
+  - info: "Уточняющие вопросы интервьюера: что такое `O_CLOEXEC` и почему без него подпроцессы наследуют сокеты родителя; чем `EMFILE` (лимит процесса) отличается от `ENFILE` (лимит системы); почему после `accept` при исчерпании fd сервер может уйти в busy-loop; как дескрипторы связаны с портами (не связаны напрямую: лимит портов — отдельная история)."
+sources:
+  - https://man7.org/linux/man-pages/man2/getrlimit.2.html
+  - https://man7.org/linux/man-pages/man2/open.2.html
+  - https://man7.org/linux/man-pages/man5/proc.5.html
+  - https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html

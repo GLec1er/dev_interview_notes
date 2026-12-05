@@ -1,0 +1,48 @@
+slug: infra-docker-networking
+title: "Как устроена сеть в Docker: bridge, host, публикация портов"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Какие сетевые режимы есть у Docker? Как пакет с хоста попадает в контейнер при `-p 8080:8000`? Почему приложение в контейнере не может подключиться к базе по `localhost:5432`, хотя база запущена на той же машине?"
+hints:
+  - "Вспомни, что у каждого контейнера свой сетевой namespace. Что тогда означает `localhost` внутри него и через что контейнер вообще связан с хостом?"
+  - "1. Сетевой namespace и пара veth, мост `docker0`.\n2. Режимы: bridge (по умолчанию), user-defined bridge со встроенным DNS, host, none.\n3. Публикация порта: DNAT в iptables и docker-proxy.\n4. Ловушки: `localhost` в контейнере, bind на 127.0.0.1, обход firewall."
+answer:
+  - p: "У каждого контейнера свой сетевой namespace: свои интерфейсы, маршруты и свой `localhost`. В режиме bridge Docker создаёт пару veth: один конец — `eth0` в контейнере, другой подключён к мосту на хосте (`docker0` или мост пользовательской сети). Контейнер получает приватный IP (например, 172.17.0.2), наружу ходит через NAT (MASQUERADE), а `-p 8080:8000` добавляет правило DNAT: пакеты на порт 8080 хоста переписываются на IP контейнера и порт 8000. `localhost` внутри контейнера — это сам контейнер, а не хост."
+  - h: "Режимы сети"
+  - p: |
+      | Режим | Изоляция | Как найти соседа | Когда |
+      |---|---|---|---|
+      | bridge (default) | своя netns | только по IP | легаси, тесты |
+      | user-defined bridge | своя netns | по имени через DNS | compose, по умолчанию |
+      | host | сеть хоста | localhost | максимум скорости |
+      | none | только lo | никак | изоляция, batch |
+  - p: "**User-defined bridge** (`docker network create app`) отличается от дефолтного `docker0` встроенным DNS-сервером на `127.0.0.11`: контейнеры разрешают друг друга по имени (`postgres:5432`). docker-compose создаёт такую сеть для каждого проекта, поэтому сервисы видят друг друга по имени сервиса. **Host** снимает изоляцию: процесс слушает порты прямо на хосте, NAT нет, `-p` игнорируется. Полезно для высоконагруженных прокси, но возможны конфликты портов. Работает только на Linux; на Docker Desktop host — это Linux-VM."
+  - h: "Путь пакета при публикации порта"
+  - diagram: |
+      flowchart TB
+        C["Клиент → 10.0.0.5:8080"] --> NAT["iptables DNAT на хосте<br/>8080 → 172.18.0.3:8000"]
+        NAT --> BR["мост br-app"]
+        BR --> V["veth-пара"]
+        V --> APP["eth0 контейнера<br/>gunicorn :8000"]
+    caption: "Публикация порта — это правило DNAT плюс маршрут через мост в namespace контейнера."
+  - code: |
+      docker network create app
+      docker run -d --name db --network app postgres:16
+      docker run -d --name api --network app -p 127.0.0.1:8080:8000 myapi
+
+      docker exec api getent hosts db        # 172.18.0.2 db — встроенный DNS
+      sudo iptables -t nat -L DOCKER -n      # DNAT tcp dpt:8080 to:172.18.0.3:8000
+      ip link | grep veth                    # концы veth-пар на хосте
+      docker network inspect app             # подсеть и адреса контейнеров
+    lang: bash
+  - h: "Типичные проблемы"
+  - p: "- **`localhost` в контейнере.** Чтобы достучаться до базы на хосте, используйте `host.docker.internal` (на Linux — добавить `--add-host=host.docker.internal:host-gateway`), а лучше запустите базу контейнером в той же сети и обращайтесь по имени.\n- **Приложение слушает 127.0.0.1.** `uvicorn` по умолчанию биндится на `127.0.0.1`, и тогда DNAT приводит пакет на `eth0`, где никто не слушает: снаружи `connection reset`. Внутри контейнера слушайте `0.0.0.0`.\n- **`-p 5432:5432` открывает порт всему интернету.** Docker пишет свои правила в цепочку `DOCKER` до правил UFW, поэтому firewall на хосте его не закрывает. Публикуйте на `127.0.0.1:5432:5432` или не публикуйте вовсе — соседним контейнерам публикация не нужна.\n- **Пересечение подсетей.** Сеть Docker `172.17.0.0/16` может совпасть с корпоративной сетью или VPN: часть адресов становится недоступна. Подсети меняют в `daemon.json` (`default-address-pools`).\n- **MTU.** В облаке или VPN с MTU 1450 контейнер с MTU 1500 получает «зависающие» TLS-соединения: маленькие пакеты проходят, большие теряются."
+  - warning: "`EXPOSE` в Dockerfile ничего не публикует: это документация и подсказка для `-P`. Доступ снаружи появляется только с `-p` (или `ports:` в compose). А контейнеры одной сети достучатся друг до друга по любому порту и без `EXPOSE`."
+  - info: "Уточняющие вопросы интервьюера: чем `ports` отличается от `expose` в compose; как два контейнера могут разделить один сетевой namespace (`--network container:<name>`, так устроен Pod в Kubernetes); что такое overlay-сеть в Swarm; как посмотреть трафик контейнера (`nsenter -n` + `tcpdump`)."
+sources:
+  - https://docs.docker.com/engine/network/
+  - https://docs.docker.com/engine/network/drivers/bridge/
+  - https://docs.docker.com/engine/network/packet-filtering-firewalls/
+  - https://man7.org/linux/man-pages/man4/veth.4.html

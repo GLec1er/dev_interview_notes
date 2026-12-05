@@ -1,0 +1,41 @@
+slug: infrastructure
+title: Infrastructure for backend engineers
+profession: Backend-разработчик и дата-инженер
+description: От TCP/IP, DNS и TLS до Linux, контейнеров, Kubernetes, деплоя и наблюдаемости.
+steps:
+  - title: Модели и транспорт
+    category: infrastructure
+    questions: [infra-osi-vs-tcpip, infra-tcp-vs-udp, infra-ports-sockets, infra-tcp-handshake-teardown, infra-tcp-retransmits]
+  - title: TCP изнутри
+    category: infrastructure
+    questions: [infra-tcp-time-wait, infra-tcp-flow-congestion-control, infra-tcp-nagle-delayed-ack, infra-ephemeral-port-exhaustion]
+  - title: Адресация и DNS
+    category: infrastructure
+    questions: [infra-cidr-private-ranges, infra-nat, infra-dns-record-types, infra-dns-resolution, infra-dns-ttl-caching]
+  - title: TLS и путь запроса
+    category: infrastructure
+    questions: [infra-tls-handshake, infra-tls-certificate-chain, infra-mtls, infra-open-url-network]
+  - title: Балансировка, прокси и CDN
+    category: infrastructure
+    questions: [infra-lb-l4-vs-l7, infra-lb-algorithms-health-checks, infra-nginx-reverse-proxy, infra-cdn]
+  - title: Сетевая диагностика
+    category: infrastructure
+    questions: [infra-network-debug-tools, infra-debug-refused-vs-timeout]
+  - title: Процессы и ресурсы Linux
+    category: infrastructure
+    questions: [infra-linux-process-vs-thread, infra-linux-signals-graceful-shutdown, infra-linux-file-descriptors-ulimit, infra-linux-permissions, infra-systemd-basics]
+  - title: Память, нагрузка и диагностика Linux
+    category: infrastructure
+    questions: [infra-linux-memory-rss-page-cache, infra-linux-oom-killer, infra-linux-load-average, infra-linux-diagnostics-tools, infra-debug-disk-full]
+  - title: Контейнеры
+    category: infrastructure
+    questions: [infra-container-namespaces-cgroups, infra-docker-layers-cache, infra-docker-multistage-slim, infra-docker-pid1-signals, infra-docker-networking, infra-docker-volumes, infra-docker-compose]
+  - title: Kubernetes
+    category: infrastructure
+    questions: [infra-k8s-core-objects, infra-k8s-configmap-secret, infra-k8s-probes, infra-k8s-requests-limits, infra-k8s-rolling-update, infra-k8s-hpa, infra-k8s-debug-crashloop]
+  - title: CI/CD и выкатка
+    category: infrastructure
+    questions: [infra-ci-pipeline-caching, infra-ci-secrets, infra-deploy-strategies, infra-migrations-in-deploy]
+  - title: Наблюдаемость
+    category: infrastructure
+    questions: [infra-logs-metrics-traces, infra-structured-logging, infra-red-use-methods, infra-prometheus-metric-types, infra-percentiles-vs-averages, infra-sli-slo-error-budget, infra-opentelemetry-context-propagation, infra-debug-latency-spike]

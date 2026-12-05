@@ -26,6 +26,9 @@
 - slug: data-engineering
   name: Data engineering
   description: "Пайплайны данных: моделирование хранилищ, форматы и lakehouse, Spark, Airflow, dbt, Kafka, стриминг, CDC и качество данных"
+- slug: infrastructure
+  name: Infrastructure
+  description: "Сети (TCP/IP, DNS, TLS, балансировка), Linux, контейнеры, Kubernetes, CI/CD и наблюдаемость"
 - slug: web-apis
   name: Web & APIs
   description: "HTTP, проектирование REST API, GraphQL и gRPC, вебхуки, аутентификация и OAuth2, CORS, CSRF и безопасность API"

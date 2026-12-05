@@ -1,0 +1,66 @@
+slug: infra-tls-handshake
+title: "Как устроено TLS-рукопожатие и чем TLS 1.3 отличается от 1.2?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Опишите, что происходит во время TLS-рукопожатия. Чем TLS 1.3 отличается от TLS 1.2, что такое 0-RTT и зачем нужен SNI?"
+hints:
+  - "Посчитай, сколько раз клиент и сервер должны обменяться сообщениями, прежде чем полетят данные приложения, и что именно они за это время договариваются."
+  - "1. Задачи рукопожатия: согласовать параметры, проверить сервер, получить общий ключ.\n2. TLS 1.2: два круга, RSA или ECDHE, что видно в открытом виде.\n3. TLS 1.3: один круг, только (EC)DHE и forward secrecy, 0-RTT и риск повтора.\n4. SNI: зачем серверу имя хоста до сертификата, ECH."
+answer:
+  - p: "TLS-рукопожатие решает три задачи: стороны согласуют версию и шифры, клиент проверяет сертификат сервера, и обе стороны получают общий секрет, из которого выводят симметричные ключи. В TLS 1.2 на это уходит два круга (2-RTT) поверх TCP, в TLS 1.3 — один (1-RTT), а при возобновлении сессии можно отправить данные сразу (0-RTT), заплатив риском повторного воспроизведения. SNI — имя хоста в ClientHello, по которому сервер выбирает сертификат."
+  - h: "TLS 1.2: два круга"
+  - p: "Клиент шлёт `ClientHello` (версии, список шифров, случайное число), сервер отвечает `ServerHello`, `Certificate`, при ECDHE — `ServerKeyExchange` с подписанным публичным параметром, и `ServerHelloDone`. Клиент проверяет цепочку, отправляет `ClientKeyExchange`, `ChangeCipherSpec` и `Finished`; сервер отвечает своими `ChangeCipherSpec` и `Finished`. Только после этого идут данные. В 1.2 ещё разрешён обмен ключом через RSA: клиент шифрует pre-master secret открытым ключом сервера, и утечка приватного ключа позволяет расшифровать весь записанный ранее трафик — нет forward secrecy."
+  - h: "TLS 1.3: один круг"
+  - p: "В 1.3 клиент угадывает группу (обычно X25519) и сразу кладёт в `ClientHello` свою долю ключа (`key_share`). Сервер отвечает `ServerHello` со своей долей, после чего всё остальное (`EncryptedExtensions`, `Certificate`, `CertificateVerify`, `Finished`) уже зашифровано. Клиент присылает `Finished` и в том же полёте — первые данные. Если сервер не поддерживает угаданную группу, он просит другую (`HelloRetryRequest`), и выходит лишний круг."
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant S as Сервер
+        C->>S: ClientHello + key_share + SNI
+        S->>C: ServerHello + key_share
+        S->>C: {Certificate, CertificateVerify, Finished}
+        C->>S: {Finished} + данные приложения
+        S->>C: {данные приложения}
+    caption: "TLS 1.3: после первого круга данные уже идут. Фигурные скобки — зашифрованные сообщения."
+  - p: |
+      | | TLS 1.2 | TLS 1.3 |
+      |---|---|---|
+      | Круги до данных | 2 | 1 (0 при 0-RTT) |
+      | Обмен ключом | RSA или (EC)DHE | только (EC)DHE |
+      | Forward secrecy | не всегда | всегда |
+      | Шифры | много, есть CBC, RC4 | 5 AEAD-наборов |
+      | Сертификат | виден в сети | зашифрован |
+  - h: "Возобновление и 0-RTT"
+  - p: "После полного рукопожатия сервер выдаёт клиенту PSK (session ticket). При следующем подключении клиент предъявляет его и может сразу отправить «ранние данные» (early data) вместе с `ClientHello`. Ранние данные шифруются ключом от PSK без свежего вклада сервера, поэтому злоумышленник может перехватить и **воспроизвести** их ещё раз. Значит, в 0-RTT допустимы только идемпотентные запросы, а сервер или прокси должны уметь их отклонять (`425 Too Early`, анти-replay-кэш). Многие включают 0-RTT только для `GET` без побочных эффектов или не включают вовсе."
+  - h: "SNI и ECH"
+  - p: "На одном IP за одним балансировщиком живут сотни доменов. Чтобы отдать правильный сертификат, серверу нужно знать имя хоста **до** отправки сертификата, а HTTP-заголовок `Host` придёт только после рукопожатия. Поэтому клиент кладёт имя в расширение `server_name` (SNI) в `ClientHello` — в открытом виде: провайдер и DPI видят, на какой домен вы идёте. ECH (Encrypted Client Hello) шифрует внутренний `ClientHello` публичным ключом из DNS-записи HTTPS, оставляя снаружи только имя фронтенда."
+  - h: "Как посмотреть"
+  - code: |
+      # версия, шифр, группа обмена ключом и цепочка сертификатов
+      openssl s_client -connect example.com:443 -servername example.com -tls1_3 </dev/null
+      # принудительно 1.2: если сервер его не умеет, рукопожатие упадёт
+      openssl s_client -connect example.com:443 -servername example.com -tls1_2 </dev/null
+      # время на TCP и на TLS отдельно
+      curl -so /dev/null -w 'tcp=%{time_connect} tls=%{time_appconnect}\n' https://example.com
+    lang: bash
+  - p: "Минимальную версию протокола задаёт и клиент. В Python это свойство `SSLContext`, которое можно проверить без сети:"
+  - code: |
+      import ssl
+
+      ctx = ssl.create_default_context()
+      ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+      print(ctx.minimum_version.name)
+      print(ctx.verify_mode == ssl.CERT_REQUIRED, ctx.check_hostname)
+    lang: python
+    runnable: true
+    expect: "TLSv1_2\nTrue True"
+  - warning: "Частая ошибка — тестировать `openssl s_client` без `-servername`. Без SNI сервер отдаёт сертификат по умолчанию, и вы видите «не тот» сертификат или ошибку рукопожатия, хотя браузеры работают нормально. Обратная ситуация: старый клиент без SNI ходит к сервису на общем IP и получает чужой сертификат."
+  - info: "Уточняющие вопросы интервьюера: что даёт forward secrecy и почему RSA key exchange убрали; почему 0-RTT небезопасен для `POST /payments`; где тратится время рукопожатия на мобильной сети и как помогают keep-alive, session resumption и HTTP/3 (QUIC объединяет транспортное и TLS-рукопожатие); зачем TLS-терминация на балансировщике и что после неё видно внутри сети."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc8446
+  - https://www.rfc-editor.org/rfc/rfc5246
+  - https://www.rfc-editor.org/rfc/rfc6066#section-3
+  - https://docs.python.org/3/library/ssl.html
+  - https://www.openssl.org/docs/man3.0/man1/openssl-s_client.html
