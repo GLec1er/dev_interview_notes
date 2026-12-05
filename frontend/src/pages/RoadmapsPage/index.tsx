@@ -223,7 +223,7 @@ export const RoadmapsPage = () => {
             <Button
               variant="outlined"
               component={RouterLink}
-              to="/profile#achievements"
+              to="/profile?tab=achievements"
               startIcon={<TrophyIcon sx={{ color: c.accent }} />}
             >
               Значки: {earned} из {achievements.all.length}
