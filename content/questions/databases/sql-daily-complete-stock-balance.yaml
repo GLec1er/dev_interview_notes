@@ -68,3 +68,63 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-srf.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE movements (
+      day   date,
+      delta int NOT NULL
+    );
+  columns: [day, balance]
+  starter: |
+    -- Остаток на конец каждого дня с 2026-01-01 по 2026-01-04 включительно:
+    -- ровно четыре строки (day типа date, balance), даже если движений не было.
+    -- Перед 1 января остаток 10; движения одного дня суммируются;
+    -- движения вне периода и без даты (day IS NULL) не учитываются.
+    -- Порядок по day.
+    SELECT day, 10 + sum(sum(delta)) OVER (ORDER BY day) AS balance
+    FROM movements
+    GROUP BY day
+    ORDER BY day;
+  solution: |
+    WITH calendar AS (
+      SELECT d::date AS day
+      FROM generate_series(timestamp '2026-01-01', timestamp '2026-01-04',
+                           interval '1 day') AS d
+    ),
+    daily AS (
+      SELECT day, sum(delta) AS change
+      FROM movements
+      WHERE day BETWEEN date '2026-01-01' AND date '2026-01-04'
+      GROUP BY day
+    )
+    SELECT c.day,
+           10 + sum(coalesce(d.change, 0)) OVER (
+             ORDER BY c.day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+           ) AS balance
+    FROM calendar c
+    LEFT JOIN daily d USING (day)
+    ORDER BY c.day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO movements VALUES ('2026-01-01', 3), ('2026-01-01', -1), ('2026-01-03', -5);
+    expected:
+    - ['2026-01-01', 12]
+    - ['2026-01-02', 12]
+    - ['2026-01-03', 7]
+    - ['2026-01-04', 7]
+  - setup: ''
+    expected: [['2026-01-01', 10], ['2026-01-02', 10], ['2026-01-03', 10], ['2026-01-04', 10]]
+  - setup: |
+      INSERT INTO movements VALUES
+        ('2025-12-31', 100), ('2026-01-05', -100), ('2026-01-02', 1), (NULL, 50);
+    expected: [['2026-01-01', 10], ['2026-01-02', 11], ['2026-01-03', 11], ['2026-01-04', 11]]
+  - setup: |
+      INSERT INTO movements VALUES
+        ('2026-01-01', -10), ('2026-01-02', 5), ('2026-01-02', 5), ('2026-01-03', 0), ('2026-01-04', -3);
+    expected: [['2026-01-01', 0], ['2026-01-02', 10], ['2026-01-03', 10], ['2026-01-04', 7]]
+  - setup: |
+      INSERT INTO movements VALUES ('2026-01-04', -2);
+    expected: [['2026-01-01', 10], ['2026-01-02', 10], ['2026-01-03', 10], ['2026-01-04', 8]]

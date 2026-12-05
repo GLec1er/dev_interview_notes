@@ -1,0 +1,57 @@
+slug: infra-docker-multistage-slim
+title: "Multi-stage сборка и выбор базового образа для Python: slim, alpine, distroless"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Зачем нужна multi-stage сборка? Какой базовый образ выбрать для Python-сервиса: `python:3.12`, `-slim`, `-alpine` или distroless, и почему alpine часто оказывается плохой идеей?"
+hints:
+  - "Что из того, что нужно для сборки зависимостей (компилятор, заголовки), реально нужно приложению в рантайме? И какую libc использует alpine?"
+  - "1. Multi-stage: тяжёлый этап сборки и чистый финальный этап, копируется только результат.\n2. Для Python: собрать колёса или venv в builder, перенести в runtime.\n3. Базовые образы: полный, slim, alpine (musl), distroless — размер против удобства.\n4. Зачем маленький образ: скорость pull, поверхность атаки, число CVE."
+answer:
+  - p: "Multi-stage сборка — это несколько `FROM` в одном Dockerfile: первый этап содержит компиляторы и dev-заголовки и собирает зависимости, финальный стартует с чистого маленького образа и копирует только результат (`COPY --from=builder`). Для Python обычно берут `python:3.12-slim` (Debian, glibc) как финальный образ. Alpine использует musl вместо glibc: готовые manylinux-колёса к нему не подходят, пакеты компилируются из исходников, сборка медленнее, а поведение и производительность иногда отличаются."
+  - h: "Multi-stage для Python-сервиса"
+  - code: |
+      # syntax=docker/dockerfile:1
+      FROM python:3.12-slim AS builder
+      RUN apt-get update && apt-get install -y --no-install-recommends \
+            build-essential libpq-dev && rm -rf /var/lib/apt/lists/*
+      RUN python -m venv /opt/venv
+      ENV PATH=/opt/venv/bin:$PATH
+      COPY requirements.txt .
+      RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
+
+      FROM python:3.12-slim AS runtime
+      RUN apt-get update && apt-get install -y --no-install-recommends libpq5 \
+            && rm -rf /var/lib/apt/lists/* && useradd --create-home app
+      COPY --from=builder /opt/venv /opt/venv
+      ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      WORKDIR /app
+      COPY --chown=app:app . .
+      USER app
+      CMD ["gunicorn", "app.wsgi:application", "-b", "0.0.0.0:8000"]
+    lang: text
+  - p: "В runtime нет `gcc` и `libpq-dev` (сотни мегабайт), остаётся только разделяемая библиотека `libpq5`, нужная `psycopg` во время работы. Venv копируется целиком, потому что путь `/opt/venv` одинаков на обоих этапах (venv не переносим между путями). Альтернатива — собрать колёса `pip wheel -w /wheels` и поставить их в runtime с `--no-index`."
+  - diagram: |
+      flowchart LR
+        B["builder<br/>gcc, headers, pip<br/>~1 ГБ"] -->|"COPY --from /opt/venv"| R["runtime<br/>slim + venv<br/>~150 МБ"]
+        R --> REG["registry"]
+    caption: "Финальный образ не содержит ничего из инструментов сборки."
+  - h: "Сравнение базовых образов"
+  - p: |
+      | Образ | Размер | libc | Минусы |
+      |---|---|---|---|
+      | python:3.12 | ~1 ГБ | glibc | много лишнего и CVE |
+      | python:3.12-slim | ~130 МБ | glibc | нет компилятора |
+      | python:3.12-alpine | ~50 МБ | musl | колёса не ставятся, сборка из исходников |
+      | distroless/python3 | ~50 МБ | glibc | нет shell и пакетного менеджера |
+  - p: "**Alpine.** Большинство колёс на PyPI собраны под `manylinux` (glibc). Под musl есть `musllinux`-колёса не у всех пакетов: тогда `numpy`, `pandas`, `cryptography` компилируются при каждой сборке (минуты вместо секунд), нужны `gcc`, `musl-dev` — и итоговый образ может оказаться больше slim. Плюс отличия musl: медленнее аллокатор памяти, другой DNS-резолвер (исторически без TCP fallback для больших ответов), меньший стек потоков по умолчанию.\n\n**Distroless** от Google содержит только рантайм и библиотеки: нет shell, `apt`, `curl`. Атакующему сложнее развернуться, сканер находит меньше CVE. Но отлаживать сложнее: `docker exec ... sh` не работает, нужен `kubectl debug` с эфемерным контейнером. `CMD` в shell-форме тоже не сработает — только exec-форма."
+  - h: "Зачем вообще маленький образ"
+  - p: "- **Скорость**: при автоскейлинге новый узел тянет образ; 1 ГБ против 150 МБ — это десятки секунд холодного старта пода.\n- **Безопасность**: каждый лишний пакет (компилятор, `curl`, `wget`) — инструмент для атакующего и строка в отчёте сканера Trivy или Grype.\n- **Стоимость**: хранение и трафик registry.\n- **Воспроизводимость**: закрепляйте базовый образ по digest (`python:3.12-slim@sha256:...`) и обновляйте его осознанно, например ботом Renovate."
+  - warning: "Частая ошибка — multi-stage, где в runtime копируют весь `/usr/local/lib/python3.12/site-packages` из builder, собранного на другом базовом образе (например, builder на `python:3.12`, runtime на alpine). Бинарные расширения слинкованы с glibc и падают с `ImportError` или `Error loading shared library`. Builder и runtime должны быть на одной ОС и одной версии Python."
+  - info: "Уточняющие вопросы интервьюера: почему контейнер стоит запускать не от root (`USER app`) и что это даёт при побеге из контейнера; как отлаживать distroless-под; что делает `--target builder` при `docker build` (собрать только промежуточный этап, удобно для тестов в CI); чем uv или poetry export помогают в multi-stage."
+sources:
+  - https://docs.docker.com/build/building/multi-stage/
+  - https://docs.docker.com/build/building/best-practices/
+  - https://github.com/GoogleContainerTools/distroless
+  - https://peps.python.org/pep-0656/

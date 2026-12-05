@@ -51,3 +51,49 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE resp (
+      endpoint text NOT NULL,
+      ms       int
+    );
+  columns: [endpoint, cont_50_90, disc_50_90]
+  starter: |
+    -- Для каждого endpoint два массива [p50, p90] по ms:
+    -- cont_50_90 — интерполированные перцентили (percentile_cont, double precision[]),
+    -- disc_50_90 — дискретные, ближайшее реальное значение (percentile_disc, int[]).
+    -- NULL в ms не учитываются; если значений нет — оба массива NULL. Порядок не важен.
+    SELECT endpoint,
+           percentile_disc(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY ms) AS cont_50_90,
+           percentile_disc(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY ms) AS disc_50_90
+    FROM resp
+    GROUP BY endpoint;
+  solution: |
+    SELECT endpoint,
+           percentile_cont(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY ms) AS cont_50_90,
+           percentile_disc(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY ms) AS disc_50_90
+    FROM resp
+    GROUP BY endpoint;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO resp VALUES
+        ('a', 10), ('a', 20), ('a', 30), ('a', 40),
+        ('b', 100), ('b', 200), ('b', 300), ('b', 400), ('b', 1000),
+        ('c', 50);
+    expected:
+    - [a, '{25,37}', '{20,40}']
+    - [b, '{300,760}', '{300,1000}']
+    - [c, '{50,50}', '{50,50}']
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO resp VALUES ('e', 20), ('e', 10);
+    expected: [[e, '{15,19}', '{10,20}']]
+  - setup: |
+      INSERT INTO resp VALUES ('f', 10), ('f', NULL), ('f', 30), ('f', 20), ('g', NULL);
+    expected: [[f, '{20,28}', '{20,30}'], [g, null, null]]
+  - setup: |
+      INSERT INTO resp VALUES ('h', 3), ('h', 1), ('h', 3), ('h', 1);
+    expected: [[h, '{2,3}', '{1,3}']]

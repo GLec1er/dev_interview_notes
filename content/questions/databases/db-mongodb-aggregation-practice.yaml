@@ -1,0 +1,120 @@
+slug: db-mongodb-aggregation-practice
+title: "MongoDB: топ-3 товара по выручке в каждой категории через aggregation pipeline"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "В коллекции `orders` каждый документ — заказ с полями `status`, `createdAt` и массивом позиций `items`, где у позиции есть `sku`, `category`, `qty` и `price`. Напишите aggregation pipeline, который для каждой категории возвращает три товара с наибольшей выручкой (`qty * price`) по оплаченным заказам за ноябрь 2026 года. Поясните каждую стадию и напишите эквивалентный запрос в PostgreSQL."
+  - code: |
+      { _id: 1, status: "paid", createdAt: ISODate("2026-11-03T12:00:00Z"),
+        items: [ { sku: "kettle", category: "kitchen", qty: 2, price: 3000 },
+                 { sku: "mug", category: "kitchen", qty: 4, price: 500 } ] }
+    lang: text
+hints:
+  - "Выручка считается по позициям, а позиции спрятаны внутри массива. Как получить из одного заказа поток отдельных позиций, а потом сгруппировать их дважды — сначала по товару, потом по категории?"
+  - "1. Отфильтровать заказы по статусу и месяцу до всего остального — тут работает индекс.\n2. Развернуть массив позиций и сгруппировать по паре (категория, товар) с суммой qty * price.\n3. Отсортировать по выручке и собрать топ-3 в каждой категории: $topN или $push + $slice.\n4. В SQL: jsonb_array_elements или таблица позиций, GROUP BY и row_number() по категории."
+answer:
+  - p: "Решение — пять стадий: `$match` отбирает оплаченные заказы за ноябрь (по индексу), `$unwind` превращает каждую позицию в отдельный документ, первый `$group` суммирует выручку по паре «категория + товар», второй `$group` с аккумулятором `$topN` оставляет в каждой категории три товара с наибольшей выручкой, `$project` и `$sort` приводят результат к удобному виду. В SQL это `GROUP BY` по позициям плюс оконная `row_number()` с фильтром `rn <= 3`."
+  - h: "Тестовые данные"
+  - p: |-
+      | Заказ | Статус, дата | Позиции (sku × qty по цене) |
+      |---|---|---|
+      | 1 | paid, 03.11 | kettle 2×3000, mug 4×500 |
+      | 2 | paid, 10.11 | pan 1×4500, lamp 2×2500 |
+      | 3 | paid, 15.11 | knife 3×1200, pillow 4×900 |
+      | 4 | cancelled, 20.11 | mug 100×500 — не считается |
+      | 5 | paid, 30.10 | lamp 10×2500 — октябрь, не считается |
+      | 6 | paid, 28.11 | mug 2×500, rug 1×7000, kettle 1×3000 |
+  - p: "Ожидаемо: в `kitchen` — kettle 9000, pan 4500, knife 3600 (mug с 3000 четвёртый и в ответ не попадает); в `home` — rug 7000, lamp 5000, pillow 3600. Заказы 4 и 5 нарочно «тяжёлые»: если забыть фильтр по статусу или по месяцу, mug и lamp окажутся на первых местах."
+  - h: "Pipeline"
+  - code: |
+      db.orders.aggregate([
+        // 1. фильтр до всего остального: работает индекс { status: 1, createdAt: 1 }
+        { $match: { status: "paid",
+                    createdAt: { $gte: ISODate("2026-11-01"),
+                                 $lt: ISODate("2026-12-01") } } },
+        // 2. один документ на позицию заказа
+        { $unwind: "$items" },
+        // 3. выручка по паре (категория, товар)
+        { $group: {
+            _id: { category: "$items.category", sku: "$items.sku" },
+            revenue: { $sum: { $multiply: ["$items.qty", "$items.price"] } } } },
+        // 4. топ-3 в категории (MongoDB 5.2+)
+        { $group: {
+            _id: "$_id.category",
+            top: { $topN: { n: 3,
+                            sortBy: { revenue: -1 },
+                            output: { sku: "$_id.sku", revenue: "$revenue" } } } } },
+        // 5. форма ответа и стабильный порядок категорий
+        { $project: { _id: 0, category: "$_id", top: 1 } },
+        { $sort: { category: 1 } }
+      ])
+    lang: text
+  - code: |
+      [
+        {"category": "home", "top": [
+          {"sku": "rug", "revenue": 7000},
+          {"sku": "lamp", "revenue": 5000},
+          {"sku": "pillow", "revenue": 3600}]},
+        {"category": "kitchen", "top": [
+          {"sku": "kettle", "revenue": 9000},
+          {"sku": "pan", "revenue": 4500},
+          {"sku": "knife", "revenue": 3600}]}
+      ]
+    lang: json
+  - p: "Разбор стадий:\n- **`$match`** стоит первым, чтобы по индексу отбросить отменённые и чужие по дате заказы. Поставленный после `$unwind`, он работал бы уже без индекса и по размноженным документам.\n- **`$unwind`** превращает заказ с N позициями в N документов, в каждом поле `items` — уже один объект. Заказ без позиций (пустой массив) по умолчанию исчезает; если такие нужны, есть `preserveNullAndEmptyArrays`.\n- **Первый `$group`** с составным `_id` — аналог `GROUP BY category, sku`. Выражение `$multiply` считается для каждой позиции до суммирования.\n- **Второй `$group`** схлопывает товары в категорию, а `$topN` держит в памяти только n лучших на группу, а не весь список.\n- **`$project` + `$sort`**: `$group` не гарантирует порядок групп, поэтому категории сортируем явно."
+  - h: "Вариант для старых версий и через окна"
+  - p: "До MongoDB 5.2 `$topN` нет. Классический приём — отсортировать перед группировкой и взять срез: `{ $sort: { \"_id.category\": 1, revenue: -1 } }`, затем `{ $group: { _id: \"$_id.category\", top: { $push: { sku: \"$_id.sku\", revenue: \"$revenue\" } } } }` и `{ $project: { top: { $slice: [\"$top\", 3] } } }`. Минус: `$push` собирает в память **все** товары категории, и на большом каталоге группа упрётся в лимит 100 МБ или 16 МБ на документ. Третий вариант — `$setWindowFields` с `$rank` по `revenue` внутри `partitionBy: \"$_id.category\"` и `$match: { rank: { $lte: 3 } }`: так проще получить ничьи (`$rank` даёт двум товарам одинаковое место)."
+  - h: "То же в PostgreSQL"
+  - p: "Заказы можно хранить в `jsonb` так же, как в MongoDB: `jsonb_array_elements` играет роль `$unwind`, оконная `row_number()` — роль `$topN`."
+  - code: |
+      CREATE TEMP TABLE orders (
+        id int PRIMARY KEY, status text, created_at timestamp, items jsonb
+      );
+      INSERT INTO orders VALUES
+      (1, 'paid', '2026-11-03 12:00', '[
+        {"sku": "kettle", "category": "kitchen", "qty": 2, "price": 3000},
+        {"sku": "mug", "category": "kitchen", "qty": 4, "price": 500}]'),
+      (2, 'paid', '2026-11-10 09:30', '[
+        {"sku": "pan", "category": "kitchen", "qty": 1, "price": 4500},
+        {"sku": "lamp", "category": "home", "qty": 2, "price": 2500}]'),
+      (3, 'paid', '2026-11-15 18:00', '[
+        {"sku": "knife", "category": "kitchen", "qty": 3, "price": 1200},
+        {"sku": "pillow", "category": "home", "qty": 4, "price": 900}]'),
+      (4, 'cancelled', '2026-11-20 10:00', '[
+        {"sku": "mug", "category": "kitchen", "qty": 100, "price": 500}]'),
+      (5, 'paid', '2026-10-30 23:00', '[
+        {"sku": "lamp", "category": "home", "qty": 10, "price": 2500}]'),
+      (6, 'paid', '2026-11-28 14:15', '[
+        {"sku": "mug", "category": "kitchen", "qty": 2, "price": 500},
+        {"sku": "rug", "category": "home", "qty": 1, "price": 7000},
+        {"sku": "kettle", "category": "kitchen", "qty": 1, "price": 3000}]');
+
+      WITH lines AS (               -- $match + $unwind
+        SELECT i->>'category' AS category, i->>'sku' AS sku,
+               (i->>'qty')::int * (i->>'price')::int AS amount
+        FROM orders AS o
+        CROSS JOIN LATERAL jsonb_array_elements(o.items) AS i
+        WHERE o.status = 'paid'
+          AND o.created_at >= '2026-11-01' AND o.created_at < '2026-12-01'
+      ), by_sku AS (                -- $group + ранжирование вместо $topN
+        SELECT category, sku, sum(amount) AS revenue,
+               row_number() OVER (PARTITION BY category
+                                  ORDER BY sum(amount) DESC) AS rn
+        FROM lines
+        GROUP BY category, sku
+      )
+      SELECT category, sku, revenue, rn
+      FROM by_sku
+      WHERE rn <= 3
+      ORDER BY category, rn;
+    lang: sql
+    runnable: true
+    expect: "home|rug|7000|1\nhome|lamp|5000|2\nhome|pillow|3600|3\nkitchen|kettle|9000|1\nkitchen|pan|4500|2\nkitchen|knife|3600|3"
+  - warning: "Типичные ошибки на собеседовании: `$match` после `$unwind` (индекс не работает, документов в разы больше); группировка сразу по категории с `$push` всех позиций и сортировкой в приложении; суммирование `$items.price` без умножения на `qty`; надежда на порядок групп после `$group` без явного `$sort`. Цена в позиции заказа — копия на момент покупки, и считать выручку нужно по ней, а не через `$lookup` к текущей цене в `products`. Если отчёт строится часто, его стоит материализовать (`$merge` в коллекцию `daily_sku_revenue`) или вынести в аналитическую базу."
+  - info: "Что ещё спросят на собеседовании:\n- Как вернуть всех товаров с равной выручкой на третьем месте (ничьи)?\n- Какой индекс нужен под `$match` и почему `$unwind` его «обрывает»?\n- Как посчитать то же самое по дням и не пересчитывать весь месяц каждый раз?\n- Что изменится в шардированной коллекции: где выполняется каждая стадия (на шардах или на mongos/primary shard)?"
+sources:
+  - https://www.mongodb.com/docs/manual/reference/operator/aggregation/unwind/
+  - https://www.mongodb.com/docs/manual/reference/operator/aggregation/topN/
+  - https://www.mongodb.com/docs/manual/reference/operator/aggregation/setWindowFields/
+  - https://www.postgresql.org/docs/15/functions-json.html

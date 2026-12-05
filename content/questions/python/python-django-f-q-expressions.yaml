@@ -1,0 +1,127 @@
+slug: python-django-f-q-expressions
+title: "Зачем в Django ORM нужны F- и Q-выражения?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое `F()` и `Q()` в Django ORM? Какую проблему с конкурентными запросами решает `F()` и как с помощью `Q()` собрать фильтр с OR и NOT?"
+hints:
+  - "Два запроса одновременно делают `product.stock -= 1; product.save()` для товара с остатком 10. Какой остаток окажется в базе и почему?"
+  - "1. `F()`: ссылка на колонку, арифметика выполняется в SQL; атомарный `update()` без гонки.\n2. Что происходит с объектом после `save()` с F-выражением, зачем `refresh_from_db()`.\n3. `F()` в `filter` и `annotate`: сравнение двух полей.\n4. `Q()`: `|`, `&`, `~`, сборка динамических фильтров."
+answer:
+  - p: "`F(\"field\")` ссылается на значение колонки в базе, а не в Python: `update(stock=F(\"stock\") - 1)` превращается в `SET stock = stock - 1`, и вычитание делает база под блокировкой строки, поэтому параллельные запросы не теряют обновления. Ещё `F()` позволяет сравнивать поля между собой и считать выражения в `annotate`. `Q()` описывает условие как объект, который можно комбинировать через `|` (OR), `&` (AND) и `~` (NOT): так пишутся фильтры, недоступные обычным keyword-аргументам, и фильтры, собираемые по частям."
+  - h: "F и потерянное обновление"
+  - p: "Код `p = Product.objects.get(pk=1); p.stock -= 1; p.save()` это read-modify-write: значение читается в Python, меняется и записывается целиком. Если два запроса прочитали 10 одновременно, оба запишут 9, и одна продажа потеряется."
+  - diagram: |
+      sequenceDiagram
+        participant A as Запрос A
+        participant DB as БД
+        participant B as Запрос B
+        A->>DB: SELECT stock → 10
+        B->>DB: SELECT stock → 10
+        A->>DB: UPDATE SET stock = 9
+        B->>DB: UPDATE SET stock = 9
+        Note over A,B: продано 2, списан 1:<br/>lost update
+    caption: "Без F() каждый запрос записывает значение, посчитанное по устаревшему чтению."
+  - p: "С `F()` в SQL уходит выражение, а не готовое число. Второй `UPDATE` ждёт, пока первый отпустит блокировку строки, и вычитает из уже обновлённого значения. Ниже то же самое на чистом sqlite3: чередование двух запросов смоделировано вручную."
+  - code: |
+      import sqlite3
+
+      db = sqlite3.connect(":memory:")
+      db.execute("CREATE TABLE product (id INTEGER PRIMARY KEY, stock INTEGER)")
+      db.execute("INSERT INTO product VALUES (1, 10)")
+
+      def stock():
+          return db.execute("SELECT stock FROM product WHERE id = 1").fetchone()[0]
+
+      # p.stock -= 1; p.save() в двух запросах: оба прочитали 10
+      a, b = stock(), stock()
+      db.execute("UPDATE product SET stock = ? WHERE id = 1", (a - 1,))
+      db.execute("UPDATE product SET stock = ? WHERE id = 1", (b - 1,))
+      print("read-modify-write:", stock())
+
+      # update(stock=F("stock") - 1): арифметику делает база
+      db.execute("UPDATE product SET stock = 10 WHERE id = 1")
+      for _ in range(2):
+          db.execute("UPDATE product SET stock = stock - 1 WHERE id = 1")
+      print("F-выражение:", stock())
+
+      # filter(stock__gte=20).update(stock=F("stock") - 20): не уйдём в минус
+      cur = db.execute(
+          "UPDATE product SET stock = stock - 20 WHERE id = 1 AND stock >= 20"
+      )
+      print("обновлено строк:", cur.rowcount, "остаток:", stock())
+    lang: python
+    runnable: true
+    expect: |
+      read-modify-write: 9
+      F-выражение: 8
+      обновлено строк: 0 остаток: 8
+  - h: "F в Django"
+  - code: |
+      from datetime import timedelta
+
+      from django.db.models import DecimalField, ExpressionWrapper, F
+
+      # атомарно и с проверкой остатка: 0 обновлённых строк = товара не хватило
+      sold = Product.objects.filter(pk=pid, stock__gte=qty).update(
+          stock=F("stock") - qty
+      )
+      if not sold:
+          raise OutOfStock(pid)
+
+      # через экземпляр: после save() поле содержит выражение, а не число
+      post = Post.objects.get(pk=1)
+      post.views = F("views") + 1
+      post.save(update_fields=["views"])
+      post.refresh_from_db(fields=["views"])  # теперь post.views снова int
+
+      # сравнение двух полей и выражения в annotate
+      Product.objects.filter(stock__lt=F("min_stock"))
+      Task.objects.filter(done_at__gt=F("deadline") + timedelta(days=1))
+      Order.objects.annotate(
+          total=ExpressionWrapper(
+              F("price") * F("qty"), output_field=DecimalField()
+          )
+      ).order_by(F("total").desc(nulls_last=True))
+    lang: python
+  - p: "`F()` понимает пути через связи: `F(\"author__rating\")` добавит JOIN, а в `update()` ссылаться через связь нельзя, потому что SQL `UPDATE` меняет одну таблицу. Выражение с `F()` вычисляется в базе, поэтому типы приводит СУБД: при смешении `DecimalField` и `IntegerField` Django попросит явный `output_field`, а деление целых в PostgreSQL отбросит дробную часть."
+  - h: "Q: OR, NOT и динамические фильтры"
+  - p: "Keyword-аргументы `filter(a=1, b=2)` всегда соединяются через AND. Для OR и NOT условия заворачивают в `Q`. Позиционные `Q` можно смешивать с keyword-аргументами, но `Q` должны идти первыми. Пустой `Q()` нейтрален, поэтому с него удобно начинать сборку фильтра из параметров запроса."
+  - code: |
+      import operator
+      from functools import reduce
+
+      from django.db.models import Count, Q
+
+      Book.objects.filter(Q(year__lt=1950) | Q(author__name__startswith="Т"))
+      Book.objects.filter(~Q(status="draft"), price__gt=0)  # Q раньше kwargs
+
+      def search_books(params):
+          q = Q()
+          if term := params.get("q"):
+              q &= Q(title__icontains=term) | Q(isbn=term)
+          if tags := params.getlist("tag"):
+              q &= reduce(operator.or_, (Q(tags__slug=t) for t in tags))
+          if params.get("in_stock"):
+              q &= Q(stock__gt=0)
+          # distinct: JOIN по M2M-тегам размножает строки
+          return Book.objects.filter(q).distinct()
+
+      # Q работает и в условных агрегатах и в CASE
+      Author.objects.annotate(new_books=Count("books", filter=Q(books__year__gte=2020)))
+    lang: python
+  - p: |
+      | | F | Q |
+      |---|---|---|
+      | Что описывает | значение колонки | условие WHERE |
+      | Где | `update`, `filter`, `annotate` | `filter`, `exclude`, `When` |
+      | Что решает | гонки, сравнение полей | OR, NOT, сборка по частям |
+  - warning: "F-выражение, присвоенное полю объекта, остаётся в нём после `save()`: повторный `save()` прибавит ещё раз, а `print(post.views)` покажет выражение, а не число. После сохранения вызывайте `refresh_from_db()`. Кроме того, `QuerySet.update()` не вызывает `save()`, не отправляет `pre_save`/`post_save` и не обновляет поля с `auto_now`: их нужно передать в `update()` явно."
+  - warning: "`F()` спасает только когда новое значение выражается через старое одной SQL-операцией. Если решение принимается в Python по прочитанному значению (проверить баланс, посчитать скидку, затем записать), гонка остаётся: тогда нужен условный `update()` с проверкой в `filter`, `select_for_update()` или оптимистичная блокировка по версии. Эти варианты разобраны в вопросе про `select_for_update`."
+  - info: "Уточняющие вопросы: какой SQL даст `filter(Q(a=1) | Q(b=2), c=3)` (`(a = 1 OR b = 2) AND c = 3`); чем `exclude(a=1, b=2)` отличается от `filter(~Q(a=1), ~Q(b=2))` (первое исключает строки, где выполнены оба условия, второе где любое); почему после `update()` объект в памяти не меняется; как сделать счётчик просмотров без гонки и без лишнего SELECT."
+sources:
+  - https://docs.djangoproject.com/en/stable/ref/models/expressions/#f-expressions
+  - https://docs.djangoproject.com/en/stable/topics/db/queries/#complex-lookups-with-q-objects
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#update
+  - https://docs.djangoproject.com/en/stable/ref/models/conditional-expressions/

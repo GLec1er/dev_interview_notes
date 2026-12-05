@@ -1,0 +1,151 @@
+slug: python-pydantic-validators
+title: "Какие валидаторы есть в Pydantic v2 и в каком порядке они работают?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Какие виды валидаторов есть в Pydantic v2: field_validator, model_validator, Annotated-валидаторы? Чем отличаются режимы before, after, wrap и plain и в каком порядке всё это выполняется?"
+hints:
+  - "Валидатор может получить строку из JSON до того, как pydantic превратил её в int, или уже готовый int. Где в этом пути удобнее чистить вход, а где проверять бизнес-правила?"
+  - "1. Встроенная проверка типа в pydantic-core и режимы пользовательских валидаторов вокруг неё: before, after, wrap, plain.\n2. Уровни: поле (`field_validator`, `Annotated`) и модель целиком (`model_validator`).\n3. Порядок выполнения и что видно в `info.data`.\n4. Как ошибки собираются в `ValidationError` и какие исключения туда попадают."
+answer:
+  - p: "В Pydantic v2 у каждого поля есть встроенная проверка типа (её делает pydantic-core на Rust), а пользовательские валидаторы встраиваются вокруг неё. `field_validator` и `Annotated[..., BeforeValidator/AfterValidator]` работают с одним полем в режимах `before` (сырое значение до разбора), `after` (уже разобранное значение, режим по умолчанию), `wrap` (сами решаете, вызывать ли стандартный разбор) и `plain` (полностью заменяют разбор). `model_validator` работает со всей моделью до или после полей. Порядок такой: model before → before-валидаторы поля → разбор типа → after-валидаторы поля → model after. Ошибки всех полей собираются в один `ValidationError`."
+  - h: "Виды валидаторов"
+  - p: |
+      | Режим | Когда выполняется | Что получает |
+      |---|---|---|
+      | `before` | до разбора типа | сырое значение |
+      | `after` | после разбора типа | значение нужного типа |
+      | `wrap` | вокруг разбора | значение и `handler` |
+      | `plain` | вместо разбора | сырое значение |
+      | `model_validator` | до или после полей | данные или `self` |
+  - p: "- `before` удобен для нормализации входа: обрезать пробелы, разбить строку `\"a,b\"` в список, превратить `\"\"` в `None`. Тип значения здесь не гарантирован: прийти может что угодно.\n- `after` нужен для бизнес-правил: значение уже нужного типа, проверка короче и безопаснее. Это режим по умолчанию у `field_validator`.\n- `wrap` получает `handler` и сам решает, вызывать ли стандартную проверку: можно подставить значение по умолчанию при ошибке или замерить время.\n- `plain` отключает встроенную проверку типа: что вернули, то и запишется в поле, даже если аннотация `int`, а вернули строку.\n- `model_validator(mode=\"after\")` проверяет связи между полями (дата начала раньше даты конца) и обязан вернуть `self`; `mode=\"before\"` получает сырые данные (обычно dict) и может переложить ключи."
+  - h: "Порядок выполнения"
+  - diagram: |
+      flowchart TB
+        A["model_validator before"] --> B["field_validator before"]
+        B --> C["Annotated BeforeValidator"]
+        C --> D["разбор типа в pydantic-core"]
+        D --> E["Annotated AfterValidator"]
+        E --> F["field_validator after"]
+        F --> G["model_validator after"]
+    caption: "Валидаторы-декораторы оборачивают Annotated-валидаторы снаружи: before-валидаторы идут снаружи внутрь, after — изнутри наружу."
+  - code: |
+      from typing import Annotated
+
+      from pydantic import (
+          AfterValidator,
+          BaseModel,
+          BeforeValidator,
+          field_validator,
+          model_validator,
+      )
+
+
+      def trace(step):
+          def validator(value):
+              print(step, repr(value))
+              return value
+          return validator
+
+
+      Name = Annotated[
+          str,
+          BeforeValidator(trace("2 Annotated before")),
+          AfterValidator(trace("4 Annotated after")),
+      ]
+
+
+      class User(BaseModel):
+          name: Name
+
+          @model_validator(mode="before")
+          @classmethod
+          def raw(cls, data):
+              print("0 model before", data)
+              return data
+
+          @field_validator("name", mode="before")
+          @classmethod
+          def strip(cls, value):
+              print("1 field before", repr(value))
+              return value.strip() if isinstance(value, str) else value
+
+          # шаг 3: встроенная проверка str в pydantic-core
+
+          @field_validator("name")  # mode="after" по умолчанию
+          @classmethod
+          def lower(cls, value):
+              print("5 field after", repr(value))
+              return value.lower()
+
+          @model_validator(mode="after")
+          def whole(self):
+              print("6 model after", repr(self.name))
+              return self
+
+
+      User(name="  Ann ")
+    lang: python
+    runnable: true
+    expect: |
+      0 model before {'name': '  Ann '}
+      1 field before '  Ann '
+      2 Annotated before 'Ann'
+      4 Annotated after 'Ann'
+      5 field after 'Ann'
+      6 model after 'ann'
+  - p: "Если в `Annotated` несколько валидаторов, before- и wrap-валидаторы выполняются справа налево, а after — слева направо: каждый следующий в списке «оборачивает» предыдущий. Валидаторы-декораторы применяются после Annotated-валидаторов, то есть оказываются самыми внешними. Поля проверяются в порядке объявления в классе."
+  - h: "Ошибки собираются, а не обрываются на первой"
+  - p: "Pydantic не останавливается на первом неверном поле: он проверяет все и складывает ошибки в один `ValidationError` с путём (`loc`), кодом (`type`) и текстом (`msg`) каждой. Внутри валидатора ошибку сообщают через `ValueError`, `AssertionError` или `PydanticCustomError` (свой код и шаблон сообщения). В `info.data` лежат только поля, объявленные выше текущего **и успешно прошедшие проверку**: если поле упало, его там нет."
+  - code: |
+      from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
+
+
+      class Signup(BaseModel):
+          email: str
+          age: int
+          password: str
+          password2: str
+
+          @field_validator("age", mode="wrap")
+          @classmethod
+          def empty_is_zero(cls, value, handler):
+              if value == "":
+                  return 0  # пустое поле формы — не ошибка
+              return handler(value)  # стандартная проверка int
+
+          @field_validator("password2")
+          @classmethod
+          def same(cls, value, info: ValidationInfo):
+              print("уже проверены:", list(info.data))
+              if value != info.data.get("password"):
+                  raise ValueError("пароли не совпадают")
+              return value
+
+
+      print(Signup(email="a@b.c", age="", password="x", password2="x").age)
+      try:
+          Signup(email=None, age="abc", password="x", password2="y")
+      except ValidationError as e:
+          print(e.error_count(), "ошибки")
+          for err in e.errors():
+              print(err["loc"], err["type"])
+    lang: python
+    runnable: true
+    expect: |
+      уже проверены: ['email', 'age', 'password']
+      0
+      уже проверены: ['password']
+      3 ошибки
+      ('email',) string_type
+      ('age',) int_parsing
+      ('password2',) value_error
+  - p: "Во втором вызове `email` и `age` не прошли проверку, поэтому в `info.data` их нет, а `model_validator(mode=\"after\")`, если бы он был, вообще не запустился бы: он выполняется только когда все поля валидны. Поэтому проверку связи полей внутри `field_validator` пишут через `info.data.get(...)`, а не `info.data[...]`, или переносят в `model_validator`."
+  - warning: "В `ValidationError` превращаются только `ValueError`, `AssertionError` и `PydanticCustomError`. `TypeError`, `KeyError` и прочие исключения из валидатора пролетают наружу как есть, и FastAPI вернёт 500 вместо 422. А `assert` для проверок данных ненадёжен: под `python -O` все `assert` вырезаются, и валидация молча пропадает."
+  - warning: "`model_validator(mode=\"before\")` получает не обязательно dict: при `from_attributes` это ORM-объект, а при `model_validate(obj)` — что угодно. Проверяйте тип перед `data[\"key\"]`. `model_validator(mode=\"after\")` должен вернуть `self`; если вернуть `None`, pydantic выдаст предупреждение, а при вызове через `__init__` другое значение просто игнорируется."
+  - info: "Миграция с v1: `@validator` → `@field_validator`, `@root_validator` → `@model_validator`, `pre=True` → `mode=\"before\"`, `values` → `info.data`, `each_item=True` больше нет (валидатор вешают на тип элемента через `list[Annotated[int, AfterValidator(...)]]`). Уточняющие вопросы интервьюера: где проверить, что `start < end`; чем `plain` опасен; почему `info.data` может не содержать поле; как вернуть свой код ошибки (`PydanticCustomError`); как переиспользовать один валидатор в разных моделях (тип через `Annotated`)."
+sources:
+  - https://docs.pydantic.dev/latest/concepts/validators/
+  - https://docs.pydantic.dev/latest/errors/errors/
+  - https://docs.pydantic.dev/latest/migration/

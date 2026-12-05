@@ -1,0 +1,173 @@
+slug: python-asyncio-event-loop-internals
+title: "Как устроен event loop asyncio внутри?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Опишите одну итерацию event loop asyncio: где хранятся готовые колбэки и таймеры, как цикл ждёт I/O и как Task продвигает корутину. Почему `await asyncio.sleep(0)` уступает управление?"
+hints:
+  - "Корутина сама по себе ничего не умеет ждать: она лишь отдаёт наружу объект и замирает. Кто и в какой момент снова вызовет её `send()`?"
+  - "1. Структуры цикла: очередь готовых колбэков и куча таймеров; `call_soon` и `call_later`.\n2. Одна итерация: таймаут, `select` (epoll/kqueue), перенос событий и истёкших таймеров в очередь, выполнение.\n3. Task: шаг через `send()`, ожидание Future через done-колбэк.\n4. Следствия: `sleep(0)`, порядок выполнения, eager-задачи, uvloop."
+answer:
+  - p: "Event loop asyncio — это цикл в одном потоке с двумя структурами: очередью готовых колбэков (`_ready`, deque) и кучей таймеров (`_scheduled`, heap по времени срабатывания). Каждая итерация считает таймаут до ближайшего таймера (ноль, если очередь не пуста), ждёт I/O в `selector.select()` (epoll на Linux, kqueue на macOS), переносит в очередь колбэки готовых сокетов и истёкших таймеров и выполняет ровно те колбэки, что были в очереди на этот момент. Корутины в цикле живут внутри Task: задача вызывает `coro.send(None)`, корутина доходит до `await` незавершённого Future и отдаёт его наружу, задача вешает на Future колбэк «разбуди меня», и когда у Future появится результат, следующий шаг задачи снова попадёт в очередь."
+  - h: "Одна итерация"
+  - diagram: |
+      flowchart TB
+        A["timeout = 0, если _ready не пуст,<br/>иначе до ближайшего таймера"] --> B["selector.select(timeout)<br/>epoll / kqueue / IOCP"]
+        B --> C["колбэки готовых сокетов<br/>в конец _ready"]
+        C --> D["истёкшие таймеры из кучи<br/>в конец _ready"]
+        D --> E["выполнить ntodo = len(_ready)<br/>колбэков по порядку"]
+        E -->|"следующая итерация"| A
+    caption: "Это BaseEventLoop._run_once. Колбэки, добавленные во время шага E, выполнятся только на следующей итерации."
+  - p: |
+      | Вызов | Куда попадает | Когда выполнится |
+      |---|---|---|
+      | `call_soon(cb)` | в конец `_ready` | на ближайшей итерации |
+      | `call_later(d, cb)` | в кучу таймеров | через `d` секунд |
+      | `create_task(coro)` | первый шаг в `_ready` | на ближайшей итерации |
+      | `fut.set_result(x)` | колбэки Future в `_ready` | на следующей итерации |
+  - h: "Порядок на практике"
+  - code: |
+      import asyncio
+
+
+      async def main():
+          loop = asyncio.get_running_loop()
+          log = []
+
+          async def coro():
+              log.append("task: старт")
+              await asyncio.sleep(0)
+              log.append("task: после sleep(0)")
+
+          loop.call_later(0.01, log.append, "call_later(0.01)")
+          loop.call_later(0, log.append, "call_later(0)")
+          loop.call_soon(log.append, "call_soon 1")
+          asyncio.create_task(coro())
+          loop.call_soon(log.append, "call_soon 2")
+          log.append("main: до первого await")
+          await asyncio.sleep(0.05)
+          print(*log, sep="\n")
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      main: до первого await
+      call_soon 1
+      task: старт
+      call_soon 2
+      call_later(0)
+      task: после sleep(0)
+      call_later(0.01)
+  - p: "Разбор: пока `main` не дошла до `await`, ничего другого не выполняется, поэтому её строка первая. `create_task` не запускает корутину, а кладёт её первый шаг в `_ready` между двумя `call_soon`, отсюда порядок FIFO. `call_later(0)` попадает в кучу таймеров, а не в очередь, и переносится в `_ready` уже после всех `call_soon`. `sleep(0)` внутри задачи делает голый `yield`: Task видит `None` и ставит свой следующий шаг через `call_soon` в конец очереди, то есть пропускает вперёд всех, кто уже ждёт. Этот шаг не входит в текущие `ntodo` и выполнится на следующей итерации, после `call_later(0)`."
+  - h: "Task и Future"
+  - p: "`await fut` у незавершённого Future отдаёт сам Future наружу по цепочке `await` до метода `Task.__step`. Задача регистрирует на нём `add_done_callback(self.__wakeup)` и больше не стоит в очереди: она просто ждёт. Кто-то (обработчик сокета, таймер `asyncio.sleep`, другая задача) вызывает `fut.set_result(x)`, Future ставит свои колбэки через `call_soon`, и на следующей итерации `__wakeup` вызовет `__step`, который продолжит корутину через `send()`. Отмена устроена так же, только вместо `send` задача делает `throw(CancelledError)`. Сам цикл про корутины не знает ничего: он умеет только выполнять колбэки и ждать сокеты."
+  - p: "Всё это можно собрать самому. Ниже игрушечный цикл с виртуальным временем: та же очередь, та же куча, тот же «шаг задачи» через `send()`."
+  - code: |
+      import heapq
+      import itertools
+      from collections import deque
+
+
+      class Sleep:
+          """Awaitable: отдаёт циклу «разбуди меня через delay»."""
+
+          def __init__(self, delay):
+              self.delay = delay
+
+          def __await__(self):
+              yield self
+
+
+      class ToyLoop:
+          def __init__(self):
+              self.now = 0  # виртуальное время вместо time.monotonic()
+              self.ready = deque()  # как loop._ready
+              self.timers = []  # куча (when, seq, fn, args), как loop._scheduled
+              self.seq = itertools.count()
+
+          def call_soon(self, fn, *args):
+              self.ready.append((fn, args))
+
+          def call_later(self, delay, fn, *args):
+              item = (self.now + delay, next(self.seq), fn, args)
+              heapq.heappush(self.timers, item)
+
+          def create_task(self, coro):
+              self.call_soon(self.step, coro)
+
+          def step(self, coro):  # аналог Task.__step
+              try:
+                  request = coro.send(None)
+              except StopIteration:
+                  return
+              self.call_later(request.delay, self.step, coro)
+
+          def run(self):
+              while self.ready or self.timers:
+                  if not self.ready:  # select(timeout) «спит» до ближайшего таймера
+                      self.now = self.timers[0][0]
+                  while self.timers and self.timers[0][0] <= self.now:
+                      _, _, fn, args = heapq.heappop(self.timers)
+                      self.ready.append((fn, args))
+                  for _ in range(len(self.ready)):  # только то, что готово сейчас
+                      fn, args = self.ready.popleft()
+                      fn(*args)
+
+
+      async def worker(loop, name, delays):
+          for d in delays:
+              await Sleep(d)
+              print(f"t={loop.now} {name}")
+
+
+      loop = ToyLoop()
+      loop.create_task(worker(loop, "A", [2, 2]))
+      loop.create_task(worker(loop, "B", [1, 2]))
+      loop.run()
+    lang: python
+    runnable: true
+    expect: |
+      t=1 B
+      t=2 A
+      t=3 B
+      t=4 A
+  - h: "Eager-задачи и альтернативные циклы"
+  - p: "С Python 3.12 есть `asyncio.eager_task_factory`: задача начинает выполняться синхронно прямо внутри `create_task` до первой настоящей приостановки. Если корутина завершилась, не дойдя до ожидания (например, ответ нашёлся в кеше), она вообще не проходит через очередь цикла, что заметно ускоряет код с большим числом коротких задач. Цена — изменённый порядок выполнения, на который мог полагаться старый код."
+  - code: |
+      import asyncio
+
+
+      async def child(log):
+          log.append("child: старт")
+          await asyncio.sleep(0)
+          log.append("child: конец")
+
+
+      async def main():
+          for factory in (None, asyncio.eager_task_factory):
+              asyncio.get_running_loop().set_task_factory(factory)
+              log = []
+              t = asyncio.create_task(child(log))
+              log.append("main: create_task вернулся")
+              await t
+              print(" | ".join(log))
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      main: create_task вернулся | child: старт | child: конец
+      child: старт | main: create_task вернулся | child: конец
+  - p: "Реализацию цикла можно заменить целиком. uvloop написан на Cython поверх libuv (того же, что в Node.js) и обычно в разы быстрее на сетевых нагрузках; подключается через `uvloop.run(main())` или `asyncio.run(main(), loop_factory=uvloop.new_event_loop)` (параметр `loop_factory` появился в 3.12). На Windows по умолчанию используется `ProactorEventLoop` на IOCP: там модель «сообщи, когда операция завершилась», а не «сообщи, когда сокет готов», но интерфейс для корутин тот же."
+  - warning: "Цикл кооперативный: любой колбэк или шаг задачи выполняется до конца, прежде чем цикл вернётся к `select`. Долгий синхронный участок без `await` задерживает и I/O, и все таймеры, поэтому `call_later(0.01, ...)` гарантирует «не раньше», а не «ровно через». Debug-режим (`PYTHONASYNCIODEBUG=1`) логирует шаги дольше `slow_callback_duration` (100 мс)."
+  - warning: "Event loop не потокобезопасен: `call_soon`, `create_task` и `fut.set_result` из чужого потока портят `_ready` и не будят цикл, спящий в `select`. Из других потоков используют `loop.call_soon_threadsafe` (он пишет байт в self-pipe, чтобы прервать ожидание) или `asyncio.run_coroutine_threadsafe`."
+  - info: "Уточняющие вопросы: почему `create_task` не начинает выполнение сразу и что меняет eager-фабрика; чем `call_soon` отличается от `call_later(0)`; как цикл ждёт одновременно сокеты и таймеры одним системным вызовом; что выполнится раньше, колбэк Future или следующий `call_soon`; как отмена попадает внутрь корутины; зачем отменённые таймеры удаляются из кучи лениво."
+sources:
+  - https://docs.python.org/3/library/asyncio-eventloop.html
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.eager_task_factory
+  - https://docs.python.org/3/library/asyncio-future.html
+  - https://docs.python.org/3/library/selectors.html

@@ -74,3 +74,62 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-array.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-TABLEFUNCTIONS
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE playlists (
+      id        int PRIMARY KEY,
+      name      text NOT NULL,
+      track_ids int[] NOT NULL
+    );
+    CREATE TABLE tracks (
+      id    int PRIMARY KEY,
+      title text NOT NULL
+    );
+  columns: [name, pos, title]
+  starter: |
+    -- Для каждого плейлиста — все элементы track_ids: name, pos (позиция в массиве с 1), title.
+    -- Повторы в массиве выводятся повторно; id, которого нет в tracks (или NULL), даёт title '<missing>'.
+    -- Плейлист с пустым массивом в результат не попадает.
+    -- Порядок строк: по id плейлиста, затем по pos.
+    SELECT p.name, u.pos, t.title
+    FROM playlists p
+    CROSS JOIN LATERAL unnest(p.track_ids) WITH ORDINALITY AS u(track_id, pos)
+    JOIN tracks t ON t.id = u.track_id
+    ORDER BY p.id, u.pos;
+  solution: |
+    SELECT p.name, u.pos, coalesce(t.title, '<missing>') AS title
+    FROM playlists p
+    CROSS JOIN LATERAL unnest(p.track_ids) WITH ORDINALITY AS u(track_id, pos)
+    LEFT JOIN tracks t ON t.id = u.track_id
+    ORDER BY p.id, u.pos;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO tracks VALUES (1, 'Intro'), (2, 'Verse'), (3, 'Chorus'), (4, 'Outro');
+      INSERT INTO playlists VALUES (1, 'Mix', '{3,1,3,4}'), (2, 'Empty', '{}'), (3, 'Solo', '{2,99}');
+    expected:
+    - [Mix, 1, Chorus]
+    - [Mix, 2, Intro]
+    - [Mix, 3, Chorus]
+    - [Mix, 4, Outro]
+    - [Solo, 1, Verse]
+    - [Solo, 2, <missing>]
+  - setup: |
+      INSERT INTO tracks VALUES (1, 'Intro'), (2, 'Verse');
+      INSERT INTO playlists VALUES (5, 'Aaa', '{1}'), (2, 'Zzz', '{2,2,1}');
+    expected: [[Zzz, 1, Verse], [Zzz, 2, Verse], [Zzz, 3, Intro], [Aaa, 1, Intro]]
+  - setup: |
+      INSERT INTO tracks VALUES (1, 'Intro');
+      INSERT INTO playlists VALUES (1, 'Gaps', '{7,NULL,1}');
+    expected: [[Gaps, 1, <missing>], [Gaps, 2, <missing>], [Gaps, 3, Intro]]
+  - setup: |
+      INSERT INTO playlists VALUES (1, 'Mix', '{3,1}'), (2, 'Empty', '{}');
+    expected: [[Mix, 1, <missing>], [Mix, 2, <missing>]]
+  - setup: |
+      INSERT INTO tracks VALUES (1, 'Intro');
+      INSERT INTO playlists VALUES (1, 'Empty', '{}');
+    expected: []
+  - setup: ''
+    expected: []

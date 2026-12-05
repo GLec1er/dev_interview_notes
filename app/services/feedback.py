@@ -36,6 +36,7 @@ class FeedbackService:
         type_translation = {
             "suggestion": "💡 Предложение",
             "bug": "🐛 Ошибка/Проблема",
+            "content": "📝 Ошибка в контенте",
             "general": "💬 Общее замечание",
         }
         feedback_type_display = type_translation.get(feedback_type, feedback_type)

@@ -1,0 +1,81 @@
+slug: infra-network-debug-tools
+title: "Какими инструментами отлаживать сеть: curl, dig, ss, tcpdump, mtr?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Сервис медленно или нестабильно ходит к соседнему API. Какими инструментами вы будете разбираться и на какой вопрос отвечает каждый: `curl -v`, `dig`, `ss`/`netstat`, `nc`, `tcpdump`, `traceroute`/`mtr`? Покажите типичные команды."
+hints:
+  - "Разбей путь запроса на слои — имя, маршрут, порт, TLS, ответ приложения — и для каждого подумай, какой инструмент отвечает на вопрос «здесь ли проблема»."
+  - "1. DNS: `dig`, что смотреть в ответе.\n2. Доступность и маршрут: `nc -vz`, `mtr`, `ip route get`.\n3. Состояние сокетов на хосте: `ss -tanp`, очереди, счётчики состояний.\n4. Запрос целиком и пакеты: `curl -v` с таймингами, `tcpdump` как последний аргумент."
+answer:
+  - p: "Отладку ведут снизу вверх по слоям и сужают круг: `dig` — резолвится ли имя и в какой адрес; `nc -vz` — открыт ли порт; `mtr`/`traceroute` — где по маршруту теряются пакеты или растёт задержка; `ss` — какие соединения и в каком состоянии есть на хосте; `curl -v` с `-w` — где тратится время запроса (DNS, TCP, TLS, ответ); `tcpdump` — что на самом деле летит по проводу, когда остальные инструменты противоречат друг другу."
+  - p: |
+      | Слой | Вопрос | Инструмент |
+      |---|---|---|
+      | DNS | в какой IP резолвится, какой TTL | `dig`, `getent hosts` |
+      | Маршрут | где теряются пакеты | `mtr`, `traceroute`, `ip route get` |
+      | TCP-порт | слушает ли, пускает ли фаервол | `nc -vz`, `ss -ltnp` |
+      | Сокеты хоста | сколько соединений, в каких состояниях | `ss -tan`, `ss -s` |
+      | TLS и запрос | сертификат, тайминги этапов | `curl -v -w`, `openssl s_client` |
+  - h: "DNS"
+  - code: |
+      dig +short api.internal.example.com          # просто адреса
+      dig api.internal.example.com @10.0.0.2       # спросить конкретный резолвер
+      dig +trace example.com                       # пройти цепочку от корня
+      getent hosts api.internal.example.com        # как резолвит libc (+/etc/hosts)
+    lang: bash
+  - p: "В ответе `dig` смотрите `status` (`NOERROR`, `NXDOMAIN`, `SERVFAIL`), TTL и время запроса (`Query time`). `dig` ходит в DNS напрямую, а приложение — через libc и `/etc/hosts`, поэтому при расхождениях проверяйте `getent`."
+  - h: "Порт и маршрут"
+  - code: |
+      nc -vz -w 3 10.0.2.10 5432       # succeeded / refused / timed out
+      ip route get 10.0.2.10           # через какой интерфейс и шлюз пойдёт пакет
+      mtr -rwc 50 api.example.com      # 50 проб, отчёт с потерями по хопам
+    lang: bash
+  - p: "В `mtr` потери на промежуточном хопе, которые не продолжаются до конца маршрута, обычно означают лишь, что роутер не любит отвечать на ICMP. Реальная проблема — потери, которые начинаются на хопе N и сохраняются на всех следующих."
+  - h: "Сокеты на хосте"
+  - code: |
+      ss -ltnp                         # кто слушает какие порты (с PID)
+      ss -s                            # сводка: сколько estab, timewait
+      ss -tan state time-wait | wc -l
+      ss -tni dst 10.0.2.10            # rtt, cwnd, retrans по каждому соединению
+    lang: bash
+  - p: "Вывод `ss` удобно агрегировать: большое число `TIME-WAIT` к одному адресу говорит, что клиент не переиспользует соединения; `SYN-SENT` — что соединение не устанавливается; растущий `CLOSE-WAIT` — что **ваше** приложение не закрывает сокеты после закрытия их удалённой стороной."
+  - code: |
+      from collections import Counter
+
+      ss_output = """\
+      State      Recv-Q Send-Q Local Address:Port  Peer Address:Port
+      ESTAB      0      0      10.0.1.5:51514      10.0.2.10:5432
+      ESTAB      0      0      10.0.1.5:51516      10.0.2.10:5432
+      TIME-WAIT  0      0      10.0.1.5:40112      10.0.3.7:8000
+      TIME-WAIT  0      0      10.0.1.5:40114      10.0.3.7:8000
+      TIME-WAIT  0      0      10.0.1.5:40118      10.0.3.7:8000
+      SYN-SENT   0      1      10.0.1.5:40120      10.0.9.9:443
+      CLOSE-WAIT 1      0      10.0.1.5:8000       10.0.4.2:33810
+      """
+
+      rows = [line.split() for line in ss_output.splitlines()[1:]]
+      by_state = Counter(r[0] for r in rows)
+      by_peer = Counter((r[0], r[4].rsplit(":", 1)[0]) for r in rows)
+      print(dict(by_state))
+      print(by_peer.most_common(1))
+    lang: python
+    runnable: true
+    expect: "{'ESTAB': 2, 'TIME-WAIT': 3, 'SYN-SENT': 1, 'CLOSE-WAIT': 1}\n[(('TIME-WAIT', '10.0.3.7'), 3)]"
+  - h: "Запрос целиком и пакеты"
+  - code: |
+      curl -v --connect-timeout 3 https://api.example.com/healthz
+      curl --resolve api.example.com:443:10.0.2.10 https://api.example.com/  # мимо DNS
+      sudo tcpdump -i any -nn 'host 10.0.2.10 and port 5432' -c 50
+      sudo tcpdump -i any -nn -w /tmp/dump.pcap port 443   # потом открыть в Wireshark
+    lang: bash
+  - p: "`curl -v` показывает, в какой IP ушло соединение, ход TLS-рукопожатия и сертификат; `--resolve` позволяет проверить конкретный бэкенд с правильным SNI. `tcpdump` — истина в последней инстанции: видно, ушёл ли `SYN`, пришёл ли `SYN-ACK` или `RST`, есть ли ретрансмиты. В выводе флаги `[S]`, `[S.]`, `[.]`, `[P.]`, `[F.]`, `[R]` — это SYN, SYN-ACK, ACK, данные, FIN и RST."
+  - warning: "В контейнере этих утилит обычно нет, а ставить их в продовый образ не стоит. Используйте отладочный контейнер в том же сетевом namespace: `kubectl debug -it pod/api --image=nicolaka/netshoot` или `docker run --net container:<id> nicolaka/netshoot`, либо `nsenter -t <pid> -n` с хоста."
+  - info: "Уточняющие вопросы интервьюера: почему `ping` работает, а TCP-соединение нет (ICMP разрешён, порт закрыт фаерволом); почему `traceroute` по умолчанию шлёт UDP, а `mtr --tcp` бывает полезнее; как по `tcpdump` отличить потерю пакетов от медленного приложения; чем `ss` лучше `netstat` (читает netlink, быстрее на больших таблицах)."
+sources:
+  - https://man7.org/linux/man-pages/man8/ss.8.html
+  - https://www.tcpdump.org/manpages/tcpdump.1.html
+  - https://linux.die.net/man/1/dig
+  - https://everything.curl.dev/usingcurl/verbose/index.html
+  - https://github.com/traviscross/mtr

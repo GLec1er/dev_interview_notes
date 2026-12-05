@@ -1,0 +1,142 @@
+slug: python-django-signals
+title: "Как работают сигналы Django и почему их советуют избегать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как устроены сигналы в Django (`post_save`, `pre_delete` и другие)? Синхронно ли они выполняются, в какой транзакции, какие операции их не отправляют и почему многие команды стараются обходиться без них?"
+hints:
+  - "Новый разработчик читает `Order.objects.create(...)` и не видит ни одной строки про письма. Откуда он узнает, что сохранение заказа отправляет письмо и пересчитывает склад?"
+  - "1. Механика: `connect`/`@receiver`, `send` вызывает обработчики по очереди в том же потоке и в той же транзакции.\n2. Где регистрировать: `AppConfig.ready()`, слабые ссылки, `dispatch_uid`.\n3. Какие операции не шлют `pre_save`/`post_save`: `update()`, `bulk_create`, `bulk_update`, сырой SQL.\n4. Минусы и альтернатива: явный сервисный слой; когда сигналы всё же оправданы."
+answer:
+  - p: "Сигнал — это реализация паттерна «наблюдатель»: отправитель вызывает `signal.send()`, и Django по очереди, синхронно, в том же потоке и той же транзакции вызывает все подключённые обработчики. Исключение в обработчике прерывает `save()`. Сигналы удобны, чтобы реагировать на события чужих приложений, но в собственном коде прячут поток управления: побочные эффекты не видны в месте вызова, не срабатывают на `update()` и `bulk_create`, усложняют тесты. Поэтому бизнес-логику лучше вызывать явно из сервисной функции."
+  - h: "Как это работает"
+  - p: "Встроенные сигналы: `pre_save`/`post_save`, `pre_delete`/`post_delete`, `m2m_changed`, `request_started`/`request_finished`, `post_migrate`, `user_logged_in` из `django.contrib.auth` и другие. Обработчик подключают через `signal.connect(fn, sender=Model)` или декоратор `@receiver`. Вызов `send()` — это обычный цикл по списку обработчиков: никакой очереди, фоновых потоков или асинхронности (с Django 5.0 есть `asend()` и поддержка async-обработчиков, но порядок «по одному, дождавшись каждого» сохраняется)."
+  - diagram: |
+      sequenceDiagram
+        participant S as order.save()
+        participant DB as БД
+        participant G as post_save.send()
+        participant R as обработчики
+        S->>DB: INSERT (в транзакции)
+        S->>G: send(sender=Order, instance)
+        G->>R: audit(...)
+        G->>R: send_email(...)
+        R-->>G: исключение
+        G-->>S: исключение летит в save()
+        Note over S,DB: при atomic откатится и INSERT
+    caption: "Обработчики выполняются внутри save(): их время прибавляется к запросу, а их ошибки становятся ошибками сохранения."
+  - h: "Модель на чистом Python"
+  - p: "Упрощённый диспетчер с той же семантикой, что у Django: обработчики хранятся по слабой ссылке и вызываются по очереди, исключение не перехватывается (так ведёт себя `send`, в отличие от `send_robust`)."
+  - code: |
+      import weakref
+
+
+      class Signal:
+          def __init__(self):
+              self.receivers = []
+
+          def connect(self, fn, weak=True):
+              # Django по умолчанию хранит слабую ссылку на обработчик
+              self.receivers.append(weakref.ref(fn) if weak else (lambda: fn))
+
+          def send(self, sender, **kwargs):
+              results = []
+              for ref in self.receivers:  # по очереди, в том же потоке
+                  fn = ref()
+                  if fn is not None:  # обработчик собран GC: молча пропускаем
+                      results.append((fn.__name__, fn(sender, **kwargs)))
+              return results
+
+
+      post_save = Signal()
+
+
+      def audit(sender, instance, **kwargs):
+          print("  audit:", instance)
+          return "ok"
+
+
+      def register_local():
+          def local_handler(sender, instance, **kwargs):
+              print("  никогда не вызовется")
+          post_save.connect(local_handler)  # ссылка умрёт при выходе из функции
+
+
+      def save(instance):
+          print("UPDATE", instance)
+          print("  receivers:", post_save.send(sender="Order", instance=instance))
+          print("save() вернулся")
+
+
+      post_save.connect(audit)
+      register_local()
+      save("order-1")
+
+
+      def send_email(sender, instance, **kwargs):
+          raise ConnectionError("SMTP недоступен")
+
+
+      post_save.connect(send_email)
+      try:
+          save("order-2")
+      except ConnectionError as e:
+          print("save() упал:", e)
+    lang: python
+    runnable: true
+    expect: |
+      UPDATE order-1
+        audit: order-1
+        receivers: [('audit', 'ok')]
+      save() вернулся
+      UPDATE order-2
+        audit: order-2
+      save() упал: SMTP недоступен
+  - h: "Регистрация и типичный обработчик"
+  - code: |
+      # orders/signals.py
+      from django.db import transaction
+      from django.db.models.signals import post_save
+      from django.dispatch import receiver
+
+
+      @receiver(post_save, sender=Order, dispatch_uid="order_created_email")
+      def order_created(sender, instance, created, raw=False, **kwargs):
+          if created and not raw:  # raw=True при загрузке фикстур loaddata
+              pk = instance.pk
+              transaction.on_commit(lambda: send_order_email.delay(pk))
+
+
+      # orders/apps.py
+      from django.apps import AppConfig
+
+
+      class OrdersConfig(AppConfig):
+          name = "orders"
+
+          def ready(self):
+              from . import signals  # noqa: F401  импорт регистрирует обработчики
+    lang: python
+  - p: "Модуль с обработчиками должен быть импортирован, иначе декоратор `@receiver` не выполнится и сигнал молча никуда не уйдёт; стандартное место — `AppConfig.ready()`. `dispatch_uid` защищает от двойной регистрации, если модуль импортируется дважды. Обработчик обязан принимать `**kwargs`: Django может добавить аргументы в новых версиях."
+  - h: "Кто не отправляет сигналы"
+  - p: |
+      | Операция | `pre/post_save` | `pre/post_delete` |
+      |---|---|---|
+      | `obj.save()`, `objects.create()` | да | — |
+      | `bulk_create`, `bulk_update` | нет | — |
+      | `QuerySet.update()` | нет | — |
+      | `obj.delete()` | — | да |
+      | `QuerySet.delete()` | — | да, на каждый объект |
+      | сырой SQL, миграции через SQL | нет | нет |
+  - p: "`QuerySet.delete()` не вызывает метод `delete()` моделей, но шлёт `pre_delete`/`post_delete` для каждого удалённого объекта, включая каскадные. Цена: если на модель подписан обработчик удаления, Django не может удалить строки одним `DELETE ... WHERE` и сначала загружает все объекты в память."
+  - h: "Почему их советуют избегать и что вместо"
+  - p: "- Неявность: по коду `Order.objects.create()` не видно, что произойдёт; порядок обработчиков зависит от порядка импорта.\n- Дыры: инвариант, который поддерживает `post_save`, ломается первым же `bulk_create` или `update()`.\n- Транзакции: обработчик работает внутри транзакции, и письмо может уйти до отката; нужен `on_commit`.\n- Тесты и производительность: побочные эффекты срабатывают в каждом тесте, где создаётся модель, а обработчик с запросом в цикле создания даёт N лишних запросов.\n\nАльтернатива — явная сервисная функция `create_order(...)`, которая сохраняет заказ, резервирует склад и ставит письмо через `on_commit`: всё видно в одном месте. Инварианты самой модели (нормализовать email, посчитать поле) уместнее в `save()` или `clean()`. Сигналы оправданы на границе с чужим кодом: реакция на `user_logged_in`, на модели стороннего приложения, которые нельзя поменять, `post_migrate` для начальных данных, а также когда своё переиспользуемое приложение хочет дать точку расширения, не зная о подписчиках."
+  - warning: "Обработчик `post_save` выполняется до COMMIT: если он ставит задачу Celery или шлёт письмо напрямую, при откате транзакции письмо уже ушло, а воркер может не найти объект. Внутри обработчика используйте `transaction.on_commit`. Ещё ловушка: `instance.save()` внутри `post_save` того же объекта снова отправит сигнал и может уйти в рекурсию; обновляйте поля через `QuerySet.update()`."
+  - warning: "Сигналы подключаются со слабой ссылкой (`weak=True` по умолчанию). Обработчик, объявленный внутри функции или как лямбда, будет собран сборщиком мусора сразу после выхода из неё, и сигнал молча перестанет срабатывать. Объявляйте обработчики на уровне модуля или подключайте с `weak=False`."
+  - info: "Уточняющие вопросы: асинхронны ли сигналы (нет, `send` вызывает обработчики синхронно в текущем потоке); что будет с `save()`, если обработчик упал (исключение пробросится, при `atomic` откатится и запись; `send_robust` ловит ошибки и возвращает их списком); почему `post_save` не сработал после `bulk_create`; как временно отключить обработчик в тесте (`signal.disconnect` или флаг в настройках)."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/signals/
+  - https://docs.djangoproject.com/en/stable/ref/signals/
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#delete
+  - https://docs.djangoproject.com/en/stable/ref/applications/#django.apps.AppConfig.ready

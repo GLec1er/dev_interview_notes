@@ -1,0 +1,80 @@
+slug: de-schema-evolution
+title: "Как работает эволюция схемы и совместимость (backward, forward)?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Продюсер хочет добавить поле в событие, а консьюмеры и таблицы в озере уже работают со старой схемой. Что такое backward и forward совместимость, какие изменения безопасны и как это обеспечивают Avro, Schema Registry и табличные форматы?"
+hints:
+  - "Есть две стороны: кто пишет и кто читает, и обновляются они не одновременно. Кого из них нужно обновить первым, чтобы ничего не упало?"
+  - "1. Схема писателя и схема читателя, как они сопоставляются.\n2. Backward, forward, full: кто может обновиться первым.\n3. Безопасные и ломающие изменения, роль значений по умолчанию.\n4. Как это проверяет Schema Registry и как колонки отслеживают Iceberg/Delta."
+answer:
+  - p: "Эволюция схемы — изменение структуры данных без остановки всех писателей и читателей сразу. **Backward**-совместимость: новая схема читает данные, записанные старой (сначала обновляют консьюмеров). **Forward**: старая схема читает данные новой (сначала обновляют продюсеров). **Full** — оба направления. Безопасно добавлять и удалять поля со значением по умолчанию; переименование, смена типа на несовместимый и новое обязательное поле без default ломают совместимость."
+  - h: "Схема писателя и схема читателя"
+  - p: "В Avro данные всегда пишутся с конкретной схемой писателя, а читатель приходит со своей. Библиотека сопоставляет их по **именам полей**: поле есть у обоих — берётся значение (с допустимым расширением типа, например `int` → `long`); поле есть только у читателя — подставляется его `default`, а без default чтение падает; поле есть только у писателя — молча отбрасывается. Именно поэтому значение по умолчанию — главный инструмент совместимости."
+  - code: |
+      # Упрощённое разрешение схем как в Avro: по именам полей, с default
+      writer_v1 = ["id", "email"]
+      reader_v2 = {"id": None, "email": None, "country": "unknown"}  # поле: default
+
+      def resolve(record, reader):
+          out = {}
+          for field, default in reader.items():
+              if field in record:
+                  out[field] = record[field]
+              elif default is not None:
+                  out[field] = default
+              else:
+                  raise ValueError(f"нет поля {field} и нет default")
+          return out  # лишние поля писателя молча отбрасываются
+
+      old = dict(zip(writer_v1, [1, "a@x.io"]))
+      print(resolve(old, reader_v2))           # backward: новый читатель, старые данные
+      new = {"id": 2, "email": "b@x.io", "country": "KZ"}
+      print(resolve(new, {"id": None, "email": None}))  # forward: старый читатель
+      try:
+          resolve(old, {"id": None, "email": None, "phone": None})
+      except ValueError as e:
+          print(e)
+    lang: python
+    runnable: true
+    expect: "{'id': 1, 'email': 'a@x.io', 'country': 'unknown'}\n{'id': 2, 'email': 'b@x.io'}\nнет поля phone и нет default"
+  - h: "Режимы совместимости"
+  - p: |
+      | Режим | Гарантия | Кого обновлять первым | Можно |
+      |---|---|---|---|
+      | BACKWARD | новая читает старое | консьюмеров | удалить поле, добавить с default |
+      | FORWARD | старая читает новое | продюсеров | добавить поле, удалить с default |
+      | FULL | оба направления | любого | только поля с default |
+      | NONE | ничего | всех разом | что угодно |
+  - p: "Confluent Schema Registry хранит версии схем по subject (обычно `<topic>-value`) и при регистрации новой версии проверяет её против предыдущей (или всех предыдущих в режимах `*_TRANSITIVE`). Режим по умолчанию — `BACKWARD`: консьюмеры обновляются первыми и могут перечитать топик с начала. В каждом сообщении лежит не схема, а её id (магический байт + 4 байта), и консьюмер достаёт схему писателя из реестра."
+  - diagram: |
+      sequenceDiagram
+        participant P as Продюсер
+        participant R as Schema Registry
+        participant K as Kafka
+        participant C as Консьюмер
+        P->>R: регистрирую схему v2
+        R-->>P: совместима с v1, id = 7
+        P->>K: [id 7][байты записи]
+        C->>K: читаю сообщение
+        C->>R: схема с id 7?
+        R-->>C: схема писателя v2
+        C->>C: разрешение v2 → своя схема
+    caption: "Несовместимую схему реестр отклонит при регистрации, до того как сообщение попадёт в топик."
+  - h: "Эволюция в табличных форматах"
+  - p: "Parquet-файл сам по себе неизменяем и хранит свою схему; движок, читающий набор файлов с разными схемами, должен их слить (`mergeSchema` в Spark). Это хрупко: переименование колонки в такой схеме выглядит как удаление старой и добавление новой. Iceberg решает это через **id колонок**: каждое поле получает постоянный числовой id, и файлы сопоставляются по id, а не по имени. Поэтому переименование, перестановка и удаление колонок — чистые операции над метаданными без перезаписи данных, и удалённая колонка не «воскреснет», если создать новую с тем же именем. Delta умеет то же в режиме column mapping (`delta.columnMapping.mode = name`)."
+  - code: |
+      -- Iceberg: всё это меняет только метаданные, файлы не переписываются
+      ALTER TABLE lake.events ADD COLUMN country string;
+      ALTER TABLE lake.events RENAME COLUMN email TO user_email;
+      ALTER TABLE lake.events ALTER COLUMN amount TYPE decimal(20, 2);  -- расширение
+      ALTER TABLE lake.events DROP COLUMN legacy_flag;
+    lang: sql
+  - warning: "Переименование поля в Avro — ломающее изменение: для читателя это удаление старого поля и новое поле без значения. Если нужно переименовать, используют `aliases` в схеме читателя. Смена типа допустима только по правилам продвижения (`int` → `long`/`float`/`double`, `string` ↔ `bytes`); `long` → `int` или `string` → `int` ломают чтение старых данных."
+  - info: "Уточняющие вопросы интервьюера: чем BACKWARD отличается от BACKWARD_TRANSITIVE; почему при BACKWARD консьюмеров обновляют первыми; как добавить обязательное поле без поломки (сначала с default, потом заполнить, потом ужесточать на уровне контракта); зачем Iceberg хранит id колонок, а не имена."
+sources:
+  - https://avro.apache.org/docs/1.11.1/specification/#schema-resolution
+  - https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html
+  - https://iceberg.apache.org/docs/latest/evolution/
+  - https://docs.delta.io/latest/delta-column-mapping.html

@@ -89,3 +89,57 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-with.html#QUERIES-WITH-RECURSIVE
 - https://www.postgresql.org/docs/15/functions-conditional.html#FUNCTIONS-GREATEST-LEAST
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE ledger (
+      day   int PRIMARY KEY,
+      delta int NOT NULL
+    );
+  columns: [day, balance]
+  starter: |
+    -- Баланс на конец каждого дня из ledger. Начальный баланс 0; после каждого дня
+    -- баланс обрезается в диапазон [0, 100]: излишек пропадает, долг не накапливается.
+    -- Дни — различные целые числа, не обязательно с 1 и могут идти с пропусками;
+    -- изменения применяются по возрастанию day.
+    -- Порядок строк: по day.
+    SELECT day,
+           least(100, greatest(0, sum(delta) OVER (ORDER BY day))) AS balance
+    FROM ledger
+    ORDER BY day;
+  solution: |
+    WITH RECURSIVE numbered AS (
+      SELECT row_number() OVER (ORDER BY day) AS rn, day, delta
+      FROM ledger
+    ), b(rn, day, balance) AS (
+      SELECT rn, day, least(100, greatest(0, delta))
+      FROM numbered
+      WHERE rn = 1
+      UNION ALL
+      SELECT n.rn, n.day, least(100, greatest(0, b.balance + n.delta))
+      FROM b
+      JOIN numbered n ON n.rn = b.rn + 1
+    )
+    SELECT day, balance
+    FROM b
+    ORDER BY day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO ledger VALUES (1, 60), (2, 70), (3, -30), (4, -90), (5, 20), (6, -10);
+    expected: [[1, 60], [2, 100], [3, 70], [4, 0], [5, 20], [6, 10]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO ledger VALUES (1, 150), (2, -60);
+    expected: [[1, 100], [2, 40]]
+  - setup: |
+      INSERT INTO ledger VALUES (1, -50), (2, 30);
+    expected: [[1, 0], [2, 30]]
+  - setup: |
+      INSERT INTO ledger VALUES (1, 60), (2, 70), (4, -30), (7, -90), (8, 20), (9, -10);
+    expected: [[1, 60], [2, 100], [4, 70], [7, 0], [8, 20], [9, 10]]
+  - setup: |
+      INSERT INTO ledger VALUES (10, 40), (3, 50), (6, -200), (5, 80);
+    expected: [[3, 50], [5, 100], [6, 0], [10, 40]]

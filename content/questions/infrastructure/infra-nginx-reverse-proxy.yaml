@@ -1,0 +1,79 @@
+slug: infra-nginx-reverse-proxy
+title: "nginx как reverse proxy: upstream, таймауты, 502 и 504"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Зачем ставить nginx перед Python-приложением (gunicorn/uvicorn)? Какие таймауты есть у `proxy_pass`, в чём разница между ответами 502 и 504, зачем нужен keepalive к upstream и что такое буферизация ответа?"
+hints:
+  - "Между клиентом и приложением теперь два отдельных TCP-соединения. Подумай, на каком из них и на каком этапе может кончиться терпение nginx."
+  - "1. Зачем прокси: TLS, медленные клиенты, статика, несколько бэкендов.\n2. Три таймаута: connect, send, read — что каждый ограничивает.\n3. 502 против 504: бэкенд ответил плохо или не ответил вовремя.\n4. Keepalive к upstream, буферизация, `X-Forwarded-For` и реальный IP."
+answer:
+  - p: "nginx перед приложением терминирует TLS, раздаёт статику, балансирует между воркерами и, главное, принимает медленных клиентов: он читает запрос и буферизует ответ, а воркер gunicorn освобождается сразу. У проксирования три таймаута: `proxy_connect_timeout` (установка TCP с бэкендом), `proxy_send_timeout` и `proxy_read_timeout` (пауза между операциями записи и чтения, а не на весь запрос). 502 Bad Gateway — бэкенд недоступен или ответил некорректно (отказ в соединении, обрыв), 504 Gateway Timeout — бэкенд не ответил за `proxy_read_timeout`."
+  - h: "Два соединения"
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant N as nginx
+        participant U as uvicorn
+        C->>N: TLS + запрос (медленно, 3G)
+        Note over N: читает запрос целиком
+        N->>U: connect (proxy_connect_timeout)
+        N->>U: запрос (proxy_send_timeout)
+        U-->>N: ответ (proxy_read_timeout)
+        Note over U: воркер свободен
+        N-->>C: отдаёт ответ из буфера
+    caption: "nginx отделяет медленного клиента от дорогого воркера приложения."
+  - h: "Конфигурация"
+  - code: |
+      upstream app {
+          server 127.0.0.1:8000 max_fails=3 fail_timeout=10s;
+          server 127.0.0.1:8001 max_fails=3 fail_timeout=10s;
+          keepalive 32;                        # пул простаивающих соединений
+      }
+
+      server {
+          listen 443 ssl;
+          server_name api.example.com;
+          client_max_body_size 20m;            # иначе 413 на загрузках
+
+          location / {
+              proxy_pass http://app;
+              proxy_http_version 1.1;          # нужно для keepalive к upstream
+              proxy_set_header Connection "";  # не передавать "close"
+              proxy_set_header Host $host;
+              proxy_set_header X-Real-IP $remote_addr;
+              proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+              proxy_set_header X-Forwarded-Proto $scheme;
+              proxy_connect_timeout 2s;
+              proxy_read_timeout 30s;
+              proxy_next_upstream error timeout;  # ретрай на другой сервер
+          }
+      }
+    lang: text
+  - p: "Без `keepalive`, `proxy_http_version 1.1` и пустого `Connection` nginx открывает к бэкенду новое TCP-соединение на каждый запрос: лишний круг, нагрузка на ядро и тысячи сокетов в `TIME_WAIT` на локальном хосте вплоть до исчерпания эфемерных портов."
+  - h: "Какой код что значит"
+  - p: |
+      | Ситуация | Код | Что в error.log |
+      |---|---|---|
+      | Бэкенд не слушает порт | 502 | connect() failed (111: Connection refused) |
+      | Воркер упал посреди ответа | 502 | upstream prematurely closed connection |
+      | Не успели соединиться | 504 | upstream timed out ... while connecting |
+      | Ответ дольше read_timeout | 504 | upstream timed out ... while reading |
+      | Все сервера помечены down | 502 | no live upstreams |
+  - p: "Отладка начинается с `error.log`: в нём видно, на каком этапе и с каким upstream что случилось. В `access.log` полезно писать `$upstream_addr`, `$upstream_status`, `$upstream_connect_time` и `$upstream_response_time`: так видно, что медленный — бэкенд, а не сеть или клиент."
+  - code: |
+      log_format timed '$remote_addr "$request" $status '
+                       'up=$upstream_addr ust=$upstream_status '
+                       'uct=$upstream_connect_time urt=$upstream_response_time '
+                       'rt=$request_time';
+    lang: text
+  - h: "Буферизация"
+  - p: "По умолчанию `proxy_buffering on`: nginx вычитывает ответ бэкенда в память, а при большом ответе — во временный файл, и отдаёт клиенту в своём темпе. Для стриминга (SSE, длинные ответы по частям) её выключают: `proxy_buffering off` или заголовок `X-Accel-Buffering: no` из приложения. Аналогично `proxy_request_buffering off` нужен, если приложение должно обрабатывать загрузку по мере поступления."
+  - warning: "Таймауты по цепочке должны уменьшаться к бэкенду: если у балансировщика перед nginx 60 секунд, у nginx `proxy_read_timeout` 30, а у gunicorn `--timeout` 120, то на долгом запросе nginx вернёт 504, а воркер продолжит считать никому не нужный ответ. И наоборот: gunicorn убьёт воркер за 30 секунд — nginx увидит обрыв и вернёт 502, а не 504."
+  - info: "Уточняющие вопросы интервьюера: почему `X-Forwarded-For` нельзя слепо доверять и как работает `set_real_ip_from`; почему `proxy_next_upstream` опасен для неидемпотентных запросов (в новых версиях nginx `POST` не повторяется без `non_idempotent`); как nginx проксирует WebSocket (`Upgrade` и `Connection`); что происходит при `nginx -s reload` со старыми соединениями."
+sources:
+  - https://nginx.org/en/docs/http/ngx_http_proxy_module.html
+  - https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive
+  - https://nginx.org/en/docs/http/ngx_http_realip_module.html
+  - https://docs.gunicorn.org/en/stable/deploy.html

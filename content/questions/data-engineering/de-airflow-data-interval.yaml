@@ -1,0 +1,57 @@
+slug: de-airflow-data-interval
+title: "Что такое logical date и data interval в Airflow?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "DAG с расписанием `@daily` и `start_date` 1 марта. Когда случится первый запуск, какой у него logical date и какие данные он должен обработать?"
+hints:
+  - "Ежедневный отчёт за 1 марта нельзя построить в 00:00 1 марта: данных за этот день ещё нет. Когда тогда логично его запускать и какой датой подписать?"
+  - "1. Data interval: какой отрезок времени обрабатывает запуск.\n2. Logical date (бывший execution_date) = начало интервала.\n3. Фактический запуск — после конца интервала.\n4. Шаблоны `ds`, `data_interval_start/end` и timetables."
+answer:
+  - p: "Каждый запланированный запуск Airflow отвечает за **интервал данных** (data interval) — например, сутки с 1 по 2 марта. Logical date (в старых версиях `execution_date`) равен **началу** этого интервала, а сам запуск стартует **после конца** интервала, когда данные уже готовы. Поэтому первый запуск `@daily` DAG с `start_date` 1 марта стартует около 00:00 2 марта, имеет logical date 1 марта и обрабатывает данные за 1 марта. Так работает Airflow 2; в Airflow 3 cron-расписания по умолчанию запускаются «в момент cron» без интервала, и прежнее поведение нужно включать явно."
+  - h: "Почему так"
+  - p: "Airflow вырос из пакетной обработки: запуск «за день» имеет смысл только когда день закончился. Отсюда частая путаница: «execution date» звучит как время выполнения, а на деле это метка интервала. В Airflow 2.2 ввели явные `data_interval_start` и `data_interval_end`, а `execution_date` переименовали в `logical_date`; в Airflow 3 старые имена `execution_date`, `next_ds`, `prev_ds` и похожие удалены из контекста."
+  - p: |
+      Запуски DAG с `schedule="@daily"`, `start_date=2026-03-01`:
+
+      | logical date | интервал | старт фактически |
+      |---|---|---|
+      | 03-01 | [03-01, 03-02) | ~03-02 00:00 |
+      | 03-02 | [03-02, 03-03) | ~03-03 00:00 |
+      | 03-03 | [03-03, 03-04) | ~03-04 00:00 |
+  - diagram: |
+      flowchart LR
+        A["Интервал<br/>[03-01, 03-02)"] --> B["Конец интервала<br/>03-02 00:00"]
+        B --> C["Запуск<br/>logical date 03-01"]
+    caption: "Запуск подписан началом интервала, а выполняется после его конца."
+  - h: "Шаблоны в задачах"
+  - p: "В Jinja-шаблонах и контексте задачи доступны `{{ ds }}` (logical date в формате `YYYY-MM-DD`), `{{ ds_nodash }}`, `{{ logical_date }}`, `{{ data_interval_start }}`, `{{ data_interval_end }}`. Фильтр по данным правильно строить на границах интервала, а не на `ds` плюс сутки: для расписаний вроде «по будням» или кастомных timetables интервал бывает разной длины."
+  - code: |
+      from airflow.operators.bash import BashOperator
+      from airflow.decorators import task
+
+      load = BashOperator(
+          task_id="load",
+          bash_command=(
+              "python load.py "
+              "--start '{{ data_interval_start }}' "
+              "--end '{{ data_interval_end }}' "
+              "--out s3://dwh/orders/dt={{ ds }}/"
+          ),
+      )
+
+      @task
+      def report(data_interval_start=None, data_interval_end=None):
+          # значения подставит Airflow из контекста запуска
+          print(data_interval_start, data_interval_end)
+    lang: python
+  - h: "Ручные запуски и timetables"
+  - p: "У ручного запуска (trigger из UI или API) logical date по умолчанию — момент нажатия; в Airflow 2 интервал у него вырожденный или вычисляется по расписанию, в Airflow 3 ручные и asset-запуски могут вообще не иметь интервала (`logical_date` бывает `None`). Нестандартные расписания (торговые дни, «последний рабочий день месяца») описываются через timetables — классы, которые сами вычисляют следующий интервал. `CronTriggerTimetable` запускает DAG в момент cron без понятия интервала (logical date = время срабатывания, интервал нулевой) — так в Airflow 3 по умолчанию трактуются cron-строки и пресеты вроде `@daily`. Старую семантику «интервал, потом запуск» возвращают `CronDataIntervalTimetable` в `schedule` или настройкой `[scheduler] create_cron_data_intervals = True`. При миграции на Airflow 3 это главный источник сдвига дат на один день."
+  - warning: "Классическая ошибка — DAG с `start_date=datetime(2026, 3, 1)` и `@daily`, который «не запустился 1 марта». В Airflow 2 он и не должен: первый интервал закончится только 2 марта. Вторая ошибка — `start_date=datetime.now()`: дата всё время уезжает вперёд, и запуски никогда не наступают."
+  - info: "Уточняющие вопросы интервьюера: чему равен logical date у `@monthly` запуска за март и когда он стартует; почему фильтровать по `ds` опасно для кастомного расписания; какой logical date у ручного запуска; что изменилось в Airflow 3 (`CronTriggerTimetable` по умолчанию, удаление `execution_date`)."
+sources:
+  - https://airflow.apache.org/docs/apache-airflow/stable/authoring-and-scheduling/timetable.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/templates-ref.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/faq.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dag-run.html

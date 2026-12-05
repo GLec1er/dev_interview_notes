@@ -1,0 +1,109 @@
+slug: python-sqlalchemy-core-vs-orm
+title: "Чем SQLAlchemy Core отличается от ORM и когда что брать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Из каких слоёв состоит SQLAlchemy? Чем Core отличается от ORM, что у них общего в 2.0 и в каких задачах вы бы выбрали каждый из них?"
+hints:
+  - "Сравни, что ты получаешь из `execute(select(...))` в двух случаях: кортеж-строку или объект, который помнит свои изменения. Что стоит за вторым вариантом и сколько это стоит?"
+  - "1. Слои: Engine и пул, Core (Table, выражения SQL), ORM (классы, Session) поверх Core.\n2. Что общего в 2.0: единый `select()`, `insert()`, `update()`.\n3. Что добавляет ORM: unit of work, identity map, связи — и цену этого.\n4. Когда Core: массовые операции, ETL, отчёты; `text()` и bind-параметры."
+answer:
+  - p: "SQLAlchemy состоит из двух уровней. **Core** — это Engine с пулом соединений и SQL Expression Language: таблицы (`Table`, `MetaData`) и выражения (`select`, `insert`), которые компилируются в SQL под конкретную СУБД и возвращают строки (`Row`). **ORM** построен поверх Core: классы, отображённые на таблицы, и `Session` с unit of work, identity map и связями между объектами. В 2.0 оба уровня используют один и тот же `select()`, разница в том, что возвращается и кто следит за изменениями. ORM удобен для бизнес-логики с графом объектов, Core — для массовых операций, ETL, отчётов и мест, где важна каждая миллисекунда."
+  - h: "Слои"
+  - diagram: |
+      flowchart TB
+        ORM["ORM: классы, Session,<br/>unit of work, связи"] --> CORE["Core: Table, select(),<br/>insert(), компиляция SQL"]
+        CORE --> ENG["Engine, Connection,<br/>пул соединений"]
+        ENG --> DBAPI["DBAPI-драйвер<br/>(psycopg, asyncpg, sqlite3)"]
+        DBAPI --> DB["База данных"]
+    caption: "ORM ничего не отправляет в базу сам: он строит выражения Core и выполняет их через то же Engine."
+  - p: "Engine — фабрика соединений с пулом и диалектом (как писать SQL для PostgreSQL, SQLite, MySQL). `Connection` — одно соединение, на котором выполняются выражения в рамках транзакции (`engine.begin()` открывает транзакцию и коммитит её на выходе из блока). `Session` в ORM берёт соединение из того же Engine, но поверх добавляет учёт объектов: какие загружены, какие изменены, в каком порядке их сохранить."
+  - h: "Один select(), разные результаты"
+  - code: |
+      from sqlalchemy import (
+          Column,
+          Integer,
+          MetaData,
+          String,
+          Table,
+          create_engine,
+          event,
+          insert,
+          select,
+          text,
+      )
+      from sqlalchemy.orm import DeclarativeBase, Session
+
+      engine = create_engine("sqlite://")
+      sql = []
+
+
+      @event.listens_for(engine, "before_cursor_execute")
+      def log_sql(conn, cursor, statement, params, context, executemany):
+          sql.append(statement.split()[0] + (" (executemany)" if executemany else ""))
+
+
+      metadata = MetaData()
+      users = Table(
+          "users",
+          metadata,
+          Column("id", Integer, primary_key=True),
+          Column("name", String(50), nullable=False),
+      )
+      metadata.create_all(engine)
+      sql.clear()
+
+      # Core: выражение → SQL → строки (Row)
+      with engine.begin() as conn:
+          conn.execute(insert(users), [{"name": n} for n in ("ann", "bob", "eve")])
+          rows = conn.execute(select(users.c.id, users.c.name).where(users.c.id > 1)).all()
+          print(rows, type(rows[0]).__name__)
+          evil = "ann' OR '1'='1"
+          stmt = text("SELECT count(*) FROM users WHERE name = :name")
+          print("найдено:", conn.execute(stmt, {"name": evil}).scalar_one())
+
+
+      # ORM: тот же select(), но строки превращаются в объекты
+      class Base(DeclarativeBase):
+          pass
+
+
+      class User(Base):
+          __table__ = users  # класс поверх готовой таблицы Core
+
+
+      with Session(engine) as session:
+          bob = session.scalars(select(User).where(User.name == "bob")).one()
+          print(type(bob).__name__, bob.id, bob.name)
+          bob.name = "bobby"  # изменение отследит Session
+          session.commit()  # UPDATE сформирует unit of work
+      print(sql)
+    lang: python
+    runnable: true
+    expect: |
+      [(2, 'bob'), (3, 'eve')] Row
+      найдено: 0
+      User 2 bob
+      ['INSERT (executemany)', 'SELECT', 'SELECT', 'SELECT', 'UPDATE']
+  - p: "Что видно из примера:\n- `conn.execute(insert(users), [список словарей])` уходит в драйвер одним `executemany`, без создания объектов: так Core делает массовую вставку.\n- `text()` с `:name` передаёт значение как bind-параметр, отдельно от текста SQL, поэтому строка с кавычкой и `OR` осталась просто строкой и ничего не нашла.\n- ORM-класс `User` отображён на ту же таблицу, `select(User)` вернул объект, а `UPDATE` никто не писал: Session заметила изменённый атрибут и сама выполнила его при `commit()`."
+  - h: "Когда что брать"
+  - p: |
+      | | Core | ORM |
+      |---|---|---|
+      | Результат | `Row` (кортеж) | объекты классов |
+      | Изменения | явный `update()` | unit of work |
+      | Связи | вручную через JOIN | `relationship` |
+      | Накладные расходы | минимальные | учёт каждого объекта |
+      | Сильная сторона | массовые операции, ETL | бизнес-логика |
+  - p: "На практике их смешивают. Обработчики API и доменная логика работают с ORM: загрузили заказ со строками, поменяли статус, Session сохранила. Импорт миллиона строк, пересчёт агрегатов, архивация и отчёты с оконными функциями пишут на Core или даже `text()`: создавать и отслеживать миллион объектов бессмысленно. В 2.0 граница размыта: `session.execute(insert(User), [dict, ...])` — это ORM-enabled bulk INSERT без создания объектов, а `session.execute(update(User).where(...).values(...))` — массовый UPDATE одним запросом."
+  - h: "Что изменилось в 2.0"
+  - p: "В 1.x у ORM был свой API `session.query(User).filter(...)`, а Core жил отдельно. В 2.0 стиль унифицирован: `select(User)` для ORM и `select(users)` для Core — один и тот же конструктор, а `session.execute()` / `session.scalars()` возвращают `Result` с теми же методами (`all()`, `one()`, `scalar_one()`, `first()`). `Query` остался как legacy. Аннотации `Mapped[int]` и `mapped_column()` дают проверку типов в mypy и IDE."
+  - warning: "Bind-параметры защищают только значения. Имена таблиц, колонок и направление сортировки параметром не передать, поэтому `text(f\"ORDER BY {request.args['sort']}\")` — это SQL-инъекция. Такие части выбирайте из белого списка (`{\"name\": users.c.name}`) или собирайте выражением Core."
+  - warning: "Массовый `update()` / `delete()` через Core или ORM-enabled DML не загружает объекты: не срабатывают ORM-события и каскады, а уже загруженные в Session объекты могут остаться со старыми значениями. В ORM для этого есть параметр `synchronize_session` (по умолчанию `auto`), но для Core-соединения синхронизировать нечего — перечитывайте данные."
+  - info: "Уточняющие вопросы интервьюера: чем `engine.begin()` отличается от `engine.connect()` (первый коммитит сам, во втором нужен `conn.commit()`); как вставить 100 тысяч строк быстро; что такое `Row` и как получить словарь (`row._mapping`); как выполнить сырой SQL через Session (`session.execute(text(...))`); почему ORM медленнее на массовых операциях (создание объектов, identity map, отслеживание изменений)."
+sources:
+  - https://docs.sqlalchemy.org/en/20/tutorial/index.html
+  - https://docs.sqlalchemy.org/en/20/core/index.html
+  - https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html
+  - https://docs.sqlalchemy.org/en/20/core/sqlelement.html#sqlalchemy.sql.expression.text

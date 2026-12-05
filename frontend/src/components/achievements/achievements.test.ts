@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadmapQuestionItem } from '../../services/roadmapService';
-import { freshUnlocks, generalBadges, rankStatus, roadmapBadges } from './achievements';
+import { freshUnlocks, generalBadges, nextBadges, rankStatus, roadmapBadges } from './achievements';
+import type { Badge } from './achievements';
 
 const item = (id: string, difficulty: 'easy' | 'medium' | 'hard', done: boolean): RoadmapQuestionItem => ({
   id,
@@ -60,17 +61,29 @@ describe('generalBadges', () => {
   };
 
   it('пороги по доле всех вопросов и по сложности', () => {
-    const badges = new Map(generalBadges(stats, 0, 3).map((b) => [b.id, b]));
+    const badges = new Map(generalBadges(stats, [{ done: 3, total: 10 }, { done: 8, total: 12 }, { done: 0, total: 0 }]).map((b) => [b.id, b]));
     expect(badges.get('all:50')?.unlocked).toBe(true);
     expect(badges.get('all:100')?.unlocked).toBe(false);
     expect(badges.get('all:easy')?.unlocked).toBe(true);
     expect(badges.get('all:hard')?.unlocked).toBe(false);
-    expect(badges.get('all:roadmap-finisher')?.unlocked).toBe(false);
+    const finisher = badges.get('all:roadmap-finisher');
+    // ближе всех роадмап, где осталось 4 вопроса из 12
+    expect([finisher?.unlocked, finisher?.progress, finisher?.target]).toEqual([false, 8, 12]);
   });
 
   it('поздравляем только с неувиденными значками', () => {
-    const badges = generalBadges(stats, 1, 3);
+    const badges = generalBadges(stats, [{ done: 3, total: 10 }, { done: 12, total: 12 }]);
     const fresh = freshUnlocks(badges, new Set(['all:10', 'all:25']));
     expect(fresh.map((b) => b.id)).toEqual(['all:50', 'all:easy', 'all:roadmap-finisher']);
+  });
+});
+
+describe('nextBadges', () => {
+  const b = (id: string, progress: number, target: number, unlocked = false): Badge => ({
+    id, title: id, description: '', tier: 'bronze', glyph: '', group: 'g', progress, target, unlocked,
+  });
+  it('picks locked badges with the fewest questions left', () => {
+    const list = [b('done', 4, 4, true), b('far', 10, 1100), b('near', 0, 4), b('half', 2, 4), b('empty', 0, 0)];
+    expect(nextBadges(list, 2).map((x) => x.id)).toEqual(['half', 'near']);
   });
 });

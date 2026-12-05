@@ -1,0 +1,47 @@
+slug: db-cassandra-tombstones
+title: "Почему tombstones — проблема в Cassandra и как с ними жить?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Сервис хранит очередь задач в таблице Cassandra: воркеры читают первые задачи партиции и удаляют выполненные. Через неделю чтения начинают падать с ошибками и таймаутами, хотя живых задач в таблице мало. Что произошло? Расскажите, откуда берутся tombstones, что такое `gc_grace_seconds` и как проектировать таблицы, чтобы tombstones не мешали."
+hints:
+  - "Удалённая строка в Cassandra не исчезает сразу. Подумай, что приходится читать запросу «первые 10 задач», если перед живыми строками лежат тысячи удалённых."
+  - "1. Tombstone: маркер удаления, зачем он нужен в распределённой LSM-базе.\n2. gc_grace_seconds: когда tombstone можно выбросить и при чём тут repair.\n3. Источники tombstones: DELETE, TTL, вставка null, перезапись коллекций; виды: ячейка, строка, диапазон, партиция.\n4. Лечение: модель данных без очередей, TWCS для TTL-данных, пороги предупреждений."
+answer:
+  - p: "Удаление в Cassandra — это запись маркера-**tombstone**, а не стирание: SSTable неизменяемы, а другие реплики должны узнать об удалении. Tombstone живёт минимум `gc_grace_seconds` (по умолчанию 10 дней) и удаляется только компакцией после этого срока. Пока он жив, каждое чтение партиции обязано его прочитать и учесть. В очереди «читаем голову — удаляем» голова партиции быстро превращается в тысячи tombstones, которые запрос «первые 10 задач» сканирует каждый раз; после 100 000 таких маркеров (`tombstone_failure_threshold`) Cassandra прерывает чтение с `TombstoneOverwhelmingException`."
+  - h: "Почему нельзя просто стереть"
+  - p: "Реплик несколько, и одна могла пропустить удаление. Если бы остальные просто стёрли строку, при repair или read repair отставшая реплика показала бы «живую» старую версию, и удалённые данные вернулись бы. Tombstone с timestamp побеждает более старую запись при слиянии, поэтому он должен дожить, пока все реплики гарантированно о нём узнают. Отсюда правило: полный repair каждого узла чаще `gc_grace_seconds`; иначе после выброса tombstone пропустившая реплика воскресит данные."
+  - h: "Откуда берутся tombstones"
+  - p: |-
+      | Источник | Что создаётся | Неочевидность |
+      |---|---|---|
+      | `DELETE ... WHERE pk = ? AND ck = ?` | tombstone строки | ожидаемо |
+      | `DELETE ... WHERE pk = ? AND ck < ?` | range tombstone | дёшев: один маркер на диапазон |
+      | `DELETE ... WHERE pk = ?` | tombstone партиции | один маркер на всю партицию |
+      | `INSERT` с `null` в столбце | tombstone ячейки | ORM и драйверы шлют null для пустых полей |
+      | TTL истёк | ячейка становится tombstone | данные с TTL «удаляются» массово |
+      | перезапись `list`/`set`/`map` целиком | tombstone коллекции | `SET tags = {...}` сначала удаляет старое |
+  - p: "Самые коварные — **null-вставки**: prepared statement с непривязанными полями, выставленными в null, создаёт tombstone на каждое пустое поле каждой строки. Лечение: не передавать столбец (`unset` в драйвере), а не передавать null."
+  - h: "Как выглядит проблема очереди"
+  - code: |
+      CREATE TABLE tasks (
+        queue   text,
+        task_id timeuuid,
+        payload text,
+        PRIMARY KEY ((queue), task_id)
+      );
+
+      -- воркер: «дай первые 10» → читает сначала все tombstones выполненных задач
+      SELECT task_id, payload FROM tasks WHERE queue = 'emails' LIMIT 10;
+      DELETE FROM tasks WHERE queue = 'emails' AND task_id = ?;
+    lang: sql
+  - p: "Сначала в логе появляются предупреждения после `tombstone_warn_threshold` (1000 tombstones на запрос), затем запросы падают на `tombstone_failure_threshold` (100 000). Растёт и задержка: маркеры читаются с диска, держатся в памяти и передаются координатору. Повышать пороги — значит прятать проблему."
+  - h: "Как проектировать"
+  - p: "- **Не делать очередь на Cassandra.** Для очередей есть Kafka, RabbitMQ, Redis Streams или PostgreSQL с `SKIP LOCKED`.\n- **Если без очереди не обойтись** — бакет по времени в partition key и удаление целой партиции или диапазона одним range tombstone, а читатель хранит курсор (`task_id > последнего обработанного`), чтобы начинать чтение после удалённого префикса.\n- **Данные с TTL** (метрики, события) хранить с одинаковым TTL и `TimeWindowCompactionStrategy`: TWCS складывает данные одного окна времени в одни SSTable, и когда все строки в файле истекли и прошёл `gc_grace_seconds`, файл удаляется целиком без построчной компакции. Важно не смешивать в такой таблице явные `DELETE` и разные TTL.\n- **Не писать null** и не перезаписывать коллекции целиком: `UPDATE ... SET tags = tags + {'x'}`.\n- **Для таблиц без удалений и с одним TTL** можно уменьшить `gc_grace_seconds`, но только понимая связь с repair и hinted handoff (hints старше `gc_grace_seconds` не доставляются)."
+  - warning: "Ошибки, о которых спрашивают: поставить `gc_grace_seconds = 0` для «быстрой чистки» и получить воскрешение данных после сбоя реплики; ждать, что `nodetool compact` (major compaction) решит всё — он сольёт всё в один гигантский SSTable, и дальнейшая компакция в STCS станет хуже; считать, что TTL — «бесплатное удаление» — истёкшие ячейки тоже tombstones и читаются до компакции."
+  - info: "Что ещё спросят на собеседовании:\n- Как найти таблицы с проблемой: предупреждения в `system.log`, `nodetool tablestats` (tombstones per slice), трассировка `TRACING ON`.\n- Чем range tombstone дешевле тысячи точечных и почему порядок clustering key важен для очередей.\n- Как устроено удаление в LSM-движках вообще и почему tombstone нельзя выбросить при неполной компакции."
+sources:
+  - https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/tombstones.html
+  - https://cassandra.apache.org/doc/latest/cassandra/managing/operating/compaction/twcs.html
+  - https://cassandra.apache.org/doc/latest/cassandra/managing/configuration/cass_yaml_file.html#tombstone_warn_threshold

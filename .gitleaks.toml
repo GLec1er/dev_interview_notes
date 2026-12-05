@@ -1,8 +1,9 @@
 # gitleaks: стандартные правила + исключения заведомо фейковых значений из тестов и документации:
-# небезопасный секрет по умолчанию (пример запрещённого в production) и подставной ключ ИИ из .env.
+# небезопасный секрет по умолчанию (пример запрещённого в production), подставной ключ ИИ из .env
+# и тестовый Sec-WebSocket-Key из RFC 6455 («the sample nonce» в base64) в контенте web-apis.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "fake values used in tests/docs: insecure default secret, stub AI key"
-regexes = ['''secretkey1234567890''', '''env-key-123456789''']
+description = "fake values used in tests/docs: insecure default secret, stub AI key, RFC 6455 sample nonce"
+regexes = ['''secretkey1234567890''', '''env-key-123456789''', '''dGhlIHNhbXBsZSBub25jZQ==''']

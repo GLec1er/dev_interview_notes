@@ -53,3 +53,62 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE payments (
+      order_id int PRIMARY KEY,
+      paid     numeric NOT NULL
+    );
+    CREATE TABLE refunds (
+      refund_id int PRIMARY KEY,
+      order_id  int,
+      amount    numeric
+    );
+  columns: [order_id, refunded]
+  starter: |
+    -- Оплаченные заказы (есть строка в payments), у которых сумма известных возвратов
+    -- строго больше paid. Возвраты с NULL amount не учитываются; нет известных возвратов — 0.
+    -- Каждый возврат (refund_id) — отдельная операция, даже если суммы совпадают.
+    -- Возвраты по заказам без платежа не выводятся.
+    -- Вернуть order_id и refunded — сумму известных возвратов заказа. Порядок строк не важен.
+    SELECT p.order_id, sum(DISTINCT r.amount) AS refunded
+    FROM payments p
+    JOIN refunds r ON r.order_id = p.order_id
+    GROUP BY p.order_id, p.paid
+    HAVING sum(DISTINCT r.amount) > p.paid;
+  solution: |
+    WITH totals AS (
+      SELECT order_id, sum(amount) AS amount
+      FROM refunds
+      GROUP BY order_id
+    )
+    SELECT p.order_id, coalesce(t.amount, 0) AS refunded
+    FROM payments p
+    LEFT JOIN totals t ON t.order_id = p.order_id
+    WHERE coalesce(t.amount, 0) > p.paid;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO payments VALUES (1, 10), (2, 10), (3, 1), (4, 5);
+      INSERT INTO refunds VALUES (1, 1, 6), (2, 1, 5), (3, 2, 10), (4, 3, NULL), (5, 9, 20),
+                                 (6, 4, 3), (7, 4, 3);
+    expected: [[1, 11], [4, 6]]
+  - setup: |
+      INSERT INTO payments VALUES (1, 10), (2, 10);
+      INSERT INTO refunds VALUES (1, 1, 10), (2, 2, 4), (3, 2, 6.01);
+    expected: [[2, 10.01]]
+  - setup: |
+      INSERT INTO payments VALUES (1, 5), (2, 0);
+      INSERT INTO refunds VALUES (1, 1, NULL), (2, 1, 6), (3, 2, NULL), (4, NULL, 100);
+    expected: [[1, 6]]
+  - setup: |
+      INSERT INTO payments VALUES (1, 100);
+      INSERT INTO refunds VALUES (1, 9, 50), (2, 9, 60), (3, 1, 30);
+    expected: []
+  - setup: |
+      INSERT INTO payments VALUES (1, 4), (2, 0);
+      INSERT INTO refunds VALUES (1, 1, 2), (2, 1, 2), (3, 1, 2), (4, 2, 0.01);
+    expected: [[1, 6], [2, 0.01]]
+  - setup: ''
+    expected: []

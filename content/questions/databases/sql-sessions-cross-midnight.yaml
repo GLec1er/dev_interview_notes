@@ -71,3 +71,58 @@ sources:
 - https://www.postgresql.org/docs/15/datatype-datetime.html
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT
 - https://www.postgresql.org/docs/15/rangetypes.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    SET TIME ZONE 'Europe/Moscow';  -- сессия не в UTC, как часто бывает на проде
+    CREATE TABLE sessions (
+      id      int PRIMARY KEY,
+      started timestamptz NOT NULL,
+      ended   timestamptz NOT NULL,
+      CHECK (started < ended)
+    );
+  columns: [id]
+  starter: |
+    -- id сессий [started, ended), которые содержат моменты двух разных
+    -- календарных дней по UTC. Если ended ровно в полночь UTC, следующий день не входит.
+    -- Порядок по id.
+    SELECT id
+    FROM sessions
+    WHERE started::date <> ended::date
+    ORDER BY id;
+  solution: |
+    SELECT id
+    FROM sessions
+    WHERE ended AT TIME ZONE 'UTC'
+          > date_trunc('day', started AT TIME ZONE 'UTC') + interval '1 day'
+    ORDER BY id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sessions VALUES
+        (1, '2026-01-01 23:00+00', '2026-01-02 00:00+00'),
+        (2, '2026-01-01 23:00+00', '2026-01-02 00:00:01+00'),
+        (3, '2026-01-01 10:00+00', '2026-01-01 11:00+00'),
+        (4, '2026-01-01 10:00+00', '2026-01-03 10:00+00'),
+        (5, '2026-01-01 23:30+03', '2026-01-02 01:00+03'),
+        (6, '2026-01-02 00:00+00', '2026-01-02 23:59:59+00');
+    expected: [[2], [4]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sessions VALUES
+        (1, '2026-01-01 23:00+00', '2026-01-02 00:00+00'),
+        (2, '2026-01-01 00:00+00', '2026-01-02 00:00+00');
+    expected: []
+  - setup: |
+      INSERT INTO sessions VALUES
+        (5, '2026-01-01 23:30+03', '2026-01-02 01:00+03'),
+        (7, '2026-01-01 23:30+00', '2026-01-02 00:30+00');
+    expected: [[7]]
+  - setup: |
+      INSERT INTO sessions VALUES
+        (9, '2026-02-01 10:00+00', '2026-02-05 10:00+00'),
+        (3, '2026-02-01 23:59:59+00', '2026-02-02 00:00:00.000001+00'),
+        (6, '2026-02-01 00:00+00', '2026-02-01 23:59:59.999999+00');
+    expected: [[3], [9]]

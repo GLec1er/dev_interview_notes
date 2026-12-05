@@ -1,0 +1,95 @@
+slug: python-drf-viewsets-permissions
+title: "Как в DRF связаны ViewSet, роутер и permissions?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как в Django REST Framework устроена иерархия `APIView` → `GenericAPIView` → `ViewSet`, что делает роутер и в каком порядке выполняются аутентификация, permissions и throttling? Почему `has_object_permission` не защищает список объектов?"
+hints:
+  - "Ты написал permission «владелец может видеть только свои заказы» через `has_object_permission`. Открой `GET /orders/` от имени чужого пользователя: какие заказы он увидит и почему?"
+  - "1. Иерархия классов: `APIView`, `GenericAPIView` с миксинами, `ViewSet` с действиями вместо методов HTTP.\n2. Роутер: какие URL и действия генерирует, `@action` для своих маршрутов.\n3. Порядок в `initial()`: аутентификация, `has_permission`, throttling; где вызывается `has_object_permission`.\n4. Права на уровне данных: фильтрация в `get_queryset`, настройки по действию."
+answer:
+  - p: "`APIView` — базовый класс: методы `get`/`post`, а перед ними `initial()` выполняет аутентификацию, проверку `has_permission` у всех permission-классов и throttling. `GenericAPIView` добавляет `queryset`, `serializer_class`, `get_object()`, пагинацию и фильтры, а миксины (`ListModelMixin`, `CreateModelMixin` и т. д.) дают готовые действия. `ViewSet` описывает ресурс действиями (`list`, `retrieve`, `create`...), а роутер сам строит URL и связывает метод HTTP с действием. `has_object_permission` вызывается только внутри `get_object()`, то есть для одного объекта; в `list` его нет, поэтому видимость данных ограничивают фильтрацией в `get_queryset`."
+  - h: "Иерархия классов"
+  - p: "- `APIView`: обработчики по методам HTTP, обёртка `Request`/`Response`, политики (аутентификация, права, throttling, парсеры, рендереры) на уровне класса или из `DEFAULT_*` в настройках.\n- `GenericAPIView` + миксины: `get_queryset()`, `get_serializer_class()`, `get_object()`, `filter_queryset()`, `paginate_queryset()`. Готовые сочетания — `ListCreateAPIView`, `RetrieveUpdateDestroyAPIView`.\n- `ViewSet` / `GenericViewSet`: вместо `get` и `post` — действия, а связь с HTTP задаёт роутер. `ModelViewSet` = `GenericViewSet` + все пять миксинов.\n- Роутер (`DefaultRouter`, `SimpleRouter`) регистрирует ViewSet под префиксом и генерирует маршруты; `@action(detail=True, methods=[\"post\"])` добавляет свой маршрут вроде `/orders/{pk}/cancel/`."
+  - p: |
+      | URL | Метод | Действие |
+      |---|---|---|
+      | `/orders/` | GET | `list` |
+      | `/orders/` | POST | `create` |
+      | `/orders/{pk}/` | GET | `retrieve` |
+      | `/orders/{pk}/` | PUT, PATCH | `update`, `partial_update` |
+      | `/orders/{pk}/` | DELETE | `destroy` |
+  - h: "Порядок проверок"
+  - diagram: |
+      flowchart TB
+        R["Запрос"] --> A["аутентификация:<br/>request.user, request.auth"]
+        A --> P["has_permission()<br/>у каждого класса"]
+        P --> T["throttling"]
+        T --> L["list: get_queryset()<br/>фильтр по пользователю"]
+        T --> O["retrieve, update, destroy:<br/>get_object()"]
+        O --> OP["has_object_permission()"]
+        P -.->|"отказ"| E["401 или 403"]
+        OP -.->|"отказ"| E
+    caption: "Объектные права проверяются только там, где вызывается get_object(). Список и create их не проходят."
+  - p: "Аутентификация в DRF ленивая и запускается в `initial()` через обращение к `request.user`: перебираются `authentication_classes`, первый, вернувший пользователя, побеждает; если никто не узнал запрос, пользователь анонимный. Затем все `permission_classes` должны вернуть `True` в `has_permission` (это логическое И; с DRF 3.9 есть операторы `&`, `|`, `~`). При отказе анонимному пользователю ответ будет 401, если первый класс аутентификации умеет отдавать заголовок `WWW-Authenticate` (Token, Basic), и 403 для `SessionAuthentication`. Throttling идёт после прав, а `has_object_permission` вызывает `get_object()` после поиска объекта в отфильтрованном `get_queryset()`."
+  - h: "Пример"
+  - code: |
+      from rest_framework import permissions, viewsets
+      from rest_framework.decorators import action
+      from rest_framework.response import Response
+      from rest_framework.routers import DefaultRouter
+
+      from .models import Order
+      from .serializers import OrderDetailSerializer, OrderListSerializer
+
+
+      class IsOwnerOrStaff(permissions.BasePermission):
+          def has_object_permission(self, request, view, obj):
+              return request.user.is_staff or obj.owner_id == request.user.id
+
+
+      class OrderViewSet(viewsets.ModelViewSet):
+          permission_classes = [permissions.IsAuthenticated, IsOwnerOrStaff]
+
+          def get_queryset(self):  # права на уровне данных: и для list, и для pk
+              qs = Order.objects.select_related("owner").prefetch_related("items")
+              if self.request.user.is_staff:
+                  return qs
+              return qs.filter(owner=self.request.user)
+
+          def get_serializer_class(self):
+              if self.action == "list":
+                  return OrderListSerializer  # лёгкий сериализатор для списка
+              return OrderDetailSerializer
+
+          def get_permissions(self):
+              if self.action == "destroy":
+                  return [permissions.IsAdminUser()]
+              return super().get_permissions()
+
+          def perform_create(self, serializer):
+              serializer.save(owner=self.request.user)
+
+          @action(detail=True, methods=["post"])
+          def cancel(self, request, pk=None):
+              order = self.get_object()  # здесь сработает has_object_permission
+              order.cancel()
+              return Response({"status": order.status})
+
+
+      router = DefaultRouter()
+      router.register("orders", OrderViewSet, basename="order")
+      urlpatterns = router.urls  # /orders/, /orders/{pk}/, /orders/{pk}/cancel/
+    lang: python
+  - p: "Фильтрация в `get_queryset` закрывает обе дыры сразу: `list` возвращает только свои заказы, а чужой `pk` в `retrieve` даёт 404, а не 403, так что нельзя даже узнать, существует ли объект. Permission-класс в этом случае остаётся вторым рубежом и пригодится там, где queryset шире (например, сотрудник видит всё, но меняет только своё). Если у ViewSet нет атрибута `queryset`, роутеру нужен `basename`."
+  - warning: "`has_object_permission` вызывается только из `get_object()`. Его не будет в `list`, в `create` (объекта ещё нет), в своём `@action`, который берёт объект через `Order.objects.get(pk=pk)` вместо `self.get_object()`, и при массовых операциях `queryset.update()`. К тому же `BasePermission.has_permission` по умолчанию возвращает `True`, поэтому класс только с `has_object_permission` ничего не запрещает на уровне списка."
+  - warning: "По умолчанию в DRF `DEFAULT_PERMISSION_CLASSES = [AllowAny]`: новый ViewSet без `permission_classes` открыт всем. Задайте `IsAuthenticated` в настройках глобально и ослабляйте явно. Throttling — это ограничение нагрузки, а не защита: счётчики хранятся в кеше Django, и с `LocMemCache` у каждого процесса свой счётчик, так что реальный лимит умножается на число воркеров."
+  - info: "Уточняющие вопросы интервьюера: чем `ViewSet` отличается от `GenericAPIView` (действия вместо методов, URL строит роутер); как дать разные права и сериализаторы для `list` и `destroy` (`self.action` в `get_permissions` и `get_serializer_class`); почему чужой объект лучше отдавать 404; когда ответ 401, а когда 403; как добавить маршрут `/orders/{pk}/cancel/` (`@action(detail=True)`); где делать `select_related` для списка (в `get_queryset`)."
+sources:
+  - https://www.django-rest-framework.org/api-guide/viewsets/
+  - https://www.django-rest-framework.org/api-guide/routers/
+  - https://www.django-rest-framework.org/api-guide/permissions/
+  - https://www.django-rest-framework.org/api-guide/generic-views/
+  - https://www.django-rest-framework.org/api-guide/authentication/
+  - https://www.django-rest-framework.org/api-guide/throttling/

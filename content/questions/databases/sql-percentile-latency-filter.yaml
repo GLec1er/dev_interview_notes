@@ -60,3 +60,57 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE requests (endpoint text NOT NULL, ms int, ok boolean NOT NULL);
+  columns: [endpoint, timed, p50, p95_ok, p95_all]
+  starter: |
+    -- Для каждого endpoint:
+    -- timed — число известных замеров (ms не NULL) по всем запросам;
+    -- p50 — медиана ms по всем запросам с интерполяцией (percentile_cont);
+    -- p95_ok — 95-й перцентиль ms только по успешным (ok), дискретный (percentile_disc);
+    -- p95_all — 95-й перцентиль ms по всем запросам, дискретный.
+    -- Если замеров для метрики нет — NULL. Порядок строк — по endpoint.
+    SELECT endpoint,
+           count(*) AS timed,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50,
+           percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) AS p95_ok,
+           percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) AS p95_all
+    FROM requests
+    WHERE ok
+    GROUP BY endpoint
+    ORDER BY endpoint;
+  solution: |
+    SELECT endpoint,
+           count(ms) AS timed,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS p50,
+           percentile_disc(0.95) WITHIN GROUP (ORDER BY ms)
+             FILTER (WHERE ok) AS p95_ok,
+           percentile_disc(0.95) WITHIN GROUP (ORDER BY ms) AS p95_all
+    FROM requests
+    GROUP BY endpoint
+    ORDER BY endpoint;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO requests SELECT '/a', g * 10, true FROM generate_series(1, 20) g;
+      INSERT INTO requests VALUES ('/a', 900, false), ('/a', NULL, true);
+      INSERT INTO requests SELECT '/b', g, true FROM generate_series(1, 5) g;
+      INSERT INTO requests VALUES ('/c', NULL, true);
+    expected:
+    - [/a, 21, 110, 190, 200]
+    - [/b, 5, 3, 5, 5]
+    - [/c, 0, null, null, null]
+  - setup: |
+      INSERT INTO requests VALUES ('/x', 4, true), ('/x', 1, true), ('/x', 3, true), ('/x', 2, true);
+    expected: [[/x, 4, 2.5, 4, 4]]
+  - setup: |
+      INSERT INTO requests VALUES ('/f', 100, false), ('/f', 200, false), ('/g', 7, true);
+    expected: [[/f, 2, 150, null, 200], [/g, 1, 7, 7, 7]]
+  - setup: |
+      INSERT INTO requests VALUES ('/n', NULL, true), ('/n', NULL, false), ('/n', 50, true);
+    expected: [[/n, 1, 50, 50, 50]]
+  - setup: ''
+    expected: []

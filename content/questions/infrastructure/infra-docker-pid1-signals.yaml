@@ -1,0 +1,83 @@
+slug: infra-docker-pid1-signals
+title: "Почему контейнер останавливается 10 секунд: PID 1 и сигналы"
+category: infrastructure
+difficulty: hard
+companies: []
+question:
+  - p: "`docker stop` на контейнере с Python-сервисом каждый раз ждёт ровно 10 секунд, а в логах нет сообщений о корректном завершении. Почему так происходит? Что особенного в PID 1 и как это исправить?"
+hints:
+  - "Посмотри в Dockerfile, как записан `CMD`, и выясни, какой процесс в контейнере получил номер 1 и кому на самом деле достался сигнал."
+  - "1. Что делает `docker stop`: SIGTERM, ожидание, затем SIGKILL.\n2. Особенность PID 1: ядро не применяет к нему действия сигналов по умолчанию.\n3. Shell-форма `CMD` против exec-формы: кто становится PID 1.\n4. Решения: exec-форма, `exec` в entrypoint-скрипте, tini или `--init`, обработчик SIGTERM, сбор зомби."
+answer:
+  - p: "`docker stop` шлёт главному процессу контейнера (PID 1) SIGTERM, ждёт `--stop-timeout` (по умолчанию 10 секунд) и затем шлёт SIGKILL. Ядро не применяет к PID 1 в pid namespace действие сигнала по умолчанию: если процесс не установил обработчик SIGTERM, сигнал просто игнорируется. А при shell-форме `CMD python app.py` PID 1 — это `/bin/sh`, который сигнал не пересылает дочернему Python. В итоге приложение ничего не узнаёт, ждёт 10 секунд и погибает от SIGKILL без закрытия соединений и дозаписи данных."
+  - h: "Что происходит при docker stop"
+  - diagram: |
+      sequenceDiagram
+        participant D as docker stop
+        participant S as PID 1: /bin/sh -c
+        participant P as PID 7: python app.py
+        D->>S: SIGTERM
+        Note over S: sh не пересылает сигнал
+        Note over P: работает дальше
+        D->>D: ждёт 10 секунд
+        D->>S: SIGKILL
+        Note over S,P: ядро убивает весь pid namespace
+    caption: "При shell-форме CMD приложение не получает SIGTERM и умирает от SIGKILL."
+  - h: "Почему PID 1 особенный"
+  - p: "Init-процесс в Linux защищён: ядро доставляет ему только те сигналы, для которых он установил обработчик. Для обычного процесса SIGTERM без обработчика означает завершение, для PID 1 — ничего. SIGKILL извне namespace (от `docker stop`) доставляется всегда. Вторая обязанность init — **reaping**: когда умирает процесс, чей родитель уже завершился, его «усыновляет» PID 1 и должен вызвать `wait()`. Если PID 1 — ваше приложение, которое об этом не знает, завершившиеся потомки (например, процессы, запущенные через `subprocess` из библиотеки, или осиротевшие внуки) остаются зомби и занимают записи в таблице процессов, вплоть до исчерпания `pids.max`."
+  - h: "Shell-форма против exec-формы"
+  - p: |
+      | Запись | PID 1 | SIGTERM дойдёт до python |
+      |---|---|---|
+      | `CMD python app.py` | `/bin/sh -c` | нет |
+      | `CMD ["python", "app.py"]` | python | да, если есть обработчик |
+      | `ENTRYPOINT ["./start.sh"]` без `exec` | bash | нет |
+      | `start.sh` с `exec python app.py` | python | да |
+      | `docker run --init` / tini | tini | да, tini пересылает |
+  - code: |
+      #!/bin/sh
+      # entrypoint.sh: подготовка, затем exec — shell заменяется приложением
+      set -e
+      python manage.py migrate --check
+      exec gunicorn app.wsgi:application -b 0.0.0.0:8000 --graceful-timeout 25
+
+      # Dockerfile
+      # RUN apt-get install -y tini   (или docker run --init)
+      # ENTRYPOINT ["tini", "--", "/entrypoint.sh"]
+      # STOPSIGNAL SIGTERM
+    lang: bash
+  - p: "`exec` заменяет процесс shell на gunicorn с тем же PID, поэтому сигнал приходит прямо в приложение. tini (его же подставляет `docker run --init`) — крошечный init: он становится PID 1, пересылает сигналы дочернему процессу и собирает зомби. В Kubernetes есть похожая настройка `shareProcessNamespace`, но обычно хватает exec-формы и tini."
+  - h: "Обработчик SIGTERM в самом приложении"
+  - p: "Даже сигнал, дошедший до Python, бесполезен, если приложение не завершает работу аккуратно. Gunicorn, uvicorn и Celery обрабатывают SIGTERM сами (Celery warm shutdown дожидается текущих задач). Для своего воркера обработчик ставят явно. Пример ниже запускает два дочерних процесса и шлёт им SIGTERM: с обработчиком процесс успевает завершиться штатно с кодом 0, без обработчика получает действие по умолчанию и код `-15` (в контейнере такой выход виден как 143 = 128 + 15)."
+  - code: |
+      import subprocess, sys, signal
+
+      WORKER = """
+      import signal, sys, time
+      def stop(signum, frame):
+          print("graceful shutdown", flush=True)
+          sys.exit(0)
+      if HANDLER:
+          signal.signal(signal.SIGTERM, stop)
+      print("ready", flush=True)
+      time.sleep(30)
+      """
+
+      for handler in (True, False):
+          code = f"HANDLER = {handler}\n" + WORKER
+          p = subprocess.Popen([sys.executable, "-c", code],
+                               stdout=subprocess.PIPE, text=True)
+          p.stdout.readline()               # дождаться ready
+          p.send_signal(signal.SIGTERM)
+          out = p.stdout.read().strip()
+          print(handler, p.wait(), out or "-")
+    lang: python
+    runnable: true
+    expect: "True 0 graceful shutdown\nFalse -15 -"
+  - warning: "Не увеличивайте `--stop-timeout` вслепую. Если корректное завершение занимает 60 секунд, то и деплой каждого пода растягивается на минуту. Лучше ограничить время на стороне приложения (`--graceful-timeout` у gunicorn, `worker_shutdown_timeout`), а таймаут контейнера сделать на несколько секунд больше. В Kubernetes это `terminationGracePeriodSeconds` (по умолчанию 30)."
+  - info: "Уточняющие вопросы интервьюера: что значат коды выхода 137 и 143 (128 + SIGKILL и 128 + SIGTERM); почему `kill -9` на PID 1 изнутри контейнера не срабатывает; что делает `STOPSIGNAL` (nginx, например, ждёт SIGQUIT для graceful shutdown); как зомби-процессы в контейнере приводят к `fork: Resource temporarily unavailable`."
+sources:
+  - https://docs.docker.com/reference/cli/docker/container/stop/
+  - https://docs.docker.com/reference/dockerfile/#shell-and-exec-form
+  - https://man7.org/linux/man-pages/man7/pid_namespaces.7.html
+  - https://github.com/krallin/tini

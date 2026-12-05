@@ -67,3 +67,77 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUPING-SETS
 - https://www.postgresql.org/docs/15/functions-aggregate.html#FUNCTIONS-GROUPING-TABLE
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sales (
+      region  text,
+      product text,
+      amount  numeric NOT NULL
+    );
+  columns: [region, product, total]
+  starter: |
+    -- Отчёт: суммы amount по (region, product), подытог по каждому региону и общий итог.
+    -- В подытоге product = 'ALL', в общем итоге region = product = 'ALL';
+    -- настоящий NULL в данных выводится как '<none>' (это обычная группа, а не итог).
+    -- Порядок: регионы по возрастанию, регион NULL ('<none>') — после остальных;
+    -- внутри региона — детальные строки по product (NULL последним), затем подытог;
+    -- общий итог — последней строкой. Пустая таблица — одна строка ALL, ALL, NULL.
+    SELECT coalesce(s.region, 'ALL') AS region,
+           coalesce(s.product, 'ALL') AS product,
+           sum(s.amount) AS total
+    FROM sales s
+    GROUP BY ROLLUP (s.region, s.product)
+    ORDER BY grouping(s.region), s.region NULLS LAST,
+             grouping(s.product), s.product NULLS LAST;
+  solution: |
+    SELECT CASE WHEN grouping(s.region) = 1 THEN 'ALL'
+                ELSE coalesce(s.region, '<none>') END AS region,
+           CASE WHEN grouping(s.product) = 1 THEN 'ALL'
+                ELSE coalesce(s.product, '<none>') END AS product,
+           sum(s.amount) AS total
+    FROM sales s
+    GROUP BY ROLLUP (s.region, s.product)
+    ORDER BY grouping(s.region), s.region NULLS LAST,
+             grouping(s.product), s.product NULLS LAST;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES
+        ('east', 'pen', 10), ('east', 'pen', 5), ('east', 'ink', 20), ('east', NULL, 7),
+        ('west', 'pen', 8), ('west', 'ink', 12), (NULL, 'pen', 3);
+    expected:
+    - [east, ink, 20]
+    - [east, pen, 15]
+    - [east, <none>, 7]
+    - [east, ALL, 42]
+    - [west, ink, 12]
+    - [west, pen, 8]
+    - [west, ALL, 20]
+    - [<none>, pen, 3]
+    - [<none>, ALL, 3]
+    - [ALL, ALL, 65]
+  - setup: |
+      INSERT INTO sales VALUES ('b', 'y', 1), ('b', 'x', 2), ('a', 'z', 3);
+    expected:
+    - [a, z, 3]
+    - [a, ALL, 3]
+    - [b, x, 2]
+    - [b, y, 1]
+    - [b, ALL, 3]
+    - [ALL, ALL, 6]
+  - setup: |
+      INSERT INTO sales VALUES (NULL, NULL, 5), (NULL, NULL, 2);
+    expected: [[<none>, <none>, 7], [<none>, ALL, 7], [ALL, ALL, 7]]
+  - setup: |
+      INSERT INTO sales VALUES (NULL, 'pen', 3), (NULL, NULL, 4), ('east', NULL, 1);
+    expected:
+    - [east, <none>, 1]
+    - [east, ALL, 1]
+    - [<none>, pen, 3]
+    - [<none>, <none>, 4]
+    - [<none>, ALL, 7]
+    - [ALL, ALL, 8]
+  - setup: ''
+    expected: [[ALL, ALL, null]]

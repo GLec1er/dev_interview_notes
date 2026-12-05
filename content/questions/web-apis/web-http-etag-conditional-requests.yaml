@@ -1,0 +1,97 @@
+slug: web-http-etag-conditional-requests
+title: "Как работают ETag и условные запросы If-None-Match и If-Match?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое ETag? Как с его помощью сэкономить трафик на `GET` (ответ `304`) и защититься от потерянных обновлений при `PUT` (ответ `412`)?"
+hints:
+  - "Два пользователя открыли одну карточку товара, оба поправили цену и нажали «Сохранить». Как сервер поймёт, что второй правил уже устаревшую версию?"
+  - "1. ETag — идентификатор версии представления; сильный и слабый (`W/`).\n2. `If-None-Match` на чтении: 304 без тела.\n3. `If-Match` на записи: оптимистичная блокировка, 412, 428.\n4. Как вычислять ETag: номер версии из БД или хеш тела."
+answer:
+  - p: "ETag — метка версии ресурса, которую сервер отдаёт в ответе. При чтении клиент присылает её в `If-None-Match`: если версия не изменилась, сервер отвечает `304 Not Modified` без тела — экономия трафика и сериализации. При записи клиент присылает `If-Match`: если ресурс успели изменить, сервер отвечает `412 Precondition Failed` и не перетирает чужую правку. Это оптимистичная блокировка средствами HTTP."
+  - h: "Два сценария"
+  - diagram: |
+      sequenceDiagram
+        participant A as Алиса
+        participant S as Сервер
+        participant B as Боб
+        A->>S: GET /items/1
+        S-->>A: 200, ETag "v1"
+        B->>S: GET /items/1
+        S-->>B: 200, ETag "v1"
+        A->>S: PUT, If-Match "v1"
+        S-->>A: 200, ETag "v2"
+        B->>S: PUT, If-Match "v1"
+        S-->>B: 412, версия уже "v2"
+        B->>S: GET, If-None-Match "v1"
+        S-->>B: 200, свежая версия "v2"
+    caption: "Боб не перетёр правку Алисы: сервер отказал по устаревшему ETag."
+  - h: "Обработчик на стандартной библиотеке"
+  - code: |
+      import hashlib
+      import json
+
+      item = {"id": 1, "price": 100, "version": 1}
+
+
+      def etag(obj):
+          # вариант 1: номер версии из БД; вариант 2: хеш тела
+          return f'"v{obj["version"]}"'
+
+
+      def get(headers):
+          tag = etag(item)
+          if headers.get("If-None-Match") == tag:
+              return 304, {"ETag": tag}, None
+          return 200, {"ETag": tag}, json.dumps(item)
+
+
+      def put(headers, new_price):
+          if "If-Match" not in headers:
+              return 428, {}, "If-Match required"
+          if headers["If-Match"] != etag(item):
+              return 412, {"ETag": etag(item)}, "stale version"
+          item["price"] = new_price
+          item["version"] += 1
+          return 200, {"ETag": etag(item)}, json.dumps(item)
+
+
+      code, h, _ = get({})
+      print(code, h["ETag"])
+      print(get({"If-None-Match": '"v1"'})[0])
+      print(put({"If-Match": '"v1"'}, 120)[:2])  # Алиса
+      print(put({"If-Match": '"v1"'}, 90)[:2])  # Боб с устаревшей версией
+      print(put({}, 90)[0])
+      print(get({"If-None-Match": '"v1"'})[0], item["price"])
+
+      body = json.dumps(item, sort_keys=True).encode()  # sort_keys: стабильный хеш
+      print("ETag по хешу:", f'"{hashlib.sha256(body).hexdigest()[:12]}"')
+    lang: python
+    runnable: true
+    expect: |
+      200 "v1"
+      304
+      (200, {'ETag': '"v2"'})
+      (412, {'ETag': '"v2"'})
+      428
+      200 120
+      ETag по хешу: "5a880b51280b"
+  - h: "Сильный и слабый ETag"
+  - p: |
+      | | Сильный `"abc"` | Слабый `W/"abc"` |
+      |---|---|---|
+      | Гарантия | байт в байт одинаково | семантически то же |
+      | `If-None-Match` (304) | да | да |
+      | `If-Match` (запись) | да | нет, только сильный |
+      | Range-запросы | да | нет |
+  - p: "Слабый ETag подходит, когда тело может отличаться несущественно: другой порядок ключей JSON, gzip против br. Для `If-Match` нужно сильное сравнение, иначе защита от гонок не гарантирована."
+  - h: "Как вычислять"
+  - p: "- **Номер версии или `updated_at` из БД** — дёшево, не нужно строить тело. Хорошо сочетается с `UPDATE ... SET version = version + 1 WHERE id = $1 AND version = $2`: если обновилось 0 строк, возвращаем `412`, и гонка между проверкой и записью исключена.\n- **Хеш тела** — универсально, работает в middleware, но тело всё равно приходится собрать; экономится только трафик.\n- `Last-Modified` + `If-Modified-Since` — старый аналог с точностью до секунды; при наличии ETag главнее он."
+  - warning: "Проверка `If-Match` в коде и `UPDATE` отдельными шагами без условия по версии оставляют окно гонки: две записи могут пройти проверку одновременно. Сравнение версии должно быть в самом `UPDATE` (или под блокировкой строки)."
+  - info: "Уточняющие вопросы интервьюера: что вернуть, если `If-Match: *`, а ресурса нет (`412`); как ETag работает с CDN; почему nginx делает ETag слабым при сжатии; когда вместо `412` уместен `409`."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9110#section-13
+  - https://www.rfc-editor.org/rfc/rfc9110#section-8.8.3
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/ETag
+  - https://www.rfc-editor.org/rfc/rfc6585#section-3

@@ -85,3 +85,41 @@ sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
 - https://www.postgresql.org/docs/15/sql-delete.html
 - https://www.postgresql.org/docs/15/indexes-expressional.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE users (
+      id    int PRIMARY KEY,
+      email text NOT NULL
+    );
+  columns: [email, cnt]
+  starter: |
+    -- Адреса, записанные больше одного раза без учёта регистра, и число таких записей.
+    -- email в выводе — в нижнем регистре (lower). Порядок строк не важен.
+    SELECT email, count(*) AS cnt
+    FROM users
+    GROUP BY email
+    HAVING count(*) > 1;
+  solution: |
+    SELECT lower(email) AS email, count(*) AS cnt
+    FROM users
+    GROUP BY lower(email)
+    HAVING count(*) > 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO users VALUES
+        (1, 'Ann@x.io'), (2, 'bob@x.io'), (3, 'ann@x.io'),
+        (4, 'cat@x.io'), (5, 'BOB@x.io'), (6, 'bob@x.io');
+    expected: [[ann@x.io, 2], [bob@x.io, 3]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO users VALUES (1, 'a@x.io'), (2, 'b@x.io');
+    expected: []
+  - setup: |
+      INSERT INTO users VALUES (1, 'Q@X.IO'), (2, 'q@x.io'), (3, 'r@x.io');
+    expected: [[q@x.io, 2]]
+  - setup: |
+      INSERT INTO users VALUES (1, 'z@x.io'), (2, 'z@x.io'), (3, 'Y@x.io');
+    expected: [[z@x.io, 2]]

@@ -1,0 +1,80 @@
+slug: infra-cdn
+title: "Как работает CDN и что такое ключ кэша?"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое CDN и за счёт чего он ускоряет сайт? Как пользователь попадает на ближайший узел, что такое ключ кэша, как сбросить закэшированный файл и зачем нужен origin shield?"
+hints:
+  - "Подумай, что медленнее всего при запросе из Новосибирска к серверу во Франкфурте, и как этого можно избежать, не переезжая сервером."
+  - "1. Edge-узлы рядом с пользователем: короткий RTT, кэш, терминация TLS.\n2. Как выбирается узел: GeoDNS или Anycast.\n3. Ключ кэша и `Cache-Control`: что попадает в кэш и на сколько.\n4. Инвалидация, версионирование файлов, origin shield."
+answer:
+  - p: "CDN — сеть edge-серверов по всему миру, которые кэшируют ответы origin-сервера и отдают их пользователям из ближайшей точки. Выигрыш двойной: короткий RTT (TCP и TLS-рукопожатие с узлом в 10 мс, а не в 150) и разгрузка origin, к которому доходит только промах кэша. Пользователь попадает на ближайший узел через GeoDNS или Anycast. Что и как долго кэшировать, определяют ключ кэша и заголовки `Cache-Control` от origin."
+  - h: "Путь запроса"
+  - diagram: |
+      flowchart TB
+        U["Пользователь"] --> E["Edge-узел рядом<br/>TLS, кэш"]
+        E -->|HIT| U
+        E -->|MISS| S["Origin shield<br/>региональный кэш"]
+        S -->|MISS| O["Origin<br/>ваш сервер или S3"]
+    caption: "При промахе на edge запрос идёт в промежуточный кэш, и только потом в origin."
+  - p: "**Anycast**: один и тот же IP анонсируется по BGP из десятков точек присутствия, и маршрутизация интернета сама приводит пакет в ближайшую. **GeoDNS**: авторитетный DNS отвечает разными адресами в зависимости от местоположения резолвера. **Origin shield** — дополнительный слой кэша между edge и origin: без него сотня edge-узлов при промахе пошла бы в origin одновременно, а так — один запрос из shield."
+  - h: "Ключ кэша"
+  - p: "Ключ кэша — это то, по чему CDN считает два запроса одинаковыми. По умолчанию это хост, путь и строка запроса. Если в ключ попадают лишние параметры (`utm_source`, случайные метки), каждый вариант кэшируется отдельно и hit ratio падает. Если не попадает нужное (язык, `Accept-Encoding`, версия API), пользователи получают чужие варианты. Сравнение наивного ключа и нормализованного, без `utm_*` и с сортировкой параметров:"
+  - code: |
+      from urllib.parse import parse_qsl, urlencode, urlsplit
+
+      requests = [
+          "/app.js?v=3",
+          "/app.js?v=3&utm_source=mail",
+          "/app.js?utm_source=ads&v=3",
+          "/app.js?v=3",
+          "/logo.png",
+          "/logo.png?utm_campaign=x",
+      ]
+
+
+      def naive_key(url: str) -> str:
+          return url
+
+
+      def normalized_key(url: str) -> str:
+          parts = urlsplit(url)
+          pairs = parse_qsl(parts.query)
+          params = sorted((k, v) for k, v in pairs if not k.startswith("utm_"))
+          return parts.path + ("?" + urlencode(params) if params else "")
+
+
+      for key in (naive_key, normalized_key):
+          cache, hits = set(), 0
+          for url in requests:
+              k = key(url)
+              hits += k in cache
+              cache.add(k)
+          print(f"{key.__name__}: hits {hits}/{len(requests)}, origin {len(cache)}")
+    lang: python
+    runnable: true
+    expect: "naive_key: hits 1/6, origin 5\nnormalized_key: hits 4/6, origin 2"
+  - h: "Сколько хранить и как сбросить"
+  - p: |
+      | Контент | Заголовок | Как обновлять |
+      |---|---|---|
+      | `app.3f9a1c.js` | `max-age=31536000, immutable` | новое имя файла |
+      | `index.html` | `no-cache` или `max-age=60` | короткий TTL |
+      | Ответ API | `private` или `no-store` | не кэшировать на CDN |
+      | Картинки товаров | `s-maxage=86400` | purge по URL или тегу |
+  - p: "Самый надёжный способ «сбросить кэш» — не сбрасывать его, а менять имя: хеш содержимого в имени файла (`app.3f9a1c.js`) делает каждую версию отдельным объектом, который можно кэшировать вечно. Purge (инвалидация по URL, префиксу или тегу) нужен для контента со стабильными адресами, но он не мгновенный и бывает платным. `s-maxage` задаёт TTL только для общих кэшей вроде CDN, не затрагивая браузер."
+  - code: |
+      curl -sI https://cdn.example.com/app.3f9a1c.js | grep -iE 'cache-control|age|x-cache'
+      # cache-control: public, max-age=31536000, immutable
+      # age: 5321
+      # x-cache: Hit from cloudfront
+    lang: bash
+  - warning: "Персональные данные могут утечь через кэш: если origin отдаёт ответ с данными пользователя без `Cache-Control: private` (или с `Set-Cookie`, который CDN игнорирует), CDN закэширует его и покажет следующему посетителю. Ответы с авторизацией по умолчанию не кэшируйте и проверяйте правила CDN для путей API."
+  - info: "Уточняющие вопросы интервьюера: чем Anycast лучше GeoDNS и где он хуже (долгие TCP-соединения при смене маршрута); как CDN защищает от DDoS; что такое stale-while-revalidate и stale-if-error; почему hit ratio надо смотреть по байтам и по запросам отдельно."
+sources:
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching
+  - https://www.rfc-editor.org/rfc/rfc9111
+  - https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/controlling-the-cache-key.html
+  - https://www.cloudflare.com/learning/cdn/glossary/anycast-network/
+  - https://developers.cloudflare.com/cache/how-to/tiered-cache/

@@ -83,3 +83,63 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE events (
+      user_id int       NOT NULL,
+      ts      timestamp NOT NULL
+    );
+  columns: [user_id, sid, events_cnt, duration_sec]
+  starter: |
+    -- Сессии пользователя: новая начинается, если пауза с предыдущего события
+    -- этого пользователя строго больше 30 минут (ровно 30 минут — та же сессия).
+    -- Для каждой сессии: user_id, sid — номер сессии пользователя по времени (с 1),
+    -- events_cnt — число событий, duration_sec — секунды от первого до последнего события.
+    -- Порядок строк не важен.
+    SELECT user_id, 1 AS sid, count(*) AS events_cnt,
+           extract(epoch FROM max(ts) - min(ts)) AS duration_sec
+    FROM events
+    GROUP BY user_id;
+  solution: |
+    WITH flagged AS (
+      SELECT user_id, ts,
+             CASE WHEN lag(ts) OVER w IS NULL
+                    OR ts - lag(ts) OVER w > INTERVAL '30 minutes'
+                  THEN 1 ELSE 0 END AS is_new
+      FROM events
+      WINDOW w AS (PARTITION BY user_id ORDER BY ts)
+    ),
+    sessions AS (
+      SELECT user_id, ts,
+             sum(is_new) OVER (PARTITION BY user_id ORDER BY ts) AS sid
+      FROM flagged
+    )
+    SELECT user_id, sid, count(*) AS events_cnt,
+           extract(epoch FROM max(ts) - min(ts)) AS duration_sec
+    FROM sessions
+    GROUP BY user_id, sid;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES
+        (1, '2024-01-01 10:00'), (1, '2024-01-01 10:10'), (1, '2024-01-01 10:50'),
+        (1, '2024-01-01 11:00'), (1, '2024-01-01 11:30'), (2, '2024-01-01 09:00');
+    expected: [[1, 1, 2, 600], [1, 2, 3, 2400], [2, 1, 1, 0]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES
+        (1, '2024-01-01 10:00:00'), (1, '2024-01-01 10:30:00'), (1, '2024-01-01 11:00:01');
+    expected: [[1, 1, 2, 1800], [1, 2, 1, 0]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, '2024-01-01 10:00'), (2, '2024-01-01 10:20'), (1, '2024-01-01 10:45');
+    expected: [[1, 1, 1, 0], [1, 2, 1, 0], [2, 1, 1, 0]]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, '2024-01-01 12:00'), (1, '2024-01-01 10:00'), (1, '2024-01-01 10:20'), (1, '2024-01-01 11:55');
+    expected: [[1, 1, 2, 1200], [1, 2, 2, 300]]
+  - setup: |
+      INSERT INTO events VALUES (3, '2024-01-01 23:50'), (3, '2024-01-02 00:10'), (3, '2024-01-02 00:10');
+    expected: [[3, 1, 3, 1200]]

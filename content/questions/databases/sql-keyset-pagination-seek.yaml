@@ -72,3 +72,55 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-limit.html
 - https://www.postgresql.org/docs/15/functions-comparisons.html#ROW-WISE-COMPARISON
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE posts (
+      id      int PRIMARY KEY,
+      created date NOT NULL,
+      title   text
+    );
+  columns: [id, created, title]
+  starter: |
+    -- Лента «новые сверху»: порядок created по убыванию, при равной дате — id по убыванию.
+    -- Последняя показанная строка (курсор): created = '2026-01-05', id = 2.
+    -- Верните следующую страницу — до 2 записей строго после курсора в этом порядке,
+    -- без OFFSET. Порядок строк — порядок ленты.
+    SELECT id, created, title
+    FROM posts
+    WHERE created < DATE '2026-01-05'
+    ORDER BY created DESC, id DESC
+    LIMIT 2;
+  solution: |
+    SELECT id, created, title
+    FROM posts
+    WHERE (created, id) < (DATE '2026-01-05', 2)
+    ORDER BY created DESC, id DESC
+    LIMIT 2;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO posts VALUES
+        (1, '2026-01-05', 'a'), (2, '2026-01-05', 'b'), (3, '2026-01-04', 'c'),
+        (4, '2026-01-04', 'd'), (5, '2026-01-03', 'e'), (6, '2026-01-05', 'f'),
+        (7, '2026-01-05', 'g');
+    expected: [[1, '2026-01-05', a], [4, '2026-01-04', d]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO posts VALUES (2, '2026-01-05', 'b'), (3, '2026-01-06', 'c'), (8, '2026-01-05', 'h');
+    expected: []
+  - setup: |
+      INSERT INTO posts VALUES
+        (1, '2026-01-05', 'a'), (0, '2026-01-05', 'z'), (-1, '2026-01-05', 'y'),
+        (9, '2026-01-04', 'i');
+    expected: [[1, '2026-01-05', a], [0, '2026-01-05', z]]
+  - setup: |
+      INSERT INTO posts VALUES
+        (2, '2026-01-05', 'b'), (9, '2026-01-04', 'i'), (5, '2026-01-04', 'e'),
+        (30, '2026-01-01', 'x');
+    expected: [[9, '2026-01-04', i], [5, '2026-01-04', e]]
+  - setup: |
+      INSERT INTO posts VALUES (10, '2025-12-31', 'old');
+    expected: [[10, '2025-12-31', old]]

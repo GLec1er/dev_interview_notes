@@ -1,0 +1,111 @@
+slug: python-test-factories
+title: "Чем фабрики тестовых данных лучше общих фикстур-объектов?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "В проекте есть фикстура `user`, которую используют сотни тестов, и новому тесту нужен такой же пользователь, но неактивный и из другой компании. Почему общие объекты-фикстуры со временем становятся проблемой и как помогают фабрики вроде factory_boy?"
+hints:
+  - "Открой тест через полгода: по его тексту видно, какие свойства пользователя на самом деле важны для проверки, или они спрятаны где-то в conftest?"
+  - "1. Чем плох «один эталонный объект на всех»: скрытые зависимости, хрупкость при изменении.\n2. Идея фабрики: разумные значения по умолчанию, в тесте указываешь только важное.\n3. Возможности factory_boy: `Sequence`, `LazyAttribute`, `SubFactory`, `Trait`, `build` против `create`.\n4. Как подключить к pytest и чем опасны фабрики, создающие лишнее."
+answer:
+  - p: "Фабрика создаёт валидный объект со значениями по умолчанию и позволяет в тесте переопределить только то, что важно для проверки: `UserFactory(is_active=False)`. Тест становится самодокументированным, каждый получает свой свежий объект, а изменение модели (новое обязательное поле) правится в одном месте. Общая фикстура-объект, наоборот, прячет данные в conftest, её «подкручивают» под новые тесты и ломают старые. factory_boy даёт для этого `Sequence` для уникальности, `SubFactory` для связей, `Trait` для именованных наборов полей и выбор `build` (только в памяти) или `create` (с сохранением в БД)."
+  - h: "Проблема общих объектов"
+  - p: "Фикстура `user` начинается невинно: активный пользователь компании Acme. Потом одному тесту нужен админ, и в фикстуру добавляют `is_admin=True`; тесты прав доступа начинают проходить «случайно». Другой тест полагается на email `test@example.com`, и сменить его уже нельзя. Читатель теста видит `def test_export(user)` и не знает, какие из двадцати полей пользователя здесь существенны. Классическое название этого запаха: mystery guest, «загадочный гость»."
+  - p: |
+      Сравнение подходов:
+
+      | | Общий объект | Фабрика |
+      |---|---|---|
+      | Важные поля | спрятаны в conftest | видны в тесте |
+      | Новый вариант | правка ломает других | аргумент вызова |
+      | Изоляция | общий экземпляр | свой объект |
+      | Уникальность | ручная | `Sequence` |
+      | Связи | вручную в фикстурах | `SubFactory` |
+  - h: "Как устроена фабрика"
+  - p: "Суть не зависит от библиотеки: функция с разумными значениями по умолчанию, счётчиком для уникальных полей, ленивым созданием связей и именованными наборами полей. Пример ниже на чистых dataclass показывает механику, которую factory_boy делает декларативно."
+  - code: |
+      import itertools
+      from dataclasses import dataclass
+
+      @dataclass
+      class Company:
+          name: str
+
+      @dataclass
+      class User:
+          id: int
+          email: str
+          company: Company
+          is_active: bool = True
+          is_admin: bool = False
+
+      _seq = itertools.count(1)
+
+      def make_company(**overrides):
+          return Company(**{"name": f"Company {next(_seq)}", **overrides})
+
+      def make_user(*, admin=False, **overrides):
+          n = next(_seq)
+          fields = {"id": n, "email": f"user{n}@example.com"}
+          if admin:  # «трейт»: именованный набор полей
+              fields["is_admin"] = True
+          fields.update(overrides)
+          if "company" not in fields:  # связь создаётся, только если не передали
+              fields["company"] = make_company()
+          return User(**fields)
+
+      def can_delete_project(user):
+          return user.is_active and user.is_admin
+
+      # Тесты: видно, какие поля важны для проверки
+      print(can_delete_project(make_user(admin=True)))
+      print(can_delete_project(make_user(admin=True, is_active=False)))
+
+      acme = make_company(name="Acme")
+      a, b = make_user(company=acme), make_user(company=acme)
+      print(a.company is b.company, a.email != b.email)
+    lang: python
+    runnable: true
+    expect: |
+      True
+      False
+      True True
+  - h: "То же на factory_boy"
+  - code: |
+      import factory
+
+      from myapp.models import Company, User
+
+      class CompanyFactory(factory.django.DjangoModelFactory):
+          class Meta:
+              model = Company
+
+          name = factory.Sequence(lambda n: f"Company {n}")
+
+      class UserFactory(factory.django.DjangoModelFactory):
+          class Meta:
+              model = User
+
+          email = factory.Sequence(lambda n: f"user{n}@example.com")
+          username = factory.LazyAttribute(lambda o: o.email.split("@")[0])
+          company = factory.SubFactory(CompanyFactory)
+          is_active = True
+
+          class Params:
+              admin = factory.Trait(is_admin=True, is_staff=True)
+
+      user = UserFactory.build()  # объект в памяти, без БД
+      admin = UserFactory(admin=True)  # = create(): INSERT компании и пользователя
+      team = UserFactory.create_batch(3, company=admin.company)
+    lang: python
+  - p: "- `Sequence` даёт уникальный номер на каждый вызов: email и username не столкнутся с UNIQUE-ограничением.\n- `LazyAttribute` вычисляет поле из уже готовых полей объекта, `LazyFunction` вызывает функцию (например, `timezone.now`).\n- `SubFactory` создаёт связанный объект той же стратегией: при `build` в памяти, при `create` в БД.\n- `Trait` в `Params` включает набор полей одним флагом: `UserFactory(admin=True)`.\n- `build` не трогает БД и подходит для юнит-тестов логики, `create` нужен, когда код читает объект из базы. Для SQLAlchemy есть `SQLAlchemyModelFactory` с сессией в `Meta`.\n- Для pydantic-моделей и dataclass есть polyfactory: `ModelFactory` сам генерирует значения по аннотациям типов."
+  - p: "В pytest фабрику подключают либо напрямую (импорт в тесте, БД даёт фикстура `db`), либо фикстурой, которая возвращает саму фабрику, либо через pytest-factoryboy: `register(UserFactory)` создаёт фикстуры `user` и `user_factory`, и поля можно переопределить через `parametrize`."
+  - warning: "`SubFactory` цепочкой создаёт всё дерево связей: заказ тянет пользователя, тот компанию, та тарифный план. Один `OrderFactory()` превращается в пять INSERT, а сотня таких тестов в минуты прогона. Используйте `build` там, где база не нужна, передавайте общий родительский объект явно (`company=acme`) и не добавляйте в фабрику необязательные связи по умолчанию."
+  - warning: "Не завязывайтесь в проверках на значения из `Sequence` и на id: счётчик общий для всего прогона, и порядок запуска тестов (или `pytest-xdist`) его меняет. Если фабрика использует `factory.Faker`, случайные данные иногда попадают в граничный случай (пустая фамилия, апостроф в имени) и дают мигающий тест; фиксируйте seed или задавайте значимые поля явно."
+  - info: "Уточняющие вопросы: чем фабрика отличается от фикстуры-фабрики в pytest (функции, которая возвращает функцию создания); когда всё же уместен общий объект (дорогие неизменяемые справочники с session-scope); как сделать связь many-to-many (`post_generation`); как не ходить в БД в юнит-тестах (`build`, `build_batch`)."
+sources:
+  - https://factoryboy.readthedocs.io/en/stable/introduction.html
+  - https://factoryboy.readthedocs.io/en/stable/reference.html
+  - https://docs.pytest.org/en/stable/how-to/fixtures.html#factories-as-fixtures
+  - https://docs.python.org/3/library/dataclasses.html

@@ -1,0 +1,67 @@
+slug: de-airflow-dag-basics
+title: "Из чего состоит DAG в Airflow?"
+category: data-engineering
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое DAG в Apache Airflow, из каких частей он состоит и какие компоненты Airflow его запускают?"
+hints:
+  - "Разделите два мира: Python-файл, который только описывает граф, и процессы, которые решают, когда и где выполнять каждый его узел."
+  - "1. DAG как описание: задачи, зависимости, расписание.\n2. Оператор и задача, TaskFlow API.\n3. Компоненты: планировщик, executor, воркеры, метаданные.\n4. Что происходит при запуске: DAG run и task instance."
+answer:
+  - p: "DAG (directed acyclic graph) в Airflow — это Python-файл, который описывает пайплайн: набор задач, зависимости между ними и расписание. Сам файл ничего не обрабатывает: его парсит планировщик, создаёт по расписанию запуски (DAG run), а executor отправляет готовые задачи на воркеры. Состояние всех запусков и задач хранится в базе метаданных."
+  - h: "Описание: DAG, задачи, операторы"
+  - p: "- **DAG** — контейнер с параметрами: `dag_id`, `schedule` (cron, timedelta, `@daily`, датасеты/assets), `start_date`, `catchup`, `default_args` (общие настройки задач: ретраи, владелец, таймауты).\n- **Оператор** — шаблон работы: `BashOperator`, `PythonOperator`, `SQLExecuteQueryOperator`, операторы провайдеров (S3, Spark, Kubernetes). Это класс.\n- **Задача (task)** — экземпляр оператора внутри DAG с уникальным `task_id`.\n- **Зависимости** задаются через `>>` / `<<` или `chain()`. Циклов быть не может: граф ацикличен, поэтому всегда есть порядок выполнения.\n- **TaskFlow API** (`@dag`, `@task`) превращает обычные функции в задачи, а возвращаемые значения передаёт через XCom и сам выводит зависимости из вызовов."
+  - h: "Кто выполняет DAG"
+  - p: |
+      | Компонент | Что делает |
+      |---|---|
+      | DAG processor | парсит файлы из папки DAG |
+      | Scheduler | создаёт DAG run, ставит задачи в очередь |
+      | Executor | решает, где запустить задачу |
+      | Worker | выполняет код задачи |
+      | Metadata DB | хранит состояния и историю |
+      | Web UI / API | показывает граф, логи, ручной запуск |
+  - p: "Executor бывает локальным (`LocalExecutor` — процессы на той же машине) или распределённым (`CeleryExecutor` с брокером, `KubernetesExecutor` — под на задачу). В Airflow 3 задачи общаются с базой не напрямую, а через Task Execution API, а парсинг DAG вынесен в отдельный процесс."
+  - diagram: |
+      flowchart TB
+        F["Файлы DAG"] --> P["DAG processor"]
+        P --> DB["Metadata DB"]
+        S["Scheduler"] <--> DB
+        S --> E["Executor"]
+        E --> W["Workers"]
+        W -->|статус, логи| DB
+    caption: "Файл только описывает граф; запуски создаёт планировщик, а код выполняют воркеры."
+  - h: "Пример"
+  - code: |
+      from datetime import datetime
+      from airflow.decorators import dag, task
+      from airflow.operators.bash import BashOperator
+
+      @dag(schedule="@daily", start_date=datetime(2026, 1, 1), catchup=False)
+      def orders_daily():
+          extract = BashOperator(
+              task_id="extract",
+              bash_command="python extract.py --date {{ ds }}",
+          )
+
+          @task
+          def transform(path: str) -> int:
+              return 42  # число обработанных строк
+
+          @task
+          def notify(rows: int) -> None:
+              print(f"loaded {rows} rows")
+
+          extract >> notify(transform("s3://raw/orders/"))
+
+      orders_daily()
+    lang: python
+  - p: "Каждый запуск DAG — это **DAG run** с логической датой, а каждая задача в нём — **task instance** со своим состоянием (`queued`, `running`, `success`, `failed`, `up_for_retry`, `skipped`, `upstream_failed`). Ретраи, очистка (clear) и перезапуски работают на уровне task instance."
+  - warning: "Код на верхнем уровне DAG-файла выполняется при каждом парсинге (по умолчанию раз в 30 секунд и чаще), а не при запуске задачи. Запросы к базе, вызовы API и тяжёлые импорты там тормозят планировщик и бьют по внешним системам. Всё, что работает с данными, должно жить внутри задач."
+  - info: "Уточняющие вопросы интервьюера: почему граф должен быть ацикличным; чем оператор отличается от задачи; какой executor выбрать для небольшой команды и для Kubernetes; что такое task instance и как его перезапустить; почему нельзя ходить в базу на верхнем уровне DAG-файла."
+sources:
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/dags.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/overview.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/tutorial/taskflow.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/best-practices.html

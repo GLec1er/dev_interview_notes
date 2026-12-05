@@ -47,8 +47,7 @@ export const useAchievements = () => {
 
   const general = useMemo(() => {
     if (!stats.data) return [];
-    const finished = roadmaps.filter((r) => r.total > 0 && r.done >= r.total).length;
-    return generalBadges(stats.data, finished, roadmaps.length);
+    return generalBadges(stats.data, roadmaps);
   }, [stats.data, roadmaps]);
 
   const all = useMemo(() => [...roadmaps.flatMap((r) => r.badges), ...general], [roadmaps, general]);

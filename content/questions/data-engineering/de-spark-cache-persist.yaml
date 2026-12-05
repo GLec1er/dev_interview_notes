@@ -1,0 +1,58 @@
+slug: de-spark-cache-persist
+title: "Когда кэшировать DataFrame в Spark (cache и persist)?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Когда `cache()`/`persist()` ускоряет джобу, а когда только мешает? Какие бывают уровни хранения и чем кэш отличается от `checkpoint()`?"
+hints:
+  - "Вспомни, что происходит, когда по одному и тому же DataFrame вызывают два действия подряд. Сколько раз Spark прочитает источник?"
+  - "1. Зачем кэш: переиспользование результата между действиями.\n2. Как он работает: ленивость, уровни хранения, `unpersist`.\n3. Когда кэш вредит.\n4. Checkpoint: обрезание lineage, надёжное хранилище, отличие от кэша."
+answer:
+  - p: "Кэш нужен, когда один и тот же дорогой промежуточный DataFrame используется в нескольких действиях или ветках плана: без него каждое действие заново читает источник и пересчитывает весь lineage. `cache()` — это `persist()` с уровнем по умолчанию (для DataFrame `MEMORY_AND_DISK`); оба ленивые и наполняются первым действием. Если результат используется один раз, кэш только тратит память и время на материализацию. `checkpoint()` пишет данные в надёжное хранилище и обрезает lineage."
+  - h: "Как это работает"
+  - p: "Spark ленив: каждое действие исполняет план от источника. Вызов `df.cache()` помечает узел плана как кэшируемый, но ничего не считает. При первом действии task'и по мере вычисления сохраняют партиции в Block Manager своих executor'ов в колоночном сжатом формате; следующие планы, содержащие тот же узел, читают его оттуда (`InMemoryTableScan` в `explain`). Если executor потерян, его кэшированные партиции пересчитываются по lineage — кэш ускоряет, но не гарантирует сохранность."
+  - p: |
+      | Уровень | Где | Когда |
+      |---|---|---|
+      | `MEMORY_ONLY` | память, не влезло — пересчёт | маленький и горячий |
+      | `MEMORY_AND_DISK` | память, остаток на диск | по умолчанию для DataFrame |
+      | `DISK_ONLY` | локальный диск | пересчёт дороже чтения |
+      | `*_2` | две реплики | редко, ради отказоустойчивости |
+      | `OFF_HEAP` | вне кучи JVM | при настроенном off-heap |
+  - h: "Пример"
+  - code: |
+      from pyspark import StorageLevel
+      from pyspark.sql import functions as F
+
+      sessions = (
+          raw_events.where("event_date = '2026-12-01'")
+          .withColumn("payload", F.from_json("value", schema))   # дорогой парсинг
+          .select("user_id", "session_id", "payload.*")
+      ).persist(StorageLevel.MEMORY_AND_DISK)
+
+      sessions.count()          # материализуем кэш явно (опционально)
+
+      by_user = sessions.groupBy("user_id").count()
+      by_page = sessions.groupBy("page").agg(F.countDistinct("user_id"))
+      by_user.write.parquet("s3://mart/by_user/")   # читает из кэша
+      by_page.write.parquet("s3://mart/by_page/")   # и снова из кэша
+
+      sessions.unpersist()      # освободить память для остальных шагов
+    lang: python
+  - diagram: |
+      flowchart TB
+        A["raw_events: чтение + парсинг JSON"] --> B["sessions.persist()"]
+        B --> C["by_user → write"]
+        B --> D["by_page → write"]
+    caption: "Без persist обе записи заново читают и парсят сырые события; с ним — один раз."
+  - h: "Когда кэш вредит"
+  - p: "- **Однократное использование.** Материализация стоит памяти и времени, а выигрыша нет.\n- **Кэш до фильтра.** Закэшировали всю таблицу, а потом используем 1% строк: Catalyst не протолкнёт фильтр сквозь кэш в источник, читать будем весь кэш.\n- **Нехватка памяти.** Кэш занимает storage-часть unified memory и может вытеснять память для вычислений; при `MEMORY_ONLY` вытесненные партиции молча пересчитываются.\n- **Чтение из Parquet и так быстрое.** Кэшировать сырое чтение колоночного файла с pushdown часто бессмысленно; кэшируют результат дорогого шага (join, парсинг, UDF).\n- **Забытый `unpersist`** в длинной джобе или notebook'е держит память до конца сессии."
+  - h: "Cache и checkpoint"
+  - p: "`checkpoint()` вычисляет DataFrame сразу (eager по умолчанию), пишет его в `spark.sparkContext.setCheckpointDir(...)` (HDFS/S3) и возвращает DataFrame, план которого начинается с этих файлов: lineage обрезан. Это нужно, когда план разросся (итеративные алгоритмы, сотни `withColumn` в цикле, долгие цепочки join'ов) и его анализ или пересчёт при сбое становится дорогим. `localCheckpoint()` пишет на локальные диски executor'ов: быстрее, но не переживает потерю executor'а. Кэш lineage не обрезает и живёт только в рамках приложения."
+  - warning: "`cache()` возвращает тот же DataFrame, но кэшируется именно этот узел плана. Если после `df.cache()` вы пишете `df2 = df.withColumn(...)` и вызываете действие на `df2`, кэш `df` заполнится. А вот `df.withColumn(...).cache()` и обращение к исходному `df` кэш не используют: это разные планы. Проверяйте по `explain()` (`InMemoryTableScan`) и вкладке Storage в Spark UI."
+  - info: "Уточняющие вопросы интервьюера: почему кэш после `count()` иногда показывает «Fraction Cached» меньше 100% (не всё влезло, или `take`/`show` прочитали не все партиции); что такое `spark.catalog.cacheTable` и `CACHE TABLE` в SQL; когда вместо кэша лучше записать промежуточный результат в таблицу; что делает Delta/Databricks disk cache и чем он отличается от Spark cache."
+sources:
+  - https://spark.apache.org/docs/latest/rdd-programming-guide.html#rdd-persistence
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.persist.html
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.DataFrame.checkpoint.html

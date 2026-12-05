@@ -58,6 +58,7 @@ export const questionCompletionService = {
     items: Array<{
       category_id: string;
       category_name: string;
+      category_slug?: string | null;
       completed_count: number;
       partial_count?: number;
       failed_count?: number;

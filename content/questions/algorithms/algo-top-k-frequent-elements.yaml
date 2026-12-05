@@ -89,3 +89,17 @@ sources:
 - https://leetcode.com/problems/top-k-frequent-elements/
 - https://docs.python.org/3/library/collections.html#collections.Counter.most_common
 - https://docs.python.org/3/library/heapq.html#heapq.nlargest
+practice:
+  entry: top_k
+  compare: unordered
+  starter: |
+    def top_k(nums, k):
+        """k самых частых значений; порядок в ответе не важен."""
+        pass
+  cases:
+  - {args: [[1, 1, 1, 2, 2, 3], 2], expected: [1, 2], example: true}
+  - {args: [[1], 1], expected: [1], example: true}
+  - {args: [[4, 4, 5, 5, 5, 6], 1], expected: [5]}
+  - {args: [[3, 0, 1, 0], 1], expected: [0]}
+  - {args: [[1, 2, 2, 3, 3, 3], 2], expected: [3, 2]}
+  - {args: [[-1, -1, 7], 2], expected: [-1, 7]}

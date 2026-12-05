@@ -58,3 +58,68 @@ sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
 - https://www.postgresql.org/docs/15/indexes-partial.html
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (id int PRIMARY KEY, sensor int NOT NULL, ts int NOT NULL);
+    CREATE TABLE readings (
+      sensor     int NOT NULL,
+      ts         int NOT NULL,
+      reading_id int PRIMARY KEY,
+      value      int
+    );
+  columns: [id, value]
+  starter: |
+    -- Для каждого события: последнее непустое value того же датчика с ts <= ts события;
+    -- при равном ts берётся измерение с большим reading_id. Нет такого измерения — NULL.
+    -- Все события в результате; порядок строк — по id события.
+    SELECT e.id, r.value
+    FROM events e
+    LEFT JOIN LATERAL (
+      SELECT rd.value
+      FROM readings rd
+      WHERE rd.sensor = e.sensor
+        AND rd.ts <= e.ts
+      ORDER BY rd.ts DESC, rd.reading_id DESC
+      LIMIT 1
+    ) r ON true
+    ORDER BY e.id;
+  solution: |
+    SELECT e.id, r.value
+    FROM events e
+    LEFT JOIN LATERAL (
+      SELECT rd.value
+      FROM readings rd
+      WHERE rd.sensor = e.sensor
+        AND rd.ts <= e.ts
+        AND rd.value IS NOT NULL
+      ORDER BY rd.ts DESC, rd.reading_id DESC
+      LIMIT 1
+    ) r ON true
+    ORDER BY e.id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES (1, 1, 2), (2, 1, 3), (3, 2, 5), (4, 1, 0);
+      INSERT INTO readings VALUES (1, 1, 1, 4), (1, 2, 2, NULL), (1, 3, 3, 7), (1, 3, 4, 8);
+    expected: [[1, 4], [2, 8], [3, null], [4, null]]
+  - setup: |
+      INSERT INTO events VALUES (1, 1, 5);
+      INSERT INTO readings VALUES (1, 4, 1, 1), (1, 6, 2, 2);
+    expected: [[1, 1]]
+  - setup: |
+      INSERT INTO events VALUES (1, 1, 3);
+      INSERT INTO readings VALUES (1, 3, 1, 9);
+    expected: [[1, 9]]
+  - setup: |
+      INSERT INTO events VALUES (1, 1, 3);
+      INSERT INTO readings VALUES (1, 3, 1, 7), (1, 3, 2, NULL);
+    expected: [[1, 7]]
+  - setup: |
+      INSERT INTO events VALUES (2, 1, 10), (1, 2, 10);
+      INSERT INTO readings VALUES (2, 1, 1, 5), (1, 2, 2, NULL);
+    expected: [[1, 5], [2, null]]
+  - setup: |
+      INSERT INTO readings VALUES (1, 1, 1, 5);
+    expected: []

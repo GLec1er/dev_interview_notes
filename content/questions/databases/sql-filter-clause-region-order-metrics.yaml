@@ -82,3 +82,68 @@ sources:
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
 - https://www.postgresql.org/docs/15/functions-conditional.html#FUNCTIONS-COALESCE-NVL-IFNULL
 - https://www.postgresql.org/docs/15/functions-conditional.html#FUNCTIONS-NULLIF
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id     int PRIMARY KEY,
+      region text NOT NULL,
+      status text NOT NULL,          -- 'paid', 'refunded' или 'cancelled'
+      amount numeric(8,2) NOT NULL
+    );
+  columns: [region, total, paid, paid_sum, refund_pct, net]
+  starter: |
+    -- Для каждого региона, где есть заказы:
+    -- total — все заказы; paid — оплаченные; paid_sum — сумма оплаченных (0, если их нет);
+    -- refund_pct — процент 'refunded' среди 'paid' и 'refunded', round(..., 1),
+    --   NULL, если таких заказов нет;
+    -- net — сумма оплаченных минус сумма возвращённых (0, если нет ни тех, ни других).
+    SELECT region,
+           count(*) AS total,
+           count(*) FILTER (WHERE status = 'paid') AS paid,
+           sum(amount) FILTER (WHERE status = 'paid') AS paid_sum,
+           round(100.0 * count(*) FILTER (WHERE status = 'refunded') / count(*), 1) AS refund_pct,
+           sum(amount) FILTER (WHERE status = 'paid')
+             - sum(amount) FILTER (WHERE status = 'refunded') AS net
+    FROM orders
+    GROUP BY region;
+  solution: |
+    SELECT region,
+           count(*) AS total,
+           count(*) FILTER (WHERE status = 'paid') AS paid,
+           coalesce(sum(amount) FILTER (WHERE status = 'paid'), 0) AS paid_sum,
+           round(100.0 * count(*) FILTER (WHERE status = 'refunded')
+                 / NULLIF(count(*) FILTER (WHERE status IN ('paid', 'refunded')), 0),
+                 1) AS refund_pct,
+           sum(CASE WHEN status = 'paid' THEN amount
+                    WHEN status = 'refunded' THEN -amount
+                    ELSE 0 END) AS net
+    FROM orders
+    GROUP BY region;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 'north', 'paid', 100.00), (2, 'north', 'paid', 50.00),
+        (3, 'north', 'refunded', 30.00), (4, 'north', 'cancelled', 20.00),
+        (5, 'south', 'paid', 80.00), (6, 'south', 'refunded', 40.00),
+        (7, 'south', 'refunded', 60.00),
+        (8, 'east', 'cancelled', 15.00), (9, 'east', 'cancelled', 25.00);
+    expected:
+    - [east, 2, 0, 0, null, 0]
+    - [north, 4, 2, 150.00, 33.3, 120.00]
+    - [south, 3, 1, 80.00, 66.7, -20.00]
+  - setup: |
+      INSERT INTO orders VALUES (1, 'west', 'paid', 10.00), (2, 'west', 'paid', 5.50);
+    expected: [[west, 2, 2, 15.50, 0.0, 15.50]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 'west', 'refunded', 7.00);
+    expected: [[west, 1, 0, 0, 100.0, -7.00]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 'r', 'paid', 1.00), (2, 'r', 'paid', 1.00), (3, 'r', 'paid', 1.00),
+        (4, 'r', 'paid', 1.00), (5, 'r', 'paid', 1.00), (6, 'r', 'refunded', 1.00),
+        (7, 'r', 'cancelled', 9.00), (8, 'r', 'cancelled', 9.00);
+    expected: [[r, 8, 5, 5.00, 16.7, 4.00]]
+  - setup: ''
+    expected: []

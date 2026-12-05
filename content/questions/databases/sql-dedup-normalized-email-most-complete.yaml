@@ -71,3 +71,78 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE users (
+      id         int PRIMARY KEY,
+      email      text,
+      name       text,
+      phone      text,
+      created_at date
+    );
+  columns: [id, email_norm]
+  starter: |
+    -- По одной записи на нормализованную почту: lower(btrim(email)).
+    -- Победитель: больше заполненных (NOT NULL) полей из name и phone,
+    -- при равенстве — более поздняя created_at, затем меньший id.
+    -- Почта NULL, пустая или из одних пробелов — записи не дубли друг другу, оставить все.
+    -- Вернуть id и нормализованную почту; для записей без почты — '-'.
+    WITH ranked AS (
+      SELECT id, lower(btrim(email)) AS email_norm,
+             row_number() OVER (PARTITION BY lower(btrim(email))
+                                ORDER BY created_at DESC, id) AS rn
+      FROM users
+    )
+    SELECT id, coalesce(email_norm, '-') AS email_norm
+    FROM ranked
+    WHERE rn = 1;
+  solution: |
+    WITH norm AS (
+      SELECT u.*, NULLIF(lower(btrim(email)), '') AS email_norm
+      FROM users u
+    ),
+    ranked AS (
+      SELECT n.*,
+             row_number() OVER (
+               PARTITION BY email_norm,
+                            CASE WHEN email_norm IS NULL THEN id END
+               ORDER BY (name IS NOT NULL)::int + (phone IS NOT NULL)::int DESC,
+                        created_at DESC,
+                        id
+             ) AS rn
+      FROM norm n
+    )
+    SELECT id, coalesce(email_norm, '-') AS email_norm
+    FROM ranked
+    WHERE rn = 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO users VALUES
+        (1, 'Ivan@Mail.ru', 'Иван', NULL, '2024-01-10'),
+        (2, ' ivan@mail.ru ', 'Иван П.', '+7 900 111', '2024-02-01'),
+        (3, 'ivan@mail.ru', NULL, NULL, '2024-03-01'),
+        (4, 'olga@mail.ru', 'Ольга', '+7 900 222', '2024-01-05'),
+        (5, 'OLGA@mail.ru', 'Ольга', '+7 900 222', '2024-01-20'),
+        (6, NULL, 'Без почты', NULL, '2024-01-01'),
+        (7, '', 'Пустая', NULL, '2024-01-02'),
+        (8, NULL, 'Тоже без', NULL, '2024-01-03');
+    expected: [[2, ivan@mail.ru], [5, olga@mail.ru], [6, '-'], [7, '-'], [8, '-']]
+  - setup: |
+      INSERT INTO users VALUES
+        (1, 'a@x.ru', 'Анна', '+7 1', '2024-01-01'),
+        (2, 'A@X.RU ', NULL, NULL, '2024-05-01');
+    expected: [[1, a@x.ru]]
+  - setup: |
+      INSERT INTO users VALUES
+        (5, 'b@x.ru', 'Борис', NULL, '2024-01-01'),
+        (3, ' b@x.ru', 'Борис', NULL, '2024-01-01');
+    expected: [[3, b@x.ru]]
+  - setup: |
+      INSERT INTO users VALUES
+        (1, NULL, 'Анна', NULL, '2024-01-01'), (2, '', 'Борис', NULL, '2024-01-02'),
+        (3, '   ', 'Вера', NULL, '2024-01-03'), (4, NULL, 'Глеб', NULL, '2024-01-04');
+    expected: [[1, '-'], [2, '-'], [3, '-'], [4, '-']]
+  - setup: ''
+    expected: []

@@ -40,7 +40,11 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
   const { c } = useTokens();
   const isAdmin = Boolean(useAuth().user?.is_admin);
   const hasNew = questions.some((q) => !completed.has(q.id));
-  const [options, setOptions] = useState<InterviewOptions>(() => ({ ...(current?.options ?? defaults), onlyNew: hasNew && (current?.options.onlyNew ?? true) }));
+  const [options, setOptions] = useState<InterviewOptions>(() => ({
+    ...(current?.options ?? defaults),
+    onlyNew: hasNew && (current?.options.onlyNew ?? true),
+    followUps: current?.options.followUps ?? defaults.followUps ?? true,
+  }));
   const available = useMemo(() => eligibleQuestions(questions, options, completed).length, [questions, options, completed]);
   const planned = options.count > 0 ? Math.min(options.count, available) : available;
   const set = (patch: Partial<InterviewOptions>) => setOptions((o) => ({ ...o, ...patch }));
@@ -54,7 +58,8 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
         {title}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: '60ch' }}>
-        Отвечайте своими словами, как интервьюеру. ИИ оценит ответ по шкале 0–10, покажет пробелы и ошибки и задаст уточняющий вопрос.
+        Отвечайте своими словами, как интервьюеру. ИИ оценит ответ по шкале 0–10, покажет пробелы и ошибки и, как живой интервьюер,
+        задаст 1–2 уточняющих вопроса по вашему ответу.
         Эталон можно открыть в любой момент.
       </Typography>
 
@@ -116,6 +121,17 @@ export const InterviewSetup = ({ questions, completed, ai, current, onStart, onR
             label="Только непройденные"
           />
         </Stack>
+
+        <Box>
+          <FormControlLabel
+            control={<Switch checked={Boolean(options.followUps) && Boolean(ai?.enabled)} onChange={(e) => set({ followUps: e.target.checked })} disabled={!ai?.enabled} />}
+            label="Уточняющие вопросы ИИ"
+          />
+          <Typography variant="caption" component="p" color="text.secondary" sx={{ maxWidth: '60ch' }}>
+            После оценки интервьюер спросит 1–2 вопроса по вашему ответу. Итог вопроса учитывает и их: основной ответ весит вдвое больше
+            уточнения, «Не знаю» — 0. Уточнения не расходуют дневной лимит проверок.
+          </Typography>
+        </Box>
 
         <Stack direction="row" spacing={1} alignItems="center" sx={{ color: ai?.enabled ? c.text : c.textMuted }}>
           <AIIcon sx={{ fontSize: 18, color: ai?.enabled ? c.accent : c.textSubtle }} />

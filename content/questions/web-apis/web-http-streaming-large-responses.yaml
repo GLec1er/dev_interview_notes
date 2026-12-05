@@ -1,0 +1,83 @@
+slug: web-http-streaming-large-responses
+title: "Как отдать по HTTP большую выгрузку, не держа её целиком в памяти?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "API должно отдавать CSV-выгрузку на несколько гигабайт. Как передать её потоком, что такое `Transfer-Encoding: chunked`, и как клиент может докачать файл после обрыва (Range, `206`)?"
+hints:
+  - "Если собрать весь файл в строку и вернуть, сколько памяти и времени до первого байта это займёт? А если писать строки в сокет по мере чтения из базы?"
+  - "1. Буферизованный ответ против стриминга: память, время до первого байта.\n2. `Content-Length` неизвестен, значит `chunked` (в HTTP/2 — просто DATA-фреймы).\n3. Генератор строк, курсор в БД, таймауты прокси и буферизация.\n4. Докачка: `Range`, `206`, `Accept-Ranges`; альтернатива — файл в объектное хранилище и ссылка."
+answer:
+  - p: "Большой ответ отдают потоком: приложение читает данные порциями (серверный курсор БД) и пишет их в сокет по мере готовности, не собирая всё в памяти. Размер заранее неизвестен, поэтому HTTP/1.1 использует `Transfer-Encoding: chunked`, а HTTP/2 просто шлёт DATA-фреймы. Докачку обеспечивают Range-запросы: клиент просит `Range: bytes=1000000-`, сервер отвечает `206 Partial Content`, но это возможно только для неизменного ресурса известного размера, например готового файла."
+  - h: "Буфер против потока"
+  - p: |
+      | | Собрать и вернуть | Стриминг |
+      |---|---|---|
+      | Память | весь файл | одна порция |
+      | Первый байт | после всей выгрузки | сразу |
+      | `Content-Length` | известен | нет, chunked |
+      | Ошибка посередине | можно вернуть 500 | статус уже отправлен |
+      | Докачка | да, если сохранить файл | нет |
+  - h: "Пример генератора"
+  - code: |
+      import csv
+      import io
+
+
+      def rows_from_db(batch=2):
+          # в реальности: серверный курсор, fetchmany(batch)
+          data = [(1, "pen", 10), (2, "cup", 25), (3, "box", 7)]
+          for i in range(0, len(data), batch):
+              yield from data[i : i + batch]
+
+
+      def csv_stream():
+          buf = io.StringIO()
+          writer = csv.writer(buf)
+          writer.writerow(["id", "name", "price"])
+          for row in rows_from_db():
+              writer.writerow(row)
+              chunk = buf.getvalue()
+              buf.seek(0)
+              buf.truncate()
+              yield chunk.encode()
+
+
+      def chunked(chunks):
+          # как HTTP/1.1 кодирует тело: размер в hex, CRLF, данные, CRLF
+          for c in chunks:
+              yield f"{len(c):x}\r\n".encode() + c + b"\r\n"
+          yield b"0\r\n\r\n"
+
+
+      for piece in chunked(csv_stream()):
+          print(piece)
+    lang: python
+    runnable: true
+    expect: |
+      b'19\r\nid,name,price\r\n1,pen,10\r\n\r\n'
+      b'a\r\n2,cup,25\r\n\r\n'
+      b'9\r\n3,box,7\r\n\r\n'
+      b'0\r\n\r\n'
+  - p: "Обработчик возвращает итератор байтов (`StreamingResponse` в Starlette, `StreamingHttpResponse` в Django), а фреймворк и сервер сами оформляют chunked. Внутри одной порции `csv.writer` пишет `\\r\\n` как конец строки — это видно в выводе."
+  - h: "Докачка через Range"
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant S as Сервер
+        C->>S: GET /exports/7.csv
+        S-->>C: 200, Accept-Ranges: bytes,<br/>Content-Length: 5 GB, ETag "e1"
+        Note over C: обрыв на 2 GB
+        C->>S: Range: bytes=2147483648-<br/>If-Range: "e1"
+        S-->>C: 206 Partial Content<br/>Content-Range: bytes 2147483648-...
+    caption: "If-Range гарантирует, что докачивается та же версия файла."
+  - p: "Для по-настоящему больших выгрузок обычно делают асинхронно: `POST /exports` → `202` с id задачи, воркер пишет файл в S3, клиент получает presigned URL, а Range и докачку обслуживает хранилище."
+  - warning: "Если ошибка случилась на середине стрима, код `200` уже ушёл, и клиент получит обрезанный файл, который выглядит успешным. Защита: в HTTP/1.1 сервер рвёт соединение без завершающего `0`-чанка (клиент увидит ошибку протокола), а формат выгрузки дополняют контрольной строкой или числом записей в конце."
+  - warning: "Прокси буферизуют ответы (nginx `proxy_buffering on`), и стрим может прийти клиенту целиком в конце. Для потоковых ответов отключают буферизацию (`X-Accel-Buffering: no`) и увеличивают `proxy_read_timeout`."
+  - info: "Уточняющие вопросы интервьюера: как не держать транзакцию с курсором открытой много минут; почему `206` невозможен для генерируемого на лету ответа; чем NDJSON удобнее одного огромного JSON-массива для стриминга."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9112#section-7.1
+  - https://www.rfc-editor.org/rfc/rfc9110#section-14
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Range_requests
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Transfer-Encoding

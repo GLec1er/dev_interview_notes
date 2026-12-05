@@ -50,3 +50,58 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-json.html
 - https://www.postgresql.org/docs/15/datatype-json.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id      int PRIMARY KEY,
+      payload jsonb NOT NULL
+    );
+  columns: [sku, revenue, lines]
+  starter: |
+    -- payload — массив позиций вида {"sku": text, "qty": int, "price": numeric}.
+    -- По каждому артикулу: revenue = сумма qty * price, lines = число позиций с этим артикулом.
+    -- Позиция без цены (или без qty) в выручку не входит, но считается в lines;
+    -- если ни у одной позиции артикула выручки нет — revenue = NULL, а не 0.
+    -- Порядок строк не важен.
+    SELECT l ->> 'sku' AS sku,
+           sum((l ->> 'qty')::int * coalesce((l ->> 'price')::numeric, 0)) AS revenue,
+           count(l ->> 'price') AS lines
+    FROM orders o, jsonb_array_elements(o.payload) AS l
+    GROUP BY l ->> 'sku';
+  solution: |
+    SELECT r.sku,
+           sum(r.qty * r.price) AS revenue,
+           count(*) AS lines
+    FROM orders o,
+         jsonb_to_recordset(o.payload) AS r(sku text, qty int, price numeric)
+    GROUP BY r.sku;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, '[{"sku": "pen", "qty": 2, "price": 1.5}, {"sku": "ink", "qty": 1, "price": 7}]'),
+        (2, '[{"sku": "pen", "qty": 4, "price": 1.5}, {"sku": "pad", "qty": 1}]');
+    expected: [[ink, 7, 1], [pad, null, 1], [pen, 9, 2]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, '[]'),
+        (2, '[{"sku": "x", "qty": 3, "price": 2}]');
+    expected: [[x, 6, 1]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, '[{"sku": "pen", "qty": 2, "price": 1.5}]'),
+        (2, '[{"sku": "pen", "qty": 1}]');
+    expected: [[pen, 3, 2]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, '[{"sku": "a", "qty": 1, "price": 10, "note": "gift"}, {"sku": "a", "qty": 2, "price": 10}]'),
+        (2, '[{"sku": "c", "qty": 3, "price": 0.1}]');
+    expected: [[a, 30, 2], [c, 0.3, 1]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, '[{"sku": "z", "qty": 5, "price": 0}, {"sku": "y", "qty": 1}]'),
+        (2, '[{"sku": "y", "price": 3}]');
+    expected: [[z, 0, 1], [y, null, 2]]

@@ -1,0 +1,74 @@
+slug: infra-linux-signals-graceful-shutdown
+title: "SIGTERM, SIGKILL и graceful shutdown: как правильно останавливать сервис?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Чем SIGTERM отличается от SIGKILL, SIGINT и SIGHUP? Как веб-сервис должен корректно завершаться, когда его останавливают при деплое?"
+hints:
+  - "Подумай, какой сигнал процесс может перехватить, а какой ядро выполняет само. Что успеет и не успеет сделать сервис в каждом случае с запросами, которые он сейчас обрабатывает?"
+  - "1. Сигналы: кто их шлёт, какие можно перехватить, действие по умолчанию.\n2. Последовательность stop: SIGTERM, ожидание, затем SIGKILL.\n3. Шаги graceful shutdown: перестать принимать, дождаться текущих, закрыть пулы и брокеры.\n4. Ловушки: таймаут остановки, PID 1, долгие задачи."
+answer:
+  - p: "Сигнал — асинхронное уведомление процессу от ядра или другого процесса. SIGTERM — вежливая просьба завершиться: её можно перехватить и аккуратно закончить работу. SIGKILL перехватить нельзя: ядро убивает процесс сразу, без очистки. Graceful shutdown — это обработчик SIGTERM, который перестаёт принимать новую работу, доделывает текущую за ограниченное время, закрывает соединения и выходит."
+  - h: "Основные сигналы"
+  - p: |-
+      | Сигнал | Кто шлёт | Перехват | По умолчанию |
+      |---|---|---|---|
+      | SIGTERM (15) | `kill`, systemd, Docker, k8s | да | завершить |
+      | SIGINT (2) | Ctrl+C в терминале | да | завершить |
+      | SIGHUP (1) | закрытие терминала, `kill -HUP` | да | завершить |
+      | SIGQUIT (3) | Ctrl+\ | да | завершить + core |
+      | SIGKILL (9) | `kill -9`, OOM killer | нет | убить сразу |
+  - p: "SIGHUP по договорённости многие демоны используют как «перечитай конфиг» (nginx, gunicorn перезапускает воркеры). SIGSTOP, как и SIGKILL, нельзя перехватить. SIGCHLD приходит родителю, когда потомок завершился, и нужен, чтобы вовремя вызвать `wait` и не плодить зомби."
+  - h: "Как останавливают сервис"
+  - p: "systemd (`systemctl stop`), Docker (`docker stop`) и Kubernetes действуют одинаково: шлют SIGTERM, ждут таймаут (`TimeoutStopSec=90s`, `--time=10`, `terminationGracePeriodSeconds: 30`) и, если процесс ещё жив, шлют SIGKILL. Всё, что не успело завершиться за этот срок, обрывается: запросы получают сброс соединения, транзакции откатываются, сообщения из очереди остаются неподтверждёнными."
+  - diagram: |
+      sequenceDiagram
+        participant O as Оркестратор
+        participant S as Сервис
+        participant C as Клиенты
+        O->>S: SIGTERM
+        S->>S: перестать принимать новые
+        C->>S: текущие запросы дорабатываются
+        S->>S: закрыть пулы БД, брокер
+        S-->>O: exit 0
+        Note over O,S: не успел за таймаут: SIGKILL
+    caption: "SIGTERM запускает остановку, SIGKILL — страховка оркестратора."
+  - h: "Шаги graceful shutdown"
+  - p: "1. **Перестать принимать новую работу**: закрыть слушающий сокет, отписаться от очереди, в Kubernetes — начать отвечать «не готов» на readiness-пробу.\n2. **Доделать текущую**: дождаться активных запросов и задач, но с собственным таймаутом меньше, чем у оркестратора.\n3. **Освободить ресурсы**: подтвердить или вернуть сообщения в брокер, сбросить буферы логов и метрик, закрыть пулы соединений с базой.\n4. **Выйти с кодом 0**. Повторный SIGTERM или SIGINT можно трактовать как «выйти немедленно»."
+  - p: "Gunicorn, uvicorn и Celery это уже умеют: gunicorn на SIGTERM даёт воркерам `graceful_timeout`, Celery-воркер на SIGTERM (warm shutdown) доделывает текущие задачи. Свой код нужен для фоновых циклов, консьюмеров Kafka и самописных демонов."
+  - h: "Пример обработчика"
+  - code: |
+      import os
+      import signal
+      import time
+
+      state = {"accepting": True, "inflight": 3}
+
+      def on_term(signum, frame):
+          print("got", signal.Signals(signum).name)
+          state["accepting"] = False
+
+      signal.signal(signal.SIGTERM, on_term)
+      os.kill(os.getpid(), signal.SIGTERM)   # как будто прислал оркестратор
+
+      deadline = time.monotonic() + 5        # меньше, чем таймаут оркестратора
+      while state["inflight"] and time.monotonic() < deadline:
+          state["inflight"] -= 1             # дорабатываем текущие запросы
+      print("accepting:", state["accepting"], "inflight:", state["inflight"])
+
+      try:
+          signal.signal(signal.SIGKILL, on_term)
+      except OSError:
+          print("SIGKILL cannot be caught")
+    lang: python
+    runnable: true
+    expect: "got SIGTERM\naccepting: False inflight: 0\nSIGKILL cannot be caught"
+  - p: "Обработчик в Python выполняется в главном потоке между инструкциями байткода, поэтому внутри него делают минимум: ставят флаг или будят event loop (`loop.add_signal_handler` в asyncio), а основная логика остановки живёт в обычном коде."
+  - warning: "Частая причина «сервис всегда умирает по SIGKILL через 10 секунд» — сигнал не доходит до приложения. В контейнере с `CMD python app.py` в shell-форме PID 1 — это `/bin/sh`, который не пересылает SIGTERM потомку. Используйте exec-форму `CMD [\"python\", \"app.py\"]`, `exec` в entrypoint-скрипте или init вроде `tini`."
+  - info: "Уточняющие вопросы интервьюера: почему в Kubernetes под ещё секунду-две получает трафик после SIGTERM и зачем `preStop` со `sleep`; что произойдёт с незакоммиченной транзакцией при SIGKILL (откатится на стороне базы); почему `kill -9` как первое средство — плохая привычка; как сигналы ведут себя в многопоточной программе (доставляются любому потоку, который их не блокирует)."
+sources:
+  - https://man7.org/linux/man-pages/man7/signal.7.html
+  - https://docs.python.org/3/library/signal.html
+  - https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination

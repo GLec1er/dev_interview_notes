@@ -1,0 +1,92 @@
+slug: web-cors-misconfig-task
+title: "Задача: найдите уязвимость в настройке CORS"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "API на `https://api.example.com` работает с сессионной cookie. Разработчик настроил CORS так, чтобы фронтенды на поддоменах могли ходить в API. Что не так с этим кодом, как это эксплуатировать и как исправить?"
+  - code: |
+      def cors_headers(request_headers: dict) -> dict:
+          origin = request_headers.get("Origin", "")
+          if origin.endswith("example.com"):
+              return {
+                  "Access-Control-Allow-Origin": origin,
+                  "Access-Control-Allow-Credentials": "true",
+              }
+          return {}
+    lang: python
+hints:
+  - "Придумай домен, который ты как атакующий можешь зарегистрировать сам и который пройдёт эту проверку. Что тогда сможет сделать скрипт на нём с залогиненным пользователем?"
+  - "1. Почему `endswith` и проверка подстрокой не определяют «свой» домен.\n2. Что даёт атакующему Allow-Origin со своим доменом плюс `Allow-Credentials: true`.\n3. Исправление: точный allowlist origin-ов, `Vary: Origin`.\n4. Смежные ловушки: `null`, http-схема, отражение любого Origin."
+answer:
+  - p: "Проверка `endswith(\"example.com\")` пропускает `https://evilexample.com` — домен, который может купить кто угодно. Сервер отражает его в `Access-Control-Allow-Origin` вместе с `Allow-Credentials: true`, поэтому скрипт на странице атакующего делает `fetch` к API с cookie жертвы и **читает ответ**: профиль, токены, персональные данные. Исправление — сравнивать origin целиком с явным списком разрешённых и добавлять `Vary: Origin`."
+  - h: "Эксплуатация"
+  - diagram: |
+      sequenceDiagram
+        participant V as Браузер жертвы
+        participant E as evilexample.com
+        participant A as api.example.com
+        V->>E: открыл страницу атакующего
+        E->>V: скрипт: fetch(api/me, credentials: include)
+        V->>A: GET /me + Cookie жертвы, Origin: evilexample.com
+        A-->>V: 200 данные + Allow-Origin: evilexample.com,<br/>Allow-Credentials: true
+        V->>E: браузер отдал ответ скрипту, тот отправил его себе
+    caption: "Браузер честно выполнил правило CORS: сервер сам разрешил этот origin."
+  - p: "Без CORS атакующий тоже мог бы отправить запрос (это CSRF), но не прочитал бы ответ. Ошибочный CORS превращает утечку «вслепую» в полноценное чтение данных. `SameSite=Lax` у cookie в этом сценарии помогает только частично: `evilexample.com` — другой сайт, и `fetch` не получит cookie, но если cookie выставлена с `SameSite=None` (частый случай для «чтобы CORS заработал»), защиты нет. А для уязвимого поддомена вашего же сайта (`old.example.com` с XSS) SameSite не помогает вовсе."
+  - h: "Разбор проверок"
+  - code: |
+      def allow_endswith(origin: str) -> bool:      # «все наши поддомены»
+          return origin.endswith("example.com")
+
+
+      def allow_contains(origin: str) -> bool:      # ещё хуже
+          return "example.com" in origin
+
+
+      ALLOWED = {"https://app.example.com", "https://admin.example.com"}
+
+
+      def allow_exact(origin: str) -> bool:         # схема, хост и порт целиком
+          return origin in ALLOWED
+
+
+      def cors_headers(origin: str) -> dict:
+          headers = {"Vary": "Origin"}
+          if allow_exact(origin):
+              headers["Access-Control-Allow-Origin"] = origin
+              headers["Access-Control-Allow-Credentials"] = "true"
+          return headers
+
+
+      print(f"{'origin':30} ends cont exact")
+      for origin in ("https://app.example.com", "https://evilexample.com",
+                     "https://example.com.evil.io", "http://app.example.com"):
+          row = [f(origin) for f in (allow_endswith, allow_contains, allow_exact)]
+          print(f"{origin:30} " + "    ".join("+" if x else "-" for x in row))
+      print(cors_headers("https://evilexample.com"))
+    lang: python
+    runnable: true
+    expect: |
+      origin                         ends cont exact
+      https://app.example.com        +    +    +
+      https://evilexample.com        +    +    -
+      https://example.com.evil.io    -    +    -
+      http://app.example.com         +    +    -
+      {'Vary': 'Origin'}
+  - p: |
+      Итог по типичным ошибкам:
+
+      | Ошибка | Чем опасна |
+      |---|---|
+      | `endswith("example.com")` | `evilexample.com` |
+      | подстрока или `startswith` | `example.com.evil.io` |
+      | отражать любой `Origin` | любой сайт читает данные |
+      | разрешать `null` | sandbox-iframe, `file://` |
+      | пускать `http://` | MITM подставит скрипт |
+  - p: "Если поддоменов действительно много, сравнивают разобранный хост: схема строго `https`, и хост либо равен `example.com`, либо заканчивается на `.example.com` (с точкой). Даже так любой поддомен с XSS или захваченный через висящую DNS-запись (subdomain takeover) получает доступ к API, поэтому явный список надёжнее."
+  - warning: "Не путайте исправление с «поставить `*`»: звёздочка с credentials браузером запрещена, а без credentials ломает сценарий с cookie. И не забывайте `Vary: Origin`: иначе CDN или браузерный кэш отдадут ответ с `Allow-Origin` одного сайта запросу другого."
+  - info: "Уточняющие вопросы интервьюера: почему CORS-ошибка не делает API защищённым от curl; как такую уязвимость найти автоматически (подставить `Origin: https://evil.com` и посмотреть на ответ); чем решение «API и фронт на одном origin через reverse proxy» лучше настройки CORS."
+sources:
+  - https://portswigger.net/web-security/cors
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS
+  - https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html#cross-origin-resource-sharing

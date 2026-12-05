@@ -62,3 +62,71 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL,
+      amount      numeric NOT NULL,
+      created_at  timestamp
+    );
+  columns: [customer_id, total, quartile]
+  starter: |
+    -- total — сумма amount клиента; quartile — номер группы 1..4 по ntile(4):
+    -- группы почти равны по числу клиентов, первые получают на одного клиента больше,
+    -- в группу 1 попадают самые крупные. При равной сумме выше клиент с меньшим customer_id.
+    -- Клиенты без заказов не участвуют. Порядок строк не важен.
+    SELECT customer_id, sum(amount) AS total,
+           ntile(4) OVER (ORDER BY sum(amount), customer_id) AS quartile
+    FROM orders
+    GROUP BY customer_id;
+  solution: |
+    WITH totals AS (
+      SELECT customer_id, sum(amount) AS total
+      FROM orders
+      GROUP BY customer_id
+    )
+    SELECT customer_id, total,
+           ntile(4) OVER (ORDER BY total DESC, customer_id) AS quartile
+    FROM totals;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2026-01-01'), (2, 1, 300, '2026-01-02'), (3, 2, 700, '2026-01-02'),
+        (4, 3, 100, '2026-01-03'), (5, 1, 250, '2026-01-04'), (6, 2, 400, '2026-01-05'),
+        (7, 4, 600, '2026-01-05'), (8, 5, 1050, '2026-01-06'), (9, 6, 300, '2026-01-07');
+    expected:
+    - [2, 1100, 1]
+    - [1, 1050, 1]
+    - [5, 1050, 2]
+    - [4, 600, 2]
+    - [6, 300, 3]
+    - [3, 100, 4]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 10, NULL), (2, 2, 20, NULL), (3, 3, 30, NULL);
+    expected: [[3, 30, 1], [2, 20, 2], [1, 10, 3]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 4, 10, NULL), (2, 3, 10, NULL), (3, 2, 10, NULL), (4, 1, 10, NULL);
+    expected: [[1, 10, 1], [2, 10, 2], [3, 10, 3], [4, 10, 4]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 5, NULL), (2, 1, 5, NULL), (3, 2, 50, NULL), (4, 2, 30, NULL),
+        (5, 3, 30, NULL), (6, 4, 70, NULL), (7, 5, 20, NULL), (8, 6, 60, NULL),
+        (9, 7, 40, NULL), (10, 8, 25, NULL), (11, 8, 25, NULL);
+    expected:
+    - [2, 80, 1]
+    - [4, 70, 1]
+    - [6, 60, 2]
+    - [8, 50, 2]
+    - [7, 40, 3]
+    - [3, 30, 3]
+    - [5, 20, 4]
+    - [1, 10, 4]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 10, 100, NULL), (2, 11, 90, NULL), (3, 12, 80, NULL), (4, 13, 70, NULL), (5, 14, 60, NULL);
+    expected: [[10, 100, 1], [11, 90, 1], [12, 80, 2], [13, 70, 3], [14, 60, 4]]
+  - setup: ''
+    expected: []

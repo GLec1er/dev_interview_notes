@@ -53,3 +53,53 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE changes (
+      account_id int     NOT NULL,
+      day        date    NOT NULL,
+      amount     numeric
+    );
+  columns: [account_id, day, net_change, known_rows]
+  starter: |
+    -- Для каждой пары (счёт, день): сумма известных amount и число строк с известным amount.
+    -- Выводить только группы, где сумма строго положительна; группа из одних NULL исключается.
+    -- Порядок строк: по account_id, затем по day.
+    SELECT account_id, day, sum(amount) AS net_change, count(*) AS known_rows
+    FROM changes
+    GROUP BY account_id, day
+    HAVING sum(amount) > 0
+    ORDER BY account_id, day;
+  solution: |
+    SELECT account_id, day,
+           sum(amount)   AS net_change,
+           count(amount) AS known_rows
+    FROM changes
+    GROUP BY account_id, day
+    HAVING sum(amount) > 0
+    ORDER BY account_id, day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO changes VALUES
+        (1, '2026-01-01', 5), (1, '2026-01-01', -2), (1, '2026-01-01', NULL),
+        (1, '2026-01-02', 5), (1, '2026-01-02', -5),
+        (2, '2026-01-01', NULL);
+    expected: [[1, '2026-01-01', 3, 2]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO changes VALUES
+        (2, '2026-01-03', 1.5), (2, '2026-01-03', 2), (1, '2026-01-05', 7);
+    expected: [[1, '2026-01-05', 7, 1], [2, '2026-01-03', 3.5, 2]]
+  - setup: |
+      INSERT INTO changes VALUES
+        (1, '2026-01-01', NULL), (1, '2026-01-01', NULL), (1, '2026-01-01', 4),
+        (1, '2026-01-02', -1), (1, '2026-01-02', NULL);
+    expected: [[1, '2026-01-01', 4, 1]]
+  - setup: |
+      INSERT INTO changes VALUES
+        (1, '2026-02-01', 5), (2, '2026-02-01', -3), (2, '2026-02-02', 0);
+    expected: [[1, '2026-02-01', 5, 1]]

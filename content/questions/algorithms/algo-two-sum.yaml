@@ -105,3 +105,15 @@ answer:
 sources:
   - https://leetcode.com/problems/two-sum/
   - https://docs.python.org/3/tutorial/datastructures.html#dictionaries
+practice:
+  entry: two_sum
+  starter: |
+    def two_sum(nums, target):
+        """Индексы [i, j], i < j, двух разных элементов с суммой target."""
+        pass
+  cases:
+  - {args: [[2, 7, 11, 15], 9], expected: [0, 1], example: true}
+  - {args: [[3, 2, 4], 6], expected: [1, 2]}
+  - {args: [[3, 3], 6], expected: [0, 1]}
+  - {args: [[0, 4, 3, 0], 0], expected: [0, 3]}
+  - {args: [[-3, 4, 3, 90], 0], expected: [0, 2]}

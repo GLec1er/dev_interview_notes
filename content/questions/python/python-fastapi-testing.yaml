@@ -1,0 +1,150 @@
+slug: python-fastapi-testing
+title: "Как тестировать FastAPI: TestClient, httpx.AsyncClient и подмена зависимостей?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как устроены тесты FastAPI-приложения? Чем `TestClient` отличается от `httpx.AsyncClient` с `ASGITransport`, как подменять зависимости и как изолировать тесты, работающие с базой?"
+hints:
+  - "Тестам не нужен запущенный uvicorn и открытый порт. Как тогда запрос попадает в приложение и в каком event loop он выполняется?"
+  - "1. `TestClient`: синхронный клиент, приложение в отдельном потоке через портал AnyIO; `with` запускает lifespan.\n2. `httpx.AsyncClient` + `ASGITransport`: async-тесты в цикле теста, lifespan нужно запускать самому.\n3. `app.dependency_overrides`: что подменять (пользователь, сессия, внешние клиенты) и как чистить.\n4. БД на тест: транзакция с откатом, отдельная база на воркер xdist."
+answer:
+  - p: "FastAPI тестируют без сети: клиент вызывает ASGI-приложение напрямую. `TestClient` (обёртка Starlette над httpx) синхронный: он поднимает event loop в отдельном потоке через портал AnyIO, поэтому подходит для обычных `def test_...`, а в форме `with TestClient(app)` ещё и запускает lifespan. Для `async def`-тестов берут `httpx.AsyncClient(transport=httpx.ASGITransport(app=app))`: приложение выполняется в цикле самого теста, но lifespan транспорт не запускает. Внешние зависимости (текущий пользователь, сессия БД, клиенты внешних API) подменяют через `app.dependency_overrides`, а изоляцию данных дают транзакция с откатом на каждый тест или отдельная база на воркер."
+  - h: "Два клиента"
+  - p: |
+      | | `TestClient` | `AsyncClient` + `ASGITransport` |
+      |---|---|---|
+      | Тест | `def test_...` | `async def test_...` |
+      | Event loop | свой, в потоке-портале | цикл теста |
+      | Lifespan | при `with TestClient(app)` | вручную, `asgi-lifespan` |
+      | WebSocket | `websocket_connect` | нет |
+      | Async-фикстуры | неудобно | естественно |
+  - p: "Главное различие — в каком цикле живёт приложение. С `TestClient` код приложения выполняется в другом потоке и другом event loop, чем тест. Пока всё синхронное, это незаметно. Но если async-фикстура теста создала, например, async-engine SQLAlchemy или клиент Redis, а приложение пытается использовать его из своего цикла, получится ошибка вида «attached to a different loop». Тогда весь тест делают асинхронным с `AsyncClient`, чтобы фикстуры и приложение делили один цикл."
+  - h: "Пример: оба клиента и подмена зависимостей"
+  - code: |
+      import asyncio
+      from contextlib import asynccontextmanager
+      from typing import Annotated
+
+      import httpx
+      from fastapi import Depends, FastAPI, HTTPException, Request
+      from fastapi.testclient import TestClient
+
+
+      @asynccontextmanager
+      async def lifespan(app: FastAPI):
+          app.state.db = {1: "pen"}  # в проде: пул соединений
+          yield
+          app.state.db = None
+
+
+      app = FastAPI(lifespan=lifespan)
+
+
+      def get_db(request: Request) -> dict:
+          return request.app.state.db
+
+
+      def current_user() -> str:
+          raise HTTPException(status_code=401)  # в проде: проверка JWT
+
+
+      DB = Annotated[dict, Depends(get_db)]
+      User = Annotated[str, Depends(current_user)]
+
+
+      @app.get("/items/{item_id}")
+      async def read_item(item_id: int, db: DB, user: User):
+          return {"item": db[item_id], "user": user}
+
+
+      def test_sync():
+          with TestClient(app) as client:  # with запускает lifespan
+              assert client.get("/items/1").status_code == 401
+              app.dependency_overrides[current_user] = lambda: "alice"
+              try:
+                  print("sync:", client.get("/items/1").json())
+              finally:
+                  app.dependency_overrides.clear()
+
+
+      async def test_async():
+          transport = httpx.ASGITransport(app=app)
+          async with app.router.lifespan_context(app):  # транспорт lifespan не шлёт
+              async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                  app.dependency_overrides[current_user] = lambda: "bob"
+                  try:
+                      print("async:", (await c.get("/items/1")).json())
+                  finally:
+                      app.dependency_overrides.clear()
+
+
+      test_sync()
+      asyncio.run(test_async())
+      print("overrides left:", app.dependency_overrides)
+    lang: python
+    runnable: true
+    expect: |
+      sync: {'item': 'pen', 'user': 'alice'}
+      async: {'item': 'pen', 'user': 'bob'}
+      overrides left: {}
+  - p: "`dependency_overrides` — словарь на объекте приложения: ключ — исходная функция-зависимость, значение — замена с совместимой сигнатурой (её параметры FastAPI тоже разберёт). Подменяется зависимость целиком вместе с поддеревом: если `current_user` зависел от проверки токена и сессии, они вызваны не будут. Подмена глобальна для приложения, поэтому её всегда снимают после теста, а лучше делают это в фикстуре."
+  - h: "Фикстуры pytest и изоляция БД"
+  - code: |
+      # conftest.py и тесты (app.* — модули вашего проекта)
+      import httpx
+      import pytest
+      from fastapi.testclient import TestClient
+      from sqlalchemy import create_engine
+      from sqlalchemy.orm import Session
+
+      from app.db import get_session
+      from app.main import app
+      from app.models import Item
+
+      engine = create_engine("postgresql+psycopg://test@localhost/test_db")
+
+
+      @pytest.fixture
+      def db_session():
+          with engine.connect() as conn:
+              outer = conn.begin()  # внешняя транзакция на весь тест
+              session = Session(bind=conn, join_transaction_mode="create_savepoint")
+              try:
+                  yield session  # commit() в коде приложения станет SAVEPOINT
+              finally:
+                  session.close()
+                  outer.rollback()  # следующий тест видит чистую базу
+
+
+      @pytest.fixture
+      def client(db_session):
+          app.dependency_overrides[get_session] = lambda: db_session
+          with TestClient(app) as c:
+              yield c
+          app.dependency_overrides.clear()
+
+
+      def test_create_item(client, db_session):
+          r = client.post("/items", json={"name": "pen"})
+          assert r.status_code == 201
+          assert db_session.get(Item, r.json()["id"]).name == "pen"
+
+
+      @pytest.mark.anyio  # или pytest-asyncio; нужна фикстура anyio_backend
+      async def test_list_async():
+          transport = httpx.ASGITransport(app=app)
+          async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+              assert (await c.get("/items")).status_code == 200
+    lang: python
+  - p: "Схема «транзакция на тест»: фикстура открывает внешнюю транзакцию на соединении, сессия приложения работает внутри неё через SAVEPOINT, и даже явный `commit()` в коде не фиксирует данные, а в конце теста всё откатывается. Это быстрее, чем пересоздавать таблицы или делать TRUNCATE. Саму базу поднимают один раз на сессию (testcontainers или сервис в CI) и прогоняют миграции. С `pytest-xdist` каждому воркеру нужна своя база (суффикс из `worker_id`), иначе параллельные тесты мешают друг другу."
+  - warning: "Схема с откатом не видит того, что происходит после настоящего COMMIT: `transaction.on_commit`-подобные хуки, задачи, отправленные после фиксации, и код, открывающий собственное соединение мимо подменённой сессии (фоновые задачи, отдельный пул). Такие сценарии проверяют отдельными тестами с реальными коммитами и очисткой таблиц. Ещё одна ловушка: забытый `with` у `TestClient` — lifespan не выполнился, и тест падает на неинициализированном ресурсе или, хуже, проходит на заглушке."
+  - warning: "`TestClient` по умолчанию поднимает в тесте исключения сервера (`raise_server_exceptions=True`): необработанная ошибка вылетит из `client.get`, а не придёт ответом 500. Чтобы проверить сам ответ 500 и формат ошибки, создавайте клиент с `raise_server_exceptions=False`. Внешние HTTP-вызовы приложения не мокайте подменой `httpx` целиком: подменяйте зависимость, отдающую клиент, или используйте `respx` и `httpx.MockTransport`."
+  - info: "Уточняющие вопросы интервьюера: почему `TestClient` работает в синхронном тесте, если приложение асинхронное (портал AnyIO с циклом в отдельном потоке); как запустить lifespan с `AsyncClient`; что подменять: функцию `get_session` или класс репозитория; как не протечь подменой в соседний тест; как сделать изоляцию БД при параллельном запуске; чем тест через HTTP-клиент отличается от юнит-теста сервиса (первый проверяет контракт: статусы, валидацию, сериализацию)."
+sources:
+  - https://fastapi.tiangolo.com/tutorial/testing/
+  - https://fastapi.tiangolo.com/advanced/testing-dependencies/
+  - https://fastapi.tiangolo.com/advanced/async-tests/
+  - https://fastapi.tiangolo.com/advanced/testing-events/
+  - https://www.starlette.io/testclient/
+  - https://docs.sqlalchemy.org/en/20/orm/session_transaction.html#joining-a-session-into-an-external-transaction-such-as-for-test-suites

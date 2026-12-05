@@ -1,14 +1,18 @@
 import { Link as RouterLink } from 'react-router-dom';
-import { Box, Button, CircularProgress, Container, Grid, Stack } from '@mui/material';
+import { Box, Button, CircularProgress, Container, Stack } from '@mui/material';
 import { PersonOutline } from '@mui/icons-material';
 import { useAuth } from '../../context/auth-context';
 import { useCompletionStats } from '../../queries/progress';
 import { useCompletionStatsByCategory } from '../../queries/profile';
 import { EmptyState, PageHeader } from '../../components/ui';
-import { layout } from '../../theme/tokens';
-import { ProfileSummary } from './ProfileSummary';
+import { wideFrame } from '../../theme/tokens';
+import { useAchievements } from '../../components/achievements/useAchievements';
+import { ProfileHero } from './ProfileHero';
+import { ProgressCard } from './ProgressCard';
+import { ActivityCard } from './ActivityCard';
 import { ProfileSettings } from './ProfileSettings';
 import { CategoryProgress } from './CategoryProgress';
+import { GoalCard } from './GoalCard';
 import { AchievementsPanel } from '../../components/achievements/AchievementsPanel';
 
 export const UserProfilePage = () => {
@@ -18,6 +22,7 @@ export const UserProfilePage = () => {
   const stats = statsQuery.data ?? null;
   const status = statsQuery.isError ? 'error' : statsQuery.isPending ? 'loading' : 'ready';
   const categories = categoriesQuery.data ?? [];
+  const achievements = useAchievements();
 
   if (authLoading) {
     return (
@@ -29,7 +34,7 @@ export const UserProfilePage = () => {
 
   if (!user) {
     return (
-      <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
+      <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
         <PageHeader title="Профиль" />
         <EmptyState
           icon={<PersonOutline />}
@@ -50,21 +55,29 @@ export const UserProfilePage = () => {
     );
   }
 
+  const twoCols = (main: number) => ({
+    display: 'grid',
+    gap: 3,
+    alignItems: 'start',
+    gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: `minmax(0, ${main}fr) minmax(0, ${12 - main}fr)` },
+  });
+
   return (
-    <Container maxWidth="lg" sx={{ pb: { xs: 6, md: 10 } }}>
-      <PageHeader title="Профиль" description="Личные данные и прогресс подготовки." />
-      <Grid container spacing={3} alignItems="flex-start">
-        <Grid size={{ xs: 12, md: 4 }} sx={{ position: { md: 'sticky' }, top: { md: layout.headerHeight + 24 } }}>
-          <ProfileSummary user={user} stats={stats} status={status} />
-        </Grid>
-        <Grid size={{ xs: 12, md: 8 }}>
-          <Stack spacing={3}>
-            <AchievementsPanel />
-            <ProfileSettings user={user} />
-            {categories.length > 0 && <CategoryProgress items={categories} />}
-          </Stack>
-        </Grid>
-      </Grid>
+    <Container maxWidth={false} sx={{ ...wideFrame, pb: { xs: 6, md: 10 } }}>
+      <PageHeader title="Профиль" description="Ваш прогресс подготовки, активность и достижения." />
+      <Stack spacing={3}>
+        <ProfileHero user={user} stats={stats} badges={achievements.all} badgesReady={achievements.ready} />
+        <Box sx={twoCols(8)}>
+          <ActivityCard />
+          <GoalCard />
+        </Box>
+        <Box sx={twoCols(4)}>
+          <ProgressCard stats={stats} status={status} />
+          {categories.length > 0 && <CategoryProgress items={categories} />}
+        </Box>
+        <AchievementsPanel />
+        <ProfileSettings user={user} />
+      </Stack>
     </Container>
   );
 };

@@ -1,0 +1,83 @@
+slug: web-oauth2-authorization-code-pkce
+title: "Как работает OAuth2 Authorization Code с PKCE?"
+category: web-apis
+difficulty: hard
+companies: []
+question:
+  - p: "Опишите поток OAuth 2.0 Authorization Code с PKCE по шагам: кто с кем обменивается чем, зачем нужны `state` и `code_verifier`/`code_challenge`. Почему implicit flow и password grant больше не рекомендуют?"
+hints:
+  - "Код авторизации возвращается через браузер, в адресной строке. Подумай, кто ещё может его перехватить и что помешает ему обменять код на токен."
+  - "1. Участники: пользователь, клиент, сервер авторизации, ресурсный сервер.\n2. Шаги: редирект на `/authorize`, логин и согласие, возврат с `code`, обмен кода на токены через бэк-канал.\n3. `state` против CSRF и PKCE против перехвата кода: что хранит клиент и что проверяет сервер.\n4. Почему implicit и password grant устарели."
+answer:
+  - p: "Клиент отправляет пользователя в браузере на сервер авторизации, тот после входа и согласия возвращает одноразовый `code` на `redirect_uri`, а клиент обменивает код на токены прямым запросом к `/token`. PKCE связывает два шага: клиент генерирует случайный `code_verifier`, в первом запросе шлёт его хеш `code_challenge`, а при обмене — сам verifier. Перехваченный код без verifier бесполезен. `state` защищает callback клиента от CSRF. Implicit (токен прямо в URL) и password grant (клиент видит пароль) заменены этим потоком."
+  - h: "Поток по шагам"
+  - diagram: |
+      sequenceDiagram
+        participant U as Браузер
+        participant C as Клиент (приложение)
+        participant AS as Сервер авторизации
+        participant RS as API
+        C->>U: редирект /authorize?client_id,<br/>redirect_uri, scope, state, code_challenge
+        U->>AS: логин и согласие
+        AS-->>U: 302 redirect_uri?code=abc&state
+        U->>C: code + state
+        C->>C: state совпадает с сохранённым?
+        C->>AS: POST /token: code, code_verifier
+        AS->>AS: SHA256(verifier) == challenge?
+        AS-->>C: access_token, refresh_token
+        C->>RS: Authorization: Bearer access_token
+    caption: "Код идёт через браузер (фронт-канал), токены — только прямым запросом (бэк-канал)."
+  - h: "Что защищает каждый параметр"
+  - p: |
+      | Параметр | От чего защищает |
+      |---|---|
+      | `state` | CSRF на callback: чужой код в вашей сессии |
+      | `code_challenge` | перехват кода (вредное приложение, логи) |
+      | `redirect_uri` | отправку кода на чужой адрес |
+      | одноразовый `code` | повторный обмен |
+      | `client_secret` | только для серверных клиентов |
+  - p: "Мобильное приложение или SPA не может хранить `client_secret`: его извлекут из бандла. Раньше перехваченный код (например, другим приложением, зарегистрировавшим ту же custom URL-схему) можно было обменять на токен. PKCE (RFC 7636) решает это без секрета: verifier живёт только в памяти клиента, который начал поток. Сейчас PKCE рекомендуют для **всех** клиентов, включая серверные."
+  - code: |
+      import base64
+      import hashlib
+      import secrets
+
+
+      def b64url(data: bytes) -> str:
+          return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+      def make_verifier() -> str:
+          return b64url(secrets.token_bytes(32))  # 43 символа из [A-Za-z0-9-_]
+
+
+      def challenge_s256(verifier: str) -> str:
+          return b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+
+
+      # тестовый вектор из RFC 7636, Appendix B
+      verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+      print(challenge_s256(verifier))
+      print(challenge_s256(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+
+      # сервер авторизации на шаге обмена кода сверяет то, что запомнил, с присланным
+      stored = challenge_s256(make_verifier())          # пришло в /authorize
+      print(challenge_s256(make_verifier()) == stored)  # атакующий без verifier
+      print(len(make_verifier()))
+    lang: python
+    runnable: true
+    expect: |
+      E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+      True
+      False
+      43
+  - p: "Метод `plain` (challenge = verifier) тоже есть в RFC, но он защищает только от перехвата ответа, а не запроса; используйте `S256`."
+  - h: "Почему implicit и password grant устарели"
+  - p: "- **Implicit flow** возвращал access-токен прямо во фрагменте URL (`#access_token=...`). Токен оседал в истории браузера, утекал через `Referer` и расширения, его нельзя было привязать к клиенту, refresh-токена не было. С появлением CORS и PKCE SPA могут делать обычный code flow.\n- **Resource Owner Password Credentials** — клиент собирает логин и пароль пользователя и сам отправляет их на `/token`. Это ломает саму идею OAuth (не давать пароль третьей стороне), не работает с MFA и SSO и приучает пользователей вводить пароль куда попало.\n\nOAuth 2.1 и RFC 9700 (Security BCP) убирают оба потока и делают PKCE обязательным."
+  - warning: "Сравнение `redirect_uri` должно быть точным, а не по префиксу или маске: иначе атакующий зарегистрирует `https://app.example.com.evil.io` или найдёт открытый редирект на вашем домене и уведёт код к себе. И не путайте OAuth с аутентификацией: access-токен говорит «клиенту разрешено», а не «это пользователь Вася» — для входа нужен OpenID Connect."
+  - info: "Уточняющие вопросы интервьюера: чем отличается публичный клиент от конфиденциального; зачем `scope` и как сервер решает, что выдать; что такое BFF-паттерн для SPA (токены держит бэкенд, браузер получает только сессионную cookie); как работает device code flow для телевизоров и CLI."
+sources:
+  - https://datatracker.ietf.org/doc/html/rfc6749#section-4.1
+  - https://datatracker.ietf.org/doc/html/rfc7636
+  - https://datatracker.ietf.org/doc/html/rfc9700
+  - https://oauth.net/2.1/

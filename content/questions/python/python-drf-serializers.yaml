@@ -1,0 +1,99 @@
+slug: python-drf-serializers
+title: "Как устроены сериализаторы DRF и где в них валидация?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что делает сериализатор в Django REST Framework в обе стороны? В каком порядке выполняются `validate_<field>`, `validate` и валидаторы полей, чем `ModelSerializer` отличается от `Serializer` и где сериализаторы теряют производительность?"
+hints:
+  - "Один и тот же класс превращает модель в JSON для ответа и JSON в данные для записи в базу. Какие методы отвечают за каждое направление и на каком шаге появляются ошибки 400?"
+  - "1. Два направления: `to_representation` для ответа, `to_internal_value` и `is_valid()` для входа, `save()` вызывает `create`/`update`.\n2. Порядок валидации: поле, `validate_<field>`, валидаторы `Meta`, `validate(attrs)`.\n3. `ModelSerializer`: поля из модели, `read_only`/`write_only`, вложенные сериализаторы и `SerializerMethodField`.\n4. Производительность: N+1 во вложенных полях, стоимость сериализации больших списков."
+answer:
+  - p: "Сериализатор DRF работает в обе стороны. На выходе `to_representation` превращает объект (модель, словарь) в примитивы для JSON: `serializer.data`. На входе `is_valid()` вызывает `to_internal_value`: каждое поле приводит значение к типу и проверяет свои ограничения, затем вызываются `validate_<field>`, валидаторы из `Meta` и общий `validate(attrs)`; результат лежит в `validated_data`, а ошибки — в `errors` (ответ 400). `save()` вызывает `create()` или `update()` в зависимости от того, передан ли `instance`. `ModelSerializer` генерирует поля по модели, добавляет валидаторы уникальности и готовые `create`/`update`, но вложенную запись и N+1 оставляет на вас."
+  - h: "Конвейер валидации"
+  - diagram: |
+      flowchart TB
+        D["request.data"] --> F["поля: тип, max_length,<br/>required, validators=[...]"]
+        F --> V1["validate_поле(value)"]
+        V1 --> M["Meta.validators<br/>(UniqueTogether и др.)"]
+        M --> V2["validate(attrs)"]
+        V2 --> VD["validated_data"]
+        VD --> S["save(**extra)"]
+        S --> C["create() или update()"]
+    caption: "Если на уровне полей есть ошибки, validate(attrs) не вызывается: клиент сначала увидит ошибки по полям."
+  - p: "Ошибка, поднятая в `validate_<field>`, попадает в ответ под именем поля, а из `validate()` — в `non_field_errors` (или под нужным ключом, если поднять `ValidationError({\"price\": \"...\"})`). `validate_<field>` получает значение уже после приведения типа и обязан его вернуть: так удобно нормализовать данные. Обёртка `many=True` создаёт `ListSerializer`, который прогоняет тот же конвейер для каждого элемента."
+  - h: "Пример"
+  - code: |
+      from rest_framework import serializers
+
+      from .models import Author, Book, Tag
+
+
+      class AuthorShortSerializer(serializers.ModelSerializer):
+          class Meta:
+              model = Author
+              fields = ["id", "name"]
+
+
+      class BookSerializer(serializers.ModelSerializer):
+          author = AuthorShortSerializer(read_only=True)  # на выходе объект
+          author_id = serializers.PrimaryKeyRelatedField(  # на входе только id
+              queryset=Author.objects.all(), source="author", write_only=True
+          )
+          tags = serializers.SlugRelatedField(
+              many=True, slug_field="name", queryset=Tag.objects.all()
+          )
+          is_new = serializers.SerializerMethodField()
+
+          class Meta:
+              model = Book
+              fields = ["id", "title", "isbn", "price", "sale_price", "year",
+                        "author", "author_id", "tags", "is_new"]
+              read_only_fields = ["id"]
+
+          def get_is_new(self, obj) -> bool:
+              return obj.year >= 2024
+
+          def validate_isbn(self, value):  # одно поле, тип уже приведён
+              value = value.replace("-", "")
+              if len(value) != 13 or not value.isdigit():
+                  raise serializers.ValidationError("ISBN: 13 цифр")
+              return value  # вернуть обязательно, иначе в данных будет None
+
+          def validate(self, attrs):  # правило на несколько полей
+              inst = self.instance  # при PATCH части полей в attrs нет
+              price = attrs.get("price", getattr(inst, "price", None))
+              sale = attrs.get("sale_price", getattr(inst, "sale_price", None))
+              if sale is not None and price is not None and sale >= price:
+                  raise serializers.ValidationError(
+                      {"sale_price": "должна быть меньше price"}
+                  )
+              return attrs
+
+
+      # во вьюхе
+      s = BookSerializer(data=request.data, context={"request": request})
+      s.is_valid(raise_exception=True)  # 400 с ошибками по полям
+      book = s.save(created_by=request.user)  # попадёт в validated_data для create()
+      out = BookSerializer(book).data  # to_representation
+    lang: python
+  - h: "Опции полей"
+  - p: |
+      | Опция | Ввод | Вывод |
+      |---|---|---|
+      | `read_only=True` | игнорируется | есть |
+      | `write_only=True` | принимается | нет |
+      | `required=False` | можно не передать | есть |
+      | `default=...` | подставится, если нет | есть |
+      | `SerializerMethodField` | нет | `get_<name>()` |
+  - p: "`ModelSerializer` по умолчанию делает связи `PrimaryKeyRelatedField`, берёт ограничения из модели (`max_length`, `null`, `choices`, `unique`) и добавляет `UniqueValidator`/`UniqueTogetherValidator`. Вложенные сериализаторы по умолчанию только читаются: `create()` с вложенными данными поднимет `AssertionError`, и запись связанных объектов нужно описать вручную (лучше в `transaction.atomic`). Приём из примера — `author` для чтения и `author_id` с `source=\"author\"` для записи — даёт удобный API без написания вложенной записи. Для другой формы ответа переопределяют `to_representation`, вызывая `super()` и дополняя результат."
+  - h: "Производительность"
+  - p: "Сериализатор обходит объект поле за полем в Python, поэтому список из 1000 объектов с 20 полями — это десятки тысяч вызовов. Хуже, что вложенные сериализаторы, `source=\"author.name\"` и `SerializerMethodField` обращаются к связям на каждом объекте, и без `select_related`/`prefetch_related` в `get_queryset` получается N+1. Лечится оптимизацией запроса во вьюхе, пагинацией, `annotate` вместо подсчёта в `get_<field>`, а для горячих списков — облегчённым read-only сериализатором или `values()` с ручной сборкой ответа."
+  - warning: "`ModelSerializer` не вызывает `Model.clean()` и `full_clean()`: валидация из модели и Django-форм в DRF не срабатывает, кроме ограничений полей и уникальности. Бизнес-правила дублируют в сериализаторе или выносят в сервисный слой, а целостность страхуют ограничениями БД (`UniqueConstraint`, `CheckConstraint`). Валидаторы уникальности к тому же подвержены гонке: между проверкой и INSERT другой запрос успеет вставить дубль, и спасает только уникальный индекс."
+  - warning: "При `partial=True` (PATCH) в `attrs` приходят только переданные поля: правило в `validate()`, которое читает `attrs[\"price\"]`, упадёт с `KeyError` или пропустит проверку. Берите недостающее значение из `self.instance`, как в примере. И не обращайтесь к `serializer.data` до `is_valid()` при создании: DRF поднимет ошибку, а после неуспешной валидации там будут сырые входные данные."
+  - info: "Уточняющие вопросы интервьюера: чем `validate_<field>` отличается от `validators=[...]` на поле (первый — метод с доступом к `self.context` и `self.instance`); почему `validate()` не вызвался, хотя в нём ошибка (сначала упали поля); как передать текущего пользователя (`save(owner=request.user)` или `HiddenField(default=CurrentUserDefault())`); как сделать запись вложенных объектов; откуда N+1 в API-списке и как его поймать тестом с `assertNumQueries`."
+sources:
+  - https://www.django-rest-framework.org/api-guide/serializers/
+  - https://www.django-rest-framework.org/api-guide/fields/
+  - https://www.django-rest-framework.org/api-guide/relations/
+  - https://www.django-rest-framework.org/api-guide/validators/

@@ -67,3 +67,71 @@ answer:
     - Как ускорить на больших данных? (Индекс `orders (customer_id) INCLUDE (amount)` или заранее посчитанная сумма в витрине.)
 sources:
 - https://www.postgresql.org/docs/15/functions-conditional.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id int PRIMARY KEY
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int,
+      amount      numeric NOT NULL CHECK (amount >= 0)
+    );
+  columns: [label, customers]
+  starter: |
+    -- Ровно три строки — по одной на диапазон суммы заказов клиента total:
+    --   'total = 0' (в т. ч. клиенты без заказов), '0 < total < 100', 'total >= 100';
+    -- customers — число клиентов в диапазоне, пустой диапазон даёт 0.
+    -- Заказы, чей customer_id не найден в customers (или NULL), не учитываются.
+    -- Порядок строк не важен.
+    WITH totals AS (
+      SELECT customer_id, sum(amount) AS total
+      FROM orders
+      GROUP BY customer_id
+    )
+    SELECT CASE WHEN coalesce(t.total, 0) = 0 THEN 'total = 0'
+                WHEN t.total < 100 THEN '0 < total < 100'
+                ELSE 'total >= 100' END AS label,
+           count(*) AS customers
+    FROM customers c
+    LEFT JOIN totals t ON t.customer_id = c.id
+    GROUP BY 1;
+  solution: |
+    WITH totals AS (
+      SELECT customer_id, sum(amount) AS total
+      FROM orders
+      GROUP BY customer_id
+    ), customer_bands AS (
+      SELECT c.id,
+             CASE WHEN coalesce(t.total, 0) = 0 THEN 1
+                  WHEN t.total < 100 THEN 2
+                  ELSE 3 END AS band
+      FROM customers c
+      LEFT JOIN totals t ON t.customer_id = c.id
+    )
+    SELECT b.label, count(cb.id) AS customers
+    FROM (VALUES (1, 'total = 0'), (2, '0 < total < 100'), (3, 'total >= 100'))
+         AS b(band, label)
+    LEFT JOIN customer_bands cb USING (band)
+    GROUP BY b.band, b.label;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1), (2), (3);
+      INSERT INTO orders VALUES (1, 2, 60), (2, 2, 40), (3, 3, 250), (4, 9, 500);
+    expected: [['total = 0', 1], ['0 < total < 100', 0], ['total >= 100', 2]]
+  - setup: |
+      INSERT INTO customers VALUES (1), (2), (3);
+      INSERT INTO orders VALUES (1, 1, 0), (2, 2, 99.99), (3, 3, 50), (4, 3, 50);
+    expected: [['total = 0', 1], ['0 < total < 100', 1], ['total >= 100', 1]]
+  - setup: |
+      INSERT INTO customers VALUES (1), (2);
+      INSERT INTO orders VALUES (1, 1, 30), (2, 1, 30), (3, 1, 30), (4, 2, 60), (5, 2, 60);
+    expected: [['total = 0', 0], ['0 < total < 100', 1], ['total >= 100', 1]]
+  - setup: |
+      INSERT INTO customers VALUES (1), (2);
+      INSERT INTO orders VALUES (1, 9, 50), (2, NULL, 500);
+    expected: [['total = 0', 2], ['0 < total < 100', 0], ['total >= 100', 0]]
+  - setup: ''
+    expected: [['total = 0', 0], ['0 < total < 100', 0], ['total >= 100', 0]]

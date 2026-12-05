@@ -48,3 +48,42 @@ answer:
     - Чем заменить точный `COUNT(DISTINCT)` на огромных данных? (Приближённые оценки: HyperLogLog-расширения, в аналитических СУБД — `approx_count_distinct`.)
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL,
+      city text
+    );
+  columns: [total, with_city, cities]
+  starter: |
+    -- Одна строка: total — всего клиентов, with_city — клиентов с указанным городом
+    -- (city не NULL; пустая строка — тоже указанный город), cities — число различных городов
+    -- (NULL городом не считается).
+    SELECT count(*) AS total,
+           count(*) AS with_city,
+           count(DISTINCT city) AS cities
+    FROM customers;
+  solution: |
+    SELECT count(*) AS total,
+           count(city) AS with_city,
+           count(DISTINCT city) AS cities
+    FROM customers;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES
+        (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL);
+    expected: [[4, 3, 2]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL), (2, 'Ольга', NULL);
+    expected: [[2, 0, 0]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', ''), (2, 'Ольга', 'Москва'), (3, 'Пётр', NULL), (4, 'Света', '');
+    expected: [[4, 3, 2]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Казань'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Казань');
+    expected: [[3, 3, 1]]
+  - setup: ''
+    expected: [[0, 0, 0]]

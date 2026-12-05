@@ -1,0 +1,65 @@
+slug: de-spark-udf-cost
+title: "Почему Python UDF в PySpark медленные и чем их заменить?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Коллега написал в PySpark `@udf` для нормализации телефона, и джоба замедлилась в несколько раз. Почему обычные Python UDF дорогие и какие есть альтернативы?"
+hints:
+  - "Spark работает в JVM, а твоя функция — в интерпретаторе Python. Подумай, как каждая строка попадает из одного процесса в другой и что оптимизатор знает о коде внутри функции."
+  - "1. Где выполняется UDF и как туда попадают данные.\n2. Почему оптимизатор не может заглянуть внутрь функции.\n3. Альтернативы по убыванию предпочтения: встроенные функции, SQL-выражения, pandas UDF (Arrow).\n4. Когда UDF всё-таки оправдан."
+answer:
+  - p: "DataFrame-операции выполняются в JVM над внутренним бинарным форматом строк. Python UDF требует отправить каждую строку в отдельный процесс Python-воркера: сериализовать (pickle), передать через сокет, вызвать функцию построчно и сериализовать результат обратно. Плюс для Catalyst UDF — чёрный ящик: он не может протолкнуть фильтр сквозь него, свернуть выражение или сгенерировать код. Лучшая замена — встроенные функции `pyspark.sql.functions`; если без Python не обойтись — векторизованный `pandas_udf` с Arrow."
+  - h: "Куда уходит время"
+  - p: "1. **Пересылка между процессами.** Executor (JVM) запускает рядом процессы Python и гонит им данные батчами через сокет. Обычный UDF сериализует строки pickle'ом и десериализует результат обратно в формат Spark.\n2. **Построчный вызов.** Интерпретатор вызывает функцию миллионы раз, каждый вызов — накладные расходы на создание Python-объектов.\n3. **Потеря оптимизаций.** Встроенные функции участвуют в whole-stage codegen (генерируется один Java-метод на весь конвейер), а UDF разрывает конвейер. Фильтр по колонке, вычисленной UDF, нельзя протолкнуть в Parquet.\n4. **Память.** Python-воркеры живут вне JVM-кучи, их память учитывается в `memoryOverhead`: тяжёлые UDF приводят к убийству контейнера YARN/Kubernetes за превышение лимита."
+  - diagram: |
+      sequenceDiagram
+        participant J as Executor JVM
+        participant P as Python worker
+        J->>P: батч строк (pickle или Arrow)
+        P->>P: вызов функции
+        P-->>J: результаты
+        J->>J: дальше по плану
+    caption: "Каждый батч дважды пересекает границу процессов: туда и обратно."
+  - h: "Альтернативы"
+  - p: |
+      | Способ | Где работает | Скорость |
+      |---|---|---|
+      | Встроенные `F.*`, SQL-выражения | JVM, codegen | лучшая |
+      | Scala/Java UDF | JVM | высокая |
+      | `pandas_udf` (Arrow) | Python, векторно | средняя |
+      | `@udf` с `useArrow=True` (3.5+) | Python, Arrow | средняя |
+      | обычный `@udf` | Python, построчно | худшая |
+  - code: |
+      import re
+      import pandas as pd
+      from pyspark.sql import functions as F
+      from pyspark.sql.types import StringType
+
+      # Плохо: построчный Python UDF
+      @F.udf(StringType())
+      def norm_phone_udf(s):
+          if s is None:
+              return None
+          return "+7" + re.sub(r"\D", "", s)[-10:]
+
+      # Лучше всего: встроенные функции, выполняются в JVM
+      digits = F.regexp_replace("phone", r"\D", "")
+      df1 = df.withColumn("phone_norm", F.concat(F.lit("+7"), F.substring(digits, -10, 10)))
+
+      # Если нужна Python-логика: векторизованный pandas UDF
+      @F.pandas_udf(StringType())
+      def norm_phone_vec(s: pd.Series) -> pd.Series:
+          return "+7" + s.str.replace(r"\D", "", regex=True).str[-10:]
+
+      df2 = df.withColumn("phone_norm", norm_phone_vec("phone"))
+    lang: python
+  - p: "Встроенный вариант не только быстрее: Catalyst видит выражение целиком и может, например, вычислить его один раз для фильтра и для проекции. `pandas_udf` получает целую колонку батча как `pd.Series` (Arrow-формат, без pickle) и работает векторно: обычно в разы быстрее построчного UDF, но всё ещё медленнее встроенных функций."
+  - h: "Когда UDF оправдан"
+  - p: "- Логика, которой нет во встроенных функциях и которую трудно выразить через `when`, `regexp_*`, `transform`, `aggregate` для массивов и т. п.\n- Вызов Python-библиотеки: ML-модель, парсер, геокодирование. Тогда — `pandas_udf`, `mapInPandas` или `applyInPandas` для групп, а модель грузить один раз на воркер, а не на каждую строку.\n- Объём маленький и простота кода важнее."
+  - warning: "UDF должен быть детерминированным, иначе Spark при повторе task'а или переупорядочивании плана может вызвать его другое число раз и получить другой результат. Для недетерминированных (случайность, время, внешние вызовы) помечайте `.asNondeterministic()`. И не обращайтесь из UDF к внешнему API построчно: это миллионы запросов и DDoS собственного сервиса."
+  - info: "Уточняющие вопросы интервьюера: почему фильтр `where(my_udf(col) == 1)` не проталкивается в Parquet; как Arrow ускоряет `toPandas()` (`spark.sql.execution.arrow.pyspark.enabled`); что такое `mapInPandas` и `applyInPandas`; почему UDF может приводить к ошибкам «Container killed by YARN for exceeding memory limits»; как работает Spark Connect и меняется ли от него цена UDF (нет, UDF всё равно исполняется в Python-воркерах на кластере)."
+sources:
+  - https://spark.apache.org/docs/latest/api/python/tutorial/sql/arrow_pandas.html
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.pandas_udf.html
+  - https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.functions.udf.html

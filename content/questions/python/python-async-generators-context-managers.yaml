@@ -1,0 +1,137 @@
+slug: python-async-generators-context-managers
+title: "Как работают асинхронные генераторы и асинхронные менеджеры контекста?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое `async for` и `async with`, какие методы за ними стоят? Как написать асинхронный генератор и асинхронный менеджер контекста, и что будет с ресурсами, если выйти из `async for` через `break`?"
+hints:
+  - "Обычный `for` вызывает `next()`, а обычный `with` вызывает `__exit__`. Что меняется, если получение следующего элемента или закрытие ресурса само требует ожидания сети?"
+  - "1. Протоколы: какие методы вызывают `async for` и `async with` и почему они awaitable.\n2. Асинхронный генератор: `async def` с `yield`, чем ограничен по сравнению с обычным.\n3. Финализация: `aclose()`, `contextlib.aclosing` и что бывает при `break` без них.\n4. `asynccontextmanager` и `AsyncExitStack` для нескольких ресурсов."
+answer:
+  - p: "`async for` работает по протоколу `__aiter__` / `__anext__`: `__anext__` возвращает awaitable, а конец сигнализирует `StopAsyncIteration`. `async with` вызывает `await __aenter__()` и `await __aexit__(...)`. Проще всего писать их через асинхронный генератор (`async def` с `yield`) и `@asynccontextmanager`. Главная ловушка: при `break` из `async for` генератор не закрывается сразу, его `finally` выполнится позже, в другой задаче или при остановке цикла. Поэтому ресурсы в генераторе закрывают явно через `aclose()` или `contextlib.aclosing`."
+  - h: "Протоколы рядом с синхронными"
+  - p: |
+      Асинхронные версии повторяют обычные, но каждый шаг можно ждать:
+
+      | Конструкция | Синхронно | Асинхронно |
+      |---|---|---|
+      | итерация | `__iter__`, `__next__` | `__aiter__`, `__anext__` |
+      | конец | `StopIteration` | `StopAsyncIteration` |
+      | менеджер | `__enter__`, `__exit__` | `__aenter__`, `__aexit__` |
+      | закрыть генератор | `close()` | `await aclose()` |
+      | из генератора | `@contextmanager` | `@asynccontextmanager` |
+      | много ресурсов | `ExitStack` | `AsyncExitStack` |
+  - p: "`__aiter__` обычный (не `async`) метод и возвращает сам итератор, а `__anext__` уже корутина. Асинхронный генератор сам реализует оба метода: каждый `await gen.__anext__()` выполняет тело до следующего `yield`, а внутри тела можно ждать (`await`) что угодно, например страницу из API. В нём нельзя `yield from` и нельзя `return значение`, только голый `return`."
+  - code: |
+      import asyncio
+      from contextlib import AsyncExitStack, aclosing, asynccontextmanager
+
+      async def pages(n):
+          try:
+              for i in range(n):
+                  await asyncio.sleep(0)  # здесь был бы запрос к API
+                  yield i
+          finally:
+              print("pages: cleanup")
+
+      @asynccontextmanager
+      async def connection(name):
+          print("connect", name)
+          try:
+              yield name
+          finally:
+              await asyncio.sleep(0)  # асинхронное закрытие
+              print("close", name)
+
+      async def main():
+          async with aclosing(pages(10)) as it:
+              async for p in it:
+                  if p == 2:
+                      break
+          print("after break")
+
+          print([p * 10 async for p in pages(3)])
+
+          async with AsyncExitStack() as stack:
+              conns = [await stack.enter_async_context(connection(n)) for n in "ab"]
+              print("using", conns)
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      pages: cleanup
+      after break
+      pages: cleanup
+      [0, 10, 20]
+      connect a
+      connect b
+      using ['a', 'b']
+      close b
+      close a
+  - p: "`aclosing` на выходе из блока вызывает `await it.aclose()`: в генератор бросается `GeneratorExit` в точке `yield`, выполняется `finally`, и только потом идёт `after break`. Асинхронные comprehension (`[x async for x in ...]`) работают только внутри `async def`. `AsyncExitStack` закрывает ресурсы в обратном порядке, даже если один из `__aexit__` упал."
+  - h: "Что происходит при break без aclose"
+  - p: "Обычный генератор при `break` теряет последнюю ссылку и закрывается сразу: `__del__` синхронно вызывает `close()`. С асинхронным так нельзя: для закрытия нужно выполнить `await` в `finally`, а из деструктора ждать невозможно. Поэтому asyncio регистрирует хуки `sys.set_asyncgen_hooks`: когда генератор собран сборщиком, цикл создаёт отдельную задачу `aclose()`. Очистка происходит позже, в другой задаче (без вашего `contextvars`-контекста и вне ваших `try` и таймаутов), а если цикл уже завершается, то в `loop.shutdown_asyncgens()` из `asyncio.run`."
+  - diagram: |
+      flowchart TB
+        A["async for ... break"] --> B{"aclosing?"}
+        B -->|да| C["await aclose() сразу"]
+        C --> D["finally в текущей задаче"]
+        B -->|нет| E["генератор ждёт GC"]
+        E --> F["хук цикла: задача aclose()"]
+        F --> G["finally позже, в чужой задаче"]
+        E -.->|цикл завершается| H["shutdown_asyncgens()"]
+    caption: "Без явного aclose финализация асинхронного генератора откладывается и уходит в другую задачу или в shutdown цикла."
+  - code: |
+      import asyncio
+
+      class Countdown:
+          """Асинхронный итератор без генератора: сам протокол."""
+
+          def __init__(self, n):
+              self.n = n
+
+          def __aiter__(self):
+              return self
+
+          async def __anext__(self):
+              if self.n == 0:
+                  raise StopAsyncIteration
+              await asyncio.sleep(0)
+              self.n -= 1
+              return self.n + 1
+
+      async def ticks():
+          try:
+              yield 1
+              yield 2
+          finally:
+              print("ticks: finally")
+
+      async def main():
+          print([x async for x in Countdown(3)])
+          gen = ticks()
+          async for t in gen:
+              break
+          print("после break генератор не закрыт")
+          await gen.aclose()
+          print("после aclose")
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      [3, 2, 1]
+      после break генератор не закрыт
+      ticks: finally
+      после aclose
+  - warning: "Не держите в асинхронном генераторе соединение или транзакцию без `aclosing`: при `break`, исключении в теле `async for` или отмене задачи соединение вернётся в пул неизвестно когда, а `finally` выполнится в чужой задаче, где уже нет таймаутов и контекста запроса. Особенно опасно делать `yield` внутри `async with asyncio.timeout(...)` или `TaskGroup` в генераторе: область отмены оказывается «разорванной» между задачами, и отмена прилетает не туда."
+  - warning: "Генератор, обёрнутый в `@asynccontextmanager`, должен сделать ровно один `yield`, и очистку нужно класть в `finally`, иначе исключение из блока `async with` прервёт генератор на `yield` и код после него не выполнится. Одновременный `__anext__` из двух задач даёт `RuntimeError: anext(): asynchronous generator is already running`, один генератор нельзя читать конкурентно."
+  - info: "Уточняющие вопросы: почему `__aiter__` не корутина; чем `aclose()` отличается от `close()` и почему асинхронный генератор нельзя закрыть в `__del__`; как ограничить время на всю итерацию, а не на шаг; как прочитать страницы API лениво через асинхронный генератор; что делают встроенные `aiter()` и `anext()` (3.10+)."
+sources:
+  - https://docs.python.org/3/reference/expressions.html#asynchronous-generator-functions
+  - https://docs.python.org/3/reference/datamodel.html#asynchronous-context-managers
+  - https://docs.python.org/3/library/contextlib.html#contextlib.asynccontextmanager
+  - https://docs.python.org/3/library/contextlib.html#contextlib.aclosing
+  - https://peps.python.org/pep-0525/

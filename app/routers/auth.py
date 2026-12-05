@@ -1,7 +1,16 @@
 import asyncio
 import time
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
@@ -14,7 +23,7 @@ from app.core.authorizer import (
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import SessionDep
-from app.db.models.auth import UserRole
+from app.db.models.auth import AVATAR_MAX_BYTES, UserRole
 from app.repositories.user import UserRepository
 from app.schemas.user import (
     ForgotPasswordRequest,
@@ -27,6 +36,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.auth import CurrentActiveUser, set_cookies
+from app.services.avatar import remove_avatar, save_avatar
 from app.services.deps import AuthServiceDep
 
 router = APIRouter(
@@ -291,6 +301,45 @@ async def update_profile(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+
+
+_update_me = require_access(
+    required_role=UserRole.USER,
+    required_permission=Permission.UPDATE,
+    resource_type=ResourceType.USER,
+)
+
+
+@router.put(
+    "/me/avatar",
+    response_model=UserMe,
+    summary="Загрузить фото профиля",
+    description=(
+        "JPEG, PNG или WebP до 256 КБ (тип определяется по содержимому). "
+        "Клиент заранее ужимает фото до 320×320. avatar_url начинает указывать на загруженный файл"
+    ),
+    dependencies=[_update_me],
+)
+@limiter.limit("10/minute")
+async def upload_avatar(
+    request: Request,
+    current_user: CurrentActiveUser,
+    session: SessionDep,
+    file: UploadFile = File(...),
+):
+    data = await file.read(AVATAR_MAX_BYTES + 1)
+    return await save_avatar(session, current_user, data)
+
+
+@router.delete(
+    "/me/avatar",
+    response_model=UserMe,
+    summary="Удалить фото профиля",
+    description="Удаляет загруженное фото и очищает avatar_url — показываются инициалы",
+    dependencies=[_update_me],
+)
+async def delete_avatar(current_user: CurrentActiveUser, session: SessionDep):
+    return await remove_avatar(session, current_user)
 
 
 FORGOT_PASSWORD_MIN_SECONDS = 0.4

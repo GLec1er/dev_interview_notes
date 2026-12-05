@@ -1,0 +1,70 @@
+slug: web-sql-injection-parametrized
+title: "Что такое SQL-инъекция и как от неё защищает параметризация?"
+category: web-apis
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое SQL-инъекция? Покажите уязвимый код поиска пользователя по логину и безопасный вариант. Как быть, если по параметру запроса нужно выбрать колонку для `ORDER BY`?"
+hints:
+  - "Подумай, чем для базы отличается текст запроса от данных. Что произойдёт, если значение от пользователя станет частью текста?"
+  - "1. Как строка от пользователя превращается в часть SQL при конкатенации.\n2. Параметризованный запрос: текст и данные передаются отдельно.\n3. Что нельзя передать параметром: имена колонок, направление сортировки, — и как быть (allowlist).\n4. ORM и сырые запросы, дополнительные меры."
+answer:
+  - p: "SQL-инъекция возникает, когда данные от пользователя вклеиваются в текст SQL-запроса: специально подобранная строка меняет смысл запроса, например превращает условие в «всегда истина» или добавляет `UNION SELECT` с чужими данными. Защита — **параметризованные запросы**: текст запроса с плейсхолдерами и значения передаются в драйвер отдельно, и база никогда не интерпретирует значение как SQL. Имена колонок и ключевые слова параметром передать нельзя, их выбирают из allowlist."
+  - h: "Уязвимый и безопасный код"
+  - code: |
+      import sqlite3
+
+      db = sqlite3.connect(":memory:")
+      db.execute("CREATE TABLE users (login TEXT, email TEXT)")
+      db.executemany("INSERT INTO users VALUES (?, ?)",
+                     [("alice", "a@x.io"), ("bob", "b@x.io")])
+
+      login = "nobody' OR '1'='1"
+
+      sql = f"SELECT login FROM users WHERE login = '{login}'"  # уязвимо
+      print("concat:", db.execute(sql).fetchall())
+
+      safe = db.execute("SELECT login FROM users WHERE login = ?", (login,))
+      print("param:", safe.fetchall())
+
+      SORTABLE = {"login": "login", "email": "email"}
+
+      def list_users(sort: str, desc: bool):
+          column = SORTABLE.get(sort)
+          if column is None:
+              raise ValueError(f"cannot sort by {sort!r}")
+          direction = "DESC" if desc else "ASC"
+          q = f"SELECT login FROM users ORDER BY {column} {direction}"
+          return [r[0] for r in db.execute(q)]
+
+      print(list_users("login", desc=True))
+      try:
+          list_users("login; DROP TABLE users", desc=False)
+      except ValueError as e:
+          print(e)
+    lang: python
+    runnable: true
+    expect: |
+      concat: [('alice',), ('bob',)]
+      param: []
+      ['bob', 'alice']
+      cannot sort by 'login; DROP TABLE users'
+  - p: |
+      Что получила база в каждом случае:
+
+      | Способ | Текст запроса | Результат |
+      |---|---|---|
+      | Конкатенация | `... WHERE login = 'nobody' OR '1'='1'` | все пользователи |
+      | Параметр | `... WHERE login = ?` + значение | никого: такого логина нет |
+      | ORDER BY из allowlist | `... ORDER BY login DESC` | только известные колонки |
+  - h: "Почему параметры безопасны"
+  - p: "При параметризации драйвер передаёт текст запроса и значения раздельно: в PostgreSQL это расширенный протокол (Parse с `$1`, затем Bind со значениями), и сервер разбирает SQL ещё до того, как увидит данные. Значение не может стать кодом, какие бы кавычки в нём ни были. Ручное экранирование кавычек хуже: легко ошибиться с кодировками, обратными слэшами и контекстом (строка, число, идентификатор)."
+  - h: "Что нельзя параметризовать"
+  - p: "Плейсхолдер подставляет **значение**, а не кусок синтаксиса. Имя таблицы или колонки, `ASC`/`DESC`, `LIMIT` в некоторых драйверах, список полей — всё это либо выбирают из словаря допустимых значений (как `SORTABLE` выше), либо строят безопасными средствами драйвера (`psycopg.sql.Identifier` экранирует идентификатор). Пользовательская строка никогда не попадает в SQL напрямую."
+  - warning: "ORM защищает, пока вы не пишете сырой SQL: `text(f\"... {value}\")` в SQLAlchemy, `.extra()` и `.raw()` с f-строкой в Django, `LIKE` с конкатенацией — та же инъекция. В `LIKE` значение тоже передают параметром, а `%` и `_` в нём экранируют, если пользователь не должен ими управлять."
+  - info: "Дополнительные слои защиты: учётная запись приложения с минимальными правами (без `DROP`, без доступа к чужим схемам), не показывать текст ошибок БД клиенту. Уточняющий вопрос интервьюера: что такое blind SQL-инъекция (данные вытягивают по времени ответа или по разнице «есть/нет результатов»)."
+sources:
+  - https://owasp.org/www-community/attacks/SQL_Injection
+  - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+  - https://docs.python.org/3/library/sqlite3.html#how-to-use-placeholders-to-bind-values-in-sql-queries
+  - https://www.psycopg.org/psycopg3/docs/api/sql.html

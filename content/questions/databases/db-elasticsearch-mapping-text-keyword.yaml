@@ -1,0 +1,72 @@
+slug: db-elasticsearch-mapping-text-keyword
+title: "Чем text отличается от keyword в маппинге Elasticsearch и почему маппинг нельзя просто поменять?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое mapping в Elasticsearch? Чем поле `text` отличается от `keyword`, что такое multi-fields и dynamic mapping, и как изменить тип уже существующего поля?"
+hints:
+  - "Подумай, что должно лежать в индексе для полнотекстового поиска «по словам», а что — для фильтра `status = 'paid'`, сортировки и агрегации по точному значению."
+  - "1. Mapping как схема индекса: тип поля определяет, как оно индексируется.\n2. text (анализ, инвертированный индекс по словам) против keyword (одно точное значение, doc_values).\n3. Multi-fields и dynamic mapping; риск mapping explosion.\n4. Почему тип нельзя сменить на месте и как переиндексировать через alias без простоя."
+answer:
+  - p: "Mapping — схема индекса: для каждого поля он задаёт тип и способ индексации. Поле `text` проходит через анализатор и разбивается на слова — по нему ищут полнотекстово (`match`), но не сортируют и не агрегируют. Поле `keyword` хранится как одно точное значение — по нему фильтруют (`term`), сортируют и строят агрегации. Тип существующего поля поменять нельзя: данные уже проиндексированы по-старому, поэтому создают новый индекс и переиндексируют, переключая клиентов через alias."
+  - h: "text и keyword"
+  - p: |-
+      | Свойство | `text` | `keyword` |
+      |---|---|---|
+      | Анализ | да: токены, lowercase, стемминг | нет: значение целиком |
+      | Запросы | `match`, `match_phrase` | `term`, `terms`, `prefix` |
+      | Сортировка, агрегации | нет (только через fielddata) | да, через doc_values |
+      | Типичные поля | заголовок, описание, отзыв | статус, email, артикул, теги |
+  - p: "Почему так: для поиска нужен инвертированный индекс по **словам**, а для сортировки и агрегаций — колоночное хранилище «документ → значение». Оно называется **doc_values**, пишется на диск при индексации и по умолчанию включено для `keyword`, чисел и дат. Для `text` doc_values нет: сортировать по проанализированному набору токенов бессмысленно. Включить `fielddata: true` на `text` можно, но тогда Lucene строит такую структуру в heap JVM при первом запросе — частая причина срабатывания circuit breaker и OutOfMemory."
+  - h: "Multi-fields и пример маппинга"
+  - p: "Часто одно и то же значение нужно и искать, и агрегировать. Для этого поле индексируют двумя способами через `fields`: основное — `text`, подполе — `keyword`. Именно так по умолчанию поступает dynamic mapping со строками: создаёт `title` (text) и `title.keyword` (keyword, `ignore_above: 256`)."
+  - code: |
+      PUT /products_v1
+      {
+        "mappings": {
+          "dynamic": "strict",
+          "properties": {
+            "title":  {"type": "text", "analyzer": "russian",
+                       "fields": {"raw": {"type": "keyword", "ignore_above": 256}}},
+            "status": {"type": "keyword"},
+            "price":  {"type": "scaled_float", "scaling_factor": 100},
+            "created_at": {"type": "date"},
+            "attrs":  {"type": "flattened"}
+          }
+        }
+      }
+
+      GET /products_v1/_search
+      {
+        "query": {"bool": {
+          "must":   [{"match": {"title": "беспроводные наушники"}}],
+          "filter": [{"term": {"status": "active"}}]
+        }},
+        "sort": [{"title.raw": "asc"}],
+        "aggs": {"by_status": {"terms": {"field": "status"}}}
+      }
+    lang: text
+  - p: "Запрос в `filter` не считает релевантность и кешируется — точные условия по `keyword` ставят туда, а в `must` оставляют полнотекстовую часть."
+  - h: "Dynamic mapping и mapping explosion"
+  - p: "По умолчанию (`dynamic: true`) Elasticsearch сам добавляет в маппинг каждое новое поле, угадывая тип по первому значению. Это удобно на старте и опасно в продакшене:\n- строка `\"42\"` в первом документе делает поле `text`+`keyword`, а не числом; дата в нестандартном формате станет текстом;\n- если ключи приходят из данных пользователя (`attrs.<любое имя>`), число полей растёт без предела. Маппинг хранится в cluster state, который рассылается всем узлам, — его раздувание тормозит весь кластер. Лимит по умолчанию `index.mapping.total_fields.limit: 1000`.\n\nЗащита: `dynamic: strict` (документ с неизвестным полем отвергается) или `false` (поле сохраняется в `_source`, но не индексируется), тип `flattened` для произвольных пар ключ-значение, явные `dynamic_templates`."
+  - h: "Как сменить тип поля"
+  - diagram: |
+      flowchart TB
+        A["Клиенты пишут и читают<br/>через alias products"] --> B["Создать products_v2<br/>с новым маппингом"]
+        B --> C["_reindex из products_v1<br/>в products_v2"]
+        C --> D["Догнать изменения<br/>за время reindex"]
+        D --> E["Атомарно переключить alias<br/>на products_v2"]
+        E --> F["Удалить products_v1"]
+    caption: "Alias скрывает от приложения имя физического индекса."
+  - p: "Добавить новое поле в существующий маппинг можно в любой момент. Изменить тип, анализатор или превратить `text` в `keyword` — нельзя: в сегментах уже лежат термы, построенные по старым правилам. Поэтому приложение с первого дня работает через alias, а смена маппинга — это новый индекс, `_reindex` и атомарное переключение alias одним запросом `_aliases` с действиями `remove` и `add`. Изменения, пришедшие во время переиндексации, догоняют повторной загрузкой из источника правды или двойной записью."
+  - warning: "Подводные камни: сортировка или агрегация по `text`-полю падает с ошибкой про fielddata — нужно подполе `keyword`, а не `fielddata: true`. `term`-запрос по `text`-полю с «Active» ничего не найдёт: в индексе лежит `active`. `ignore_above` молча не индексирует длинные значения — они не найдутся фильтром. Значения `keyword` чувствительны к регистру; нужна нормализация — задают `normalizer` с `lowercase`."
+  - info: "Что ещё спросят на собеседовании:\n- Чем `nested` отличается от `object` для массива объектов и почему `object` даёт ложные совпадения между элементами?\n- Что такое index templates и зачем они для индексов с датой в имени (логи)?\n- Почему числовой id, по которому только фильтруют точно, выгоднее маппить как `keyword`?\n- Как OpenSearch наследует эту модель маппинга (форк Elasticsearch 7.10, понятия те же)."
+sources:
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/mapping.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/keyword.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/multi-fields.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/doc-values.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/mapping-settings-limit.html
+  - https://www.elastic.co/guide/en/elasticsearch/reference/current/docs-reindex.html
+  - https://opensearch.org/docs/latest/field-types/

@@ -199,7 +199,7 @@ export interface CompanyListResponse {
 }
 
 // Content block types
-export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram' | 'constructor';
+export type ContentType = 'heading' | 'paragraph' | 'code' | 'info' | 'warning' | 'image' | 'diagram' | 'constructor' | 'practice';
 export type ProgrammingLanguage = 'python' | 'sql' | 'bash' | 'html' | 'css' | 'json' | 'yaml' | 'markdown' | 'text' | 'other';
 
 interface BlockBase {
@@ -276,6 +276,40 @@ export interface ConstructorBlock extends BlockBase {
   };
 }
 
+/** Способ сравнения результата с ожидаемым в тестах задачи с запуском кода. */
+export type PracticeCompare = 'exact' | 'unordered' | 'unordered_deep' | 'float';
+
+/** Тест: аргументы вызова и ожидаемый результат; example — пример из условия, идёт в «Запустить». */
+export interface PracticeCase {
+  args: unknown[];
+  expected: unknown;
+  example?: boolean;
+}
+
+/** SQL-задача: порядок строк результата важен (ordered) или нет. */
+export type SqlPracticeCompare = 'unordered' | 'ordered';
+
+/** Ячейка ожидаемой строки результата SQL-задачи. */
+export type SqlCell = string | number | boolean | null;
+
+/** Тест SQL-задачи: данные поверх общей схемы и ожидаемые строки; example — идёт в «Запустить». */
+export interface SqlPracticeCase {
+  setup?: string;
+  expected: SqlCell[][];
+  example?: boolean;
+}
+
+/**
+ * Задача с запуском кода. Python: кандидат пишет функцию entry, браузер проверяет её на тестах.
+ * SQL: кандидат пишет запрос к таблицам schema, PGlite в браузере сверяет строки результата.
+ */
+export interface PracticeBlock extends BlockBase {
+  type: 'practice';
+  data?:
+    | { lang: 'python'; entry: string; starter: string; compare?: PracticeCompare; cases: PracticeCase[] }
+    | { lang: 'sql'; schema_sql: string; columns: string[]; starter: string; compare?: SqlPracticeCompare; cases: SqlPracticeCase[] };
+}
+
 /** Блок контента в формате API (data зависит от type; поля опциональны для совместимости). */
 export interface ContentBlock {
   type: ContentType;
@@ -294,12 +328,20 @@ export interface ContentBlock {
     tables?: string[];
     solution?: ConstructorStep[];
     schema?: SchemaTableRef[];
+    lang?: 'python' | 'sql';
+    entry?: string;
+    starter?: string;
+    compare?: PracticeCompare | SqlPracticeCompare;
+    cases?: PracticeCase[] | SqlPracticeCase[];
+    /** SQL-задача: общая схема (CREATE TABLE …) и колонки результата. */
+    schema_sql?: string;
+    columns?: string[];
   };
   order?: number;
 }
 
 /** Строгая форма блока для новых компонентов и сгенерированных типов (union по type). */
-export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock | ConstructorBlock;
+export type StrictContentBlock = TextBlock | CodeContentBlock | ImageBlock | DiagramBlock | ConstructorBlock | PracticeBlock;
 
 export const isCodeBlock = (b: ContentBlock): b is ContentBlock & { type: 'code' } =>
   b.type === 'code';
@@ -355,6 +397,8 @@ export interface FavoritesResponse {
 }
 /** ИИ-оценка ответа на собеседовании (POST /questions/{id}/ai-review). */
 export interface AIReview {
+  /** Id проверки на сервере: по нему отвечают на уточняющий вопрос. */
+  review_id: string;
   /** Оценка с учётом потолка за подсказки. */
   score: number;
   /** Оценка модели до потолка (нет в старых сессиях). */
@@ -370,6 +414,16 @@ export interface AIReview {
   model: string;
   used_today: number;
   daily_limit: number;
+}
+
+/** POST /ai-reviews/:id/follow-up: оценка ответа на уточнение и итог вопроса. */
+export interface FollowUpReply {
+  follow_up_id: string;
+  score: number;
+  comment: string;
+  next_follow_up: string | null;
+  follow_ups: { question: string; score: number; skipped: boolean }[];
+  final_score: number;
 }
 
 /** GET /admin/ai-settings: ключ наружу не отдаётся, только последние символы. */
@@ -483,4 +537,152 @@ export interface PlanUpdate {
   description?: string | null;
   price_minor?: number;
   is_active?: boolean;
+}
+
+// ==================== Собеседование «как в компании на грейд» ====================
+
+export type MockGrade = 'junior' | 'middle' | 'senior';
+export type TimerMode = 'off' | 'soft' | 'strict';
+export type MockVerdict = 'pass' | 'borderline' | 'fail';
+
+export interface MockPreview {
+  preset: { grade: MockGrade; questions: number; minutes: number; question_minutes: number; pass_score: number };
+  total: number;
+  company_count: number;
+  bank_count: number;
+  behavioral: boolean;
+  company_questions_total: number;
+}
+
+export interface MockQuestion {
+  question_id: string;
+  position: number;
+  source: 'company' | 'bank';
+  title: string;
+  slug: string;
+  difficulty: string;
+  category: string | null;
+  topic: string;
+  review_id: string | null;
+  score: number | null;
+  main_score: number | null;
+  follow_ups: { question: string; score: number; skipped: boolean }[];
+  self_mark: 'knew' | 'partial' | 'missed' | null;
+  self_assessed: boolean;
+  answered: boolean;
+  revealed: boolean;
+  seconds_spent: number;
+  overtime: boolean;
+  gaps: string[];
+}
+
+export interface MockInterview {
+  id: string;
+  company_id: string;
+  company_name: string;
+  grade: MockGrade;
+  timer_mode: TimerMode;
+  follow_ups: boolean;
+  question_seconds: number;
+  total_seconds: number;
+  extra_seconds: number;
+  started_at: string;
+  finished_at: string | null;
+  questions: MockQuestion[];
+}
+
+export interface MockAnswerUpdate {
+  review_id: string | null;
+  score: number | null;
+  self_mark: 'knew' | 'partial' | 'missed' | null;
+  answered: boolean;
+  revealed: boolean;
+  seconds_spent: number;
+  overtime: boolean;
+  gaps: string[];
+}
+
+export interface MockTopic {
+  topic: string;
+  average: number;
+  count: number;
+}
+
+export interface MockReport {
+  interview: MockInterview;
+  verdict: MockVerdict;
+  pass_score: number;
+  average: number;
+  answered: number;
+  scored: number;
+  self_assessed: number;
+  duration_seconds: number;
+  time_limit_seconds: number;
+  overtime_questions: number;
+  company_count: number;
+  bank_count: number;
+  weak_topics: MockTopic[];
+  strong_topics: MockTopic[];
+  to_repeat: MockQuestion[];
+}
+
+export interface MockSummary {
+  id: string;
+  grade: MockGrade;
+  started_at: string;
+  finished_at: string | null;
+  total: number;
+  answered: number;
+  average: number;
+  verdict: MockVerdict;
+}
+
+/** Личная заметка к вопросу (GET /me/notes, PUT /questions/{id}/note). */
+export interface QuestionNote {
+  question_id: string;
+  /** Пустая строка — заметки нет. */
+  text: string;
+  updated_at: string | null;
+}
+
+/** Цель на день и серия (GET /me/streak). День — по Москве. */
+export interface StudyStreak {
+  daily_goal: number | null;
+  /** Разных вопросов, оценённых сегодня. */
+  today_count: number;
+  /** Дней подряд с хотя бы одной оценкой; сегодняшний день не обязателен до его конца. */
+  streak: number;
+  best_streak: number;
+  active_today: boolean;
+  /** Последние 14 дней, от старых к сегодняшнему. */
+  days: { date: string; count: number }[];
+}
+
+/** День аналитики профиля (GET /me/activity). */
+export interface ActivityDay {
+  date: string;
+  /** Разных вопросов, оценённых в этот день. */
+  count: number;
+  passed: number;
+  partial: number;
+  failed: number;
+}
+
+/** Аналитика занятий для профиля: 182 дня по Москве и итоги за всё время. */
+export interface StudyActivity {
+  days: ActivityDay[];
+  total_attempts: number;
+  rated_questions: number;
+  active_days: number;
+  ai_reviews: number;
+  ai_avg_score: number | null;
+  member_since: string;
+}
+
+/** Одна засчитанная оценка вопроса (GET /questions/{id}/history). */
+export interface QuestionAttempt {
+  level: MasteryLevel;
+  created_at: string;
+  /** Балл ИИ-проверки, по итогам которой поставлена оценка. */
+  ai_score: number | null;
 }
