@@ -24,7 +24,11 @@ describe('SQL comparison', () => {
     expect(compareRows([[1, 'a'], [2, 'b']], [['2', 'b'], ['1', 'a']], types, 'unordered').ok).toBe(true);
     // дубликаты считаются: две одинаковые строки не равны одной
     expect(compareRows([[1, 'a'], [1, 'a']], [['1', 'a'], ['2', 'b']], types, 'unordered')).toEqual({ ok: false, missing: [1], extra: [1] });
-    expect(compareRows([[1, 'a'], [2, 'b']], [['2', 'b'], ['1', 'a']], types, 'ordered')).toEqual({ ok: false, missing: [0, 1], extra: [0, 1] });
+    // ordered: те же строки в другом порядке — подсвечены позиции и помечено, что дело в порядке
+    expect(compareRows([[1, 'a'], [2, 'b']], [['2', 'b'], ['1', 'a']], types, 'ordered')).toEqual({ ok: false, missing: [0, 1], extra: [0, 1], orderOnly: true });
+    expect(compareRows([[1, 'a'], [2, 'b'], [3, 'c']], [['1', 'a'], ['3', 'c'], ['2', 'b']], types, 'ordered')).toMatchObject({ missing: [1, 2], orderOnly: true });
+    // не сошёлся состав — подсвечен состав, а не сдвинутые позиции
+    expect(compareRows([[1, 'a'], [2, 'b']], [['2', 'b']], types, 'ordered')).toEqual({ ok: false, missing: [0], extra: [] });
     expect(compareRows([[1, 'a']], [['1', 'a'], ['2', 'b']], types, 'ordered')).toEqual({ ok: false, missing: [], extra: [1] });
   });
 
@@ -64,6 +68,11 @@ describe('runSqlCase on PGlite', () => {
     // (3, 100) нет в результате, (2, 200) — лишняя
     expect(r).toMatchObject({ ok: false, missing: [1], extra: [1] });
     expect(r.input?.[0]).toMatchObject({ name: 'emp', columns: ['id', 'dept_id', 'salary'], total: 3 });
+  });
+
+  it('says when only the order of rows is wrong', async () => {
+    const r = await runSqlCase(db, parsers, { ...base, compare: 'ordered', code: 'SELECT id, salary FROM emp ORDER BY id DESC', expected: [[1, 300], [2, 200], [3, 100]] });
+    expect(r).toMatchObject({ ok: false, note: 'Строки те же, но порядок другой — проверьте ORDER BY', missing: [0, 2], extra: [0, 2] });
   });
 
   it('reports the wrong number of columns', async () => {

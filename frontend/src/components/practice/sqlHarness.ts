@@ -138,30 +138,36 @@ export interface RowsDiff {
   ok: boolean;
   missing: number[];
   extra: number[];
+  /** Строки те же, не совпал только порядок (compare: ordered). */
+  orderOnly?: boolean;
 }
 
-/** Сверка строк: ordered — по позициям, unordered — как мультимножества (дубликаты считаются). */
-export function compareRows(expected: SqlCell[][], actual: (string | null)[][], types: number[], compare: SqlCompare): RowsDiff {
+/** Строки как мультимножества: каких ожидаемых нет в результате и какие в результате лишние. */
+function multisetDiff(expected: SqlCell[][], actual: (string | null)[][], types: number[]) {
   const missing: number[] = [];
   const extra: number[] = [];
-  if (compare === 'ordered') {
-    for (let i = 0; i < Math.max(expected.length, actual.length); i++) {
-      if (rowEquals(expected[i], actual[i], types)) continue;
-      if (i < expected.length) missing.push(i);
-      if (i < actual.length) extra.push(i);
-    }
-  } else {
-    const used = new Array<boolean>(actual.length).fill(false);
-    expected.forEach((row, i) => {
-      const j = actual.findIndex((got, k) => !used[k] && rowEquals(row, got, types));
-      if (j === -1) missing.push(i);
-      else used[j] = true;
-    });
-    used.forEach((u, j) => {
-      if (!u) extra.push(j);
-    });
-  }
-  return { ok: missing.length === 0 && extra.length === 0, missing, extra };
+  const used = new Array<boolean>(actual.length).fill(false);
+  expected.forEach((row, i) => {
+    const j = actual.findIndex((got, k) => !used[k] && rowEquals(row, got, types));
+    if (j === -1) missing.push(i);
+    else used[j] = true;
+  });
+  used.forEach((u, j) => {
+    if (!u) extra.push(j);
+  });
+  return { missing, extra };
+}
+
+/**
+ * Сверка строк: unordered — как мультимножества (дубликаты считаются), ordered — ещё и по позициям.
+ * Если в ordered не сошёлся состав строк, подсвечиваем состав; если только порядок — позиции.
+ */
+export function compareRows(expected: SqlCell[][], actual: (string | null)[][], types: number[], compare: SqlCompare): RowsDiff {
+  const { missing, extra } = multisetDiff(expected, actual, types);
+  if (missing.length > 0 || extra.length > 0) return { ok: false, missing, extra };
+  if (compare === 'unordered') return { ok: true, missing, extra };
+  const misplaced = expected.map((_, i) => i).filter((i) => !rowEquals(expected[i], actual[i], types));
+  return misplaced.length === 0 ? { ok: true, missing, extra } : { ok: false, missing: misplaced, extra: misplaced, orderOnly: true };
 }
 
 const quoteIdent = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -218,5 +224,12 @@ export async function runSqlCase(db: SqlDb, parsers: Parsers, input: SqlCaseInpu
     return withTables({ ok: false, table, error: null, note: `В результате колонок: ${last.fields.length}, а нужно ${input.width}`, ms });
   }
   const diff = compareRows(input.expected, last.rows as (string | null)[][], last.fields.map((f) => f.dataTypeID), input.compare);
-  return withTables({ ok: diff.ok, table, error: null, ...(diff.ok ? {} : { missing: diff.missing, extra: diff.extra }), ms });
+  return withTables({
+    ok: diff.ok,
+    table,
+    error: null,
+    ...(diff.ok ? {} : { missing: diff.missing, extra: diff.extra }),
+    ...(diff.orderOnly ? { note: 'Строки те же, но порядок другой — проверьте ORDER BY' } : {}),
+    ms,
+  });
 }

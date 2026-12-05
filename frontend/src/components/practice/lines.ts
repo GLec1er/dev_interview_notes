@@ -25,8 +25,11 @@ const sqlRunLine = (outcome: RunOutcome, checkLabel: string): Line => {
   if (outcome.results.some((r) => r.status === 'error')) {
     return { tone: 'calm', text: 'На каких-то данных запрос падает. Открой красный тест — там данные и ошибка.' };
   }
-  if (outcome.results.some((r) => r.note)) {
+  if (outcome.results.some((r) => r.note?.includes('колонок'))) {
     return { tone: 'calm', text: 'Не то число колонок. Сверь SELECT со списком колонок результата.' };
+  }
+  if (outcome.results.some((r) => r.note?.includes('ORDER BY'))) {
+    return { tone: 'focus', text: 'Строки верные, а порядок нет. Проверь ORDER BY: направление и ключ для равных значений.', move: 'tilt' };
   }
   return outcome.passed === 0
     ? { tone: 'calm', text: 'Строки не сходятся. Открой тест: лишние и пропавшие строки подсвечены.' }
