@@ -102,7 +102,7 @@ jobs:
           cache: poetry
       - run: poetry install --no-interaction
       - name: check, python snippets, SQL dump
-        run: poetry run python -m app.scripts.import_content --check --run-python --dump-sql /tmp/sql
+        run: poetry run python -m app.scripts.import_content --check --run-python --run-practice --dump-sql /tmp/sql
       - name: SQL snippets vs .expect
         run: scripts/check_sql_snippets.sh /tmp/sql
       - name: migrations and import (dry-run, then real, then no-op)

@@ -56,3 +56,16 @@ answer:
   - info: "Уточняющие вопросы: что если h < len(piles) (ответа нет, функция должна сообщить об этом); можно ли сузить диапазон (нижняя граница ⌈sum(piles) / h⌉ — быстрее съесть всё нельзя); что делать при огромных кучках в языке с переполнением (считать часы в 64-битном типе и прерывать сумму, как только она превысила h)."
 sources:
   - https://leetcode.com/problems/koko-eating-bananas/
+practice:
+  entry: min_eating_speed
+  starter: |
+    def min_eating_speed(piles, h):
+        """Минимальная целая скорость k, чтобы съесть все кучки piles за h часов."""
+        pass
+  cases:
+  - {args: [[3, 6, 7, 11], 8], expected: 4, example: true}
+  - {args: [[30, 11, 23, 4, 20], 5], expected: 30, example: true}
+  - {args: [[30, 11, 23, 4, 20], 6], expected: 23}
+  - {args: [[1], 1], expected: 1}
+  - {args: [[312884470], 312884469], expected: 2}
+  - {args: [[5, 5, 5], 15], expected: 1}

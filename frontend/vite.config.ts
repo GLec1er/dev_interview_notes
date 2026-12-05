@@ -1,13 +1,51 @@
-import { defineConfig } from 'vite'
+import { createReadStream, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { compression } from 'vite-plugin-compression2'
+
+// Pyodide (Python в браузере для задач с запуском кода) раздаём со своего домена, а не с CDN:
+// CSP разрешает только 'self', а CDN бывает недоступен. Файлы лежат в assets/pyodide-<версия>/:
+// версия в пути, поэтому для них работает годовой immutable-кэш Caddy на /assets/*.
+const pyodideDir = dirname(createRequire(import.meta.url).resolve('pyodide/package.json'))
+const pyodideVersion: string = JSON.parse(readFileSync(join(pyodideDir, 'package.json'), 'utf8')).version
+const PYODIDE_FILES = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
+const PYODIDE_TYPES: Record<string, string> = { mjs: 'text/javascript', wasm: 'application/wasm', zip: 'application/zip', json: 'application/json' }
+
+function pyodideAssets(): Plugin {
+  const base = `/assets/pyodide-${pyodideVersion}/`
+  return {
+    name: 'pyodide-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = req.url?.startsWith(base) ? req.url.slice(base.length).split('?')[0] : null
+        if (!file || !PYODIDE_FILES.includes(file)) return next()
+        res.setHeader('Content-Type', PYODIDE_TYPES[file.split('.').pop()!])
+        createReadStream(join(pyodideDir, file)).pipe(res)
+      })
+    },
+    generateBundle() {
+      for (const file of PYODIDE_FILES) {
+        this.emitFile({ type: 'asset', fileName: `assets/pyodide-${pyodideVersion}/${file}`, source: readFileSync(join(pyodideDir, file)) })
+      }
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
     react(),
-    // .br и .gz рядом с ассетами: Caddy отдаёт их через file_server { precompressed }
-    compression({ algorithms: ['brotliCompress', 'gzip'], include: /\.(js|css|html|svg|json|txt)$/, threshold: 1024, deleteOriginalAssets: false }),
+    pyodideAssets(),
+    // .br и .gz рядом с ассетами: Caddy отдаёт их через file_server { precompressed }.
+    // wasm и mjs — Pyodide (9,6 МБ → 2,8 МБ br); python_stdlib.zip уже сжат.
+    compression({ algorithms: ['brotliCompress', 'gzip'], include: /\.(js|mjs|wasm|css|html|svg|json|txt)$/, threshold: 1024, deleteOriginalAssets: false }),
   ],
+  define: { __PYODIDE_VERSION__: JSON.stringify(pyodideVersion) },
+  // pyodide сам подгружает свои файлы по indexURL: пребандлинг Vite ему мешает
+  optimizeDeps: { exclude: ['pyodide'] },
+  // Worker с Pyodide — ES-модуль: внутри динамический import(pyodide.asm.mjs)
+  worker: { format: 'es' },
   build: {
     manifest: process.env.MANIFEST === '1',
     rollupOptions: {

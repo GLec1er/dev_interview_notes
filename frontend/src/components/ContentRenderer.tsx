@@ -362,6 +362,10 @@ export const ContentRenderer: React.FC<ContentRendererProps> = ({ blocks, anchor
           case 'constructor':
             return <ConstructorBlockView key={index} block={block} />;
 
+          case 'practice':
+            // задачу с запуском кода рисует редактор (PracticePanel), а не текст условия
+            return null;
+
           case 'list': {
             const items: string[] = data.items || [];
             const ListComponent = data.style === 'ordered' ? 'ol' : 'ul';
