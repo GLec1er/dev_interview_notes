@@ -12,7 +12,7 @@ from app.core.configs.ai import AISettings
 from app.db.models.ai_review import AIReview
 from app.db.models.question import Answer
 from app.routers.ai_review import get_ai_client
-from app.services.ai_review import blocks_to_text
+from app.services.ai_review import blocks_to_text, final_score
 from tests.factories import make_category, make_question
 
 REVIEW = {
@@ -299,3 +299,186 @@ def test_blocks_to_text_renders_constructor_schema():
         [{"type": "constructor", "data": {"kind": "schema", "schema": schema}}], 10_000
     )
     assert "users(id); posts(id, user_id -> users)" in reference
+
+
+# ==================== Уточняющие вопросы ====================
+
+FOLLOW = {
+    "comment": "Про Protocol сказано верно.",
+    "score": 4,
+    "next_follow_up": "А runtime_checkable?",
+}
+
+
+async def reviewed(user_client, provider, session):
+    """Проверенный ответ с уточнением «Чем ABC отличается от Protocol?»."""
+    q = await question_with_answer(session)
+    r = await user_client.post(f"/api/v1/questions/{q.id}/ai-review", json={"answer": "Мой ответ"})
+    assert r.status_code == 200, r.text
+    return r.json()["review_id"]
+
+
+async def test_follow_up_is_graded_with_server_side_question_and_does_not_use_limit(
+    ai_on, provider, user_client, session
+):
+    ai_on(AI_DAILY_LIMIT_PER_USER=1)
+    review_id = await reviewed(user_client, provider, session)
+    provider.reply = (200, completion(json.dumps(FOLLOW)))
+    url = f"/api/v1/ai-reviews/{review_id}/follow-up"
+    r = await user_client.post(
+        url, json={"answer": " Protocol структурный ", "history": ["Мой ответ"]}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["score"] == 4 and body["comment"] == "Про Protocol сказано верно."
+    assert body["next_follow_up"] == "А runtime_checkable?"
+    assert body["follow_ups"] == [
+        {"question": "Чем ABC отличается от Protocol?", "score": 4, "skipped": False}
+    ]
+    assert body["final_score"] == 5  # (2·6 + 4) / 3 = 5.33
+
+    sent = json.loads(provider.calls[-1].content)
+    assert sent["response_format"]["json_schema"]["name"] == "follow_up_review"
+    data = json.loads(sent["messages"][1]["content"])
+    # вопрос уточнения берётся с сервера, ответы кандидата — данными
+    assert data["conversation"] == [
+        {"role": "candidate", "text": "Мой ответ"},
+        {"role": "interviewer", "text": "Чем ABC отличается от Protocol?"},
+        {"role": "candidate", "text": "Protocol структурный"},
+    ]
+    assert data["can_ask_more"] is True
+    assert "Protocol структурный" not in sent["messages"][0]["content"]
+
+    # лимит 1 уже израсходован проверкой ответа, но уточнения его не трогают
+    status = (await user_client.get("/api/v1/me/ai-review/status")).json()
+    assert status["used_today"] == 1
+    session.expire_all()
+    child = next(row for row in await rows(session) if row.kind == "follow_up")
+    assert (child.status, child.score, child.follow_up) == ("completed", 4, "А runtime_checkable?")
+    assert str(child.parent_id) == review_id and child.cost_rub == Decimal("0.24")
+
+
+async def test_second_follow_up_is_the_last_one(ai_on, provider, user_client, session):
+    review_id = await reviewed(user_client, provider, session)
+    url = f"/api/v1/ai-reviews/{review_id}/follow-up"
+    provider.reply = (200, completion(json.dumps(FOLLOW)))
+    assert (
+        await user_client.post(url, json={"answer": "a1", "history": ["Мой ответ"]})
+    ).status_code == 200
+
+    provider.reply = (200, completion(json.dumps({**FOLLOW, "score": 9, "next_follow_up": "Ещё?"})))
+    r = await user_client.post(url, json={"answer": "a2", "history": ["Мой ответ", "a1"]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (
+        body["next_follow_up"] is None
+    )  # третьего уточнения не бывает, даже если ИИ его предложил
+    assert [t["question"] for t in body["follow_ups"]] == [
+        "Чем ABC отличается от Protocol?",
+        "А runtime_checkable?",
+    ]
+    assert body["final_score"] == 6  # (12 + 4 + 9) / 4 = 6.25
+    data = json.loads(json.loads(provider.calls[-1].content)["messages"][1]["content"])
+    assert data["can_ask_more"] is False
+    assert [t["text"] for t in data["conversation"]] == [
+        "Мой ответ",
+        "Чем ABC отличается от Protocol?",
+        "a1",
+        "А runtime_checkable?",
+        "a2",
+    ]
+
+    r = await user_client.post(url, json={"answer": "a3", "history": ["Мой ответ", "a1", "a2"]})
+    assert r.status_code == 422  # в истории не больше двух ответов
+    r = await user_client.post(url, json={"answer": "a3", "history": ["Мой ответ", "a1"]})
+    assert r.status_code == 409 and r.json()["code"] == "follow_up_done"
+
+
+async def test_dont_know_scores_zero_without_calling_the_provider(
+    ai_on, provider, user_client, session
+):
+    review_id = await reviewed(user_client, provider, session)
+    calls = len(provider.calls)
+    # «не знаю» работает, даже если ИИ уже выключили
+    ai_on(AI_API_KEY="")
+    r = await user_client.post(
+        f"/api/v1/ai-reviews/{review_id}/follow-up", json={"answer": None, "history": ["Мой ответ"]}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["score"], body["next_follow_up"], body["final_score"]) == (0, None, 4)  # 12/3
+    assert body["follow_ups"][0]["skipped"] is True
+    assert len(provider.calls) == calls
+    # после «не знаю» уточнений больше нет
+    r = await user_client.post(
+        f"/api/v1/ai-reviews/{review_id}/follow-up",
+        json={"answer": "x", "history": ["Мой ответ", ""]},
+    )
+    assert r.status_code == 409
+
+
+async def test_follow_ups_do_not_lift_the_score_above_the_hints_cap(
+    ai_on, provider, user_client, session
+):
+    q = await question_with_answer(session)
+    q.hints = ["С чего зайти", "План ответа"]
+    await session.commit()
+    provider.reply = (200, completion(json.dumps({**REVIEW, "score": 9})))
+    r = await user_client.post(
+        f"/api/v1/questions/{q.id}/ai-review", json={"answer": "Мой ответ", "hints": 2}
+    )
+    body = r.json()
+    assert (body["score"], body["raw_score"], body["hints"]) == (6, 9, 2)
+    session.expire_all()
+    assert next(row for row in await rows(session) if row.kind == "answer").hints == 2
+
+    provider.reply = (200, completion(json.dumps({**FOLLOW, "score": 10})))
+    r = await user_client.post(
+        f"/api/v1/ai-reviews/{body['review_id']}/follow-up",
+        json={"answer": "Отличное уточнение", "history": ["Мой ответ"]},
+    )
+    assert r.status_code == 200, r.text
+    # (2·6 + 10) / 3 = 7.33, но с двумя подсказками потолок 6
+    assert r.json()["final_score"] == 6
+
+
+async def test_follow_up_of_someone_else_or_stale_history_is_rejected(
+    ai_on, provider, user_client, admin_client, session
+):
+    review_id = await reviewed(user_client, provider, session)
+    url = f"/api/v1/ai-reviews/{review_id}/follow-up"
+    r = await admin_client.post(url, json={"answer": "x", "history": ["y"]})
+    assert r.status_code == 404
+    r = await user_client.post(url, json={"answer": "x", "history": ["Мой ответ", "лишний"]})
+    assert r.status_code == 409 and r.json()["code"] == "follow_up_done"
+    assert (await user_client.post(url, json={"answer": "  ", "history": ["y"]})).status_code == 422
+
+
+async def test_review_without_follow_up_question_has_no_thread(
+    ai_on, provider, user_client, session
+):
+    provider.reply = (200, completion(json.dumps({**REVIEW, "follow_up": "  "})))
+    review_id = await reviewed(user_client, provider, session)
+    r = await user_client.post(
+        f"/api/v1/ai-reviews/{review_id}/follow-up", json={"answer": "x", "history": ["y"]}
+    )
+    assert r.status_code == 409 and r.json()["code"] == "follow_up_done"
+
+
+async def test_failed_follow_up_can_be_retried(ai_on, provider, user_client, session):
+    review_id = await reviewed(user_client, provider, session)
+    url = f"/api/v1/ai-reviews/{review_id}/follow-up"
+    provider.reply = (500, {"error": "boom"})
+    r = await user_client.post(url, json={"answer": "a1", "history": ["Мой ответ"]})
+    assert r.status_code == 502
+    provider.reply = (200, completion(json.dumps(FOLLOW)))
+    r = await user_client.post(url, json={"answer": "a1", "history": ["Мой ответ"]})
+    assert r.status_code == 200 and r.json()["follow_ups"][0]["score"] == 4
+
+
+@pytest.mark.parametrize(
+    ("main", "follow_ups", "expected"),
+    [(6, [], 6), (8, [4], 7), (8, [0, 0], 4), (9, [10, 10], 10), (5, [6], 5), (7, [8], 7)],
+)
+def test_final_score_weights_the_main_answer_double(main, follow_ups, expected):
+    assert final_score(main, follow_ups) == expected

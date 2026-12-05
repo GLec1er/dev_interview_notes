@@ -184,3 +184,23 @@ export const markedLine = (count: number): Line => ({
   tone: 'cheer',
   text: `Отметил ${count} ${plural(count, Q)} как пройденные. Прогресс растёт!`,
 });
+
+/** Интервьюер задаёт уточнение по ответу кандидата. */
+export const followUpAskLine = (question: string, second = false): Line => ({
+  tone: 'focus',
+  text: `${second ? 'И ещё одно' : 'Уточню'}: ${question}`,
+});
+
+/** Ответ проверен, и у интервьюера есть уточнение. */
+export const reviewFollowUpLine = (score: number, question: string): Line => ({
+  tone: score >= STRONG_SCORE ? 'cheer' : 'focus',
+  text: `${score}/10. ${pickLine('fu:ask', ['А теперь уточню', 'Хорошо, копну глубже', 'Пара вопросов по ответу'])}: ${question}`,
+});
+
+/** Уточнения закончились: итог вопроса. */
+export const followUpScoredLine = (final: number, skipped: boolean): Line =>
+  skipped
+    ? { tone: 'calm', text: `Честное «не знаю» лучше выдумки. Итог по вопросу — ${final}/10.` }
+    : final >= STRONG_SCORE
+      ? { tone: 'cheer', text: `Уточнение выдержал! Итог по вопросу — ${final}/10.` }
+      : { tone: 'focus', text: `Итог по вопросу — ${final}/10. Загляни в комментарий к уточнению.` };

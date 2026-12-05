@@ -120,4 +120,14 @@ describe('QuestionListItem mastery', () => {
     await waitFor(() => expect(client.isMutating()).toBe(0));
     expect(statusButton('Не отмечен')).toBeInTheDocument();
   });
+
+  it('shows the note badge with the note text', async () => {
+    server.use(
+      http.get(`${BASE}/auth/me`, () => HttpResponse.json({ id: 'u1', email: 'a@b.c' })),
+      http.get(`${BASE}/me/progress`, () => HttpResponse.json({ completed_ids: [], favorite_ids: [] })),
+      http.get(`${BASE}/me/notes`, () => HttpResponse.json({ items: [{ question_id: 'q1', text: 'путаю с GIL в Ruby', updated_at: null }] })),
+    );
+    renderItem(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    expect(await screen.findByLabelText('Моя заметка: путаю с GIL в Ruby')).toBeInTheDocument();
+  });
 });

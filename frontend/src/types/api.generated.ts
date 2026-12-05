@@ -68,6 +68,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-reviews/{review_id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Follow Up
+         * @description Ответ на уточняющий вопрос интервьюера после ИИ-проверки: оценка ответа, итоговый балл вопроса и, возможно, ещё одно уточнение (не больше двух). Суточный лимит не расходует; answer=null — «не знаю», 0 баллов без вызова ИИ.
+         */
+        post: operations["answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -338,6 +358,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/daily-goal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set My Daily Goal
+         * @description Поставить цель на день (1..100 вопросов) или убрать её (null)
+         */
+        put: operations["set_my_daily_goal_api_v1_me_daily_goal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Notes
+         * @description Личные заметки к вопросам (только по видимым вопросам), свежие сверху
+         */
+        get: operations["list_my_notes_api_v1_me_notes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -350,6 +410,26 @@ export interface paths {
          * @description Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые)
          */
         get: operations["get_my_progress_api_v1_me_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/streak": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Streak
+         * @description Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве)
+         */
+        get: operations["get_my_streak_api_v1_me_streak_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -662,6 +742,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/questions/{question_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My History
+         * @description История оценок вопроса: каждая засчитанная отметка с баллом ИИ-проверки, если оценка поставлена по её итогам
+         */
+        get: operations["get_my_history_api_v1_questions__question_id__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/questions/{question_id}/is-completed": {
         parameters: {
             query?: never;
@@ -715,6 +815,26 @@ export interface paths {
          * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. hints — сколько подсказок взято: с двумя passed засчитывается как partial.
          */
         put: operations["set_question_mastery_api_v1_questions__question_id__mastery_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/questions/{question_id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save My Note
+         * @description Сохранить личную заметку к вопросу; пустой текст удаляет заметку
+         */
+        put: operations["save_my_note_api_v1_questions__question_id__note_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1107,7 +1227,10 @@ export interface components {
         AIReviewResponse: {
             /** Daily Limit */
             daily_limit: number;
-            /** Follow Up */
+            /**
+             * Follow Up
+             * @description Уточняющий вопрос интервьюера (пусто — уточнений нет)
+             */
             follow_up: string;
             /** Gaps */
             gaps: string[];
@@ -1128,6 +1251,12 @@ export interface components {
              * @description Оценка модели до потолка за подсказки
              */
             raw_score: number;
+            /**
+             * Review Id
+             * Format: uuid
+             * @description Id проверки: по нему отвечают на уточняющий вопрос
+             */
+            review_id: string;
             /**
              * Score
              * @description Оценка 0..10 с учётом потолка за подсказки
@@ -1274,6 +1403,24 @@ export interface components {
              * Format: uuid
              */
             question_id: string;
+        };
+        /** AttemptItem */
+        AttemptItem: {
+            /**
+             * Ai Score
+             * @description Балл ИИ-проверки (0..10), после которой поставлена оценка
+             */
+            ai_score?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "passed" | "partial" | "failed";
         };
         /** Body_send_feedback_api_v1_users_feedback_post */
         Body_send_feedback_api_v1_users_feedback_post: {
@@ -1712,6 +1859,14 @@ export interface components {
              */
             total_partial: number;
         };
+        /** DailyGoalRequest */
+        DailyGoalRequest: {
+            /**
+             * Daily Goal
+             * @description Сколько вопросов оценить за день; null — без цели
+             */
+            daily_goal: number | null;
+        };
         /**
          * DifficultyFacet
          * @description Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.
@@ -1811,6 +1966,61 @@ export interface components {
          * @enum {string}
          */
         FeedbackType: "suggestion" | "bug" | "general";
+        /**
+         * FollowUpRequest
+         * @description Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.
+         */
+        FollowUpRequest: {
+            /**
+             * Answer
+             * @description Ответ на уточнение; null — «не знаю» (0 баллов, без вызова ИИ)
+             */
+            answer?: string | null;
+            /**
+             * History
+             * @description Прежние ответы кандидата по порядку: на вопрос и на прошлые уточнения
+             */
+            history: string[];
+        };
+        /** FollowUpResponse */
+        FollowUpResponse: {
+            /** Comment */
+            comment: string;
+            /**
+             * Final Score
+             * @description Итог вопроса: (2·основной + Σ уточнений) / (2 + n)
+             */
+            final_score: number;
+            /**
+             * Follow Up Id
+             * Format: uuid
+             */
+            follow_up_id: string;
+            /**
+             * Follow Ups
+             * @description Все отвеченные уточнения по порядку
+             */
+            follow_ups: components["schemas"]["FollowUpTurn"][];
+            /**
+             * Next Follow Up
+             * @description Следующее уточнение или null — хватит
+             */
+            next_follow_up: string | null;
+            /**
+             * Score
+             * @description Оценка ответа на это уточнение
+             */
+            score: number;
+        };
+        /** FollowUpTurn */
+        FollowUpTurn: {
+            /** Question */
+            question: string;
+            /** Score */
+            score: number;
+            /** Skipped */
+            skipped: boolean;
+        };
         /**
          * ForgotPasswordRequest
          * @description Схема для запроса восстановления пароля.
@@ -1931,6 +2141,37 @@ export interface components {
              * Format: uuid
              */
             question_id: string;
+        };
+        /**
+         * NoteRequest
+         * @description Текст заметки; пустая строка удаляет заметку.
+         */
+        NoteRequest: {
+            /** Text */
+            text: string;
+        };
+        /** NoteResponse */
+        NoteResponse: {
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+            /**
+             * Text
+             * @description Текст заметки; пустая строка — заметки нет
+             */
+            text: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * NotesListResponse
+         * @description Все заметки пользователя (только по видимым ему вопросам), свежие сверху.
+         */
+        NotesListResponse: {
+            /** Items */
+            items: components["schemas"]["NoteResponse"][];
         };
         /**
          * ProgressResponse
@@ -2102,6 +2343,14 @@ export interface components {
         /** QuestionFacets */
         QuestionFacets: {
             difficulty: components["schemas"]["DifficultyFacet"];
+        };
+        /**
+         * QuestionHistoryResponse
+         * @description Все засчитанные оценки вопроса пользователем, от первой к последней.
+         */
+        QuestionHistoryResponse: {
+            /** Items */
+            items: components["schemas"]["AttemptItem"][];
         };
         /**
          * QuestionListItem
@@ -2557,6 +2806,46 @@ export interface components {
          * @enum {string}
          */
         SortDirection: "asc" | "desc";
+        /**
+         * StreakResponse
+         * @description Цель на день и серия. День — по Москве, как у интервальных повторений.
+         */
+        StreakResponse: {
+            /** Active Today */
+            active_today: boolean;
+            /** Best Streak */
+            best_streak: number;
+            /** Daily Goal */
+            daily_goal: number | null;
+            /**
+             * Days
+             * @description Последние 14 дней, от старых к сегодняшнему
+             */
+            days: components["schemas"]["StudyDay"][];
+            /**
+             * Streak
+             * @description Дней подряд с хотя бы одной оценкой; если сегодня ещё не занимались, серия считается до вчера и не прерывается до конца дня
+             */
+            streak: number;
+            /**
+             * Today Count
+             * @description Разных вопросов, оценённых сегодня
+             */
+            today_count: number;
+        };
+        /** StudyDay */
+        StudyDay: {
+            /**
+             * Count
+             * @description Сколько разных вопросов оценено в этот день
+             */
+            count: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+        };
         /** UserAdminBase */
         UserAdminBase: {
             /**
@@ -2957,6 +3246,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpResponse"];
+                };
+            };
+            /** @description Проверка не найдена или чужая */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Уточнений больше нет, ответ устарел или идёт другая проверка */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Провайдер ИИ не ответил или вернул неполный ответ */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ИИ-проверка не настроена */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3461,6 +3813,59 @@ export interface operations {
             };
         };
     };
+    set_my_daily_goal_api_v1_me_daily_goal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DailyGoalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreakResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_notes_api_v1_me_notes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesListResponse"];
+                };
+            };
+        };
+    };
     get_my_progress_api_v1_me_progress_get: {
         parameters: {
             query?: never;
@@ -3477,6 +3882,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressResponse"];
+                };
+            };
+        };
+    };
+    get_my_streak_api_v1_me_streak_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreakResponse"];
                 };
             };
         };
@@ -4278,6 +4703,37 @@ export interface operations {
             };
         };
     };
+    get_my_history_api_v1_questions__question_id__history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionHistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     is_question_completed_api_v1_questions__question_id__is_completed_get: {
         parameters: {
             query?: never;
@@ -4364,6 +4820,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MasteryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_my_note_api_v1_questions__question_id__note_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteResponse"];
                 };
             };
             /** @description Validation Error */

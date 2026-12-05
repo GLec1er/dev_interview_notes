@@ -9,6 +9,7 @@ import { layout } from '../../theme/tokens';
 import { ProfileSummary } from './ProfileSummary';
 import { ProfileSettings } from './ProfileSettings';
 import { CategoryProgress } from './CategoryProgress';
+import { GoalCard } from './GoalCard';
 import { AchievementsPanel } from '../../components/achievements/AchievementsPanel';
 
 export const UserProfilePage = () => {
@@ -59,6 +60,7 @@ export const UserProfilePage = () => {
         </Grid>
         <Grid size={{ xs: 12, md: 8 }}>
           <Stack spacing={3}>
+            <GoalCard />
             <AchievementsPanel />
             <ProfileSettings user={user} />
             {categories.length > 0 && <CategoryProgress items={categories} />}

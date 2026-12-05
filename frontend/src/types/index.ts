@@ -376,6 +376,8 @@ export interface FavoritesResponse {
 }
 /** ИИ-оценка ответа на собеседовании (POST /questions/{id}/ai-review). */
 export interface AIReview {
+  /** Id проверки на сервере: по нему отвечают на уточняющий вопрос. */
+  review_id: string;
   /** Оценка с учётом потолка за подсказки. */
   score: number;
   /** Оценка модели до потолка (нет в старых сессиях). */
@@ -391,6 +393,16 @@ export interface AIReview {
   model: string;
   used_today: number;
   daily_limit: number;
+}
+
+/** POST /ai-reviews/:id/follow-up: оценка ответа на уточнение и итог вопроса. */
+export interface FollowUpReply {
+  follow_up_id: string;
+  score: number;
+  comment: string;
+  next_follow_up: string | null;
+  follow_ups: { question: string; score: number; skipped: boolean }[];
+  final_score: number;
 }
 
 /** GET /admin/ai-settings: ключ наружу не отдаётся, только последние символы. */
@@ -431,4 +443,33 @@ export interface AIReviewStatus {
   model: string | null;
   daily_limit: number;
   used_today: number;
+}
+
+/** Личная заметка к вопросу (GET /me/notes, PUT /questions/{id}/note). */
+export interface QuestionNote {
+  question_id: string;
+  /** Пустая строка — заметки нет. */
+  text: string;
+  updated_at: string | null;
+}
+
+/** Цель на день и серия (GET /me/streak). День — по Москве. */
+export interface StudyStreak {
+  daily_goal: number | null;
+  /** Разных вопросов, оценённых сегодня. */
+  today_count: number;
+  /** Дней подряд с хотя бы одной оценкой; сегодняшний день не обязателен до его конца. */
+  streak: number;
+  best_streak: number;
+  active_today: boolean;
+  /** Последние 14 дней, от старых к сегодняшнему. */
+  days: { date: string; count: number }[];
+}
+
+/** Одна засчитанная оценка вопроса (GET /questions/{id}/history). */
+export interface QuestionAttempt {
+  level: MasteryLevel;
+  created_at: string;
+  /** Балл ИИ-проверки, по итогам которой поставлена оценка. */
+  ai_score: number | null;
 }
