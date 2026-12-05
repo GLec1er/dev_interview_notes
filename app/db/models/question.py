@@ -166,6 +166,13 @@ class Question(ContentManagedMixin, Base):
         server_default="0",
         comment="Порядок вопроса внутри категории (стабильный «следующий вопрос»)",
     )
+    hints: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="Подсказки перед эталоном: [с чего зайти, план ответа]",
+    )
 
     # Связь с компанией
     company_id: Mapped[UUID | None] = mapped_column(

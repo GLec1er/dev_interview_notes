@@ -7,6 +7,9 @@ ANSWER_MAX_LENGTH = 5000
 
 class AIReviewRequest(BaseModel):
     answer: str = Field(min_length=1, max_length=ANSWER_MAX_LENGTH, description="Ответ кандидата")
+    hints: int = Field(
+        0, ge=0, le=2, description="Сколько подсказок кандидат взял: потолок оценки 10 / 8 / 6"
+    )
 
     @field_validator("answer")
     @classmethod
@@ -17,7 +20,9 @@ class AIReviewRequest(BaseModel):
 
 
 class AIReviewResponse(BaseModel):
-    score: int = Field(ge=0, le=10, description="Оценка 0..10")
+    score: int = Field(ge=0, le=10, description="Оценка 0..10 с учётом потолка за подсказки")
+    raw_score: int = Field(ge=0, le=10, description="Оценка модели до потолка за подсказки")
+    hints: int = Field(0, description="Сколько подсказок учтено")
     summary: str
     strengths: list[str]
     gaps: list[str]
