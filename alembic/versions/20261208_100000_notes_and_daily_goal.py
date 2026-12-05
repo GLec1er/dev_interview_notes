@@ -1,7 +1,7 @@
 """notes and daily goal: question_notes, users.daily_goal
 
 Revision ID: e1a4b7c92d36
-Revises: e1f4b7c93a26
+Revises: e1a8c4d72b16
 Create Date: 2026-12-08 10:00:00
 
 1. Новая таблица question_notes — личные заметки пользователя к вопросам (одна на вопрос).
@@ -16,7 +16,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = 'e1a4b7c92d36'
-down_revision: Union[str, Sequence[str], None] = 'e1f4b7c93a26'
+down_revision: Union[str, Sequence[str], None] = 'e1a8c4d72b16'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
