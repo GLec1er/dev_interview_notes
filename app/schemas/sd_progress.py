@@ -21,3 +21,16 @@ class SdProgressResponse(BaseModel):
     chapter: str
     state: dict[str, Any] | None = Field(description="null — глава ещё не сохранялась")
     updated_at: datetime | None = None
+
+
+class SdProgressItem(BaseModel):
+    """Сводка по начатой главе для списка: шаг и сколько шагов пройдено (числа считает сама глава)."""
+
+    chapter: str
+    step: int = Field(description="Открытый шаг, с нуля")
+    done: int = Field(description="Сколько шагов пройдено: state.done — число или {id шага: true}")
+    updated_at: datetime
+
+
+class SdProgressListResponse(BaseModel):
+    items: list[SdProgressItem]

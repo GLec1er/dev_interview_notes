@@ -212,6 +212,8 @@ describe('JobsPage', () => {
 
     const card = await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
     expect(within(card).getByLabelText('score 62')).toBeInTheDocument();
+    // Вся карточка ведёт на страницу вакансии через ссылку заголовка
+    expect(within(card).getByRole('link', { name: job.title })).toHaveAttribute('href', `/jobs/postings/${job.id}`);
     expect(within(card).getByText('Резюме 75%')).toBeInTheDocument();
     // Почему в подборке: слагаемые score
     expect(within(card).getByText('Python в названии')).toBeInTheDocument();
@@ -444,6 +446,13 @@ describe('JobsPage', () => {
     renderRoutes(`/jobs/postings/${POSTING}`);
 
     const panel = await screen.findByRole('region', { name: 'Подготовка отклика' });
+    // Шапка: заголовок, score и совпадение с резюме; описание разобрано на заголовок и список
+    expect(screen.getByRole('heading', { name: detail.title, level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'score 62' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'резюме 75%' })).toBeInTheDocument();
+    const about = screen.getByRole('region', { name: 'О вакансии' });
+    expect(within(about).getByRole('heading', { name: 'Requirements' })).toBeInTheDocument();
+    expect(within(about).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Python', 'Kubernetes in production']);
     expect(
       within(panel).getByText('Kubernetes in production', { selector: 'p' }),
     ).toBeInTheDocument();
