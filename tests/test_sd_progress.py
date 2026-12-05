@@ -42,3 +42,20 @@ async def test_progress_validation(user_client, client):
     big = {"v": 1, "blob": "x" * (65 * 1024)}
     assert (await user_client.put(f"{API}/ch7", json={"state": big})).status_code == 400
     assert (await client.get(f"{API}/ch7")).status_code == 401
+
+
+async def test_progress_list(user_client):
+    assert (await user_client.get(API)).json() == {"items": []}
+    await user_client.put(f"{API}/ch7", json={"state": {"v": 1, "step": 3, "done": 2}})
+    await user_client.put(f"{API}/ch1", json={"state": {"v": 1, "step": "x", "done": True}})
+    # React-лаба хранит done как {id шага: true}
+    await user_client.put(
+        f"{API}/ch2",
+        json={"state": {"v": 1, "step": 4, "done": {"req": True, "est": True, "api": False}}},
+    )
+    items = (await user_client.get(API)).json()["items"]
+    assert [(i["chapter"], i["step"], i["done"]) for i in items] == [
+        ("ch2", 4, 2),
+        ("ch1", 0, 0),
+        ("ch7", 3, 2),
+    ]

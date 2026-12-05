@@ -7,11 +7,25 @@ from fastapi import APIRouter
 
 from app.core.configs import settings
 from app.db.database import SessionDep
-from app.schemas.sd_progress import Chapter, SdProgressRequest, SdProgressResponse
+from app.schemas.sd_progress import (
+    Chapter,
+    SdProgressListResponse,
+    SdProgressRequest,
+    SdProgressResponse,
+)
 from app.services import sd_progress
 from app.services.auth import CurrentActiveUser
 
 router = APIRouter(prefix=f"{settings.app.api_prefix}/me/sd-progress", tags=["System Design Lab"])
+
+
+@router.get(
+    "",
+    response_model=SdProgressListResponse,
+    description="Начатые главы симулятора: шаг и сколько шагов пройдено, свежие сверху",
+)
+async def list_sd_progress(current_user: CurrentActiveUser, session: SessionDep):
+    return SdProgressListResponse(items=await sd_progress.list_progress(session, current_user))
 
 
 @router.get(

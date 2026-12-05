@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/auth-context';
 import api, { API_BASE_URL } from '../services/api';
 import { keys } from './keys';
@@ -51,6 +51,57 @@ const parse = (raw: string | null): SdState | null => {
 
 const url = (chapter: string) => `/me/sd-progress/${chapter}`;
 
+interface SdProgressListItem {
+  chapter: string;
+  step: number;
+  done: number;
+  updated_at: string;
+}
+export interface SdChapterSummary {
+  step: number;
+  done: number;
+  updatedAt?: string;
+}
+const nonNeg = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
+/** Пройденные шаги: число (lab.js в iframe) или {id шага: true} (React-лаба). Сервер считает так же. */
+const doneCount = (v: unknown) =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.values(v).filter((x) => x === true).length
+    : nonNeg(v);
+
+/**
+ * Прогресс по всем главам для каталога: вошедшему — с сервера, гостю — из localStorage этого браузера.
+ * Ключ Map — папка главы (ch7).
+ */
+export const useSdProgressList = (chapters: string[]) => {
+  const { user, isAuthenticated, isLoading } = useAuth();
+  const userId = isAuthenticated ? (user?.id ?? null) : null;
+  const query = useQuery({
+    queryKey: keys.sdProgressList(userId),
+    enabled: !!userId,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ items: SdProgressListItem[] }>('/me/sd-progress', { signal })).data.items,
+  });
+  const [local] = useState(() => {
+    const m = new Map<string, SdChapterSummary>();
+    chapters.forEach((ch) => {
+      const s = parse(read(sdStorageKey(ch)));
+      if (s) m.set(ch, { step: nonNeg(s.step), done: doneCount(s.done) });
+    });
+    return m;
+  });
+  const progress = useMemo(() => {
+    if (!userId) return local;
+    return new Map(
+      (query.data ?? []).map((i) => [
+        i.chapter,
+        { step: i.step, done: i.done, updatedAt: i.updated_at },
+      ]),
+    );
+  }, [userId, local, query.data]);
+  return { progress, loading: isLoading || (!!userId && query.isPending), synced: !!userId };
+};
+
 /**
  * Готовит localStorage главы и отдаёт `ready` (можно грузить iframe) и `onSave` (обработчик сохранений главы).
  * Сервер главнее localStorage, кроме случая, когда прошлое сохранение этого пользователя не дошло до сервера.
@@ -58,6 +109,7 @@ const url = (chapter: string) => `/me/sd-progress/${chapter}`;
 export const useSdProgress = (chapter: string) => {
   const { user, isAuthenticated, isLoading } = useAuth();
   const userId = isAuthenticated ? (user?.id ?? null) : null;
+  const qc = useQueryClient();
 
   const query = useQuery({
     queryKey: keys.sdProgress(chapter, userId),
@@ -96,6 +148,8 @@ export const useSdProgress = (chapter: string) => {
       pending.current = null;
       const done = () => {
         if (!pending.current) write(dirtyKey(chapter), null);
+        // каталог глав показывает шаг и «пройдено»: после сохранения его список устарел
+        void qc.invalidateQueries({ queryKey: keys.sdProgressList(userId) });
       };
       if (keepalive) {
         // страница закрывается: axios не переживёт выгрузку, fetch с keepalive — да
@@ -112,7 +166,7 @@ export const useSdProgress = (chapter: string) => {
         api.put(url(chapter), { state }).then(done, () => {});
       }
     },
-    [chapter, userId],
+    [chapter, userId, qc],
   );
 
   const onSave = useCallback(

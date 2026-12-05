@@ -36,4 +36,5 @@ export const keys = {
   },
   admin: (section: string, filters: object = {}) => ['admin', section, filters] as const,
   sdProgress: (chapter: string, userId: string | null) => ['sd-progress', chapter, userId] as const,
+  sdProgressList: (userId: string | null) => ['sd-progress', 'list', userId] as const,
 };
