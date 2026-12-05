@@ -147,6 +147,15 @@ async def test_disabled_returns_503_without_calling_provider(
     assert provider.calls == []
 
 
+async def test_non_ascii_key_is_502_without_reserving_limit(ai_on, provider, user_client, session):
+    ai_on(AI_API_KEY="sk-ключ-0123456789")
+    q = await question_with_answer(session)
+    r = await user_client.post(f"/api/v1/questions/{q.id}/ai-review", json={"answer": "x"})
+    assert r.status_code == 502 and r.json()["code"] == "ai_unavailable"
+    assert provider.calls == []
+    assert await rows(session) == []
+
+
 async def test_daily_limit_counts_failed_calls_too(ai_on, provider, user_client, session):
     ai_on(AI_DAILY_LIMIT_PER_USER=2)
     q = await question_with_answer(session)
@@ -264,3 +273,29 @@ def test_blocks_to_text_scopes_constructor_with_text_to_the_written_part():
         [{"type": "constructor", "data": {"kind": "sequence", "solution": solution}}], 10_000
     )
     assert "1. Шаг A" in reference and "2.   Шаг B" in reference
+
+
+def test_blocks_to_text_renders_constructor_schema():
+    question = [
+        {
+            "type": "constructor",
+            "data": {
+                "kind": "schema",
+                "mode": "with_text",
+                "prompt": "Разложите",
+                "text_prompt": "Объясните 3NF",
+                "tables": ["users", "posts"],
+                "pieces": [{"id": "a", "text": "user_id"}],
+            },
+        }
+    ]
+    out = blocks_to_text(question, 10_000)
+    assert "database schema" in out and "Объясните 3NF" in out and "user_id" not in out
+    schema = [
+        {"name": "users", "fields": [{"name": "id"}]},
+        {"name": "posts", "fields": [{"name": "id"}, {"name": "user_id", "ref": "users"}]},
+    ]
+    reference = blocks_to_text(
+        [{"type": "constructor", "data": {"kind": "schema", "schema": schema}}], 10_000
+    )
+    assert "users(id); posts(id, user_id -> users)" in reference

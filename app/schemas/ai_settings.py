@@ -9,14 +9,19 @@ from pydantic import BaseModel, Field, field_validator
 MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$"
 
 
+def is_header_safe_key(value: str) -> bool:
+    """Ключ уходит в заголовок ``Authorization``: только печатные ASCII-символы без пробелов."""
+    return value.isascii() and value.isprintable() and not any(ch.isspace() for ch in value)
+
+
 def _clean_key(value: str | None) -> str | None:
     if value is None:
         return None
     value = value.strip()
     if not value:
         return None
-    if any(ch.isspace() for ch in value) or not value.isprintable():
-        raise ValueError("Ключ не должен содержать пробелов и переводов строки")
+    if not is_header_safe_key(value):
+        raise ValueError("Ключ может содержать только латинские буквы, цифры и знаки, без пробелов")
     return value
 
 

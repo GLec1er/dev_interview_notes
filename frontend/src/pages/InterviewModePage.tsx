@@ -13,6 +13,7 @@ import { BitHost } from '../components/ui/BitHost';
 import { bitSay, pickLine } from '../components/ui/bitVoice';
 import {
   BUILD_SILENCE_LINES,
+  SCHEMA_SILENCE_LINES,
   buildQuestionLine,
   INTERVIEW_ROLE,
   markedLine,
@@ -25,7 +26,8 @@ import {
 import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
 import { BuildPanel } from '../components/interview/constructor/BuildPanel';
-import { findSequenceTask, withoutConstructor } from '../components/interview/constructor/sequence';
+import { withoutConstructor } from '../components/interview/constructor/sequence';
+import { findConstructorTask } from '../components/interview/constructor/task';
 import { InterviewResults } from '../components/interview/InterviewResults';
 import { InterviewSetup } from '../components/interview/InterviewSetup';
 import { GradeScale } from '../components/interview/GradeScale';
@@ -98,14 +100,14 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   const card = useInterviewCard(question.id);
   const ai = useAIReviewStatus();
   const hasAnswer = isAnswered(result);
-  const task = useMemo(() => findSequenceTask(question.content), [question.content]);
+  const task = useMemo(() => findConstructorTask(question.content), [question.content]);
   const blocks = useMemo(() => withoutConstructor(question.content ?? []), [question.content]);
 
   // Молчание на вопросе: Бит один раз мягко подталкивает начать
   useEffect(() => {
     if (hasAnswer) return;
     const timer = window.setTimeout(
-      () => (task ? bitSay(pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' }) : bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' })),
+      () => (task ? bitSay(task.kind === 'schema' ? pickLine('silence:schema', SCHEMA_SILENCE_LINES) : pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' }) : bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' })),
       SILENCE_MS,
     );
     return () => window.clearTimeout(timer);
@@ -118,7 +120,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         {question.category?.name && <CategoryChip name={question.category.name} />}
         {task && <Chip size="small" variant="outlined" label="Конструктор" />}
         {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
-        {result?.build?.score !== undefined && <Chip size="small" label={`Сборка: ${result.build.score}/10`} />}
+        {result?.build?.score !== undefined && <Chip size="small" label={`${task?.kind === 'schema' ? 'Схема' : 'Сборка'}: ${result.build.score}/10`} />}
       </Stack>
 
       <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere', mb: 3 }}>
@@ -255,9 +257,9 @@ export const InterviewFlow = ({
   useEffect(() => {
     if (!currentQuestion) return;
     const revisit = isAnswered(session?.results[currentQuestion.id]);
-    const task = findSequenceTask(currentQuestion.content);
+    const task = findConstructorTask(currentQuestion.content);
     const line = task
-      ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text')
+      ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text', task.kind)
       : questionLine(currentIndex, plan.length, currentQuestion, revisit);
     if (startedRef.current && currentIndex === 0) {
       bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
@@ -366,6 +368,7 @@ export const InterviewFlow = ({
 
   const isLast = currentIndex === plan.length - 1;
   const currentResult = session?.results[currentQuestion.id];
+  const currentTask = findConstructorTask(currentQuestion.content);
 
   const aiAvailable = Boolean(ai.data?.enabled) && ai.data!.used_today < ai.data!.daily_limit;
 
@@ -416,7 +419,7 @@ export const InterviewFlow = ({
           </Stack>
         </Box>
         <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
-          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={findSequenceTask(currentQuestion.content)?.mode ?? false} />
+          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={currentTask?.mode ?? false} kind={currentTask?.kind} />
         </Box>
       </Box>
     </Frame>

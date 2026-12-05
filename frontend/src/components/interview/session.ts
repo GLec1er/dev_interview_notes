@@ -1,4 +1,5 @@
 import type { AIReview, MasteryLevel, Question } from '../../types';
+import type { FieldMark, PlacedField } from './constructor/schema';
 import type { PlacedStep, StepMark } from './constructor/sequence';
 
 /** Уровень по вопросу: ставит ИИ, сам кандидат — только если ИИ недоступен. */
@@ -25,10 +26,14 @@ export interface QuestionResult {
 }
 
 export interface BuildResult {
+  /** Алгоритм из шагов: собранный порядок (у схемы пустой). */
   order: PlacedStep[];
+  /** Схема БД: поля по таблицам с внешними ключами. */
+  fields?: PlacedField[];
   /** Балл 0..10 фиксируется первой сдачей: перебором порядок не подобрать. */
   score?: number;
   marks?: StepMark[];
+  fieldMarks?: FieldMark[];
   missing?: string[];
 }
 
@@ -54,7 +59,7 @@ export const scoreOf = (result: QuestionResult | undefined): number | undefined 
 
 /** На вопрос ответили: есть текст, оценка или начатая сборка. */
 export const isAnswered = (result: QuestionResult | undefined) =>
-  Boolean(result?.answer?.trim() || result?.self || result?.build?.order.length);
+  Boolean(result?.answer?.trim() || result?.self || result?.build?.order.length || result?.build?.fields?.length);
 
 export interface InterviewOptions {
   /** 0 — все подходящие вопросы. */
