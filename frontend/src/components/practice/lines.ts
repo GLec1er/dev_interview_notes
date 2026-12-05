@@ -26,7 +26,12 @@ export const runLine = (outcome: RunOutcome, checkLabel = 'Проверить'):
   if (outcome.results.some((r) => r.status === 'error')) {
     return { tone: 'calm', text: 'Где-то исключение. Открой красный тест — там вход и трассировка.' };
   }
-  return outcome.passed === 0
-    ? { tone: 'calm', text: 'Пока мимо. Сверь, что функция возвращает, а не печатает результат.' }
-    : { tone: 'focus', text: `Почти: ${outcome.passed} из ${outcome.total}. Посмотри на упавший тест — обычно это краевой случай.` };
+  if (outcome.passed === 0) {
+    // функция везде вернула None: частая ошибка — print вместо return
+    const allNone = outcome.results.length > 0 && outcome.results.every((r) => r.got === 'null');
+    return allNone
+      ? { tone: 'calm', text: 'Функция возвращает None. Может, там print вместо return?' }
+      : { tone: 'calm', text: 'Пока мимо. Открой первый тест и сравни «Ожидалось» с «Получено».' };
+  }
+  return { tone: 'focus', text: `Почти: ${outcome.passed} из ${outcome.total}. Посмотри на упавший тест — обычно это краевой случай.` };
 };
