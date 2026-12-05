@@ -205,6 +205,7 @@ async def _apply(
             slug=q.slug,
             title=q.title,
             content=build_question_blocks(q),
+            hints=[h.strip() for h in q.hints],
             difficulty=DifficultyQuestionLevel(q.difficulty),
             category_id=categories[q.category].id,
             is_published=q.published,

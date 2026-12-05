@@ -39,6 +39,8 @@ import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
 import { useQuestionAdmin } from './useQuestionAdmin';
 import { bitSay, pickLine } from '../../components/ui/bitVoice';
+import { capLevel, hintsText, MAX_HINTS, withHints } from '../../components/hints/ladder';
+import { hintLine } from '../../components/hints/bitHints';
 import type { Notify, Severity } from './utils';
 
 /** «11 декабря» — дата следующего повторения. Срок — начало дня по Москве, поэтому и день берём московский. */
@@ -95,6 +97,16 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const reveal = () => {
     setRevealed(true);
     bitSay(pickLine('reveal', ['Сверяемся! Что совпало, а что упустил?', 'Открыто. Найди одну мысль, которой не было в твоём ответе.']), 'focus');
+  };
+  // Лестница подсказок перед ответом: только в тренировке, пока ответ скрыт
+  const hints = useMemo(() => (practice.enabled ? (question?.hints ?? []) : []), [practice.enabled, question?.hints]);
+  const [hintsTaken, setHintsTaken] = useState(0);
+  const takeHint = () => {
+    if (hintsTaken >= hints.length) return;
+    const next = hintsTaken + 1;
+    setHintsTaken(next);
+    const line = hintLine(next);
+    bitSay(line.text, line.tone);
   };
 
   const outline = useMemo<RailOutlineItem[]>(() => {
@@ -165,10 +177,14 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
   const handleSetLevel = (next: MasteryLevel | null) => {
     if (!question) return;
     setMastery.mutate(
-      { id: question.id, level: next },
+      { id: question.id, level: next, hints: hintsTaken },
       {
         onSuccess: (data) =>
-          notify(next ? `Отмечено: ${MASTERY_LABEL[next]}${data.next_review_at ? ` · повторим ${reviewDate(data.next_review_at)}` : ''}` : 'Отметка снята'),
+          notify(
+            data.level
+              ? `Отмечено: ${MASTERY_LABEL[data.level]}${hintsTaken ? ` ${withHints(hintsTaken)}` : ''}${data.next_review_at ? ` · повторим ${reviewDate(data.next_review_at)}` : ''}`
+              : 'Отметка снята',
+          ),
         onError: (err) => {
           console.error('Failed to set mastery:', err);
           notify('Ошибка при обновлении статуса', 'error');
@@ -179,8 +195,9 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const handleToggleCompletion = () => {
     if (!question) return;
-    // Пора повторить: «D» подтверждает «Прошёл» заново, а не снимает отметку
-    if (due) return handleSetLevel('passed');
+    // Пора повторить: «D» подтверждает «Прошёл» заново, а не снимает отметку.
+    // С подсказками — тоже через оценку: сервер учтёт их и при двух засчитает «Частично».
+    if (due || (hintsTaken > 0 && !isCompleted)) return handleSetLevel('passed');
     const on = !isCompleted;
     toggleCompleted.mutate(
       { id: question.id, on },
@@ -206,7 +223,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
 
   const goNext = () => nextSlug && navigate(`/questions/${nextSlug}`);
   const handleCompleteAndNext = () => {
-    if (question && due) handleSetLevel('passed');
+    if (question && (due || hintsTaken > 0)) handleSetLevel('passed');
     else if (question && !isCompleted) toggleCompleted.mutate({ id: question.id, on: true });
     goNext();
   };
@@ -218,6 +235,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
       KeyD: question && !(isAuthenticated && !progress.isSuccess) ? handleToggleCompletion : undefined,
       KeyB: question ? handleBookmarkToggle : undefined,
       KeyA: answerHidden ? reveal : undefined,
+      KeyH: answerHidden && hintsTaken < hints.length ? takeHint : undefined,
     },
     Boolean(question),
   );
@@ -363,6 +381,9 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
               onDelete={admin.openAnswerDelete}
               hidden={answerHidden}
               onReveal={reveal}
+              hints={hints}
+              hintsTaken={hintsTaken}
+              onHint={takeHint}
               headerExtra={answers.length > 0 ? practiceSwitch : undefined}
             />
 
@@ -389,6 +410,12 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                   <Typography sx={{ fontWeight: 650 }}>
                     {due ? 'Пора повторить этот вопрос' : level ? `Ваша отметка: ${MASTERY_LABEL[level].toLowerCase()}` : 'Насколько хорошо вы знаете ответ?'}
                   </Typography>
+                  {hintsTaken > 0 && (
+                    <Typography variant="body2" sx={{ color: c.warning, fontWeight: 600 }}>
+                      {`Вы взяли ${hintsText(hintsTaken)}`}
+                      {hintsTaken >= MAX_HINTS ? ' — с планом ответа максимум «Частично».' : ' — «Прошёл» ещё засчитывается.'}
+                    </Typography>
+                  )}
                   <Typography variant="body2" sx={{ color: c.textMuted }}>
                     {due
                       ? `Прошлая отметка: ${MASTERY_LABEL[level ?? 'failed'].toLowerCase()}. Ответьте по памяти и отметьте заново — так знание закрепится.`
@@ -406,7 +433,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                       size="small"
                       variant={!due && level === value ? 'contained' : 'outlined'}
                       aria-pressed={!due && level === value}
-                      disabled={actionProps.completionLoading}
+                      disabled={actionProps.completionLoading || capLevel(value, hintsTaken) !== value}
                       // до срока повторное нажатие снимает отметку; когда пора повторить — ставит оценку заново
                       onClick={() => handleSetLevel(!due && level === value ? null : value)}
                       startIcon={<MasteryIcon level={value} />}
@@ -418,7 +445,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                 </Stack>
                 {nextSlug ? (
                   <Button variant="contained" endIcon={<ArrowForwardIcon />} onClick={level && !due ? goNext : handleCompleteAndNext} disabled={(!level || due) && actionProps.completionLoading}>
-                    {level && !due ? 'Следующий вопрос' : 'Прошёл, дальше'}
+                    {level && !due ? 'Следующий вопрос' : hintsTaken >= MAX_HINTS ? 'Частично, дальше' : 'Прошёл, дальше'}
                   </Button>
                 ) : (
                   <Button variant="contained" component={RouterLink} to="/questions">
@@ -461,6 +488,7 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
               outline={outline}
               activeId={activeSection}
               practice={practice.enabled}
+              hasHints={hints.length > 0}
               onTogglePractice={practice.toggle}
             />
           </Box>

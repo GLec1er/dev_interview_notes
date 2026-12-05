@@ -9,6 +9,9 @@ question:
     customers(id, name, city)
     orders(id, customer_id, amount, created_at)
   lang: text
+hints:
+  - "Распиши `x NOT IN (1, 2, NULL)` как цепочку сравнений через `AND`: чем закончится сравнение с NULL?"
+  - "1. Раскрытие `NOT IN` в `<>` через `AND` и трёхзначная логика: UNKNOWN не даёт TRUE.\n2. Почему запрос с одним NULL в подзапросе возвращает пустой результат.\n3. `NOT EXISTS` и `LEFT JOIN ... IS NULL` проверяют наличие пары и не ломаются.\n4. Симметричная ловушка с NULL слева; как починить `NOT IN` (`WHERE customer_id IS NOT NULL`)."
 answer:
 - p: |
     Если подзапрос в `NOT IN` вернул хотя бы один NULL, условие не может стать TRUE ни для одной строки, и запрос «клиенты без заказов» внезапно возвращает пустой результат. `NOT EXISTS` и `LEFT JOIN ... WHERE o.id IS NULL` проверяют наличие пары, а не сравнивают со списком, поэтому продолжают работать.

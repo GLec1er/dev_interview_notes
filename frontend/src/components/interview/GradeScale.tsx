@@ -4,6 +4,7 @@ import { MASTERY_LABEL, MASTERY_LEVELS, useMasteryColor } from '../ui/masteryLev
 import { radius, useTokens } from '../../theme/tokens';
 import type { ConstructorKind, ConstructorMode, MasteryLevel } from '../../types';
 import { SELF_TO_LEVEL, type QuestionResult, scoreOf, textScoreOf } from './session';
+import { capLevel, HINT_SCORE_CAP, MAX_HINTS } from '../hints/ladder';
 
 /** Что стоит за каждым уровнем: диапазон оценки ИИ и как его заработать. */
 const SCALE: Record<MasteryLevel, { range: string; hint: string }> = {
@@ -91,6 +92,7 @@ export const GradeScale = ({
   aiAvailable,
   build = false,
   kind = 'sequence',
+  hintsTotal = 0,
 }: {
   result: QuestionResult | undefined;
   aiAvailable: boolean;
@@ -98,6 +100,8 @@ export const GradeScale = ({
   build?: false | ConstructorMode;
   /** Вид задания: алгоритм из шагов, схема БД, код или SQL-запрос на тестах (всегда with_text). */
   kind?: ConstructorKind | 'code' | 'sql';
+  /** Сколько подсказок есть у вопроса: показываем цену каждой. */
+  hintsTotal?: number;
 }) => {
   const withText = build === 'with_text';
   const schema = kind === 'schema';
@@ -107,6 +111,9 @@ export const GradeScale = ({
   const color = useMasteryColor();
   const current = result?.self ? SELF_TO_LEVEL[result.self] : null;
   const source = sourceOf(result);
+  const hintsTaken = Math.min(result?.hints ?? 0, MAX_HINTS);
+  // Уровни выше потолка за подсказки недоступны: приглушаем их
+  const capped = (level: MasteryLevel) => !current && hintsTaken > 0 && capLevel(level, hintsTaken) !== level;
 
   return (
     <Stack spacing={2}>
@@ -125,7 +132,7 @@ export const GradeScale = ({
                 sx={{
                   display: 'flex', gap: 1.25, alignItems: 'flex-start', p: 1.25, borderRadius: `${radius.md}px`,
                   border: `1px solid ${active ? fg : 'transparent'}`, bgcolor: active ? bg : 'transparent',
-                  opacity: current && !active ? 0.5 : 1, transition: 'all .3s',
+                  opacity: (current && !active) || capped(level) ? 0.5 : 1, transition: 'all .3s',
                 }}
               >
                 <MasteryIcon level={level} sx={{ fontSize: 18, mt: '1px', color: fg }} />
@@ -152,6 +159,11 @@ export const GradeScale = ({
                 ? 'Оценку поставит ИИ, когда сдадите ответ.'
                 : 'ИИ недоступен — оцените ответ сами под полем ответа.')}
         </Typography>
+        {hintsTaken > 0 && (
+          <Typography variant="caption" component="p" sx={{ mt: 0.5, color: c.warning, fontWeight: 600 }}>
+            {`Подсказки: ${hintsTaken} из ${Math.max(hintsTotal, hintsTaken)} · потолок ${HINT_SCORE_CAP[hintsTaken]}/10`}
+          </Typography>
+        )}
       </Box>
 
       <Box component="section" aria-label="Как отвечать" sx={{ p: 2, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, bgcolor: c.surface }}>
@@ -177,7 +189,9 @@ export const GradeScale = ({
           ))}
         </Box>
         <Typography variant="caption" component="p" sx={{ mt: 1, color: c.textMuted }}>
-          Эталон до сдачи ответа — сразу «Не прошёл».
+          {hintsTotal > 0 && !build
+            ? `Подсказка снижает потолок: до ${HINT_SCORE_CAP[1]}/10, затем до ${HINT_SCORE_CAP[2]}/10. Эталон до сдачи ответа — сразу «Не прошёл».`
+            : 'Эталон до сдачи ответа — сразу «Не прошёл».'}
         </Typography>
       </Box>
     </Stack>

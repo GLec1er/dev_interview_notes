@@ -21,6 +21,9 @@ question:
 - code: "def raises(exc, fn, *a, **kw):\n    try:\n        fn(*a, **kw)\n    except exc:\n        return True\n    return False\n\n\ndef test_default_unchanged():\n    rows = [{\"a\": 1, \"b\": 2}, {\"a\": 3, \"b\": 4}]\n    assert rows_to_csv(rows) == \"a,b\\n1,2\\n3,4\\n\"\n\n\ndef test_quoting_default():\n    out = rows_to_csv([{\"t\": 'x, \"y\"'}])\n    assert out == 't\\n\"x, \"\"y\"\"\"\\n'\n\n\ndef test_none_is_empty():\n    assert rows_to_csv([{\"a\": None, \"b\": 1}]) == \"a,b\\n,1\\n\"\n\n\ndef test_select_order():\n    rows = [{\"a\": 1, \"b\": 2, \"c\": 3}]\n    assert rows_to_csv(rows, [\"c\", \"a\"]) == \"c,a\\n3,1\\n\"\n\n\ndef test_unknown_column():\n    assert raises(KeyError, rows_to_csv, [{\"a\": 1}], [\"zzz\"])\n\n\ndef test_empty_with_columns():\n    assert rows_to_csv([], [\"a\", \"b\"]) == \"a,b\\n\"\n"
   lang: python
 - p: Допишите `columns` и покажите, какие тесты ловят «упрощение» до ручной склейки строк.
+hints:
+  - "Что сломается в выводе, если сериализацию «упростить» до склейки строк через запятую, и как добавить параметр, не тронув старый путь?"
+  - "1. Ветка `columns is None` сохраняет прежнее поведение байт в байт.\n2. Проверка неизвестных колонок до записи — `KeyError`; отсутствующий ключ и `None` дают пустую ячейку.\n3. Сериализация только через `csv.writer`: запятые, кавычки, переводы строк.\n4. Тесты на старое поведение (кавычки, `None`), пустой `rows` с колонками и неизвестную колонку."
 answer:
 - p: |-
     Параметр добавляется веткой `columns is None`, которая оставляет прежний путь без изменений, и проверкой неизвестных колонок до записи; сериализацией по-прежнему занимается `csv.writer`. Главный риск здесь не новый функционал, а тихая регрессия: ассистент «упрощает» код до `','.join(...)`, и ломаются кавычки, `None` и ошибка на опечатке в имени колонки. Ловят это два теста на старое поведение (кавычки и `None`) и тест на неизвестную колонку.

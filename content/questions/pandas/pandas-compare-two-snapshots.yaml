@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
 - p: 'Даны old и new с id типа Int64 и value типа string. id заполнен и уникален в каждом снимке, value может быть NA. Верните id и status: added только в new, removed только в old, changed в обоих с разными value, same в обоих с равными value. Два NA считаются равными. Сортировка по id. Пример old [(1,''a''),(2,NA)], new [(2,NA),(3,''b'')] → (1,removed),(2,same),(3,added); замена ''a'' на ''b'' даёт changed.'
+hints:
+  - "После внешнего соединения NA в колонке нового снимка может означать две разные вещи. Какие, и как узнать, была ли строка вообще?"
+  - "1. `merge(how=\"outer\", on=\"id\")` с `indicator=True`: колонка `_merge` сразу даёт added и removed.\n2. Для строк из обоих снимков сравнение значений, где пара NA считается равной.\n3. Порядок присваивания статусов и `validate=\"one_to_one\"` против дублей ключа.\n4. Сортировка по id, проверка на примере с NA в обоих снимках."
 answer:
 - p: |-
     Соедините снимки `merge(how="outer", on="id", indicator=True, validate="one_to_one")`. Столбец `_merge` сразу даёт `removed` (`left_only`) и `added` (`right_only`), а для `both` сравните значения, считая пару NA равной: равны — `same`, иначе — `changed`.

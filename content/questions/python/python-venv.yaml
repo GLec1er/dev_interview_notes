@@ -5,6 +5,9 @@ difficulty: easy
 companies: []
 question:
   - p: "Что такое venv? Как изолируются зависимости? Чем отличаются pip, poetry, uv?"
+hints:
+  - "Два проекта требуют разные версии одной библиотеки. Где Python ищет установленные пакеты и как можно дать каждому проекту своё место?"
+  - "1. Что такое виртуальное окружение: свой `site-packages` и ссылка на базовый интерпретатор.\n2. Как работает изоляция: `pyvenv.cfg`, `sys.prefix` и `sys.base_prefix`; активация лишь меняет `PATH`.\n3. Фиксация зависимостей: `requirements.txt`, lock-файлы.\n4. pip, poetry, uv: что каждый добавляет (резолвер, lock, управление окружениями, скорость)."
 answer:
   - p: "Виртуальное окружение — это каталог со своим `site-packages` и ссылкой (или копией) на базовый интерпретатор. Каждый проект ставит свои версии библиотек и не конфликтует ни с другими проектами, ни с системным Python. Создаётся командой `python -m venv .venv`; использовать его можно через активацию (`source .venv/bin/activate`) или запуская `.venv/bin/python` напрямую."
   - code: "python -m venv .venv\nsource .venv/bin/activate      # Windows: .venv\\Scripts\\activate\npython -m pip install requests==2.32.3\npython -m pip freeze > requirements.txt\ndeactivate"

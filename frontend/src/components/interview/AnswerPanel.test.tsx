@@ -22,7 +22,7 @@ vi.mock('../../queries/interview', () => ({
 const aiOn: AIReviewStatus = { enabled: true, daily_limit: 30, used_today: 0 } as AIReviewStatus;
 
 /** Панель вместе со шкалой, как на странице: результат живёт в состоянии, как в сессии. */
-const Harness = ({ ai, initial }: { ai: AIReviewStatus | undefined; initial?: QuestionResult }) => {
+const Harness = ({ ai, initial, hints }: { ai: AIReviewStatus | undefined; initial?: QuestionResult; hints?: string[] }) => {
   const [result, setResult] = useState<QuestionResult | undefined>(initial);
   return (
     <>
@@ -35,17 +35,18 @@ const Harness = ({ ai, initial }: { ai: AIReviewStatus | undefined; initial?: Qu
         answerBlocks={[{ type: 'text', data: { text: 'ЭТАЛОН' } } as never]}
         answersLoading={false}
         answersFailed={false}
+        hints={hints}
       />
-      <GradeScale result={result} aiAvailable={Boolean(ai?.enabled)} />
+      <GradeScale result={result} aiAvailable={Boolean(ai?.enabled)} hintsTotal={hints?.length ?? 0} />
     </>
   );
 };
 
-const renderPanel = (ai: AIReviewStatus | undefined, initial?: QuestionResult) =>
+const renderPanel = (ai: AIReviewStatus | undefined, initial?: QuestionResult, hints?: string[]) =>
   render(
     <ThemeProvider>
       <MuiThemeProvider theme={darkTheme}>
-        <Harness ai={ai} initial={initial} />
+        <Harness ai={ai} initial={initial} hints={hints} />
       </MuiThemeProvider>
     </ThemeProvider>,
   );
@@ -103,5 +104,54 @@ describe('AnswerPanel grading', () => {
     reviewState = { isPending: false, isError: true, error: new Error('x') };
     renderPanel(aiOn, { answer: 'x' });
     expect(screen.getByText(/ИИ не смог проверить ответ/)).toBeInTheDocument();
+  });
+});
+
+const HINTS = ['С какой стороны зайти к задаче?', '1. Первый шаг.\n2. Второй шаг.'];
+
+describe('AnswerPanel hint ladder', () => {
+  beforeEach(() => {
+    setMastery.mockReset();
+    reviewMutate.mockReset();
+    reviewState = { isPending: false, isError: false, error: null };
+  });
+
+  it('opens hints one by one and shows the score cap of the next one', () => {
+    renderPanel(aiOn, { answer: '' }, HINTS);
+    fireEvent.click(screen.getByRole('button', { name: 'Подсказка 1 из 2 · потолок 8/10' }));
+    expect(screen.getByText(HINTS[0])).toBeInTheDocument();
+    expect(screen.getByText('Подсказки: 1 из 2 · потолок 8/10')).toBeInTheDocument();
+    // подсказка не стоит вопроса: прогресс не трогаем, пока нет оценки
+    expect(setMastery).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Подсказка 2 из 2 · потолок 6/10' }));
+    expect(screen.getByText('Первый шаг.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Подсказка \d из 2/ })).not.toBeInTheDocument();
+    // эталон по-прежнему доступен как последняя ступень
+    expect(screen.getByRole('button', { name: 'Подсмотреть эталон' })).toBeInTheDocument();
+  });
+
+  it('sends the hint count to the AI check and to the progress', () => {
+    reviewMutate.mockImplementation((_vars, { onSuccess }) =>
+      onSuccess({ score: 8, raw_score: 9, hints: 1, summary: 'ok', strengths: [], gaps: [], mistakes: [] } as unknown as AIReview),
+    );
+    renderPanel(aiOn, { answer: 'мой ответ', hints: 1 }, HINTS);
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+
+    expect(reviewMutate).toHaveBeenCalledWith({ questionId: 'q1', answer: 'мой ответ', hints: 1 }, expect.anything());
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'passed', hints: 1 });
+    expect(screen.getByText('ИИ поставил 9, с подсказкой — 8')).toBeInTheDocument();
+  });
+
+  it('after the answer plan self-assessment tops out at «Частично»', () => {
+    renderPanel({ ...aiOn, enabled: false }, { answer: 'x', hints: 2 }, HINTS);
+    expect(screen.getByRole('button', { name: /Прошёл/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Частично/ }));
+    expect(setMastery).toHaveBeenCalledWith({ id: 'q1', level: 'partial', hints: 2 });
+  });
+
+  it('shows no ladder for a question without hints', () => {
+    renderPanel(aiOn, { answer: '' });
+    expect(screen.queryByRole('button', { name: /Подсказка/ })).not.toBeInTheDocument();
   });
 });

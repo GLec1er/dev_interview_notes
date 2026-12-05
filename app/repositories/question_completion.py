@@ -74,7 +74,12 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
         await self.set_level(user_id, question_id, PASSED)
 
     async def set_level(
-        self, user_id: UUID, question_id: UUID, level: str, now: datetime | None = None
+        self,
+        user_id: UUID,
+        question_id: UUID,
+        level: str,
+        now: datetime | None = None,
+        hints: int = 0,
     ) -> datetime | None:
         """Поставить оценку и назначить следующее повторение; вернуть его срок.
 
@@ -100,7 +105,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 .returning(QuestionCompletion.id)
             )
             if inserted is not None:
-                self._log_attempt(user_id, question_id, level, now)
+                self._log_attempt(user_id, question_id, level, now, hints)
                 return first.next_review_at
             # параллельный запрос успел вставить строку — дальше как с существующей
             row = await self._locked(user_id, question_id)
@@ -112,7 +117,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             return row.next_review_at
         row.level, row.stage, row.next_review_at = nxt.level, nxt.stage, nxt.next_review_at
         row.completed_at = now
-        self._log_attempt(user_id, question_id, level, now)
+        self._log_attempt(user_id, question_id, level, now, hints)
         log.info(f"✅ Вопрос {question_id}: {level}, повторить {nxt.next_review_at:%Y-%m-%d}")
         return nxt.next_review_at
 
@@ -127,9 +132,17 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             .execution_options(populate_existing=True)
         )
 
-    def _log_attempt(self, user_id: UUID, question_id: UUID, level: str, now: datetime) -> None:
+    def _log_attempt(
+        self, user_id: UUID, question_id: UUID, level: str, now: datetime, hints: int = 0
+    ) -> None:
         self.session.add(
-            QuestionAttempt(user_id=user_id, question_id=question_id, level=level, created_at=now)
+            QuestionAttempt(
+                user_id=user_id,
+                question_id=question_id,
+                level=level,
+                hints_used=hints,
+                created_at=now,
+            )
         )
 
     async def unmark_question_complete(
