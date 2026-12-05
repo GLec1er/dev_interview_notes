@@ -48,6 +48,11 @@
   let embedTheme = /^(light|dark)$/.test(qs.get('theme')) ? qs.get('theme') : null;
   window.SD_EMBED = EMBED;
   if (EMBED) document.documentElement.dataset.embed = '1';
+  // Симулятор живёт внутри InterviewBox: страница, открытая напрямую, уходит в раздел /system-design.
+  else if (window.top === window && /^\/sd-lab\//.test(location.pathname)) {
+    const m = location.pathname.match(/\/(ch\d+)\//);
+    location.replace('/system-design' + (m ? '/' + m[1] : ''));
+  }
 
   // ---------- тема: системная, светлая или тёмная ----------
   const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -62,11 +67,8 @@
     // Перевод делает виджет при загрузке страницы, поэтому смена языка перезагружает главу.
     if (m.type === 'sd-lab:lang' && /^(ru|en)$/.test(m.lang) && m.lang !== (qs.get('lang') || 'ru')) { qs.set('lang', m.lang); location.search = qs.toString(); }
   });
-  // Маскота можно спрятать и вернуть в меню оформления.
-  const octo = () => get('sd-octo', '1') === '1';
-  const motion = () => get('sd-octo-motion', '1') === '1';
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  document.documentElement.dataset.octo = octo() ? 'on' : 'off';
+  // Своего маскота у симулятора нет: в InterviewBox есть Бит. data-octo="off" схлопывает колонку маскота в шапке главы (lab.css).
+  document.documentElement.dataset.octo = 'off';
 
   const el = document.querySelector('[data-shell]');
   if (!el) return;
@@ -112,9 +114,6 @@
           <div class="appearance-panel" role="dialog" aria-label="Оформление" hidden>
             <span class="eyebrow">ОФОРМЛЕНИЕ</span>
             <div class="theme-options">${Object.keys(THEMES).map((t) => `<label><input type="radio" name="sd-theme" value="${t}"${t === theme() ? ' checked' : ''}>${ic(I[t])}<span>${THEMES[t]}</span></label>`).join('')}</div>
-            <label class="octo-pref"><input type="checkbox"${octo() ? ' checked' : ''}><span>Показывать Окто</span></label>
-            <label class="octo-pref anim"><input type="checkbox"${motion() ? ' checked' : ''}><span>Анимировать Окто</span></label>
-            ${reduced ? '<p class="octo-note">В системе включено уменьшение движения, Окто стоит на месте.</p>' : ''}
           </div>
         </div>
         <a class="github-link" href="${REPO}" target="_blank" rel="noreferrer" aria-label="Репозиторий GitHub">${ic(I.github)}</a>
@@ -132,14 +131,6 @@
   panel.querySelectorAll('[name="sd-theme"]').forEach((r) => (r.onchange = () => {
     set('sd-theme', r.value); applyTheme(); btn.querySelector('svg').outerHTML = ic(I[r.value]);
   }));
-  panel.querySelector('.octo-pref input').onchange = (e) => window.SD_OCTO(e.target.checked);
-  panel.querySelector('.octo-pref.anim input').onchange = (e) => { set('sd-octo-motion', e.target.checked ? '1' : '0'); octoLive(); };
-  window.SD_OCTO = (on) => {
-    set('sd-octo', on ? '1' : '0');
-    document.documentElement.dataset.octo = on ? 'on' : 'off';
-    panel.querySelector('.octo-pref input').checked = on;
-    octoLive();
-  };
 
   // Язык: перевод на английский делает виджет Google Translate.
   // ponytail: машинный перевод; ручной словарь, если качество терминов не устроит.
@@ -177,26 +168,4 @@
     s.src = 'https://translate.google.com/translate_a/element.js?cb=gtInit';
     document.head.appendChild(s);
   }
-
-  // Маскот Окто: статичный кадр img/octo.webp, а поверх него живая 3D-модель из octo3d.js (three.js лежит в vendor/).
-  // Модель грузится, только когда Окто виден и анимация разрешена; без WebGL или сети остаётся картинка.
-  window.SD_octoHTML = (caption) => {
-    setTimeout(octoLive);
-    return `<aside class="octo"><div class="octo-art"><img src="${root}img/octo.webp" width="240" height="224" alt="Окто, робот-осьминог"><canvas aria-hidden="true"></canvas></div><div class="octo-cap"><span>ОКТО${caption ? ` <i>/</i> ${esc(caption)}` : ''}</span><button type="button" onclick="SD_OCTO(false)" aria-label="Спрятать Окто" title="Спрятать Окто · вернуть в оформлении">×</button></div></aside>`;
-  };
-  let mod = null;
-  function octoLive() {
-    const on = octo() && motion() && !reduced;
-    document.querySelectorAll('.octo-art').forEach((host) => {
-      if (!on) { if (host.octo) { host.octo.stop(); host.octo = null; } return; }
-      if (host.octo || host.dataset.loading) return;
-      host.dataset.loading = '1';
-      (mod = mod || import(new URL('octo3d.js', document.querySelector('script[src$="chapters.js"]').src).href))
-        .then((m) => { if (octo() && motion() && host.isConnected) host.octo = m.mount(host); })
-        .catch(() => {}) // нет WebGL или страница открыта с диска (модули по file:// не грузятся): остаётся картинка
-        .finally(() => delete host.dataset.loading);
-    });
-  }
-  // Смена шага: Окто поднимает щупальца.
-  window.SD_octoCheer = () => document.querySelectorAll('.octo-art').forEach((h) => h.octo && h.octo.cheer());
 })();

@@ -11,7 +11,40 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import DomainValidationError
 from app.db.models.auth import User
 from app.db.models.sd_progress import SdProgress
-from app.schemas.sd_progress import SD_STATE_MAX_BYTES, SdProgressResponse
+from app.schemas.sd_progress import (
+    SD_STATE_MAX_BYTES,
+    SdProgressItem,
+    SdProgressResponse,
+)
+
+
+def _int(v: Any) -> int:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def _done(v: Any) -> int:
+    """Пройденные шаги: число (lab.js в iframe) или {id шага: true} (React-лаба)."""
+    if isinstance(v, dict):
+        return sum(1 for x in v.values() if x is True)
+    return _int(v)
+
+
+async def list_progress(session: AsyncSession, user: User) -> list[SdProgressItem]:
+    """Начатые главы пользователя, свежие сверху. step и done берутся из состояния, которое пишет lab.js."""
+    rows = await session.scalars(
+        select(SdProgress)
+        .where(SdProgress.user_id == user.id)
+        .order_by(SdProgress.updated_at.desc())
+    )
+    return [
+        SdProgressItem(
+            chapter=r.chapter,
+            step=_int(r.state.get("step")),
+            done=_done(r.state.get("done")),
+            updated_at=r.updated_at,
+        )
+        for r in rows
+    ]
 
 
 async def get_progress(session: AsyncSession, user: User, chapter: str) -> SdProgressResponse:

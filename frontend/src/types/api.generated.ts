@@ -1541,6 +1541,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sd-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sd Progress
+         * @description Начатые главы симулятора: шаг и сколько шагов пройдено, свежие сверху
+         */
+        get: operations["list_sd_progress_api_v1_me_sd_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sd-progress/{chapter}": {
         parameters: {
             query?: never;
@@ -5919,6 +5939,34 @@ export interface components {
              */
             quote: string;
         };
+        /**
+         * SdProgressItem
+         * @description Сводка по начатой главе для списка: шаг и сколько шагов пройдено (числа считает сама глава).
+         */
+        SdProgressItem: {
+            /** Chapter */
+            chapter: string;
+            /**
+             * Done
+             * @description Сколько шагов пройдено: state.done — число или {id шага: true}
+             */
+            done: number;
+            /**
+             * Step
+             * @description Открытый шаг, с нуля
+             */
+            step: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** SdProgressListResponse */
+        SdProgressListResponse: {
+            /** Items */
+            items: components["schemas"]["SdProgressItem"][];
+        };
         /** SdProgressRequest */
         SdProgressRequest: {
             /**
@@ -9312,6 +9360,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressResponse"];
+                };
+            };
+        };
+    };
+    list_sd_progress_api_v1_me_sd_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SdProgressListResponse"];
                 };
             };
         };
