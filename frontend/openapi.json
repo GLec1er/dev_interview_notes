@@ -3727,7 +3727,7 @@
     }
   },
   "info": {
-    "description": "API for managing technical interview preparation content",
+    "description": "API для управления заметками собеседований",
     "title": "Interview Notes API",
     "version": "0.1.0"
   },
