@@ -9,6 +9,8 @@ import {
   VisibilityOutlined as RevealIcon,
 } from '@mui/icons-material';
 import { ContentRenderer } from '../../components/ContentRenderer';
+import { HintCards, HintSteps } from '../../components/hints/HintLadder';
+import { HINT_TITLES, hintsText, nextHintCost } from '../../components/hints/ladder';
 import { EmptyState } from '../../components/ui';
 import { layout, radius, useTokens } from '../../theme/tokens';
 import { Kbd } from './QuestionRail';
@@ -31,12 +33,26 @@ interface AnswersSectionProps {
   /** Режим тренировки: ответ скрыт до нажатия «Показать ответ». */
   hidden?: boolean;
   onReveal?: () => void;
+  /** Лестница подсказок перед ответом (только при скрытом ответе). */
+  hints?: string[];
+  hintsTaken?: number;
+  onHint?: () => void;
   /** Элемент справа от заголовка «Ответ» (переключатель тренировки на узких экранах). */
   headerExtra?: ReactNode;
 }
 
-const AnswerGate = ({ onReveal }: { onReveal?: () => void }) => {
+interface AnswerGateProps {
+  onReveal?: () => void;
+  hints: string[];
+  taken: number;
+  onHint?: () => void;
+}
+
+const hotkeySx = { display: { xs: 'none', md: 'inline-flex' }, ml: 1.25, '& kbd': { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.7 } };
+
+const AnswerGate = ({ onReveal, hints, taken, onHint }: AnswerGateProps) => {
   const { c } = useTokens();
+  const left = hints.length - taken;
   return (
     <Box
       sx={{
@@ -50,22 +66,68 @@ const AnswerGate = ({ onReveal }: { onReveal?: () => void }) => {
         ))}
       </Box>
       <Box sx={{ position: 'relative' }}>
-        <Typography sx={{ fontWeight: 650, fontSize: '1.0625rem' }}>Сначала попробуйте ответить сами</Typography>
-        <Typography variant="body2" sx={{ mt: 0.75, mb: 2.5, color: c.textMuted, maxWidth: 420, mx: 'auto' }}>
-          Проговорите ответ вслух или набросайте решение, затем сверьтесь с разбором.
-        </Typography>
-        <Button variant="contained" startIcon={<RevealIcon />} onClick={onReveal} sx={{ minHeight: 42 }}>
-          Показать ответ
-          <Box component="span" sx={{ display: { xs: 'none', md: 'inline-flex' }, ml: 1.25, '& kbd': { bgcolor: 'transparent', color: 'inherit', borderColor: 'currentColor', opacity: 0.7 } }}>
-            <Kbd>A</Kbd>
+        {hints.length > 0 && (
+          <Box sx={{ mb: 2 }}>
+            <HintSteps total={hints.length} taken={taken} />
           </Box>
-        </Button>
+        )}
+        <Typography sx={{ fontWeight: 650, fontSize: '1.0625rem' }}>
+          {taken > 0 ? 'Попробуйте ещё раз с подсказкой' : 'Сначала попробуйте ответить сами'}
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 0.75, mb: 2.5, color: c.textMuted, maxWidth: 440, mx: 'auto' }}>
+          {hints.length > 0 && taken === 0
+            ? 'Проговорите ответ вслух или набросайте решение. Застряли — возьмите подсказку, прежде чем открывать разбор.'
+            : 'Проговорите ответ вслух или набросайте решение, затем сверьтесь с разбором.'}
+        </Typography>
+        {taken > 0 && (
+          <Box sx={{ mb: 2.5, maxWidth: 560, mx: 'auto' }}>
+            <HintCards hints={hints} taken={taken} />
+          </Box>
+        )}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25} justifyContent="center" alignItems="stretch">
+          {left > 0 && (
+            <Button variant="outlined" startIcon={<LightbulbIcon />} onClick={onHint} sx={{ minHeight: 42, bgcolor: c.surface }}>
+              {taken === 0 ? 'Нужна подсказка' : `Ещё подсказка: ${HINT_TITLES[taken].toLowerCase()}`}
+              <Box component="span" sx={hotkeySx}>
+                <Kbd>H</Kbd>
+              </Box>
+            </Button>
+          )}
+          <Button variant="contained" startIcon={<RevealIcon />} onClick={onReveal} sx={{ minHeight: 42 }}>
+            Показать ответ
+            <Box component="span" sx={hotkeySx}>
+              <Kbd>A</Kbd>
+            </Box>
+          </Button>
+        </Stack>
+        {left > 0 && (
+          <Typography variant="caption" component="p" sx={{ mt: 1.25, color: c.textMuted }}>
+            {taken === 0 ? `${hintsText(hints.length)} перед ответом. ` : `Осталась ${hintsText(left)}. `}
+            {nextHintCost(taken)}.
+          </Typography>
+        )}
       </Box>
     </Box>
   );
 };
 
-export const AnswersSection = ({ answers, loadFailed, onRetry, expanded, onToggle, isAdmin, onAdd, onEdit, onDelete, hidden, onReveal, headerExtra }: AnswersSectionProps) => {
+export const AnswersSection = ({
+  answers,
+  loadFailed,
+  onRetry,
+  expanded,
+  onToggle,
+  isAdmin,
+  onAdd,
+  onEdit,
+  onDelete,
+  hidden,
+  onReveal,
+  hints = [],
+  hintsTaken = 0,
+  onHint,
+  headerExtra,
+}: AnswersSectionProps) => {
   const { c } = useTokens();
   const total = answers.length;
 
@@ -109,7 +171,7 @@ export const AnswersSection = ({ answers, loadFailed, onRetry, expanded, onToggl
           Не удалось загрузить ответы. Проверьте соединение и попробуйте ещё раз.
         </Alert>
       ) : total > 0 && hidden ? (
-        <AnswerGate onReveal={onReveal} />
+        <AnswerGate onReveal={onReveal} hints={hints} taken={hintsTaken} onHint={onHint} />
       ) : total === 1 ? (
         <ContentRenderer blocks={answers[0].content} anchorPrefix={answerAnchorPrefix(0)} leadLabel="Коротко" />
       ) : total === 0 ? (

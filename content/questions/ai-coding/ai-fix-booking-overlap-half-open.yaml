@@ -12,6 +12,9 @@ question:
 - code: "def test_back_to_back_is_not_overlap(ns):\n    assert ns[\"overlaps\"](1, 3, 3, 5) is False\n    assert ns[\"overlaps\"](3, 5, 1, 3) is False\n\n\ndef test_partial_overlap(ns):\n    assert ns[\"overlaps\"](1, 4, 3, 6) is True\n    assert ns[\"overlaps\"](3, 6, 1, 4) is True\n\n\ndef test_containment_both_ways(ns):\n    assert ns[\"overlaps\"](1, 10, 3, 5) is True\n    assert ns[\"overlaps\"](3, 5, 1, 10) is True\n\n\ndef test_disjoint(ns):\n    assert ns[\"overlaps\"](1, 2, 5, 6) is False\n\n\ndef test_book_adjacent_allowed_and_overlap_rejected(ns):\n    b = [(1, 3)]\n    ns[\"book\"](b, 3, 5)\n    assert b == [(1, 3), (3, 5)]\n    try:\n        ns[\"book\"](b, 4, 6)\n    except ValueError:\n        pass\n    else:\n        raise AssertionError(\"overlap accepted\")\n    assert b == [(1, 3), (3, 5)]\n"
   lang: python
 - p: 'Критерии: интервалы полуоткрытые `[start, end)`; стык не пересечение; вложенность и частичное пересечение обнаруживаются в обе стороны; неудачная бронь не меняет список.'
+hints:
+  - "Бронь с 1-го по 3-е — это ночи 1-го и 2-го. Входит ли конец интервала в бронь и как это должно отразиться в сравнениях?"
+  - "1. Модель полуоткрытых интервалов `[start, end)`: конец не принадлежит брони.\n2. Одно симметричное условие пересечения со строгими неравенствами вместо перебора случаев.\n3. Тесты в обе стороны: стык, частичное пересечение, вложение, раздельные интервалы.\n4. Проверить, что `book` по-прежнему отвергает пустой интервал и использует то же условие."
 answer:
 - p: '**Кратко (20 секунд).** Для полуоткрытых интервалов `[start, end)` пересечение проверяется строгими неравенствами: `a_start < b_end and b_start < a_end`. Это одно симметричное условие, которое покрывает частичные пересечения и вложенность в обе стороны, без перебора случаев, и не считает стык «выезд 3-го — заезд 3-го» конфликтом.'
 - h: Почему это ломается

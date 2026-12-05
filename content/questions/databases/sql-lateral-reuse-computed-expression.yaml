@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
 - p: В order_lines(id, qty, unit_price, discount_pct) нужно вывести чистую сумму строки net = qty * unit_price * (100 - discount_pct) / 100 (округлённую до копеек), класс суммы (large от 500, medium от 150, иначе small), оставить только строки с net > 100 и отсортировать по net по убыванию. Выражение должно быть записано один раз, без копирования в SELECT, WHERE и ORDER BY.
+hints:
+  - "Почему алиас из `SELECT` не виден в `WHERE` и в какой части запроса надо дать выражению имя, чтобы оно было доступно везде?"
+  - "1. Логический порядок: `WHERE` выполняется раньше `SELECT`.\n2. `CROSS JOIN LATERAL (SELECT выражение AS net)` — имя на уровне `FROM`, одна строка, число строк не меняется.\n3. Второй LATERAL для класса суммы на основе `net`.\n4. Использовать `net` в `WHERE`, `SELECT` и `ORDER BY`, округление до копеек."
 answer:
 - p: "Алиас из SELECT не виден в WHERE: по логическому порядку WHERE выполняется раньше SELECT. Подзапрос `CROSS JOIN LATERAL (SELECT выражение AS net) n` даёт вычисленному значению имя на уровне FROM, и оно видно в WHERE, SELECT, ORDER BY и в следующем LATERAL — например, в классификации по `n.net`. Формула записана ровно один раз."
 - h: Почему алиас из SELECT не работает
