@@ -131,6 +131,8 @@ export const FollowUpThread = ({ reviewId, mainScore, reviewedAnswer, entries, a
               {answered.length + 1}. {open.question}
             </Typography>
             <TextField
+              // новое поле на каждое уточнение: состояние фокуса прошлого не переносится
+              key={answered.length}
               label="Ответ на уточнение"
               placeholder="Коротко, как ответили бы вслух"
               multiline
@@ -139,7 +141,7 @@ export const FollowUpThread = ({ reviewId, mainScore, reviewedAnswer, entries, a
               fullWidth
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              disabled={mutation.isPending}
+              slotProps={{ input: { readOnly: mutation.isPending } }}
               error={draft.length > ANSWER_MAX}
               helperText={draft.length > ANSWER_MAX ? `${draft.length} / ${ANSWER_MAX} — сократите ответ` : undefined}
             />
