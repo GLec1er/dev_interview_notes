@@ -1,0 +1,68 @@
+slug: infra-container-namespaces-cgroups
+title: "Что такое контейнер на уровне ядра Linux: namespaces и cgroups"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Что на самом деле представляет собой контейнер? Какие механизмы ядра Linux его создают и чем контейнер отличается от виртуальной машины?"
+hints:
+  - "Запусти `ps aux` на хосте, где работает контейнер, и поищи там процесс своего приложения. Что это говорит о том, где он на самом деле выполняется?"
+  - "1. Контейнер — обычный процесс хоста с особым окружением.\n2. Namespaces: что именно изолирует каждый (pid, net, mnt, uts, ipc, user, cgroup).\n3. cgroups: лимиты и учёт CPU, памяти, IO, числа процессов.\n4. Отличие от VM: общее ядро, скорость старта, граница безопасности."
+answer:
+  - p: "Контейнер — это обычный процесс (или группа процессов) хоста, которому ядро Linux показывает «урезанный» мир. **Namespaces** определяют, что процесс видит: свои PID, сетевые интерфейсы, точки монтирования, hostname. **cgroups** определяют, сколько ресурсов он может потребить: CPU, память, IO, число процессов. Плюс корневая файловая система из образа. Своего ядра у контейнера нет, в отличие от виртуальной машины: все контейнеры делят ядро хоста."
+  - h: "Namespaces: что видит процесс"
+  - p: |
+      Каждый тип namespace изолирует один вид глобальных ресурсов ядра:
+
+      | Namespace | Изолирует | Эффект в контейнере |
+      |---|---|---|
+      | pid | номера процессов | приложение видит себя PID 1 |
+      | net | интерфейсы, маршруты, порты | свой `eth0` и свой `localhost` |
+      | mnt | точки монтирования | своя корневая ФС из образа |
+      | uts | hostname | `hostname` = id контейнера |
+      | ipc | System V IPC, POSIX-очереди | нет общей shm с хостом |
+      | user | UID/GID | root внутри ≠ root снаружи (rootless) |
+      | cgroup | вид дерева cgroups | видит только свою ветку |
+  - p: "Namespace создаётся системными вызовами `clone()` или `unshare()` с флагами `CLONE_NEWPID`, `CLONE_NEWNET` и т.д., а `setns()` позволяет войти в существующий: именно так работает `docker exec` и `nsenter`. Список namespaces процесса виден в `/proc/<pid>/ns/`."
+  - h: "cgroups: сколько ресурсов можно взять"
+  - p: "Control groups v2 — единое дерево в `/sys/fs/cgroup`, где у каждой группы есть файлы-контроллеры: `memory.max` (жёсткий лимит памяти, при превышении приходит OOM killer), `cpu.max` (квота CPU, например `50000 100000` = полъядра), `pids.max` (защита от fork-бомбы), `io.max`. Docker флагами `--memory`, `--cpus`, `--pids-limit` просто пишет значения в эти файлы. Kubernetes `requests/limits` транслируются туда же. Кроме лимитов cgroups дают учёт: `memory.current`, `cpu.stat` с полем `nr_throttled`."
+  - diagram: |
+      flowchart TB
+        K["Ядро Linux хоста"]
+        K --> A["Процесс nginx<br/>netns A, pidns A"]
+        K --> B["Процесс gunicorn<br/>netns B, pidns B"]
+        K --> C["Процесс sshd<br/>namespaces хоста"]
+        A --> CA["cgroup A<br/>memory.max = 256M"]
+        B --> CB["cgroup B<br/>cpu.max = 1 ядро"]
+    caption: "Контейнеры — процессы одного ядра: namespaces задают видимость, cgroups — лимиты."
+  - h: "Как это потрогать руками"
+  - code: |
+      # «контейнер» без Docker: новый PID и mount namespace
+      sudo unshare --pid --fork --mount-proc bash
+      ps aux            # внутри только bash и ps, bash имеет PID 1
+
+      # на хосте: процесс контейнера виден как обычный
+      docker run -d --name web --memory 256m nginx
+      PID=$(docker inspect -f '{{.State.Pid}}' web)
+      ls -l /proc/$PID/ns/                     # ссылки на его namespaces
+      cat /proc/$PID/cgroup                    # путь его cgroup
+      sudo nsenter -t $PID -n ip addr          # войти только в его сетевой ns
+    lang: bash
+  - h: "Контейнер против виртуальной машины"
+  - p: |
+      | | Контейнер | VM |
+      |---|---|---|
+      | Ядро | общее с хостом | своё гостевое |
+      | Старт | миллисекунды | секунды–минуты |
+      | Накладные расходы | почти нет | гипервизор, память гостя |
+      | Изоляция | граница — syscalls ядра | граница — гипервизор |
+      | Другая ОС | нет (только Linux на Linux) | да |
+  - p: "Отсюда практические следствия: уязвимость ядра потенциально затрагивает все контейнеры хоста, поэтому для недоверенного кода используют gVisor, Kata Containers или Firecracker (микро-VM). Docker Desktop на macOS и Windows запускает Linux-VM, а контейнеры уже внутри неё."
+  - warning: "Изоляция не полная: `/proc/meminfo` и `nproc` внутри контейнера показывают ресурсы хоста, а не лимиты cgroup. Старые JVM, `multiprocessing.cpu_count()` и gunicorn с `workers = 2 * cpu + 1` видят 64 ядра хоста и плодят воркеры, которые потом упираются в лимит памяти. Читайте `/sys/fs/cgroup/cpu.max` или задавайте число воркеров явно; в Python 3.13 есть `os.process_cpu_count()`, учитывающий affinity, но не квоту cgroup."
+  - info: "Ещё два слоя безопасности поверх namespaces: **capabilities** (root в контейнере по умолчанию лишён, например, `CAP_SYS_ADMIN`) и **seccomp**-профиль, запрещающий опасные системные вызовы. Флаг `--privileged` снимает почти все ограничения — фактически это root на хосте."
+  - p: "Уточняющие вопросы интервьюера: почему `docker exec` видит процессы контейнера, а не хоста (входит в его pid namespace через `setns`); чем cgroups v1 отличается от v2 (одно дерево вместо отдельной иерархии на контроллер); что такое rootless-контейнеры и как user namespace мапит UID; почему контейнер с Linux нельзя нативно запустить на ядре Windows."
+sources:
+  - https://man7.org/linux/man-pages/man7/namespaces.7.html
+  - https://man7.org/linux/man-pages/man7/cgroups.7.html
+  - https://docs.kernel.org/admin-guide/cgroup-v2.html
+  - https://docs.docker.com/engine/security/

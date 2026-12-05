@@ -1,0 +1,73 @@
+slug: infra-mtls
+title: "Что такое mTLS и как его эксплуатировать между сервисами?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Чем mutual TLS отличается от обычного TLS? Где его применяют, как устроена ротация сертификатов и что меняется, если TLS терминируется на балансировщике или в sidecar сервис-меша?"
+hints:
+  - "В обычном TLS клиент проверяет сервер. Подумай, что нужно добавить в рукопожатие, чтобы и сервер мог криптографически узнать, кто к нему пришёл."
+  - "1. Что добавляется в рукопожатие: `CertificateRequest`, сертификат клиента, `CertificateVerify`.\n2. Где это полезно: сервис-сервис, zero trust, партнёрские API.\n3. Эксплуатация: свой CA, короткие сроки, автоматическая ротация.\n4. Где терминируется TLS и как идентичность доходит до приложения."
+answer:
+  - p: "В mTLS обе стороны предъявляют сертификаты: сервер просит у клиента сертификат, клиент его отправляет и доказывает владение ключом подписью. Сервер проверяет его по своему (обычно внутреннему) CA и получает идентичность клиента из сертификата. Это аутентификация на транспортном уровне без паролей и токенов: её используют между микросервисами, в сервис-мешах (Istio, Linkerd) и для партнёрских интеграций. Главная сложность — не протокол, а выпуск и ротация сертификатов."
+  - h: "Что меняется в рукопожатии"
+  - diagram: |
+      sequenceDiagram
+        participant C as Сервис A
+        participant S as Сервис B
+        C->>S: ClientHello
+        S->>C: ServerHello, Certificate
+        S->>C: CertificateRequest (список CA)
+        C->>S: Certificate клиента
+        C->>S: CertificateVerify (подпись ключом)
+        S->>C: Finished
+        Note over S: проверка по внутреннему CA,<br/>идентичность из SAN
+    caption: "Сервер дополнительно требует сертификат клиента и проверяет его так же, как клиент проверяет сервер."
+  - p: "Идентичность обычно кладут в SAN: DNS-имя сервиса или URI в стиле SPIFFE (`spiffe://prod/ns/payments/sa/api`). Дальше сервис или прокси авторизует: «к `/internal/refunds` пускать только `payments`». Аутентификация — это mTLS, авторизация — отдельное правило поверх неё."
+  - h: "Где терминируется TLS"
+  - p: |
+      | Схема | Кто проверяет клиента | Что видит приложение |
+      |---|---|---|
+      | В приложении | само приложение | сертификат напрямую |
+      | На балансировщике | LB/ingress | заголовок от LB |
+      | Sidecar меша | Envoy рядом с подом | plaintext на localhost |
+  - p: "Если TLS заканчивается на nginx или ingress, приложение не видит сертификат и узнаёт идентичность из заголовка, который проставил прокси (например, `X-Client-Cert-Subject`). Тогда приложение обязано принимать трафик **только** от прокси, а прокси — затирать такой заголовок у входящих запросов, иначе его подделают. В сервис-меше sidecar делает mTLS прозрачно: код ходит по `http://payments`, а между подами трафик уже зашифрован и аутентифицирован."
+  - code: |
+      server {
+          listen 443 ssl;
+          ssl_certificate         /etc/nginx/tls/server-fullchain.pem;
+          ssl_certificate_key     /etc/nginx/tls/server.key;
+          ssl_client_certificate  /etc/nginx/tls/internal-ca.pem;  # кому доверяем
+          ssl_verify_client       on;                               # без серта — 400
+          location / {
+              proxy_set_header X-Client-DN $ssl_client_s_dn;        # затираем чужое
+              proxy_pass http://app;
+          }
+      }
+    lang: text
+  - p: "В Python серверная сторона mTLS — это контекст с обязательной проверкой клиента; клиентская — контекст с загруженной парой «сертификат + ключ»:"
+  - code: |
+      import ssl
+
+      server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+      server.verify_mode = ssl.CERT_REQUIRED      # требовать сертификат клиента
+      # server.load_verify_locations("internal-ca.pem")
+      # server.load_cert_chain("server-fullchain.pem", "server.key")
+
+      client = ssl.create_default_context()       # проверяет сервер
+      # client.load_verify_locations("internal-ca.pem")
+      # client.load_cert_chain("client.pem", "client.key")
+      print(server.verify_mode.name, client.verify_mode.name)
+    lang: python
+    runnable: true
+    expect: "CERT_REQUIRED CERT_REQUIRED"
+  - h: "Ротация"
+  - p: "Сертификаты для mTLS делают короткоживущими (часы или дни): тогда отзыв почти не нужен, утёкший ключ быстро протухает. Это возможно только при полной автоматизации: cert-manager, SPIRE, Vault PKI или встроенный CA меша выпускают и подкладывают новые сертификаты, а сервис перечитывает их без рестарта. Смена самого CA делается в два шага: сначала во все trust store добавляют новый корень рядом со старым, потом начинают выпускать листовые от нового, и только затем убирают старый."
+  - warning: "Типичные аварии: истёк корневой или промежуточный сертификат внутреннего CA (о нём никто не помнил, он был «на 10 лет»), приложение читает сертификат один раз при старте и после ротации продолжает отдавать старый, часы на хосте разъехались и `notBefore` нового сертификата «в будущем»."
+  - info: "Уточняющие вопросы интервьюера: чем mTLS лучше API-ключа между сервисами и чем хуже; как передать идентичность клиента приложению после терминации на LB; почему балансировщик L4 (TCP passthrough) не мешает mTLS, а L7 — мешает; как отлаживать `alert certificate required` (`openssl s_client -cert client.pem -key client.key`)."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc8446#section-4.3.2
+  - https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_verify_client
+  - https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/
+  - https://istio.io/latest/docs/concepts/security/
+  - https://docs.python.org/3/library/ssl.html#ssl.SSLContext.verify_mode

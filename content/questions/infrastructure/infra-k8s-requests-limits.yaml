@@ -1,0 +1,54 @@
+slug: infra-k8s-requests-limits
+title: "Requests и limits в Kubernetes: OOMKilled, CPU throttling и классы QoS"
+category: infrastructure
+difficulty: hard
+companies: []
+question:
+  - p: "Чем requests отличаются от limits для CPU и памяти? Сервис на графике потребляет в среднем 20% CPU от лимита, но p99 латентности скачет до сотен миллисекунд, а воркер с pandas периодически умирает с `OOMKilled`. Объясните оба симптома."
+hints:
+  - "Сравни, что ядро может сделать с процессом, который хочет больше CPU, и с процессом, который хочет больше памяти. Одно можно «отложить», другое нельзя."
+  - "1. Requests — для планировщика и гарантированной доли, limits — потолок в cgroup.\n2. CPU — сжимаемый ресурс: CFS quota и throttling в пределах периода 100 мс.\n3. Память — несжимаемый: превышение лимита → OOM killer, exit 137.\n4. QoS-классы, порядок вытеснения и практика: memory limit = request, осторожно с CPU limit."
+answer:
+  - p: "**Requests** — сколько ресурса под гарантированно получит: по ним планировщик выбирает узел, и сумма requests на узле не превышает его allocatable. **Limits** — жёсткий потолок, который kubelet записывает в cgroup контейнера. CPU — ресурс сжимаемый: при превышении лимита процесс не убивают, а **троттлят** — CFS не даёт ему работать до конца периода в 100 мс, отсюда скачки латентности при низкой средней загрузке. Память несжимаема: превысил `limits.memory` — ядро убивает процесс (**OOMKilled**, код выхода 137)."
+  - h: "Как requests и limits попадают в ядро"
+  - p: |
+      | Параметр | Куда транслируется | Эффект |
+      |---|---|---|
+      | `requests.cpu: 500m` | `cpu.weight` | доля при конкуренции + планирование |
+      | `limits.cpu: 1` | `cpu.max = 100000 100000` | не больше 100 мс CPU за 100 мс |
+      | `requests.memory` | только планирование | влияет на вытеснение |
+      | `limits.memory: 1Gi` | `memory.max` | превышение → OOM kill |
+  - h: "Почему троттлинг бьёт по латентности"
+  - p: "Лимит `1` CPU означает квоту 100 мс процессорного времени на каждый период 100 мс, суммарно по всем потокам контейнера. Многопоточный процесс (gunicorn с потоками, numpy с BLAS, GC в JVM) сжигает квоту за первые 25 мс периода на четырёх ядрах, а затем стоит 75 мс. Средняя загрузка за минуту низкая, но отдельный запрос, которому нужно 200 мс CPU, растягивается. Посчитаем время выполнения запроса, которому нужно 200 мс CPU в 4 потоках:"
+  - code: |
+      def wall_time(cpu_ms, threads, quota_ms, period_ms=100):
+          t, left = 0.0, cpu_ms
+          while left > quota_ms:          # квоты периода не хватает: ждём следующий
+              left -= quota_ms
+              t += period_ms
+          return t + left / threads
+
+      for cpus in (None, 2, 1, 0.5):
+          quota = float("inf") if cpus is None else cpus * 100
+          print(f"limit={cpus}: {wall_time(200, 4, quota):g} ms")
+    lang: python
+    runnable: true
+    expect: "limit=None: 50 ms\nlimit=2: 50 ms\nlimit=1: 125 ms\nlimit=0.5: 312.5 ms"
+  - p: "Диагностика: в `/sys/fs/cgroup/cpu.stat` контейнера смотрите `nr_throttled` и `throttled_usec`, в Prometheus — `container_cpu_cfs_throttled_periods_total / container_cpu_cfs_periods_total`. Доля throttled-периодов выше нескольких процентов при «низком» CPU — верный признак."
+  - h: "Память и OOMKilled"
+  - p: "В лимит памяти cgroup входят RSS процесса, его page cache (вытесняемый) и tmpfs, включая `emptyDir` с `medium: Memory`. Когда ядро не может освободить кэш, срабатывает OOM killer внутри cgroup: `kubectl describe pod` показывает `Last State: Terminated, Reason: OOMKilled, Exit Code: 137`. Для pandas-воркера типичные причины — чтение файла целиком вместо чанков, промежуточные копии DataFrame (`merge`, `apply` создают новые объекты), фрагментация аллокатора, при которой RSS не возвращается системе. Лечат профилированием пикового потребления, чанками, `dtype` поменьше и лимитом по реальному пику, а не по среднему."
+  - diagram: |
+      flowchart TB
+        Q["Узел под давлением памяти"] --> BE["1. BestEffort<br/>нет requests/limits"]
+        BE --> BU["2. Burstable<br/>usage выше request"]
+        BU --> G["3. Guaranteed<br/>requests = limits"]
+    caption: "Порядок вытеснения kubelet при нехватке памяти на узле: первыми уходят поды без гарантий."
+  - h: "Классы QoS и практика"
+  - p: "- **Guaranteed**: requests = limits для CPU и памяти во всех контейнерах. Вытесняются последними; со static CPU manager могут получить выделенные ядра.\n- **Burstable**: requests заданы, limits больше или не заданы. Большинство сервисов.\n- **BestEffort**: ничего не задано. Первые кандидаты на вытеснение.\n\nРаспространённая рекомендация: **память** — `limits = requests` (предсказуемо, без внезапного вытеснения соседями), **CPU** — `requests` по реальному потреблению, а limit не ставить или ставить с запасом, чтобы не ловить троттлинг. Свободные циклы узла всё равно делятся пропорционально `cpu.weight`, то есть requests. Аргумент за CPU limits — шумные соседи и предсказуемость в мультитенантных кластерах."
+  - warning: "Внутри контейнера `os.cpu_count()` возвращает число ядер узла, а не лимит. Gunicorn с `workers = 2 * cpu_count() + 1` на узле с 32 ядрами запустит 65 воркеров в поде с лимитом 1 CPU и 1 ГиБ памяти: гарантированный троттлинг и OOMKilled. Число воркеров задавайте явно через переменную окружения, согласованную с limits."
+  - info: "Уточняющие вопросы интервьюера: что будет, если сумма limits на узле больше его памяти (overcommit, вытеснение при давлении); чем OOMKilled контейнера отличается от Evicted пода; что такое LimitRange и ResourceQuota; как подобрать requests (VPA в режиме рекомендаций, p95 потребления за неделю)."
+sources:
+  - https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/
+  - https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
+  - https://docs.kernel.org/scheduler/sched-bwc.html

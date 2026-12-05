@@ -1,0 +1,83 @@
+slug: infra-ephemeral-port-exhaustion
+title: "Сервис пишет «Cannot assign requested address»: как разобраться с исчерпанием эфемерных портов?"
+category: infrastructure
+difficulty: hard
+companies: []
+question:
+  - p: "Под нагрузкой воркер, который на каждое событие делает HTTP-запрос во внутренний сервис, начинает падать с `OSError: [Errno 99] Cannot assign requested address`. CPU и память в норме, сервис-получатель жив. Как вы будете искать причину и что исправите?"
+hints:
+  - "Ошибка возникает до того, как пакет ушёл в сеть: ядру не из чего собрать новое соединение. Какой ресурс расходуется на каждое исходящее соединение?"
+  - "1. Что такое эфемерный порт и почему ограничение действует на пару «источник — назначение».\n2. Как TIME_WAIT удерживает порты и откуда потолок новых соединений в секунду.\n3. Диагностика: `ss -s`, подсчёт TIME_WAIT по адресу, `ip_local_port_range`.\n4. Исправление: переиспользование соединений; затем `tcp_tw_reuse`, диапазон портов, больше адресов."
+answer:
+  - p: "`EADDRNOTAVAIL` при `connect()` означает, что ядру не хватило свободного локального порта для нового соединения к этому `IP:порт`. Каждое исходящее TCP-соединение занимает эфемерный порт (по умолчанию 32768–60999, около 28 тысяч), а после закрытия порт ещё 60 секунд держится в TIME_WAIT. Код, который открывает новое соединение на каждый запрос, упирается в потолок около 470 соединений в секунду к одному адресу. Лечится переиспользованием соединений (keep-alive, пул), а настройки ядра лишь поднимают потолок."
+  - h: "Почему кончаются порты"
+  - p: "Соединение уникально по 4-tuple. Если назначение одно (`10.0.2.9:8080`) и исходный IP один, меняться может только локальный порт. Значит, одновременно (включая TIME_WAIT) к этому назначению может существовать не больше соединений, чем портов в диапазоне. К другому назначению порты считаются заново, поэтому проблема бьёт по «горячим» адресам: внутренний сервис за одним VIP, база, Redis, upstream за nginx, NAT-шлюз с одним внешним IP."
+  - code: |
+      low, high = 32768, 60999          # net.ipv4.ip_local_port_range по умолчанию
+      ports = high - low + 1
+      time_wait_seconds = 60
+
+      print("портов:", ports)
+      print("новых соединений в секунду к одному адресу:", ports // time_wait_seconds)
+      print("с диапазоном 1024-65535:", (65535 - 1024 + 1) // time_wait_seconds)
+    lang: python
+    runnable: true
+    expect: "портов: 28232\nновых соединений в секунду к одному адресу: 470\nс диапазоном 1024-65535: 1075"
+  - h: "Диагностика"
+  - code: |
+      ss -s                                         # всего сокетов, сколько timewait
+      ss -tan state time-wait | awk 'NR>1 {print $4}' | sort | uniq -c | sort -rn | head
+      ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c   # распределение состояний
+      sysctl net.ipv4.ip_local_port_range net.ipv4.tcp_tw_reuse
+      nstat -az | grep -i -E 'TcpActiveOpens|TcpExtTW'   # темп новых соединений
+    lang: bash
+  - p: |-
+      Что ищем в выводе:
+
+      | Наблюдение | Вывод |
+      |---|---|
+      | Десятки тысяч TIME_WAIT к одному `IP:порт` | новое соединение на каждый запрос |
+      | Много ESTAB к одному адресу | пул слишком большой или утечка |
+      | Много CLOSE_WAIT | код не закрывает соединения |
+      | В контейнере, но в `ss` хоста пусто | смотреть в namespace пода |
+  - diagram: |
+      flowchart TB
+        A["Errno 99 при connect()"] --> B["ss: TIME_WAIT по адресам"]
+        B -->|"тысячи к одному адресу"| C["Новое соединение на запрос"]
+        C --> D["Включить keep-alive / пул"]
+        B -->|"ESTAB растёт без предела"| E["Утечка: не закрываются ответы"]
+        D --> F["Если мало: tw_reuse,<br/>шире диапазон, больше IP"]
+    caption: "Сначала устраняем причину в коде, потом поднимаем потолок ядра."
+  - h: "Исправление"
+  - p: "Типичная причина в Python — `requests.get(...)` или `httpx.get(...)` в цикле: каждый вызов создаёт новый клиент и новое TCP-соединение (плюс TLS-рукопожатие). Один `Session`/`Client` на процесс держит пул keep-alive соединений, и тысячи запросов идут через десяток сокетов."
+  - code: |
+      import httpx
+
+      # плохо: новое соединение (и TLS) на каждое событие
+      def handle_bad(event):
+          return httpx.post("http://billing:8080/charge", json=event)
+
+      # хорошо: один клиент на процесс, пул keep-alive соединений
+      client = httpx.Client(
+          base_url="http://billing:8080",
+          limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+          timeout=httpx.Timeout(5.0, connect=2.0),
+      )
+
+      def handle(event):
+          return client.post("/charge", json=event)
+    lang: python
+  - p: |-
+      Если соединений действительно нужно много:
+      - `net.ipv4.tcp_tw_reuse = 1` — исходящие соединения могут брать порт из TIME_WAIT (нужны TCP timestamps, они включены по умолчанию).
+      - Расширить `net.ipv4.ip_local_port_range`, например до `1024 65535`, исключив порты своих сервисов через `ip_local_reserved_ports`.
+      - Добавить исходные IP или адреса назначения: у nginx `proxy_bind` по нескольким адресам, несколько IP на NAT-шлюзе, несколько VIP.
+      - В nginx включить `keepalive` в `upstream` и `proxy_http_version 1.1` с пустым `Connection`, иначе он закрывает соединение к upstream после каждого запроса.
+  - warning: "Не путайте с `Too many open files` (кончились дескрипторы, лечится `ulimit -n`) и с `Connection refused` (сервис не слушает). И не включайте `tcp_tw_recycle`: его удалили из Linux 4.12, он ломал клиентов за NAT. На облачных NAT-шлюзах (AWS NAT Gateway, Cloud NAT) есть свой лимит портов на пару «внешний IP — назначение», и там ошибка выглядит как таймауты, а не Errno 99."
+  - info: "Уточняющие вопросы интервьюера: почему проблема на клиенте, а не на сервере; почему у сервера не кончаются порты при 100 тысячах клиентов; как `SO_REUSEADDR` и `IP_BIND_ADDRESS_NO_PORT` влияют на выбор порта; как найти этот же эффект в Kubernetes, где весь трафик пода к сервису идёт через один ClusterIP."
+sources:
+  - https://docs.kernel.org/networking/ip-sysctl.html
+  - https://man7.org/linux/man-pages/man2/connect.2.html
+  - https://www.python-httpx.org/advanced/clients/
+  - https://nginx.org/en/docs/http/ngx_http_upstream_module.html#keepalive
+  - https://blog.cloudflare.com/how-to-stop-running-out-of-ephemeral-ports-and-start-to-love-long-lived-connections/

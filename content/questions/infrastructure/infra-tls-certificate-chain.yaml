@@ -1,0 +1,71 @@
+slug: infra-tls-certificate-chain
+title: "Как работает цепочка доверия сертификатов и почему «в браузере работает, а в curl нет»?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Как клиент решает, что сертификату сервера можно доверять? Что такое промежуточный сертификат, SAN и почему сервис может открываться в браузере, но падать в Python или curl с ошибкой проверки сертификата?"
+hints:
+  - "Подумай, откуда у клиента вообще берётся список тех, кому он доверяет, и сколько сертификатов должен прислать сервер, чтобы клиент дошёл до этого списка."
+  - "1. Корневые CA в хранилище ОС или библиотеки, промежуточные CA, листовой сертификат.\n2. Что проверяется: подписи по цепочке, срок, имя в SAN, назначение и отзыв.\n3. Типичная поломка: сервер не отдаёт промежуточный сертификат.\n4. Как диагностировать (`openssl s_client`) и как автоматизировать выпуск (ACME)."
+answer:
+  - p: "Клиент доверяет небольшому набору корневых сертификатов (trust store ОС, браузера или пакета `certifi`). Сервер присылает свой листовой сертификат и промежуточные, клиент строит цепочку «лист → промежуточный → корень», проверяя подпись каждого звена, сроки действия и совпадение имени хоста с SAN. Если сервер забыл отдать промежуточный сертификат, браузер часто «достраивает» цепочку сам (кэш, AIA), а curl и Python — нет, отсюда «в браузере работает»."
+  - h: "Из чего состоит цепочка"
+  - diagram: |
+      flowchart TB
+        R["Корневой CA<br/>есть в trust store клиента"]
+        I["Промежуточный CA<br/>подписан корнем"]
+        L["Лист: api.example.com<br/>подписан промежуточным"]
+        R -->|подписал| I
+        I -->|подписал| L
+        S["Сервер отдаёт: лист + промежуточный"] -.-> L
+    caption: "Корень сервер не отправляет: он уже есть у клиента. Промежуточный отправлять обязан."
+  - p: "Корневые ключи CA хранятся офлайн, поэтому повседневно сертификаты подписывает промежуточный CA. Сервер должен отдать **fullchain**: свой сертификат и все промежуточные. Корень присылать бессмысленно: доверие к нему определяется не тем, что его прислали, а тем, что он лежит в хранилище клиента."
+  - h: "Что проверяет клиент"
+  - p: |
+      | Проверка | Что сравнивается | Ошибка при провале |
+      |---|---|---|
+      | Подписи | каждое звено подписано следующим | unable to get local issuer |
+      | Срок | `notBefore` ≤ сейчас ≤ `notAfter` | certificate has expired |
+      | Имя | хост есть в SAN | hostname mismatch |
+      | Назначение | `extendedKeyUsage: serverAuth` | unsupported purpose |
+      | Отзыв | OCSP/CRL (не все клиенты) | revoked |
+  - p: "Имя хоста сверяется с расширением **Subject Alternative Name**; поле CN современные клиенты игнорируют. Wildcard `*.example.com` покрывает ровно один уровень: `api.example.com` — да, `example.com` и `a.b.example.com` — нет."
+  - h: "Диагностика"
+  - code: |
+      # что отдаёт сервер: сколько сертификатов в цепочке и чем заканчивается проверка
+      openssl s_client -connect api.example.com:443 -servername api.example.com \
+        -showcerts </dev/null | grep -E 's:|i:|Verify return code'
+      # сроки и SAN листового сертификата
+      openssl s_client -connect api.example.com:443 -servername api.example.com \
+        </dev/null 2>/dev/null | openssl x509 -noout -dates -ext subjectAltName
+    lang: bash
+  - code: |
+      Certificate chain
+       0 s:CN = api.example.com
+         i:C = US, O = Let's Encrypt, CN = R11
+      Verify return code: 21 (unable to verify the first certificate)
+    lang: text
+  - p: "Одна запись в цепочке и код 21 — классический признак того, что в конфиге nginx указан `cert.pem` вместо `fullchain.pem`. Мониторинг срока удобно считать от поля `notAfter`; в Python для этого есть готовый парсер формата OpenSSL:"
+  - code: |
+      import ssl
+
+      issued = ssl.cert_time_to_seconds("Sep  1 00:00:00 2026 GMT")
+      expires = ssl.cert_time_to_seconds("Nov 30 00:00:00 2026 GMT")
+      now = ssl.cert_time_to_seconds("Nov 16 00:00:00 2026 GMT")
+      print("validity days:", (expires - issued) // 86400)
+      print("days left:", (expires - now) // 86400)
+      print("renew now:", (expires - now) < 30 * 86400)
+    lang: python
+    runnable: true
+    expect: "validity days: 90\ndays left: 14\nrenew now: True"
+  - h: "Выпуск и продление"
+  - p: "Let's Encrypt выдаёт сертификаты на 90 дней по протоколу ACME: клиент (certbot, cert-manager в Kubernetes, встроенный ACME в Caddy или Traefik) доказывает владение доменом через HTTP-01 (файл по `/.well-known/acme-challenge/`) или DNS-01 (TXT-запись; нужен для wildcard). Короткий срок — сознательное решение: продление должно быть автоматическим, а не ежегодным ручным ритуалом, о котором все забывают."
+  - warning: "Python `requests` берёт корни не из системы, а из пакета `certifi`. Корпоративный CA, добавленный в ОС, он не увидит: нужен `REQUESTS_CA_BUNDLE` или `verify=/path/ca.pem`. И никогда не «чините» ошибку через `verify=False` — это отключает защиту от MITM целиком."
+  - info: "Уточняющие вопросы интервьюера: зачем промежуточные CA, если можно подписывать корнем; что такое OCSP stapling и почему отзыв на практике работает плохо; как устроен Certificate Transparency; как вы узнаете об истечении сертификата заранее (метрика `notAfter` в blackbox exporter, алерт за 14–21 день)."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc5280
+  - https://www.rfc-editor.org/rfc/rfc8555
+  - https://letsencrypt.org/docs/challenge-types/
+  - https://www.openssl.org/docs/man3.0/man1/openssl-s_client.html
+  - https://requests.readthedocs.io/en/latest/user/advanced/#ssl-cert-verification

@@ -1,0 +1,56 @@
+slug: infra-dns-record-types
+title: "Какие типы DNS-записей бывают и для чего каждый?"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Перечислите основные типы DNS-записей: A, AAAA, CNAME, MX, TXT, NS, SOA, SRV, PTR. Почему нельзя поставить CNAME на корень домена `example.com`?"
+hints:
+  - "Разбей записи на группы по вопросу, на который они отвечают: «какой адрес», «какое другое имя», «кто отвечает за зону», «куда слать почту»."
+  - "1. Адреса: A и AAAA; псевдонимы: CNAME.\n2. Служебные записи зоны: NS и SOA.\n3. Сервисы и метаданные: MX, SRV, TXT (SPF, верификация), PTR для обратной зоны.\n4. Почему CNAME не уживается с другими записями и что делают вместо него на apex."
+answer:
+  - p: "A и AAAA связывают имя с IPv4- и IPv6-адресом. CNAME говорит «это имя — псевдоним другого», и резолвер продолжает поиск по целевому имени. NS и SOA описывают саму зону: кто за неё отвечает и её служебные параметры. MX указывает почтовые серверы, SRV — хост и порт сервиса, TXT хранит произвольный текст (SPF, DKIM, проверки владения доменом), PTR — обратное соответствие IP → имя. CNAME нельзя ставить на корень зоны, потому что там обязательно есть NS и SOA, а CNAME не может соседствовать с другими записями."
+  - h: "Основные записи"
+  - p: |-
+      | Тип | Отвечает на вопрос | Пример значения |
+      |---|---|---|
+      | A / AAAA | какой IPv4 / IPv6 | `203.0.113.10` |
+      | CNAME | чей это псевдоним | `app.eu.cdn.net.` |
+      | NS | кто авторитетен для зоны | `ns1.provider.net.` |
+      | SOA | параметры зоны | serial, refresh, minimum |
+      | MX | куда слать почту | `10 mx1.example.com.` |
+      | TXT | произвольный текст | `v=spf1 include:...` |
+      | SRV | хост и порт сервиса | `10 5 5060 sip.example.com.` |
+      | PTR | имя по IP | `host.example.com.` |
+  - h: "Подробнее о неочевидных"
+  - p: |-
+      - **CNAME** удобен, чтобы указать на хост, адрес которого меняется у провайдера (CDN, балансировщик облака): `www CNAME my-lb-123.eu-west-1.elb.amazonaws.com.`. Цепочка CNAME стоит лишних запросов, если резолвер не вернул её целиком.
+      - **SOA** содержит серийный номер зоны (по нему вторичные серверы понимают, что пора обновиться) и поле `minimum`, которое сейчас задаёт TTL отрицательных ответов (NXDOMAIN).
+      - **SRV** (`_service._proto.name`) возвращает приоритет, вес, порт и хост. Им пользуются Kubernetes (`_http._tcp.my-svc.ns.svc.cluster.local`), SIP, XMPP, LDAP, MongoDB (`mongodb+srv://`).
+      - **PTR** живёт в специальной зоне `in-addr.arpa` (IPv4) или `ip6.arpa`, где октеты адреса записаны в обратном порядке. Её контролирует владелец IP-блока, а не владелец домена. Почтовые серверы проверяют PTR отправителя.
+  - code: |
+      import ipaddress
+
+      print(ipaddress.ip_address("192.0.2.10").reverse_pointer)
+      print(ipaddress.ip_address("2001:db8::1").reverse_pointer[:24] + "...")
+    lang: python
+    runnable: true
+    expect: "10.2.0.192.in-addr.arpa\n1.0.0.0.0.0.0.0.0.0.0.0...."
+  - code: |
+      dig example.com A +short
+      dig example.com MX +short
+      dig example.com TXT +short
+      dig _https._tcp.example.com SRV +short
+      dig -x 192.0.2.10 +short        # PTR: обратный запрос
+      dig example.com NS +short ; dig example.com SOA +short
+    lang: bash
+  - h: "CNAME на корне домена"
+  - p: "Правило RFC: если у имени есть CNAME, других записей у него быть не должно — иначе резолвер не знает, отвечать ли своими записями или идти по псевдониму. У корня зоны (apex, `example.com`) всегда есть SOA и NS, поэтому CNAME туда поставить нельзя. А направить корень на балансировщик облака или CDN хочется. Решения: «плоский» CNAME у DNS-провайдера (ALIAS / ANAME у многих провайдеров, Alias-запись Route 53, CNAME flattening у Cloudflare) — провайдер сам резолвит цель и отдаёт A-записи; либо новые типы SVCB/HTTPS, которые разрешены на apex."
+  - warning: "Частая ошибка: поставить CNAME на имя, у которого уже есть MX или TXT (например, на поддомен с верификацией почты) — часть провайдеров молча отбросит одну из записей, и сломается почта или проверка домена. Вторая ошибка — забытая точка в конце в файле зоны: `mx1.example.com` без точки превращается в `mx1.example.com.example.com.`."
+  - info: "Уточняющие вопросы интервьюера: чем NS-запись в родительской зоне отличается от NS в самой зоне и зачем glue; что такое CAA и зачем она удостоверяющему центру; почему MX не может указывать на CNAME; как работает запись HTTPS (SVCB) и что она даёт браузеру."
+sources:
+  - https://datatracker.ietf.org/doc/html/rfc1035
+  - https://datatracker.ietf.org/doc/html/rfc2181#section-10.1
+  - https://datatracker.ietf.org/doc/html/rfc2782
+  - https://datatracker.ietf.org/doc/html/rfc9460
+  - https://docs.python.org/3/library/ipaddress.html

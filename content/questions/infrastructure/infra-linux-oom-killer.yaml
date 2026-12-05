@@ -1,0 +1,67 @@
+slug: infra-linux-oom-killer
+title: "Как работает OOM killer и как понять, что процесс убил он?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Воркер обработки данных периодически исчезает без трейсбека в логах, а супервизор пишет «killed by signal 9». Что такое OOM killer, как он выбирает жертву и как это подтвердить и исправить?"
+hints:
+  - "Ни одной строчки ошибки от самого приложения и сигнал 9: подумай, кто в системе может прислать такой сигнал без предупреждения и где он оставляет следы."
+  - "1. Почему память может «кончиться» внезапно: overcommit и ленивое выделение страниц.\n2. Как ядро выбирает жертву: `oom_score`, `oom_score_adj`.\n3. Глобальный OOM и OOM в cgroup (контейнер, под): где смотреть следы.\n4. Что делать: найти пик потребления, лимиты, обработка порциями."
+answer:
+  - p: "OOM killer — механизм ядра, который срабатывает, когда память нельзя получить ни из свободной, ни вытеснением кеша, ни свопом. Ядро выбирает процесс с наибольшим `oom_score` (в основном — кто занимает больше всего памяти, с поправкой `oom_score_adj`) и убивает его SIGKILL. Приложение не успевает ничего записать, поэтому следы ищут не в его логах, а в журнале ядра (`dmesg`, `journalctl -k`) или в статусе контейнера (`OOMKilled`)."
+  - h: "Почему память кончается внезапно"
+  - p: "Linux по умолчанию разрешает overcommit (`vm.overcommit_memory=0`): `malloc` и `mmap` почти всегда возвращают успех, а физические страницы выделяются при первой записи. Процесс может «получить» больше памяти, чем есть, и узнать о нехватке только в момент, когда коснётся страницы. Вернуть ошибку на этом этапе уже некому, поэтому ядро освобождает память убийством. Отключение overcommit (`=2`) даёт честные `ENOMEM`, но ломает программы, которые резервируют большие адресные пространства."
+  - h: "Как выбирается жертва"
+  - p: "Ядро считает «вес» каждого процесса: RSS + своп + таблицы страниц, нормированные на объём доступной памяти (0–1000), и прибавляет `oom_score_adj` (от −1000 до 1000). Значение −1000 полностью защищает процесс; так помечают sshd и критичные демоны. Kubernetes выставляет `oom_score_adj` по QoS-классу пода: Guaranteed почти защищены, BestEffort убиваются первыми."
+  - code: |
+      procs = {   # имя: (rss_mb, oom_score_adj)
+          "postgres": (3000, -900),
+          "etl-worker": (5200, 0),
+          "api": (1200, 0),
+          "sidecar": (300, 1000),
+      }
+      total_mb = 8000
+
+      def badness(rss_mb, adj):
+          # упрощённо как в ядре: доля памяти в тысячных + поправка
+          return rss_mb * 1000 // total_mb + adj
+
+      scores = {name: badness(*v) for name, v in procs.items()}
+      for name, score in sorted(scores.items(), key=lambda kv: -kv[1]):
+          print(f"{name:<11}{score}")
+      print("victim:", max(scores, key=scores.get))
+    lang: python
+    runnable: true
+    expect: "sidecar    1037\netl-worker 650\napi        150\npostgres   -525\nvictim: sidecar"
+  - p: "Маленький сайдкар с `oom_score_adj=1000` умрёт первым, хотя основной потребитель — ETL-воркер. Если памяти не хватит и после этого, следующим будет воркер. Базу с поправкой −900 ядро почти не трогает."
+  - h: "Глобальный OOM и OOM в cgroup"
+  - diagram: |
+      flowchart TB
+        A["Процесс трогает новую страницу"] --> B["Лимит cgroup memory.max<br/>превышен?"]
+        B -->|да| C["Вытеснить кеш cgroup"]
+        C -->|не помогло| D["OOM внутри cgroup:<br/>убит процесс контейнера"]
+        B -->|нет| E["Свободной RAM на узле<br/>не хватает?"]
+        E -->|да| F["Кеш, своп, затем<br/>глобальный OOM"]
+        E -->|нет| G["Страница выделена"]
+    caption: "В контейнере чаще срабатывает лимит cgroup, а не нехватка памяти на всём узле."
+  - p: "В контейнерах обычно срабатывает лимит cgroup: Docker показывает `\"OOMKilled\": true` в `docker inspect`, Kubernetes — `Last State: Terminated, Reason: OOMKilled, Exit Code: 137` (128 + 9). Глобальный OOM виден в журнале ядра узла."
+  - code: |
+      dmesg -T | grep -iE 'out of memory|oom-kill|killed process'
+      journalctl -k --since today | grep -i oom
+      cat /proc/$PID/oom_score /proc/$PID/oom_score_adj
+      kubectl describe pod etl-worker-7d9f | grep -A3 'Last State'
+    lang: bash
+  - code: |
+      Memory cgroup out of memory: Killed process 4121 (python) total-vm:6120408kB,
+        anon-rss:5230112kB, file-rss:0kB, shmem-rss:0kB, UID:1000 oom_score_adj:0
+    lang: text
+  - h: "Как чинить"
+  - p: "- Найти пик: `memory_profiler`, `tracemalloc`, метрика RSS контейнера во времени. Частые виновники — чтение всего файла в pandas, `fetchall()` по большой таблице, накопление результатов в списке.\n- Обрабатывать порциями: курсор на стороне сервера, `chunksize`, стриминг, генераторы.\n- Задать честные лимиты и requests, чтобы процесс не приходил на узел, где памяти нет.\n- Ограничить параллелизм: 8 воркеров по 2 ГБ не помещаются в лимит 8 ГБ."
+  - warning: "Поднять лимит памяти — это часто лишь отсрочка: если потребление растёт с объёмом данных, через месяц OOM вернётся. А защищать свой сервис через `oom_score_adj=-1000` без лимитов опасно: при нехватке ядро начнёт убивать соседей, включая системные демоны."
+  - info: "Уточняющие вопросы интервьюера: почему код выхода 137 и как отличить OOM от обычного `kill -9`; учитывается ли page cache в лимите cgroup; что такое `memory.high` в cgroup v2 и чем мягкое торможение лучше убийства; почему Python-процесс не возвращает память ОС после освобождения объектов."
+sources:
+  - https://man7.org/linux/man-pages/man5/proc_pid_oom_score_adj.5.html
+  - https://www.kernel.org/doc/html/latest/mm/overcommit-accounting.html
+  - https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html
+  - https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/

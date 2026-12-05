@@ -1,0 +1,70 @@
+slug: infra-systemd-basics
+title: "Как запустить сервис под systemd и посмотреть его логи?"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Что такое systemd и unit-файл? Как описать свой сервис, чтобы он стартовал при загрузке и перезапускался после падения, и как посмотреть его статус и логи?"
+hints:
+  - "Представь, что `python app.py` надо запускать на сервере без терминала: кто его поднимет после перезагрузки, перезапустит после падения и куда денется его вывод?"
+  - "1. Что делает systemd: PID 1, юниты, зависимости.\n2. Секции unit-файла: `[Unit]`, `[Service]`, `[Install]`; `ExecStart`, `User`, `Restart`.\n3. Команды: `daemon-reload`, `enable --now`, `status`, `restart`.\n4. Логи в journald и `journalctl -u`."
+answer:
+  - p: "systemd — система инициализации большинства дистрибутивов Linux: она работает как PID 1, запускает и останавливает сервисы, следит за ними и собирает их вывод в журнал (journald). Свой сервис описывают unit-файлом `/etc/systemd/system/<имя>.service`: команда запуска, пользователь, политика перезапуска и когда стартовать. Управляют им через `systemctl`, логи читают через `journalctl -u <имя>`."
+  - h: "Unit-файл"
+  - code: |
+      # /etc/systemd/system/api.service
+      [Unit]
+      Description=InterviewBox API
+      After=network-online.target postgresql.service
+      Wants=network-online.target
+
+      [Service]
+      User=app
+      WorkingDirectory=/srv/api
+      EnvironmentFile=/etc/api/env
+      ExecStart=/srv/api/.venv/bin/gunicorn app.main:app -w 4 -b 127.0.0.1:8000
+      Restart=on-failure
+      RestartSec=5
+      TimeoutStopSec=30
+      LimitNOFILE=65536
+
+      [Install]
+      WantedBy=multi-user.target
+    lang: text
+  - p: "- `[Unit]` — описание и порядок: `After=` задаёт только очерёдность запуска, а `Wants=`/`Requires=` — зависимость (без них `After=` ничего не запускает).\n- `[Service]` — как запускать: `ExecStart` с абсолютным путём, пользователь, переменные окружения, перезапуск, лимиты. По умолчанию `Type=simple`: процесс не должен уходить в фон сам, systemd следит за ним напрямую.\n- `[Install]` — к какой цели (target) привязать сервис при `enable`: `multi-user.target` — обычная загрузка сервера."
+  - h: "Жизненный цикл"
+  - diagram: |
+      stateDiagram-v2
+        [*] --> inactive
+        inactive --> activating: systemctl start
+        activating --> active: процесс запущен
+        active --> deactivating: systemctl stop
+        deactivating --> inactive: вышел до TimeoutStopSec
+        active --> failed: упал
+        failed --> activating: Restart=on-failure
+    caption: "При Restart=on-failure упавший сервис через RestartSec снова запускается."
+  - h: "Команды на каждый день"
+  - code: |
+      sudo systemctl daemon-reload          # перечитать unit-файлы после правки
+      sudo systemctl enable --now api       # автозапуск при загрузке + запустить сейчас
+      systemctl status api                  # состояние, PID, последние строки лога
+      sudo systemctl restart api
+      systemctl list-units --failed         # что сейчас упало
+      journalctl -u api -f                  # логи сервиса в реальном времени
+      journalctl -u api --since "1 hour ago" -p err   # только ошибки за час
+      journalctl -u api -b                  # с последней загрузки
+    lang: bash
+  - p: |-
+      | Restart= | Когда перезапускать |
+      |---|---|
+      | `no` | никогда (по умолчанию) |
+      | `on-failure` | ненулевой код, сигнал, таймаут |
+      | `always` | всегда, даже после выхода с 0 |
+  - p: "Stdout и stderr сервиса systemd сам отправляет в journald, поэтому приложению достаточно писать в stdout, без своих файлов логов и ротации. Чтобы журнал переживал перезагрузку, нужен каталог `/var/log/journal` (`Storage=persistent`), размер ограничивают `SystemMaxUse=` в `journald.conf`."
+  - warning: "Если сервис падает сразу после старта, systemd перезапускает его, пока не сработает `StartLimitBurst` (по умолчанию 5 запусков за 10 секунд), а потом оставляет в `failed` и больше не пытается. В `systemctl status` это видно как «start request repeated too quickly». Причину ищут в `journalctl -u api -n 50`, а счётчик сбрасывают `systemctl reset-failed api`."
+  - info: "Уточняющие вопросы интервьюера: как systemd останавливает сервис (SIGTERM, ожидание `TimeoutStopSec`, затем SIGKILL всей cgroup); чем `Type=notify` лучше `simple` для сервиса с долгим стартом; как переопределить настройку пакетного юнита (`systemctl edit` создаёт drop-in в `.d/override.conf`); что такое timer-юниты как замена cron."
+sources:
+  - https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html
+  - https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html
+  - https://www.freedesktop.org/software/systemd/man/latest/journalctl.html
+  - https://www.freedesktop.org/software/systemd/man/latest/systemctl.html
