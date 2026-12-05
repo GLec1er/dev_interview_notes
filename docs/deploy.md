@@ -13,9 +13,9 @@
    - распаковывает архив с фронтом в `.web-dist/` и сверяет `build-sha` с выкатываемым коммитом. Образ `web` собирается из этой готовой сборки (`WEB_DIST=prebuilt`), без Node. Прошлая сборка остаётся в `.web-dist/prev` на случай отката;
    - снимает и проверяет бэкап базы (`~/backups/predeploy/`, хранятся последние 5);
    - переключает код на этот коммит и собирает образы. Старая версия продолжает работать;
-   - запускает job `migrations`: миграции и импорт контента;
+   - запускает job `migrations`: миграции, импорт контента и синхронизация списка источников вакансий (`python -m app.scripts.jobs_sources`, добавляет только новые компании и не трогает правки из админки);
    - если сборка или миграции упали, возвращает код на прошлый коммит и ничего не переключает;
-   - выполняет `up -d --no-deps` для `db`, `api` и `web` (без повторного запуска `migrations`) и проверяет `/health/ready` внутри сети и снаружи через Caddy.
+   - выполняет `up -d --no-deps` для `db`, `api`, `web` и `jobs-worker` (без повторного запуска `migrations`) и проверяет `/health/ready` внутри сети и снаружи через Caddy.
 
 Если после переключения проверка не прошла, скрипт пишет, какой бэкап восстановить и какой коммит вернуть. Базу автоматически он не откатывает никогда.
 
@@ -83,6 +83,28 @@ PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
 ```
 Скрипт печатает шаги с отметками времени. После этого `deploy/deploy.sh` лежит на месте, и дальше выкатывает GitHub Actions. Проверить его можно так: Actions → Deploy → Run workflow. На том же коммите скрипт ответит `already at …, nothing to do`.
 
+## Сбор вакансий (`jobs-worker`)
+Отдельный контейнер из образа `api`, команда `python -m app.scripts.jobs_worker`. Наружу не смотрит, ходит только в базу и на карьерные сайты компаний.
+- Раз в минуту берёт запуск из очереди (кнопка «Собрать всё» в админке → «Сбор вакансий»), раз в 12 часов сам ставит плановый.
+- Полный сбор идёт несколько минут; одновременно выполняется один. Зависший дольше `JOBS_RUN_TIMEOUT_MINUTES` помечается ошибкой.
+- Логи: `docker compose -f docker-compose.prod.yml logs -f jobs-worker`.
+
+Переменные `.env` (все необязательные):
+
+| Переменная | По умолчанию | Что делает |
+|---|---|---|
+| `JOBS_COLLECT_INTERVAL_HOURS` | `12` | период планового сбора |
+| `JOBS_COLLECT_WORKERS` | `8` | параллельных запросов к источникам |
+| `JOBS_WORKER_POLL_SECONDS` | `60` | как часто воркер смотрит очередь |
+| `JOBS_RUN_TIMEOUT_MINUTES` | `120` | после этого запуск считается зависшим |
+| `JOBS_SCHEDULE_ENABLED` | `true` | `false` — только ручные запуски из админки |
+
+**Первый деплой с воркером.** Выкат запускает `deploy/deploy.sh` из уже лежащей на сервере версии, а в ней `jobs-worker` в списке сервисов ещё нет. Поэтому после первого выката воркер может не подняться. Тогда один раз на сервере:
+```bash
+docker compose -f docker-compose.prod.yml up -d jobs-worker
+```
+Со следующего деплоя он перезапускается сам.
+
 ## Ночной бэкап
 На проде бэкап делает скрипт вне репозитория, `/home/deploy/bin/interviewbox-backup.sh`. Деплой его не трогает.
 - Cron пользователя `deploy` запускает его в 03:30.
@@ -98,7 +120,7 @@ PROJECT_DIR="$PWD" bash /tmp/deploy.sh "$(git rev-parse origin/main)"
    ```bash
    set -a; . ./.env; set +a
    C="docker compose -f docker-compose.prod.yml"
-   $C stop api web
+   $C stop api web jobs-worker
    $C exec -T db dropdb -U "$DB_USER" "$DB_NAME"
    $C exec -T db createdb -U "$DB_USER" "$DB_NAME"
    $C exec -T db pg_restore -U "$DB_USER" -d "$DB_NAME" --no-owner < ~/backups/predeploy/<файл>.dump

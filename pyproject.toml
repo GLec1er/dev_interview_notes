@@ -62,6 +62,8 @@ ignore = ["E501", "B008", "UP017", "B904", "E712", "UP042", "UP046", "UP035"]
 "tests/*" = ["B011"]
 "app/db/models/*" = ["F821"]  # forward refs в Mapped["..."]
 "app/core/configs/__init__.py" = ["E402"]
+# перенесённый код сбора VacPar: стиль исходного проекта (однострочные if, лямбды в таблице FETCHERS)
+"app/services/jobs/vacpar/*" = ["E701", "E702", "E731", "E741", "B023"]
 
 [tool.mypy]
 python_version = "3.12"

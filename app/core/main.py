@@ -27,6 +27,7 @@ from app.routers.billing import router as billing_router
 from app.routers.category import router as category_router
 from app.routers.companies import router as companies_router
 from app.routers.home import router as home_router
+from app.routers.jobs import router as jobs_router
 from app.routers.mfa import router as mfa_router
 from app.routers.mock_interviews import router as mock_interviews_router
 from app.routers.progress import router as progress_router
@@ -59,6 +60,7 @@ ROUTERS = (
     study_router,
     ai_review_router,
     billing_router,
+    jobs_router,
     mock_interviews_router,
     roadmap_router,
     auth_router,

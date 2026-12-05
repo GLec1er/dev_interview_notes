@@ -281,6 +281,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Overview
+         * @description Сбор вакансий: источники, расписание, последние запуски
+         */
+        get: operations["admin_overview_api_v1_admin_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Start Run
+         * @description Запустить сбор (все включённые источники или выбранные). Сбор выполняет сервис jobs-worker в течение минуты; повторный запрос вернёт ещё не начатый запуск
+         */
+        post: operations["admin_start_run_api_v1_admin_jobs_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Get Run
+         * @description Запуск сбора: статус и статистика
+         */
+        get: operations["admin_get_run_api_v1_admin_jobs_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Sources
+         * @description Источники вакансий. Сначала — с ошибкой последней проверки
+         */
+        get: operations["admin_sources_api_v1_admin_jobs_sources_get"];
+        put?: never;
+        /**
+         * Admin Create Source
+         * @description Добавить компанию: площадка и идентификатор из адреса страницы вакансий
+         */
+        post: operations["admin_create_source_api_v1_admin_jobs_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/jobs/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Admin Update Source
+         * @description Включить/выключить источник, поправить площадку, идентификатор, название
+         */
+        patch: operations["admin_update_source_api_v1_admin_jobs_sources__source_id__patch"];
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -927,6 +1031,226 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Jobs
+         * @description Лента вакансий, собранных на сервере. По умолчанию — открытые, без скрытых, по убыванию score. `match` — совпадение с основным резюме.
+         */
+        get: operations["list_jobs_api_v1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Applications
+         * @description Трекер откликов (без очереди). active — в работе, closed — отказ и завершённые
+         */
+        get: operations["list_applications_api_v1_jobs_applications_get"];
+        put?: never;
+        /**
+         * Create Application
+         * @description Добавить вакансию в трекер или очередь: из ленты (`posting_id`) или с другого сайта (`url`, `company`, `title`). Очередь ограничена дневным лимитом
+         */
+        post: operations["create_application_api_v1_jobs_applications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/applications/{application_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Application
+         * @description Удалить запись из трекера или очереди
+         */
+        delete: operations["delete_application_api_v1_jobs_applications__application_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Application
+         * @description Этап, даты, заметки, версия резюме. Смена этапа пишется в историю
+         */
+        patch: operations["update_application_api_v1_jobs_applications__application_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/jobs/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jobs Meta
+         * @description Компании для фильтра, число открытых вакансий, время последнего сбора
+         */
+        get: operations["jobs_meta_api_v1_jobs_meta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/postings/{posting_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description Вакансия целиком: описание, сигналы визы и релокации, совпадение с каждым резюме
+         */
+        get: operations["get_job_api_v1_jobs_postings__posting_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/postings/{posting_id}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hide Job
+         * @description Скрыть вакансию из ленты
+         */
+        post: operations["hide_job_api_v1_jobs_postings__posting_id__hide_post"];
+        /**
+         * Unhide Job
+         * @description Вернуть скрытую вакансию в ленту
+         */
+        delete: operations["unhide_job_api_v1_jobs_postings__posting_id__hide_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Queue
+         * @description Очередь откликов: вакансии, отобранные для отправки, и дневной лимит
+         */
+        get: operations["get_queue_api_v1_jobs_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/queue/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fill Queue
+         * @description Добрать в очередь лучшие вакансии по фильтрам ленты до дневного лимита
+         */
+        post: operations["fill_queue_api_v1_jobs_queue_fill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/resumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Resumes
+         * @description Версии резюме; основная — первой
+         */
+        get: operations["list_resumes_api_v1_jobs_resumes_get"];
+        put?: never;
+        /**
+         * Create Resume
+         * @description Добавить версию резюме (текст). Первая версия становится основной
+         */
+        post: operations["create_resume_api_v1_jobs_resumes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/resumes/{resume_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Resume
+         * @description Удалить версию резюме. Если она была основной, основной станет последняя изменённая
+         */
+        delete: operations["delete_resume_api_v1_jobs_resumes__resume_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Resume
+         * @description Изменить название или текст, сделать основной
+         */
+        patch: operations["update_resume_api_v1_jobs_resumes__resume_id__patch"];
         trace?: never;
     };
     "/api/v1/me/access": {
@@ -2375,6 +2699,106 @@ export interface components {
              */
             question_id: string;
         };
+        /**
+         * ApplicationCreate
+         * @description Из ленты — ``posting_id``; вакансия с другого сайта — ``url``, ``company``, ``title``.
+         */
+        ApplicationCreate: {
+            /** Company */
+            company?: string | null;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Posting Id */
+            posting_id?: string | null;
+            /** Resume Id */
+            resume_id?: string | null;
+            /**
+             * Stage
+             * @default planned
+             * @enum {string}
+             */
+            stage: "queued" | "planned" | "applied";
+            /** Title */
+            title?: string | null;
+            /** Url */
+            url?: string | null;
+        };
+        /** ApplicationOut */
+        ApplicationOut: {
+            /** Applied On */
+            applied_on: string | null;
+            /** Apply Url */
+            apply_url?: string | null;
+            /** Company */
+            company: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** History */
+            history: components["schemas"]["HistoryEntry"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Location */
+            location: string;
+            match?: components["schemas"]["JobMatch"] | null;
+            /** Next Contact On */
+            next_contact_on: string | null;
+            /** Notes */
+            notes: string;
+            /**
+             * Posting Closed
+             * @default false
+             */
+            posting_closed: boolean;
+            /** Posting Id */
+            posting_id: string | null;
+            /** Queued On */
+            queued_on: string | null;
+            /** Resume Id */
+            resume_id: string | null;
+            /** Score */
+            score?: number | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed";
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string;
+        };
+        /** ApplicationUpdate */
+        ApplicationUpdate: {
+            /** Applied On */
+            applied_on?: string | null;
+            /** Next Contact On */
+            next_contact_on?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Resume Id */
+            resume_id?: string | null;
+            /** Stage */
+            stage?: ("queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed") | null;
+        };
         /** AttemptItem */
         AttemptItem: {
             /**
@@ -2606,6 +3030,13 @@ export interface components {
             /** Plan Code */
             plan_code: string;
         };
+        /** CompanyCount */
+        CompanyCount: {
+            /** Company */
+            company: string;
+            /** Count */
+            count: number;
+        };
         /**
          * CompanyCreate
          * @description Схема для создания компании.
@@ -2813,6 +3244,21 @@ export interface components {
              */
             updated_at: string;
         };
+        /** Compensation */
+        Compensation: {
+            /** Currency */
+            currency?: string | null;
+            /** Kind */
+            kind?: string | null;
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
+            /** Period */
+            period?: string | null;
+            /** Text */
+            text: string;
+        };
         /**
          * CompletionResponse
          * @description Ответ при отметке вопроса как выполненного.
@@ -2932,6 +3378,17 @@ export interface components {
          * @enum {string}
          */
         DifficultyQuestionLevel: "easy" | "medium" | "hard";
+        /** Evidence */
+        Evidence: {
+            /** Axis */
+            axis: string;
+            /** Context */
+            context?: string | null;
+            /** Text */
+            text: string;
+            /** Url */
+            url?: string | null;
+        };
         /**
          * FavoriteQuestionInfo
          * @description Информация об избранном вопросе.
@@ -3174,6 +3631,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HistoryEntry */
+        HistoryEntry: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed";
+        };
         /** HomeCategory */
         HomeCategory: {
             /** Name */
@@ -3228,6 +3698,314 @@ export interface components {
              * Format: uuid
              */
             question_id: string;
+        };
+        /** JobDetail */
+        JobDetail: {
+            /** Application Id */
+            application_id: string | null;
+            /** Apply Url */
+            apply_url: string | null;
+            /** Closed */
+            closed: boolean;
+            /** Company */
+            company: string;
+            /** Compensation */
+            compensation: components["schemas"]["Compensation"][];
+            /** Description */
+            description: string;
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is New
+             * @description Найдена за последние 3 дня
+             */
+            is_new: boolean;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Listing Url */
+            listing_url: string | null;
+            /** Location */
+            location: string;
+            /** @description Совпадение с основным резюме; None — резюме нет */
+            match: components["schemas"]["JobMatch"] | null;
+            /** Matched */
+            matched: string[];
+            mobility: components["schemas"]["Mobility"];
+            /** Platform */
+            platform: string;
+            /** Posted */
+            posted: string | null;
+            /** Regions */
+            regions: string[];
+            /**
+             * Relocation
+             * @enum {string}
+             */
+            relocation: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /** Remote */
+            remote: boolean;
+            /**
+             * Resumes
+             * @description Совпадение с каждой версией резюме
+             */
+            resumes: components["schemas"]["ResumeMatch"][];
+            /** Role Evidence */
+            role_evidence: string[];
+            /** Role Group */
+            role_group: string | null;
+            /** Score */
+            score: number;
+            /** Skills */
+            skills: string[];
+            /** Source Company */
+            source_company: string | null;
+            /** Stage */
+            stage: ("queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed") | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /**
+             * Visa
+             * @enum {string}
+             */
+            visa: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /** Warnings */
+            warnings: string[];
+            /** Workplace */
+            workplace: string | null;
+        };
+        /** JobListItem */
+        JobListItem: {
+            /** Application Id */
+            application_id: string | null;
+            /** Apply Url */
+            apply_url: string | null;
+            /** Closed */
+            closed: boolean;
+            /** Company */
+            company: string;
+            /** Compensation */
+            compensation: components["schemas"]["Compensation"][];
+            /**
+             * First Seen At
+             * Format: date-time
+             */
+            first_seen_at: string;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is New
+             * @description Найдена за последние 3 дня
+             */
+            is_new: boolean;
+            /** Location */
+            location: string;
+            /** @description Совпадение с основным резюме; None — резюме нет */
+            match: components["schemas"]["JobMatch"] | null;
+            /** Matched */
+            matched: string[];
+            /** Platform */
+            platform: string;
+            /** Regions */
+            regions: string[];
+            /**
+             * Relocation
+             * @enum {string}
+             */
+            relocation: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /** Remote */
+            remote: boolean;
+            /** Role Group */
+            role_group: string | null;
+            /** Score */
+            score: number;
+            /** Stage */
+            stage: ("queued" | "planned" | "applied" | "screening" | "interview" | "test" | "offer" | "rejected" | "closed") | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /**
+             * Visa
+             * @enum {string}
+             */
+            visa: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /** Warnings */
+            warnings: string[];
+            /** Workplace */
+            workplace: string | null;
+        };
+        /** JobMatch */
+        JobMatch: {
+            /** Matched */
+            matched: string[];
+            /** Missing */
+            missing: string[];
+            /**
+             * Percent
+             * @description Доля навыков вакансии, найденных в резюме; None — нет навыков для сравнения
+             */
+            percent: number | null;
+        };
+        /** JobPage */
+        JobPage: {
+            /** Items */
+            items: components["schemas"]["JobListItem"][];
+            /** Total */
+            total: number;
+        };
+        /** JobRunCreate */
+        JobRunCreate: {
+            /**
+             * Source Ids
+             * @description Пусто — все включённые источники
+             */
+            source_ids?: number[] | null;
+        };
+        /** JobRunOut */
+        JobRunOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Source Ids */
+            source_ids: number[] | null;
+            /** Started At */
+            started_at: string | null;
+            /** Stats */
+            stats: {
+                [key: string]: unknown;
+            };
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual";
+        };
+        /** JobSourceCreate */
+        JobSourceCreate: {
+            /** Careers Url */
+            careers_url?: string | null;
+            /** Company */
+            company: string;
+            /** Note */
+            note?: string | null;
+            /** Platform */
+            platform: string;
+            /** Slug */
+            slug: string;
+        };
+        /** JobSourceOut */
+        JobSourceOut: {
+            /** Careers Url */
+            careers_url: string | null;
+            /** Catalog */
+            catalog: string | null;
+            /** Company */
+            company: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: number;
+            /** Jobs Count */
+            jobs_count: number;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Status */
+            last_status: ("ok" | "empty" | "error") | null;
+            /** Moved To */
+            moved_to: string | null;
+            /** Note */
+            note: string | null;
+            /** Origin */
+            origin: string;
+            /** Platform */
+            platform: string;
+            /** Slug */
+            slug: string;
+        };
+        /** JobSourceUpdate */
+        JobSourceUpdate: {
+            /** Careers Url */
+            careers_url?: string | null;
+            /** Company */
+            company?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Note */
+            note?: string | null;
+            /** Platform */
+            platform?: string | null;
+            /** Slug */
+            slug?: string | null;
+        };
+        /** JobsAdminOverview */
+        JobsAdminOverview: {
+            /** Interval Hours */
+            interval_hours: number;
+            /** Next Scheduled At */
+            next_scheduled_at: string | null;
+            /** Platforms */
+            platforms: string[];
+            /** Postings Open */
+            postings_open: number;
+            /** Runs */
+            runs: components["schemas"]["JobRunOut"][];
+            /** Sources Enabled */
+            sources_enabled: number;
+            /** Sources Failing */
+            sources_failing: number;
+            /** Sources Total */
+            sources_total: number;
+        };
+        /** JobsMeta */
+        JobsMeta: {
+            /** Companies */
+            companies: components["schemas"]["CompanyCount"][];
+            /** Has Resume */
+            has_resume: boolean;
+            /** Last Collected At */
+            last_collected_at: string | null;
+            /** Total Open */
+            total_open: number;
         };
         /**
          * LevelCompanyInterview
@@ -3300,6 +4078,40 @@ export interface components {
              * @default false
              */
             pending: boolean;
+        };
+        /** Mobility */
+        Mobility: {
+            /**
+             * Citizenship Required
+             * @default unknown
+             * @enum {string}
+             */
+            citizenship_required: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: components["schemas"]["Evidence"][];
+            /**
+             * Relocation
+             * @default unknown
+             * @enum {string}
+             */
+            relocation: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /** Russia Note */
+            russia_note?: string | null;
+            /**
+             * Visa
+             * @default unknown
+             * @enum {string}
+             */
+            visa: "yes" | "no" | "conditional" | "mixed" | "unknown";
+            /**
+             * Work Authorization Required
+             * @default unknown
+             * @enum {string}
+             */
+            work_authorization_required: "yes" | "no" | "conditional" | "mixed" | "unknown";
         };
         /**
          * MockAnswerUpdate
@@ -4139,6 +4951,67 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * QueueFill
+         * @description Фильтры ленты, из которой берутся лучшие вакансии в очередь.
+         */
+        QueueFill: {
+            /**
+             * Companies
+             * @default []
+             */
+            companies: string[];
+            /**
+             * Min Score
+             * @default 0
+             */
+            min_score: number;
+            /**
+             * Mobility
+             * @default false
+             */
+            mobility: boolean;
+            /** Q */
+            q?: string | null;
+            /**
+             * Regions
+             * @default []
+             */
+            regions: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+            /**
+             * Roles
+             * @default []
+             */
+            roles: ("backend" | "platform" | "data" | "applied-ai")[];
+            /**
+             * Sort
+             * @default score
+             * @enum {string}
+             */
+            sort: "score" | "new" | "match";
+            /**
+             * With Salary
+             * @default false
+             */
+            with_salary: boolean;
+            /**
+             * Workplace
+             * @default []
+             */
+            workplace: ("remote" | "hybrid" | "onsite")[];
+        };
+        /** QueueOut */
+        QueueOut: {
+            /** Items */
+            items: components["schemas"]["ApplicationOut"][];
+            /**
+             * Limit
+             * @description Сколько вакансий можно взять в очередь за день
+             */
+            limit: number;
+            /** Used Today */
+            used_today: number;
+        };
         /** ResetPasswordRequest */
         ResetPasswordRequest: {
             /**
@@ -4151,6 +5024,77 @@ export interface components {
              * @description Токен из письма
              */
             token: string;
+        };
+        /** ResumeCreate */
+        ResumeCreate: {
+            /**
+             * Is Primary
+             * @default false
+             */
+            is_primary: boolean;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /** ResumeMatch */
+        ResumeMatch: {
+            /** Is Primary */
+            is_primary: boolean;
+            /** Matched */
+            matched: string[];
+            /** Missing */
+            missing: string[];
+            /**
+             * Percent
+             * @description Доля навыков вакансии, найденных в резюме; None — нет навыков для сравнения
+             */
+            percent: number | null;
+            /**
+             * Resume Id
+             * Format: uuid
+             */
+            resume_id: string;
+            /** Title */
+            title: string;
+        };
+        /** ResumeOut */
+        ResumeOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Skills */
+            skills: string[];
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ResumeUpdate */
+        ResumeUpdate: {
+            /**
+             * Is Primary
+             * @description Сделать основной
+             */
+            is_primary?: true | null;
+            /** Text */
+            text?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** RevokeResult */
         RevokeResult: {
@@ -5393,6 +6337,202 @@ export interface operations {
             };
         };
     };
+    admin_overview_api_v1_admin_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsAdminOverview"];
+                };
+            };
+        };
+    };
+    admin_start_run_api_v1_admin_jobs_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_get_run_api_v1_admin_jobs_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_sources_api_v1_admin_jobs_sources_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                /** @description ok | empty | error */
+                status?: ("ok" | "empty" | "error") | null;
+                /** @description Только ещё не проверенные */
+                never?: boolean;
+                platform?: string | null;
+                enabled?: boolean | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSourceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_create_source_api_v1_admin_jobs_sources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobSourceCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSourceOut"];
+                };
+            };
+            /** @description Такой источник уже есть */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_update_source_api_v1_admin_jobs_sources__source_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobSourceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobSourceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_overview_api_v1_admin_overview_get: {
         parameters: {
             query?: never;
@@ -6561,6 +7701,474 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeResponse"];
+                };
+            };
+        };
+    };
+    list_jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                regions?: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+                workplace?: ("remote" | "hybrid" | "onsite")[];
+                roles?: ("backend" | "platform" | "data" | "applied-ai")[];
+                companies?: string[];
+                min_score?: number;
+                min_match?: number;
+                with_salary?: boolean;
+                /** @description Есть сигнал визы или релокации */
+                mobility?: boolean;
+                /** @description Найдены за последние 3 дня */
+                new_only?: boolean;
+                /** @description Показать только скрытые */
+                show_hidden?: boolean;
+                sort?: "score" | "new" | "match";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_applications_api_v1_jobs_applications_get: {
+        parameters: {
+            query?: {
+                view?: "active" | "closed" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_application_api_v1_jobs_applications_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Вакансия уже добавлена или дневной лимит очереди исчерпан */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_application_api_v1_jobs_applications__application_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_application_api_v1_jobs_applications__application_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    jobs_meta_api_v1_jobs_meta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobsMeta"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_jobs_postings__posting_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hide_job_api_v1_jobs_postings__posting_id__hide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unhide_job_api_v1_jobs_postings__posting_id__hide_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_queue_api_v1_jobs_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+        };
+    };
+    fill_queue_api_v1_jobs_queue_fill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueFill"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueOut"];
+                };
+            };
+            /** @description Дневной лимит исчерпан */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_resumes_api_v1_jobs_resumes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeOut"][];
+                };
+            };
+        };
+    };
+    create_resume_api_v1_jobs_resumes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_resume_api_v1_jobs_resumes__resume_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_resume_api_v1_jobs_resumes__resume_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resume_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

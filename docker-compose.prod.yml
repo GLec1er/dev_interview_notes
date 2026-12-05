@@ -40,7 +40,8 @@ services:
       - internal
     restart: "no"
     # схема (init_db), затем идемпотентный импорт контента; --delete-legacy сюда не добавляем
-    command: sh -c "python -m app.db.init_db && python -m app.scripts.import_content --apply"
+    # + каталог источников вакансий (только добавляет новые, правки админа не трогает)
+    command: sh -c "python -m app.db.init_db && python -m app.scripts.import_content --apply && python -m app.scripts.jobs_sources"
 
   api:
     image: interviewbox-api
@@ -58,6 +59,23 @@ services:
     command: >
       uvicorn app.core.main:app --host 0.0.0.0 --port 8888 --ws none --no-access-log
       --workers 2 --proxy-headers --forwarded-allow-ips='*'
+
+  # Сбор вакансий (VacPar): плановый раз в JOBS_COLLECT_INTERVAL_HOURS и по кнопке из админки.
+  # Нужен выход в интернет: публичные API ATS (Greenhouse, Lever, Ashby, Workday…)
+  jobs-worker:
+    image: interviewbox-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      PYTHONUNBUFFERED: 1
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    networks:
+      - internal
+    command: python -m app.scripts.jobs_worker
 
   web:
     build:

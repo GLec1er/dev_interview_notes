@@ -1,0 +1,7 @@
+relocation_only:You must be willing to relocate to Berlin.
+positive_visa:We provide visa sponsorship for qualified candidates.
+conditional_visa:Visa sponsorship may be available for eligible roles on a case-by-case basis.
+contradictory:We sponsor visas for this position. However, we cannot provide visa sponsorship for this role.
+work_auth:Must already be legally authorized to work in the United States. Visa sponsorship is not available.
+citizenship:Applicants must be U.S. citizens.
+unknown_remote:This is a remote role open worldwide.
