@@ -136,7 +136,7 @@ export const useToggleCompleted = () =>
     'completed_ids',
     (id, on) => (on ? questionCompletionService.markQuestionComplete(id) : questionCompletionService.unmarkQuestionComplete(id)),
     // списки вопросов: фильтр «выполнено» и блок «Следующий вопрос» зависят от прогресса
-    [keys.stats, ['questions', 'list']],
+    [keys.stats, ['questions', 'list'], keys.streak, ['history']],
     (on) => reactMastery(on ? 'passed' : null),
   );
 
@@ -160,7 +160,7 @@ export const useSetMastery = () => {
     onError: () => void qc.invalidateQueries({ queryKey: keys.progress }),
     onSettled: () => {
       if (qc.isMutating({ mutationKey: ['completed_ids'] }) <= 1) void qc.invalidateQueries({ queryKey: keys.progress });
-      for (const k of [keys.stats, ['questions', 'list'], keys.companies.all]) void qc.invalidateQueries({ queryKey: k });
+      for (const k of [keys.stats, ['questions', 'list'], keys.companies.all, keys.streak, ['history']]) void qc.invalidateQueries({ queryKey: k });
     },
   });
 };

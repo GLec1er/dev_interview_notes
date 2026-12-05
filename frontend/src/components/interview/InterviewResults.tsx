@@ -3,10 +3,12 @@ import { Box, Button, Stack, Typography } from '@mui/material';
 import {
   CheckCircleOutline as CheckIcon,
   Replay as ReplayIcon,
+  StickyNote2Outlined as NoteIcon,
   Tune as TuneIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { StatCard } from '../ui';
+import { useNotes } from '../../queries/study';
 import { plural } from '../../utils/difficulty';
 import { radius, useTokens } from '../../theme/tokens';
 import type { Question } from '../../types';
@@ -44,6 +46,7 @@ interface InterviewResultsProps {
 export const InterviewResults = ({ session, questions, completed, onRetry, onNew, onOpen, onMarkCompleted, backTo, backLabel = 'К вопросам компании' }: InterviewResultsProps) => {
   const { c } = useTokens();
   const colors = useScoreColors();
+  const notes = useNotes().byId;
   const [marked, setMarked] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const s = summarize(session);
@@ -114,6 +117,12 @@ export const InterviewResults = ({ session, questions, completed, onRetry, onNew
                         : ''}
                   {result?.hints ? ` · ${hintsText(result.hints)}` : ''}
                 </Typography>
+                {notes.get(id) && (
+                  <Typography variant="caption" component="div" sx={{ mt: 0.25, display: 'flex', gap: 0.5, alignItems: 'flex-start', color: c.textMuted, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    <NoteIcon aria-label="Моя заметка" sx={{ fontSize: 13, mt: '2px', flexShrink: 0 }} />
+                    {notes.get(id)}
+                  </Typography>
+                )}
               </Box>
               {scoreOf(result) !== undefined && <ScoreBadge score={scoreOf(result)!} size="sm" />}
             </Stack>
