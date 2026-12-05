@@ -33,6 +33,9 @@ import {
 import { getApiErrorMessage } from '../../../lib/apiError';
 import { ADMIN_PAGE_SIZES, useAdminUsers, useDebouncedValue } from '../../../queries/admin';
 import {
+  isUnreviewed,
+  useAdminOverview,
+  useReviewSecurity,
   useMfaDisable,
   useMfaEnable,
   useMfaSetup,
@@ -45,7 +48,7 @@ import { radius, useTokens } from '../../../theme/tokens';
 import { EmptyState, SearchInput } from '../../ui';
 import { SectionHeader } from '../common';
 import { QrCode } from './QrCode';
-import { EVENT_LABELS, eventDetails, eventLabel, formatDateTime, relativeTime, shortUserAgent } from './labels';
+import { EVENT_LABELS, eventDetails, eventLabel, formatDateTime, relativeTime, severitySx, shortUserAgent } from './labels';
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => {
   const { c } = useTokens();
@@ -232,6 +235,7 @@ const sinceOf = (period: string) => {
 };
 
 const EventsLog = () => {
+  const { c } = useTokens();
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(ADMIN_PAGE_SIZES[1]);
   const [eventType, setEventType] = useState('');
@@ -249,9 +253,37 @@ const EventsLog = () => {
   }
   const events = useSecurityEvents({ page, limit, eventType, severity, q, since });
   const items = events.data?.items ?? [];
+  const overview = useAdminOverview();
+  const review = useReviewSecurity();
+  const reviewedAt = overview.data?.security_reviewed_at;
+  const unreviewed = overview.data?.critical_unreviewed ?? 0;
 
   return (
     <Card title="Журнал событий безопасности">
+      {overview.data && (
+        <Alert
+          severity={unreviewed > 0 ? 'error' : 'success'}
+          sx={{ mb: 2 }}
+          action={
+            unreviewed > 0 ? (
+              <Button color="inherit" size="small" variant="outlined" loading={review.isPending} onClick={() => review.mutate()}>
+                Отметить просмотренными
+              </Button>
+            ) : undefined
+          }
+        >
+          {unreviewed > 0
+            ? `Новых критических событий: ${unreviewed}. Они помечены «новое»; после отметки счётчик на «Обзоре» обнулится, журнал не изменится.`
+            : reviewedAt
+              ? `Новых критических событий нет. Последний просмотр — ${formatDateTime(reviewedAt)}.`
+              : 'Критических событий нет.'}
+        </Alert>
+      )}
+      {review.isError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          {getApiErrorMessage(review.error, 'Не удалось отметить события просмотренными')}
+        </Alert>
+      )}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <SearchInput value={search} onChange={setSearch} placeholder="Email или IP" />
@@ -322,7 +354,12 @@ const EventsLog = () => {
                       </Tooltip>
                     </TableCell>
                     <TableCell>
-                      <Chip size="small" variant="outlined" color={sev.color} icon={sev.icon} label={eventLabel(e.event_type)} />
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Chip size="small" variant="outlined" color={sev.color} icon={sev.icon} label={eventLabel(e.event_type)} sx={severitySx(c, e.severity)} />
+                        {e.severity === 'critical' && overview.data && isUnreviewed(e.created_at, reviewedAt) && (
+                          <Chip size="small" color="error" label="новое" sx={severitySx(c, 'critical', true)} />
+                        )}
+                      </Stack>
                     </TableCell>
                     <TableCell sx={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.email ?? '—'}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>

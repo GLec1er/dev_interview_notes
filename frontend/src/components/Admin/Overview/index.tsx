@@ -17,11 +17,11 @@ import {
   GppMaybeOutlined as ShieldIcon,
   WarningAmberOutlined as WarningIcon,
 } from '@mui/icons-material';
-import { useAdminOverview, useSecurityEvents, type DayPoint } from '../../../queries/adminMonitor';
+import { isUnreviewed, useAdminOverview, useReviewSecurity, useSecurityEvents, type DayPoint } from '../../../queries/adminMonitor';
 import { radius, useTokens } from '../../../theme/tokens';
 import { StatCard } from '../../ui';
 import { SectionHeader } from '../common';
-import { eventLabel, formatDateTime, relativeTime } from '../Security/labels';
+import { eventLabel, formatDateTime, relativeTime, severitySx } from '../Security/labels';
 
 const METRICS: { key: keyof Omit<DayPoint, 'day'>; label: string; hint: string }[] = [
   { key: 'active_users', label: 'Активные', hint: 'Пользователи, которые входили, отвечали на вопросы, проходили ИИ-проверку или собеседование' },
@@ -126,6 +126,7 @@ export const AdminOverview = () => {
   const { c } = useTokens();
   const overview = useAdminOverview();
   const critical = useSecurityEvents({ page: 1, limit: 6, severity: 'critical' });
+  const review = useReviewSecurity();
   const [metric, setMetric] = useState<keyof Omit<DayPoint, 'day'>>('active_users');
   const data = overview.data;
   const metricInfo = useMemo(() => METRICS.find((m) => m.key === metric)!, [metric]);
@@ -154,9 +155,31 @@ export const AdminOverview = () => {
           двухфакторная защита. Утечка пароля = полный доступ к админке.
         </Alert>
       )}
-      {data && (data.critical_events_24h > 0 || data.locked_accounts > 0) && (
-        <Alert severity="error" icon={<CriticalIcon />} sx={{ mb: 2 }}>
-          За сутки: критических событий безопасности — {data.critical_events_24h}, заблокированных аккаунтов сейчас — {data.locked_accounts}.
+      {data && (data.critical_unreviewed > 0 || data.locked_accounts > 0) && (
+        <Alert
+          severity="error"
+          icon={<CriticalIcon />}
+          sx={{ mb: 2 }}
+          action={
+            data.critical_unreviewed > 0 ? (
+              <Stack direction="row" spacing={1}>
+                <Button component={RouterLink} to="/admin/security" color="inherit" size="small">
+                  Смотреть
+                </Button>
+                <Button color="inherit" size="small" variant="outlined" loading={review.isPending} onClick={() => review.mutate()}>
+                  Отметить просмотренными
+                </Button>
+              </Stack>
+            ) : undefined
+          }
+        >
+          {data.critical_unreviewed > 0 && `Новых критических событий безопасности: ${data.critical_unreviewed}. `}
+          {data.locked_accounts > 0 && `Заблокированных после неудачных входов аккаунтов сейчас: ${data.locked_accounts}.`}
+        </Alert>
+      )}
+      {review.isError && (
+        <Alert severity="error" sx={{ mb: 2 }}>
+          Не удалось отметить события просмотренными. Попробуйте ещё раз.
         </Alert>
       )}
 
@@ -176,10 +199,10 @@ export const AdminOverview = () => {
                 hint={`заблокировано аккаунтов: ${data.locked_accounts}`}
               />
               <StatCard
-                label="Критические события (24ч)"
-                value={data.critical_events_24h}
-                color={data.critical_events_24h > 0 ? c.danger : undefined}
-                hint="отказы в доступе, блокировки, чужой Origin"
+                label="Новые критические события"
+                value={data.critical_unreviewed}
+                color={data.critical_unreviewed > 0 ? c.danger : undefined}
+                hint={`за 24ч всего: ${data.critical_events_24h}${data.security_reviewed_at ? ` · просмотрено ${relativeTime(data.security_reviewed_at)}` : ''}`}
               />
               <StatCard label="Действия админов (24ч)" value={data.admin_actions_24h} hint={`админов: ${data.admins}, без 2FA: ${data.admins_without_mfa}`} />
               <StatCard
@@ -234,7 +257,8 @@ export const AdminOverview = () => {
           <Stack spacing={1}>
             {critical.data?.items.map((e) => (
               <Stack key={e.id} direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
-                <Chip size="small" color="error" variant="outlined" label={eventLabel(e.event_type)} />
+                <Chip size="small" color="error" variant="outlined" label={eventLabel(e.event_type)} sx={severitySx(c, 'critical')} />
+                {isUnreviewed(e.created_at, data?.security_reviewed_at) && <Chip size="small" color="error" label="новое" sx={severitySx(c, 'critical', true)} />}
                 <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
                   {e.email ?? '—'} {e.ip ? `· ${e.ip}` : ''}
                 </Typography>

@@ -59,3 +59,21 @@ export const shortUserAgent = (ua: string | null | undefined): string => {
   const browser = /Edg\//.test(ua) ? 'Edge' : /YaBrowser/.test(ua) ? 'Яндекс' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|python|httpx|Go-http/i.test(ua) ? 'скрипт' : '';
   return [browser, os].filter(Boolean).join(', ') || ua.slice(0, 40);
 };
+
+type SeverityTokens = { danger: string; dangerSoft: string; warning: string; warningSoft: string };
+
+/**
+ * Цвета чипа важности. Тема глобально красит все чипы в нейтральный (border/textMuted),
+ * поэтому `color="error"` у Chip не виден — задаём цвета явно через токены.
+ */
+export const severitySx = (c: SeverityTokens, severity: string, filled = false) => {
+  if (severity === 'critical') {
+    return filled
+      ? { color: '#fff', backgroundColor: c.danger, borderColor: c.danger }
+      : { color: c.danger, backgroundColor: c.dangerSoft, borderColor: c.danger, '& .MuiChip-icon': { color: c.danger } };
+  }
+  if (severity === 'warning') {
+    return { color: c.warning, backgroundColor: c.warningSoft, borderColor: c.warning, '& .MuiChip-icon': { color: c.warning } };
+  }
+  return {};
+};

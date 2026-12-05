@@ -419,6 +419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/security-events/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Отметить критические события просмотренными (для текущего админа)
+         * @description Журнал не меняется: у администратора запоминается момент просмотра, и счётчик на «Обзоре» дальше считает только события после него
+         */
+        post: operations["review_security_events_api_v1_admin_security_events_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -4826,6 +4846,11 @@ export interface components {
             attempts_24h: number;
             /** Critical Events 24H */
             critical_events_24h: number;
+            /**
+             * Critical Unreviewed
+             * @description Критические события после последней отметки «просмотрено» этим админом
+             */
+            critical_unreviewed: number;
             /** Failed Logins 24H */
             failed_logins_24h: number;
             /** Feedback Unread */
@@ -4847,6 +4872,11 @@ export interface components {
             questions_published: number;
             /** Questions Total */
             questions_total: number;
+            /**
+             * Security Reviewed At
+             * @description Когда этот админ в последний раз отметил события просмотренными
+             */
+            security_reviewed_at?: string | null;
             /** Series */
             series: components["schemas"]["DayPoint"][];
             /** Users Active */
@@ -5895,6 +5925,14 @@ export interface components {
             user_agent: string | null;
             /** User Id */
             user_id: string | null;
+        };
+        /** SecurityReviewResult */
+        SecurityReviewResult: {
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
         };
         /**
          * SortDirection
@@ -7180,6 +7218,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_security_events_api_v1_admin_security_events_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityReviewResult"];
                 };
             };
         };

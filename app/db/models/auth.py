@@ -98,6 +98,13 @@ class User(Base):
         DateTime(timezone=True), nullable=True, default=None, index=True
     )
     last_seen_ip: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
+    # Админка: критические события до этого момента отмечены просмотренными (журнал не меняется)
+    security_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        default=None,
+        comment="Критические события до этого момента админ отметил просмотренными",
+    )
 
     ############# Practice #############
     daily_goal: Mapped[int | None] = mapped_column(

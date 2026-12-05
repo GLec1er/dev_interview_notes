@@ -30,6 +30,9 @@ export interface OverviewStats {
   failed_logins_24h: number;
   locked_accounts: number;
   critical_events_24h: number;
+  /** Критические события после последней отметки «просмотрено» этим админом */
+  critical_unreviewed: number;
+  security_reviewed_at: string | null;
   admin_actions_24h: number;
   active_subscriptions: number;
   questions_total: number;
@@ -165,6 +168,24 @@ export const useSecurityEvents = (f: SecurityEventFilters) =>
     placeholderData: keepPreviousData,
     refetchInterval: 30_000,
   });
+
+/** «Отметить просмотренными»: журнал не меняется, у админа запоминается момент просмотра. */
+export const useReviewSecurity = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => (await api.post<{ reviewed_at: string }>('/admin/security-events/review')).data,
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin', 'overview'] }),
+        qc.invalidateQueries({ queryKey: ['admin', 'security-events'] }),
+        qc.invalidateQueries({ queryKey: ['admin', 'audit'] }),
+      ]),
+  });
+};
+
+/** Событие появилось после последней отметки «просмотрено» (без отметки — все новые). */
+export const isUnreviewed = (createdAt: string, reviewedAt: string | null | undefined) =>
+  !reviewedAt || new Date(createdAt).getTime() > new Date(reviewedAt).getTime();
 
 export const useUserDetails = (userId: string | null) =>
   useQuery({
