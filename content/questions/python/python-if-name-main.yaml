@@ -5,6 +5,9 @@ difficulty: easy
 companies: []
 question:
   - p: "Что означает `if __name__ == \"__main__\"`? Что будет, если её не писать?"
+hints:
+  - "Что происходит с кодом верхнего уровня модуля, когда его импортируют? И чем запуск файла отличается от импорта с точки зрения интерпретатора?"
+  - "1. Атрибут `__name__`: значение при запуске и при импорте.\n2. Импорт всегда исполняет модуль сверху вниз, поэтому вызовы на верхнем уровне сработают и при импорте.\n3. Зачем проверка: отделить точку входа от библиотечного кода, тесты, переиспользование, `multiprocessing`.\n4. Практика: функция `main()`, запуск через `python -m`."
 answer:
   - p: "Каждый модуль получает атрибут `__name__`. Если файл запущен как программа (`python file.py` или `python -m pkg.mod`), интерпретатор ставит `__name__ = \"__main__\"`, а при обычном импорте `__name__` равен имени модуля (`tool`, `pkg.mod`). Проверка `if __name__ == \"__main__\":` отделяет точку входа от библиотечного кода: при запуске она срабатывает, при импорте нет."
   - code: "import runpy, tempfile, os\n\ncode = \"\"\"\ndef main():\n    return \"running \" + __name__\n\nif __name__ == \"__main__\":\n    print(main())\nelse:\n    print(\"imported as\", __name__)\n\"\"\"\n\nwith tempfile.TemporaryDirectory() as d:\n    path = os.path.join(d, \"tool.py\")\n    with open(path, \"w\") as f:\n        f.write(code)\n    runpy.run_path(path, run_name=\"__main__\")\n    runpy.run_path(path, run_name=\"tool\")\n"

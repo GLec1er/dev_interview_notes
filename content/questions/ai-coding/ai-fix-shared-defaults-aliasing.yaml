@@ -12,6 +12,9 @@ question:
 - code: "def test_defaults_are_not_mutated(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"DEFAULTS\"][\"timeout\"] == 30\n\n\ndef test_calls_are_independent(ns):\n    ns[\"make_config\"]({\"timeout\": 5})\n    assert ns[\"make_config\"]()[\"timeout\"] == 30\n\n\ndef test_nested_dict_is_not_shared(ns):\n    cfg = ns[\"make_config\"]()\n    cfg[\"retry\"][\"count\"] = 9\n    assert ns[\"make_config\"]()[\"retry\"][\"count\"] == 3\n\n\ndef test_override_applied(ns):\n    assert ns[\"make_config\"]({\"timeout\": 5})[\"timeout\"] == 5\n\n\ndef test_custom_base(ns):\n    assert ns[\"make_config\"]({\"a\": 1}, base={\"a\": 0, \"b\": 2}) == {\"a\": 1, \"b\": 2}\n"
   lang: python
 - p: 'Критерии: `DEFAULTS` и переданный `base` никогда не изменяются; каждый вызов возвращает независимый объект, включая вложенные словари; переопределения применяются на верхнем уровне.'
+hints:
+  - "Когда вычисляется значение по умолчанию `base=DEFAULTS` и какой объект на самом деле меняет `update` и возвращает функция?"
+  - "1. Причина: мутация общего словаря на месте и возврат ссылки на него наружу.\n2. Работать с копией, причём глубокой: поверхностная оставляет вложенный `retry` общим.\n3. Не мутировать ни `DEFAULTS`, ни переданный `base`; вызывающий код не менять.\n4. Тесты: умолчания целы, вызовы независимы, правка вложенного поля у одного клиента не видна другим."
 answer:
 - p: |
     **Кратко (20 секунд).** `base.update(...)` меняет сам объект `DEFAULTS`, а `return base` отдаёт наружу ссылку на него, поэтому первый же вызов с переопределением портит умолчания для всех. Нужно работать с копией, причём глубокой: поверхностная `dict(base)` оставляет вложенный словарь `retry` общим.
