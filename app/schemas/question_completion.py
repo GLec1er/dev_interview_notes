@@ -20,6 +20,12 @@ class MasteryRequest(BaseModel):
     """Степень знания вопроса; ``null`` — снять отметку («не выполнял»)."""
 
     level: MasteryLevel | None = Field(description="passed | partial | failed | null")
+    hints: int = Field(
+        0,
+        ge=0,
+        le=2,
+        description="Сколько подсказок взято перед оценкой: с двумя «passed» засчитывается как «partial»",
+    )
 
 
 class MasteryResponse(BaseModel):

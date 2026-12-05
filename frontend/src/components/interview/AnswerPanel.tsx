@@ -17,6 +17,7 @@ import {
   ExpandLess as ExpandLessIcon,
   ExpandMore as ExpandMoreIcon,
   FlagOutlined as FlagIcon,
+  LightbulbOutlined as LightbulbIcon,
   MicNoneOutlined as MicIcon,
   StopCircleOutlined as StopIcon,
   VisibilityOffOutlined as VisibilityOffIcon,
@@ -37,6 +38,9 @@ import { appendDictation, useSpeechRecognition } from './useSpeechRecognition';
 import { bitSay, holdBitMood } from '../ui/bitVoice';
 import { DICTATION_LINE, REVIEW_FAILED, revealLine, reviewFollowUpLine, reviewLine, selfLine } from './bitInterview';
 import { FollowUpThread } from './FollowUpThread';
+import { HintCards } from '../hints/HintLadder';
+import { capLevel, HINT_SCORE_CAP, MAX_HINTS, withHints } from '../hints/ladder';
+import { hintLine } from '../hints/bitHints';
 
 const ANSWER_MAX = 5000;
 const SELF_MARKS: SelfMark[] = ['knew', 'partial', 'missed'];
@@ -71,7 +75,11 @@ export const ReviewCard = ({ review, stale, threaded = false }: { review: AIRevi
         <Box sx={{ minWidth: 0 }}>
           <Typography sx={{ fontWeight: 650 }}>{scoreLabel(review.score)}</Typography>
           <Typography variant="caption" color="text.secondary">
-            Оценка ИИ по шкале интервьюера, эталон учтён как ориентир
+            {review.raw_score !== undefined && review.raw_score !== review.score
+              ? `ИИ поставил ${review.raw_score}, ${withHints(review.hints ?? 0)} — ${review.score}`
+              : review.hints
+                ? `Оценка ИИ с учётом ${review.hints === 1 ? 'подсказки' : 'подсказок'}: потолок ${HINT_SCORE_CAP[Math.min(review.hints, MAX_HINTS)]}/10`
+                : 'Оценка ИИ по шкале интервьюера, эталон учтён как ориентир'}
           </Typography>
         </Box>
       </Stack>
@@ -164,6 +172,8 @@ interface AnswerPanelProps {
   answerBlocks: ContentBlock[] | undefined;
   answersLoading: boolean;
   answersFailed: boolean;
+  /** Подсказки вопроса: лестница перед эталоном. Пусто — только «Подсмотреть эталон». */
+  hints?: string[];
   /**
    * Текстовая часть задания-конструктора: уровень и эталон ведёт родитель,
    * панель не трогает прогресс и не показывает свой эталон.
@@ -190,6 +200,7 @@ export const AnswerPanel = ({
   answerBlocks,
   answersLoading,
   answersFailed,
+  hints = [],
   part = false,
   label = 'Ваш ответ',
   placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
@@ -206,6 +217,10 @@ export const AnswerPanel = ({
   const revealed = Boolean(result?.revealed);
   const graded = Boolean(result?.review || result?.self);
   const aiUsable = Boolean(ai?.enabled) && remaining > 0;
+  const hintsTaken = Math.min(result?.hints ?? 0, hints.length);
+  const canHint = !part && !graded && !revealed && hintsTaken < hints.length;
+  /** Число подсказок уходит в отметку и ИИ-проверку, только если их брали. */
+  const hintsArg = hintsTaken ? { hints: hintsTaken } : {};
 
   // Надиктованное дописывается к актуальному тексту, а не к тому, что был на момент нажатия
   const answerRef = useRef(answer);
@@ -249,14 +264,14 @@ export const AnswerPanel = ({
       bitSay(line.text, line.tone);
     }
     onChange({ self: value ?? undefined });
-    if (!part) setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null });
+    if (!part) setMastery.mutate({ id: questionId, level: value ? SELF_TO_LEVEL[value] : null, ...hintsArg });
   };
 
   const runCheck = () => {
     if (speech.listening) speech.stop();
     const text = answer.trim();
     review.mutate(
-      { questionId, answer: text },
+      { questionId, answer: text, ...hintsArg },
       {
         onSuccess: (data) => {
           // уточнения — только у самостоятельного вопроса: у части конструктора итог считает сборка
@@ -265,7 +280,7 @@ export const AnswerPanel = ({
           bitSay(line.text, line.tone);
           const level = levelFromScore(data.score);
           onChange({ review: data, reviewedAnswer: text, self: LEVEL_TO_SELF[level], followUps: ask ? [{ question: ask }] : undefined });
-          if (!part) setMastery.mutate({ id: questionId, level });
+          if (!part) setMastery.mutate({ id: questionId, level, ...hintsArg });
         },
         onError: () => bitSay(REVIEW_FAILED.text, REVIEW_FAILED.tone),
       },
@@ -278,13 +293,20 @@ export const AnswerPanel = ({
     if (speech.listening) speech.stop();
     setShowReference(true);
     onChange({ revealed: true, self: 'missed' });
-    setMastery.mutate({ id: questionId, level: 'failed' });
+    setMastery.mutate({ id: questionId, level: 'failed', ...hintsArg });
     const line = revealLine();
     bitSay(line.text, line.tone, { move: 'shake' });
   };
   const referenceFree = graded || revealed;
   // пока интервьюер ждёт ответа на уточнение, эталон закрыт: на собеседовании его не подсмотреть
   const followUpOpen = !part && hasOpenFollowUp(result);
+
+  const takeHint = () => {
+    const next = hintsTaken + 1;
+    onChange({ hints: next });
+    const line = hintLine(next);
+    bitSay(line.text, line.tone);
+  };
 
   return (
     <Box>
@@ -355,6 +377,18 @@ export const AnswerPanel = ({
             </Button>
           </span>
         </Tooltip>
+        {canHint && (
+          <Button
+            variant="outlined"
+            color="warning"
+            onClick={takeHint}
+            disabled={review.isPending}
+            startIcon={<LightbulbIcon />}
+            sx={{ borderStyle: 'dashed' }}
+          >
+            {`Подсказка ${hintsTaken + 1} из ${hints.length} · потолок ${HINT_SCORE_CAP[hintsTaken + 1]}/10`}
+          </Button>
+        )}
         {!part && (
           <Button
             variant={referenceFree ? 'outlined' : 'text'}
@@ -376,6 +410,11 @@ export const AnswerPanel = ({
         )}
       </Stack>
 
+      {!part && hintsTaken > 0 && (
+        <Box sx={{ mt: 2 }}>
+          <HintCards hints={hints} taken={hintsTaken} />
+        </Box>
+      )}
       {revealed && !result?.review && !part && <RevealedAlert />}
       {review.isError && (
         <Alert severity="warning" sx={{ mt: 2 }}>
@@ -394,13 +433,14 @@ export const AnswerPanel = ({
           key={result.review.review_id}
           reviewId={result.review.review_id}
           mainScore={result.review.score}
+          hints={result.review.hints ?? 0}
           reviewedAnswer={result.reviewedAnswer ?? answer.trim()}
           entries={result.followUps}
           aiEnabled={Boolean(ai?.enabled)}
           onChange={(entries, final) => {
             const level = levelFromScore(final);
             onChange({ followUps: entries, self: LEVEL_TO_SELF[level] });
-            setMastery.mutate({ id: questionId, level });
+            setMastery.mutate({ id: questionId, level, ...(result.review?.hints ? { hints: result.review.hints } : {}) });
           }}
         />
       ) : null}
@@ -410,7 +450,8 @@ export const AnswerPanel = ({
       {manualReason && (
         <Box sx={{ mt: 3, p: 2, border: `1px dashed ${c.borderStrong}`, borderRadius: `${radius.md}px` }}>
           <Typography variant="body2" sx={{ mb: 1.25 }}>
-            {manualReason}. Оцените ответ сами — честно, как оценил бы интервьюер:
+            {manualReason}. Оцените ответ сами — честно, как оценил бы интервьюер
+            {hintsTaken >= MAX_HINTS ? ' (с планом ответа максимум «Частично»)' : ''}:
           </Typography>
           <ToggleButtonGroup
             size="small"
@@ -426,6 +467,7 @@ export const AnswerPanel = ({
                 <ToggleButton
                   key={mark}
                   value={mark}
+                  disabled={capLevel(level, hintsTaken) !== level}
                   sx={{ px: 1.5, gap: 0.75, '&.Mui-selected, &.Mui-selected:hover': { color: masteryColor(level).fg, bgcolor: masteryColor(level).bg } }}
                 >
                   <MasteryIcon level={level} sx={{ fontSize: 16 }} />
@@ -440,7 +482,11 @@ export const AnswerPanel = ({
       <ConfirmDialog
         open={confirmReveal}
         title="Подсмотреть эталон?"
-        description="Вопрос сразу засчитается как «Не прошёл», а проверка ИИ для него закроется. На настоящем собеседовании подсказки не будет."
+        description={
+          canHint
+            ? 'Вопрос сразу засчитается как «Не прошёл», а проверка ИИ для него закроется. Сначала можно взять подсказку — она оставит шанс на зачёт.'
+            : 'Вопрос сразу засчитается как «Не прошёл», а проверка ИИ для него закроется. На настоящем собеседовании подсказки не будет.'
+        }
         confirmText="Подсмотреть"
         cancelText="Ещё подумаю"
         danger

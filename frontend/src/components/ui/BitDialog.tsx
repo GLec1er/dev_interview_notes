@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from 'react';
-import { Box, Button, Dialog, IconButton, Stack, Tooltip, Typography } from '@mui/material';
-import { ArrowForward, Close, VolumeOff, VolumeUp } from '@mui/icons-material';
+import { Box, Button, Dialog, IconButton, Stack, Typography } from '@mui/material';
+import { ArrowForward, Close } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useTokens } from '../../theme/tokens';
 import { BitAvatar } from './BitAvatar';
-import { playBitSound, setBitSoundEnabled, useBitSoundEnabled } from './bitSound';
+import { playBitSound } from './bitSound';
 import { bitMove, useBitHistory, useBitPose } from './bitVoice';
 import type { BitMood, BitTone } from './bitVoice';
 
@@ -90,13 +90,12 @@ interface BitDialogProps {
   isAuthenticated: boolean;
 }
 
-/** Окно Бита: статус, совет для текущей страницы, недавние реплики, звук и одно понятное действие. */
+/** Окно Бита: статус, совет для текущей страницы, недавние реплики и одно понятное действие. */
 export const BitDialog = ({ open, onClose, section, isAuthenticated }: BitDialogProps) => {
   const titleId = useId();
   const { c, shadow } = useTokens();
   const { mood } = useBitPose();
   const history = useBitHistory();
-  const sound = useBitSoundEnabled();
   const [tip, setTip] = useState(0);
   const tips = TIPS[section];
   const action = actionFor(section, isAuthenticated);
@@ -112,12 +111,6 @@ export const BitDialog = ({ open, onClose, section, isAuthenticated }: BitDialog
     setTip((i) => (i + 1) % tips.length);
     playBitSound('focus');
     bitMove('nod');
-  };
-
-  const toggleSound = () => {
-    setBitSoundEnabled(!sound);
-    // включили — сразу слышно, как звучит
-    if (!sound) window.setTimeout(() => playBitSound('cheer'), 0);
   };
 
   return (
@@ -154,17 +147,6 @@ export const BitDialog = ({ open, onClose, section, isAuthenticated }: BitDialog
             <Typography noWrap sx={{ fontSize: '.78rem', color: c.textMuted }}>Помощник · {STATUS[mood]}</Typography>
           </Stack>
         </Box>
-        <Tooltip title={sound ? 'Выключить звук' : 'Включить звук'}>
-          <IconButton
-            aria-label={sound ? 'Выключить звук Бита' : 'Включить звук Бита'}
-            aria-pressed={sound}
-            onClick={toggleSound}
-            size="small"
-            sx={{ color: sound ? c.accent : c.textMuted }}
-          >
-            {sound ? <VolumeUp fontSize="small" /> : <VolumeOff fontSize="small" />}
-          </IconButton>
-        </Tooltip>
         <IconButton aria-label="Закрыть окно Бита" onClick={onClose} size="small">
           <Close fontSize="small" />
         </IconButton>

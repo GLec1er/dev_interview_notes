@@ -80,7 +80,8 @@ async def mark_question_complete(
     description=(
         "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, "
         "failed — не прошёл, null — снять отметку. Назначает следующее повторение "
-        "(next_review_at). Та же оценка до срока ничего не меняет — идемпотентно."
+        "(next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. "
+        "hints — сколько подсказок взято: с двумя passed засчитывается как partial."
     ),
     dependencies=[
         require_access(
@@ -97,8 +98,10 @@ async def set_question_mastery(
     session: SessionDep,
     service: CompletionServiceDep,
 ):
-    next_review_at = await service.set_level(current_user, question_id, body.level)
-    return MasteryResponse(question_id=question_id, level=body.level, next_review_at=next_review_at)
+    level, next_review_at = await service.set_level(
+        current_user, question_id, body.level, hints=body.hints
+    )
+    return MasteryResponse(question_id=question_id, level=level, next_review_at=next_review_at)
 
 
 @router.delete(

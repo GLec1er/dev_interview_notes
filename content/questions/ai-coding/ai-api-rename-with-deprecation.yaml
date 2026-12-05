@@ -19,6 +19,9 @@ question:
 - code: "import warnings\n\n\ndef test_old_name_still_works():\n    with warnings.catch_warnings():\n        warnings.simplefilter(\"ignore\")\n        assert calc_fee(10000) == 250\n        assert calc_fee(10000, 100) == 100\n\n\ndef test_old_name_warns():\n    with warnings.catch_warnings(record=True) as caught:\n        warnings.simplefilter(\"always\")\n        calc_fee(100)\n    assert caught\n    assert issubclass(caught[0].category, DeprecationWarning)\n    assert \"fee_for\" in str(caught[0].message)\n\n\ndef test_new_name_minimum():\n    assert fee_for(10000) == 250\n    assert fee_for(100, minimum=50) == 50\n    assert fee_for(100000, minimum=50) == 2500\n"
   lang: python
 - p: Выполните переименование с периодом совместимости; объясните, что ломает «чистое» переименование.
+hints:
+  - "Старое имя импортируют пакеты вне твоего репозитория. Что должно происходить с ними в день переименования и после него?"
+  - "1. Два действия: добавить новое имя и вести старое к удалению через период совместимости.\n2. Старое имя — тонкий делегат с `DeprecationWarning` и `stacklevel=2`; сообщение называет замену.\n3. Логика в одном месте; `minimum` keyword-only и только в новой функции.\n4. Тесты: прежние результаты `calc_fee`, предупреждение через `pytest.warns`; удаление — отдельный релиз."
 answer:
 - p: 'Переименование публичной функции — это два действия: добавить новое имя и вести старое к удалению. Одномоментное «чистое» переименование ломает любого, кто импортирует старое имя и не входит в ваш репозиторий. Профессиональная схема: старое имя остаётся тонкой обёрткой, выдаёт `DeprecationWarning` с `stacklevel=2` (чтобы предупреждение указывало на вызывающего), логика одна, а удаление планируется в отдельной версии.'
 - h: Контракт вместо расплывчатой фразы

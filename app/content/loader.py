@@ -314,6 +314,10 @@ class CompanyLink(Strict):
     source: HttpUrl
 
 
+# Подсказка 1 — одна фраза-направление, подсказка 2 — план из 2–4 пунктов.
+HINT_LIMITS = ((20, 220), (60, 500))
+
+
 class QuestionEntry(Strict):
     slug: str = Field(min_length=1, max_length=255)
     renamed_from: str | None = None
@@ -324,9 +328,24 @@ class QuestionEntry(Strict):
     companies: list[CompanyLink] = Field(default_factory=list)
     question: list[Block] = Field(min_length=1)
     answer: list[Block] = Field(min_length=2)
+    # Подсказки перед эталоном: [с чего зайти, план ответа]; пусто — кнопки подсказки нет
+    hints: list[str] = Field(default_factory=list)
     # Необязательное задание-конструктор (собирается в режиме собеседования)
     build: BuildTask | None = None
     sources: list[HttpUrl] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_hints(self) -> QuestionEntry:
+        if not self.hints:
+            return self
+        if len(self.hints) != len(HINT_LIMITS):
+            raise ValueError("hints: ровно две подсказки — «с чего зайти» и «план ответа»")
+        for i, (text, (lo, hi)) in enumerate(zip(self.hints, HINT_LIMITS, strict=True), 1):
+            if not lo <= len(text.strip()) <= hi:
+                raise ValueError(
+                    f"hints[{i}]: от {lo} до {hi} символов, сейчас {len(text.strip())}"
+                )
+        return self
 
 
 class RoadmapStep(Strict):
