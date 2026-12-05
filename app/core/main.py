@@ -30,6 +30,7 @@ from app.routers.question_completion import router as question_completion_router
 from app.routers.question_favorite import router as question_favorite_router
 from app.routers.questions import router as question_router
 from app.routers.roadmap import router as roadmap_router
+from app.routers.study import router as study_router
 from app.routers.users import router as users_router
 
 
@@ -51,6 +52,7 @@ ROUTERS = (
     question_completion_router,
     question_favorite_router,
     progress_router,
+    study_router,
     ai_review_router,
     mock_interviews_router,
     roadmap_router,

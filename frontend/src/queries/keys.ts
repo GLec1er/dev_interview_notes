@@ -4,6 +4,9 @@ export const keys = {
   progress: ['progress'] as const,
   stats: ['stats'] as const,
   aiReviewStatus: ['ai-review', 'status'] as const,
+  notes: ['notes'] as const,
+  streak: ['streak'] as const,
+  history: (questionId: string) => ['history', questionId] as const,
   categories: (opts: object = {}) => ['categories', opts] as const,
   questions: {
     all: ['questions'] as const,

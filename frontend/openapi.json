@@ -566,6 +566,42 @@
         "title": "AnswerUpdateResponse",
         "type": "object"
       },
+      "AttemptItem": {
+        "properties": {
+          "ai_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Балл ИИ-проверки (0..10), после которой поставлена оценка",
+            "title": "Ai Score"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "passed",
+              "partial",
+              "failed"
+            ],
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "created_at"
+        ],
+        "title": "AttemptItem",
+        "type": "object"
+      },
       "Body_send_feedback_api_v1_users_feedback_post": {
         "properties": {
           "feedback_type": {
@@ -1371,6 +1407,29 @@
           "overall_percentage"
         ],
         "title": "CompletionStatsResponse",
+        "type": "object"
+      },
+      "DailyGoalRequest": {
+        "properties": {
+          "daily_goal": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Сколько вопросов оценить за день; null — без цели",
+            "title": "Daily Goal"
+          }
+        },
+        "required": [
+          "daily_goal"
+        ],
+        "title": "DailyGoalRequest",
         "type": "object"
       },
       "DifficultyFacet": {
@@ -2555,6 +2614,70 @@
         "title": "MockReport",
         "type": "object"
       },
+      "NoteRequest": {
+        "description": "Текст заметки; пустая строка удаляет заметку.",
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "NoteRequest",
+        "type": "object"
+      },
+      "NoteResponse": {
+        "properties": {
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "Текст заметки; пустая строка — заметки нет",
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "question_id",
+          "text"
+        ],
+        "title": "NoteResponse",
+        "type": "object"
+      },
+      "NotesListResponse": {
+        "description": "Все заметки пользователя (только по видимым ему вопросам), свежие сверху.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "NotesListResponse",
+        "type": "object"
+      },
       "ProgressResponse": {
         "description": "Идентификаторы видимых пользователю вопросов по степени знания и избранные.\n\n``completed_ids`` — «прошёл» (полный ответ); вопросов без отметки здесь нет.",
         "properties": {
@@ -2925,6 +3048,23 @@
           "difficulty"
         ],
         "title": "QuestionFacets",
+        "type": "object"
+      },
+      "QuestionHistoryResponse": {
+        "description": "Все засчитанные оценки вопроса пользователем, от первой к последней.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "QuestionHistoryResponse",
         "type": "object"
       },
       "QuestionListItem": {
@@ -3908,6 +4048,78 @@
         ],
         "title": "SortDirection",
         "type": "string"
+      },
+      "StreakResponse": {
+        "description": "Цель на день и серия. День — по Москве, как у интервальных повторений.",
+        "properties": {
+          "active_today": {
+            "title": "Active Today",
+            "type": "boolean"
+          },
+          "best_streak": {
+            "title": "Best Streak",
+            "type": "integer"
+          },
+          "daily_goal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Goal"
+          },
+          "days": {
+            "description": "Последние 14 дней, от старых к сегодняшнему",
+            "items": {
+              "$ref": "#/components/schemas/StudyDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "streak": {
+            "description": "Дней подряд с хотя бы одной оценкой; если сегодня ещё не занимались, серия считается до вчера и не прерывается до конца дня",
+            "title": "Streak",
+            "type": "integer"
+          },
+          "today_count": {
+            "description": "Разных вопросов, оценённых сегодня",
+            "title": "Today Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "daily_goal",
+          "today_count",
+          "streak",
+          "best_streak",
+          "active_today",
+          "days"
+        ],
+        "title": "StreakResponse",
+        "type": "object"
+      },
+      "StudyDay": {
+        "properties": {
+          "count": {
+            "description": "Сколько разных вопросов оценено в этот день",
+            "title": "Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "count"
+        ],
+        "title": "StudyDay",
+        "type": "object"
       },
       "TopicScore": {
         "properties": {
@@ -5718,6 +5930,80 @@
         ]
       }
     },
+    "/api/v1/me/daily-goal": {
+      "put": {
+        "description": "Поставить цель на день (1..100 вопросов) или убрать её (null)",
+        "operationId": "set_my_daily_goal_api_v1_me_daily_goal_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyGoalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set My Daily Goal",
+        "tags": [
+          "Study"
+        ]
+      }
+    },
+    "/api/v1/me/notes": {
+      "get": {
+        "description": "Личные заметки к вопросам (только по видимым вопросам), свежие сверху",
+        "operationId": "list_my_notes_api_v1_me_notes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List My Notes",
+        "tags": [
+          "Study"
+        ]
+      }
+    },
     "/api/v1/me/progress": {
       "get": {
         "description": "Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые)",
@@ -5742,6 +6028,33 @@
         "summary": "Get My Progress",
         "tags": [
           "Progress"
+        ]
+      }
+    },
+    "/api/v1/me/streak": {
+      "get": {
+        "description": "Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве)",
+        "operationId": "get_my_streak_api_v1_me_streak_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreakResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Streak",
+        "tags": [
+          "Study"
         ]
       }
     },
@@ -7551,6 +7864,55 @@
         ]
       }
     },
+    "/api/v1/questions/{question_id}/history": {
+      "get": {
+        "description": "История оценок вопроса: каждая засчитанная отметка с баллом ИИ-проверки, если оценка поставлена по её итогам",
+        "operationId": "get_my_history_api_v1_questions__question_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My History",
+        "tags": [
+          "Study"
+        ]
+      }
+    },
     "/api/v1/questions/{question_id}/is-completed": {
       "get": {
         "description": "Проверить, выполнен ли вопрос пользователем",
@@ -7707,6 +8069,65 @@
         "summary": "Set Question Mastery",
         "tags": [
           "Question Completion"
+        ]
+      }
+    },
+    "/api/v1/questions/{question_id}/note": {
+      "put": {
+        "description": "Сохранить личную заметку к вопросу; пустой текст удаляет заметку",
+        "operationId": "save_my_note_api_v1_questions__question_id__note_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Save My Note",
+        "tags": [
+          "Study"
         ]
       }
     },

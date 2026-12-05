@@ -4,7 +4,12 @@ from app.db.models.auth import AdminAuditLog, Feedback, PasswordResetToken, User
 from app.db.models.base import Base
 from app.db.models.mock_interview import MockInterview, MockInterviewQuestion
 from app.db.models.question import Answer, Category, Question, QuestionCompany
-from app.db.models.question_utils import QuestionAttempt, QuestionCompletion, QuestionFavorite
+from app.db.models.question_utils import (
+    QuestionAttempt,
+    QuestionCompletion,
+    QuestionFavorite,
+    QuestionNote,
+)
 
 __all__ = [
     "Base",
@@ -23,4 +28,5 @@ __all__ = [
     "QuestionFavorite",
     "MockInterview",
     "MockInterviewQuestion",
+    "QuestionNote",
 ]

@@ -37,6 +37,7 @@ import { DesktopActions, MobileActionBar } from './QuestionActions';
 import { QuestionHeader } from './QuestionHeader';
 import { useQuestionAdmin } from './useQuestionAdmin';
 import { bitSay, pickLine } from '../../components/ui/bitVoice';
+import { MyQuestionPanel } from '../../components/study/MyQuestionPanel';
 import { capLevel, hintsText, MAX_HINTS, withHints } from '../../components/hints/ladder';
 import { hintLine } from '../../components/hints/bitHints';
 import type { Notify, Severity } from './utils';
@@ -442,6 +443,8 @@ const QuestionDetailView = ({ slugOrId }: { slugOrId?: string }) => {
                 )}
               </Box>
             )}
+
+            {isAuthenticated && <MyQuestionPanel questionId={question.id} spaced={answers.length === 0 || answerHidden} />}
 
             {(prevSlug || nextSlug) && (
               <Stack

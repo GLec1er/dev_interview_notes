@@ -8,6 +8,7 @@ from sqlalchemy import (
     Index,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -158,6 +159,45 @@ class QuestionAttempt(Base):
         CheckConstraint("hints_used BETWEEN 0 AND 2", name="ck_question_attempts_hints_used"),
         Index("idx_attempts_user_question_created", "user_id", "question_id", "created_at"),
     )
+
+
+#: Длина личной заметки к вопросу.
+NOTE_MAX_LENGTH = 2000
+
+
+class QuestionNote(Base):
+    """Личная заметка пользователя к вопросу: «путаю с …», «спросили на собесе в X»."""
+
+    __tablename__ = "question_notes"
+
+    id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        comment="Уникальный идентификатор записи",
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        comment="ID пользователя",
+    )
+    question_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("questions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+        comment="ID вопроса",
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False, comment="Текст заметки")
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        comment="Когда заметка изменена",
+    )
+
+    __table_args__ = (UniqueConstraint("user_id", "question_id", name="uq_user_question_note"),)
 
 
 class QuestionFavorite(Base):

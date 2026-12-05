@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     func,
@@ -80,6 +81,13 @@ class User(Base):
         default=0,
         server_default="0",
         nullable=False,
+    )
+
+    ############# Practice #############
+    daily_goal: Mapped[int | None] = mapped_column(
+        SmallInteger,
+        nullable=True,
+        comment="Цель на день: сколько вопросов оценить (NULL — без цели)",
     )
 
     ############# Rules for permission #############
