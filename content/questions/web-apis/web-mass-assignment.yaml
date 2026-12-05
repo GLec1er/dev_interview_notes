@@ -1,0 +1,73 @@
+slug: web-mass-assignment
+title: "Найдите уязвимость mass assignment в обновлении профиля"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Эндпоинт `PATCH /me` обновляет профиль текущего пользователя. Что не так с этим кодом, как это эксплуатировать и как исправить?"
+  - code: |
+      def update_me(current_user, body: dict):
+          for key, value in body.items():
+              setattr(current_user, key, value)
+          db.save(current_user)
+          return 200, current_user.__dict__
+    lang: python
+hints:
+  - "Какие ещё атрибуты, кроме имени и аватарки, есть у объекта пользователя в базе? Что мешает клиенту прислать их в теле запроса?"
+  - "1. В чём уязвимость: все поля тела попадают в модель.\n2. Пример атаки: поля роли, баланса, владельца, статуса.\n3. Исправление: явная схема входа с allowlist полей, отдельные модели для входа и выхода.\n4. Обратная сторона: лишние поля в ответе (тот же пункт OWASP)."
+answer:
+  - p: "Код копирует в модель **все** поля из тела запроса. Атакующий добавляет к `{\"name\": \"...\"}` поля, которые в форме не показаны, например `\"is_admin\": true`, `\"balance\": 1000000` или `\"email_verified\": true`, и они сохраняются в базе. Это mass assignment (в OWASP API Top 10 2023 — часть API3, Broken Object Property Level Authorization). Исправление — принимать только явно разрешённые поля через отдельную схему входа, а остальные отклонять или игнорировать. Заодно ответ отдаёт весь `__dict__`, включая хеш пароля: это та же категория уязвимости на выходе."
+  - h: "Атака и исправление"
+  - code: |
+      from dataclasses import asdict, dataclass
+
+      @dataclass
+      class User:
+          id: int
+          name: str
+          bio: str = ""
+          is_admin: bool = False
+          password_hash: str = "argon2$..."
+
+      ALLOWED_UPDATE = {"name", "bio"}   # что пользователь может менять сам
+      PUBLIC_FIELDS = ("id", "name", "bio")  # что можно отдавать наружу
+
+      def update_me_vulnerable(user, body):
+          for key, value in body.items():
+              setattr(user, key, value)
+          return asdict(user)
+
+      def update_me(user, body):
+          extra = set(body) - ALLOWED_UPDATE
+          if extra:
+              return 422, {"detail": f"unknown fields: {sorted(extra)}"}
+          for key in ALLOWED_UPDATE & set(body):
+              setattr(user, key, body[key])
+          return 200, {f: getattr(user, f) for f in PUBLIC_FIELDS}
+
+      attack = {"name": "Eve", "is_admin": True}
+      u1 = User(id=1, name="eve")
+      print(update_me_vulnerable(u1, attack))
+      u2 = User(id=2, name="eve")
+      print(update_me(u2, attack), u2.is_admin)
+      print(update_me(u2, {"bio": "hi"}))
+    lang: python
+    runnable: true
+    expect: |
+      {'id': 1, 'name': 'Eve', 'bio': '', 'is_admin': True, 'password_hash': 'argon2$...'}
+      (422, {'detail': "unknown fields: ['is_admin']"}) False
+      (200, {'id': 2, 'name': 'eve', 'bio': 'hi'})
+  - p: |
+      | Поле в теле | Уязвимый код | Исправленный |
+      |---|---|---|
+      | `name` | сохранено | сохранено |
+      | `is_admin` | сохранено, эскалация прав | 422, ничего не изменено |
+      | `password_hash` в ответе | утёк | не отдаётся |
+  - h: "Как делать правильно"
+  - p: "- **Отдельная схема входа на каждую операцию.** `UserUpdate` с полями `name`, `bio`; `AdminUserUpdate` с `is_admin` и проверкой роли. В pydantic это модели с `extra=\"forbid\"` (ошибка на лишние поля) или `extra=\"ignore\"`; в DRF — явный `fields` и `read_only_fields` в сериализаторе.\n- **Отдельная схема выхода.** Никогда не сериализуйте ORM-объект целиком: новое поле в таблице (например, `reset_token`) само окажется в ответе.\n- **Отклонять или игнорировать?** 422 на неизвестные поля помогает клиентам найти опечатки и делает попытку атаки заметной в логах; молчаливое игнорирование удобнее для совместимости. Главное — неизвестное поле не должно попасть в модель.\n- **Связи тоже поля:** `owner_id`, `tenant_id`, `order.status`, `price` в позициях заказа часто забывают защитить."
+  - warning: "Blocklist («запретим `is_admin` и `role`») не работает: завтра в модель добавят `credit_limit`, и про blocklist никто не вспомнит. Только allowlist — список того, что можно менять."
+  - info: "Уточняющие вопросы интервьюера: известный случай с GitHub в 2012 году (Rails mass assignment и добавление ключа в чужой репозиторий); как защищаться в `PUT`, где клиент присылает весь объект; чем BOPLA отличается от BOLA."
+sources:
+  - https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/
+  - https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+  - https://docs.pydantic.dev/latest/api/config/#pydantic.config.ConfigDict.extra

@@ -1,0 +1,56 @@
+slug: de-airflow-retries-pools
+title: "Как в Airflow настроить ретраи, пулы и ограничения параллелизма?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Задача ходит во внешний API, который иногда отвечает 503, а десять DAG одновременно грузят одно хранилище и кладут его. Какие настройки Airflow помогут с обеими проблемами?"
+hints:
+  - "Это две разные беды: временные сбои одной задачи и общая нагрузка от многих задач на один ресурс. Какие настройки живут на уровне задачи, а какие — на уровне всей инсталляции?"
+  - "1. Ретраи: `retries`, `retry_delay`, экспоненциальная задержка, таймауты.\n2. Пулы и слоты для общего ресурса.\n3. Лимиты: `parallelism`, `max_active_tasks`, `max_active_runs`.\n4. Приоритеты и что ретраи требуют от кода."
+answer:
+  - p: "Временные сбои лечатся ретраями на уровне задачи: `retries`, `retry_delay`, `retry_exponential_backoff`, плюс `execution_timeout`, чтобы зависшая задача не висела вечно. Нагрузку на общий ресурс ограничивают **пулами**: пул с N слотами пропускает не больше N задач одновременно, из какого бы DAG они ни были. Общий параллелизм регулируют `parallelism` (вся инсталляция), `max_active_tasks` и `max_active_runs` (на DAG), а очередь внутри пула упорядочивает `priority_weight`."
+  - h: "Ретраи и таймауты"
+  - p: "- `retries` — сколько раз повторить задачу после падения; между попытками задача в состоянии `up_for_retry`.\n- `retry_delay` — пауза перед повтором; `retry_exponential_backoff=True` удваивает её с каждой попыткой (с джиттером), `max_retry_delay` ставит потолок. Экспонента нужна для внешних API: десять задач, упавших одновременно, не должны долбить сервис синхронно.\n- `execution_timeout` — максимум времени на одну попытку; по истечении задача падает и уходит в ретрай. Без него задача, зависшая на сетевом вызове, держит слот часами.\n- `on_failure_callback` / `on_retry_callback` — алерты; обычно алертят только после исчерпания ретраев.\n- Ретраить стоит временные ошибки. Ошибку валидации данных повтор не исправит: в коде её можно пометить `AirflowFailException`, чтобы задача упала сразу без ретраев."
+  - h: "Пулы и лимиты"
+  - p: |
+      | Настройка | Уровень | Что ограничивает |
+      |---|---|---|
+      | `parallelism` | инсталляция | задачи в работе на планировщик |
+      | `max_active_tasks` | DAG | задачи одного DAG |
+      | `max_active_runs` | DAG | одновременные DAG run |
+      | `pool`, `pool_slots` | задача | слоты общего ресурса |
+      | `max_active_tis_per_dag` | задача | копии одной задачи |
+  - p: "Пул создают в UI или CLI (`airflow pools set dwh_heavy 4 \"тяжёлые запросы\"`) и указывают в задаче `pool=\"dwh_heavy\"`. Тяжёлая задача может занимать несколько слотов (`pool_slots=2`). Все задачи без явного пула попадают в `default_pool` (128 слотов по умолчанию). Когда в пуле нет свободных слотов, задачи ждут в состоянии `scheduled`, и первыми пройдут те, у кого больше `priority_weight` (с учётом `weight_rule`: по умолчанию вес задачи суммирует веса её потомков)."
+  - diagram: |
+      flowchart TB
+        A["DAG orders"] --> P["Пул dwh_heavy<br/>4 слота"]
+        B["DAG payments"] --> P
+        C["DAG marketing"] --> P
+        P --> W["Хранилище:<br/>не больше 4 запросов"]
+    caption: "Пул ограничивает нагрузку на ресурс от всех DAG сразу, а не от одного."
+  - h: "Пример"
+  - code: |
+      from datetime import timedelta
+      from airflow.providers.http.operators.http import HttpOperator
+
+      fetch = HttpOperator(
+          task_id="fetch_rates",
+          http_conn_id="rates_api",
+          endpoint="v1/rates",
+          retries=5,
+          retry_delay=timedelta(seconds=30),
+          retry_exponential_backoff=True,      # 30с, 1м, 2м, 4м ...
+          max_retry_delay=timedelta(minutes=10),
+          execution_timeout=timedelta(minutes=5),
+          pool="external_api",                 # не больше N вызовов сразу
+          priority_weight=10,
+      )
+    lang: python
+  - warning: "Ретраи безопасны только для идемпотентных задач. Если задача успела записать половину данных и упала, повтор без перезаписи результата даст дубли. И помните, что `execution_timeout` задаётся на одну попытку: при `retries=5` и таймауте в час задача может занять шесть часов."
+  - info: "Уточняющие вопросы интервьюера: чем пул отличается от `max_active_tasks`; почему сенсоры в режиме poke стоит вынести в отдельный пул; как экспоненциальная задержка защищает внешний сервис; что такое `weight_rule` и почему по умолчанию вперёд идут задачи начала графа; какую ошибку не надо ретраить."
+sources:
+  - https://airflow.apache.org/docs/apache-airflow/stable/core-concepts/tasks.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/pools.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/administration-and-deployment/priority-weight.html
+  - https://airflow.apache.org/docs/apache-airflow/stable/configurations-ref.html

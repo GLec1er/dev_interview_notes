@@ -1,0 +1,85 @@
+slug: web-csrf
+title: "Что такое CSRF и как от него защищаться?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Объясните атаку CSRF (Cross-Site Request Forgery): почему она работает, какие запросы уязвимы и какие есть способы защиты. Уязвим ли к CSRF API, который принимает токен в заголовке `Authorization: Bearer`?"
+hints:
+  - "Атакующий не знает cookie жертвы. Подумай, кто тогда приложит её к запросу, отправленному со страницы атакующего."
+  - "1. Механика: браузер сам прикладывает cookie к запросу на ваш домен, даже если запрос инициировал чужой сайт.\n2. Что уязвимо: изменяющие операции с аутентификацией через cookie.\n3. Защиты: SameSite, CSRF-токен (synchronizer, double submit), проверка Origin.\n4. Почему Bearer-токен в заголовке не уязвим и почему GET не должен ничего менять."
+answer:
+  - p: "CSRF — атака, при которой чужой сайт заставляет браузер жертвы отправить запрос на ваш сайт, а браузер автоматически прикладывает cookie сессии. Сервер видит корректную сессию и выполняет действие: перевод денег, смену email. Атакующий не читает ответ, ему достаточно побочного эффекта. Защита: `SameSite=Lax`/`Strict` у cookie, CSRF-токен, который чужой сайт не может узнать, и проверка заголовка `Origin`. API с токеном в `Authorization` не уязвим: этот заголовок браузер сам не подставляет."
+  - h: "Как выглядит атака"
+  - diagram: |
+      sequenceDiagram
+        participant V as Браузер жертвы
+        participant E as evil.com
+        participant B as bank.com
+        V->>B: вход, Set-Cookie: sid
+        V->>E: открыл страницу атакующего
+        E-->>V: скрытая форма POST bank.com/transfer,<br/>автосабмит
+        V->>B: POST /transfer to=attacker + Cookie: sid
+        B-->>V: 200 перевод выполнен
+    caption: "Сервер не может отличить этот запрос от настоящего по cookie: она та же."
+  - code: |
+      <!-- страница на evil.com -->
+      <form action="https://bank.com/transfer" method="POST" id="f">
+        <input type="hidden" name="to" value="attacker">
+        <input type="hidden" name="amount" value="1000">
+      </form>
+      <script>document.getElementById("f").submit()</script>
+    lang: html
+  - h: "Способы защиты"
+  - p: |
+      | Защита | Идея | Ограничения |
+      |---|---|---|
+      | `SameSite=Lax` | cookie не уходит с чужих POST | не спасает от поддоменов |
+      | Synchronizer token | секрет в форме и в сессии | нужно серверное состояние |
+      | Double submit | токен в cookie и в заголовке | подписывать, связать с сессией |
+      | Проверка `Origin` | отклонить чужой origin | бывает отсутствует |
+  - p: "Synchronizer token: сервер кладёт случайный токен в сессию и в каждую форму (скрытое поле) или отдаёт его SPA, а при изменяющем запросе сверяет. Чужой сайт не может прочитать вашу страницу (same-origin policy), поэтому токена не знает. Ниже — вариант без хранения: токен подписан HMAC и привязан к id сессии."
+  - code: |
+      import hashlib
+      import hmac
+      import secrets
+
+      SERVER_KEY = b"csrf-secret-from-config"
+
+
+      def csrf_token(session_id: str) -> str:
+          # токен привязан к сессии: украсть чужой и подставить в свою форму нельзя
+          nonce = secrets.token_hex(8)
+          mac = hmac.new(SERVER_KEY, f"{session_id}:{nonce}".encode(), hashlib.sha256)
+          return f"{nonce}.{mac.hexdigest()}"
+
+
+      def check(session_id: str, token: str | None) -> bool:
+          if not token or "." not in token:
+              return False
+          nonce, mac = token.split(".", 1)
+          expected = hmac.new(SERVER_KEY, f"{session_id}:{nonce}".encode(), hashlib.sha256)
+          return hmac.compare_digest(mac, expected.hexdigest())
+
+
+      victim_session = "sess-victim"
+      form_token = csrf_token(victim_session)          # отдан в форме жертве
+      print(check(victim_session, form_token))         # настоящая форма
+      print(check(victim_session, None))               # форма с evil.com: токена нет
+      attacker_token = csrf_token("sess-attacker")     # свой токен атакующего
+      print(check(victim_session, attacker_token))
+    lang: python
+    runnable: true
+    expect: |
+      True
+      False
+      False
+  - p: "Double submit cookie: токен лежит в cookie (не HttpOnly) и дублируется в заголовке `X-CSRF-Token`. Чужой сайт не может прочитать cookie и выставить заголовок. Наивный вариант уязвим, если атакующий умеет записывать cookie (с поддомена), поэтому токен подписывают и связывают с сессией, как в примере."
+  - h: "Почему Bearer-токен не уязвим"
+  - p: "Браузер автоматически прикладывает только cookie и HTTP Basic-учётку. Заголовок `Authorization: Bearer` выставляет код приложения, а скрипт с evil.com не знает токена (он в памяти или localStorage другого origin) и не может отправить кастомный заголовок на ваш домен без разрешающего preflight CORS. Цена такого подхода — токен доступен JavaScript, значит, главная угроза смещается к XSS."
+  - warning: "Изменяющие действия через `GET` (`/logout`, `/delete?id=5`) уязвимы даже при `SameSite=Lax`: Lax пропускает навигацию верхнего уровня GET-ом, и достаточно ссылки или `<img src>`. GET должен быть безопасным, как требует HTTP. И XSS обходит любую CSRF-защиту: скрипт на вашей странице прочитает токен."
+  - info: "Уточняющие вопросы интервьюера: почему `Content-Type: application/json` частично защищает (форма его не отправит, а fetch вызовет preflight) и почему на это нельзя полагаться; что такое login CSRF; нужна ли CSRF-защита при `SameSite=Strict`."
+sources:
+  - https://owasp.org/www-community/attacks/csrf
+  - https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html
+  - https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/CSRF_prevention

@@ -42,6 +42,13 @@ class ConflictError(DomainError):
     code = "conflict"
 
 
+class PaymentRequiredError(DomainError):
+    """Функция платная, а активной подписки с ней нет."""
+
+    status_code = 402
+    code = "payment_required"
+
+
 class ForbiddenError(DomainError):
     status_code = 403
     code = "forbidden"

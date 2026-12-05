@@ -1,0 +1,87 @@
+slug: infra-structured-logging
+title: "Что такое структурированное логирование и как его настроить в Python?"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Чем структурированные логи отличаются от обычных текстовых строк? Какие поля должны быть в событии, что нельзя писать в лог и куда писать логи в контейнере?"
+hints:
+  - "Представь, что нужно найти все ошибки по заказу 42 за ночь в логах двадцати подов. Что проще отфильтровать: строку текста или запись с полями?"
+  - "1. Событие как набор полей (JSON) вместо строки, которую парсят регулярками.\n2. Обязательные поля: время, уровень, сервис, сообщение, trace_id/request_id.\n3. Уровни и что нельзя логировать: секреты, персональные данные.\n4. В контейнере — stdout, сбор и хранение делает платформа."
+answer:
+  - p: "Структурированный лог — это событие с именованными полями (обычно одна JSON-строка на событие), а не произвольный текст. Такие логи фильтруют и агрегируют по полям (`order_id = 42 AND level = ERROR`) без регулярных выражений, и формат не ломается, когда кто-то поменял текст сообщения. В каждом событии есть время, уровень, сервис, короткое неизменное сообщение, контекст запроса (`trace_id`, `request_id`) и бизнес-идентификаторы. В контейнере логи пишут в stdout, а собирает и хранит их платформа."
+  - h: "Текст против полей"
+  - p: |
+      | | Текстовый лог | Структурированный |
+      |---|---|---|
+      | Пример | `paid order 42 for 990` | `{"msg": "order paid", "order_id": 42}` |
+      | Поиск | regex по тексту | фильтр по полю |
+      | Агрегация | сложно | `count by status` |
+      | Смена текста | ломает парсер | поля не меняются |
+  - p: "Сообщение (`msg`) делают постоянным, а переменные выносят в поля. Тогда `msg = \"order paid\"` группирует все такие события, а не превращается в тысячу уникальных строк. Это то же правило, что и для метрик: высокая кардинальность живёт в полях события, а не в его имени."
+  - h: "Минимальный JSON-форматтер"
+  - code: |
+      import json
+      import logging
+      import sys
+      from datetime import datetime, timezone
+
+      STANDARD = set(vars(logging.makeLogRecord({}))) | {"message"}
+
+
+      class JsonFormatter(logging.Formatter):
+          def format(self, record: logging.LogRecord) -> str:
+              ts = datetime.fromtimestamp(record.created, timezone.utc)
+              payload = {
+                  "ts": ts.isoformat(timespec="milliseconds"),
+                  "level": record.levelname,
+                  "logger": record.name,
+                  "msg": record.getMessage(),
+              }
+              # всё, что передали через extra=, становится полями события
+              payload |= {k: v for k, v in vars(record).items() if k not in STANDARD}
+              if record.exc_info:
+                  etype, err, _ = record.exc_info
+                  payload["error"] = f"{etype.__name__}: {err}"
+                  # в проде сюда же кладут стек: self.formatException(record.exc_info)
+              return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+      def freeze_clock(record: logging.LogRecord) -> bool:
+          record.created = 1767225600.0  # только чтобы вывод примера был постоянным
+          return True
+
+
+      handler = logging.StreamHandler(sys.stdout)
+      handler.setFormatter(JsonFormatter())
+      handler.addFilter(freeze_clock)
+      log = logging.getLogger("orders")
+      log.addHandler(handler)
+      log.setLevel(logging.INFO)
+
+      log.info("order paid", extra={"order_id": 42, "amount": 990, "trace_id": "4bf92f35"})
+      log.debug("cart recalculated")  # ниже уровня INFO: не попадёт в вывод
+      try:
+          1 / 0
+      except ZeroDivisionError:
+          log.exception("refund failed", extra={"order_id": 42})
+    lang: python
+    runnable: true
+    expect: "{\"ts\": \"2026-01-01T00:00:00.000+00:00\", \"level\": \"INFO\", \"logger\": \"orders\", \"msg\": \"order paid\", \"order_id\": 42, \"amount\": 990, \"trace_id\": \"4bf92f35\"}\n{\"ts\": \"2026-01-01T00:00:00.000+00:00\", \"level\": \"ERROR\", \"logger\": \"orders\", \"msg\": \"refund failed\", \"order_id\": 42, \"error\": \"ZeroDivisionError: division by zero\"}"
+  - p: "В реальном сервисе `trace_id` и `request_id` не передают руками в каждый вызов: их кладут в `contextvars` в middleware, а фильтр или процессор (`structlog.contextvars`, OpenTelemetry logging instrumentation) добавляет их в каждое событие автоматически. Готовые решения — `structlog` и `python-json-logger`."
+  - h: "Уровни"
+  - p: |-
+      - **DEBUG** — подробности для разработки, на проде обычно выключен.
+      - **INFO** — значимые бизнес-события: заказ оплачен, задача завершена.
+      - **WARNING** — что-то пошло не так, но обработано: ретрай, деградация, fallback.
+      - **ERROR** — операция не выполнена, нужна реакция (но будить человека должна метрика или алерт, а не одна строка лога).
+  - h: "Что нельзя писать в лог"
+  - p: "Пароли, токены, ключи API, заголовки `Authorization` и cookie, номера карт, а также персональные данные без необходимости (email, телефон, адрес): логи живут долго, копируются в разные системы и доступны многим. Типичная утечка — залогировать весь объект запроса или исключение драйвера, в текст которого попала строка подключения с паролем. Помогают явный список разрешённых полей и фильтр, маскирующий ключи вроде `password`, `token`, `secret`."
+  - warning: "В контейнере не пишите логи в файлы внутри контейнера: файл пропадёт вместе с ним, займёт диск слоя и его не увидит сборщик. Пишите в stdout/stderr, одно событие — одна строка (многострочный traceback без JSON разваливается на отдельные события), а ротацию, доставку и хранение оставьте платформе (Docker logging driver, Fluent Bit, Vector)."
+  - info: "Уточняющие вопросы интервьюера: почему не стоит логировать в горячем цикле на каждый элемент (стоимость хранения и I/O, лучше метрика или агрегированное событие); как сэмплировать шумные логи; чем лог отличается от аудита (аудит хранится дольше и не теряется); почему `log.info(f\"...\")` хуже, чем `log.info(\"...\", extra=...)`."
+sources:
+  - https://docs.python.org/3/howto/logging.html
+  - https://docs.python.org/3/howto/logging-cookbook.html
+  - https://www.structlog.org/en/stable/
+  - https://12factor.net/logs
+  - https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html

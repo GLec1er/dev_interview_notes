@@ -1,0 +1,74 @@
+slug: infra-dns-resolution
+title: "Как проходит DNS-резолвинг от приложения до авторитетного сервера?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Приложение вызывает `getaddrinfo(\"api.example.com\")`. Опишите всю цепочку: кто и кого спрашивает, где кэшируется ответ. Что такое `ndots` и почему в Kubernetes внешние имена резолвятся медленно?"
+hints:
+  - "Никто в этой цепочке не знает ответа заранее: каждый знает только, у кого спросить дальше. Начни с того, куда смотрит сама библиотека в процессе."
+  - "1. Stub-резолвер в процессе: `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/resolv.conf`.\n2. Рекурсивный резолвер: корень, TLD, авторитетный сервер, кэш.\n3. Опции `search` и `ndots` и лишние запросы.\n4. Kubernetes: CoreDNS, `ndots:5`, как сократить число запросов."
+answer:
+  - p: "Библиотека в процессе (stub-резолвер glibc) сначала смотрит `/etc/hosts`, затем шлёт запрос рекурсивному резолверу из `/etc/resolv.conf` (провайдер, облако, CoreDNS в Kubernetes, локальный systemd-resolved). Рекурсивный резолвер, если ответа нет в кэше, идёт итеративно: корневой сервер отсылает к серверам зоны `.com`, те — к авторитетным серверам `example.com`, которые дают окончательный ответ. Ответ кэшируется на TTL на каждом уровне. Опция `search` с `ndots` заставляет резолвер сначала пробовать имя с суффиксами домена поиска, и в Kubernetes с `ndots:5` один внешний запрос превращается в серию лишних."
+  - h: "Цепочка запросов"
+  - diagram: |
+      sequenceDiagram
+        participant A as Приложение (stub)
+        participant R as Рекурсивный резолвер
+        participant N as Корень и TLD .com
+        participant E as NS example.com
+        A->>R: api.example.com A? (RD=1)
+        R->>N: api.example.com A?
+        N-->>R: referral: спроси NS example.com
+        R->>E: api.example.com A?
+        E-->>R: 203.0.113.10, TTL 300 (AA)
+        R-->>A: 203.0.113.10 (из кэша — следующим)
+    caption: "Stub задаёт один рекурсивный вопрос, рекурсивный резолвер сам обходит иерархию и кэширует ответы."
+  - p: "Корневых «серверов» 13 имён (a–m.root-servers.net), но за ними сотни узлов через anycast. Рекурсивный резолвер кэширует и промежуточные ответы (NS-записи `.com` живут двое суток), поэтому в реальности он почти никогда не ходит в корень. Каждый шаг — обычно UDP на порт 53, при большом ответе (флаг TC) — повтор по TCP."
+  - h: "Что происходит в процессе"
+  - p: |-
+      - `/etc/nsswitch.conf` (`hosts: files dns`) задаёт порядок источников: сначала `/etc/hosts`, потом DNS.
+      - `/etc/resolv.conf` задаёт `nameserver` (до трёх), `search`, `options ndots:N timeout:N attempts:N`.
+      - glibc по умолчанию шлёт запросы A и AAAA параллельно с одного сокета; при таймауте ждёт 5 секунд перед повтором (`timeout`).
+      - Кэша в glibc нет: каждый `getaddrinfo` идёт в сеть, если на машине нет nscd или systemd-resolved.
+  - h: "search и ndots"
+  - p: "Если в имени меньше точек, чем `ndots`, резолвер считает его относительным и сначала пробует добавить каждый суффикс из `search`, и только потом запрашивает имя как есть. В поде Kubernetes `resolv.conf` выглядит так: `search app.svc.cluster.local svc.cluster.local cluster.local` и `options ndots:5`. Имя `api.example.com` содержит 2 точки, поэтому сначала идут три заведомо несуществующих запроса (каждый на A и AAAA), и лишь четвёртая попытка успешна."
+  - code: |
+      def lookup_order(name, search, ndots):
+          if name.endswith("."):
+              return [name]                       # FQDN: без суффиксов
+          absolute = [name + "."]
+          relative = [f"{name}.{domain}." for domain in search]
+          if name.count(".") >= ndots:
+              return absolute + relative
+          return relative + absolute
+
+      search = ["app.svc.cluster.local", "svc.cluster.local", "cluster.local"]
+      for q in lookup_order("api.example.com", search, ndots=5):
+          print(q)
+      print(lookup_order("api.example.com.", search, ndots=5))
+    lang: python
+    runnable: true
+    expect: "api.example.com.app.svc.cluster.local.\napi.example.com.svc.cluster.local.\napi.example.com.cluster.local.\napi.example.com.\n['api.example.com.']"
+  - p: |-
+      | Как сократить лишние запросы | Эффект |
+      |---|---|
+      | Точка в конце: `api.example.com.` | сразу абсолютное имя |
+      | `dnsConfig.options: ndots 2` в поде | внешние имена без суффиксов |
+      | NodeLocal DNSCache | кэш на узле, меньше нагрузки на CoreDNS |
+      | Кэш и пул соединений в приложении | меньше резолвингов вообще |
+  - h: "Диагностика"
+  - code: |
+      cat /etc/resolv.conf
+      getent hosts api.example.com        # как резолвит glibc (с hosts и search)
+      dig api.example.com +trace          # обход от корня, минуя кэш
+      dig @10.96.0.10 api.example.com     # спросить конкретный резолвер (CoreDNS)
+      tcpdump -ni any port 53             # увидеть все запросы, включая лишние
+    lang: bash
+  - warning: "`dig` и `nslookup` не используют `/etc/hosts` и nsswitch, а `dig` по умолчанию не применяет `search`. Поэтому «dig резолвит, а приложение нет» (или наоборот) — нормальная ситуация. Проверять так, как резолвит приложение, нужно через `getent hosts`. Ещё одна классика: потеря UDP-пакета с запросом даёт ровно 5 секунд задержки (таймаут glibc)."
+  - info: "Уточняющие вопросы интервьюера: чем рекурсивный запрос отличается от итеративного; почему в Kubernetes при `ndots:5` медленные внешние запросы и как это лечить; что такое glue-записи; что делает DNS over HTTPS и почему он мешает корпоративным резолверам; откуда задержка 5 секунд при conntrack-гонке A/AAAA в Kubernetes."
+sources:
+  - https://datatracker.ietf.org/doc/html/rfc1034
+  - https://datatracker.ietf.org/doc/html/rfc1035
+  - https://man7.org/linux/man-pages/man5/resolv.conf.5.html
+  - https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/

@@ -1,0 +1,72 @@
+slug: web-rest-filtering-sorting
+title: "Как спроектировать фильтрацию, сортировку и поиск в REST API?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно отдавать список заказов с фильтрами по статусу, сумме и дате, сортировкой и поиском по тексту. Как оформить параметры запроса и что проверить на сервере?"
+hints:
+  - "Параметр сортировки приходит строкой от клиента и в итоге попадает в ORDER BY. Что может пойти не так, если подставить его как есть?"
+  - "1. Фильтры в query-параметрах: равенство, списки, диапазоны, единый стиль.\n2. Сортировка: формат `sort=-created_at,id`, allowlist полей, стабильный порядок.\n3. Поиск: отдельный параметр `q` и где он реально работает (индексы).\n4. Валидация и ошибки: неизвестный параметр, лимиты, связь с пагинацией."
+answer:
+  - p: "Фильтры, сортировку и поиск передают в query-параметрах коллекции: `GET /orders?status=paid,shipped&amount_gte=1000&created_from=2026-01-01&sort=-created_at&q=телефон`. Сервер обязан проверять их по **allowlist**: имя поля сортировки нельзя подставлять в SQL как есть — это инъекция, и сортировка по неиндексированному полю положит базу. К пользовательской сортировке добавляют уникальный ключ (`id`), чтобы порядок был стабильным и пагинация не теряла строки."
+  - h: "Соглашения"
+  - p: |
+      | Задача | Пример | Комментарий |
+      |---|---|---|
+      | Равенство | `status=paid` | одно значение |
+      | Множество | `status=paid,shipped` | или повтор параметра |
+      | Диапазон | `amount_gte=10&amount_lt=50` | суффиксы gte/lt |
+      | Сортировка | `sort=-created_at,id` | минус — по убыванию |
+      | Поиск | `q=phone` | полнотекстовый |
+      | Поля ответа | `fields=id,status` | sparse fieldsets |
+  - p: "Главное — единообразие: один стиль диапазонов и списков во всём API. Варианты вроде `filter[amount][gte]=10` (JSON:API) или `amount=gte:10` тоже нормальны, если применяются везде одинаково. Даты передают в ISO 8601 с часовым поясом, а границы диапазона делают полуоткрытыми `[from, to)`, чтобы соседние интервалы не пересекались."
+  - h: "Проверка на сервере"
+  - code: |
+      ALLOWED_SORT = {"created_at", "amount", "id"}  # только поля с индексом
+      ALLOWED_STATUS = {"new", "paid", "shipped", "cancelled"}
+
+
+      def parse_sort(raw: str) -> list[tuple[str, str]]:
+          result = []
+          for part in raw.split(","):
+              field = part.lstrip("-")
+              if field not in ALLOWED_SORT:
+                  raise ValueError(f"sort: unknown field {field!r}")
+              result.append((field, "DESC" if part.startswith("-") else "ASC"))
+          if all(f != "id" for f, _ in result):
+              result.append(("id", "ASC"))  # стабильный порядок для пагинации
+          return result
+
+
+      def parse_status(raw: str) -> list[str]:
+          values = raw.split(",")
+          if bad := set(values) - ALLOWED_STATUS:
+              raise ValueError(f"status: unknown values {sorted(bad)}")
+          return values
+
+
+      sort = parse_sort("-created_at")
+      print(", ".join(f"{f} {d}" for f, d in sort))
+      print(parse_status("paid,shipped"))
+      for raw in ("amount;DROP TABLE orders", "password_hash"):
+          try:
+              parse_sort(raw)
+          except ValueError as e:
+              print("400:", e)
+    lang: python
+    runnable: true
+    expect: |
+      created_at DESC, id ASC
+      ['paid', 'shipped']
+      400: sort: unknown field 'amount;DROP TABLE orders'
+      400: sort: unknown field 'password_hash'
+  - p: "Значения фильтров передаются в SQL параметрами (`WHERE status = ANY($1)`), а имена колонок и направление сортировки параметризовать нельзя — поэтому их берут только из allowlist. Это же закрывает утечку через сортировку: по полю `password_hash` можно было бы угадывать хеши, сравнивая порядок строк."
+  - h: "Что ещё продумать"
+  - p: "- **Неизвестный параметр**: лучше 400 с понятной ошибкой, чем молча игнорировать опечатку `stauts=paid` и вернуть все заказы.\n- **Поиск `q`**: `ILIKE '%…%'` не использует обычный B-tree индекс; для реального поиска нужен полнотекстовый индекс (GIN, tsvector) или отдельный поисковый движок.\n- **Сложные фильтры**: если условие не помещается в URL (длина около 8 КБ, вложенная логика), заводят `POST /orders/search` с телом-фильтром — это осознанное отступление от REST, ответ не кэшируется.\n- **Индексы**: каждая разрешённая комбинация фильтр + сортировка должна иметь индекс, иначе один запрос клиента делает seq scan по таблице."
+  - warning: "Не делайте «универсальный» фильтр, который превращает любой параметр в условие `WHERE column = value`: так через API становятся доступными служебные поля (`?is_admin=true`, `?deleted=true`) и чужие данные. Фильтры — часть контракта, их перечисляют явно в OpenAPI."
+  - info: "Уточняющие вопросы: почему сортировка без уникального хвоста ломает пагинацию; как фильтровать по связанной сущности (`customer_id`, а не `customer.name`); где хранить сохранённые фильтры пользователя; как ограничить `limit`, чтобы клиент не запросил миллион строк."
+sources:
+  - https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design#filter-and-paginate-data
+  - https://jsonapi.org/format/#fetching-sorting
+  - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html

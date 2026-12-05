@@ -1,0 +1,89 @@
+slug: infra-prometheus-metric-types
+title: "Какие типы метрик есть в Prometheus и как их правильно использовать?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Чем отличаются counter, gauge, histogram и summary? Зачем к счётчику применяют `rate()`, как Prometheus собирает метрики и почему метка `user_id` может положить мониторинг?"
+hints:
+  - "Подумай, что происходит со значением метрики при рестарте пода, и можно ли сложить показания нескольких подов, чтобы получить картину по сервису."
+  - "1. Четыре типа: что хранит каждый, примеры.\n2. Счётчик сам по себе бесполезен: `rate`/`increase`, сброс при рестарте.\n3. Histogram против summary: агрегация между инстансами.\n4. Pull-модель, метки и взрыв кардинальности."
+answer:
+  - p: "**Counter** только растёт (запросов обработано, ошибок, байт) и обнуляется при рестарте; смотрят на него через `rate()` или `increase()`. **Gauge** — текущее значение, которое ходит вверх и вниз (очередь, память, активные соединения). **Histogram** раскладывает наблюдения по бакетам и даёт перцентили, которые можно агрегировать по всем инстансам. **Summary** считает квантили на клиенте, и их агрегировать нельзя. Prometheus сам опрашивает `/metrics` сервисов (pull), а каждая уникальная комбинация меток — отдельный временной ряд, поэтому метки с неограниченным набором значений (`user_id`, URL) взрывают память и хранилище."
+  - h: "Типы метрик"
+  - p: |
+      | Тип | Что хранит | Пример | Как читать |
+      |---|---|---|---|
+      | counter | растущее число | `http_requests_total` | `rate()` |
+      | gauge | текущее значение | `queue_depth` | как есть, `avg_over_time` |
+      | histogram | бакеты, sum, count | `..._duration_seconds` | `histogram_quantile` |
+      | summary | квантили, sum, count | `..._duration_seconds` | только по инстансу |
+  - code: |
+      from prometheus_client import Counter, Gauge, Histogram
+
+      REQUESTS = Counter("http_requests_total", "Обработанные запросы",
+                         ["route", "method", "status"])
+      IN_FLIGHT = Gauge("http_requests_in_flight", "Запросы в обработке")
+      LATENCY = Histogram("http_request_duration_seconds", "Время ответа",
+                          ["route"], buckets=(.05, .1, .25, .5, 1, 2.5))
+
+      def handle(route: str, method: str) -> None:
+          # gauge растёт на входе и уменьшается на выходе, даже при исключении
+          with IN_FLIGHT.track_inprogress(), LATENCY.labels(route).time():
+              status = process()
+          REQUESTS.labels(route, method, status).inc()
+    lang: python
+  - p: "В метке `route` должен быть шаблон маршрута (`/orders/{id}`), а не реальный путь (`/orders/81723`): иначе каждый заказ создаёт новый временной ряд."
+  - h: "Counter и rate"
+  - p: "Абсолютное значение счётчика ничего не говорит: 1 000 000 запросов — это с момента старта процесса, неизвестно когда. `rate(x[5m])` даёт среднюю скорость роста в секунду за 5 минут и корректно обрабатывает сброс при рестарте: если значение уменьшилось, Prometheus считает, что счётчик начался с нуля. Поэтому счётчик нельзя «уменьшать» руками и нельзя сначала суммировать, а потом брать rate: сначала `rate`, потом `sum`."
+  - code: |
+      # запросов в секунду по сервису
+      sum by (service) (rate(http_requests_total[5m]))
+      # доля ошибок 5xx
+      sum(rate(http_requests_total{status=~"5.."}[5m]))
+        / sum(rate(http_requests_total[5m]))
+      # неправильно: rate от суммы ломает обработку сбросов счётчиков
+      rate(sum(http_requests_total)[5m:])
+    lang: text
+  - h: "Как histogram превращается в перцентиль"
+  - p: "Histogram хранит кумулятивные счётчики `_bucket{le=\"...\"}` — сколько наблюдений не превысили границу, — плюс `_sum` и `_count`. `histogram_quantile` находит бакет, в который попадает нужный ранг, и линейно интерполирует внутри него. Точность ограничена границами бакетов, а если квантиль попал в `+Inf`, функция вернёт верхнюю границу последнего конечного бакета."
+  - code: |
+      INF = float("inf")
+
+      # кумулятивные бакеты гистограммы: (le, сколько запросов не дольше le секунд)
+      buckets = [(0.05, 600), (0.1, 900), (0.25, 970), (0.5, 990), (1.0, 999), (INF, 1000)]
+
+
+      def histogram_quantile(q, buckets):
+          rank = q * buckets[-1][1]
+          prev_le, prev_cnt = 0.0, 0
+          for le, cnt in buckets:
+              if cnt >= rank:
+                  if le == INF:  # попали в +Inf: верхняя граница неизвестна
+                      return prev_le
+                  # линейная интерполяция внутри бакета
+                  return prev_le + (le - prev_le) * (rank - prev_cnt) / (cnt - prev_cnt)
+              prev_le, prev_cnt = le, cnt
+
+
+      for q in (0.5, 0.95, 0.99, 0.999):
+          print(f"q={q}: {histogram_quantile(q, buckets):.3f} s")
+    lang: python
+    runnable: true
+    expect: "q=0.5: 0.042 s\nq=0.95: 0.207 s\nq=0.99: 0.500 s\nq=0.999: 1.000 s"
+  - h: "Pull-модель"
+  - diagram: |
+      flowchart LR
+        P["Prometheus"] -->|"GET /metrics<br/>каждые 15 с"| A["Под api-1"]
+        P -->|"GET /metrics"| B["Под api-2"]
+        P -->|"service discovery"| K["Kubernetes API"]
+    caption: "Prometheus находит цели через service discovery и сам забирает метрики; упавшая цель видна как up == 0."
+  - p: "Pull удобен тем, что недоступность цели сразу видна (`up == 0`), а сервису не нужно знать адрес мониторинга. Короткоживущим задачам (cron, batch-job) не дождаться опроса: они отправляют итоговые метрики в Pushgateway или пишут их через OTLP-коллектор. В Python с gunicorn и несколькими воркерами нужен multiprocess-режим `prometheus_client`, иначе каждый опрос попадает в случайный воркер и счётчики «скачут»."
+  - warning: "Кардинальность умножается: 50 маршрутов × 5 методов × 10 статусов × 30 подов = 75 000 рядов на одну метрику, а для гистограммы ещё × число бакетов. Метки `user_id`, `email`, `order_id`, полный URL, текст ошибки превращают это в миллионы рядов, и Prometheus падает по памяти. Такие измерения место в логах и трейсах."
+  - info: "Уточняющие вопросы интервьюера: чем `rate` отличается от `irate` (irate берёт две последние точки, он для быстрых графиков, а не для алертов); почему окно `rate` должно быть хотя бы в 4 раза больше интервала опроса; что такое native histograms; как назвать метрику (`_total` для счётчиков, базовые единицы — секунды и байты)."
+sources:
+  - https://prometheus.io/docs/concepts/metric_types/
+  - https://prometheus.io/docs/practices/naming/
+  - https://prometheus.io/docs/practices/histograms/
+  - https://prometheus.io/docs/practices/instrumentation/
+  - https://prometheus.github.io/client_python/multiprocess/

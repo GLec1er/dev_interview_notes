@@ -1,0 +1,52 @@
+slug: infra-k8s-debug-crashloop
+title: "Под в CrashLoopBackOff, ImagePullBackOff или Pending: как разбираться"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "После деплоя новая версия сервиса не поднимается: часть подов в `CrashLoopBackOff`, один в `Pending`, ещё один в `ImagePullBackOff`. `kubectl logs` для упавшего пода пустой. Опишите порядок диагностики и типичные причины каждого статуса."
+hints:
+  - "Статус пода подсказывает этап, на котором всё сломалось: до запуска контейнера или после. Для каждого этапа подумай, где Kubernetes пишет причину."
+  - "1. Определить этап: планирование (Pending), получение образа (ImagePull), запуск и работа (CrashLoop).\n2. `kubectl describe pod`: события, Last State, Exit Code.\n3. `kubectl logs --previous`, коды выхода 1, 137, 143, эфемерный контейнер для отладки.\n4. Типичные причины каждого статуса и как их отличить."
+answer:
+  - p: "Сначала определяем этап по статусу. **Pending** — под не запланирован на узел: не хватает ресурсов по requests, не совпадают nodeSelector/taints или не привязался PVC. **ImagePullBackOff** — kubelet не может скачать образ: опечатка в теге, нет доступа к registry, нет `imagePullSecrets`. **CrashLoopBackOff** — контейнер стартует и завершается, а kubelet перезапускает его с растущей паузой (10 с, 20 с, … до 5 минут). Главные инструменты: `kubectl describe pod` (события и `Last State` с кодом выхода), `kubectl logs --previous` (логи предыдущего, упавшего запуска) и `kubectl get events`."
+  - h: "Порядок диагностики"
+  - diagram: |
+      flowchart TB
+        S["kubectl get pods -o wide"] --> P["Pending"]
+        S --> I["ImagePullBackOff"]
+        S --> C["CrashLoopBackOff"]
+        P --> PE["describe: FailedScheduling<br/>ресурсы, taints, PVC"]
+        I --> IE["describe: Failed to pull<br/>тег, доступ, секрет"]
+        C --> CE["describe: Last State, Exit Code<br/>logs --previous"]
+    caption: "Статус пода указывает этап, а события в describe — конкретную причину."
+  - code: |
+      kubectl get pods -l app=api -o wide
+      kubectl describe pod api-6c9f-x2k          # Events внизу, Last State у контейнера
+      kubectl logs api-6c9f-x2k --previous       # логи упавшего запуска, а не текущего
+      kubectl logs api-6c9f-x2k -c migrate       # init-контейнер или sidecar
+      kubectl get events --sort-by=.lastTimestamp -n prod | tail -20
+      kubectl debug -it api-6c9f-x2k --image=busybox --target=api   # эфемерный контейнер
+      kubectl run tmp --rm -it --image=registry.example.com/api:1.5.0 \
+        --command -- sh                          # запустить образ руками и посмотреть
+    lang: bash
+  - h: "Коды выхода и что они значат"
+  - p: |
+      | Exit Code / Reason | Значение | Где искать |
+      |---|---|---|
+      | 1 | исключение в приложении | `logs --previous` |
+      | 2, 126, 127 | ошибка запуска: нет файла, прав, команды | `command`/`args`, образ |
+      | 137 / OOMKilled | SIGKILL от OOM killer | limits.memory, пик памяти |
+      | 137 без OOMKilled | SIGKILL от kubelet: провал liveness | события `Liveness probe failed` |
+      | 143 | SIGTERM, штатная остановка | кто останавливал |
+  - h: "Типичные причины CrashLoopBackOff"
+  - p: "- **Нет конфигурации**: не создан Secret или ConfigMap, приложение падает на `KeyError: 'DATABASE_URL'`. Если отсутствующий объект указан в `envFrom`/`valueFrom`, под даже не запустится: статус `CreateContainerConfigError`.\n- **Пустые логи**: приложение падает до настройки логирования, пишет в файл вместо stdout, или Python буферизует вывод — `PYTHONUNBUFFERED=1` в образе. Пустой `--previous` при коде 137 — признак OOM или liveness.\n- **Неверная команда**: shell-форма в образе против `command` в манифесте, скрипт без прав на исполнение, CRLF в entrypoint-скрипте (`exec format error` или `not found`).\n- **Liveness слишком рано**: приложение стартует 60 секунд, liveness убивает его на 30-й. Лечится startup probe.\n- **Зависимость недоступна при старте**: приложение выходит, если база не ответила сразу. Лучше повторять подключение с backoff внутри процесса.\n- **Архитектура образа**: собрали на Mac M1 образ arm64, а узлы amd64 — `exec format error`. Собирайте `--platform linux/amd64` или multi-arch."
+  - h: "Pending и ImagePullBackOff"
+  - p: "- `0/5 nodes are available: 3 Insufficient memory, 2 node(s) had untolerated taint` — requests больше свободного места, нужно уменьшить requests или добавить узлы; taint требует toleration.\n- `pod has unbound immediate PersistentVolumeClaims` — нет StorageClass или диск в другой зоне доступности.\n- `Failed to pull image ... not found` — опечатка в теге или образ не запушен (CI упал после сборки).\n- `unauthorized` / `no basic auth credentials` — нет `imagePullSecrets` или у сервис-аккаунта узла нет прав на registry.\n- `toomanyrequests` — лимит Docker Hub на анонимные pull: зеркало или свой registry."
+  - warning: "`kubectl logs` без `--previous` показывает логи текущего запуска, который мог только что стартовать и ещё ничего не написать. Это главная причина ощущения «логи пустые». А `kubectl delete pod` в надежде, что «пересоздастся и заработает», уничтожает `Last State` и события, по которым можно было найти причину."
+  - info: "Уточняющие вопросы интервьюера: почему пауза между рестартами растёт (экспоненциальный backoff kubelet до 5 минут, сбрасывается после 10 минут нормальной работы); как отладить distroless-образ без shell (`kubectl debug` с `--target`); как CI должен понять, что выкатка сломана (`kubectl rollout status` с таймаутом и `progressDeadlineSeconds`)."
+sources:
+  - https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/
+  - https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-restarts
+  - https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/

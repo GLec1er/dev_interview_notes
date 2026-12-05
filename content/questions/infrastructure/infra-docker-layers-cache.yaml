@@ -1,0 +1,70 @@
+slug: infra-docker-layers-cache
+title: "Как устроены слои Docker-образа и кэш сборки?"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Из чего состоит Docker-образ? Почему после правки одной строки кода `pip install` иногда выполняется заново, и как написать Dockerfile, чтобы этого не происходило?"
+hints:
+  - "Подумай, от чего зависит, можно ли переиспользовать результат шага сборки, и что происходит со всеми шагами после первого изменившегося."
+  - "1. Образ — стопка read-only слоёв, контейнер добавляет сверху writable-слой.\n2. Ключ кэша: родительский слой + инструкция + содержимое скопированных файлов.\n3. Инвалидация каскадом: всё после изменившегося шага пересобирается.\n4. Практика: зависимости раньше кода, `.dockerignore`, объединение `RUN`."
+answer:
+  - p: "Образ — это упорядоченная стопка неизменяемых слоёв: каждая инструкция `RUN`, `COPY`, `ADD` добавляет слой с разницей файловой системы. При запуске контейнера поверх кладётся тонкий writable-слой, а overlay-файловая система показывает всё как одно дерево. При сборке Docker переиспользует слой из кэша, если не изменились родитель, текст инструкции и (для `COPY`) содержимое файлов. Первый изменившийся шаг ломает кэш для всех последующих, поэтому редко меняющееся (зависимости) ставят выше часто меняющегося (код)."
+  - h: "Слои и overlay"
+  - p: "Слой хранится как tar-архив изменений и адресуется хешем содержимого (digest), поэтому одинаковые слои у разных образов лежат на диске и в registry один раз: десять сервисов на `python:3.12-slim` скачивают базу однократно. Драйвер `overlay2` объединяет слои: чтение идёт сверху вниз до первого найденного файла, а изменение файла из нижнего слоя копирует его наверх (copy-on-write). Удаление файла в следующем слое не уменьшает образ: файл остаётся в нижнем слое, сверху появляется только отметка whiteout."
+  - h: "Как работает кэш"
+  - diagram: |
+      flowchart TB
+        A["FROM python:3.12-slim<br/>кэш"] --> B["COPY requirements.txt<br/>кэш: файл не менялся"]
+        B --> C["RUN pip install<br/>кэш"]
+        C --> D["COPY . .<br/>изменился app.py"]
+        D --> E["CMD ...<br/>пересобирается"]
+    caption: "Правка кода ломает кэш только с шага COPY . . — тяжёлый pip install переиспользуется."
+  - p: "Для `RUN` ключ кэша — только текст команды: `RUN pip install -r requirements.txt` не знает, что в PyPI вышла новая версия, и возьмёт старый слой. Для `COPY` и `ADD` Docker считает контрольные суммы копируемых файлов. Поэтому порядок решает всё:"
+  - code: |
+      # плохо: любая правка кода → pip install заново
+      FROM python:3.12-slim
+      WORKDIR /app
+      COPY . .
+      RUN pip install -r requirements.txt
+
+      # хорошо: зависимости отдельным слоем выше кода
+      FROM python:3.12-slim
+      WORKDIR /app
+      COPY requirements.txt .
+      RUN pip install --no-cache-dir -r requirements.txt
+      COPY . .
+      CMD ["gunicorn", "app:wsgi", "-b", "0.0.0.0:8000"]
+    lang: text
+  - p: "Модель кэша можно воспроизвести в десяток строк: ключ слоя — хеш от ключа родителя, инструкции и содержимого файлов."
+  - code: |
+      import hashlib
+
+      def build(steps, files, cache):
+          parent, out = "", []
+          for instr, deps in steps:
+              data = parent + instr + "".join(files[f] for f in deps)
+              key = hashlib.sha256(data.encode()).hexdigest()[:8]
+              out.append("CACHED" if key in cache else "RUN")
+              cache.add(key)
+              parent = key
+          return out
+
+      steps = [("COPY requirements.txt", ["req"]), ("RUN pip install", []),
+               ("COPY . .", ["req", "app"])]
+      cache = set()
+      build(steps, {"req": "flask==3.0", "app": "v1"}, cache)
+      print(build(steps, {"req": "flask==3.0", "app": "v2"}, cache))
+      print(build(steps, {"req": "flask==3.1", "app": "v2"}, cache))
+    lang: python
+    runnable: true
+    expect: "['CACHED', 'CACHED', 'RUN']\n['RUN', 'RUN', 'RUN']"
+  - h: "Практические правила"
+  - p: "- **`.dockerignore`**: `.git`, `.venv`, `__pycache__`, `node_modules`, данные и `.env`. Иначе `COPY . .` ломает кэш при каждом коммите (меняется `.git`), раздувает контекст сборки и может утащить секреты в образ.\n- **Объединяйте установку и очистку в один `RUN`**: `apt-get update && apt-get install -y ... && rm -rf /var/lib/apt/lists/*`. Очистка отдельным `RUN` не уменьшит образ.\n- **`apt-get update` вместе с `install`**: отдельный закэшированный `update` со временем даст устаревший индекс пакетов и ошибки 404.\n- **Cache mounts BuildKit**: `RUN --mount=type=cache,target=/root/.cache/pip pip install ...` сохраняет кэш pip между сборками, даже когда слой пересобирается.\n- **В CI кэш пропадает** вместе с раннером: используйте `--cache-from`/`--cache-to` (registry или gha cache)."
+  - warning: "Секрет, скопированный в один слой и удалённый в следующем, остаётся в образе: `docker history` и распаковка слоёв его покажут. Для секретов на этапе сборки есть `RUN --mount=type=secret`, они не попадают ни в один слой."
+  - info: "Уточняющие вопросы интервьюера: почему `RUN pip install` не подхватывает новую версию пакета (кэш по тексту команды; помогает закреплённый lock-файл или `--no-cache`); как посмотреть размеры слоёв (`docker history`, утилита `dive`); чем `ADD` отличается от `COPY` (умеет URL и распаковку tar — поэтому по умолчанию берут `COPY`)."
+sources:
+  - https://docs.docker.com/build/cache/
+  - https://docs.docker.com/build/cache/optimize/
+  - https://docs.docker.com/engine/storage/drivers/
+  - https://docs.docker.com/build/concepts/context/#dockerignore-files

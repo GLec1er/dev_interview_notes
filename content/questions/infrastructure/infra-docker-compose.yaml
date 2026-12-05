@@ -1,0 +1,78 @@
+slug: infra-docker-compose
+title: "docker-compose: сервисы, сети, depends_on и healthcheck"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Опишите локальное окружение для Python API, PostgreSQL и Celery-воркера в docker-compose. Почему API падает при старте с `connection refused` к базе, хотя в `depends_on` база указана?"
+hints:
+  - "Подумай, что именно означает «сервис запущен» для Docker и чем это отличается от «база готова принимать подключения»."
+  - "1. Что создаёт compose: проект, сеть, тома, контейнеры по сервисам.\n2. Связь сервисов по имени через DNS сети проекта.\n3. `depends_on`: порядок старта против готовности, `condition: service_healthy`.\n4. Конфигурация: `env_file`, переменные, profiles, override-файлы."
+answer:
+  - p: "docker-compose описывает многоконтейнерное приложение одним YAML: сервисы, их образы, переменные, тома и сети. Compose создаёт для проекта отдельную сеть, где сервисы находят друг друга по имени (`db:5432`). Короткий `depends_on: [db]` гарантирует только порядок запуска контейнеров, но не готовность Postgres принимать подключения — он стартует ещё несколько секунд. Нужна проверка `healthcheck` у базы и `depends_on` с `condition: service_healthy`, а приложение всё равно должно уметь переподключаться."
+  - h: "Пример окружения"
+  - code: |
+      services:
+        db:
+          image: postgres:16
+          environment:
+            POSTGRES_PASSWORD: dev
+          volumes: [pgdata:/var/lib/postgresql/data]
+          healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U postgres"]
+            interval: 2s
+            timeout: 3s
+            retries: 15
+        redis:
+          image: redis:7
+        api:
+          build: .
+          env_file: .env
+          environment:
+            DATABASE_URL: postgresql://postgres:dev@db:5432/postgres
+          ports: ["127.0.0.1:8000:8000"]
+          depends_on:
+            db: {condition: service_healthy}
+            migrations: {condition: service_completed_successfully}
+        migrations:
+          build: .
+          command: ["alembic", "upgrade", "head"]
+          depends_on:
+            db: {condition: service_healthy}
+        worker:
+          build: .
+          command: ["celery", "-A", "app.tasks", "worker", "-l", "info"]
+          depends_on: [redis, db]
+        flower:
+          image: mher/flower
+          profiles: [debug]          # запускается только с --profile debug
+      volumes:
+        pgdata:
+    lang: yaml
+  - diagram: |
+      flowchart TB
+        DB["db: postgres<br/>healthcheck pg_isready"] -->|"service_healthy"| M["migrations<br/>alembic upgrade"]
+        M -->|"completed_successfully"| API["api :8000"]
+        DB -->|"service_healthy"| API
+        R["redis"] --> W["worker: celery"]
+    caption: "Порядок старта задают условия depends_on, а не порядок сервисов в файле."
+  - h: "Как это работает"
+  - p: "- **Сеть проекта.** `docker compose up` создаёт сеть `<проект>_default` (user-defined bridge со встроенным DNS), поэтому в `DATABASE_URL` пишется имя сервиса `db`, а не `localhost`. Порты (`ports`) нужны только для доступа с хоста.\n- **Условия `depends_on`.** `service_started` (по умолчанию) — контейнер запущен; `service_healthy` — его `healthcheck` вернул успех; `service_completed_successfully` — разовый контейнер завершился с кодом 0, удобно для миграций.\n- **Конфигурация.** `env_file` подставляет переменные в контейнер, а файл `.env` рядом с compose-файлом используется для интерполяции `${VAR}` в самом YAML — это разные механизмы.\n- **Override.** `docker-compose.override.yml` подхватывается автоматически: в нём держат dev-настройки (bind mount исходников, `--reload`), а прод собирают через `-f docker-compose.yml -f docker-compose.prod.yml`.\n- **Profiles.** Вспомогательные сервисы (Flower, pgAdmin) помечают `profiles`, и они не стартуют без `--profile`."
+  - p: |
+      Полезные команды:
+
+      | Команда | Что делает |
+      |---|---|
+      | `up -d --build` | пересобрать и запустить в фоне |
+      | `logs -f api` | логи одного сервиса |
+      | `exec db psql -U postgres` | команда в работающем контейнере |
+      | `run --rm api pytest` | разовый контейнер сервиса |
+      | `down` / `down -v` | удалить контейнеры / и тома тоже |
+      | `config` | итоговый YAML после слияния и подстановок |
+  - warning: "`condition: service_healthy` спасает только при старте. Если база перезапустится позже, API получит обрыв соединений, поэтому пул соединений с `pool_pre_ping` и повторы с backoff нужны в приложении всё равно — в Kubernetes никакого `depends_on` нет вовсе."
+  - info: "Уточняющие вопросы интервьюера: почему compose не стоит использовать как прод-оркестратор на нескольких машинах (нет планировщика и самовосстановления между узлами); чем `docker compose` (v2, плагин CLI) отличается от старого `docker-compose` на Python; зачем `restart: unless-stopped`; как не закоммитить `.env` с секретами."
+sources:
+  - https://docs.docker.com/compose/
+  - https://docs.docker.com/compose/how-tos/startup-order/
+  - https://docs.docker.com/compose/how-tos/networking/
+  - https://docs.docker.com/compose/how-tos/profiles/

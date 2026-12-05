@@ -1,0 +1,60 @@
+slug: web-cookies-httponly-secure-samesite
+title: "Какие атрибуты cookie важны для безопасности: HttpOnly, Secure, SameSite?"
+category: web-apis
+difficulty: easy
+companies: []
+question:
+  - p: "Вы ставите сессионную cookie после логина. Какие атрибуты ей нужны и от чего защищает каждый? Чем отличаются `SameSite=Strict`, `Lax` и `None`, зачем `Domain`, `Path` и префикс `__Host-`?"
+hints:
+  - "Перечисли, кто может добраться до cookie: скрипт на странице, кто-то в сети, чужой сайт, отправляющий запрос к твоему, соседний поддомен. Под каждого есть свой атрибут."
+  - "1. `HttpOnly` против кражи через XSS, `Secure` против перехвата по HTTP.\n2. `SameSite`: когда браузер прикладывает cookie к запросам с других сайтов; Strict, Lax, None.\n3. Область действия: `Domain`, `Path`, префиксы `__Host-` и `__Secure-`.\n4. Срок жизни: `Max-Age`/`Expires` против сессионной cookie."
+answer:
+  - p: "Сессионной cookie нужны `HttpOnly` (недоступна из JavaScript, XSS не украдёт), `Secure` (уходит только по HTTPS), `SameSite=Lax` или `Strict` (не прикладывается к большинству запросов с чужих сайтов, это основная защита от CSRF) и `Path=/` без `Domain`, чтобы cookie не видели поддомены. Префикс имени `__Host-` заставляет браузер проверить все эти условия: он примет cookie только с `Secure`, `Path=/` и без `Domain`."
+  - h: "Атрибуты"
+  - p: |
+      | Атрибут | Что делает | От чего защищает |
+      |---|---|---|
+      | `HttpOnly` | нет доступа из JS | кража через XSS |
+      | `Secure` | только по HTTPS | перехват в сети |
+      | `SameSite` | не слать с чужих сайтов | CSRF |
+      | `Domain` | поддомены тоже видят | лучше не ставить |
+      | `Path` | префикс пути | не граница безопасности |
+      | `Max-Age` | срок жизни | вечные сессии |
+  - code: |
+      from http.cookies import SimpleCookie
+
+      c = SimpleCookie()
+      c["__Host-sid"] = "r4nd0m"
+      c["__Host-sid"].update({"path": "/", "secure": True, "httponly": True,
+                              "samesite": "Lax", "max-age": 3600})
+      print(c.output())
+
+      # что приходит от браузера обратно: только имя=значение, без атрибутов
+      incoming = SimpleCookie("__Host-sid=r4nd0m; theme=dark")
+      print({k: m.value for k, m in incoming.items()})
+    lang: python
+    runnable: true
+    expect: |
+      Set-Cookie: __Host-sid=r4nd0m; HttpOnly; Max-Age=3600; Path=/; SameSite=Lax; Secure
+      {'__Host-sid': 'r4nd0m', 'theme': 'dark'}
+  - p: "Обратите внимание: в заголовке `Cookie` браузер присылает только пары имя=значение. Сервер не может узнать, с какими атрибутами cookie была установлена и кто её поставил — поэтому префиксы `__Host-` и `__Secure-` проверяет браузер при установке."
+  - h: "SameSite: Strict, Lax, None"
+  - p: "«Сайт» здесь — это регистрируемый домен со схемой: `app.example.com` и `api.example.com` — один сайт, `example.com` и `evil.com` — разные.\n- **Strict** — cookie не уходит ни с какими межсайтовыми запросами, даже при переходе по ссылке из письма. Пользователь, кликнувший ссылку на ваш сайт, придёт «разлогиненным».\n- **Lax** — уходит при навигации верхнего уровня безопасным методом (клик по ссылке, `GET`), но не с `POST`-форм, `fetch`, `<img>` и iframe с чужих сайтов. Дефолт в Chrome для cookie без атрибута.\n- **None** — уходит всегда; обязательно вместе с `Secure`. Нужна для встраиваемых виджетов и межсайтовых iframe, хотя браузеры всё сильнее ограничивают сторонние cookie."
+  - diagram: |
+      flowchart TB
+        A["запрос к example.com"] --> B{"с того же сайта?"}
+        B -->|да| S["cookie отправляется"]
+        B -->|нет| C{"SameSite?"}
+        C -->|None + Secure| S
+        C -->|Lax| D["только навигация GET"]
+        C -->|Strict| N["не отправляется"]
+    caption: "SameSite решает, приложит ли браузер cookie к запросу, пришедшему с чужого сайта."
+  - h: "Domain и Path"
+  - p: "Без `Domain` cookie привязана к точному хосту. С `Domain=example.com` её получают все поддомены, включая `blog.example.com` на стороннем хостинге или забытый `test.example.com` — любой из них может её прочитать или перезаписать (cookie tossing). `Path` удобен для порядка (например, refresh-токен только на `/auth/refresh`), но не изолирует: страница с того же источника может прочитать cookie другого пути через iframe."
+  - warning: "`HttpOnly` не делает XSS безобидным: скрипт атакующего не прочитает cookie, но может отправлять запросы от имени пользователя прямо со страницы, и браузер приложит cookie сам. Это снижение ущерба, а не замена экранированию и CSP. Аналогично `SameSite` не защищает от атак с поддоменов вашего же сайта."
+  - info: "Уточняющие вопросы интервьюера: почему сессия без `Max-Age` всё равно может пережить закрытие браузера (восстановление вкладок); каков лимит размера cookie (~4 КБ); что такое `Partitioned` (CHIPS) для сторонних cookie."
+sources:
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Cookies
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie
+  - https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis
+  - https://web.dev/articles/samesite-cookies-explained

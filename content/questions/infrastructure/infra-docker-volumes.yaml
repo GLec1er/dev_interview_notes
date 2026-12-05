@@ -1,0 +1,50 @@
+slug: infra-docker-volumes
+title: "Volumes, bind mounts и tmpfs: где хранить данные контейнера"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Что произойдёт с данными PostgreSQL в контейнере после `docker rm`? Чем named volume отличается от bind mount и tmpfs, и когда что использовать?"
+hints:
+  - "Вспомни, куда пишет процесс в контейнере, если ничего не монтировать, и что происходит с этим слоем при удалении контейнера."
+  - "1. Writable-слой контейнера живёт и умирает вместе с контейнером.\n2. Три вида монтирования: named volume, bind mount, tmpfs.\n3. Когда что: данные БД, исходники в разработке, временные секреты.\n4. Ловушки: права и UID, маскировка содержимого образа, бэкапы."
+answer:
+  - p: "Без монтирования всё, что пишет контейнер, попадает в его writable-слой и удаляется вместе с ним (`docker rm`), к тому же запись через overlay медленнее. Для постоянных данных используют **named volume** — каталог под управлением Docker (`/var/lib/docker/volumes/...`), переживающий контейнеры. **Bind mount** монтирует произвольный путь хоста — удобно для исходников в разработке и конфигов. **tmpfs** хранит данные в памяти и не пишет их на диск — для временных и чувствительных файлов."
+  - h: "Сравнение"
+  - p: |
+      | | Named volume | Bind mount | tmpfs |
+      |---|---|---|---|
+      | Где данные | каталог Docker | любой путь хоста | RAM |
+      | Переживает `rm` | да | да | нет |
+      | Начальное содержимое | копируется из образа | маскирует образ | пусто |
+      | Типичное применение | БД, очереди | код в dev, конфиги | кэш, секреты |
+  - code: |
+      # named volume: данные Postgres переживут пересоздание контейнера
+      docker volume create pgdata
+      docker run -d --name db -v pgdata:/var/lib/postgresql/data postgres:16
+
+      # bind mount: правки кода сразу видны в контейнере (dev), конфиг только чтение
+      docker run -v "$PWD/src:/app/src" -v "$PWD/nginx.conf:/etc/nginx/nginx.conf:ro" ...
+
+      # tmpfs: ничего не попадает на диск
+      docker run --tmpfs /tmp:size=64m,mode=1777 ...
+
+      docker volume ls; docker volume inspect pgdata
+      docker system df -v          # сколько места занимают тома
+    lang: bash
+  - diagram: |
+      flowchart TB
+        IMG["Слои образа (read-only)"] --> W["writable-слой<br/>удаляется с контейнером"]
+        W --> P["процесс в контейнере"]
+        V["named volume<br/>/var/lib/postgresql/data"] --> P
+        B["bind mount<br/>./src → /app/src"] --> P
+    caption: "Тома монтируются поверх файловой системы образа и живут отдельно от контейнера."
+  - h: "Подводные камни"
+  - p: "- **Права и UID.** В bind mount файлы принадлежат UID хоста. Контейнер, работающий от `app` (UID 1000), не сможет писать в каталог root с правами 755, а файлы, созданные контейнером от root, потом не удалить без `sudo`. Решения: совпадающий UID (`--user $(id -u):$(id -g)`), `chown` в entrypoint, rootless-режим.\n- **Маскировка.** Bind mount на `/app` скрывает всё, что было в образе по этому пути, включая установленный там `.venv` или `node_modules`. Named volume, наоборот, при первом монтировании пустого тома копирует в него содержимое образа — и потом не обновляет его при новой версии образа.\n- **Анонимные тома.** `VOLUME` в Dockerfile (например, у образа postgres) создаёт анонимный том при каждом `run` без `-v`: они копятся и съедают диск. Чистка — `docker volume prune`, но осторожно, это удалит и данные.\n- **Производительность на macOS.** Bind mount идёт через границу Linux-VM Docker Desktop и заметно медленнее named volume, особенно на тысячах мелких файлов.\n- **Бэкап.** Том — не бэкап: для БД используйте `pg_dump` или снапшоты, а не копирование файлов работающей базы."
+  - warning: "Контейнер Postgres без тома в docker-compose — классическая потеря данных: `docker compose down` удаляет контейнеры, и база исчезает. А `docker compose down -v` удаляет и named volumes — эту команду нельзя бездумно копировать из README."
+  - info: "Уточняющие вопросы интервьюера: что такое volume driver (NFS, облачные диски); почему две базы не должны писать в один том; чем volume в Docker отличается от PersistentVolume в Kubernetes; как сделать файловую систему контейнера read-only (`--read-only` плюс tmpfs для `/tmp`)."
+sources:
+  - https://docs.docker.com/engine/storage/
+  - https://docs.docker.com/engine/storage/volumes/
+  - https://docs.docker.com/engine/storage/bind-mounts/
+  - https://docs.docker.com/engine/storage/tmpfs/

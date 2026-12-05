@@ -1,0 +1,91 @@
+slug: web-http-keep-alive-connection-reuse
+title: "Что такое keep-alive и зачем HTTP-клиенту пул соединений?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое persistent connections (keep-alive) в HTTP/1.1? Почему в Python-сервисе, который часто ходит в другой API, стоит переиспользовать `requests.Session` или `httpx.Client`, а не вызывать `requests.get` каждый раз?"
+hints:
+  - "Посчитай, сколько сетевых обменов нужно до первого байта ответа на новом HTTPS-соединении и сколько — на уже открытом."
+  - "1. Стоимость нового соединения: TCP-рукопожатие, TLS, медленный старт.\n2. Keep-alive в HTTP/1.1 по умолчанию, `Connection: close`.\n3. Пул соединений в клиенте: размер, idle timeout, что происходит с протухшим соединением.\n4. Подводные камни: таймауты простоя на сервере и балансировщике, повторы."
+answer:
+  - p: "В HTTP/1.1 соединение по умолчанию постоянное: после ответа TCP (и TLS) не закрывается, и следующий запрос идёт по нему же. Это экономит рукопожатия — для HTTPS это 2–3 RTT на каждый новый коннект — и CPU на TLS. `requests.get()` создаёт временную сессию и закрывает соединение, а `requests.Session` и `httpx.Client` держат **пул** открытых соединений к каждому хосту и переиспользуют их."
+  - h: "Сколько стоит новое соединение"
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant S as Сервер
+        C->>S: TCP SYN
+        S-->>C: SYN-ACK
+        C->>S: TLS ClientHello
+        S-->>C: ServerHello, сертификат
+        C->>S: GET /a (keep-alive)
+        S-->>C: 200
+        C->>S: GET /b по тому же соединению
+        S-->>C: 200, без рукопожатий
+    caption: "Второй запрос сразу идёт по готовому соединению."
+  - p: |
+      Межсервисный вызов с RTT 30 мс:
+
+      | Вариант | Сеть до ответа | 100 вызовов |
+      |---|---|---|
+      | новое TCP+TLS 1.3 | ~3 RTT ≈ 90 мс | ~9 с |
+      | переиспользование | ~1 RTT ≈ 30 мс | ~3 с |
+  - h: "Демонстрация"
+  - p: "Сервер ниже запоминает порт клиента: один порт — одно TCP-соединение."
+  - code: |
+      import http.client
+      import threading
+      from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+      ports = []
+
+
+      class Handler(BaseHTTPRequestHandler):
+          protocol_version = "HTTP/1.1"  # без этого сервер закрывает соединение
+
+          def do_GET(self):
+              ports.append(self.client_address[1])
+              body = b"ok"
+              self.send_response(200)
+              self.send_header("Content-Length", str(len(body)))
+              self.end_headers()
+              self.wfile.write(body)
+
+          def log_message(self, *args):
+              pass
+
+
+      srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+      threading.Thread(target=srv.serve_forever, daemon=True).start()
+      port = srv.server_address[1]
+
+      conn = http.client.HTTPConnection("127.0.0.1", port)
+      for _ in range(3):
+          conn.request("GET", "/")
+          conn.getresponse().read()  # тело надо дочитать, иначе нельзя переиспользовать
+      conn.close()
+      print("одно соединение:", len(set(ports)))
+
+      ports.clear()
+      for _ in range(3):
+          c = http.client.HTTPConnection("127.0.0.1", port)
+          c.request("GET", "/")
+          c.getresponse().read()
+          c.close()
+      print("каждый раз новое:", len(set(ports)))
+      srv.shutdown()
+    lang: python
+    runnable: true
+    expect: |
+      одно соединение: 1
+      каждый раз новое: 3
+  - h: "Пул в клиенте"
+  - p: "- Создавайте один `httpx.Client` / `requests.Session` на приложение (или на внешний сервис) и закрывайте при остановке, а не на каждый запрос.\n- У пула есть лимиты: в `httpx` по умолчанию 100 соединений и 20 keep-alive; у `requests` — 10 на хост (`pool_maxsize`). Если параллельных запросов больше, они ждут свободное соединение — это выглядит как необъяснимые задержки.\n- Ответ надо дочитать или закрыть: незакрытый стриминговый ответ держит соединение, и пул «утекает».\n- В HTTP/2 пул проще: много запросов мультиплексируются в одном соединении."
+  - warning: "Сервер и балансировщик закрывают простаивающие соединения по своему таймауту (nginx `keepalive_timeout` 75 с, AWS ALB 60 с). Если клиент держит idle-соединение дольше, первый запрос по нему получит `Connection reset` или `RemoteDisconnected`. Решение: idle timeout клиента меньше серверного, а повтор после такой ошибки — только для идемпотентных запросов."
+  - info: "Уточняющие вопросы интервьюера: что делает заголовок `Connection: close`; как keep-alive мешает равномерной балансировке (долгоживущее соединение «прилипает» к одному бэкенду); зачем nginx-у `keepalive` в блоке `upstream` к приложению."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9112#section-9.3
+  - https://www.python-httpx.org/advanced/resource-limits/
+  - https://requests.readthedocs.io/en/latest/user/advanced/#session-objects
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Keep-Alive

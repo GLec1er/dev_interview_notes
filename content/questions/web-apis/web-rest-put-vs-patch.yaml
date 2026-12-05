@@ -1,0 +1,59 @@
+slug: web-rest-put-vs-patch
+title: "Чем PUT отличается от PATCH и что такое JSON Merge Patch?"
+category: web-apis
+difficulty: easy
+companies: []
+question:
+  - p: "В чём разница между `PUT` и `PATCH`? Какой из них идемпотентен и почему? Какие форматы тела бывают у `PATCH`?"
+hints:
+  - "Представь, что клиент отправил только одно поле. Что должно случиться с остальными полями ресурса в каждом из двух методов?"
+  - "1. `PUT` заменяет представление целиком, `PATCH` применяет изменения.\n2. Идемпотентность: почему `PUT` всегда идемпотентен, а `PATCH` — не обязательно.\n3. Форматы `PATCH`: JSON Merge Patch (RFC 7396) и JSON Patch (RFC 6902), как удалить поле.\n4. Конкурентные правки: `If-Match` и ETag."
+answer:
+  - p: "`PUT` передаёт **полное** новое представление ресурса и заменяет им текущее: поле, которого нет в теле, сбрасывается. `PATCH` передаёт **описание изменений**, и сервер применяет их к текущему состоянию. `PUT` по спецификации идемпотентен: повтор того же запроса даёт тот же результат. `PATCH` идемпотентен не всегда: всё зависит от формата изменений (`{\"op\": \"add\"}` в массив при повторе добавит элемент ещё раз)."
+  - h: "Сравнение"
+  - p: |
+      | | PUT | PATCH |
+      |---|---|---|
+      | Тело | ресурс целиком | только изменения |
+      | Отсутствующее поле | сбрасывается | не трогается |
+      | Идемпотентен | да, по RFC 9110 | не обязательно |
+      | Создание | можно, если id задаёт клиент | обычно нет |
+      | Content-Type | application/json | merge-patch+json и др. |
+  - h: "Форматы PATCH"
+  - p: "**JSON Merge Patch** (RFC 7396, `application/merge-patch+json`) — тело выглядит как фрагмент документа: указанные поля заменяются, `null` удаляет поле, вложенные объекты сливаются рекурсивно, массивы заменяются целиком. Просто и читаемо, но нельзя записать в поле само значение `null` и нельзя изменить один элемент массива.\n\n**JSON Patch** (RFC 6902, `application/json-patch+json`) — список операций `add`, `remove`, `replace`, `move`, `copy`, `test` с путями JSON Pointer. Умеет точечно править массивы и проверять условие (`test`) перед изменением, но многословен и сложнее в реализации."
+  - code: |
+      import json
+
+
+      def merge_patch(target, patch):
+          """RFC 7396: объект сливается рекурсивно, null удаляет ключ."""
+          if not isinstance(patch, dict):
+              return patch  # не объект (в том числе массив) заменяет целиком
+          result = dict(target) if isinstance(target, dict) else {}
+          for key, value in patch.items():
+              if value is None:
+                  result.pop(key, None)
+              else:
+                  result[key] = merge_patch(result.get(key), value)
+          return result
+
+
+      user = {"name": "Ann", "phone": "+7900", "tags": ["a", "b"],
+              "address": {"city": "Kazan", "zip": "420000"}}
+      patch = {"phone": None, "tags": ["c"], "address": {"city": "Perm"}}
+      once = merge_patch(user, patch)
+      print(json.dumps(once, sort_keys=True))
+      print(merge_patch(once, patch) == once)  # merge patch идемпотентен
+    lang: python
+    runnable: true
+    expect: |
+      {"address": {"city": "Perm", "zip": "420000"}, "name": "Ann", "tags": ["c"]}
+      True
+  - p: "Пример показывает три правила Merge Patch: `phone: null` удалил поле, массив `tags` заменён целиком, а во вложенном `address` поменялся только `city`. Повторное применение ничего не меняет, поэтому такой `PATCH` безопасно ретраить. С JSON Patch `[{\"op\": \"add\", \"path\": \"/tags/-\", \"value\": \"c\"}]` повтор добавил бы `c` второй раз."
+  - warning: "Частая ошибка — реализовать `PUT` как частичное обновление: клиент присылает одно поле, а остальные молча остаются. Тогда клиенты начинают на это полагаться, и честный `PUT` уже не ввести. Вторая ошибка — потерянное обновление: два клиента прочитали ресурс, оба отправили `PUT`, и второй затёр изменения первого. Лечится условным запросом: `If-Match: \"<etag>\"` и ответ `412 Precondition Failed`, если ресурс успел измениться."
+  - info: "Уточняющие вопросы: что вернуть на `PATCH` с неизвестным полем (обычно 400 или 422, а не молча игнорировать); как через Merge Patch записать `null` в поле (никак, нужен JSON Patch или отдельный флаг); можно ли `PUT` использовать для создания (да, если клиент сам выбирает URL, тогда ответ 201)."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9110#name-put
+  - https://www.rfc-editor.org/rfc/rfc5789
+  - https://www.rfc-editor.org/rfc/rfc7396
+  - https://www.rfc-editor.org/rfc/rfc6902

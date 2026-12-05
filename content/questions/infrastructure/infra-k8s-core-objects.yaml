@@ -1,0 +1,74 @@
+slug: infra-k8s-core-objects
+title: "Pod, Deployment, Service и Ingress: базовые объекты Kubernetes"
+category: infrastructure
+difficulty: easy
+companies: []
+question:
+  - p: "Объясните, что такое Pod, ReplicaSet, Deployment, Service и Ingress в Kubernetes. Как HTTP-запрос из интернета доходит до процесса вашего Python-приложения?"
+hints:
+  - "Поды смертны и меняют IP при каждом пересоздании. Подумай, какие объекты нужны, чтобы их было нужное количество и чтобы к ним можно было стабильно обратиться."
+  - "1. Pod — минимальная единица: контейнеры с общей сетью и томами.\n2. ReplicaSet держит число копий, Deployment управляет версиями через ReplicaSet.\n3. Service: стабильный адрес и балансировка по подам с нужными labels; типы ClusterIP, NodePort, LoadBalancer.\n4. Ingress: L7-маршрутизация по хосту и пути к сервисам."
+answer:
+  - p: "**Pod** — минимальная единица запуска: один или несколько контейнеров с общим сетевым namespace (один IP, общий `localhost`) и томами. **Deployment** описывает желаемое состояние («3 реплики образа v2») и через **ReplicaSet** поддерживает нужное число подов и выкатывает новые версии. **Service** даёт подам стабильное имя и виртуальный IP и балансирует трафик по подам, выбранным по labels. **Ingress** — правила L7-маршрутизации (хост, путь, TLS) снаружи к сервисам, которые исполняет ingress-контроллер (nginx, Traefik, облачный балансировщик)."
+  - h: "Как запрос доходит до пода"
+  - diagram: |
+      flowchart TB
+        U["Клиент: api.example.com"] --> LB["Облачный LB<br/>Service type LoadBalancer"]
+        LB --> IC["Ingress-контроллер<br/>nginx, правила Ingress"]
+        IC --> S["Service api<br/>ClusterIP 10.96.12.7"]
+        S --> P1["Pod api-7d9f..-x2k<br/>10.244.1.5:8000"]
+        S --> P2["Pod api-7d9f..-q8n<br/>10.244.2.9:8000"]
+    caption: "Ingress выбирает сервис по хосту и пути, Service выбирает живой под по labels."
+  - p: "Service не проксирует трафик сам: kube-proxy на каждом узле программирует iptables или IPVS так, что пакет на ClusterIP переписывается (DNAT) на IP одного из подов из списка **EndpointSlice**. В этот список попадают только поды, прошедшие readiness probe. Внутри кластера сервис доступен по DNS-имени `api.<namespace>.svc.cluster.local` (или просто `api` из того же namespace)."
+  - h: "Типы Service"
+  - p: |
+      | Тип | Доступ | Когда |
+      |---|---|---|
+      | ClusterIP | только внутри кластера | по умолчанию, связь сервисов |
+      | NodePort | IP любого узла : 30000–32767 | отладка, свой LB снаружи |
+      | LoadBalancer | внешний LB облака | один сервис наружу |
+      | Headless (`clusterIP: None`) | DNS отдаёт IP подов | StatefulSet, БД, gRPC |
+  - code: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: api}
+      spec:
+        replicas: 3
+        selector: {matchLabels: {app: api}}
+        template:
+          metadata: {labels: {app: api}}
+          spec:
+            containers:
+              - name: api
+                image: registry.example.com/api:1.4.2
+                ports: [{containerPort: 8000}]
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: api}
+      spec:
+        selector: {app: api}          # связь с подами — только через labels
+        ports: [{port: 80, targetPort: 8000}]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: {name: api}
+      spec:
+        ingressClassName: nginx
+        rules:
+          - host: api.example.com
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend: {service: {name: api, port: {number: 80}}}
+    lang: yaml
+  - h: "Важные детали"
+  - p: "- **Под не создают руками** в проде: голый Pod при падении узла не пересоздаётся. Им управляет контроллер: Deployment для stateless, StatefulSet для стабильных имён и дисков, DaemonSet — по поду на узел (агенты логов), Job/CronJob — для разовых и периодических задач (ETL, миграции).\n- **Несколько контейнеров в поде** — для тесно связанных процессов: sidecar (прокси, сборщик логов), init-контейнер (подготовка, ожидание зависимостей).\n- **Labels и selector** — единственная связь Service и Deployment с подами. Опечатка в label — и у сервиса пустой список endpoints: запросы получают `connection refused` или 503 от ingress.\n- **Ingress — только L7 HTTP(S)**. Для TCP-сервисов (Postgres, Kafka) нужен Service типа LoadBalancer или Gateway API."
+  - warning: "Частая ошибка: считать, что Service балансирует каждый HTTP-запрос. kube-proxy работает на уровне L4 и выбирает под при установке TCP-соединения. Клиент с keep-alive или gRPC (одно HTTP/2-соединение) будет всё время ходить в один под, и новые реплики после масштабирования не получат нагрузку. Нужна L7-балансировка: service mesh, клиентская балансировка или headless Service."
+  - info: "Уточняющие вопросы интервьюера: чем Ingress отличается от Gateway API; что такое namespace и как он изолирует ресурсы; почему Deployment не подходит для PostgreSQL; как посмотреть, какие поды стоят за сервисом (`kubectl get endpointslices -l kubernetes.io/service-name=api`)."
+sources:
+  - https://kubernetes.io/docs/concepts/workloads/pods/
+  - https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - https://kubernetes.io/docs/concepts/services-networking/service/
+  - https://kubernetes.io/docs/concepts/services-networking/ingress/

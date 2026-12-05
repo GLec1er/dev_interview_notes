@@ -1,0 +1,50 @@
+slug: web-http-content-negotiation-compression
+title: "Как работают согласование контента и сжатие ответов в HTTP?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Как сервер выбирает формат, язык и сжатие ответа? Что делают `Accept`, `Accept-Encoding`, `Content-Encoding` и `Vary`? Когда сжатие лучше не включать?"
+hints:
+  - "Один и тот же URL может отдавать JSON и CSV, gzip и br. Как кэш между клиентом и сервером поймёт, что это разные ответы?"
+  - "1. Proactive negotiation: `Accept`, `Accept-Language`, `Accept-Encoding` и веса `q`.\n2. Ответ: `Content-Type`, `Content-Encoding`, коды 406 и 415.\n3. `Vary` и ключ кэша.\n4. Когда сжатие вредно: маленькие и уже сжатые ответы, секреты рядом с вводом пользователя (BREACH)."
+answer:
+  - p: "Клиент перечисляет, что умеет принять: формат (`Accept`), язык (`Accept-Language`), сжатие (`Accept-Encoding`), с весами `q` от 0 до 1. Сервер выбирает лучший вариант и сообщает выбор в `Content-Type`, `Content-Language`, `Content-Encoding`. Заголовок `Vary: Accept-Encoding` говорит кэшам, что ответ зависит от этого заголовка запроса и хранить варианты надо раздельно. Сжатие экономит трафик на текстовых ответах, но бесполезно для маленьких и уже сжатых данных и опасно, если в одном ответе секрет и отражённый ввод атакующего."
+  - h: "Пример"
+  - code: |
+      GET /reports/42 HTTP/1.1
+      Accept: text/csv;q=0.9, application/json
+      Accept-Encoding: br, gzip;q=0.8
+
+      HTTP/1.1 200 OK
+      Content-Type: application/json
+      Content-Encoding: br
+      Vary: Accept, Accept-Encoding
+    lang: text
+  - p: "`application/json` без `q` имеет вес 1 и выигрывает у CSV с 0,9; из сжатий выбран `br` (Brotli). Если подходящего формата нет, сервер отвечает `406 Not Acceptable` или, что чаще на практике, отдаёт формат по умолчанию."
+  - h: "Алгоритмы сжатия"
+  - p: |
+      | Кодировка | Сжатие текста | Скорость | Где |
+      |---|---|---|---|
+      | `gzip` | хорошее | быстрая | везде |
+      | `br` | на 15–25% лучше | медленнее на макс. уровне | браузеры, CDN |
+      | `zstd` | близко к br | очень быстрая | новые браузеры |
+      | `identity` | нет | — | по умолчанию |
+  - h: "Vary и кэши"
+  - diagram: |
+      flowchart TB
+        A["GET /app.js<br/>Accept-Encoding: br"] --> C["CDN"]
+        B["GET /app.js<br/>без Accept-Encoding"] --> C
+        C -->|"Vary: Accept-Encoding"| D["две записи:<br/>br и identity"]
+        C -->|"без Vary"| E["старый клиент<br/>получит br-байты"]
+    caption: "Без Vary кэш отдаст сжатый ответ клиенту, который его не понимает."
+  - p: "`Content-Encoding` — свойство представления: тело сжато, а `ETag` и `Content-Length` относятся к сжатым байтам. Не путать с `Transfer-Encoding: chunked`, который описывает только способ передачи по соединению. `Vary: *` или `Vary: User-Agent` фактически ломают кэширование: вариантов становится слишком много."
+  - h: "Когда сжатие вредит"
+  - p: "- **Маленькие ответы** (меньше ~1 КБ): выигрыш копеечный, а CPU тратится. В nginx есть `gzip_min_length`.\n- **Уже сжатые данные** (JPEG, PNG, видео, zip): размер не уменьшится.\n- **Секрет рядом с вводом атакующего** (атаки CRIME/BREACH): если ответ содержит CSRF-токен и отражает параметр из URL, атакующий подбирает параметр и смотрит на длину сжатого ответа — совпадающий префикс сжимается лучше. Защита: не сжимать такие страницы, маскировать токен случайной солью на каждый ответ, не отражать ввод.\n- **Стриминг**: буферизация компрессора задерживает отправку кусков; для SSE сжатие часто отключают или сбрасывают буфер после каждого события."
+  - warning: "Не сжимайте ответ дважды: если приложение отдаёт gzip, а прокси сжимает ещё раз, клиент получит мусор. Обычно сжатие включают в одном месте — на reverse proxy или CDN, а приложение отдаёт `identity`."
+  - info: "Уточняющие вопросы интервьюера: что такое reactive negotiation (`300 Multiple Choices`, выбор ссылкой); почему версию API лучше не прятать в `Accept` без необходимости; как сжатие влияет на `ETag` (слабый `W/` или разный ETag для вариантов)."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9110#section-12
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Content_negotiation
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Vary
+  - https://www.breachattack.com/

@@ -1,0 +1,66 @@
+slug: de-spark-idempotent-write
+title: "Как сделать запись Spark-джобы идемпотентной (overwrite партиций)?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Ежедневная Spark-джоба пишет события за день в таблицу в озере через `mode(\"append\")`. После падения и перезапуска в таблице появились дубли. Как сделать так, чтобы повторный запуск за ту же дату давал тот же результат?"
+hints:
+  - "Повтор не должен «добавлять ещё раз», он должен «заменить то, что отвечает за этот день». Подумай, какую единицу данных джоба полностью контролирует и может переписать целиком."
+  - "1. Почему append при ретраях даёт дубли.\n2. Overwrite только своих партиций: static и dynamic режимы.\n3. Табличные форматы: `replaceWhere`, `MERGE`, атомарные коммиты.\n4. Что ещё ломает идемпотентность: частичные файлы, недетерминированность, `now()`."
+answer:
+  - p: "Идемпотентная запись — когда повтор с теми же параметрами приводит таблицу в то же состояние. Для батча это обычно «заменить партицию(и), за которую отвечает запуск»: в Spark — `partitionOverwriteMode=dynamic` и `mode(\"overwrite\")`, чтобы перезаписались только партиции, присутствующие в данных, или в Delta/Iceberg — `replaceWhere` / `overwritePartitions()` и `MERGE` по ключу. Плюс сама джоба должна зависеть от параметра даты, а не от текущего времени, и коммит должен быть атомарным."
+  - h: "Почему append ломается"
+  - p: "`append` не знает, что эти строки уже записаны. Повтор упавшего Airflow-таска, ручной перезапуск или backfill за прошлую неделю добавляет строки второй раз. Ещё хуже — частичная запись: если джоба упала посреди записи в обычные Parquet-файлы (без табличного формата), часть файлов уже лежит в каталоге, и читатель видит половину дня."
+  - h: "Overwrite партиций"
+  - p: "У `mode(\"overwrite\")` для партиционированной таблицы два режима (`spark.sql.sources.partitionOverwriteMode`):\n- **static** (по умолчанию) — удаляет все партиции, подходящие под условие записи. При записи без явного `PARTITION (...)` это вся таблица: перезапуск за один день стирает историю.\n- **dynamic** — удаляет и перезаписывает только те партиции, для которых в новом DataFrame есть строки. Остальные дни не трогаются."
+  - p: |
+      | Способ | Повтор | Риск |
+      |---|---|---|
+      | `append` | дубли | — |
+      | `overwrite`, static | стирает всю таблицу | потеря истории |
+      | `overwrite`, dynamic | заменяет свои дни | день без данных не очистится |
+      | Delta `replaceWhere` | заменяет по предикату | предикат должен совпасть с данными |
+      | `MERGE` по ключу | upsert | дороже, нужен уникальный ключ |
+  - code: |
+      from pyspark.sql import functions as F
+
+      run_date = "2026-12-01"   # параметр запуска из оркестратора, не date.today()
+
+      day = (
+          spark.read.json(f"s3://raw/events/dt={run_date}/")
+          .withColumn("event_date", F.to_date("ts"))
+          .where(F.col("event_date") == run_date)
+          .dropDuplicates(["event_id"])
+      )
+
+      # Hive/Parquet-таблица: перезаписать только партиции из day
+      spark.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")
+      day.write.mode("overwrite").insertInto("silver.events")   # partitionBy event_date
+
+      # Delta Lake: атомарно заменить ровно этот день
+      (day.write.format("delta").mode("overwrite")
+          .option("replaceWhere", f"event_date = '{run_date}'")
+          .saveAsTable("silver.events_delta"))
+
+      # Iceberg (DataFrameWriterV2): заменить партиции, которые есть в day
+      day.writeTo("lake.silver.events_ice").overwritePartitions()
+    lang: python
+  - diagram: |
+      flowchart TB
+        A["Запуск за 2026-12-01"] --> B["Прочитать вход за дату"]
+        B --> C["Дедуп по event_id"]
+        C --> D["Overwrite партиции 2026-12-01"]
+        D --> E["Повтор → то же состояние"]
+    caption: "Запуск полностью отвечает за свою партицию и переписывает её целиком."
+  - h: "MERGE для поздних и обновляемых данных"
+  - p: "Если данные за день приходят частями или обновляются (CDC, поздние события), заменять партицию целиком нельзя: потеряется уже загруженное. Тогда — `MERGE INTO target USING batch ON target.event_id = batch.event_id WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED THEN INSERT`. Повтор того же батча обновит те же строки теми же значениями. Источник `MERGE` должен быть без дублей по ключу, иначе Delta и Iceberg падают с ошибкой о нескольких совпадениях."
+  - h: "Атомарность коммита"
+  - p: "Обычная запись Parquet в каталог через файловые committer'ы не атомарна на уровне таблицы: на S3 переименование — это копирование, и читатель может увидеть часть файлов. Для S3 используют S3A committers (magic, directory, partitioned), но полностью проблему снимают табличные форматы: Delta и Iceberg добавляют файлы в таблицу одним коммитом в журнал транзакций, а файлы упавшей попытки остаются «сиротами», которых таблица не видит (их убирают `VACUUM` / `remove_orphan_files`)."
+  - warning: "Dynamic overwrite не очистит партицию, для которой в новом запуске не оказалось ни одной строки: если источник за день стал пустым (данные удалили или фильтр исключил всё), старые строки останутся. Для полной замены дня используйте явный предикат (`replaceWhere`, `INSERT OVERWRITE ... PARTITION (event_date = '...')`). И не берите дату из `current_date()`: перезапуск через неделю запишет не тот день."
+  - info: "Уточняющие вопросы интервьюера: чем идемпотентность записи отличается от exactly-once в стриминге; что произойдёт, если в `replaceWhere` попадут строки вне предиката (Delta откажет в записи); как сделать идемпотентным заполнение таблицы, где нет естественного ключа; почему `foreachPartition` с записью во внешнюю БД требует upsert'а, а не insert'а."
+sources:
+  - https://spark.apache.org/docs/latest/configuration.html#runtime-sql-configuration
+  - https://docs.delta.io/latest/delta-batch.html#selectively-overwrite-data-with-replacewhere
+  - https://iceberg.apache.org/docs/latest/spark-writes/
+  - https://hadoop.apache.org/docs/stable/hadoop-aws/tools/hadoop-aws/committers.html

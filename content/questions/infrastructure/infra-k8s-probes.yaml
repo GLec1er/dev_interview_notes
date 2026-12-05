@@ -1,0 +1,71 @@
+slug: infra-k8s-probes
+title: "Liveness, readiness и startup probes: в чём разница и как не уронить кластер"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Чем liveness, readiness и startup probe отличаются по последствиям? Почему проверка доступности базы данных в liveness probe однажды положила все поды сервиса одновременно?"
+hints:
+  - "Для каждой пробы спроси себя: что Kubernetes сделает с подом, если она провалится, и поможет ли это действие при сбое внешней зависимости?"
+  - "1. Readiness: убрать под из балансировки, не трогая процесс.\n2. Liveness: перезапустить контейнер, если он завис.\n3. Startup: отложить liveness для медленного старта.\n4. Ошибки: зависимости в liveness, одинаковые эндпоинты, слишком жёсткие таймауты, тяжёлые проверки."
+answer:
+  - p: "**Readiness** отвечает на вопрос «можно ли слать трафик»: при провале под убирают из endpoints Service, но не перезапускают. **Liveness** — «жив ли процесс»: при провале kubelet перезапускает контейнер. **Startup** — «закончил ли он стартовать»: пока она не прошла, liveness и readiness не выполняются, что защищает медленно стартующее приложение от убийства. Liveness должна проверять только сам процесс: если она зависит от базы, то при сбое базы kubelet перезапустит все поды разом, что не лечит базу, но добавляет каскад холодных стартов и шторм переподключений."
+  - h: "Сравнение"
+  - p: |
+      | Проба | При провале | Что проверять |
+      |---|---|---|
+      | startup | рестарт после `failureThreshold` | приложение поднялось |
+      | readiness | под убран из Service | готов обслуживать запросы |
+      | liveness | рестарт контейнера | процесс не завис |
+  - diagram: |
+      stateDiagram-v2
+        [*] --> Starting
+        Starting --> Running: startup ok
+        Starting --> Restart: startup fail × N
+        Running --> NotReady: readiness fail
+        NotReady --> Running: readiness ok
+        Running --> Restart: liveness fail × N
+        Restart --> Starting
+    caption: "Readiness управляет трафиком, liveness и startup — рестартами."
+  - h: "Конфигурация для Python API"
+  - code: |
+      startupProbe:                 # до 5 минут на прогрев моделей и миграции схемы
+        httpGet: {path: /healthz, port: 8000}
+        periodSeconds: 5
+        failureThreshold: 60
+      readinessProbe:
+        httpGet: {path: /readyz, port: 8000}
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 2
+      livenessProbe:
+        httpGet: {path: /healthz, port: 8000}
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 3       # ~30 с подряд неудач до рестарта
+    lang: yaml
+  - code: |
+      from fastapi import FastAPI, Response
+
+      app = FastAPI()
+      state = {"shutting_down": False, "warm": False}
+
+      @app.get("/healthz")              # liveness: только сам процесс и event loop
+      async def healthz():
+          return {"ok": True}
+
+      @app.get("/readyz")               # readiness: готовность принимать трафик
+      async def readyz(response: Response):
+          if state["shutting_down"] or not state["warm"]:
+              response.status_code = 503
+              return {"ready": False}
+          return {"ready": True}
+    lang: python
+  - h: "Типичные ошибки"
+  - p: "- **Зависимости в liveness.** База, Redis или соседний сервис недоступны — liveness падает на всех репликах — kubelet перезапускает все поды. Внешние зависимости уместны в readiness, и то осторожно: если база общая для всех подов, readiness выведет из балансировки всех сразу, и клиенты получат 503 от ingress вместо понятной ошибки от приложения. Часто лучше, чтобы приложение само отвечало 503 на конкретный запрос.\n- **Один эндпоинт для liveness и readiness.** Перегрузка → readiness медленный → но и liveness тоже → рестарт под нагрузкой, оставшиеся поды получают ещё больше трафика: каскад.\n- **Liveness без startup** для приложения, которое стартует 90 секунд: `initialDelaySeconds` подбирают на глаз, и при медленном узле под уходит в бесконечные рестарты.\n- **Таймаут 1 секунда** (значение по умолчанию) при GC-паузе или блокирующем вызове в event loop. Для sync-воркеров gunicorn проба может встать в очередь за медленными запросами.\n- **Тяжёлая проверка**: `SELECT` к базе каждые 5 секунд с каждого пода на сотнях подов — это заметная нагрузка."
+  - warning: "Liveness не лечит дедлоки во внешних системах и утечки памяти по-настоящему: она лишь маскирует проблему рестартами. Если поды регулярно перезапускаются по liveness, смотрите `kubectl describe pod` (события `Liveness probe failed`) и причину зависания, а не увеличивайте пороги."
+  - info: "Уточняющие вопросы интервьюера: нужна ли liveness вообще (если процесс при зависании падает сам — нет); как readiness участвует в rolling update и graceful shutdown; чем `exec`, `tcpSocket`, `grpc` пробы отличаются от `httpGet`; как проверять Celery-воркер, у которого нет HTTP (`exec` с `celery inspect ping` дорогой, лучше файл-heartbeat)."
+sources:
+  - https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+  - https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+  - https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes

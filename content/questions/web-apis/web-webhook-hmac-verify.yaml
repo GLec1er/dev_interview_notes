@@ -1,0 +1,80 @@
+slug: web-webhook-hmac-verify
+title: "Как проверить HMAC-подпись входящего вебхука?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Платёжный провайдер присылает вебхук с телом JSON и заголовком `Webhook-Signature: t=1733390000,v1=<hex>`, где `v1` — HMAC-SHA256 от строки `\"{t}.{тело}\"` на общем секрете. Напишите на Python функцию проверки подписи. Какие ошибки в такой проверке встречаются чаще всего?"
+hints:
+  - "Подпись считается над конкретными байтами. Подумай, что будет с подписью, если фреймворк уже распарсил JSON, а ты сериализуешь его обратно."
+  - "1. Что подписывается и зачем в подписи время.\n2. Разбор заголовка, пересчёт HMAC над сырым телом.\n3. Сравнение за постоянное время и окно допустимого времени.\n4. Ротация секрета, повторы одного и того же события."
+answer:
+  - p: "Получатель берёт **сырые байты** тела, склеивает с меткой времени из заголовка, считает `HMAC-SHA256` на общем секрете и сравнивает с присланной подписью через `hmac.compare_digest`. Затем проверяет, что метка времени не старше нескольких минут: так перехваченный запрос нельзя переиграть позже. Подпись доказывает, что тело отправил владелец секрета и его не меняли; от повтора в пределах окна защищает дедупликация по id события."
+  - h: "Решение"
+  - code: |
+      import hashlib
+      import hmac
+
+      TOLERANCE = 300  # секунд
+
+
+      def sign(secret: bytes, ts: int, body: bytes) -> str:
+          return hmac.new(secret, f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+
+
+      def verify(secret: bytes, body: bytes, header: str, now: int) -> str:
+          try:
+              items = [p.split("=", 1) for p in header.split(",")]
+              ts = int(next(v for k, v in items if k == "t"))
+          except (ValueError, StopIteration):
+              return "malformed"
+          sigs = [v for k, v in items if k == "v1"]  # при ротации их несколько
+          if abs(now - ts) > TOLERANCE:
+              return "stale"
+          expected = sign(secret, ts, body)
+          if any(hmac.compare_digest(expected, s) for s in sigs):
+              return "ok"
+          return "bad signature"
+
+
+      secret = b"whsec_test"
+      body = b'{"id":"evt_1","type":"payment.succeeded","amount":500}'
+      ts = 1_733_390_000
+      header = f"t={ts},v1={sign(secret, ts, body)}"
+
+      print(verify(secret, body, header, now=ts + 10))
+      reserialized = b'{"id": "evt_1", "type": "payment.succeeded", "amount": 500}'
+      print(verify(secret, reserialized, header, now=ts + 10))
+      print(verify(secret, body.replace(b"500", b"5"), header, now=ts + 10))
+      print(verify(secret, body, header, now=ts + 3600))
+      print(verify(b"other", body, header, now=ts + 10))
+      print(verify(secret, body, "v1=abc", now=ts))
+    lang: python
+    runnable: true
+    expect: |
+      ok
+      bad signature
+      bad signature
+      stale
+      bad signature
+      malformed
+  - p: |
+      Что проверяет каждый вызов:
+
+      | Случай | Результат | Почему |
+      |---|---|---|
+      | Тело как пришло | ok | байты совпали |
+      | JSON пересобран с пробелами | bad signature | другие байты |
+      | Сумма изменена | bad signature | подделка тела |
+      | Через час | stale | вне окна, возможный replay |
+      | Чужой секрет | bad signature | отправитель не тот |
+      | Нет метки времени | malformed | отклоняем сразу |
+  - h: "Почему именно так"
+  - p: "- **Сырое тело.** Подписываются байты, а не смысл JSON. Если фреймворк распарсил тело, а вы сериализуете его обратно, порядок ключей, пробелы и экранирование Unicode могут отличаться, и честная подпись не сойдётся. Читайте тело как `bytes` до разбора.\n- **Время внутри подписи.** Метка `t` входит в подписанную строку, поэтому её нельзя подменить, не сломав подпись. Окно в 5 минут ограничивает replay; дальше от повторов внутри окна и от ретраев отправителя защищает дедупликация по `id` события.\n- **`hmac.compare_digest`.** Обычное `==` прерывает сравнение на первом несовпавшем символе, и по времени ответа атакующий может подбирать подпись побайтно (timing attack). `compare_digest` сравнивает за время, не зависящее от места расхождения.\n- **Несколько `v1`.** При ротации секрета отправитель какое-то время подписывает обоими секретами, а получатель принимает любую совпавшую подпись."
+  - warning: "Частые ошибки: проверять подпись после парсинга JSON; сравнивать через `==`; не проверять время; брать секрет из тела или query; при неверной подписи всё равно обрабатывать событие «на всякий случай». При ошибке проверки отвечайте 400 или 401 и ничего не делайте."
+  - info: "HMAC — симметричная схема: секрет есть у обеих сторон. Некоторые провайдеры подписывают асимметрично (Ed25519, RSA): получатель хранит только публичный ключ, и утечка у него не позволяет подделывать события. Уточняющий вопрос интервьюера: чем HMAC лучше, чем `sha256(secret + body)` (length extension attack)."
+sources:
+  - https://docs.python.org/3/library/hmac.html
+  - https://docs.stripe.com/webhooks#verify-events
+  - https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md
+  - https://www.rfc-editor.org/rfc/rfc2104

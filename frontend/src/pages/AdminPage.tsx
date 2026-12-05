@@ -26,6 +26,7 @@ import {
   People as UsersIcon,
   QuestionAnswer as QuestionsIcon,
   AutoAwesomeOutlined as AIIcon,
+  CreditCardOutlined as BillingIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../context/auth-context';
 import { layout, radius, useTokens, wideFrame } from '../theme/tokens';
@@ -39,6 +40,7 @@ import { AdminUsers } from '../components/Admin/Users';
 import { AdminRoadmaps } from '../components/Admin/Roadmaps';
 import { AdminRoadmapItems } from '../components/Admin/RoadmapItems';
 import { AdminAISettings } from '../components/Admin/AISettings';
+import { AdminBilling } from '../components/Admin/Billing';
 
 // Схема системы большая и нужна редко — отдельный чанк, чтобы не раздувать админку.
 const AdminArchitecture = lazy(() =>
@@ -66,6 +68,7 @@ const SECTIONS = [
   { slug: 'roadmap-items', label: 'Шаги роадмапов', icon: <RoadmapItemsIcon fontSize="small" />, content: <AdminRoadmapItems /> },
   { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
   { slug: 'ai', label: 'ИИ-проверка', icon: <AIIcon fontSize="small" />, content: <AdminAISettings /> },
+  { slug: 'billing', label: 'Подписки', icon: <BillingIcon fontSize="small" />, content: <AdminBilling /> },
   { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <ArchitectureSection /> },
 ];
 
@@ -105,7 +108,7 @@ export const AdminPage: React.FC = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: 6 }}>
       <PageHeader
         title="Админка"
-        description="Управление вопросами, ответами, категориями, компаниями, роадмапами, пользователями и ИИ-проверкой."
+        description="Управление вопросами, ответами, категориями, компаниями, роадмапами, пользователями, ИИ-проверкой и подписками."
       />
 
       {isMobile && (

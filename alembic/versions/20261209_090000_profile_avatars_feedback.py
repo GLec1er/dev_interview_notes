@@ -1,7 +1,7 @@
 """profile: user_avatars, feedback.rating and feedback.page
 
 Revision ID: f2b6d8e41a57
-Revises: ebe2b06baa0b
+Revises: e4a1c7d92b16
 Create Date: 2026-12-09 09:00:00
 
 1. Новая таблица user_avatars — загруженное фото профиля (байты, тип), одна строка на пользователя.
@@ -16,7 +16,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = 'f2b6d8e41a57'
-down_revision: Union[str, Sequence[str], None] = 'ebe2b06baa0b'
+down_revision: Union[str, Sequence[str], None] = 'e4a1c7d92b16'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

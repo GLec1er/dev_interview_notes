@@ -1,0 +1,44 @@
+slug: data-engineering
+title: Data engineering
+profession: Data engineer
+description: От ETL и моделирования хранилищ до Spark, оркестрации, стриминга и качества данных.
+steps:
+  - title: Основы пайплайнов данных
+    category: data-engineering
+    questions: [de-etl-vs-elt, de-batch-vs-streaming, de-oltp-vs-olap, de-lake-warehouse-lakehouse, de-medallion-architecture]
+  - title: Моделирование хранилища
+    category: data-engineering
+    questions: [de-star-vs-snowflake, de-facts-dimensions-grain, de-fact-table-types, de-surrogate-keys-dwh, de-scd-types, de-scd2-merge-sql]
+  - title: Идемпотентные загрузки
+    category: data-engineering
+    questions: [de-idempotent-incremental-load-sql, de-dedup-events-sql, de-backfill-reprocessing]
+  - title: Форматы файлов и партиционирование
+    category: data-engineering
+    questions: [de-file-formats-compare, de-parquet-internals, de-parquet-predicate-pushdown, de-parquet-encodings, de-schema-evolution, de-partitioning-lake, de-bucketing, de-small-files-problem]
+  - title: Lakehouse и табличные форматы
+    category: data-engineering
+    questions: [de-table-formats, de-iceberg-snapshots-time-travel, de-cow-vs-mor-compaction]
+  - title: "Spark: модель выполнения"
+    category: data-engineering
+    questions: [de-spark-lazy-evaluation, de-spark-dag-stages-tasks, de-spark-narrow-vs-wide, de-spark-shuffle, de-spark-repartition-vs-coalesce, de-spark-cache-persist]
+  - title: "Spark: производительность и надёжность"
+    category: data-engineering
+    questions: [de-spark-broadcast-join, de-spark-skew-salting, de-spark-aqe, de-spark-udf-cost, de-spark-window-functions, de-spark-memory-oom, de-spark-idempotent-write]
+  - title: Оркестрация в Airflow
+    category: data-engineering
+    questions: [de-airflow-dag-basics, de-airflow-operators-vs-sensors, de-airflow-data-interval, de-airflow-idempotent-tasks, de-airflow-backfill-catchup, de-airflow-xcom, de-airflow-retries-pools]
+  - title: Трансформации в dbt
+    category: data-engineering
+    questions: [de-dbt-basics, de-dbt-incremental-models, de-dbt-tests]
+  - title: Kafka в пайплайнах
+    category: data-engineering
+    questions: [de-kafka-partitions-consumer-groups, de-kafka-delivery-semantics, de-kafka-exactly-once, de-kafka-retention-compaction]
+  - title: Потоковая обработка
+    category: data-engineering
+    questions: [de-stream-event-vs-processing-time, de-stream-windows, de-stream-watermarks-late-data, de-stream-stateful-processing]
+  - title: CDC и интеграция сервисов
+    category: data-engineering
+    questions: [de-cdc-log-vs-query-based, de-outbox-pattern]
+  - title: Качество данных и lineage
+    category: data-engineering
+    questions: [de-data-quality-checks, de-data-contracts, de-data-lineage]

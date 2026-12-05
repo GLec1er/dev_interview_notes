@@ -1,0 +1,63 @@
+slug: de-dbt-basics
+title: "Что такое dbt: модели, ref и source?"
+category: data-engineering
+difficulty: easy
+companies: []
+question:
+  - p: "Что делает dbt и какое место он занимает в пайплайне? Что такое модель, зачем писать `ref()` вместо имени таблицы и чем `source()` отличается от `ref()`?"
+hints:
+  - "dbt не грузит данные из внешних систем. Подумайте, какую букву из ELT он закрывает и что получает аналитик, если каждая таблица хранилища — это SELECT в git."
+  - "1. Роль dbt: T в ELT, SQL-файлы компилируются и выполняются в хранилище.\n2. Модель и материализации: view, table, incremental, ephemeral.\n3. `ref` строит граф зависимостей, `source` описывает сырые таблицы.\n4. Что даёт сверх SQL: тесты, документация, окружения."
+answer:
+  - p: "dbt (data build tool) отвечает за T в ELT: данные уже загружены в хранилище (Snowflake, BigQuery, Postgres, ClickHouse и т. д.), а dbt превращает их в витрины. Каждая **модель** — это SELECT в файле `.sql`; dbt оборачивает его в `CREATE VIEW`/`CREATE TABLE AS` и выполняет в хранилище. `ref('model')` ссылается на другую модель и строит граф зависимостей, по которому dbt знает порядок сборки; `source('src', 'table')` ссылается на сырую таблицу, загруженную не dbt."
+  - h: "Как устроен проект"
+  - p: "Проект — это git-репозиторий: `dbt_project.yml`, папка `models/` с SQL-файлами и YAML-описаниями, `profiles.yml` с подключением к хранилищу (лежит вне репозитория). `dbt run` компилирует Jinja-шаблоны в чистый SQL (результат виден в `target/compiled`), строит граф по `ref` и `source` и выполняет модели в топологическом порядке, параллельно там, где зависимостей нет. `dbt build` делает то же плюс тесты, снапшоты и seeds, причём упавший тест останавливает зависимые модели."
+  - h: "Материализации"
+  - p: |
+      | Материализация | Что создаётся | Когда брать |
+      |---|---|---|
+      | view | представление | лёгкая логика, всегда свежо |
+      | table | таблица, пересоздаётся | тяжёлые витрины |
+      | incremental | таблица, дописывается | большие факты |
+      | ephemeral | CTE внутри потребителя | вспомогательный шаг |
+      | materialized_view | MV в хранилище | если СУБД умеет |
+  - h: "ref и source"
+  - code: |
+      -- models/staging/stg_orders.sql
+      {{ config(materialized='view') }}
+      select id as order_id, user_id, amount, created_at
+      from {{ source('shop', 'orders') }}        -- сырая таблица
+
+      -- models/marts/fct_daily_revenue.sql
+      {{ config(materialized='table') }}
+      select date_trunc('day', created_at) as day, sum(amount) as revenue
+      from {{ ref('stg_orders') }}                -- другая модель
+      group by 1
+    lang: sql
+  - code: |
+      # models/staging/sources.yml
+      version: 2
+      sources:
+        - name: shop
+          schema: raw_shop
+          loaded_at_field: _loaded_at
+          freshness:
+            warn_after: {count: 6, period: hour}
+            error_after: {count: 24, period: hour}
+          tables:
+            - name: orders
+    lang: yaml
+  - p: "`ref` даёт три вещи. Граф: dbt знает, что `fct_daily_revenue` строится после `stg_orders`, и умеет выбирать подграфы (`dbt run -s +fct_daily_revenue` — модель со всеми предками). Окружения: в dev `ref` превращается в `dev_ivan.stg_orders`, в prod — в `analytics.stg_orders`, код один. Lineage и документацию: `dbt docs generate` рисует граф от источников до витрин. `source` делает то же для входных таблиц и добавляет проверку свежести: `dbt source freshness` упадёт, если загрузчик не обновлял таблицу дольше `error_after`."
+  - diagram: |
+      flowchart LR
+        S["source: raw_shop.orders"] --> A["stg_orders<br/>view"]
+        A --> B["fct_daily_revenue<br/>table"]
+        A --> C["dim_users<br/>table"]
+    caption: "Граф dbt строится из ref и source: порядок сборки и lineage выводятся из кода."
+  - warning: "Не пишите имена таблиц напрямую (`from analytics.stg_orders`): dbt не увидит зависимость, модель может собраться раньше своего предка, а в dev-окружении вы будете читать прод. Всё внутри проекта — через `ref`, всё снаружи — через `source`."
+  - info: "Уточняющие вопросы интервьюера: чем dbt отличается от Airflow (dbt строит SQL-граф внутри хранилища, Airflow оркестрирует любые задачи и часто запускает dbt); когда ephemeral вредна; как dbt узнаёт порядок выполнения; что такое seeds и snapshots (снапшоты реализуют SCD2); как запустить только изменённые модели (`state:modified`)."
+sources:
+  - https://docs.getdbt.com/docs/build/models
+  - https://docs.getdbt.com/docs/build/materializations
+  - https://docs.getdbt.com/reference/dbt-jinja-functions/ref
+  - https://docs.getdbt.com/docs/build/sources

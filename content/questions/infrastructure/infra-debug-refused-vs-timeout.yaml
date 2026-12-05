@@ -1,0 +1,79 @@
+slug: infra-debug-refused-vs-timeout
+title: "Connection refused, timed out, reset, no route to host: что означает каждая ошибка?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Приложение не может подключиться к сервису. В логах встречаются разные ошибки: `Connection refused`, `Connection timed out`, `Connection reset by peer`, `No route to host`. Что каждая говорит о том, где проблема, и как вы будете её искать?"
+hints:
+  - "Каждая ошибка — это то, что клиент получил (или не получил) в ответ на свой пакет. Подумай, кто мог прислать ответ и кто мог промолчать."
+  - "1. Refused: на SYN пришёл RST — хост жив, порт никто не слушает.\n2. Timed out: ответа нет вовсе — фаервол дропает, хост выключен, маршрут в никуда.\n3. Reset: соединение было, но одна из сторон или посредник его оборвали.\n4. No route / unreachable: ICMP от роутера или нет маршрута локально; как проверить каждое."
+answer:
+  - p: "Ошибки различаются тем, какой ответ пришёл на попытку соединения. **Refused** — на `SYN` пришёл `RST`: хост доступен, но на порту никто не слушает (или фаервол явно отклоняет с reject). **Timed out** — не пришло ничего: пакеты молча дропает фаервол или security group, хост выключен или трафик уходит не туда. **Reset by peer** — соединение было установлено, а потом сервер, прокси или NAT прислали `RST`. **No route to host** — ICMP «недостижим» от роутера или отсутствие маршрута в локальной таблице."
+  - p: |
+      | Ошибка | Что пришло | Вероятная причина | Первый шаг |
+      |---|---|---|---|
+      | refused | RST на SYN | сервис упал, не тот порт | `ss -ltnp` на сервере |
+      | timed out | ничего | фаервол DROP, SG, хост лежит | `tcpdump` на обеих сторонах |
+      | reset | RST посреди | падение, LB, NAT, таймаут | логи сервера и прокси |
+      | no route | ICMP unreachable | нет маршрута, хост не в ARP | `ip route get`, `mtr` |
+  - diagram: |
+      flowchart TB
+        S["Клиент отправил SYN"] --> Q{"Что вернулось?"}
+        Q -->|RST| R["refused: хост жив,<br/>порт закрыт"]
+        Q -->|"ничего, ретраи SYN"| T["timed out: DROP<br/>или хост недоступен"]
+        Q -->|"ICMP unreachable"| N["no route / host<br/>unreachable"]
+        Q -->|SYN-ACK| E["соединение есть"]
+        E -->|"позже RST"| X["reset by peer"]
+    caption: "Тип ошибки сразу подсказывает, на каком участке искать."
+  - h: "Refused"
+  - p: "Ядро сервера отвечает `RST`, если на порту нет слушающего сокета. Частые причины: процесс упал или ещё не стартовал, сервис слушает `127.0.0.1`, а к нему идут по внешнему адресу (особенно в контейнере: приложение должно слушать `0.0.0.0`), перепутан порт, Kubernetes Service указывает на неправильный `targetPort`. Отказ приходит мгновенно, так что это «быстрая» ошибка."
+  - code: |
+      ss -ltnp | grep 8000           # слушает ли, и на каком адресе: 127.0.0.1 или 0.0.0.0
+      nc -vz 10.0.2.10 8000          # Connection refused — сразу
+    lang: bash
+  - h: "Timed out"
+  - p: "Клиент шлёт `SYN`, ответа нет, ядро повторяет его с экспоненциальной паузой (1, 2, 4, 8... секунд; в Linux `tcp_syn_retries=6` — это около двух минут). Почти всегда это фаервол или security group с политикой DROP, не та подсеть, выключенный хост или асимметричная маршрутизация (ответ уходит другим путём и отбрасывается). Отдельный случай: соединение установлено, а **ответа на запрос** нет — это read timeout, проблема уже в приложении или в посредниках, а не в сети. Ставьте раздельные connect- и read-таймауты: connect обычно 1–3 секунды."
+  - code: |
+      # видит ли сервер SYN? если да, но SYN-ACK не уходит или не доходит — фаервол/маршрут
+      sudo tcpdump -i any -nn 'tcp port 8000 and tcp[tcpflags] & tcp-syn != 0'
+      sudo iptables -L -n -v | grep -E 'DROP|REJECT'
+    lang: bash
+  - h: "Reset by peer и no route"
+  - p: "`RST` посреди соединения присылают: упавший или перезапущенный процесс сервера, балансировщик или прокси при своём таймауте, NAT-шлюз, забывший соединение после простоя, сервер, закрывший сокет с непрочитанными данными. Подсказка — время: если обрывы ровно через 60 или 350 секунд простоя, ищите idle timeout посредника. `No route to host` (`EHOSTUNREACH`) приходит от ядра, когда нет маршрута или ARP не нашёл хост в локальной подсети, или от роутера в виде ICMP; `REJECT --reject-with icmp-host-prohibited` в iptables выглядит так же."
+  - p: "Refused и reset легко воспроизвести локально:"
+  - code: |
+      import socket
+      import struct
+
+      # 1. Порт, который никто не слушает: ядро отвечает RST на SYN
+      probe = socket.socket()
+      probe.bind(("127.0.0.1", 0))
+      free_port = probe.getsockname()[1]
+      probe.close()
+      try:
+          socket.create_connection(("127.0.0.1", free_port), timeout=2)
+      except ConnectionRefusedError as e:
+          print("refused:", type(e).__name__)
+
+      # 2. Соединение установлено, а потом сервер шлёт RST (SO_LINGER с таймаутом 0)
+      server = socket.create_server(("127.0.0.1", 0))
+      client = socket.create_connection(server.getsockname(), timeout=2)
+      conn, _ = server.accept()
+      conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+      conn.close()
+      try:
+          client.recv(1)
+      except ConnectionResetError as e:
+          print("reset:", type(e).__name__)
+    lang: python
+    runnable: true
+    expect: "refused: ConnectionRefusedError\nreset: ConnectionResetError"
+  - warning: "Не путайте timeout подключения и timeout чтения: `requests.get(url, timeout=5)` ограничивает и то, и другое по отдельности, а без `timeout` вообще висит бесконечно. А в облаках security group всегда дропает молча, поэтому «закрытый порт в другой VPC» выглядит как timed out, а не как refused."
+  - info: "Уточняющие вопросы интервьюера: почему refused приходит мгновенно, а timed out — через десятки секунд; как отличить «упал сервис» от «закрыл фаервол», не имея доступа к серверу; что значит `Connection reset` сразу после TLS ClientHello (несовпадение протокола, порт не TLS, DPI); что такое `EADDRNOTAVAIL` и как он связан с эфемерными портами."
+sources:
+  - https://man7.org/linux/man-pages/man2/connect.2.html
+  - https://man7.org/linux/man-pages/man7/tcp.7.html
+  - https://www.rfc-editor.org/rfc/rfc9293#section-3.5.2
+  - https://docs.python.org/3/library/exceptions.html#ConnectionError
+  - https://requests.readthedocs.io/en/latest/user/advanced/#timeouts

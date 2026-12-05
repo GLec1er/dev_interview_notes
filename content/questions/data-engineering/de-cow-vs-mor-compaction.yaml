@@ -1,0 +1,71 @@
+slug: de-cow-vs-mor-compaction
+title: "Copy-on-write или merge-on-read: как обновлять данные в lakehouse и зачем компакция?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Parquet-файлы неизменяемы. Как тогда Iceberg, Delta и Hudi выполняют `UPDATE`, `DELETE` и `MERGE`? Сравните copy-on-write и merge-on-read, объясните positional и equality deletes и роль компакции."
+hints:
+  - "Изменить одну строку в неизменяемом файле можно двумя способами: сделать новую копию файла или записать рядом заметку «эта строка больше не действительна». Кто платит в каждом случае?"
+  - "1. Copy-on-write: переписать затронутые файлы целиком, цена записи.\n2. Merge-on-read: delete-файлы и логи изменений, цена чтения.\n3. Positional и equality deletes, deletion vectors, Hudi COW/MOR.\n4. Компакция: rewrite_data_files, OPTIMIZE/Z-order, когда что выбирать."
+answer:
+  - p: "**Copy-on-write (COW)**: при изменении строки движок переписывает каждый затронутый data-файл целиком и коммитит новые файлы вместо старых — запись дорогая, чтение чистое. **Merge-on-read (MOR)**: старые файлы не трогаются, рядом пишутся маленькие delete-файлы (или лог изменений), а читатель на лету применяет их к данным — запись дешёвая, чтение дороже. Компакция периодически сливает накопленные delete-файлы и мелкие файлы в новые чистые data-файлы, возвращая скорость чтения."
+  - h: "Copy-on-write"
+  - p: "`UPDATE orders SET status = 'paid' WHERE id = 42` затрагивает одну строку, но она живёт в файле на 256 МБ. COW находит такие файлы, читает их, применяет изменение и пишет новые файлы, а коммит атомарно заменяет старые на новые. Для редких массовых изменений (ежедневная перезагрузка партиции) это идеально: читатели никогда не платят за слияние. Для частых точечных изменений (CDC-поток с тысячами `UPDATE` в минуту) — катастрофа: write amplification в тысячи раз и постоянные конфликты коммитов."
+  - h: "Merge-on-read"
+  - p: |
+      - **Positional delete** (Iceberg v2): файл с парами «путь data-файла, номер строки». Писатель должен знать, где лежит строка, то есть прочитать данные при записи; зато применять их при чтении дёшево.
+      - **Equality delete** (Iceberg v2): «удалить все строки, где `id = 42`». Писателю не нужно ничего читать (удобно для стриминга и CDC из Flink), но читатель должен сравнивать каждую строку с набором ключей — самое дорогое чтение.
+      - **Deletion vectors** (Delta 2.4+/3.x, Iceberg v3): битовая карта удалённых строк на data-файл, компактный и быстрый вариант positional deletes.
+      - **Hudi MOR**: базовые Parquet-файлы плюс лог-файлы (Avro) с изменениями в каждой file group; читатель сливает их (snapshot query) или читает только базовые файлы (read optimized query, быстрее, но с отставанием).
+      - `UPDATE` в MOR — это удаление старой версии строки плюс вставка новой в новый data-файл.
+  - p: |
+      | | Copy-on-write | Merge-on-read |
+      |---|---|---|
+      | Цена записи | высокая | низкая |
+      | Цена чтения | минимальная | растёт с delete-файлами |
+      | Свежесть данных | минуты | секунды |
+      | Подходит для | батчи, редкие правки | CDC, стриминг, частые upsert |
+      | Обслуживание | компакция мелких файлов | обязательная компакция |
+  - diagram: |
+      flowchart TB
+        U["UPDATE id=42"] --> COW["COW: переписать<br/>файл A целиком"]
+        U --> MOR["MOR: delete-файл<br/>+ новый файл с id=42"]
+        COW --> R1["Чтение: только файлы"]
+        MOR --> R2["Чтение: файлы<br/>минус delete-файлы"]
+        R2 --> K["Компакция сливает<br/>удаления в новые файлы"]
+    caption: "COW платит при записи, MOR — при каждом чтении, пока компакция не сольёт изменения."
+  - h: "Как выбрать режим"
+  - code: |
+      -- Iceberg: режим задаётся отдельно для каждой операции
+      ALTER TABLE lake.db.orders SET TBLPROPERTIES (
+        'write.delete.mode' = 'merge-on-read',
+        'write.update.mode' = 'merge-on-read',
+        'write.merge.mode'  = 'copy-on-write'
+      );
+
+      -- Hudi: тип таблицы выбирается при создании
+      CREATE TABLE orders_hudi (id bigint, status string, ts bigint)
+      USING hudi TBLPROPERTIES (type = 'mor', primaryKey = 'id', preCombineField = 'ts');
+    lang: sql
+  - h: "Компакция"
+  - p: "У слова два смысла. **Слияние удалений** (Iceberg `rewrite_data_files` с `delete-file-threshold`, `rewrite_position_delete_files`; Hudi compaction для MOR): data-файлы переписываются с уже применёнными удалениями, delete-файлы больше не нужны. **Укрупнение и кластеризация** (`OPTIMIZE` в Delta, `rewrite_data_files` со стратегией `binpack` или `sort` в Iceberg, clustering в Hudi): мелкие файлы склеиваются, а с `ZORDER BY` или `strategy => 'sort'` данные ещё и переупорядочиваются, чтобы статистики min/max лучше отсекали файлы."
+  - code: |
+      -- Iceberg: слить удаления и отсортировать по частому фильтру
+      CALL lake.system.rewrite_data_files(
+        table => 'db.orders',
+        strategy => 'sort',
+        sort_order => 'zorder(customer_id, order_date)',
+        options => map('delete-file-threshold', '1'));
+
+      -- Delta
+      OPTIMIZE orders ZORDER BY (customer_id, order_date);
+    lang: sql
+  - warning: "Компакция — тоже коммит, и она конфликтует с писателями, которые меняют те же файлы: стриминговый `MERGE` и компакция одной партиции будут бесконечно откатывать друг друга. Компактируют партиции, куда сейчас не пишут (вчерашние даты), или используют механизмы форматов для совместной работы (в Hudi — асинхронная компакция по плану на timeline). Без компакции MOR-таблица деградирует: каждое чтение тащит тысячи delete-файлов."
+  - info: "Уточняющие вопросы интервьюера: почему equality deletes удобны для Flink-стриминга, но дороги для чтения; как MERGE находит затронутые файлы (статистики, а при их отсутствии полное сканирование); что такое write amplification; чем read optimized query в Hudi отличается от snapshot query; почему Z-order помогает фильтрам по двум колонкам."
+sources:
+  - https://iceberg.apache.org/spec/#row-level-deletes
+  - https://iceberg.apache.org/docs/latest/spark-procedures/#rewrite_data_files
+  - https://hudi.apache.org/docs/table_types/
+  - https://docs.delta.io/latest/delta-deletion-vectors.html
+  - https://docs.delta.io/latest/optimizations-oss.html

@@ -2,6 +2,7 @@ from app.db.models.ai_review import AIReview
 from app.db.models.ai_settings import AISettingsRow
 from app.db.models.auth import AdminAuditLog, Feedback, PasswordResetToken, User, UserAvatar
 from app.db.models.base import Base
+from app.db.models.billing import FeatureAccess, Payment, PaymentEvent, Plan, Subscription
 from app.db.models.mock_interview import MockInterview, MockInterviewQuestion
 from app.db.models.question import Answer, Category, Question, QuestionCompany
 from app.db.models.question_utils import (
@@ -26,6 +27,11 @@ __all__ = [
     "QuestionCompletion",
     "QuestionAttempt",
     "QuestionFavorite",
+    "Plan",
+    "Subscription",
+    "Payment",
+    "PaymentEvent",
+    "FeatureAccess",
     "MockInterview",
     "MockInterviewQuestion",
     "QuestionNote",

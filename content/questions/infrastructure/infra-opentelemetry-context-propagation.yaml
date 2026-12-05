@@ -1,0 +1,114 @@
+slug: infra-opentelemetry-context-propagation
+title: "Как OpenTelemetry передаёт контекст трейса между сервисами и через очереди?"
+category: infrastructure
+difficulty: hard
+companies: []
+question:
+  - p: "Как устроен распределённый трейс: что такое span, trace_id и parent span? Как контекст передаётся по HTTP и через Kafka, чем head-сэмплинг отличается от tail-сэмплинга и где контекст теряется в асинхронном Python-коде?"
+hints:
+  - "Сервис B ничего не знает о сервисе A, кроме входящего запроса. Значит, всё, что нужно для склейки трейса, должно лежать в самом запросе или сообщении."
+  - "1. Модель: trace, span, родитель, атрибуты и статус.\n2. W3C Trace Context: формат `traceparent`, `tracestate`, `baggage`; inject и extract.\n3. Очереди: заголовки сообщений, span links для батчей.\n4. Сэмплинг head и tail, и где контекст теряется: потоки, executor, фоновые задачи."
+answer:
+  - p: "Трейс — это дерево спанов с общим `trace_id`; каждый спан — операция с началом, длительностью, атрибутами и ссылкой на родителя. Внутри процесса текущий спан живёт в контексте (в Python — `contextvars`), а между процессами контекст передаётся в заголовках: по стандарту W3C это `traceparent` (версия, trace_id, id родительского спана, флаги) и `tracestate`. Отправитель делает **inject** контекста в заголовки HTTP-запроса или Kafka-сообщения, получатель — **extract** и создаёт дочерний спан. Решение о сэмплинге принимается в начале трейса и едет дальше во флаге `sampled` (head) или откладывается до коллектора, который видит трейс целиком (tail)."
+  - h: "Как трейс склеивается"
+  - diagram: |
+      sequenceDiagram
+        participant A as API (сервис A)
+        participant B as Orders (сервис B)
+        participant K as Kafka
+        participant W as Воркер
+        A->>A: span "POST /checkout", trace_id=4bf9...
+        A->>B: HTTP + traceparent: 00-4bf9...-span_A-01
+        B->>B: extract, span "create_order" (parent = span_A)
+        B->>K: сообщение + заголовок traceparent
+        K->>W: consume
+        W->>W: extract, span "process order" в том же трейсе
+    caption: "Контекст путешествует внутри запросов и сообщений: каждый получатель продолжает трейс с того места, где его оставил отправитель."
+  - h: "Формат traceparent"
+  - p: |
+      `traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01`
+
+      | Поле | Размер | Значение |
+      |---|---|---|
+      | version | 2 hex | `00` |
+      | trace-id | 32 hex | общий для всего трейса |
+      | parent-id | 16 hex | id спана отправителя |
+      | flags | 2 hex | бит `01` — sampled |
+  - code: |
+      import re
+
+      TRACEPARENT = re.compile(
+          r"^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$"
+      )
+
+
+      def parse_traceparent(header: str) -> dict | None:
+          m = TRACEPARENT.match(header.strip())
+          if not m:
+              return None
+          version, trace_id, parent_id, flags = m.groups()
+          if version == "ff" or set(trace_id) == {"0"} or set(parent_id) == {"0"}:
+              return None  # невалидный заголовок: начинаем новый трейс
+          return {"trace_id": trace_id, "parent_id": parent_id,
+                  "sampled": int(flags, 16) & 0x01 == 1}
+
+
+      incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+      ctx = parse_traceparent(incoming)
+      print(ctx["trace_id"], ctx["parent_id"], ctx["sampled"])
+
+      # исходящий вызов: тот же trace_id, новый span id (обычно случайный, здесь фиксирован)
+      my_span_id = "b7ad6b7169203331"
+      print(f"00-{ctx['trace_id']}-{my_span_id}-{'01' if ctx['sampled'] else '00'}")
+
+      print(parse_traceparent("00-" + "0" * 32 + "-00f067aa0ba902b7-01"))
+    lang: python
+    runnable: true
+    expect: "4bf92f3577b34da6a3ce929d0e0e4736 00f067aa0ba902b7 True\n00-4bf92f3577b34da6a3ce929d0e0e4736-b7ad6b7169203331-01\nNone"
+  - p: "`tracestate` несёт данные конкретных вендоров (`vendor=value`) и пробрасывается дальше без изменений. `baggage` — отдельный заголовок для прикладных пар ключ-значение (`tenant_id=42`), которые доступны всем сервисам ниже по цепочке. Baggage уходит и во внешние вызовы, поэтому секреты и персональные данные туда не кладут."
+  - h: "Inject и extract для Kafka"
+  - p: "Для HTTP-клиентов и фреймворков это делает автоинструментация (`opentelemetry-instrumentation-requests`, `-fastapi`, `-httpx`). Для своих протоколов и очередей контекст переносят руками через пропагатор: он пишет и читает заголовки в любом объекте-«носителе»."
+  - code: |
+      from opentelemetry import propagate, trace
+
+      tracer = trace.get_tracer("orders")
+
+      def publish(producer, order: dict) -> None:
+          with tracer.start_as_current_span("orders publish", kind=trace.SpanKind.PRODUCER):
+              carrier: dict[str, str] = {}
+              propagate.inject(carrier)          # {"traceparent": "00-...-01"}
+              headers = [(k, v.encode()) for k, v in carrier.items()]
+              producer.produce("orders", value=encode(order), headers=headers)
+
+      def consume(msg) -> None:
+          carrier = {k: v.decode() for k, v in (msg.headers() or [])}
+          ctx = propagate.extract(carrier)
+          with tracer.start_as_current_span("orders process", context=ctx,
+                                            kind=trace.SpanKind.CONSUMER):
+              handle(msg.value())
+    lang: python
+  - p: "Если воркер обрабатывает батч из сотни сообщений разных трейсов, один родитель не подходит. Тогда спан обработки батча начинает свой трейс и получает **span links** на контексты каждого сообщения: связь сохраняется, а дерево не ломается."
+  - h: "Сэмплинг"
+  - p: |
+      | | Head | Tail |
+      |---|---|---|
+      | Где решают | в первом сервисе | в коллекторе |
+      | По чему | trace_id, доля | весь трейс: ошибки, длительность |
+      | Цена | дёшево | буфер всех спанов |
+      | Риск | теряет редкие ошибки | нужен общий коллектор |
+  - p: "Head-сэмплинг (`ParentBased(TraceIdRatioBased(0.05))`) решает по `trace_id` в начале, и все сервисы следуют флагу родителя — трейс либо целый, либо не записан. Tail-сэмплинг в OpenTelemetry Collector (`tail_sampling` processor) ждёт завершения трейса и оставляет все ошибки и медленные запросы плюс долю обычных. Для этого все спаны одного трейса должны попасть в один экземпляр коллектора (балансировка по `trace_id`)."
+  - h: "Где контекст теряется в Python"
+  - p: |-
+      - **Потоки**: новый `threading.Thread` и `ThreadPoolExecutor.submit` не копируют `contextvars`, спаны в них становятся корнями новых трейсов. Нужен `contextvars.copy_context().run(...)` или инструментация executor.
+      - **asyncio**: задачи (`create_task`) копируют контекст при создании, и это работает. Но `loop.run_in_executor` контекст не переносит, а `asyncio.to_thread` переносит.
+      - **Фоновые задачи после ответа**: спан запроса уже закрыт, и работа в фоне должна стартовать свой спан со ссылкой на исходный.
+      - **Celery и свои очереди**: без инструментации заголовки не добавляются, и трейс обрывается на границе.
+  - warning: "Сломанная цепочка не выдаёт ошибок: просто в трейсе появляются «сироты» и разрывы. Проверяйте пропагацию тестом: отправьте запрос с известным `traceparent` и убедитесь, что спаны всех сервисов пришли с этим `trace_id`. И не забывайте, что прокси и шлюзы (nginx, API gateway) должны пробрасывать заголовки, а не обрезать их."
+  - info: "Уточняющие вопросы интервьюера: как связать логи с трейсами (добавить `trace_id` и `span_id` в каждое событие лога); что такое resource attributes (`service.name`, `service.version`); почему спаны отправляют батчами через `BatchSpanProcessor` и что будет при падении процесса; чем `SpanKind` влияет на отображение и метрики; что делать с внешними входящими `traceparent` от недоверенных клиентов."
+sources:
+  - https://www.w3.org/TR/trace-context/
+  - https://www.w3.org/TR/baggage/
+  - https://opentelemetry.io/docs/concepts/context-propagation/
+  - https://opentelemetry.io/docs/concepts/sampling/
+  - https://opentelemetry.io/docs/languages/python/propagation/
+  - https://opentelemetry.io/docs/specs/semconv/messaging/messaging-spans/
