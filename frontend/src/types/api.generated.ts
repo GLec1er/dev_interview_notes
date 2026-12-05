@@ -1541,6 +1541,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/roadmap-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Roadmap Link Mark
+         * @description Отметить шаг-ссылку роадмапа (например главу симулятора) пройденным или снять отметку
+         */
+        put: operations["put_roadmap_link_mark_api_v1_me_roadmap_links_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sd-progress": {
         parameters: {
             query?: never;
@@ -5126,6 +5146,11 @@ export interface components {
             /** Completed Ids */
             completed_ids?: string[];
             /**
+             * Done Links
+             * @description Ссылки шагов роадмапов, отмеченных пройденными вручную (/system-design/ch7)
+             */
+            done_links?: string[];
+            /**
              * Due Ids
              * @description Пора повторить: срок интервального повторения наступил
              */
@@ -5806,10 +5831,12 @@ export interface components {
          */
         RoadmapItemResponse: {
             /**
-             * Category Id
-             * Format: uuid
+             * About
+             * @description Пояснение к шагу
              */
-            category_id: string;
+            about?: string | null;
+            /** Category Id */
+            category_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -5820,6 +5847,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Link
+             * @description Раздел приложения, куда ведёт шаг
+             */
+            link?: string | null;
             /** Order */
             order: number;
             /** Question Ids */
@@ -5842,6 +5874,29 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * RoadmapLinkMarkRequest
+         * @description Ручная отметка шага-ссылки роадмапа.
+         */
+        RoadmapLinkMarkRequest: {
+            /**
+             * Done
+             * @description true — отметить пройденным, false — снять отметку
+             */
+            done: boolean;
+            /**
+             * Link
+             * @description Ссылка шага
+             */
+            link: string;
+        };
+        /** RoadmapLinkMarkResponse */
+        RoadmapLinkMarkResponse: {
+            /** Done */
+            done: boolean;
+            /** Link */
+            link: string;
         };
         /**
          * RoadmapListResponse
@@ -9419,6 +9474,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressResponse"];
+                };
+            };
+        };
+    };
+    put_roadmap_link_mark_api_v1_me_roadmap_links_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoadmapLinkMarkRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoadmapLinkMarkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

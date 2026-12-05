@@ -9,6 +9,11 @@ export interface RoadmapStep {
   id: string;
   title: string;
   items: RoadmapQuestionItem[];
+  /** Раздел приложения, куда ведёт шаг; отметка такого шага — одна единица прогресса. */
+  link: string | null;
+  about: string | null;
+  /** Шаг-ссылка отмечен пройденным вручную. */
+  linkDone: boolean;
   completed: number;
   total: number;
   status: StepStatus;
@@ -34,12 +39,33 @@ const getStepTitle = (item: RoadmapQuestionItem): string =>
 export const sortByOrder = (items: RoadmapQuestionItem[]): RoadmapQuestionItem[] =>
   [...items].sort((a, b) => a.order - b.order);
 
-/** Шаги таймлайна: один шаг на элемент роадмапа, название берётся из шага, иначе из категории. */
-export const buildSteps = (items: RoadmapQuestionItem[], configuredSteps?: RoadmapStepMeta[]): RoadmapStep[] => {
-  const groups = new Map<string, { id: string; title: string; items: RoadmapQuestionItem[] }>();
+interface StepGroup {
+  id: string;
+  title: string;
+  items: RoadmapQuestionItem[];
+  link: string | null;
+  about: string | null;
+}
+
+/**
+ * Шаги таймлайна: один шаг на элемент роадмапа, название берётся из шага, иначе из категории.
+ * Шаг со ссылкой (глава симулятора) добавляет к прогрессу одну единицу — ручную отметку из ``doneLinks``.
+ */
+export const buildSteps = (
+  items: RoadmapQuestionItem[],
+  configuredSteps?: RoadmapStepMeta[],
+  doneLinks: ReadonlySet<string> = new Set(),
+): RoadmapStep[] => {
+  const groups = new Map<string, StepGroup>();
   if (configuredSteps?.length) {
     for (const step of [...configuredSteps].sort((a, b) => a.order - b.order)) {
-      groups.set(step.id, { id: step.id, title: step.title || 'Без категории', items: [] });
+      groups.set(step.id, {
+        id: step.id,
+        title: step.title || 'Без категории',
+        items: [],
+        link: step.link ?? null,
+        about: step.about ?? null,
+      });
     }
   }
   for (const item of sortByOrder(items)) {
@@ -48,14 +74,15 @@ export const buildSteps = (items: RoadmapQuestionItem[], configuredSteps?: Roadm
     if (group) {
       group.items.push(item);
     } else {
-      groups.set(id, { id, title: getStepTitle(item), items: [item] });
+      groups.set(id, { id, title: getStepTitle(item), items: [item], link: null, about: null });
     }
   }
 
   let currentAssigned = false;
   return Array.from(groups.values()).map((group) => {
-    const total = group.items.length;
-    const completed = group.items.filter((item) => item.is_completed).length;
+    const linkDone = group.link ? doneLinks.has(group.link) : false;
+    const total = group.items.length + (group.link ? 1 : 0);
+    const completed = group.items.filter((item) => item.is_completed).length + (linkDone ? 1 : 0);
     let status: StepStatus = 'future';
     if (total > 0 && completed === total) {
       status = 'completed';
@@ -63,7 +90,7 @@ export const buildSteps = (items: RoadmapQuestionItem[], configuredSteps?: Roadm
       status = 'current';
       currentAssigned = true;
     }
-    return { ...group, total, completed, status };
+    return { ...group, linkDone, total, completed, status };
   });
 };
 

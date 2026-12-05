@@ -28,6 +28,7 @@ from app.db.models.question_utils import (
     QuestionFavorite,
     QuestionNote,
 )
+from app.db.models.roadmap_link_mark import RoadmapLinkMark
 from app.db.models.sd_progress import SdProgress
 
 __all__ = [
@@ -64,4 +65,5 @@ __all__ = [
     "QuestionNote",
     "UserAvatar",
     "SdProgress",
+    "RoadmapLinkMark",
 ]

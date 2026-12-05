@@ -122,6 +122,8 @@ export interface MyProgress {
   /** Пора повторить: срок интервального повторения наступил (вопрос есть и в своём уровне). */
   due_ids?: string[];
   favorite_ids: string[];
+  /** Ссылки шагов роадмапов, отмеченных пройденными вручную (главы симулятора: /system-design/ch7). */
+  done_links?: string[];
 }
 
 // Answer types

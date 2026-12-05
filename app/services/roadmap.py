@@ -430,6 +430,8 @@ class RoadmapService:
                 question_ids=item.question_ids,
                 order=item.order,
                 title=item.title,
+                link=item.link,
+                about=item.about,
                 created_at=item.created_at,
                 updated_at=item.updated_at,
             )

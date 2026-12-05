@@ -33,6 +33,8 @@ export const useProgress = () => {
     /** Пора повторить сегодня. */
     due,
     favorites: new Set(data.favorite_ids),
+    /** Шаги-ссылки роадмапов, отмеченные пройденными. */
+    doneLinks: new Set(data.done_links ?? []),
     /** Степень знания вопроса или null, если отметки нет. */
     levelOf: (id: string): MasteryLevel | null =>
       completed.has(id) ? 'passed' : partial.has(id) ? 'partial' : failed.has(id) ? 'failed' : null,
@@ -161,6 +163,28 @@ export const useSetMastery = () => {
     onSettled: () => {
       if (qc.isMutating({ mutationKey: ['completed_ids'] }) <= 1) void qc.invalidateQueries({ queryKey: keys.progress });
       for (const k of [keys.stats, ['questions', 'list'], keys.companies.all, keys.streak, ['history']]) void qc.invalidateQueries({ queryKey: k });
+    },
+  });
+};
+
+/** Ручная отметка шага-ссылки роадмапа (главы симулятора): оптимистично, со сверкой с сервером. */
+export const useToggleLink = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: ['done_links'],
+    mutationFn: ({ link, done }: { link: string; done: boolean }) =>
+      enqueue(`done_links:${link}`, () => api.put('/me/roadmap-links', { link, done })),
+    onMutate: async ({ link, done }) => {
+      await qc.cancelQueries({ queryKey: keys.progress });
+      qc.setQueryData<MyProgress>(keys.progress, (old) => {
+        const base = { ...EMPTY, ...old };
+        const rest = (base.done_links ?? []).filter((x) => x !== link);
+        return { ...base, done_links: done ? [...rest, link] : rest };
+      });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: keys.progress }),
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey: ['done_links'] }) <= 1) void qc.invalidateQueries({ queryKey: keys.progress });
     },
   });
 };

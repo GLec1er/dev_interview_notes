@@ -32,17 +32,21 @@ export const useAchievements = () => {
   const detailsKey = detailQueries.map((q) => q.dataUpdatedAt).join(',');
   const completed = progress.completed;
   const completedKey = [...completed].sort().join(',');
+  const doneLinks = progress.doneLinks;
+  const linksKey = [...doneLinks].sort().join(',');
 
   const roadmaps = useMemo<RoadmapWithProgress[]>(
     () =>
       detailQueries.flatMap((q) => {
         if (!q.data) return [];
         const detail = { ...q.data, items: q.data.items.map((item) => ({ ...item, is_completed: completed.has(item.id) })) };
-        const steps = buildSteps(detail.items, detail.steps);
-        const done = detail.items.filter((i) => i.is_completed).length;
-        return [{ detail, steps, badges: roadmapBadges(detail, steps), done, total: detail.items.length }];
+        const steps = buildSteps(detail.items, detail.steps, doneLinks);
+        // Прогресс маршрута: вопросы плюс отмеченные шаги-ссылки (главы симулятора)
+        const done = steps.reduce((sum, s) => sum + s.completed, 0);
+        const total = steps.reduce((sum, s) => sum + s.total, 0);
+        return [{ detail, steps, badges: roadmapBadges(detail, steps), done, total }];
       }),
-    [detailsKey, completedKey], // eslint-disable-line react-hooks/exhaustive-deps
+    [detailsKey, completedKey, linksKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const general = useMemo(() => {

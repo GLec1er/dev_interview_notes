@@ -6554,6 +6554,14 @@
             "title": "Completed Ids",
             "type": "array"
           },
+          "done_links": {
+            "description": "Ссылки шагов роадмапов, отмеченных пройденными вручную (/system-design/ch7)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Done Links",
+            "type": "array"
+          },
           "due_ids": {
             "description": "Пора повторить: срок интервального повторения наступил",
             "items": {
@@ -8110,10 +8118,29 @@
       "RoadmapItemResponse": {
         "description": "Схема ответа для элемента roadmap.",
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Пояснение к шагу",
+            "title": "About"
+          },
           "category_id": {
-            "format": "uuid",
-            "title": "Category Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
           },
           "created_at": {
             "format": "date-time",
@@ -8124,6 +8151,18 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Раздел приложения, куда ведёт шаг",
+            "title": "Link"
           },
           "order": {
             "title": "Order",
@@ -8181,6 +8220,47 @@
           "updated_at"
         ],
         "title": "RoadmapItemResponse",
+        "type": "object"
+      },
+      "RoadmapLinkMarkRequest": {
+        "description": "Ручная отметка шага-ссылки роадмапа.",
+        "properties": {
+          "done": {
+            "description": "true — отметить пройденным, false — снять отметку",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "link": {
+            "description": "Ссылка шага",
+            "maxLength": 255,
+            "pattern": "^/[a-z0-9][a-z0-9/_-]*$",
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "done"
+        ],
+        "title": "RoadmapLinkMarkRequest",
+        "type": "object"
+      },
+      "RoadmapLinkMarkResponse": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "done"
+        ],
+        "title": "RoadmapLinkMarkResponse",
         "type": "object"
       },
       "RoadmapListResponse": {
@@ -14649,6 +14729,53 @@
           }
         ],
         "summary": "Get My Progress",
+        "tags": [
+          "Progress"
+        ]
+      }
+    },
+    "/api/v1/me/roadmap-links": {
+      "put": {
+        "description": "Отметить шаг-ссылку роадмапа (например главу симулятора) пройденным или снять отметку",
+        "operationId": "put_roadmap_link_mark_api_v1_me_roadmap_links_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoadmapLinkMarkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoadmapLinkMarkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Put Roadmap Link Mark",
         "tags": [
           "Progress"
         ]

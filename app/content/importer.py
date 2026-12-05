@@ -269,8 +269,10 @@ async def _apply(
         steps = [
             dict(
                 title=step.title,
-                category_id=str(categories[step.category].id),
+                category_id=str(categories[step.category].id) if step.category else None,
                 question_ids=[str(questions[s].id) for s in step.questions],
+                # Пустые link/about не попадают в хеш: шаги старых роадмапов не пересоздаются
+                **{k: v for k, v in (("link", step.link), ("about", step.about)) if v},
             )
             for step in r.steps
         ]
@@ -299,6 +301,8 @@ async def _apply(
                     question_ids=step["question_ids"],
                     order=order,
                     title=step["title"],
+                    link=step.get("link"),
+                    about=step.get("about"),
                     source="content",
                     content_hash=digest(step),
                     imported_at=now,
