@@ -49,7 +49,34 @@ def validate_content_structure(contents: list[dict[str, Any]]) -> list[dict[str,
         if block["type"] == ContentType.CONSTRUCTOR.value:
             _validate_constructor(block.get("data"))
 
+        if block["type"] == ContentType.PRACTICE.value:
+            _validate_practice(block.get("data"))
+
     return contents
+
+
+PRACTICE_COMPARE = ("exact", "unordered", "unordered_deep", "float")
+
+
+def _validate_practice(data: Any) -> None:
+    """Задача с запуском кода: функция entry, стартовый код и тесты {args, expected}."""
+    if not isinstance(data, dict) or data.get("lang") != "python":
+        raise ValueError("Practice-блок: data.lang должен быть python")
+    for key in ("entry", "starter"):
+        if not isinstance(data.get(key), str) or not data[key].strip():
+            raise ValueError(f"Practice-блок должен содержать data.{key}")
+    if data.get("compare", "exact") not in PRACTICE_COMPARE:
+        raise ValueError(f"Practice-блок: data.compare должен быть одним из {PRACTICE_COMPARE}")
+    cases = data.get("cases")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Practice-блок должен содержать непустой data.cases")
+    for case in cases:
+        if (
+            not isinstance(case, dict)
+            or not isinstance(case.get("args"), list)
+            or "expected" not in case
+        ):
+            raise ValueError("Каждый тест practice-блока должен содержать args (список) и expected")
 
 
 CONSTRUCTOR_KINDS = ("sequence", "schema")

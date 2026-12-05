@@ -171,6 +171,13 @@ def blocks_to_text(blocks: list[dict[str, Any]] | None, limit: int) -> str:
             parts.append(f"[{kind}] {data['caption']}")
         elif kind == "constructor":
             parts.append(_constructor_text(data))
+        elif kind == "practice":
+            parts.append(
+                f"[The candidate writes the Python function `{data.get('entry', '')}`; automatic tests "
+                "grade the code separately without you. The answer contains the candidate's explanation, "
+                "then their code and the test summary as context. Grade ONLY the explanation: the approach, "
+                "why it is correct, time and space complexity; point out code issues the tests could miss.]"
+            )
     return "\n\n".join(p.strip() for p in parts if p.strip())[:limit]
 
 

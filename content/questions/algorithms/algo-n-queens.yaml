@@ -90,3 +90,28 @@ sources:
   - https://leetcode.com/problems/n-queens/
   - https://leetcode.com/problems/n-queens-ii/
   - https://en.wikipedia.org/wiki/Eight_queens_puzzle
+practice:
+  entry: total_n_queens
+  starter: |
+    def total_n_queens(n):
+        """Число расстановок n ферзей на доске n × n, которые не бьют друг друга."""
+        pass
+  solution: |
+    def total_n_queens(n):
+        def place(row, cols, d1, d2):
+            if row == n:
+                return 1
+            return sum(
+                place(row + 1, cols | {c}, d1 | {row - c}, d2 | {row + c})
+                for c in range(n)
+                if c not in cols and row - c not in d1 and row + c not in d2
+            )
+        return place(0, set(), set(), set())
+  cases:
+  - {args: [4], expected: 2, example: true}
+  - {args: [1], expected: 1, example: true}
+  - {args: [2], expected: 0}
+  - {args: [3], expected: 0}
+  - {args: [5], expected: 10}
+  - {args: [6], expected: 4}
+  - {args: [8], expected: 92}

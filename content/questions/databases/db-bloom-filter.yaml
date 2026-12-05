@@ -1,0 +1,61 @@
+slug: db-bloom-filter
+title: "Что такое фильтр Блума и зачем он движкам хранения?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Как устроен фильтр Блума, какие ошибки он допускает и зачем его используют LSM-движки (RocksDB, Cassandra), ClickHouse и кеши?"
+hints:
+  - "Нужна структура, которая за несколько байт на ключ отвечает «этого ключа здесь точно нет». Какую ошибку ей можно разрешить, а какую нельзя?"
+  - "1. Устройство: битовый массив и k хеш-функций, вставка и проверка.\n2. Какие ошибки возможны и почему нет ложных «нет».\n3. Вероятность ложного срабатывания от m, n, k; биты на ключ.\n4. Применение в LSM и ограничения: удаление, диапазоны."
+answer:
+  - p: "Фильтр Блума — вероятностная структура для проверки «есть ли элемент в множестве». Это битовый массив из m бит и k хеш-функций: при вставке ставим k битов, при проверке смотрим, все ли k битов стоят. Ответ «нет» всегда верный, ответ «возможно есть» бывает ложным (false positive) с управляемой вероятностью. LSM-движки держат фильтр на каждую SSTable, чтобы не читать с диска файлы, где ключа точно нет."
+  - h: "Как работает"
+  - p: "Пример: m = 10 бит, k = 2 хеш-функции. Вставляем `cat` и `dog`, проверяем `cow`:\n\n| Операция | Позиции | Биты после | Ответ |\n|---|---|---|---|\n| add cat | 1, 4 | 0100100000 | — |\n| add dog | 4, 7 | 0100100100 | — |\n| check cow | 2, 7 | бит 2 = 0 | точно нет |\n| check fox | 1, 7 | оба = 1 | возможно есть (ложно) |"
+  - p: "Ложное «есть» возникает, когда биты элемента случайно выставили другие ключи. Ложного «нет» не бывает: биты только ставятся, и у вставленного элемента они все на месте."
+  - h: "Сколько бит на ключ"
+  - p: "Вероятность ложного срабатывания p ≈ (1 − e^(−kn/m))^k, оптимальное число хеш-функций k = (m/n)·ln 2. На практике считают в битах на ключ: 10 бит на ключ дают около 1% ложных срабатываний, каждые ~4,8 бита сверху уменьшают p ещё в 10 раз. В RocksDB по умолчанию 10 бит на ключ, в Cassandra параметр `bloom_filter_fp_chance` (0,01 для size-tiered, 0,1 для leveled)."
+  - code: |
+      import hashlib
+      import math
+
+      class Bloom:
+          def __init__(self, m, k):
+              self.m, self.k, self.bits = m, k, bytearray(m)
+
+          def _positions(self, item):
+              for i in range(self.k):
+                  h = hashlib.sha256(f"{i}:{item}".encode()).digest()
+                  yield int.from_bytes(h[:8], "big") % self.m
+
+          def add(self, item):
+              for pos in self._positions(item):
+                  self.bits[pos] = 1
+
+          def __contains__(self, item):
+              return all(self.bits[pos] for pos in self._positions(item))
+
+      n, bits_per_key = 1000, 10
+      m = n * bits_per_key
+      k = round(bits_per_key * math.log(2))            # 7 хеш-функций
+      bloom = Bloom(m, k)
+      for i in range(n):
+          bloom.add(f"user:{i}")
+
+      print(all(f"user:{i}" in bloom for i in range(n)))  # ложных «нет» не бывает
+      fp = sum(f"other:{i}" in bloom for i in range(10_000)) / 10_000
+      theory = (1 - math.exp(-k * n / m)) ** k
+      print(k, f"{theory:.4f}", fp < 0.02)
+    lang: python
+    runnable: true
+    expect: |-
+      True
+      7 0.0082 True
+  - h: "Где применяется"
+  - p: "- **LSM (RocksDB, Cassandra, HBase)**: перед чтением SSTable проверяется её фильтр. Без него точечное чтение отсутствующего ключа трогает все файлы; с ним — почти ни одного. Фильтры держат в памяти, поэтому их размер — заметная статья расхода RAM.\n- **ClickHouse**: skip-индекс `bloom_filter` (и `tokenbf_v1`, `ngrambf_v1` для текста) позволяет пропускать гранулы, где значения точно нет.\n- **Кеши и сети**: защита от запросов несуществующих ключей (cache penetration), проверка «видели ли этот URL» в краулерах, CDN.\n- **Распределённые JOIN**: одна сторона отправляет фильтр ключей, вторая заранее отсекает строки без пары."
+  - warning: "Ограничения:\n- Удалить элемент нельзя: сброс бита сломает другие ключи. Нужен counting Bloom filter (счётчики вместо битов) или cuckoo filter.\n- Фильтр не помогает диапазонным запросам: «есть ли ключи от 100 до 200» он не отвечает. Для префиксов в RocksDB есть prefix bloom.\n- Размер выбирается заранее: если вставить больше n элементов, p быстро растёт.\n- Если ключи почти всегда есть в файле, фильтр только тратит память и CPU — поэтому в RocksDB его иногда отключают для последнего уровня (`optimize_filters_for_hits`)."
+  - info: "Что ещё спросят на собеседовании:\n- Как выбрать m и k под заданный p?\n- Чем cuckoo filter и Redis-модуль RedisBloom отличаются от классического фильтра?\n- Почему HyperLogLog — другая задача (сколько уникальных, а не есть ли элемент)?"
+sources:
+  - https://github.com/facebook/rocksdb/wiki/RocksDB-Bloom-Filter
+  - https://cassandra.apache.org/doc/latest/cassandra/managing/operating/bloom_filters.html
+  - https://clickhouse.com/docs/optimize/skipping-indexes

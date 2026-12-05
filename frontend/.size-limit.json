@@ -2,5 +2,7 @@
   { "name": "initial JS: entry + react + mui (gzip)", "path": ["dist/assets/entry-*.js", "dist/assets/react-*.js", "dist/assets/mui-*.js"], "limit": "255 kB", "gzip": true },
   { "name": "admin chunk incl. admin-only MUI components (gzip, loaded for admins only)", "path": "dist/assets/AdminPage-*.js", "limit": "40 kB", "gzip": true },
   { "name": "syntax highlighter chunk (gzip, lazy)", "path": "dist/assets/HighlightedCode-*.js", "limit": "30 kB", "gzip": true },
+  { "name": "code editor chunk: CodeMirror + Python grammar (gzip, lazy: opened task only)", "path": "dist/assets/CodeEditor-*.js", "limit": "135 kB", "gzip": true },
+  { "name": "Python runner worker without the Pyodide runtime (gzip, lazy)", "path": "dist/assets/pyodide.worker-*.js", "limit": "15 kB", "gzip": true },
   { "name": "CSS (gzip)", "path": "dist/assets/*.css", "limit": "30 kB", "gzip": true }
 ]

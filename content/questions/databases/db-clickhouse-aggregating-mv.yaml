@@ -1,0 +1,93 @@
+slug: db-clickhouse-aggregating-mv
+title: "Как работают материализованные представления и AggregatingMergeTree в ClickHouse?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Дашборд строит графики по сырой таблице событий на миллиарды строк и тормозит. Как в ClickHouse заранее считать поминутные агрегаты: просмотры, уникальных пользователей и выручку по страницам? Чем материализованное представление ClickHouse отличается от `MATERIALIZED VIEW` в PostgreSQL, и зачем нужны AggregatingMergeTree и комбинаторы `-State`/`-Merge`?"
+hints:
+  - "Можно ли сложить число уникальных пользователей за две минуты, чтобы получить уникальных за обе? Что тогда нужно хранить вместо готового числа?"
+  - "1. MV в ClickHouse — триггер на INSERT: обрабатывает только вставленный блок, старые данные не видит.\n2. Целевая таблица: SummingMergeTree для сумм, AggregatingMergeTree для промежуточных состояний.\n3. -State при записи, -Merge при чтении, GROUP BY обязателен, потому что строки схлопываются не сразу.\n4. TO-таблица, заполнение истории без POPULATE и типичные ошибки."
+answer:
+  - p: "Материализованное представление в ClickHouse — это **триггер на `INSERT`**: каждый блок, вставленный в исходную таблицу, прогоняется через `SELECT` представления, а результат дописывается в целевую таблицу. Пересчёта по всей таблице нет, как нет и реакции на `UPDATE`/`DELETE` в исходнике. Для предагрегации целевую таблицу делают **AggregatingMergeTree**: в ней хранятся не готовые числа, а **промежуточные состояния** агрегатов (`uniqState`, `sumState`), которые при слияниях и при чтении (`uniqMerge`, `sumMerge`) корректно объединяются. Так уникальные за час получаются из поминутных состояний без пересчёта сырья."
+  - h: "Как данные текут"
+  - diagram: |
+      flowchart TB
+        A["INSERT пачки событий"] --> B["events_raw (MergeTree)"]
+        A --> C["MV: SELECT ... GROUP BY minute, page"]
+        C --> D["page_minute_agg (AggregatingMergeTree)"]
+        D --> E["слияния объединяют состояния"]
+        D --> F["запрос: uniqMerge, sumMerge"]
+    caption: "MV видит только вставляемый блок; целевая таблица хранит частичные агрегаты."
+  - h: "Пример: поминутные агрегаты"
+  - code: |
+      CREATE TABLE events_raw
+      (
+          event_time DateTime,
+          page       String,
+          user_id    UInt64,
+          revenue    Decimal(12, 2)
+      )
+      ENGINE = MergeTree
+      ORDER BY (page, event_time);
+
+      CREATE TABLE page_minute_agg
+      (
+          minute  DateTime,
+          page    String,
+          views   SimpleAggregateFunction(sum, UInt64),
+          users   AggregateFunction(uniq, UInt64),
+          revenue AggregateFunction(sum, Decimal(12, 2))
+      )
+      ENGINE = AggregatingMergeTree
+      ORDER BY (page, minute);
+
+      CREATE MATERIALIZED VIEW page_minute_mv TO page_minute_agg AS
+      SELECT
+          toStartOfMinute(event_time) AS minute,
+          page,
+          count()            AS views,
+          uniqState(user_id) AS users,
+          sumState(revenue)  AS revenue
+      FROM events_raw
+      GROUP BY minute, page;
+    lang: sql
+  - p: "Чтение — всегда с `GROUP BY` и `-Merge`: одна вставка даёт одну строку на (minute, page), но разные вставки за ту же минуту лежат отдельными строками, пока их не сольёт фоновый merge. Зато агрегировать можно до любого более крупного шага:"
+  - code: |
+      SELECT
+          toStartOfHour(minute) AS hour,
+          page,
+          sum(views)        AS views,
+          uniqMerge(users)  AS users,    -- уникальные за час, а не сумма поминутных
+          sumMerge(revenue) AS revenue
+      FROM page_minute_agg
+      WHERE minute >= now() - INTERVAL 1 DAY
+      GROUP BY hour, page
+      ORDER BY hour, views DESC;
+    lang: sql
+  - h: "Какую целевую таблицу выбрать"
+  - p: |-
+      | Движок | Что делает при слиянии | Подходит для |
+      |---|---|---|
+      | MergeTree | ничего | копия или трансформация потока |
+      | SummingMergeTree | складывает числовые колонки | суммы и счётчики |
+      | AggregatingMergeTree | объединяет состояния агрегатов | uniq, quantile, avg, argMax |
+
+      Сумма и счётчик складываются тривиально, поэтому для них хватает SummingMergeTree или `SimpleAggregateFunction(sum, ...)`. А `uniq`, `avg`, `quantile` нельзя восстановить из готовых чисел: средние не усредняют, уникальных не складывают. Поэтому хранится состояние — для `uniq` это компактный HyperLogLog-подобный sketch, для `avg` пара (сумма, количество).
+  - h: "TO-таблица и заполнение истории"
+  - p: "Создавайте MV с явной целевой таблицей (`TO page_minute_agg`): её можно менять, переливать и чистить независимо от представления, а пересоздание MV не удаляет данные. Без `TO` ClickHouse создаёт скрытую таблицу `.inner_id...`, с которой неудобно работать.\n\nMV не видит данные, вставленные до его создания. Опция `POPULATE` при создании заполняет его из исходной таблицы, но строки, пришедшие во время заполнения, теряются, поэтому на живом потоке её не используют. Надёжнее создать MV, а историю долить вручную с границей по времени:"
+  - code: |
+      INSERT INTO page_minute_agg
+      SELECT toStartOfMinute(event_time) AS minute, page,
+             count(), uniqState(user_id), sumState(revenue)
+      FROM events_raw
+      WHERE event_time < '2026-12-01 00:00:00'  -- момент создания MV
+      GROUP BY minute, page;
+    lang: sql
+  - warning: "Подводные камни:\n- Читать AggregatingMergeTree без `GROUP BY` и `-Merge`: получите несколько строк на ключ и бинарные состояния вместо чисел.\n- Ждать, что MV пересчитается после `ALTER TABLE ... DELETE` или слияния ReplacingMergeTree в исходной таблице: представление видит только вставки, исправления «задним числом» в агрегаты не попадут.\n- `JOIN` внутри MV: правая таблица читается целиком на каждую вставку, и в MV срабатывает вставка только в левую таблицу.\n- Ошибка в MV ломает и вставку в исходную таблицу; много тяжёлых MV на одной таблице замедляют приём данных."
+  - info: "Что ещё спросят на собеседовании:\n- Чем MV в ClickHouse отличается от `REFRESH MATERIALIZED VIEW` в PostgreSQL и от refreshable MV в новых версиях ClickHouse?\n- Как устроены комбинаторы `-If`, `-State`, `-Merge`, `-MergeState`?\n- Когда выбрать projection с агрегатом вместо отдельной MV?\n- Как цепочкой MV строить агрегаты минута → час → день?"
+sources:
+  - https://clickhouse.com/docs/en/materialized-view
+  - https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/aggregatingmergetree
+  - https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/summingmergetree
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/combinators

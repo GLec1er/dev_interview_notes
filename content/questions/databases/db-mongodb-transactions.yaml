@@ -1,0 +1,73 @@
+slug: db-mongodb-transactions
+title: "Как работают многодокументные транзакции в MongoDB и сколько они стоят?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Поддерживает ли MongoDB транзакции? Какие у них гарантии и ограничения, как обрабатывать конфликты и почему документацию MongoDB советует по возможности обходиться без них?"
+hints:
+  - "Одна операция над одним документом в MongoDB атомарна всегда. Подумай, что дополнительно нужно серверу, чтобы атомарно изменить два документа на разных узлах, и чем за это платят."
+  - "1. Атомарность одного документа и когда её хватает.\n2. Многодокументные транзакции: версии (4.0 replica set, 4.2 шарды), snapshot isolation, лимит 60 с.\n3. Конфликты: WriteConflict, метки TransientTransactionError и UnknownTransactionCommitResult, повтор через withTransaction.\n4. Цена: кеш WiredTiger, блокировки, 2PC между шардами — и как смоделировать данные, чтобы транзакция не понадобилась."
+answer:
+  - p: "MongoDB всегда атомарно меняет один документ, включая вложенные массивы. Многодокументные ACID-транзакции появились в 4.0 для replica set и в 4.2 для шардированных кластеров. Они дают **snapshot isolation**: все чтения внутри видят один снимок, конфликтующая запись получает `WriteConflict`, и транзакцию надо повторить. Транзакции дороже, чем в PostgreSQL: изменения держатся в кеше WiredTiger, время жизни по умолчанию 60 секунд, а между шардами работает двухфазная фиксация. Поэтому сначала стараются смоделировать данные так, чтобы атомарность обеспечивал один документ."
+  - h: "Когда хватает одного документа"
+  - p: "Если заказ со всеми позициями и итоговой суммой лежит в одном документе, добавление позиции и пересчёт суммы — один `updateOne` с `$push` и `$inc`, атомарный без транзакции. Условное обновление тоже атомарно: `updateOne({ _id: 1, stock: { $gte: 2 } }, { $inc: { stock: -2 } })` списывает остаток, только если его хватает, и заменяет пару «прочитать — проверить — записать». Транзакция нужна, когда инвариант связывает **разные** документы: перевод денег между двумя счетами, заказ плюс резерв на складе, уникальность через отдельную коллекцию."
+  - h: "Как выглядит транзакция"
+  - code: |
+      from pymongo import MongoClient
+      from pymongo.write_concern import WriteConcern
+      from pymongo.read_concern import ReadConcern
+
+      client = MongoClient("mongodb://db1,db2,db3/?replicaSet=rs0")
+      accounts = client.bank.accounts
+
+      def transfer(session, src, dst, amount):
+          res = accounts.update_one(
+              {"_id": src, "balance": {"$gte": amount}},
+              {"$inc": {"balance": -amount}}, session=session)
+          if res.modified_count != 1:
+              raise ValueError("недостаточно средств")
+          accounts.update_one({"_id": dst}, {"$inc": {"balance": amount}},
+                              session=session)
+
+      with client.start_session() as s:
+          # with_transaction сам повторяет при TransientTransactionError
+          # и повторяет commit при UnknownTransactionCommitResult
+          s.with_transaction(
+              lambda sess: transfer(sess, "A", "B", 100),
+              read_concern=ReadConcern("snapshot"),
+              write_concern=WriteConcern(w="majority"))
+    lang: python
+  - h: "Гарантии и конфликты"
+  - p: "Транзакция читает из снимка на момент первой операции (`readConcern: \"snapshot\"`) и видит свои незафиксированные изменения; снаружи её изменения не видны до commit. Писатели не ждут друг друга, как в PostgreSQL: если документ уже изменён другой незавершённой транзакцией, вторая сразу получает `WriteConflict` и абортируется. Ошибки помечаются метками:\n- **TransientTransactionError** — повторить транзакцию целиком (конфликт, смена primary);\n- **UnknownTransactionCommitResult** — неизвестно, прошёл ли commit; повторить только `commitTransaction`, он идемпотентен.\n\nHelper `with_transaction` (в других драйверах `withTransaction`) делает оба повтора сам в пределах 120 секунд."
+  - h: "Цена и ограничения"
+  - p: |-
+      | Фактор | Что происходит |
+      |---|---|
+      | Время жизни | `transactionLifetimeLimitSeconds` = 60 с, затем abort |
+      | Память | снимок и изменения держатся в кеше WiredTiger |
+      | Конфликты | WriteConflict сразу, повтор на стороне клиента |
+      | Блокировки | DDL на коллекции ждёт завершения транзакций |
+      | Шарды | координатор и двухфазная фиксация, больше задержка |
+  - diagram: |
+      sequenceDiagram
+        participant App as mongos
+        participant C as Координатор
+        participant S1 as Шард 1
+        participant S2 as Шард 2
+        App->>C: commitTransaction
+        C->>S1: prepare
+        C->>S2: prepare
+        S1-->>C: ok
+        S2-->>C: ok
+        C->>S1: commit
+        C->>S2: commit
+    caption: "Транзакция на нескольких шардах фиксируется двухфазным протоколом."
+  - p: "Длинная транзакция удерживает старый снимок: WiredTiger не может выбросить старые версии документов из кеша, кеш забивается, и замедляется весь узел, а не только эта транзакция. Поэтому транзакции делают короткими, не держат их открытыми во время сетевых вызовов и меняют в них немного документов (рекомендация — до 1000). Если транзакция затрагивает один шард, двухфазная фиксация не нужна; на нескольких шардах добавляются круги prepare/commit через координатор (один из шардов)."
+  - warning: "Подводные камни: транзакции работают только на replica set или шардированном кластере — на одиночном `mongod` их нет, и локальная разработка без replica set внезапно ломается; без повтора по TransientTransactionError приложение падает на каждом конфликте; внешние эффекты (письмо, вызов API) внутри повторяемой функции выполнятся несколько раз; операции без `session=` внутри блока идут **мимо** транзакции; чтение с secondary внутри транзакции невозможно — только primary. Частая ошибка проектирования — нормализовать схему «как в SQL» и затем оборачивать каждое изменение в транзакцию: это медленнее и PostgreSQL, и правильно смоделированной MongoDB."
+  - info: "Что ещё спросят на собеседовании:\n- Чем snapshot isolation отличается от serializable и возможен ли write skew в MongoDB?\n- Как сделать перевод денег без транзакции (журнал операций, двухфазная фиксация на уровне приложения, идемпотентные шаги)?\n- Почему commit может вернуть ошибку, хотя транзакция зафиксирована?\n- Как транзакции сочетаются с change streams (события транзакции приходят после commit)?"
+sources:
+  - https://www.mongodb.com/docs/manual/core/transactions/
+  - https://www.mongodb.com/docs/manual/core/transactions-production-consideration/
+  - https://www.mongodb.com/docs/manual/core/transactions-in-applications/
+  - https://www.mongodb.com/docs/manual/core/write-operations-atomicity/

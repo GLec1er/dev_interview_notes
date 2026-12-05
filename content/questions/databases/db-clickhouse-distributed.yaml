@@ -1,0 +1,78 @@
+slug: db-clickhouse-distributed
+title: "Как устроен кластер ClickHouse: шарды, реплики и Distributed-таблицы?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Данные не помещаются на один сервер ClickHouse, и нужна отказоустойчивость. Как устроены репликация (ReplicatedMergeTree и Keeper) и шардирование (движок Distributed)? Как выполняются `SELECT` и `INSERT` через Distributed-таблицу, зачем нужен `GLOBAL IN` и как ClickHouse защищается от повторной вставки той же пачки?"
+hints:
+  - "Раздели две задачи: копии одних и тех же данных на случай отказа и разнесение разных данных по серверам ради объёма. Какой компонент должен знать про каждую из них?"
+  - "1. Реплики: ReplicatedMergeTree, журнал операций в Keeper, обмен parts между репликами, дедупликация блоков.\n2. Шарды: локальные таблицы на узлах и зонтичная Distributed-таблица с ключом шардирования.\n3. SELECT: запрос на каждый шард и двухэтапная агрегация; INSERT: куда и как писать.\n4. Ловушки: IN/JOIN с распределёнными подзапросами и GLOBAL, ON CLUSTER DDL."
+answer:
+  - p: "В кластере ClickHouse **репликацию** даёт движок `ReplicatedMergeTree`: реплики одного шарда координируются через ClickHouse Keeper (или ZooKeeper), где хранится журнал вставок и слияний, а сами parts реплики скачивают друг у друга. **Шардирование** — это отдельные локальные таблицы на каждом шарде и «зонтичная» таблица на движке `Distributed`, которая данных не хранит: она рассылает запрос по шардам и собирает результат, а при вставке раскладывает строки по ключу шардирования. Агрегация выполняется в два этапа: шарды считают частичные состояния, инициатор их объединяет."
+  - h: "Схема кластера"
+  - diagram: |
+      flowchart TB
+        C["Клиент"] --> D["events_all (Distributed)"]
+        D --> S1["Шард 1"]
+        D --> S2["Шард 2"]
+        S1 --> R1a["реплика 1a"]
+        S1 --> R1b["реплика 1b"]
+        S2 --> R2a["реплика 2a"]
+        S2 --> R2b["реплика 2b"]
+        K["ClickHouse Keeper"] -.->|"журнал, метаданные"| S1
+        K -.-> S2
+    caption: "Реплики внутри шарда синхронизируются через Keeper; Distributed — только маршрутизатор."
+  - h: "Таблицы"
+  - code: |
+      -- локальная реплицируемая таблица на каждом узле кластера
+      CREATE TABLE events_local ON CLUSTER main
+      (
+          event_date Date,
+          user_id    UInt64,
+          event_type LowCardinality(String),
+          revenue    Decimal(12, 2)
+      )
+      ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/events', '{replica}')
+      PARTITION BY toYYYYMM(event_date)
+      ORDER BY (event_type, event_date, user_id);
+
+      -- зонтичная таблица: данных не хранит
+      CREATE TABLE events_all ON CLUSTER main AS events_local
+      ENGINE = Distributed(main, default, events_local, cityHash64(user_id));
+    lang: sql
+  - p: "`{shard}` и `{replica}` — макросы из конфигурации каждого узла: путь в Keeper общий у реплик одного шарда и разный у шардов. `ON CLUSTER` ставит DDL в распределённую очередь в Keeper, и каждый узел выполняет его сам."
+  - h: "Как работает репликация"
+  - p: "Репликация **multi-master**: писать можно в любую реплику шарда. Реплика, принявшая `INSERT`, записывает part локально и добавляет в журнал Keeper запись «появился part X»; остальные реплики читают журнал и скачивают part по HTTP. Слияния тоже координируются через журнал, чтобы реплики сливали одинаковые наборы parts. Репликация асинхронная: подтверждённая вставка может ещё не дойти до других реплик (кворумная запись включается `insert_quorum`).\n\nДля каждого вставленного блока реплицируемая таблица хранит в Keeper его хеш (окно последних блоков, `replicated_deduplication_window`). Если клиент по таймауту повторил ту же пачку с теми же данными, блок будет распознан как дубль и пропущен — поэтому ретраи вставок безопасны, если пачка повторяется байт в байт. Для обычного MergeTree такое окно по умолчанию выключено."
+  - h: "SELECT и INSERT через Distributed"
+  - p: |-
+      | Операция | Что происходит | Совет |
+      |---|---|---|
+      | `SELECT` | запрос уходит на одну реплику каждого шарда | фильтруйте по ключу шардирования |
+      | `GROUP BY` | шарды считают частичные агрегаты, инициатор сливает | хорошо масштабируется |
+      | `INSERT` в Distributed | строки делятся по ключу и отправляются фоном | удобно, но лишний хоп и очередь на диске |
+      | `INSERT` в локальные | клиент сам выбирает шард | максимальная пропускная способность |
+
+      Ключ шардирования выбирают так, чтобы данные одной сущности лежали на одном шарде (`cityHash64(user_id)`): тогда `JOIN` и `uniq` по пользователю считаются локально, а с `optimize_skip_unused_shards` запрос с фильтром по `user_id` уходит только на нужный шард. `rand()` даёт идеальную равномерность, но такие запросы всегда идут на все шарды.
+  - h: "IN, JOIN и GLOBAL"
+  - code: |
+      -- плохо: каждый шард сам выполнит подзапрос к events_all — N×N запросов;
+      -- по умолчанию ClickHouse такое запрещает (distributed_product_mode = 'deny')
+      SELECT count() FROM events_all
+      WHERE user_id IN (SELECT user_id FROM events_all WHERE event_type = 'purchase');
+
+      -- GLOBAL: подзапрос выполняется один раз на инициаторе,
+      -- результат рассылается на шарды как временная таблица
+      SELECT count() FROM events_all
+      WHERE user_id GLOBAL IN (
+          SELECT user_id FROM events_all WHERE event_type = 'purchase'
+      );
+    lang: sql
+  - p: "Если же данные шардированы по `user_id` и подзапрос относится к той же сущности, лучше обычный `IN` по **локальной** таблице: каждый шард найдёт своих покупателей у себя без пересылки."
+  - warning: "Подводные камни: таблица Distributed без реплицируемых локальных таблиц не даёт отказоустойчивости; асинхронная вставка через Distributed копит очередь на диске инициатора и может её потерять при отказе диска; `GLOBAL IN` с огромным подзапросом рассылает гигабайты по сети; смена числа шардов не перераспределяет старые данные автоматически — их переливают вручную или задают шардам веса. И помните, что Keeper — критический компонент: без кворума Keeper реплицируемые таблицы становятся read-only."
+  - info: "Что ещё спросят на собеседовании:\n- Чем ClickHouse Keeper отличается от ZooKeeper (Raft, C++, совместимый протокол)?\n- Что такое `insert_quorum` и когда он нужен?\n- Как работает параллельное чтение реплик одного шарда (parallel replicas)?\n- Чем шардирование ClickHouse отличается от архитектуры ClickHouse Cloud с SharedMergeTree и объектным хранилищем?"
+sources:
+  - https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/replication
+  - https://clickhouse.com/docs/en/engines/table-engines/special/distributed
+  - https://clickhouse.com/docs/en/sql-reference/operators/in#distributed-subqueries
+  - https://clickhouse.com/docs/en/guides/sre/keeper/clickhouse-keeper
