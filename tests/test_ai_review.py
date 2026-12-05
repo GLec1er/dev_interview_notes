@@ -243,6 +243,16 @@ def test_blocks_to_text_keeps_prose_and_code_but_drops_mermaid_and_sources():
     assert len(blocks_to_text(blocks, 5)) == 5
 
 
+def test_blocks_to_text_describes_practice_tasks_by_language():
+    python = [{"type": "practice", "data": {"lang": "python", "entry": "two_sum", "cases": []}}]
+    sql = [{"type": "practice", "data": {"lang": "sql", "schema_sql": "CREATE TABLE t (x int);"}}]
+    assert "Python function `two_sum`" in blocks_to_text(python, 10_000)
+    out = blocks_to_text(sql, 10_000)
+    assert "PostgreSQL query" in out and "NULLs" in out and "Python" not in out
+    # схема и тесты в промпт не попадают: оценивается только объяснение
+    assert "CREATE TABLE" not in out
+
+
 def test_blocks_to_text_scopes_constructor_with_text_to_the_written_part():
     pieces = [{"id": "a", "text": "Шаг A"}, {"id": "b", "text": "Шаг B"}]
     question = [
