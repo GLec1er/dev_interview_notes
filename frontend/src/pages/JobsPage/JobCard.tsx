@@ -153,25 +153,37 @@ export const JobCard = ({ job }: { job: JobListItem }) => {
         '&:focus-within': { borderColor: c.accentBorder },
       }}
     >
-      <Stack direction="row" spacing={{ xs: 1.5, sm: 2 }} alignItems="flex-start">
-        <CompanyAvatar name={job.company} size={48} />
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ mb: 0.25 }}>
-            <Typography variant="body2" sx={{ fontWeight: 600, color: c.text }}>
-              {job.company}
-            </Typography>
-            {job.is_new && (
-              <Box
-                component="span"
-                sx={{ px: 0.75, borderRadius: `${radius.pill}px`, fontSize: 11, fontWeight: 650, lineHeight: '18px', color: c.accent, backgroundColor: c.accentSoft }}
-              >
-                новая
-              </Box>
-            )}
-            <Typography variant="caption" sx={{ color: c.textSubtle }}>
-              найдена {shortDate(job.first_seen_at)}
-            </Typography>
-          </Stack>
+      {/* На телефоне заголовок идёт на всю ширину под строкой «аватар · компания · score» */}
+      <Box
+        sx={{
+          display: 'grid',
+          columnGap: { xs: 1.5, sm: 2 },
+          gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+          gridTemplateAreas: { xs: '"av head ring" "main main main"', sm: '"av head ring" "av main ring"' },
+          gridTemplateRows: { sm: 'auto 1fr' },
+          alignItems: 'start',
+        }}
+      >
+        <Box sx={{ gridArea: 'av' }}>
+          <CompanyAvatar name={job.company} size={48} />
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ gridArea: 'head', alignSelf: { xs: 'center', sm: 'start' }, minWidth: 0 }}>
+          <Typography variant="body2" sx={{ fontWeight: 600, color: c.text }}>
+            {job.company}
+          </Typography>
+          {job.is_new && (
+            <Box
+              component="span"
+              sx={{ px: 0.75, borderRadius: `${radius.pill}px`, fontSize: 11, fontWeight: 650, lineHeight: '18px', color: c.accent, backgroundColor: c.accentSoft }}
+            >
+              новая
+            </Box>
+          )}
+          <Typography variant="caption" sx={{ color: c.textSubtle }}>
+            найдена {shortDate(job.first_seen_at)}
+          </Typography>
+        </Stack>
+        <Box sx={{ gridArea: 'main', minWidth: 0, mt: { xs: 1.25, sm: 0.25 } }}>
           <Typography
             component={RouterLink}
             to={href}
@@ -229,11 +241,11 @@ export const JobCard = ({ job }: { job: JobListItem }) => {
             </Stack>
           )}
         </Box>
-        <Box sx={{ flexShrink: 0 }}>
+        <Box sx={{ gridArea: 'ring' }}>
           <ScoreRing score={job.score} size={56} />
           {job.match && <MatchLabel percent={job.match.percent} />}
         </Box>
-      </Stack>
+      </Box>
 
       <Reasons job={job} />
 

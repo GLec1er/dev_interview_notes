@@ -100,28 +100,45 @@ const Hero = ({ job }: { job: JobDetail }) => {
         '&::before': { content: '""', position: 'absolute', top: 0, left: 0, right: 0, height: 4, background: colors.fill },
       }}
     >
-      <Box sx={{ display: 'grid', gap: { xs: 2, md: 3 }, gridTemplateColumns: { xs: 'auto 1fr', md: 'auto 1fr auto' }, alignItems: 'start' }}>
-        <CompanyAvatar name={job.company} size={72} />
-        <Box sx={{ minWidth: 0 }}>
-          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-            <Typography variant="body1" sx={{ fontWeight: 650, color: colors.ink }}>
-              {job.company}
-            </Typography>
-            {job.is_new && (
-              <Box component="span" sx={{ px: 1, borderRadius: `${radius.pill}px`, fontSize: 12, fontWeight: 650, lineHeight: '20px', color: c.accent, backgroundColor: c.accentSoft }}>
-                новая
-              </Box>
-            )}
-            {job.closed && (
-              <Box component="span" sx={{ px: 1, borderRadius: `${radius.pill}px`, fontSize: 12, fontWeight: 650, lineHeight: '20px', color: c.danger, backgroundColor: c.dangerSoft }}>
-                вакансия закрыта
-              </Box>
-            )}
-          </Stack>
+      {/* На телефоне заголовок на всю ширину под строкой «аватар · компания», кольца — отдельной строкой */}
+      <Box
+        sx={{
+          display: 'grid',
+          columnGap: { xs: 2, md: 3 },
+          rowGap: { xs: 2, sm: 0.5 },
+          gridTemplateColumns: { xs: 'auto minmax(0, 1fr)', md: 'auto minmax(0, 1fr) auto' },
+          gridTemplateAreas: {
+            xs: '"av co" "main main" "rings rings"',
+            sm: '"av co" "av main" "rings rings"',
+            md: '"av co rings" "av main rings"',
+          },
+          gridTemplateRows: { sm: 'auto 1fr' },
+          alignItems: 'start',
+        }}
+      >
+        <Box sx={{ gridArea: 'av' }}>
+          <CompanyAvatar name={job.company} size={72} />
+        </Box>
+        <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap" sx={{ gridArea: 'co', alignSelf: { xs: 'center', sm: 'start' }, minWidth: 0 }}>
+          <Typography variant="body1" sx={{ fontWeight: 650, color: colors.ink }}>
+            {job.company}
+          </Typography>
+          {job.is_new && (
+            <Box component="span" sx={{ px: 1, borderRadius: `${radius.pill}px`, fontSize: 12, fontWeight: 650, lineHeight: '20px', color: c.accent, backgroundColor: c.accentSoft }}>
+              новая
+            </Box>
+          )}
+          {job.closed && (
+            <Box component="span" sx={{ px: 1, borderRadius: `${radius.pill}px`, fontSize: 12, fontWeight: 650, lineHeight: '20px', color: c.danger, backgroundColor: c.dangerSoft }}>
+              вакансия закрыта
+            </Box>
+          )}
+        </Stack>
+        <Box sx={{ gridArea: 'main', minWidth: 0 }}>
           <Typography
             variant="h4"
             component="h2"
-            sx={{ mt: 0.5, fontSize: { xs: 24, sm: 30, md: 34 }, fontWeight: 750, lineHeight: 1.15, letterSpacing: '-0.025em', overflowWrap: 'anywhere' }}
+            sx={{ fontSize: { xs: 24, sm: 30, md: 34 }, fontWeight: 750, lineHeight: 1.15, letterSpacing: '-0.025em', overflowWrap: 'anywhere' }}
           >
             {job.title}
           </Typography>
@@ -163,7 +180,8 @@ const Hero = ({ job }: { job: JobDetail }) => {
         <Stack
           direction="row"
           spacing={2.5}
-          sx={{ gridColumn: { xs: '1 / -1', md: 'auto' }, justifySelf: { md: 'end' }, p: { xs: 1.5, md: 2 }, borderRadius: `${radius.lg}px`, backgroundColor: c.surface2, border: `1px solid ${c.border}` }}
+          justifyContent={{ xs: 'space-around', md: 'flex-start' }}
+          sx={{ gridArea: 'rings', mt: { sm: 2, md: 0 }, justifySelf: { md: 'end' }, p: { xs: 1.5, md: 2 }, borderRadius: `${radius.lg}px`, backgroundColor: c.surface2, border: `1px solid ${c.border}` }}
         >
           <Stack alignItems="center" spacing={0.5}>
             <ScoreRing score={job.score} size={84} />
