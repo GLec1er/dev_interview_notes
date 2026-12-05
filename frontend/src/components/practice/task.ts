@@ -1,17 +1,58 @@
-import type { ContentBlock, PracticeCase, PracticeCompare } from '../../types';
+import type { ContentBlock, PracticeCase, PracticeCompare, SqlCell, SqlPracticeCase, SqlPracticeCompare } from '../../types';
+import type { SqlTable } from './sqlHarness';
 
-/** Задача с запуском кода из блока practice условия. */
-export interface PracticeTask {
+/** Задача с запуском кода на Python: функция entry на тестах. */
+export interface PythonTask {
+  lang?: 'python';
   entry: string;
   starter: string;
   compare: PracticeCompare;
   cases: PracticeCase[];
 }
 
+/** SQL-задача: запрос к таблицам schema, результат сверяется со строками тестов. */
+export interface SqlTask {
+  lang: 'sql';
+  schema: string;
+  columns: string[];
+  starter: string;
+  compare: SqlPracticeCompare;
+  cases: SqlPracticeCase[];
+}
+
+/** Задача с запуском кода из блока practice условия. */
+export type PracticeTask = PythonTask | SqlTask;
+export type PracticeLang = 'python' | 'sql';
+
+export const taskLang = (task: PracticeTask): PracticeLang => task.lang ?? 'python';
+
+/** SQL: что вернуть и важен ли порядок строк — одной строкой под заголовком. */
+export const sqlContract = (task: SqlTask) =>
+  `Колонки результата: ${task.columns.join(', ')} · ${task.compare === 'ordered' ? 'порядок строк важен' : 'порядок строк не важен'}`;
+
+/** Значение ячейки как в psql: NULL отдельно, true/false — t/f, как их печатает PostgreSQL. */
+export const sqlCellText = (value: SqlCell | undefined): string => {
+  if (value === null || value === undefined) return 'NULL';
+  if (typeof value === 'boolean') return value ? 't' : 'f';
+  return String(value);
+};
+
 export const findPracticeTask = (blocks: ContentBlock[] | undefined): PracticeTask | null => {
   const data = blocks?.find((b) => b.type === 'practice')?.data;
-  if (!data?.entry || !data.starter || !Array.isArray(data.cases) || data.cases.length === 0) return null;
-  return { entry: data.entry, starter: data.starter, compare: data.compare ?? 'exact', cases: data.cases };
+  if (!data?.starter || !Array.isArray(data.cases) || data.cases.length === 0) return null;
+  if (data.lang === 'sql') {
+    if (!data.schema_sql || !Array.isArray(data.columns) || data.columns.length === 0) return null;
+    return {
+      lang: 'sql',
+      schema: data.schema_sql,
+      columns: data.columns,
+      starter: data.starter,
+      compare: data.compare === 'ordered' ? 'ordered' : 'unordered',
+      cases: data.cases as SqlPracticeCase[],
+    };
+  }
+  if (!data.entry) return null;
+  return { lang: 'python', entry: data.entry, starter: data.starter, compare: (data.compare as PracticeCompare | undefined) ?? 'exact', cases: data.cases as PracticeCase[] };
 };
 
 export type CaseStatus = 'pass' | 'fail' | 'error' | 'timeout' | 'skipped';
@@ -24,6 +65,12 @@ export interface CaseResult {
   error?: string | null;
   stdout?: string;
   ms?: number;
+  /** SQL: результат запроса, данные теста и номера несовпавших строк. */
+  table?: SqlTable | null;
+  input?: SqlTable[];
+  note?: string;
+  missing?: number[];
+  extra?: number[];
 }
 
 /** examples — только примеры («Запустить»), all — все тесты («Проверить» / «Сдать»). */
@@ -42,8 +89,12 @@ export interface RunOutcome {
   total: number;
 }
 
-export const casesFor = (task: PracticeTask, kind: RunKind) =>
-  task.cases.map((c, index) => ({ ...c, index })).filter((c) => kind === 'all' || c.example);
+export function casesFor(task: SqlTask, kind: RunKind): (SqlPracticeCase & { index: number })[];
+export function casesFor(task: PythonTask, kind: RunKind): (PracticeCase & { index: number })[];
+export function casesFor(task: PracticeTask, kind: RunKind): { index: number; example?: boolean }[];
+export function casesFor(task: PracticeTask, kind: RunKind) {
+  return (task.cases as { example?: boolean }[]).map((c, index) => ({ ...c, index })).filter((c) => kind === 'all' || c.example);
+}
 
 /** Балл за тесты 0..10: доля пройденных. */
 export const testsScore = (passed: number, total: number) => (total > 0 ? Math.round((10 * passed) / total) : 0);
@@ -98,7 +149,7 @@ export const saveCode = (slug: string, code: string | null) => {
 const CODE_CONTEXT_MAX = 2500;
 
 /** Код кандидата и результат тестов — контекст для ИИ, который оценивает объяснение. */
-export const codeReviewContext = (code: string | undefined, outcome: RunOutcome | undefined) => {
+export const codeReviewContext = (code: string | undefined, outcome: RunOutcome | undefined, lang: PracticeLang = 'python') => {
   const trimmed = (code ?? '').trim();
   if (!trimmed) return undefined;
   const tests = outcome
@@ -106,6 +157,7 @@ export const codeReviewContext = (code: string | undefined, outcome: RunOutcome 
       ? 'код не выполнился'
       : `пройдено ${outcome.passed} из ${outcome.total}`
     : 'код ещё не сдан';
-  const body = trimmed.length > CODE_CONTEXT_MAX ? `${trimmed.slice(0, CODE_CONTEXT_MAX)}\n# …код обрезан` : trimmed;
-  return `Код кандидата (тесты: ${tests}):\n\`\`\`python\n${body}\n\`\`\``;
+  const cut = lang === 'sql' ? '-- …код обрезан' : '# …код обрезан';
+  const body = trimmed.length > CODE_CONTEXT_MAX ? `${trimmed.slice(0, CODE_CONTEXT_MAX)}\n${cut}` : trimmed;
+  return `${lang === 'sql' ? 'Запрос' : 'Код'} кандидата (тесты: ${tests}):\n\`\`\`${lang}\n${body}\n\`\`\``;
 };

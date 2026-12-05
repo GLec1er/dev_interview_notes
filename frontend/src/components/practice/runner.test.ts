@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkerRequest, WorkerResponse } from './protocol';
-import { CASE_TIMEOUT_MS, PythonRunner, RunnerUnavailableError } from './runner';
-import type { PracticeTask } from './task';
+import type { PythonRequest, SqlRequest, WorkerResponse } from './protocol';
+import { CASE_TIMEOUT_MS, RunnerUnavailableError, WorkerRunner } from './runner';
+import type { PracticeTask, SqlTask } from './task';
 
 const task: PracticeTask = {
   entry: 'f',
@@ -14,7 +14,7 @@ const task: PracticeTask = {
   ],
 };
 
-type Handler = (msg: WorkerRequest, reply: (r: WorkerResponse) => void) => void;
+type Handler = (msg: PythonRequest, reply: (r: WorkerResponse) => void) => void;
 
 /** Поддельный Worker: отвечает тем, что скажет тест, асинхронно, как настоящий. */
 class FakeWorker {
@@ -23,11 +23,11 @@ class FakeWorker {
   onmessage: ((e: MessageEvent<WorkerResponse>) => void) | null = null;
   onerror: ((e: ErrorEvent) => void) | null = null;
   terminated = false;
-  sent: WorkerRequest[] = [];
+  sent: PythonRequest[] = [];
   constructor() {
     FakeWorker.instances.push(this);
   }
-  postMessage(msg: WorkerRequest) {
+  postMessage(msg: PythonRequest) {
     this.sent.push(msg);
     FakeWorker.handler(msg, (r) => queueMicrotask(() => !this.terminated && this.onmessage?.({ data: r } as MessageEvent<WorkerResponse>)));
   }
@@ -37,7 +37,7 @@ class FakeWorker {
 }
 
 const ok = (got: string) => ({ ok: true, got, error: null, stdout: '', ms: 1 });
-const newRunner = () => new PythonRunner(() => new FakeWorker() as unknown as Worker);
+const newRunner = () => new WorkerRunner('python', () => new FakeWorker() as unknown as Worker);
 
 beforeEach(() => {
   FakeWorker.instances = [];
@@ -48,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('PythonRunner', () => {
+describe('WorkerRunner (Python)', () => {
   it('loads Python once and reports every case', async () => {
     FakeWorker.handler = (msg, reply) => {
       if (msg.type === 'init') return reply({ type: 'ready' });
@@ -70,7 +70,7 @@ describe('PythonRunner', () => {
     expect(examples.total).toBe(1);
     // тот же Worker: Python не грузится заново
     expect(FakeWorker.instances).toHaveLength(1);
-    const run = FakeWorker.instances[0].sent.at(-1) as Extract<WorkerRequest, { type: 'run' }>;
+    const run = FakeWorker.instances[0].sent.at(-1) as Extract<PythonRequest, { type: 'run' }>;
     expect(run.indexURL).toMatch(/\/assets\/pyodide-[\d.]+\/$/);
   });
 
@@ -135,5 +135,77 @@ describe('PythonRunner', () => {
     };
     await runner.warmUp();
     expect(runner.getSnapshot().status).toBe('ready');
+  });
+});
+
+describe('WorkerRunner (SQL)', () => {
+  const sqlTask: SqlTask = {
+    lang: 'sql',
+    schema: 'CREATE TABLE t (x int);',
+    columns: ['x'],
+    starter: 'SELECT x FROM t;',
+    compare: 'ordered',
+    cases: [
+      { setup: 'INSERT INTO t VALUES (1);', expected: [[1]], example: true },
+      { expected: [] },
+    ],
+  };
+  type SqlHandler = (msg: SqlRequest, reply: (r: WorkerResponse) => void) => void;
+  const useSql = (handler: SqlHandler) => {
+    FakeWorker.handler = handler as unknown as Handler;
+  };
+  const sqlRunner = () => new WorkerRunner('sql', () => new FakeWorker() as unknown as Worker);
+  const table = { columns: ['x'], rows: [['1']], total: 1 };
+
+  it('sends schema, width and data, and keeps tables and diffs of each case', async () => {
+    useSql((msg, reply) => {
+      if (msg.type === 'init') return reply({ type: 'ready' });
+      if (msg.type !== 'run') return;
+      reply({ type: 'loaded', id: msg.id, ok: true, error: null, stdout: '' });
+      reply({ type: 'case', id: msg.id, index: 0, result: { ok: true, got: null, error: null, stdout: '', ms: 1, table } });
+      reply({
+        type: 'case',
+        id: msg.id,
+        index: 1,
+        result: { ok: false, got: null, error: null, stdout: '', ms: 1, table, missing: [], extra: [0], input: [{ name: 't', ...table }] },
+      });
+      reply({ type: 'done', id: msg.id });
+    });
+    const outcome = await sqlRunner().run(sqlTask, 'SELECT x FROM t', 'all');
+    expect(outcome.results.map((r) => r.status)).toEqual(['pass', 'fail']);
+    expect(outcome.results[1]).toMatchObject({ table, extra: [0], input: [{ name: 't' }] });
+    const run = FakeWorker.instances[0].sent.at(-1) as unknown as Extract<SqlRequest, { type: 'run' }>;
+    expect(run).toMatchObject({ schema: sqlTask.schema, width: 1, compare: 'ordered' });
+    expect(run.cases).toEqual([
+      { index: 0, setup: 'INSERT INTO t VALUES (1);', expected: [[1]] },
+      { index: 1, setup: undefined, expected: [] },
+    ]);
+  });
+
+  it('turns a syntax error into a load error instead of a failed case', async () => {
+    useSql((msg, reply) => {
+      if (msg.type === 'init') return reply({ type: 'ready' });
+      if (msg.type !== 'run') return;
+      reply({ type: 'loaded', id: msg.id, ok: true, error: null, stdout: '' });
+      reply({ type: 'case', id: msg.id, index: 0, result: { ok: false, got: null, error: 'syntax error at or near "FORM"', stdout: '', ms: 0, fatal: true } });
+      reply({ type: 'done', id: msg.id });
+    });
+    const outcome = await sqlRunner().run(sqlTask, 'SELECT x FORM t', 'all');
+    expect(outcome).toMatchObject({ loadError: 'syntax error at or near "FORM"', passed: 0, total: 2, results: [] });
+  });
+
+  it('loads example data for the preview and names PostgreSQL in errors', async () => {
+    useSql((msg, reply) => {
+      if (msg.type === 'init') return reply({ type: 'ready' });
+      if (msg.type === 'preview') reply({ type: 'preview', id: msg.id, tables: [{ name: 't', ...table }], error: null });
+    });
+    expect(await sqlRunner().preview(sqlTask.schema, 'INSERT INTO t VALUES (1);')).toEqual([{ name: 't', ...table }]);
+
+    useSql((msg, reply) => {
+      if (msg.type === 'init') reply({ type: 'fatal', error: 'wasm' });
+    });
+    const failing = sqlRunner();
+    expect(await failing.preview(sqlTask.schema)).toEqual([]);
+    expect(failing.getSnapshot().error).toBe('Не удалось загрузить PostgreSQL: wasm');
   });
 });

@@ -8,7 +8,7 @@ import { levelFromScore } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
 import type { AIReviewStatus, ContentBlock } from '../../types';
 import { CodeRunner } from '../practice/CodeRunner';
-import { codeReviewContext, testsScore, type PracticeTask, type RunOutcome } from '../practice/task';
+import { codeReviewContext, sqlContract, taskLang, testsScore, type PracticeTask, type RunOutcome } from '../practice/task';
 import { AnswerPanel, ReferenceAnswer, RevealedAlert } from './AnswerPanel';
 import { codeLine, combinedLine, revealLine } from './bitInterview';
 import { PartHeading } from './constructor/BuildPanel';
@@ -113,9 +113,14 @@ export const CodeTaskPanel = ({ questionId, task, result, onChange, answerBlocks
 
   return (
     <Box>
-      <PartHeading n={1} title="Код">
-        Напишите функцию {task.entry} — её проверят {task.cases.length} тестов
+      <PartHeading n={1} title={task.lang === 'sql' ? 'Запрос' : 'Код'}>
+        {task.lang === 'sql' ? `Напишите SQL-запрос — его проверят ${task.cases.length} наборов данных` : `Напишите функцию ${task.entry} — её проверят ${task.cases.length} тестов`}
       </PartHeading>
+      {task.lang === 'sql' && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: -1.5, mb: 2 }}>
+          {sqlContract(task)}
+        </Typography>
+      )}
       <CodeRunner
         variant="interview"
         task={task}
@@ -137,12 +142,18 @@ export const CodeTaskPanel = ({ questionId, task, result, onChange, answerBlocks
 
       <Box sx={{ mt: 4 }}>
         <PartHeading n={2} title="Объяснение">
-          Объясните подход: почему он верный, сложность по времени и памяти, какие краевые случаи учли
+          {task.lang === 'sql'
+            ? 'Объясните запрос: почему он верный, как ведёт себя с NULL, дубликатами и пустыми таблицами, какой индекс ему поможет'
+            : 'Объясните подход: почему он верный, сложность по времени и памяти, какие краевые случаи учли'}
         </PartHeading>
         <AnswerPanel
           part
           label="Ваше объяснение"
-          placeholder="Как интервьюеру: идея решения, почему работает, O(…) по времени и памяти, краевые случаи"
+          placeholder={
+            task.lang === 'sql'
+              ? 'Как интервьюеру: идея запроса, почему работает, NULL и дубликаты, план и индексы'
+              : 'Как интервьюеру: идея решения, почему работает, O(…) по времени и памяти, краевые случаи'
+          }
           questionId={questionId}
           result={textResult}
           onChange={onTextChange}
@@ -151,7 +162,7 @@ export const CodeTaskPanel = ({ questionId, task, result, onChange, answerBlocks
           answerBlocks={answerBlocks}
           answersLoading={answersLoading}
           answersFailed={answersFailed}
-          reviewContext={codeReviewContext(result?.code?.code, outcome)}
+          reviewContext={codeReviewContext(result?.code?.code, outcome, taskLang(task))}
         />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 2.5 }} alignItems={{ sm: 'center' }}>
           {referenceButton}

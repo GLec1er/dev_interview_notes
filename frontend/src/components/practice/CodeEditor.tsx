@@ -1,17 +1,26 @@
 import { useEffect, useRef } from 'react';
 import { Box } from '@mui/material';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
-import { python } from '@codemirror/lang-python';
 import { tags as t } from '@lezer/highlight';
 import { fonts, palettes, radius, useTokens, type Palette, type ThemeMode } from '../../theme/tokens';
 
 /**
  * Редактор кода (CodeMirror 6). Грузится отдельным чанком только при открытии задачи:
- * в начальный бандл не попадает. Цвета подсветки — как у блоков кода сайта (One Dark / One Light).
+ * в начальный бандл не попадает. Грамматика языка — ещё один чанк (langPython / langSql),
+ * так что SQL-задача не тянет Python и наоборот. Цвета подсветки — как у блоков кода сайта.
  */
+
+export type EditorLang = 'python' | 'sql';
+
+const LANGUAGES: Record<EditorLang, () => Promise<Extension>> = {
+  python: () => import('./langPython').then((m) => m.default),
+  sql: () => import('./langSql').then((m) => m.default),
+};
+
+const INDENT: Record<EditorLang, string> = { python: '    ', sql: '  ' };
 
 const SYNTAX: Record<ThemeMode, Record<string, string>> = {
   dark: { keyword: '#c678dd', string: '#98c379', number: '#d19a66', fn: '#61afef', comment: '#7f848e', op: '#56b6c2', cls: '#e5c07b', bool: '#d19a66' },
@@ -30,6 +39,9 @@ const highlight = (mode: ThemeMode) => {
       { tag: [t.className, t.definition(t.className)], color: s.cls },
       { tag: [t.comment, t.lineComment], color: s.comment, fontStyle: 'italic' },
       { tag: [t.operator, t.compareOperator, t.arithmeticOperator], color: s.op },
+      // SQL: типы (int, text) и встроенные функции (count, avg)
+      { tag: [t.typeName], color: s.cls },
+      { tag: [t.standard(t.name)], color: s.fn },
     ]),
   );
 };
@@ -59,9 +71,10 @@ export interface CodeEditorProps {
   onRun?: () => void;
   readOnly?: boolean;
   ariaLabel?: string;
+  lang?: EditorLang;
 }
 
-const CodeEditor = ({ value, onChange, onRun, readOnly = false, ariaLabel = 'Редактор кода' }: CodeEditorProps) => {
+const CodeEditor = ({ value, onChange, onRun, readOnly = false, ariaLabel = 'Редактор кода', lang = 'python' }: CodeEditorProps) => {
   const { mode } = useTokens();
   // палитра по режиму — стабильная ссылка, тема редактора перестраивается только при смене режима
   const c = palettes[mode];
@@ -69,6 +82,7 @@ const CodeEditor = ({ value, onChange, onRun, readOnly = false, ariaLabel = 'Р�
   const view = useRef<EditorView | null>(null);
   const theme = useRef(new Compartment());
   const editable = useRef(new Compartment());
+  const language = useRef(new Compartment());
   // Колбэки меняются на каждом рендере: редактор зовёт актуальные через ref
   const handlers = useRef({ onChange, onRun });
   useEffect(() => {
@@ -86,9 +100,9 @@ const CodeEditor = ({ value, onChange, onRun, readOnly = false, ariaLabel = 'Р�
         history(),
         indentOnInput(),
         bracketMatching(),
-        indentUnit.of('    '),
+        indentUnit.of(INDENT[lang]),
         EditorState.tabSize.of(4),
-        python(),
+        language.current.of([]),
         keymap.of([
           { key: 'Mod-Enter', run: () => (handlers.current.onRun?.(), true) },
           ...defaultKeymap,
@@ -111,6 +125,17 @@ const CodeEditor = ({ value, onChange, onRun, readOnly = false, ariaLabel = 'Р�
     // Редактор создаётся один раз; тема, режим и текст обновляются эффектами ниже
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Грамматика приезжает своим чанком: до этого текст без подсветки, но редактировать уже можно
+  useEffect(() => {
+    let alive = true;
+    LANGUAGES[lang]()
+      .then((ext) => alive && view.current?.dispatch({ effects: language.current.reconfigure(ext) }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [lang]);
 
   useEffect(() => {
     view.current?.dispatch({ effects: theme.current.reconfigure([chrome(c, mode), highlight(mode)]) });

@@ -22,3 +22,13 @@ describe('runLine', () => {
     expect(runLine(outcome([], { stopped: true }))).toBeNull();
   });
 });
+
+describe('runLine for SQL', () => {
+  it('speaks about queries, not functions', () => {
+    expect(runLine(outcome([], { loadError: 'syntax error at or near "FORM"' }), 'Проверить', 'sql')!.text).toContain('синтаксис');
+    expect(runLine(outcome([], { loadError: 'column "bonus" does not exist' }), 'Проверить', 'sql')!.text).toContain('схемой');
+    expect(runLine(outcome([{ index: 0, status: 'fail', note: 'В результате колонок: 1, а нужно 2' }]), 'Проверить', 'sql')!.text).toContain('колонок');
+    expect(runLine(outcome([{ index: 0, status: 'fail', got: null }]), 'Проверить', 'sql')!.text).toContain('подсвечены');
+    expect(runLine(outcome([{ index: 0, status: 'pass' }]), 'Сдать код', 'sql')!.text).toContain('индекс');
+  });
+});

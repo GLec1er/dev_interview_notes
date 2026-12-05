@@ -39,11 +39,13 @@ export default defineConfig({
     pyodideAssets(),
     // .br и .gz рядом с ассетами: Caddy отдаёт их через file_server { precompressed }.
     // wasm и mjs — Pyodide (9,6 МБ → 2,8 МБ br); python_stdlib.zip уже сжат.
-    compression({ algorithms: ['brotliCompress', 'gzip'], include: /\.(js|mjs|wasm|css|html|svg|json|txt)$/, threshold: 1024, deleteOriginalAssets: false }),
+    // wasm и data — PGlite (PostgreSQL для SQL-задач): Vite кладёт их в assets/ с хешем в имени.
+    compression({ algorithms: ['brotliCompress', 'gzip'], include: /\.(js|mjs|wasm|data|css|html|svg|json|txt)$/, threshold: 1024, deleteOriginalAssets: false }),
   ],
   define: { __PYODIDE_VERSION__: JSON.stringify(pyodideVersion) },
-  // pyodide сам подгружает свои файлы по indexURL: пребандлинг Vite ему мешает
-  optimizeDeps: { exclude: ['pyodide'] },
+  // pyodide сам подгружает свои файлы по indexURL, PGlite — через new URL(…, import.meta.url):
+  // пребандлинг Vite ломает оба
+  optimizeDeps: { exclude: ['pyodide', '@electric-sql/pglite'] },
   // Worker с Pyodide — ES-модуль: внутри динамический import(pyodide.asm.mjs)
   worker: { format: 'es' },
   build: {

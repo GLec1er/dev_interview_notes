@@ -1,12 +1,14 @@
-import type { CaseResult, PracticeTask, RunKind, RunOutcome } from './task';
+import type { CaseResult, PracticeLang, PracticeTask, RunKind, RunOutcome } from './task';
 import { casesFor } from './task';
-import type { WorkerRequest, WorkerResponse } from './protocol';
+import type { PythonRequest, SqlRequest, WorkerRequest, WorkerResponse } from './protocol';
+import type { SqlTable } from './sqlHarness';
 
 /**
- * Запуск Python в браузере: один Web Worker с Pyodide на вкладку.
- * Pyodide (~6 МБ) грузится при первом запуске и дальше берётся из кэша браузера.
- * Зависший код (бесконечный цикл, слишком медленное решение) останавливается
- * через terminate(): прервать Python внутри Worker без SharedArrayBuffer нельзя.
+ * Запуск кода в браузере: один Web Worker на язык и вкладку. Python — Pyodide (~6 МБ),
+ * SQL — PGlite (PostgreSQL в WebAssembly, ~4 МБ): грузятся при первом запуске
+ * и дальше берутся из кэша браузера. Зависший код (бесконечный цикл, слишком медленное
+ * решение) останавливается через terminate(): прервать WebAssembly внутри Worker без
+ * SharedArrayBuffer нельзя.
  */
 
 export type RunnerStatus = 'idle' | 'loading' | 'ready' | 'running' | 'failed';
@@ -25,9 +27,52 @@ export class RunnerUnavailableError extends Error {}
 
 type WorkerFactory = () => Worker;
 
-const defaultFactory: WorkerFactory = () => new Worker(new URL('./pyodide.worker.ts', import.meta.url), { type: 'module' });
-
 const indexURL = () => new URL(`${import.meta.env.BASE_URL}assets/pyodide-${__PYODIDE_VERSION__}/`, window.location.origin).href;
+
+/** Что отличает языки: свой Worker, название в сообщениях и формат запуска. */
+interface Engine {
+  name: string;
+  factory: WorkerFactory;
+  init: () => WorkerRequest;
+  run: (task: PracticeTask, id: number, code: string, kind: RunKind) => WorkerRequest;
+}
+
+const ENGINES: Record<PracticeLang, Engine> = {
+  python: {
+    name: 'Python',
+    factory: () => new Worker(new URL('./pyodide.worker.ts', import.meta.url), { type: 'module' }),
+    init: () => ({ type: 'init', indexURL: indexURL() }) satisfies PythonRequest,
+    run: (task, id, code, kind) => {
+      if (task.lang === 'sql') throw new Error('SQL-задача в Python-раннере');
+      return {
+        type: 'run',
+        indexURL: indexURL(),
+        id,
+        code,
+        entry: task.entry,
+        compare: task.compare,
+        cases: casesFor(task, kind).map(({ index, args, expected }) => ({ index, args, expected })),
+      } satisfies PythonRequest;
+    },
+  },
+  sql: {
+    name: 'PostgreSQL',
+    factory: () => new Worker(new URL('./sql.worker.ts', import.meta.url), { type: 'module' }),
+    init: () => ({ type: 'init' }) satisfies SqlRequest,
+    run: (task, id, code, kind) => {
+      if (task.lang !== 'sql') throw new Error('Python-задача в SQL-раннере');
+      return {
+        type: 'run',
+        id,
+        code,
+        schema: task.schema,
+        compare: task.compare,
+        width: task.columns.length,
+        cases: casesFor(task, kind).map(({ index, setup, expected }) => ({ index, setup, expected })),
+      } satisfies SqlRequest;
+    },
+  },
+};
 
 interface ActiveRun {
   id: number;
@@ -40,7 +85,7 @@ interface ActiveRun {
   onProgress?: (outcome: RunOutcome) => void;
 }
 
-export class PythonRunner {
+export class WorkerRunner {
   private snapshot: RunnerSnapshot = { status: 'idle', error: null };
   private listeners = new Set<() => void>();
   private worker: Worker | null = null;
@@ -48,10 +93,13 @@ export class PythonRunner {
   private active: ActiveRun | null = null;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
   private seq = 0;
+  private previews = new Map<number, (tables: SqlTable[]) => void>();
+  private readonly engine: Engine;
   private readonly factory: WorkerFactory;
 
-  constructor(factory: WorkerFactory = defaultFactory) {
-    this.factory = factory;
+  constructor(lang: PracticeLang = 'python', factory?: WorkerFactory) {
+    this.engine = ENGINES[lang];
+    this.factory = factory ?? this.engine.factory;
   }
 
   subscribe = (listener: () => void) => {
@@ -84,7 +132,7 @@ export class PythonRunner {
         return;
       }
       this.worker = worker;
-      const timer = setTimeout(() => reject(new Error('Python не загрузился за минуту: проверьте соединение')), LOAD_TIMEOUT_MS);
+      const timer = setTimeout(() => reject(new Error(`${this.engine.name} не загрузился за минуту: проверьте соединение`)), LOAD_TIMEOUT_MS);
       worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
         const msg = event.data;
         if (msg.type === 'ready') {
@@ -101,17 +149,17 @@ export class PythonRunner {
       worker.onerror = (event) => {
         event.preventDefault?.();
         clearTimeout(timer);
-        const error = event.message || 'Python остановился с ошибкой';
+        const error = event.message || `${this.engine.name} остановился с ошибкой`;
         reject(new Error(error));
         this.crash(error);
       };
-      worker.postMessage({ type: 'init', indexURL: indexURL() } satisfies WorkerRequest);
+      worker.postMessage(this.engine.init());
     });
     this.ready = ready.then(
       () => this.set('ready'),
       (err: Error) => {
         this.kill();
-        this.set('failed', `Не удалось загрузить Python: ${err.message}`);
+        this.set('failed', `Не удалось загрузить ${this.engine.name}: ${err.message}`);
         throw new RunnerUnavailableError(this.snapshot.error!);
       },
     );
@@ -122,21 +170,27 @@ export class PythonRunner {
   async run(task: PracticeTask, code: string, kind: RunKind, onProgress?: (outcome: RunOutcome) => void): Promise<RunOutcome> {
     if (this.active) throw new Error('Предыдущий запуск ещё идёт');
     await this.warmUp();
-    const cases = casesFor(task, kind);
-    const id = ++this.seq;
+    const message = this.engine.run(task, ++this.seq, code, kind);
+    const id = this.seq;
     return new Promise<RunOutcome>((finish) => {
-      this.active = { id, kind, order: cases.map((c) => c.index), results: new Map(), finish, onProgress };
+      this.active = { id, kind, order: casesFor(task, kind).map((c) => c.index), results: new Map(), finish, onProgress };
       this.set('running');
       this.arm();
-      this.worker!.postMessage({
-        type: 'run',
-        indexURL: indexURL(),
-        id,
-        code,
-        entry: task.entry,
-        compare: task.compare,
-        cases: cases.map(({ index, args, expected }) => ({ index, args, expected })),
-      } satisfies WorkerRequest);
+      this.worker!.postMessage(message);
+    });
+  }
+
+  /** SQL: таблицы теста до запуска кода (данные примера). Пустой список, если база недоступна. */
+  async preview(schema: string, setup?: string): Promise<SqlTable[]> {
+    try {
+      await this.warmUp();
+    } catch {
+      return [];
+    }
+    const id = ++this.seq;
+    return new Promise<SqlTable[]>((resolve) => {
+      this.previews.set(id, resolve);
+      this.worker!.postMessage({ type: 'preview', id, schema, setup } satisfies SqlRequest);
     });
   }
 
@@ -160,6 +214,11 @@ export class PythonRunner {
   }
 
   private onRunMessage(msg: WorkerResponse) {
+    if (msg.type === 'preview') {
+      this.previews.get(msg.id)?.(msg.tables);
+      this.previews.delete(msg.id);
+      return;
+    }
     const run = this.active;
     if (!run || !('id' in msg) || msg.id !== run.id) return;
     this.arm();
@@ -168,6 +227,11 @@ export class PythonRunner {
       if (!msg.ok) run.loadError = msg.error ?? 'Код не выполнился';
     } else if (msg.type === 'case') {
       const r = msg.result;
+      if (r.fatal) {
+        // SQL: синтаксис или несуществующая колонка — ошибка кода, а не теста
+        run.loadError = r.error ?? 'Запрос не выполнился';
+        return;
+      }
       run.results.set(msg.index, {
         index: msg.index,
         status: r.ok ? 'pass' : r.error ? 'error' : 'fail',
@@ -175,6 +239,11 @@ export class PythonRunner {
         error: r.error,
         stdout: r.stdout,
         ms: r.ms,
+        ...(r.table !== undefined ? { table: r.table } : {}),
+        ...(r.input ? { input: r.input } : {}),
+        ...(r.note ? { note: r.note } : {}),
+        ...(r.missing ? { missing: r.missing } : {}),
+        ...(r.extra ? { extra: r.extra } : {}),
       });
       run.onProgress?.(this.outcome(run));
     } else if (msg.type === 'done') {
@@ -229,10 +298,16 @@ export class PythonRunner {
     this.worker?.terminate();
     this.worker = null;
     this.ready = null;
+    this.previews.forEach((resolve) => resolve([]));
+    this.previews.clear();
   }
 }
 
-let shared: PythonRunner | null = null;
+const shared = new Map<PracticeLang, WorkerRunner>();
 
-/** Один раннер на вкладку: Python грузится один раз для всех задач. */
-export const getRunner = () => (shared ??= new PythonRunner());
+/** Один раннер на язык и вкладку: Python и PostgreSQL грузятся один раз для всех задач. */
+export const getRunner = (lang: PracticeLang = 'python') => {
+  let runner = shared.get(lang);
+  if (!runner) shared.set(lang, (runner = new WorkerRunner(lang)));
+  return runner;
+};
