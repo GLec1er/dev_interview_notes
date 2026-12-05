@@ -112,7 +112,8 @@ async def test_collect_upserts_closes_missing_and_keeps_failed_sources(session, 
             ),
         ],
     )
-    assert first == {"new": 3, "updated": 0, "closed": 0}  # фронтенд отсеян фильтром VacPar
+    # фронтенд отсеян фильтром VacPar
+    assert first == {"new": 3, "updated": 0, "closed": 0, "auto_disabled": []}
     stored = (await session.scalars(select(JobPosting).order_by(JobPosting.title))).all()
     assert {p.company for p in stored} == {"ACME AI", "Beta"}  # slug заменён названием компании
     assert all("Python" in p.skills and "PostgreSQL" in p.skills for p in stored)
@@ -131,7 +132,7 @@ async def test_collect_upserts_closes_missing_and_keeps_failed_sources(session, 
             ("error", "HTTP 403: доступ запрещён", []),
         ],
     )
-    assert second == {"new": 0, "updated": 1, "closed": 1}
+    assert second == {"new": 0, "updated": 1, "closed": 1, "auto_disabled": []}
     await session.refresh(acme)
     await session.refresh(beta)
     assert (acme.last_status, acme.jobs_count) == ("ok", 1)
@@ -183,7 +184,7 @@ async def test_worker_runs_queue_and_schedule(session, sources, engine, monkeypa
 
     calls = []
 
-    def fake_fetch(pairs, workers):
+    def fake_fetch(pairs, workers, on_result=None):
         calls.append(sorted(p[2] for p in pairs))
         return [
             collect.SourceResult(
@@ -241,7 +242,7 @@ async def test_manual_full_run_postpones_schedule(session, sources):
 async def test_failed_collection_is_recorded(session, sources, engine, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
-    def boom(pairs, workers):
+    def boom(pairs, workers, on_result=None):
         raise RuntimeError("network down")
 
     monkeypatch.setattr(collect, "fetch_sources", boom)

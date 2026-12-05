@@ -4106,6 +4106,66 @@
         "title": "JobDetail",
         "type": "object"
       },
+      "JobErrorKindOut": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "description": "Включённых источников с такой ошибкой сейчас",
+            "title": "Count",
+            "type": "integer"
+          },
+          "hint": {
+            "description": "Что это значит и что делать",
+            "title": "Hint",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "timeout",
+              "rate_limited",
+              "forbidden",
+              "not_found",
+              "bad_request",
+              "empty",
+              "server_error",
+              "ssl",
+              "network",
+              "parser",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "persistent": {
+            "description": "Считается для автовыключения источника",
+            "title": "Persistent",
+            "type": "boolean"
+          },
+          "side": {
+            "description": "site — мешает сайт, ours — правим мы, temporary — обычно проходит само",
+            "enum": [
+              "site",
+              "ours",
+              "temporary"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "hint",
+          "side",
+          "persistent"
+        ],
+        "title": "JobErrorKindOut",
+        "type": "object"
+      },
       "JobListItem": {
         "properties": {
           "application_id": {
@@ -4551,6 +4611,110 @@
         "title": "JobRunCreate",
         "type": "object"
       },
+      "JobRunErrorGroup": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "hint": {
+            "title": "Hint",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobRunErrorItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "timeout",
+              "rate_limited",
+              "forbidden",
+              "not_found",
+              "bad_request",
+              "empty",
+              "server_error",
+              "ssl",
+              "network",
+              "parser",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "site",
+              "ours",
+              "temporary"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "hint",
+          "side",
+          "count",
+          "items"
+        ],
+        "title": "JobRunErrorGroup",
+        "type": "object"
+      },
+      "JobRunErrorItem": {
+        "properties": {
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "platform": {
+            "title": "Platform",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "platform",
+          "slug",
+          "error"
+        ],
+        "title": "JobRunErrorItem",
+        "type": "object"
+      },
       "JobRunOut": {
         "properties": {
           "created_at": {
@@ -4569,6 +4733,14 @@
             ],
             "title": "Error"
           },
+          "error_groups": {
+            "description": "Ошибки источников, сгруппированные по типу",
+            "items": {
+              "$ref": "#/components/schemas/JobRunErrorGroup"
+            },
+            "title": "Error Groups",
+            "type": "array"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -4581,10 +4753,47 @@
             ],
             "title": "Finished At"
           },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последняя отметка жизни идущего сбора",
+            "title": "Heartbeat At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ход сбора: пишется воркером каждые несколько секунд"
+          },
+          "retry_of": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Повтор запуска, прерванного перезапуском воркера",
+            "title": "Retry Of"
           },
           "source_ids": {
             "anyOf": [
@@ -4599,6 +4808,18 @@
               }
             ],
             "title": "Source Ids"
+          },
+          "stalled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Идущий сбор давно не отмечался: почему он будет помечен ошибкой",
+            "title": "Stalled"
           },
           "started_at": {
             "anyOf": [
@@ -4648,6 +4869,63 @@
           "finished_at"
         ],
         "title": "JobRunOut",
+        "type": "object"
+      },
+      "JobRunProgress": {
+        "properties": {
+          "done": {
+            "default": 0,
+            "title": "Done",
+            "type": "integer"
+          },
+          "empty": {
+            "default": 0,
+            "title": "Empty",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последний опрошенный источник",
+            "title": "Last"
+          },
+          "ok": {
+            "default": 0,
+            "title": "Ok",
+            "type": "integer"
+          },
+          "phase": {
+            "default": "fetching",
+            "enum": [
+              "fetching",
+              "saving"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "seconds": {
+            "default": 0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "JobRunProgress",
         "type": "object"
       },
       "JobSourceCreate": {
@@ -4707,6 +4985,19 @@
       },
       "JobSourceOut": {
         "properties": {
+          "auto_disabled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Когда сборщик сам выключил источник после серии ошибок",
+            "title": "Auto Disabled At"
+          },
           "careers_url": {
             "anyOf": [
               {
@@ -4736,6 +5027,37 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timeout",
+                  "rate_limited",
+                  "forbidden",
+                  "not_found",
+                  "bad_request",
+                  "empty",
+                  "server_error",
+                  "ssl",
+                  "network",
+                  "parser",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Тип ошибки последней проверки (подписи и советы — JobsAdminOverview.error_kinds).",
+            "readOnly": true,
+            "title": "Error Kind"
+          },
+          "fail_streak": {
+            "description": "Сколько проверок подряд закончились ошибкой",
+            "title": "Fail Streak",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -4846,7 +5168,10 @@
           "moved_to",
           "last_checked_at",
           "last_ok_at",
-          "jobs_count"
+          "fail_streak",
+          "auto_disabled_at",
+          "jobs_count",
+          "error_kind"
         ],
         "title": "JobSourceOut",
         "type": "object"
@@ -4935,9 +5260,44 @@
       },
       "JobsAdminOverview": {
         "properties": {
+          "active_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Запуск в очереди или идущий"
+          },
+          "auto_disable_after": {
+            "description": "Ошибок подряд до автовыключения; 0 — выкл.",
+            "title": "Auto Disable After",
+            "type": "integer"
+          },
+          "error_kinds": {
+            "description": "Все типы ошибок с числом включённых источников, упавших с ними",
+            "items": {
+              "$ref": "#/components/schemas/JobErrorKindOut"
+            },
+            "title": "Error Kinds",
+            "type": "array"
+          },
           "interval_hours": {
             "title": "Interval Hours",
             "type": "number"
+          },
+          "last_success": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Последний успешный полный сбор"
           },
           "next_scheduled_at": {
             "anyOf": [
@@ -4949,6 +5309,7 @@
                 "type": "null"
               }
             ],
+            "description": "Следующий плановый; None — расписание выключено или полных сборов ещё не было",
             "title": "Next Scheduled At"
           },
           "platforms": {
@@ -4969,12 +5330,27 @@
             "title": "Runs",
             "type": "array"
           },
+          "schedule_enabled": {
+            "description": "Плановый сбор включён (JOBS_SCHEDULE_ENABLED)",
+            "title": "Schedule Enabled",
+            "type": "boolean"
+          },
+          "sources_auto_disabled": {
+            "description": "Выключены сборщиком после серии ошибок",
+            "title": "Sources Auto Disabled",
+            "type": "integer"
+          },
           "sources_enabled": {
             "title": "Sources Enabled",
             "type": "integer"
           },
           "sources_failing": {
             "title": "Sources Failing",
+            "type": "integer"
+          },
+          "sources_manual": {
+            "description": "Компании без автосбора (только ссылка)",
+            "title": "Sources Manual",
             "type": "integer"
           },
           "sources_total": {
@@ -4987,9 +5363,16 @@
           "sources_total",
           "sources_enabled",
           "sources_failing",
+          "sources_manual",
+          "sources_auto_disabled",
           "postings_open",
           "interval_hours",
+          "schedule_enabled",
           "next_scheduled_at",
+          "auto_disable_after",
+          "active_run",
+          "last_success",
+          "error_kinds",
           "runs"
         ],
         "title": "JobsAdminOverview",
@@ -10969,6 +11352,37 @@
                 }
               ],
               "title": "Enabled"
+            }
+          },
+          {
+            "description": "Тип ошибки последней проверки (timeout, forbidden…)",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "timeout",
+                    "rate_limited",
+                    "forbidden",
+                    "not_found",
+                    "bad_request",
+                    "empty",
+                    "server_error",
+                    "ssl",
+                    "network",
+                    "parser",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Тип ошибки последней проверки (timeout, forbidden…)",
+              "title": "Kind"
             }
           }
         ],

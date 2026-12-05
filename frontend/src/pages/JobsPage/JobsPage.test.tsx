@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { renderRoutes } from '../../test/renderRoutes';
 import type { Access } from '../../types';
-import type { Application, JobDetail, JobListItem, JobPrepare, JobsAdminOverview, JobSource, Resume } from '../../types/jobs';
+import type { Application, JobDetail, JobListItem, JobPrepare, JobRun, JobsAdminOverview, JobSource, Resume } from '../../types/jobs';
 
 const BASE = 'http://localhost:8888/api/v1';
 const server = setupServer();
@@ -329,10 +329,13 @@ describe('JobsPage', () => {
       enabled: true,
       origin: 'seed',
       last_status: 'error',
-      last_error: 'timeout',
+      last_error: 'TimeoutError: The read operation timed out',
       moved_to: null,
       last_checked_at: '2026-12-05T08:00:00Z',
       last_ok_at: null,
+      fail_streak: 3,
+      auto_disabled_at: null,
+      error_kind: 'timeout',
       jobs_count: 0,
     };
     const overview: JobsAdminOverview = {
@@ -340,9 +343,16 @@ describe('JobsPage', () => {
       sources_total: 1,
       sources_enabled: 1,
       sources_failing: 1,
+      sources_manual: 0,
+      sources_auto_disabled: 0,
       postings_open: 12,
       interval_hours: 12,
+      schedule_enabled: true,
       next_scheduled_at: null,
+      auto_disable_after: 6,
+      active_run: null,
+      last_success: null,
+      error_kinds: [{ kind: 'timeout', label: 'Сайт не ответил вовремя', hint: 'Обычно проходит само.', side: 'temporary', persistent: false, count: 1 }],
       runs: [],
     };
     server.use(
@@ -363,12 +373,103 @@ describe('JobsPage', () => {
     );
     renderRoutes('/admin/jobs');
 
-    expect(await screen.findByText(/Источников включено 1 из 1/)).toBeInTheDocument();
+    expect(await screen.findByText(/Включено 1 из 1/)).toBeInTheDocument();
+    expect(screen.getByText(/Сбор сейчас не идёт/)).toBeInTheDocument();
+    expect(screen.getByText(/3 ошибки подряд/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Собрать всё' }));
     await waitFor(() => expect(started).toEqual({ source_ids: null }));
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Собирать Anthropic' }));
     await waitFor(() => expect(toggled).toEqual({ enabled: false }));
+  });
+
+  it('shows the progress of a running collection and errors grouped by kind', async () => {
+    const now = Date.now();
+    const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
+    const run = (over: Partial<JobRun>): JobRun => ({
+      id: '41111111-2222-4333-8444-555555555555',
+      trigger: 'manual',
+      status: 'running',
+      source_ids: null,
+      stats: {},
+      error: null,
+      created_at: iso(120_000),
+      started_at: iso(120_000),
+      finished_at: null,
+      progress: null,
+      heartbeat_at: null,
+      stalled: null,
+      retry_of: null,
+      error_groups: [],
+      ...over,
+    });
+    const running = run({
+      progress: { phase: 'fetching', total: 267, done: 120, ok: 100, empty: 5, failed: 15, last: 'lever:spotify', seconds: 120 },
+      heartbeat_at: iso(3_000),
+    });
+    const done = run({
+      id: '51111111-2222-4333-8444-555555555555',
+      trigger: 'schedule',
+      status: 'succeeded',
+      created_at: iso(7_200_000),
+      finished_at: iso(6_500_000),
+      stats: { sources: 267, ok: 213, empty: 0, failed: 2, fetched: 23559, selected: 1795, new: 1795, closed: 0, seconds: 643 },
+      error_groups: [
+        {
+          kind: 'forbidden',
+          label: 'Сайт закрыл доступ роботам (403)',
+          hint: 'Со своей стороны не исправить.',
+          side: 'site',
+          count: 2,
+          items: [
+            { source_id: 1, platform: 'smartrecruiters', slug: 'Visa', company: 'Visa', error: 'HTTP 403: источник запретил доступ' },
+            { source_id: 2, platform: 'revolut', slug: 'revolut', company: 'Revolut', error: 'HTTP 403: доступ запрещён' },
+          ],
+        },
+      ],
+    });
+    const overview: JobsAdminOverview = {
+      platforms: ['greenhouse'],
+      sources_total: 349,
+      sources_enabled: 267,
+      sources_failing: 2,
+      sources_manual: 82,
+      sources_auto_disabled: 0,
+      postings_open: 1795,
+      interval_hours: 12,
+      schedule_enabled: true,
+      next_scheduled_at: null,
+      auto_disable_after: 6,
+      active_run: running,
+      last_success: done,
+      error_kinds: [{ kind: 'forbidden', label: 'Сайт закрыл доступ роботам (403)', hint: 'Со своей стороны не исправить.', side: 'site', persistent: true, count: 2 }],
+      runs: [running, done],
+    };
+    const sourceUrls: string[] = [];
+    server.use(
+      http.get(`${BASE}/auth/me`, () => HttpResponse.json(admin)),
+      http.get(`${BASE}/admin/jobs`, () => HttpResponse.json(overview)),
+      http.get(`${BASE}/admin/jobs/sources`, ({ request }) => {
+        sourceUrls.push(request.url);
+        return HttpResponse.json([]);
+      }),
+    );
+    renderRoutes('/admin/jobs');
+
+    expect(await screen.findByText(/Опрошено 120 из 267 · ok 100 · пусто 5 · ошибок 15/)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Ход сбора' })).toHaveAttribute('aria-valuenow', '45');
+    expect(screen.getByRole('button', { name: 'Сбор идёт…' })).toBeDisabled();
+    expect(screen.getByText(/Собрано 23 559 вакансий, в ленту прошло 1 795/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ошибки (2)' }));
+    // Группа в раскрытых ошибках запуска (плюс такой же чип в сводке)
+    expect(await screen.findByText('HTTP 403: источник запретил доступ')).toBeInTheDocument();
+    expect(screen.getAllByText('Сайт закрыл доступ роботам (403) · 2')).toHaveLength(2);
+    expect(screen.getByText('Revolut')).toBeInTheDocument();
+
+    // Чип типа ошибки в сводке фильтрует таблицу источников
+    fireEvent.click(screen.getByRole('button', { name: 'Сайт закрыл доступ роботам (403) · 2', pressed: false }));
+    await waitFor(() => expect(sourceUrls.at(-1)).toMatch(/kind=forbidden/));
   });
 
   it('switches to the relocation view, applies a preset and saves a search', async () => {

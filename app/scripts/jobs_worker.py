@@ -1,7 +1,10 @@
 """Сборщик вакансий — сервис ``jobs-worker`` в docker-compose.prod.yml.
 
 Раз в ``JOBS_WORKER_POLL_SECONDS`` проверяет очередь запусков (кнопка в админке) и ставит
-плановый сбор раз в ``JOBS_COLLECT_INTERVAL_HOURS``. Одновременно идёт один сбор.
+плановый сбор раз в ``JOBS_COLLECT_INTERVAL_HOURS``. Одновременно идёт один сбор; ход
+сбора пишется в ``job_collection_runs.stats`` каждые несколько секунд. При старте
+запуски, оставшиеся «идущими» от прошлого процесса (деплой посреди сбора), помечаются
+failed и ставятся повтором. Воркер должен быть один.
 Раз в сутки добирает очередь откликов тем, кто включил автоочередь.
 
     python -m app.scripts.jobs_worker           # постоянный процесс
@@ -31,7 +34,11 @@ async def tick() -> bool:
     if filled:
         log.info(f"jobs auto queue filled for {filled} user(s)")
     async with AsyncSessionFactory() as session:
-        await runs.fail_stale(session, timedelta(minutes=cfg.run_timeout_minutes))
+        await runs.fail_stale(
+            session,
+            timedelta(minutes=cfg.run_timeout_minutes),
+            timedelta(minutes=cfg.run_heartbeat_minutes),
+        )
         if cfg.schedule_enabled:
             await runs.ensure_scheduled(session, timedelta(hours=cfg.collect_interval_hours))
         run = await runs.claim_next(session)
@@ -39,7 +46,13 @@ async def tick() -> bool:
     if run is None:
         return False
     log.info(f"jobs collection {run.id} started ({run.trigger})")
-    await runs.execute(AsyncSessionFactory, run.id, cfg.collect_workers)
+    await runs.execute(
+        AsyncSessionFactory,
+        run.id,
+        cfg.collect_workers,
+        auto_disable_after=cfg.auto_disable_after,
+        timeout=timedelta(minutes=cfg.run_timeout_minutes),
+    )
     return True
 
 
@@ -59,6 +72,14 @@ async def serve() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     log.info("jobs-worker started")
+    try:
+        async with AsyncSessionFactory() as session:
+            recovered = await runs.recover_orphans(session)
+            await session.commit()
+        if recovered:
+            log.warning(f"jobs-worker: {recovered} interrupted run(s) failed and re-queued")
+    except Exception:  # noqa: BLE001 — без базы воркер всё равно будет пробовать в tick
+        log.exception("jobs-worker: orphan recovery failed")
     while not stop.is_set():
         try:
             await tick()

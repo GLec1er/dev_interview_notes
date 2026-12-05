@@ -448,6 +448,70 @@ class GreenhouseBackoff:
 
 GREENHOUSE_BACKOFF = GreenhouseBackoff()
 
+WORKDAY_PAUSE_SECONDS = 300
+
+
+class WorkdayUnavailable(RuntimeError):
+    """Cloudflare перед *.myworkdayjobs.com попросил сбавить частоту запросов."""
+
+
+class WorkdayBackoff:
+    """После первого 429 от Workday остальные его борды в этом сборе не дёргаем.
+
+    Cloudflare блокирует IP целиком (все тенанты Workday), и каждый следующий запрос
+    только продлевает блок; сбор по расписанию повторит их через 12 часов.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.paused_until = 0.0
+
+    def paused(self) -> bool:
+        with self.lock:
+            return time.monotonic() < self.paused_until
+
+    def check(self):
+        if self.paused():
+            raise WorkdayUnavailable(
+                "HTTP 429: Workday (Cloudflare) ограничил частоту запросов; "
+                "борд пропущен до следующего сбора"
+            )
+
+    def limited(self):
+        with self.lock:
+            self.paused_until = time.monotonic() + WORKDAY_PAUSE_SECONDS
+
+
+WORKDAY_BACKOFF = WorkdayBackoff()
+
+
+def _cloudflare_challenge(exc: urllib.error.HTTPError) -> bool:
+    if exc.code == 429:
+        return True
+    if exc.code != 403:
+        return False
+    try:
+        body = exc.read(4096).decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001 — тело ошибки может быть уже прочитано
+        return False
+    return "_cf_chl" in body or "challenge-platform" in body
+
+
+def read_workday(request, timeout):
+    """POST к API Workday с учётом паузы после 429/проверки Cloudflare."""
+    WORKDAY_BACKOFF.check()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout, context=SSL_CTX) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as exc:
+        if _cloudflare_challenge(exc):
+            WORKDAY_BACKOFF.limited()
+            raise WorkdayUnavailable(
+                f"HTTP 429: Workday (Cloudflare) ограничил частоту запросов (ответ {exc.code}); "
+                "остальные борды Workday пропущены до следующего сбора"
+            ) from exc
+        raise
+
 
 def read_response(request, timeout):
     with urllib.request.urlopen(request, timeout=timeout, context=SSL_CTX) as response:
@@ -1126,23 +1190,21 @@ def fetch_workday(slug: str) -> list[Job]:
     board = f"https://{host}.myworkdayjobs.com"
     api = f"{board}/wday/cxs/{host.split('.')[0]}/{site}"
 
+    def post(body):
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": UA,
+        }
+        return read_workday(urllib.request.Request(f"{api}/jobs", body, headers), 10)
+
     def search(query):
         jobs = {}
         for offset in range(0, 100, 20):
             body = json.dumps(
                 {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": query}
             ).encode()
-            request = urllib.request.Request(
-                f"{api}/jobs",
-                body,
-                {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "User-Agent": UA,
-                },
-            )
-            with urllib.request.urlopen(request, timeout=10, context=SSL_CTX) as response:
-                data = json.load(response)
+            data = post(body)
             items = data["jobPostings"]
             for item in items:
                 path = item.get("externalPath", "")
@@ -1170,6 +1232,9 @@ def fetch_workday(slug: str) -> list[Job]:
 
     def load(item):
         path, job = item
+        if WORKDAY_BACKOFF.paused():
+            job.details_unavailable = True
+            return
         try:
             detail = get_json(f"{api}{path}", timeout=8, retries=1)["jobPostingInfo"]
         except (OSError, ValueError, KeyError):
@@ -1701,9 +1766,19 @@ def fetch_company(platform: str, slug: str):
         if platform != "greenhouse" or slug not in {"affirm", "mercury", "clearstreet"}:
             raise
         jobs = fetch_greenhouse_board(slug, Job, get_text, title_ok, strip_html)
+    # Workday: борд берётся из workday_sources.json, а поиск уже отфильтрован по названию,
+    # поэтому ответ без подходящих вакансий — норма, а не признак переезда
     if jobs or (
         platform
-        in {"plata", "regional", "pinpoint", "smartrecruiters-vn", "itrelocate", "uscareers"}
+        in {
+            "plata",
+            "regional",
+            "pinpoint",
+            "smartrecruiters-vn",
+            "itrelocate",
+            "uscareers",
+            "workday",
+        }
         and status is None
     ):
         return jobs, None, [], status
