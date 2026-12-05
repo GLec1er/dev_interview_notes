@@ -82,3 +82,49 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/queries-order.html
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE employees (
+      id         int PRIMARY KEY,
+      name       text NOT NULL,
+      dept_id    int,
+      salary     int,
+      manager_id int REFERENCES employees (id)
+    );
+  columns: [second_salary]
+  starter: |
+    -- Вторая по величине различная зарплата одной строкой.
+    -- Если такой зарплаты нет — строка с NULL, а не пустой результат.
+    SELECT max(salary) AS second_salary
+    FROM employees;
+  solution: |
+    SELECT (
+      SELECT DISTINCT salary
+      FROM employees
+      WHERE salary IS NOT NULL
+      ORDER BY salary DESC
+      LIMIT 1 OFFSET 1
+    ) AS second_salary;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO employees (id, name, dept_id, salary, manager_id) VALUES
+        (1, 'Анна', 10, 300, NULL), (2, 'Борис', 10, 200, 1), (3, 'Вера', 10, 200, 1),
+        (4, 'Глеб', 20, 150, 1), (5, 'Дарья', 20, 180, 4), (6, 'Егор', 20, 120, 4),
+        (7, 'Жанна', NULL, 100, 2);
+    expected: [[200]]
+  - setup: |
+      INSERT INTO employees (id, name, salary) VALUES (1, 'Анна', 300), (2, 'Борис', 300), (3, 'Вера', 250);
+    expected: [[250]]
+  - setup: |
+      INSERT INTO employees (id, name, salary) VALUES (1, 'Анна', 500);
+    expected: [[null]]
+  - setup: |
+      INSERT INTO employees (id, name, salary) VALUES (1, 'Анна', 400), (2, 'Борис', 400);
+    expected: [[null]]
+  - setup: ''
+    expected: [[null]]
+  - setup: |
+      INSERT INTO employees (id, name, salary) VALUES (1, 'Анна', NULL), (2, 'Борис', 300), (3, 'Вера', 200), (4, 'Глеб', 100);
+    expected: [[200]]

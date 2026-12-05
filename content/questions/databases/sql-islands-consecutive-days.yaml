@@ -75,3 +75,60 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE logins (
+      user_id int  NOT NULL,
+      day     date NOT NULL
+    );
+  columns: [user_id, start_day, end_day, len]
+  starter: |
+    -- Серии подряд идущих дней входа: начало, конец и длина (в днях) каждой серии.
+    -- В один день пользователь может войти несколько раз.
+    -- Порядок строк: по user_id, затем по start_day.
+    SELECT user_id, min(day) AS start_day, max(day) AS end_day, count(*) AS len
+    FROM logins
+    GROUP BY user_id
+    ORDER BY user_id;
+  solution: |
+    WITH days AS (
+      SELECT DISTINCT user_id, day FROM logins
+    ),
+    grp AS (
+      SELECT user_id, day,
+             day - row_number() OVER (PARTITION BY user_id ORDER BY day)::int AS g
+      FROM days
+    )
+    SELECT user_id, min(day) AS start_day, max(day) AS end_day, count(*) AS len
+    FROM grp
+    GROUP BY user_id, g
+    ORDER BY user_id, start_day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO logins VALUES
+        (1, '2024-01-01'), (1, '2024-01-02'), (1, '2024-01-02'), (1, '2024-01-03'),
+        (1, '2024-01-05'), (1, '2024-01-06'), (2, '2024-01-02');
+    expected:
+    - [1, '2024-01-01', '2024-01-03', 3]
+    - [1, '2024-01-05', '2024-01-06', 2]
+    - [2, '2024-01-02', '2024-01-02', 1]
+  - setup: |
+      INSERT INTO logins VALUES (7, '2024-02-28'), (7, '2024-03-01'), (7, '2024-02-29'), (7, '2024-01-31');
+    expected:
+    - [7, '2024-01-31', '2024-01-31', 1]
+    - [7, '2024-02-28', '2024-03-01', 3]
+  - setup: |
+      INSERT INTO logins VALUES (3, '2023-12-31'), (3, '2024-01-01'), (3, '2024-01-01'), (3, '2024-01-01');
+    expected: [[3, '2023-12-31', '2024-01-01', 2]]
+  - setup: |
+      INSERT INTO logins VALUES (2, '2024-05-01'), (1, '2024-05-02'), (2, '2024-05-02'), (1, '2024-05-04'), (2, '2024-05-04');
+    expected:
+    - [1, '2024-05-02', '2024-05-02', 1]
+    - [1, '2024-05-04', '2024-05-04', 1]
+    - [2, '2024-05-01', '2024-05-02', 2]
+    - [2, '2024-05-04', '2024-05-04', 1]
+  - setup: ''
+    expected: []
