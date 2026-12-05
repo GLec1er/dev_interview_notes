@@ -14,10 +14,12 @@ from app.core.loggers import configure_logger, log
 from app.core.media import media_app
 from app.core.middleware import (
     CookieAuthMiddleware,
+    OriginCheckMiddleware,
     RequestIdMiddleware,
     ServerTimingMiddleware,
 )
 from app.db.database import engine
+from app.routers.admin import router as admin_router
 from app.routers.ai_review import router as ai_review_router
 from app.routers.answers import router as answer_router
 from app.routers.auth import router as auth_router
@@ -26,6 +28,7 @@ from app.routers.category import router as category_router
 from app.routers.companies import router as companies_router
 from app.routers.home import router as home_router
 from app.routers.jobs import router as jobs_router
+from app.routers.mfa import router as mfa_router
 from app.routers.mock_interviews import router as mock_interviews_router
 from app.routers.progress import router as progress_router
 from app.routers.question_completion import router as question_completion_router
@@ -61,8 +64,21 @@ ROUTERS = (
     mock_interviews_router,
     roadmap_router,
     auth_router,
+    mfa_router,
     users_router,
+    admin_router,
 )
+
+
+async def _origin_rejected(scope, origin: str) -> None:
+    from app.services.security_events import RequestMeta, SecurityEventType, record_event
+
+    client = scope.get("client")
+    await record_event(
+        SecurityEventType.ORIGIN_REJECTED,
+        RequestMeta(ip=client[0] if client else None),
+        details={"origin": origin[:200], "path": scope.get("path"), "method": scope.get("method")},
+    )
 
 
 def create_app(app_settings=None) -> FastAPI:
@@ -85,6 +101,9 @@ def create_app(app_settings=None) -> FastAPI:
         allow_credentials=cfg.app.cors_allow_credentials,
         allow_methods=cfg.app.cors_allow_methods,
         allow_headers=cfg.app.cors_allow_headers,
+    )
+    application.add_middleware(
+        OriginCheckMiddleware, allowed_origins=cfg.app.cors_origins, on_reject=_origin_rejected
     )
     application.add_middleware(CookieAuthMiddleware)
     if cfg.app.server_timing:

@@ -21,6 +21,7 @@ from app.core.loggers import log
 from app.db.database import SessionDep
 from app.db.models.auth import AdminAuditLog, User, UserRole
 from app.services.auth import CurrentActiveUser
+from app.services.security_events import RequestMeta, SecurityEventType, record_event
 
 ROLE_LEVEL = {UserRole.USER: 1, UserRole.ADMIN: 2}
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -148,7 +149,9 @@ authorizer = Authorizer()
 
 def _entity_of(path: str) -> str:
     parts = [p for p in path.strip("/").split("/") if p]
-    # /api/v1/<entity>/...
+    # /api/v1/<entity>/...; для /api/v1/admin/<entity>/... — следующий сегмент
+    if len(parts) > 3 and parts[2] == "admin":
+        return parts[3]
     return parts[2] if len(parts) > 2 else (parts[-1] if parts else "unknown")
 
 
@@ -164,7 +167,19 @@ def require_access(
     async def dependency(
         request: Request, current_user: CurrentActiveUser, session: SessionDep
     ) -> AsyncIterator[User]:
-        Authorizer.check_access(current_user, required_role, required_permission, resource_type)
+        try:
+            Authorizer.check_access(current_user, required_role, required_permission, resource_type)
+        except HTTPException:
+            if audited:
+                # попытка обычного пользователя зайти в админское API
+                await record_event(
+                    SecurityEventType.ADMIN_ACCESS_DENIED,
+                    RequestMeta.from_request(request),
+                    user_id=current_user.id,
+                    email=current_user.email,
+                    details={"method": request.method, "path": request.url.path},
+                )
+            raise
         yield current_user
         # Сюда управление приходит только если обработчик отработал без исключения
         if audited and request.method in MUTATING_METHODS:
@@ -180,6 +195,7 @@ def require_access(
                 entity_id = created_id
                 if diff is None:
                     diff = {"created": created_fields}
+            meta = RequestMeta.from_request(request)
             session.add(
                 AdminAuditLog(
                     actor_id=current_user.id,
@@ -188,6 +204,9 @@ def require_access(
                     entity=_entity_of(path_template),
                     entity_id=entity_id,
                     diff=diff,
+                    ip=meta.ip,
+                    user_agent=meta.user_agent,
+                    request_id=meta.request_id,
                 )
             )
             await session.flush()

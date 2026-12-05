@@ -12,6 +12,7 @@ from app.db.models.auth import User, UserRole
 from app.repositories.user import UserRepository
 from app.utils.search import ESCAPE_CHAR, like_pattern
 
+SORTABLE = ("created_at", "last_seen_at", "last_login", "email")
 AUDITED_FIELDS = ("first_name", "last_name", "email", "avatar_url", "is_active", "role")
 
 
@@ -33,10 +34,27 @@ class UserService:
         return cls(UserRepository(session))
 
     async def list_users(
-        self, q: str | None = None, limit: int = 1000, page_number: int = 1
+        self,
+        q: str | None = None,
+        limit: int = 1000,
+        page_number: int = 1,
+        sort_by: str = "created_at",
+        sort_dir: str = "asc",
+        status: str | None = None,
     ) -> tuple[list[User], int]:
         """Пользователи для админки; ``q`` ищет по имени, фамилии и email. Без хеша пароля."""
         conditions = []
+        if status == "active":
+            conditions.append(User.is_active.is_(True))
+        elif status == "blocked":
+            conditions.append(User.is_active.is_(False))
+        elif status == "locked":
+            conditions.append(User.locked_until > func.now())
+        elif status == "admins":
+            conditions.append(User.role == UserRole.ADMIN)
+        elif status == "no_mfa_admins":
+            conditions.append(User.role == UserRole.ADMIN)
+            conditions.append(User.totp_enabled_at.is_(None))
         if q and q.strip():
             pattern = like_pattern(q)
             conditions.append(
@@ -47,10 +65,12 @@ class UserService:
                 )
             )
         total = await self.session.scalar(select(func.count()).select_from(User).where(*conditions))
+        column = getattr(User, sort_by if sort_by in SORTABLE else "created_at")
+        order = (column.desc() if sort_dir == "desc" else column.asc()).nulls_last()
         result = await self.session.execute(
             select(User)
             .where(*conditions)
-            .order_by(User.created_at, User.id)
+            .order_by(order, User.id)
             .offset((page_number - 1) * limit)
             .limit(limit)
         )

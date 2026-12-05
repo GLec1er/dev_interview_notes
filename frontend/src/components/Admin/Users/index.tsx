@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   Alert,
   Avatar,
   Box,
+  Chip,
   CircularProgress,
+  FormControl,
+  InputLabel,
+  Link,
+  MenuItem,
+  Select,
   IconButton,
   Stack,
   Switch,
@@ -17,29 +23,58 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { DeleteOutline as DeleteIcon, EditOutlined as EditIcon, People as PeopleIcon } from '@mui/icons-material';
+import {
+  DeleteOutline as DeleteIcon,
+  EditOutlined as EditIcon,
+  InsightsOutlined as DetailsIcon,
+  LockClockOutlined as LockedIcon,
+  People as PeopleIcon,
+  VerifiedUserOutlined as MfaIcon,
+} from '@mui/icons-material';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../../../context/auth-context';
 import {
   ADMIN_PAGE_SIZES,
+  type AdminUserSort,
+  type AdminUserStatus,
   useAdminUsers,
   useDebouncedValue,
   useDeleteUser,
   useToggleUserActive,
   useUpdateUser,
 } from '../../../queries/admin';
-import type { User, UserUpdate } from '../../../types';
+import type { AdminUser, UserUpdate } from '../../../types';
 import { useTokens } from '../../../theme/tokens';
 import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState, SearchInput, getInitials } from '../../ui';
 import { SectionHeader, StatusChip } from '../common';
 import { UserDialog, type UserFormData } from './UserDialog';
+import { relativeTime } from '../relativeTime';
 import { avatarSrc } from '../../../utils/avatar';
+
+// Карточка — отдельный чанк: открывается по клику, а чанк админки ограничен size-limit
+const UserDetailsDrawer = lazy(() => import('./UserDetailsDrawer').then((m) => ({ default: m.UserDetailsDrawer })));
 
 const COLUMNS = 6;
 
-/** API отдаёт служебные даты, которых нет в общем типе User. */
-type AdminUser = User & { created_at?: string; updated_at?: string };
+const STATUS_FILTERS: { value: AdminUserStatus | ''; label: string }[] = [
+  { value: '', label: 'Все' },
+  { value: 'active', label: 'Активные' },
+  { value: 'blocked', label: 'Заблокированные' },
+  { value: 'locked', label: 'Залочены после неудачных входов' },
+  { value: 'admins', label: 'Админы' },
+  { value: 'no_mfa_admins', label: 'Админы без 2FA' },
+];
+
+const SORTS: { value: string; label: string; sortBy: AdminUserSort; sortDir: 'asc' | 'desc' }[] = [
+  { value: 'new', label: 'Сначала новые', sortBy: 'created_at', sortDir: 'desc' },
+  { value: 'old', label: 'Сначала старые', sortBy: 'created_at', sortDir: 'asc' },
+  { value: 'seen', label: 'Недавно активные', sortBy: 'last_seen_at', sortDir: 'desc' },
+  { value: 'login', label: 'Недавно входили', sortBy: 'last_login', sortDir: 'desc' },
+  { value: 'email', label: 'По email', sortBy: 'email', sortDir: 'asc' },
+];
+
+const isLocked = (u: AdminUser) => Boolean(u.locked_until && new Date(u.locked_until).getTime() > Date.now());
 
 type AdminUserUpdate = UserUpdate & {
   email: string;
@@ -103,14 +138,26 @@ export const AdminUsers: React.FC = () => {
   const [pageSize, setPageSize] = useState(ADMIN_PAGE_SIZES[0]);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 300);
-  // Смена запроса сбрасывает страницу сразу, без лишнего запроса со старым page.
-  const [searchForPage, setSearchForPage] = useState(debouncedSearch);
-  if (searchForPage !== debouncedSearch) {
-    setSearchForPage(debouncedSearch);
+  const [statusFilter, setStatusFilter] = useState<AdminUserStatus | ''>('');
+  const [sortKey, setSortKey] = useState('new');
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const sort = SORTS.find((x) => x.value === sortKey) ?? SORTS[0];
+  // Смена запроса или фильтра сбрасывает страницу сразу, без лишнего запроса со старым page.
+  const pageKey = `${debouncedSearch}|${statusFilter}|${sortKey}`;
+  const [searchForPage, setSearchForPage] = useState(pageKey);
+  if (searchForPage !== pageKey) {
+    setSearchForPage(pageKey);
     setPage(1);
   }
 
-  const usersQuery = useAdminUsers({ page, limit: pageSize, q: debouncedSearch });
+  const usersQuery = useAdminUsers({
+    page,
+    limit: pageSize,
+    q: debouncedSearch,
+    status: statusFilter,
+    sortBy: sort.sortBy,
+    sortDir: sort.sortDir,
+  });
   const updateUser = useUpdateUser();
   const toggleActive = useToggleUserActive();
   const removeUser = useDeleteUser();
@@ -252,9 +299,16 @@ export const AdminUsers: React.FC = () => {
               {getInitials(user.first_name, user.last_name, user.email)}
             </Avatar>
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="body2" sx={{ fontWeight: 500 }} noWrap>
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                underline="hover"
+                onClick={() => setDetailsId(user.id)}
+                sx={{ fontWeight: 500, color: 'text.primary', textAlign: 'left', display: 'block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
                 {user.first_name} {user.last_name}
-              </Typography>
+              </Link>
               <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
                 {user.email}
               </Typography>
@@ -265,12 +319,33 @@ export const AdminUsers: React.FC = () => {
           <StatusChip active={user.email_verified} activeLabel="Подтверждён" inactiveLabel="Не подтверждён" />
         </TableCell>
         <TableCell>
-          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-            {formatDate(user.last_login)}
-          </Typography>
+          <Tooltip
+            title={`Последний вход: ${formatDate(user.last_login)}${user.last_seen_ip ? ` · IP ${user.last_seen_ip}` : ''}`}
+          >
+            <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+              {relativeTime(user.last_seen_at ?? user.last_login)}
+            </Typography>
+          </Tooltip>
         </TableCell>
         <TableCell>
-          <StatusChip active={user.role === 'admin'} activeLabel="Администратор" inactiveLabel="Пользователь" />
+          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
+            <StatusChip active={user.role === 'admin'} activeLabel="Администратор" inactiveLabel="Пользователь" />
+            {user.mfa_enabled && (
+              <Tooltip title="Включена двухфакторная защита">
+                <Chip size="small" icon={<MfaIcon />} label="2FA" color="success" variant="outlined" />
+              </Tooltip>
+            )}
+            {user.role === 'admin' && !user.mfa_enabled && (
+              <Tooltip title="Администратор без 2FA">
+                <Chip size="small" label="без 2FA" color="warning" variant="outlined" />
+              </Tooltip>
+            )}
+            {isLocked(user) && (
+              <Tooltip title={`Залочен после неудачных входов до ${formatDate(user.locked_until)}`}>
+                <Chip size="small" icon={<LockedIcon />} label="Залочен" color="error" variant="outlined" />
+              </Tooltip>
+            )}
+          </Stack>
         </TableCell>
         <TableCell>
           <Stack direction="row" spacing={1} alignItems="center">
@@ -294,6 +369,11 @@ export const AdminUsers: React.FC = () => {
         </TableCell>
         <TableCell align="right">
           <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+            <Tooltip title="Карточка: активность, сессии, безопасность">
+              <IconButton onClick={() => setDetailsId(user.id)} aria-label="Подробнее">
+                <DetailsIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Tooltip title="Редактировать">
               <IconButton onClick={() => handleOpenDialog(user)} aria-label="Редактировать">
                 <EditIcon fontSize="small" />
@@ -330,13 +410,39 @@ export const AdminUsers: React.FC = () => {
         </Alert>
       )}
 
-      <SearchInput
-        value={search}
-        onChange={setSearch}
-        placeholder="Поиск по имени или email"
-        maxLength={200}
-        sx={{ mb: 2 }}
-      />
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 1.5 }}>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Поиск по имени или email"
+          maxLength={200}
+          sx={{ flex: 1 }}
+        />
+        <FormControl size="small" sx={{ minWidth: 200 }}>
+          <InputLabel id="users-sort">Сортировка</InputLabel>
+          <Select labelId="users-sort" label="Сортировка" value={sortKey} onChange={(e) => setSortKey(e.target.value)}>
+            {SORTS.map((x) => (
+              <MenuItem key={x.value} value={x.value}>
+                {x.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
+      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1 }} role="group" aria-label="Быстрые фильтры">
+        {STATUS_FILTERS.map((f) => (
+          <Chip
+            key={f.value || 'all'}
+            label={f.label}
+            size="small"
+            clickable
+            color={statusFilter === f.value ? 'primary' : 'default'}
+            variant={statusFilter === f.value ? 'filled' : 'outlined'}
+            onClick={() => setStatusFilter(f.value)}
+            aria-pressed={statusFilter === f.value}
+          />
+        ))}
+      </Stack>
 
       <TableContainer>
         <Table size="small" sx={{ minWidth: 920 }}>
@@ -344,8 +450,8 @@ export const AdminUsers: React.FC = () => {
             <TableRow>
               <TableCell>Пользователь</TableCell>
               <TableCell>Email</TableCell>
-              <TableCell>Последний вход</TableCell>
-              <TableCell>Роль</TableCell>
+              <TableCell>Активность</TableCell>
+              <TableCell>Роль и защита</TableCell>
               <TableCell>Статус</TableCell>
               <TableCell align="right">Действия</TableCell>
             </TableRow>
@@ -391,6 +497,12 @@ export const AdminUsers: React.FC = () => {
         onSave={handleSave}
         onClose={handleCloseDialog}
       />
+
+      {detailsId && (
+        <Suspense fallback={null}>
+          <UserDetailsDrawer userId={detailsId} onClose={() => setDetailsId(null)} />
+        </Suspense>
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

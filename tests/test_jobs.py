@@ -223,6 +223,21 @@ async def test_worker_runs_queue_and_schedule(session, sources, engine, monkeypa
     assert await runs.ensure_scheduled(session, timedelta(hours=12)) is None
 
 
+async def test_manual_full_run_postpones_schedule(session, sources):
+    # «Собрать всё» из админки сдвигает плановый сбор: второй полный подряд не нужен
+    manual = await runs.enqueue(session, "manual")
+    manual.status = "succeeded"
+    await session.flush()
+    assert await runs.ensure_scheduled(session, timedelta(hours=12)) is None
+    # Сбор по одному источнику расписание не сдвигает
+    manual.created_at = manual.created_at - timedelta(hours=13)
+    single = await runs.enqueue(session, "manual", source_ids=[sources[0].id])
+    single.status = "succeeded"
+    await session.flush()
+    scheduled = await runs.ensure_scheduled(session, timedelta(hours=12))
+    assert scheduled is not None and scheduled.trigger == "schedule"
+
+
 async def test_failed_collection_is_recorded(session, sources, engine, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker
 

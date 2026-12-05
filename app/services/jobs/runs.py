@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.loggers import log
@@ -59,17 +59,23 @@ async def fail_stale(session: AsyncSession, timeout: timedelta) -> int:
     return count
 
 
+async def last_full_run_at(session: AsyncSession) -> datetime | None:
+    """Когда ставили последний полный сбор — плановый или ручной «Собрать всё»."""
+    return await session.scalar(
+        select(func.max(JobCollectionRun.created_at)).where(JobCollectionRun.source_ids.is_(None))
+    )
+
+
 async def ensure_scheduled(session: AsyncSession, interval: timedelta) -> JobCollectionRun | None:
-    """Ставит плановый сбор, если очередь пуста и с прошлого планового прошло ``interval``."""
+    """Ставит плановый сбор, если очередь пуста и с прошлого полного прошло ``interval``.
+
+    Ручной «Собрать всё» тоже сдвигает расписание: иначе сразу после него воркер
+    повторил бы весь сбор. Сбор по отдельным источникам расписание не сдвигает.
+    """
     busy = await session.scalar(select(exists().where(JobCollectionRun.status.in_(ACTIVE))))
     if busy:
         return None
-    last = await session.scalar(
-        select(JobCollectionRun.created_at)
-        .where(JobCollectionRun.trigger == "schedule")
-        .order_by(JobCollectionRun.created_at.desc())
-        .limit(1)
-    )
+    last = await last_full_run_at(session)
     if last is not None and last > utcnow() - interval:
         return None
     return await enqueue(session, "schedule")

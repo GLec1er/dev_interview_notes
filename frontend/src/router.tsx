@@ -101,7 +101,7 @@ export const routes: RouteObject[] = [
               {
                 element: <ProtectedRoute requiredRole="admin" />,
                 children: [
-                  { path: 'admin', element: <Navigate to="questions" replace /> },
+                  { path: 'admin', element: <Navigate to="overview" replace /> },
                   { path: 'admin/:section', lazy: () => import('./pages/AdminPage').then((m) => ({ Component: m.AdminPage })) },
                 ],
               },

@@ -160,11 +160,9 @@ async def overview(session: AsyncSession) -> JobsAdminOverview:
     postings = await session.scalar(
         select(func.count()).select_from(JobPosting).where(JobPosting.closed_at.is_(None))
     )
-    last_scheduled = await session.scalar(
-        select(func.max(JobCollectionRun.created_at)).where(JobCollectionRun.trigger == "schedule")
-    )
+    last_full = await runs.last_full_run_at(session)
     interval = settings.jobs.collect_interval_hours
-    next_at = last_scheduled + timedelta(hours=interval) if last_scheduled else None
+    next_at = last_full + timedelta(hours=interval) if last_full else None
     return JobsAdminOverview(
         platforms=list(PLATFORMS),
         sources_total=total,

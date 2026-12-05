@@ -1,7 +1,7 @@
 """jobs: sources, postings, runs, resumes, applications
 
 Revision ID: b7c3e9a1d540
-Revises: f2b6d8e41a57
+Revises: b7d3f1a9c2e4
 Create Date: 2026-12-09 09:00:00
 
 Этап 1 раздела «Вакансии» (docs/superpowers/plans/2026-12-05-interviewbox-jobs-autoapply.md):
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'b7c3e9a1d540'
-down_revision: Union[str, Sequence[str], None] = 'f2b6d8e41a57'
+down_revision: Union[str, Sequence[str], None] = 'b7d3f1a9c2e4'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

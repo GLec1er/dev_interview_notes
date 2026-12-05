@@ -91,6 +91,11 @@ class UserLogin(BaseModel):
         return normalize_email(v)
 
     password: str = Field(..., min_length=1, max_length=128, description="Пароль пользователя")
+    otp_code: str | None = Field(
+        None,
+        max_length=12,
+        description="Код из приложения-аутентификатора, если у аккаунта включена 2FA",
+    )
 
 
 class UserInternal(BaseModel):
@@ -189,6 +194,11 @@ class UserAdminBase(BaseModel):
     )
     created_at: datetime
     updated_at: datetime
+    last_seen_at: datetime | None = Field(None, description="Последняя активность")
+    last_seen_ip: str | None = Field(None, description="IP последней активности")
+    locked_until: datetime | None = Field(None, description="Заблокирован после неудачных входов")
+    failed_login_attempts: int = Field(0, description="Неудачных попыток входа подряд")
+    mfa_enabled: bool = Field(False, description="Включена ли 2FA")
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -24,6 +24,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Лента действий пользователей (новые сверху) */
+        get: operations["get_activity_api_v1_admin_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai-settings": {
         parameters: {
             query?: never;
@@ -62,6 +79,40 @@ export interface paths {
          * @description Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует)
          */
         post: operations["test_ai_settings_api_v1_admin_ai_settings_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал действий администраторов */
+        get: operations["get_audit_log_api_v1_admin_audit_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/audit-log/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сущности, встречающиеся в журнале действий */
+        get: operations["get_audit_entities_api_v1_admin_audit_log_entities_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -196,6 +247,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Отзывы пользователей */
+        get: operations["get_feedback_api_v1_admin_feedback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feedback/{feedback_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отметить отзыв прочитанным */
+        post: operations["mark_feedback_read_api_v1_admin_feedback__feedback_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/jobs": {
         parameters: {
             query?: never;
@@ -298,6 +383,108 @@ export interface paths {
          * @description Включить/выключить источник, поправить площадку, идентификатор, название
          */
         patch: operations["admin_update_source_api_v1_admin_jobs_sources__source_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Сводка: пользователи, активность, безопасность и графики за 30 дней */
+        get: operations["get_overview_api_v1_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/security-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Журнал событий безопасности */
+        get: operations["get_security_events_api_v1_admin_security_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Карточка пользователя: статистика, сессии, история */
+        get: operations["get_user_details_api_v1_admin_users__user_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Сбросить 2FA другого пользователя (потерян телефон) и отозвать его сессии */
+        delete: operations["reset_user_mfa_api_v1_admin_users__user_id__mfa_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/revoke-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Разлогинить пользователя на всех устройствах */
+        post: operations["revoke_sessions_api_v1_admin_users__user_id__revoke_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Снять блокировку после неудачных входов */
+        post: operations["unlock_user_api_v1_admin_users__user_id__unlock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/ai-reviews/{review_id}/follow-up": {
@@ -423,6 +610,74 @@ export interface paths {
          * @description Удаляет загруженное фото и очищает avatar_url — показываются инициалы
          */
         delete: operations["delete_avatar_api_v1_auth_me_avatar_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Статус 2FA текущего пользователя */
+        get: operations["mfa_status_api_v1_auth_mfa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Выключить 2FA (нужен текущий код) */
+        post: operations["mfa_disable_api_v1_auth_mfa_disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить код и включить 2FA */
+        post: operations["mfa_enable_api_v1_auth_mfa_enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Выпустить секрет 2FA */
+        post: operations["mfa_setup_api_v1_auth_mfa_setup_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2177,6 +2432,42 @@ export interface components {
              */
             passed: number;
         };
+        /** ActivityItem */
+        ActivityItem: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Detail
+             * @description Оценка, статус, балл и т.п.
+             */
+            detail?: string | null;
+            /**
+             * Kind
+             * @description Тип: register, login, attempt, favorite, note, ...
+             */
+            kind: string;
+            /**
+             * Title
+             * @description Вопрос, компания, тариф — смотря по типу
+             */
+            title?: string | null;
+            /** User Email */
+            user_email?: string | null;
+            /** User Id */
+            user_id: string | null;
+            /** User Name */
+            user_name?: string | null;
+        };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["ActivityItem"][];
+        };
         /**
          * ActivityResponse
          * @description Аналитика занятий для профиля. День — по Москве.
@@ -2525,6 +2816,39 @@ export interface components {
              * @enum {string}
              */
             level: "passed" | "partial" | "failed";
+        };
+        /** AuditLogOut */
+        AuditLogOut: {
+            /** Action */
+            action: string;
+            /** Actor Email */
+            actor_email: string | null;
+            /** Actor Id */
+            actor_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diff */
+            diff: {
+                [key: string]: unknown;
+            } | null;
+            /** Entity */
+            entity: string;
+            /** Entity Id */
+            entity_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ip */
+            ip: string | null;
+            /** Request Id */
+            request_id: string | null;
+            /** User Agent */
+            user_agent: string | null;
         };
         /** Body_send_feedback_api_v1_users_feedback_post */
         Body_send_feedback_api_v1_users_feedback_post: {
@@ -3009,6 +3333,24 @@ export interface components {
              */
             daily_goal: number | null;
         };
+        /** DayPoint */
+        DayPoint: {
+            /** Active Users */
+            active_users: number;
+            /** Attempts */
+            attempts: number;
+            /**
+             * Day
+             * @description Дата YYYY-MM-DD (UTC)
+             */
+            day: string;
+            /** Failed Logins */
+            failed_logins: number;
+            /** Logins */
+            logins: number;
+            /** Registrations */
+            registrations: number;
+        };
         /**
          * DifficultyFacet
          * @description Сколько вопросов каждой сложности подходит под все фильтры, кроме самой сложности.
@@ -3118,6 +3460,35 @@ export interface components {
              * @enum {string}
              */
             jobs_mode: "off" | "admin" | "paid" | "all";
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Feedback Type */
+            feedback_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message */
+            message: string;
+            /** Read At */
+            read_at: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /** Subject */
+            subject: string;
+            /** User Email */
+            user_email?: string | null;
+            /** User Id */
+            user_id: string | null;
+            /** User Name */
+            user_name?: string | null;
         };
         /**
          * FeedbackResponse
@@ -3674,6 +4045,40 @@ export interface components {
              */
             question_id: string;
         };
+        /** MfaCodeRequest */
+        MfaCodeRequest: {
+            /**
+             * Code
+             * @description Код из приложения
+             */
+            code: string;
+        };
+        /** MfaSetupResponse */
+        MfaSetupResponse: {
+            /**
+             * Otpauth Uri
+             * @description otpauth:// ссылка (для QR-кода)
+             */
+            otpauth_uri: string;
+            /**
+             * Secret
+             * @description Секрет base32 для ручного ввода в приложение
+             */
+            secret: string;
+        };
+        /** MfaStatus */
+        MfaStatus: {
+            /** Enabled */
+            enabled: boolean;
+            /** Enabled At */
+            enabled_at?: string | null;
+            /**
+             * Pending
+             * @description Секрет выдан, но 2FA ещё не подтверждена кодом
+             * @default false
+             */
+            pending: boolean;
+        };
         /** Mobility */
         Mobility: {
             /**
@@ -4001,6 +4406,77 @@ export interface components {
         NotesListResponse: {
             /** Items */
             items: components["schemas"]["NoteResponse"][];
+        };
+        /** OverviewStats */
+        OverviewStats: {
+            /** Active 24H */
+            active_24h: number;
+            /** Active 7D */
+            active_7d: number;
+            /** Active Subscriptions */
+            active_subscriptions: number;
+            /** Admin Actions 24H */
+            admin_actions_24h: number;
+            /** Admins */
+            admins: number;
+            /** Admins Without Mfa */
+            admins_without_mfa: number;
+            /** Ai Reviews 24H */
+            ai_reviews_24h: number;
+            /** Attempts 24H */
+            attempts_24h: number;
+            /** Critical Events 24H */
+            critical_events_24h: number;
+            /** Failed Logins 24H */
+            failed_logins_24h: number;
+            /** Feedback Unread */
+            feedback_unread: number;
+            /** Locked Accounts */
+            locked_accounts: number;
+            /** Mock Interviews 7D */
+            mock_interviews_7d: number;
+            /** New Users 30D */
+            new_users_30d: number;
+            /** New Users 7D */
+            new_users_7d: number;
+            /**
+             * Online Now
+             * @description Активны за последние 15 минут
+             */
+            online_now: number;
+            /** Questions Published */
+            questions_published: number;
+            /** Questions Total */
+            questions_total: number;
+            /** Series */
+            series: components["schemas"]["DayPoint"][];
+            /** Users Active */
+            users_active: number;
+            /** Users Blocked */
+            users_blocked: number;
+            /** Users Total */
+            users_total: number;
+        };
+        /** Page[AuditLogOut] */
+        Page_AuditLogOut_: {
+            /** Items */
+            items: components["schemas"]["AuditLogOut"][];
+            /** Total */
+            total: number;
+        };
+        /** Page[FeedbackOut] */
+        Page_FeedbackOut_: {
+            /** Items */
+            items: components["schemas"]["FeedbackOut"][];
+            /** Total */
+            total: number;
+        };
+        /** Page[SecurityEventOut] */
+        Page_SecurityEventOut_: {
+            /** Items */
+            items: components["schemas"]["SecurityEventOut"][];
+            /** Total */
+            total: number;
         };
         /** PaymentOut */
         PaymentOut: {
@@ -4620,6 +5096,11 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** RevokeResult */
+        RevokeResult: {
+            /** Token Version */
+            token_version: number;
+        };
         /**
          * RoadmapCreate
          * @description Схема для создания roadmap.
@@ -4830,6 +5311,37 @@ export interface components {
              */
             title?: string | null;
         };
+        /** SecurityEventOut */
+        SecurityEventOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            } | null;
+            /** Email */
+            email: string | null;
+            /** Event Type */
+            event_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ip */
+            ip: string | null;
+            /** Request Id */
+            request_id: string | null;
+            /** Severity */
+            severity: string;
+            /** User Agent */
+            user_agent: string | null;
+            /** User Id */
+            user_id: string | null;
+        };
         /**
          * SortDirection
          * @description Направление сортировки.
@@ -4945,6 +5457,12 @@ export interface components {
              */
             email_verified: boolean;
             /**
+             * Failed Login Attempts
+             * @description Неудачных попыток входа подряд
+             * @default 0
+             */
+            failed_login_attempts: number;
+            /**
              * First Name
              * @description Имя пользователя
              */
@@ -4974,6 +5492,27 @@ export interface components {
              * @description Фамилия пользователя
              */
             last_name: string;
+            /**
+             * Last Seen At
+             * @description Последняя активность
+             */
+            last_seen_at?: string | null;
+            /**
+             * Last Seen Ip
+             * @description IP последней активности
+             */
+            last_seen_ip?: string | null;
+            /**
+             * Locked Until
+             * @description Заблокирован после неудачных входов
+             */
+            locked_until?: string | null;
+            /**
+             * Mfa Enabled
+             * @description Включена ли 2FA
+             * @default false
+             */
+            mfa_enabled: boolean;
             /** @description Роль пользователя */
             role: components["schemas"]["UserRole"];
             /**
@@ -5042,6 +5581,55 @@ export interface components {
              */
             password: string;
         };
+        /** UserDetails */
+        UserDetails: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Email Verified */
+            email_verified: boolean | null;
+            /** Failed Login Attempts */
+            failed_login_attempts: number;
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Last Login */
+            last_login: string | null;
+            /** Last Name */
+            last_name: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Last Seen Ip */
+            last_seen_ip: string | null;
+            /** Locked Until */
+            locked_until: string | null;
+            /** Mfa Enabled */
+            mfa_enabled: boolean;
+            /** Recent Activity */
+            recent_activity: components["schemas"]["ActivityItem"][];
+            /** Recent Admin Actions */
+            recent_admin_actions: components["schemas"]["AuditLogOut"][];
+            /** Recent Security */
+            recent_security: components["schemas"]["SecurityEventOut"][];
+            /** Role */
+            role: string;
+            stats: components["schemas"]["UserStats"];
+            /**
+             * Subscription
+             * @description Код тарифа активной подписки
+             */
+            subscription?: string | null;
+        };
         /**
          * UserFavoritesListResponse
          * @description Ответ со списком избранных вопросов пользователя.
@@ -5060,6 +5648,11 @@ export interface components {
              * @description Email пользователя
              */
             email: string;
+            /**
+             * Otp Code
+             * @description Код из приложения-аутентификатора, если у аккаунта включена 2FA
+             */
+            otp_code?: string | null;
             /**
              * Password
              * @description Пароль пользователя
@@ -5139,6 +5732,25 @@ export interface components {
          * @enum {string}
          */
         UserRole: "user" | "admin";
+        /** UserStats */
+        UserStats: {
+            /** Ai Reviews */
+            ai_reviews: number;
+            /** Attempts 7D */
+            attempts_7d: number;
+            /** Attempts Total */
+            attempts_total: number;
+            /** Favorites */
+            favorites: number;
+            /** Feedback */
+            feedback: number;
+            /** Mock Interviews */
+            mock_interviews: number;
+            /** Notes */
+            notes: number;
+            /** Questions Completed */
+            questions_completed: number;
+        };
         /**
          * UserUpdate
          * @description Схема для обновления профиля пользователя
@@ -5238,6 +5850,43 @@ export interface operations {
             };
         };
     };
+    get_activity_api_v1_admin_activity_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                /** @description Фильтр по типам */
+                kind?: string[] | null;
+                since?: string | null;
+                until?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_ai_settings_api_v1_admin_ai_settings_get: {
         parameters: {
             query?: never;
@@ -5320,6 +5969,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audit_log_api_v1_admin_audit_log_get: {
+        parameters: {
+            query?: {
+                actor_id?: string | null;
+                entity?: string | null;
+                entity_id?: string | null;
+                method?: string | null;
+                q?: string | null;
+                since?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AuditLogOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audit_entities_api_v1_admin_audit_log_entities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };
@@ -5568,6 +6275,68 @@ export interface operations {
             };
         };
     };
+    get_feedback_api_v1_admin_feedback_get: {
+        parameters: {
+            query?: {
+                unread?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FeedbackOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_feedback_read_api_v1_admin_feedback__feedback_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_overview_api_v1_admin_jobs_get: {
         parameters: {
             query?: never;
@@ -5752,6 +6521,183 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JobSourceOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_overview_api_v1_admin_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewStats"];
+                };
+            };
+        };
+    };
+    get_security_events_api_v1_admin_security_events_get: {
+        parameters: {
+            query?: {
+                event_type?: string | null;
+                severity?: string | null;
+                user_id?: string | null;
+                q?: string | null;
+                since?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SecurityEventOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_details_api_v1_admin_users__user_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserDetails"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_user_mfa_api_v1_admin_users__user_id__mfa_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_sessions_api_v1_admin_users__user_id__revoke_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlock_user_api_v1_admin_users__user_id__unlock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -6017,6 +6963,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserMe"];
+                };
+            };
+        };
+    };
+    mfa_status_api_v1_auth_mfa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatus"];
+                };
+            };
+        };
+    };
+    mfa_disable_api_v1_auth_mfa_disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mfa_enable_api_v1_auth_mfa_enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mfa_setup_api_v1_auth_mfa_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaSetupResponse"];
                 };
             };
         };
@@ -7461,7 +8513,7 @@ export interface operations {
                 is_completed?: boolean | null;
                 progress?: ("new" | "review" | "passed" | "due") | null;
                 exclude_inactive_categories?: boolean | null;
-                sort_by?: "created_at" | "updated_at" | "title" | "difficulty" | "position";
+                sort_by?: "created_at" | "updated_at" | "title" | "difficulty" | "position" | "is_published";
                 sort_dir?: components["schemas"]["SortDirection"];
                 limit?: number;
                 page_number?: number;
@@ -8758,6 +9810,10 @@ export interface operations {
                 q?: string | null;
                 limit?: number;
                 page_number?: number;
+                sort_by?: "created_at" | "last_seen_at" | "last_login" | "email";
+                sort_dir?: "asc" | "desc";
+                /** @description Быстрый фильтр */
+                status?: ("active" | "blocked" | "locked" | "admins" | "no_mfa_admins") | null;
             };
             header?: never;
             path?: never;

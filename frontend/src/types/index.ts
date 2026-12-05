@@ -11,6 +11,17 @@ export interface User {
   last_login?: string;
 }
 
+/** Пользователь в админке: служебные даты и состояние безопасности. */
+export interface AdminUser extends User {
+  created_at?: string;
+  updated_at?: string;
+  last_seen_at?: string | null;
+  last_seen_ip?: string | null;
+  locked_until?: string | null;
+  failed_login_attempts?: number;
+  mfa_enabled?: boolean;
+}
+
 export interface UserCreate {
   email: string;
   password: string;
@@ -21,6 +32,8 @@ export interface UserCreate {
 export interface UserLogin {
   email: string;
   password: string;
+  /** Код из приложения-аутентификатора (если у аккаунта включена 2FA) */
+  otp_code?: string;
 }
 
 export interface UserUpdate {
