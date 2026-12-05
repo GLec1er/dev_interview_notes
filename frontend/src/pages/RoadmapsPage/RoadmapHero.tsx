@@ -1,5 +1,10 @@
+import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
-import { ArrowForward as ArrowForwardIcon, RecordVoiceOverOutlined as InterviewIcon } from '@mui/icons-material';
+import {
+  AccountTreeOutlined as SimulatorIcon,
+  ArrowForward as ArrowForwardIcon,
+  RecordVoiceOverOutlined as InterviewIcon,
+} from '@mui/icons-material';
 import type { RoadmapDetail } from '../../services/roadmapService';
 import { BadgeMedal } from '../../components/achievements/BadgeMedal';
 import { rankStatus } from '../../components/achievements/achievements';
@@ -60,7 +65,14 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
   const nextItem = findNextItem(roadmap.items);
   const current = steps.find((s) => s.status === 'current');
   const currentIndex = current ? steps.indexOf(current) : -1;
-  const allDone = progress.total > 0 && progress.completed === progress.total;
+  // Кольцо и «пройден целиком» считают и вопросы, и отмеченные главы симулятора
+  const stepsDone = steps.reduce((sum, s) => sum + s.completed, 0);
+  const stepsTotal = steps.reduce((sum, s) => sum + s.total, 0);
+  const percent = stepsTotal > 0 ? Math.round((stepsDone / stepsTotal) * 100) : 0;
+  const allDone = stepsTotal > 0 && stepsDone === stepsTotal;
+  const chapters = steps.filter((s) => s.link);
+  const chaptersDone = chapters.filter((s) => s.linkDone).length;
+  const currentIsChapter = Boolean(current?.link) && current?.items.every((i) => i.is_completed);
   const { current: rank, next, left } = rankStatus(badges);
   const shownRank = rank ?? badges.find((b) => b.tier === 'bronze') ?? null;
 
@@ -133,9 +145,14 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
           </Stack>
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mt: 3 }} alignItems={{ sm: 'center' }}>
-            {current && (
+            {current && currentIsChapter && current.link && (
+              <Button variant="contained" size="large" startIcon={<SimulatorIcon />} component={RouterLink} to={current.link}>
+                Открыть шаг {currentIndex + 1} в симуляторе
+              </Button>
+            )}
+            {current && !currentIsChapter && (
               <Button variant="contained" size="large" startIcon={<InterviewIcon />} onClick={() => onInterview(current.id)}>
-                {progress.completed === 0 ? 'Начать с Битом' : `Пройти шаг ${currentIndex + 1} с Битом`}
+                {stepsDone === 0 ? 'Начать с Битом' : `Пройти шаг ${currentIndex + 1} с Битом`}
               </Button>
             )}
             {nextItem && (
@@ -161,10 +178,11 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
             minWidth: { md: 240 },
           }}
         >
-          <Ring percent={progress.percent} />
+          <Ring percent={percent} />
           <Box sx={{ minWidth: 0, textAlign: { md: 'center' } }}>
             <Typography variant="caption" sx={{ color: c.textMuted }}>
               {progress.completed} из {progress.total} {plural(progress.total, ['вопроса', 'вопросов', 'вопросов'])} ·{' '}
+              {chapters.length > 0 && `${chaptersDone} из ${chapters.length} ${plural(chapters.length, ['главы', 'глав', 'глав'])} · `}
               {steps.length} {plural(steps.length, ['шаг', 'шага', 'шагов'])}
             </Typography>
             {shownRank && (

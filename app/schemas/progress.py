@@ -18,3 +18,7 @@ class ProgressResponse(BaseModel):
         default_factory=list, description="Пора повторить: срок интервального повторения наступил"
     )
     favorite_ids: list[UUID] = Field(default_factory=list)
+    done_links: list[str] = Field(
+        default_factory=list,
+        description="Ссылки шагов роадмапов, отмеченных пройденными вручную (/system-design/ch7)",
+    )

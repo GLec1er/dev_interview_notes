@@ -30,10 +30,12 @@ class RoadmapItemResponse(BaseModel):
     source: str = Field("admin", description="content — запись из content/ (read-only в админке)")
     id: UUID
     roadmap_id: UUID
-    category_id: UUID
+    category_id: UUID | None
     question_ids: list[str] | None
     order: int
     title: str | None = None
+    link: str | None = Field(None, description="Раздел приложения, куда ведёт шаг")
+    about: str | None = Field(None, description="Пояснение к шагу")
     created_at: datetime
     updated_at: datetime
 
@@ -96,3 +98,17 @@ class RoadmapListResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class RoadmapLinkMarkRequest(BaseModel):
+    """Ручная отметка шага-ссылки роадмапа."""
+
+    link: str = Field(
+        ..., max_length=255, pattern=r"^/[a-z0-9][a-z0-9/_-]*$", description="Ссылка шага"
+    )
+    done: bool = Field(..., description="true — отметить пройденным, false — снять отметку")
+
+
+class RoadmapLinkMarkResponse(BaseModel):
+    link: str
+    done: bool

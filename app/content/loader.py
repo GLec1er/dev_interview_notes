@@ -502,10 +502,31 @@ class QuestionEntry(Strict):
         return self
 
 
+ROADMAP_LINK_RE = r"^/[a-z0-9][a-z0-9/_-]*$"
+
+
 class RoadmapStep(Strict):
+    """Шаг роадмапа: вопросы одной категории и/или ссылка на раздел приложения.
+
+    Шаг-ссылка (``link: /system-design/ch7``) может быть без вопросов и категории:
+    его отмечают пройденным вручную. ``about`` — пара фраз о том, что разобрать в шаге.
+    """
+
     title: str = Field(min_length=1, max_length=200)
-    category: str
-    questions: list[str] = Field(min_length=1)
+    category: str | None = None
+    questions: list[str] = Field(default_factory=list)
+    link: str | None = Field(None, max_length=255, pattern=ROADMAP_LINK_RE)
+    about: str | None = Field(None, min_length=1, max_length=600)
+
+    @model_validator(mode="after")
+    def _questions_or_link(self) -> RoadmapStep:
+        if not self.questions and not self.link:
+            raise ValueError("у шага нужны вопросы (questions) или ссылка (link)")
+        if self.questions and not self.category:
+            raise ValueError("у шага с вопросами нужна категория (category)")
+        if self.category and not self.questions:
+            raise ValueError("category без questions: укажите вопросы шага или уберите категорию")
+        return self
 
 
 class RoadmapEntry(Strict):
@@ -677,8 +698,10 @@ def _cross_check(content: Content) -> None:
             errors.append(f"{where}: вопрос {d} встречается в роадмапе дважды")
         for d in _dupes([step.title for step in r.steps]):
             errors.append(f"{where}: повтор названия шага {d}")
+        for d in _dupes([step.link for step in r.steps if step.link]):
+            errors.append(f"{where}: ссылка {d} встречается в роадмапе дважды")
         for step in r.steps:
-            if step.category not in cat_slugs:
+            if step.category is not None and step.category not in cat_slugs:
                 errors.append(f"{where}: шаг «{step.title}»: неизвестная категория {step.category}")
             for s in step.questions:
                 q = q_by_slug.get(s)

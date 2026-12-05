@@ -4,7 +4,7 @@ import { Alert, Box, Button, Container, Skeleton, Stack, Typography, useMediaQue
 import { ArrowBack as ArrowBackIcon, QuizOutlined as QuizIcon } from '@mui/icons-material';
 import { EmptyState } from '../../components/ui';
 import { bitSay } from '../../components/ui/bitVoice';
-import { useProgress, useToggleCompleted } from '../../queries/progress';
+import { useProgress, useToggleCompleted, useToggleLink } from '../../queries/progress';
 import { layout, radius, useTokens, wideFrame } from '../../theme/tokens';
 import { BadgeGrid } from '../../components/achievements/BadgeTile';
 import { BadgeUnlockDialog } from '../../components/achievements/BadgeUnlockDialog';
@@ -12,7 +12,8 @@ import { useAchievements, useBadgeCelebration } from '../../components/achieveme
 import { RoadmapHero } from './RoadmapHero';
 import { RoadmapPath } from './RoadmapPath';
 import { StepPanel } from './StepPanel';
-import { openLine, stepLine, toggleLine } from './bitRoadmap';
+import { linkLine, openLine, stepLine, toggleLine } from './bitRoadmap';
+import type { RoadmapStep } from './roadmapUtils';
 
 const toggleInSet = (set: Set<string>, value: string, include: boolean): Set<string> => {
   const next = new Set(set);
@@ -32,6 +33,7 @@ export const RoadmapPage = () => {
   const achievements = useAchievements();
   const progress = useProgress();
   const toggleCompleted = useToggleCompleted();
+  const toggleLink = useToggleLink();
   const celebration = useBadgeCelebration(achievements.all, achievements.ready);
 
   const entry = achievements.roadmaps.find((r) => r.detail.slug === slug) ?? null;
@@ -81,6 +83,17 @@ export const RoadmapPage = () => {
       setActionError('Не удалось сохранить отметку. Попробуйте ещё раз.');
     } finally {
       setPendingItems((prev) => toggleInSet(prev, itemId, false));
+    }
+  };
+
+  const handleToggleLink = async (step: RoadmapStep, done: boolean) => {
+    if (!step.link) return;
+    const line = linkLine(step, done);
+    bitSay(line.text, line.tone);
+    try {
+      await toggleLink.mutateAsync({ link: step.link, done });
+    } catch {
+      setActionError('Не удалось сохранить отметку. Попробуйте ещё раз.');
     }
   };
 
@@ -203,6 +216,8 @@ export const RoadmapPage = () => {
                 onToggleCompletion={handleToggle}
                 onOpenQuestion={openQuestion}
                 onInterview={startInterview}
+                onToggleLink={handleToggleLink}
+                linkPending={toggleLink.isPending}
                 onNext={selectedIndex + 1 < steps.length ? () => selectStep(steps[selectedIndex + 1].id) : null}
               />
             </Box>

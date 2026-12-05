@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadmapStep } from './roadmapUtils';
-import { openLine, toggleLine } from './bitRoadmap';
+import { openLine, stepLine, toggleLine } from './bitRoadmap';
 
 const step = (id: string, title: string, done: number, total: number, status: RoadmapStep['status']): RoadmapStep => ({
   id,
@@ -8,6 +8,9 @@ const step = (id: string, title: string, done: number, total: number, status: Ro
   completed: done,
   total,
   status,
+  link: null,
+  about: null,
+  linkDone: false,
   items: Array.from({ length: total }, (_, i) => ({ id: `${id}-${i}`, is_completed: i < done }) as RoadmapStep['items'][number]),
 });
 
@@ -16,6 +19,9 @@ describe('Bit roadmap lines', () => {
 
   it('names the current step and progress when a roadmap opens', () => {
     expect(openLine('Python', steps).text).toMatch(/пройдено 57%.*«Асинхронность».*1 вопрос\./);
+    const chapter = { ...step('d', 'Hotel Reservation', 0, 0, 'current'), link: '/system-design/ch7', total: 1 };
+    expect(openLine('SD', [step('a', 'Основы', 2, 2, 'completed'), chapter]).text).toMatch(/осталось: глава симулятора\./);
+    expect(stepLine(chapter).text).toMatch(/открой главу в симуляторе/);
     expect(openLine('Python', [step('a', 'Основы', 0, 2, 'current')]).text).toMatch(/Новый маршрут/);
   });
 

@@ -1,5 +1,7 @@
+import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, ButtonBase, IconButton, LinearProgress, Stack, Tooltip, Typography } from '@mui/material';
 import {
+  AccountTreeOutlined as SimulatorIcon,
   ArrowForward as ArrowForwardIcon,
   CheckCircle as CheckCircleIcon,
   ChevronRight as ChevronRightIcon,
@@ -96,6 +98,9 @@ interface StepPanelProps {
   onToggleCompletion: (itemId: string, completed: boolean) => void;
   onOpenQuestion: (questionId: string) => void;
   onInterview: (stepId: string) => void;
+  /** Ручная отметка шага-ссылки (главы симулятора). */
+  onToggleLink: (step: RoadmapStep, done: boolean) => void;
+  linkPending: boolean;
   onNext: (() => void) | null;
 }
 
@@ -110,12 +115,16 @@ export const StepPanel = ({
   onToggleCompletion,
   onOpenQuestion,
   onInterview,
+  onToggleLink,
+  linkPending,
   onNext,
 }: StepPanelProps) => {
   const { c } = useTokens();
   const percent = step.total > 0 ? Math.round((step.completed / step.total) * 100) : 0;
   const done = step.status === 'completed';
-  const left = step.total - step.completed;
+  // Бит спрашивает только вопросы шага: глава симулятора отмечается отдельно
+  const hasQuestions = step.items.length > 0;
+  const left = step.items.filter((item) => !item.is_completed).length;
   const statusText = done ? 'пройден' : step.status === 'current' ? 'текущий' : 'впереди';
   const statusColor = done ? c.success : step.status === 'current' ? c.accent : c.textSubtle;
 
@@ -132,6 +141,11 @@ export const StepPanel = ({
         <Typography id="roadmap-step-title" variant="h5" component="h2" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>
           {step.title}
         </Typography>
+        {step.about && (
+          <Typography variant="body2" sx={{ mt: 1, color: c.textMuted, lineHeight: 1.55 }}>
+            {step.about}
+          </Typography>
+        )}
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 1.5 }}>
           <LinearProgress
             variant="determinate"
@@ -158,7 +172,30 @@ export const StepPanel = ({
           </Stack>
         )}
 
-        {step.total > 0 && (
+        {step.link && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
+            <Button
+              component={RouterLink}
+              to={step.link}
+              variant={blockedBy || hasQuestions ? 'outlined' : 'contained'}
+              startIcon={<SimulatorIcon />}
+            >
+              Открыть в симуляторе
+            </Button>
+            <Button
+              variant="text"
+              color={step.linkDone ? 'success' : 'primary'}
+              startIcon={step.linkDone ? <CheckCircleIcon /> : <RadioButtonUncheckedIcon />}
+              aria-pressed={step.linkDone}
+              disabled={linkPending}
+              onClick={() => onToggleLink(step, !step.linkDone)}
+            >
+              {step.linkDone ? 'Глава пройдена' : 'Отметить пройденной'}
+            </Button>
+          </Stack>
+        )}
+
+        {hasQuestions && (
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 2 }}>
             <Button
               variant={blockedBy ? 'outlined' : 'contained'}
@@ -169,7 +206,7 @@ export const StepPanel = ({
             </Button>
           </Stack>
         )}
-        {!done && step.total > 0 && !blockedBy && (
+        {!done && hasQuestions && left > 0 && !blockedBy && (
           <Typography variant="caption" sx={{ display: 'block', mt: 1, color: c.textSubtle }}>
             Бит задаст {left} {plural(left, ['вопрос', 'вопроса', 'вопросов'])} как на собеседовании, ИИ оценит ответы и
             отметит пройденные.
@@ -177,7 +214,7 @@ export const StepPanel = ({
         )}
       </Box>
 
-      {step.items.length === 0 ? (
+      {step.items.length === 0 && step.link ? null : step.items.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ px: 2.5, py: 2 }}>
           В этом шаге пока нет вопросов
         </Typography>

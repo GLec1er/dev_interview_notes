@@ -29,6 +29,8 @@ def build_roadmap_detail(
                 "id": str(step.id),
                 "title": step.title or category_name or "Без категории",
                 "order": step.order,
+                "link": step.link,
+                "about": step.about,
             }
         )
         if step.question_ids:
@@ -38,8 +40,10 @@ def build_roadmap_detail(
                 question = questions_by_id.get(parsed_id) if parsed_id is not None else None
                 if question is not None:
                     questions.append(question)
-        else:
+        elif step.category_id is not None:
             questions = questions_by_category.get(step.category_id, [])
+        else:
+            questions = []  # шаг-ссылка без вопросов
 
         for index, question in enumerate(questions):
             question_category_id = question["category_id"] or step.category_id

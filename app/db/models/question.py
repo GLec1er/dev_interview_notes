@@ -548,12 +548,12 @@ class RoadmapItem(ContentManagedMixin, Base):
         index=True,
         comment="ID дорожной карты",
     )
-    category_id: Mapped[UUID] = mapped_column(
+    category_id: Mapped[UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
-        comment="ID категории",
+        comment="ID категории; пусто у шага-ссылки без вопросов",
     )
     # Может содержать выбранные вопросы из категории (JSON array с ID)
     question_ids: Mapped[list[str] | None] = mapped_column(
@@ -569,6 +569,14 @@ class RoadmapItem(ContentManagedMixin, Base):
         String(200),
         nullable=True,
         comment="Название шага; если пусто, показывается название категории",
+    )
+    link: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        comment="Раздел приложения, куда ведёт шаг (например /system-design/ch7)",
+    )
+    about: Mapped[str | None] = mapped_column(
+        TEXT, nullable=True, comment="Короткое пояснение к шагу: что разобрать"
     )
 
     ############# Time metadata #############

@@ -55,7 +55,15 @@ export interface RoadmapQuestionItem {
   is_completed?: boolean;
 }
 
-export interface RoadmapStepMeta { id: string; title: string; order: number }
+export interface RoadmapStepMeta {
+  id: string;
+  title: string;
+  order: number;
+  /** Раздел приложения, куда ведёт шаг (например /system-design/ch7); такой шаг отмечают вручную. */
+  link?: string | null;
+  /** Пара фраз о том, что разобрать в шаге. */
+  about?: string | null;
+}
 
 export interface RoadmapDetailResponse extends RoadmapListResponse {
   items: RoadmapQuestionItem[];

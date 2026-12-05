@@ -6,6 +6,7 @@ import algorithmsCover from '../../assets/roadmaps/algorithms.webp';
 import dataEngineeringCover from '../../assets/roadmaps/data-engineering.svg';
 import infrastructureCover from '../../assets/roadmaps/infrastructure.svg';
 import webApisCover from '../../assets/roadmaps/web-apis.svg';
+import systemDesignCover from '../../assets/roadmaps/system-design.svg';
 import pythonLogo from '../../assets/roadmaps/python.png';
 import { radius, useTokens } from '../../theme/tokens';
 
@@ -16,6 +17,7 @@ const COVERS: Record<string, string> = {
   'data-engineering': dataEngineeringCover,
   infrastructure: infrastructureCover,
   'web-apis': webApisCover,
+  'system-design': systemDesignCover,
 };
 const WARM = 'linear-gradient(120deg, #332a25, #715543 58%, #c0845d)';
 const GREEN = 'linear-gradient(120deg, #304a37, #51604b 58%, #a5b78c)';
@@ -26,9 +28,10 @@ const GRADIENTS: Record<string, string> = {
   'data-engineering': WARM,
   infrastructure: GREEN,
   'web-apis': WARM,
+  'system-design': GREEN,
 };
 /** Цветные иллюстрации приводим к тону сайта: тёплая сепия или зелёный. */
-const GREEN_SLUGS = new Set(['sql', 'infrastructure']);
+const GREEN_SLUGS = new Set(['sql', 'infrastructure', 'system-design']);
 
 interface RoadmapCoverProps {
   slug: string;

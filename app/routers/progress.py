@@ -8,6 +8,8 @@ from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.repositories.question_progress import get_progress_ids
 from app.schemas.progress import ProgressResponse
+from app.schemas.roadmap import RoadmapLinkMarkRequest, RoadmapLinkMarkResponse
+from app.services import roadmap_links
 from app.services.auth import CurrentActiveUser
 
 router = APIRouter(prefix=f"{settings.app.api_prefix}/me", tags=["Progress"])
@@ -33,4 +35,17 @@ async def get_my_progress(current_user: CurrentActiveUser, session: SessionDep):
         failed_ids=ids["failed"],
         due_ids=ids["due"],
         favorite_ids=ids["favorite"],
+        done_links=await roadmap_links.done_links(session, current_user),
     )
+
+
+@router.put(
+    "/roadmap-links",
+    response_model=RoadmapLinkMarkResponse,
+    description="Отметить шаг-ссылку роадмапа (например главу симулятора) пройденным или снять отметку",
+)
+async def put_roadmap_link_mark(
+    body: RoadmapLinkMarkRequest, current_user: CurrentActiveUser, session: SessionDep
+):
+    await roadmap_links.set_link_mark(session, current_user, body.link, body.done)
+    return RoadmapLinkMarkResponse(link=body.link, done=body.done)
