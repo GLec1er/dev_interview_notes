@@ -1,0 +1,74 @@
+slug: web-cors-preflight
+title: "Как работает CORS и когда браузер отправляет preflight-запрос?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Фронтенд на `https://app.example.com` ходит в API на `https://api.example.com`, и в консоли ошибка CORS. Объясните, что такое same-origin policy, что делает CORS, когда браузер отправляет preflight `OPTIONS` и какие заголовки должен вернуть сервер, в том числе для запросов с cookie."
+hints:
+  - "Кто именно блокирует ответ — сервер или браузер? И дошёл ли при этом запрос до сервера?"
+  - "1. Same-origin policy: что такое origin и что она запрещает читать.\n2. CORS как способ сервера ослабить SOP: `Access-Control-Allow-Origin`.\n3. Простые запросы и preflight: какие методы, заголовки и Content-Type его вызывают.\n4. Credentials: `Allow-Credentials` и почему нельзя `*`; кэш preflight."
+answer:
+  - p: "Same-origin policy запрещает скрипту одной страницы читать ответы с другого origin (схема + хост + порт). CORS — механизм, которым **сервер** разрешает браузеру отдать ответ скрипту с другого origin: заголовком `Access-Control-Allow-Origin`. Для «непростых» запросов (методы кроме GET/HEAD/POST, свои заголовки вроде `Authorization`, `Content-Type: application/json`) браузер сначала шлёт preflight `OPTIONS` и отправляет настоящий запрос, только если сервер разрешил. Это защита пользователя в браузере, а не сервера: curl и бэкенды CORS не проверяют."
+  - h: "Origin и SOP"
+  - p: |
+      Для страницы `https://app.example.com`:
+
+      | URL запроса | Тот же origin? | Почему |
+      |---|---|---|
+      | `https://app.example.com/api` | да | всё совпало |
+      | `https://api.example.com` | нет | другой хост |
+      | `http://app.example.com` | нет | другая схема |
+      | `https://app.example.com:8443` | нет | другой порт |
+  - p: "SOP не запрещает **отправлять** межсайтовые запросы — формы и картинки ходят куда угодно, — она запрещает **читать** ответ. Поэтому от CSRF CORS не защищает."
+  - h: "Простой запрос и preflight"
+  - code: |
+      SIMPLE_METHODS = {"GET", "HEAD", "POST"}
+      SIMPLE_HEADERS = {"accept", "accept-language", "content-language", "content-type"}
+      SIMPLE_TYPES = {"application/x-www-form-urlencoded", "multipart/form-data",
+                      "text/plain"}
+
+
+      def needs_preflight(method: str, headers: dict) -> bool:
+          if method not in SIMPLE_METHODS:
+              return True
+          for name, value in headers.items():
+              if name.lower() not in SIMPLE_HEADERS:
+                  return True
+              if name.lower() == "content-type" and value.split(";")[0] not in SIMPLE_TYPES:
+                  return True
+          return False
+
+
+      print(needs_preflight("GET", {}))
+      print(needs_preflight("POST", {"Content-Type": "text/plain"}))
+      print(needs_preflight("POST", {"Content-Type": "application/json"}))
+      print(needs_preflight("GET", {"Authorization": "Bearer x"}))
+      print(needs_preflight("DELETE", {}))
+    lang: python
+    runnable: true
+    expect: |
+      False
+      False
+      True
+      True
+      True
+  - p: "Упрощённая модель правила из спецификации Fetch: «простые» запросы — те, что и так могла отправить HTML-форма. Для них браузер шлёт запрос сразу и потом смотрит на `Access-Control-Allow-Origin` в ответе. Всё остальное сначала спрашивается у сервера."
+  - diagram: |
+      sequenceDiagram
+        participant B as Браузер (app.example.com)
+        participant A as api.example.com
+        B->>A: OPTIONS /orders<br/>Origin, Access-Control-Request-Method: PUT,<br/>Access-Control-Request-Headers: authorization
+        A-->>B: 204 Allow-Origin: https://app.example.com,<br/>Allow-Methods: PUT, Allow-Headers: authorization,<br/>Max-Age: 600
+        B->>A: PUT /orders/1 + Authorization
+        A-->>B: 200 + Allow-Origin: https://app.example.com
+        B->>B: отдать ответ скрипту
+    caption: "Preflight кэшируется на Max-Age секунд; без разрешения настоящий PUT не уйдёт."
+  - h: "Запросы с cookie"
+  - p: "По умолчанию `fetch` к другому origin не отправляет cookie. С `credentials: \"include\"` отправляет, но тогда сервер обязан ответить `Access-Control-Allow-Credentials: true` и **конкретным** origin в `Allow-Origin`: звёздочка вместе с credentials браузером запрещена. Если ответ зависит от `Origin`, нужен `Vary: Origin`, иначе CDN закэширует ответ для одного origin и отдаст его другому."
+  - warning: "CORS-ошибка в консоли не значит, что запрос не дошёл до сервера: простой `POST` выполнился, браузер просто не отдал ответ скрипту. Поэтому изменяющие операции нельзя «защищать» CORS-ом — нужны аутентификация и защита от CSRF. И наоборот, `Allow-Origin: *` для публичного API без cookie безопасен: данные и так доступны любому через curl."
+  - info: "Уточняющие вопросы интервьюера: почему preflight не уходит для GET с `text/plain`; как уменьшить число preflight (`Access-Control-Max-Age`, один origin через reverse proxy); какие заголовки ответа скрипт может прочитать (`Access-Control-Expose-Headers`); почему опасно отражать любой Origin с credentials."
+sources:
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS
+  - https://fetch.spec.whatwg.org/#http-cors-protocol
+  - https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy

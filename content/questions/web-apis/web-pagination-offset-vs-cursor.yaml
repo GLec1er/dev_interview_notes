@@ -1,0 +1,84 @@
+slug: web-pagination-offset-vs-cursor
+title: "Offset- или cursor-пагинация: что выбрать для API?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Сравните пагинацию через `limit/offset` и через курсор. Почему на больших и часто меняющихся списках offset работает плохо и как устроен курсор?"
+hints:
+  - "Что делает база, чтобы отдать строки с 100 000-й по 100 020-ю, и что увидит клиент, если между его запросами в начало списка вставили новую строку?"
+  - "1. Offset: как работает, плюсы (номер страницы, total), цена `OFFSET N` и сдвиги при вставках.\n2. Keyset: условие «после последнего ключа» и индекс по ключу сортировки.\n3. Курсор как непрозрачная строка: что в него кладут и почему клиент не должен его разбирать.\n4. Ограничения курсора и формат ответа (`next_cursor`, `has_more`)."
+answer:
+  - p: "**Offset-пагинация** (`?limit=20&offset=40`) проста и даёт переход на любую страницу, но `OFFSET N` заставляет базу прочитать и выбросить N строк, а вставки и удаления между запросами сдвигают окно: клиент видит дубли или пропускает строки. **Курсорная (keyset) пагинация** запоминает ключ последней отданной строки и просит «следующие 20 после него»: запрос идёт по индексу за O(limit) независимо от глубины, а сдвигов нет. Цена — нельзя прыгнуть на страницу 57 и сложнее посчитать total."
+  - h: "Сравнение"
+  - p: |
+      | | Offset | Cursor (keyset) |
+      |---|---|---|
+      | Запрос | `OFFSET 40 LIMIT 20` | `WHERE (t, id) < (…) LIMIT 20` |
+      | Глубокие страницы | медленно, O(offset) | быстро, по индексу |
+      | Вставки между запросами | дубли и пропуски | стабильно |
+      | Переход на страницу N | да | нет, только вперёд/назад |
+      | Общее число | легко (`COUNT`) | обычно не отдают |
+  - h: "Как устроен курсор"
+  - p: "Сортировка должна быть по уникальному набору полей, например `(created_at DESC, id DESC)`: одного `created_at` мало, у двух заказов может совпасть время. Сервер берёт значения этих полей у последней строки страницы, сериализует и кодирует в base64 — получается **непрозрачный** курсор. Клиент не разбирает его, а только возвращает в `?cursor=…`. Так сервер может поменять внутренний формат, не ломая клиентов."
+  - code: |
+      import base64
+      import json
+
+      ROWS = [  # (created_at, id), отсортированы по убыванию
+          ("2026-03-05", 9), ("2026-03-05", 8), ("2026-03-04", 7),
+          ("2026-03-04", 5), ("2026-03-03", 4), ("2026-03-01", 2),
+      ]
+
+
+      def encode(row) -> str:
+          raw = json.dumps({"t": row[0], "id": row[1]}).encode()
+          return base64.urlsafe_b64encode(raw).decode()
+
+
+      def decode(cursor: str) -> tuple:
+          d = json.loads(base64.urlsafe_b64decode(cursor))
+          return d["t"], d["id"]
+
+
+      def page(cursor=None, limit=2):
+          # SQL: WHERE (created_at, id) < (:t, :id) ORDER BY ... DESC LIMIT :limit
+          rows = [r for r in ROWS if cursor is None or r < decode(cursor)]
+          chunk = rows[: limit + 1]  # на одну больше, чтобы узнать has_more
+          items, has_more = chunk[:limit], len(chunk) > limit
+          return {"items": [r[1] for r in items],
+                  "next_cursor": encode(items[-1]) if has_more else None}
+
+
+      first = page()
+      print(first["items"], first["next_cursor"])
+      ROWS.insert(0, ("2026-03-06", 10))  # новая строка в начале списка
+      second = page(first["next_cursor"])
+      print(second["items"])
+      print(page(second["next_cursor"]))
+    lang: python
+    runnable: true
+    expect: |
+      [9, 8] eyJ0IjogIjIwMjYtMDMtMDUiLCAiaWQiOiA4fQ==
+      [7, 5]
+      {'items': [4, 2], 'next_cursor': None}
+  - p: "Вставка заказа 10 в начало не сдвинула вторую страницу: курсор указывает на ключ `(2026-03-05, 8)`, а не на позицию. С offset вторая страница (`offset=2`) вернула бы `[8, 7]` — заказ 8 клиент увидел бы дважды. Приём `limit + 1` сообщает `has_more` без отдельного `COUNT`."
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant A as API
+        participant DB as База
+        C->>A: GET /orders?limit=2
+        A->>DB: ORDER BY t DESC, id DESC LIMIT 3
+        A-->>C: items + next_cursor
+        C->>A: GET /orders?cursor=eyJ0...
+        A->>DB: WHERE (t, id) < (…) LIMIT 3
+        A-->>C: items + next_cursor = null
+    caption: "Курсор переносит ключ последней строки, база каждый раз читает по индексу только limit + 1 строк."
+  - warning: "Курсор привязан к сортировке и фильтрам: если клиент поменял `sort` или `status` и прислал старый курсор, сервер должен вернуть 400, а не странную выборку. Поэтому в курсор часто кладут и хеш параметров запроса. И не забывайте про индекс `(created_at DESC, id DESC)` — без него keyset-запрос так же медленен, как offset."
+  - info: "Offset по-прежнему хорош для админок и небольших таблиц, где нужен номер страницы и total. Уточняющие вопросы: как сделать пагинацию назад (обратная сортировка и разворот результата); почему нельзя сортировать только по `created_at`; как отдавать ссылки на страницы в заголовке `Link` (RFC 8288), как делает GitHub."
+sources:
+  - https://use-the-index-luke.com/no-offset
+  - https://docs.stripe.com/api/pagination
+  - https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api
+  - https://www.rfc-editor.org/rfc/rfc8288

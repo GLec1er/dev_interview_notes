@@ -1,0 +1,4 @@
+# Ложные срабатывания gitleaks в истории: заведомо фейковые значения в примерах контента web-apis
+# (UUID ключа идемпотентности и демо-ключ в примере маскирования логов). В текущих файлах уже заменены.
+aae02ee1a14f6902353714152c861931d300fc5a:content/questions/web-apis/web-design-orders-api-task.yaml:generic-api-key:38
+aae02ee1a14f6902353714152c861931d300fc5a:content/questions/web-apis/web-secrets-handling.yaml:stripe-access-token:61

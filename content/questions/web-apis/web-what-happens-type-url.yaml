@@ -1,0 +1,47 @@
+slug: web-what-happens-type-url
+title: "Что происходит на уровне HTTP, когда вы вводите URL в браузере?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Пользователь ввёл `https://shop.example.com/catalog` и нажал Enter. Опишите путь запроса до отрисовки страницы с акцентом на HTTP: кэш, редиректы, заголовки, cookies, загрузка ресурсов."
+hints:
+  - "Прежде чем идти в сеть, браузер может вообще не отправлять запрос. Подумай, какие кэши и политики он проверяет до DNS."
+  - "1. Разбор URL, HSTS, проверка HTTP-кэша.\n2. Соединение одной строкой: DNS, TCP, TLS, ALPN (h2 или h3).\n3. Запрос: заголовки, cookies; путь через CDN и reverse proxy до приложения; ответ и редиректы.\n4. Разбор HTML, подзапросы ресурсов, кэширование, CORS для API-вызовов."
+answer:
+  - p: "Браузер разбирает URL, проверяет HSTS (принудительный HTTPS) и HTTP-кэш: свежий ответ может отдаться без сети. Иначе он находит IP через DNS, открывает TCP и TLS (или QUIC) и по ALPN договаривается о HTTP/2. Запрос `GET /catalog` уходит с `Host`, `Accept`, `Accept-Encoding`, `Cookie`; по пути его обрабатывают CDN и reverse proxy, затем приложение. Ответ может быть редиректом, `304` или `200` с HTML, после чего браузер разбирает страницу и параллельно запрашивает CSS, JS, картинки и вызовы API по тому же соединению."
+  - h: "Последовательность"
+  - diagram: |
+      sequenceDiagram
+        participant B as Браузер
+        participant C as CDN
+        participant P as Reverse proxy
+        participant A as Приложение
+        B->>B: HSTS, HTTP-кэш, DNS
+        B->>C: TLS + GET /catalog, Cookie
+        C->>C: кэш? HTML обычно нет
+        C->>P: GET /catalog
+        P->>A: + X-Forwarded-For
+        A-->>P: 200 text/html, Set-Cookie
+        P-->>C: сжатие gzip/br
+        C-->>B: 200 HTML
+        B->>C: GET /assets/app.3f9a.js
+        C-->>B: 200 из кэша CDN
+    caption: "HTML приходит из приложения, статика — из кэша CDN."
+  - h: "Шаги на уровне HTTP"
+  - p: "1. **До сети.** Если домен в списке HSTS, `http://` молча меняется на `https://` (internal redirect 307). Затем проверяется HTTP-кэш: свежая запись по `Cache-Control` отдаётся сразу, устаревшая ревалидируется условным запросом с `If-None-Match`.\n2. **Соединение** (детали — в теме сетей): DNS → IP, TCP-рукопожатие, TLS с проверкой сертификата, ALPN выбирает `h2`. Если раньше пришёл `Alt-Svc: h3`, браузер может пойти по QUIC. Открытое соединение к этому хосту переиспользуется.\n3. **Запрос.** `GET /catalog` с `Host` (`:authority` в HTTP/2), `Accept: text/html`, `Accept-Encoding: gzip, br`, `Accept-Language`, `User-Agent` и cookies этого домена, отфильтрованными по `Domain`, `Path`, `Secure`, `SameSite`.\n4. **Сервер.** CDN проверяет свой кэш; reverse proxy терминирует TLS, добавляет `X-Forwarded-*`, балансирует на инстанс приложения; приложение читает сессию из cookie, ходит в БД и рендерит HTML.\n5. **Ответ.** `301/302` — браузер повторит запрос по `Location`; `304` — возьмёт тело из кэша; `200` — сохранит по `Cache-Control`, применит `Set-Cookie`, учтёт заголовки безопасности (`Content-Security-Policy`, `Strict-Transport-Security`).\n6. **Подресурсы.** HTML разбирается потоково; найденные `<link>`, `<script>`, `<img>` запрашиваются параллельно по тому же HTTP/2-соединению. `fetch()` к API другого домена проходит проверку CORS, иногда с preflight `OPTIONS`."
+  - p: |
+      | Этап | Что может прервать путь |
+      |---|---|
+      | HTTP-кэш | свежий ответ — запроса нет |
+      | DNS / TLS | ошибка сертификата, NXDOMAIN |
+      | CDN | ответ из кэша, WAF-блокировка 403 |
+      | Proxy | 502 / 504, если приложение лежит |
+      | Приложение | 302 на логин, 200 HTML |
+  - warning: "На этом вопросе легко утонуть в TCP и DNS и не дойти до HTTP. Интервьюер бэкенд-позиции обычно ждёт кэш, заголовки, cookies, редиректы, путь через прокси и что делает приложение; на сетевой части достаточно одной фразы, пока не попросят углубиться."
+  - info: "Уточняющие вопросы интервьюера: почему первый заход по `http://` без HSTS уязвим (перехват до редиректа, решение — HSTS preload); что меняет `Connection: keep-alive` для подресурсов; зачем `preconnect` и `103 Early Hints`; где в этой цепочке можно потерять реальный IP пользователя."
+sources:
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Strict-Transport-Security
+  - https://www.rfc-editor.org/rfc/rfc9110
+  - https://github.com/alex/what-happens-when

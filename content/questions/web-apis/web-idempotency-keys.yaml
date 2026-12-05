@@ -1,0 +1,98 @@
+slug: web-idempotency-keys
+title: "Как работают ключи идемпотентности (Idempotency-Key) в API?"
+category: web-apis
+difficulty: hard
+companies: []
+question:
+  - p: "Клиент создаёт платёж через `POST /payments`, соединение рвётся до получения ответа. Как спроектировать API, чтобы клиент мог безопасно повторить запрос и деньги не списались дважды? Опишите контракт заголовка `Idempotency-Key` и что сервер хранит."
+hints:
+  - "Сервер должен как-то узнать, что второй запрос — это повтор первого, а не новый платёж на ту же сумму. Кто может сообщить ему это надёжнее всего?"
+  - "1. Почему `POST` нельзя просто повторить и чем не подходит дедупликация по содержимому.\n2. Контракт: клиент генерирует уникальный ключ на операцию и шлёт его при каждом повторе.\n3. Что хранит сервер: ключ, хеш запроса, статус обработки, сохранённый ответ, TTL.\n4. Крайние случаи: тот же ключ с другим телом, параллельные дубли, сбой посреди обработки."
+answer:
+  - p: "Клиент генерирует уникальный ключ (UUID) на **одну бизнес-операцию** и передаёт его в заголовке `Idempotency-Key` при первой попытке и при всех повторах. Сервер атомарно резервирует ключ, выполняет операцию и сохраняет ответ; повтор с тем же ключом получает **сохранённый ответ** без повторного списания. Вместе с ключом хранят хеш тела запроса (тот же ключ с другим телом — ошибка клиента) и статус «в обработке» (параллельный дубль получает 409). Записи живут ограниченное время, например 24 часа."
+  - h: "Почему не дедупликация по телу"
+  - p: "Два одинаковых платежа по 500 ₽ одному продавцу могут быть легитимными — сервер по содержимому не отличит повтор от новой покупки. Только клиент знает, что это та же попытка, поэтому ключ генерирует он и сохраняет его до получения окончательного ответа. Ключ привязывают к аккаунту или API-ключу: одинаковые UUID у разных клиентов не должны конфликтовать."
+  - h: "Контракт ответов"
+  - p: |
+      | Ситуация | Ответ сервера |
+      |---|---|
+      | Новый ключ | выполнить, сохранить ответ |
+      | Ключ есть, запрос завершён | тот же ответ из хранилища |
+      | Ключ есть, ещё в обработке | 409, повторить позже |
+      | Ключ есть, тело другое | 422, ключ уже использован |
+      | Ключ истёк по TTL | как новый запрос |
+  - code: |
+      import hashlib
+      import json
+
+      store = {}     # (account, key) -> запись; в жизни — таблица с UNIQUE
+      charges = []   # «внешний» эффект, который нельзя повторять
+
+
+      def fingerprint(body: dict) -> str:
+          raw = json.dumps(body, sort_keys=True).encode()
+          return hashlib.sha256(raw).hexdigest()
+
+
+      def create_payment(account: str, key: str, body: dict, crash=False):
+          rec = store.get((account, key))
+          if rec is None:  # в БД: INSERT ... ON CONFLICT DO NOTHING
+              rec = {"fp": fingerprint(body), "state": "processing"}
+              store[(account, key)] = rec
+          elif rec["fp"] != fingerprint(body):
+              return 422, {"type": "idempotency-key-reused"}
+          elif rec["state"] == "processing":
+              return 409, {"type": "request-in-progress"}
+          else:
+              return rec["response"]
+          if crash:  # упали до коммита: снимаем резерв, повтор выполнит заново
+              del store[(account, key)]
+              raise ConnectionError("db down")
+          charges.append(body["amount"])
+          rec["response"] = (201, {"id": f"pay_{len(charges)}", **body})
+          rec["state"] = "done"
+          return rec["response"]
+
+
+      body = {"amount": 500, "to": "shop_1"}
+      try:
+          create_payment("acc1", "k-1", body, crash=True)
+      except ConnectionError:
+          print("first attempt failed")
+      print(create_payment("acc1", "k-1", body))
+      print(create_payment("acc1", "k-1", body))  # повтор после таймаута
+      print(create_payment("acc1", "k-1", {"amount": 900, "to": "shop_1"}))
+      store[("acc1", "k-2")] = {"fp": fingerprint(body), "state": "processing"}
+      print(create_payment("acc1", "k-2", body))  # параллельный дубль
+      print("charges:", charges)
+    lang: python
+    runnable: true
+    expect: |
+      first attempt failed
+      (201, {'id': 'pay_1', 'amount': 500, 'to': 'shop_1'})
+      (201, {'id': 'pay_1', 'amount': 500, 'to': 'shop_1'})
+      (422, {'type': 'idempotency-key-reused'})
+      (409, {'type': 'request-in-progress'})
+      charges: [500]
+  - h: "Реализация в базе"
+  - p: "- **Атомарный резерв**: `INSERT INTO idempotency_keys (account_id, key, request_hash, state) ... ON CONFLICT DO NOTHING`. Кто вставил строку, тот и выполняет операцию; остальные читают существующую запись. Проверка «есть ли ключ» отдельным `SELECT` перед вставкой даёт гонку.\n- **Одна транзакция** для бизнес-изменений и сохранения ответа, если всё в одной базе: тогда не бывает «деньги списали, а ответ не сохранили».\n- **Внешние вызовы** (платёжный шлюз) в транзакцию не входят. Их делят на шаги с точками восстановления (recovery points) и передают свой ключ идемпотентности дальше в шлюз — так делает Stripe.\n- **Что кэшировать**: успешные ответы и ошибки 4xx, вызванные самим запросом. Ответ 5xx или сбой обычно не фиксируют — повтор должен выполнить операцию заново."
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant A as API
+        participant DB as База
+        C->>A: POST /payments, Key: k-1
+        A->>DB: INSERT key (processing)
+        A->>DB: списание + ответ, COMMIT
+        A--xC: ответ потерян в сети
+        C->>A: повтор, Key: k-1
+        A->>DB: ключ есть, state = done
+        A-->>C: 201, тот же pay_1
+    caption: "Повтор получает сохранённый ответ, второе списание не происходит."
+  - warning: "Клиент обязан переиспользовать **тот же** ключ при повторе и генерировать **новый** на новую операцию. Частая ошибка — генерировать ключ внутри функции ретрая на каждую попытку: тогда защита не работает. Вторая — TTL ключа короче окна ретраев клиента: повтор через сутки пройдёт как новый платёж."
+  - info: "Черновик IETF `draft-ietf-httpapi-idempotency-key-header` описывает этот заголовок как стандарт. Уточняющие вопросы: что вернуть, если клиент не прислал ключ на эндпоинт, где он обязателен (400); как быть с `PUT` и `DELETE` (они идемпотентны по семантике, ключ нужен только для неидемпотентных); как чистить старые ключи (TTL-индекс или партиции по дню)."
+sources:
+  - https://docs.stripe.com/api/idempotent_requests
+  - https://stripe.com/blog/idempotency
+  - https://brandur.org/idempotency-keys
+  - https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/

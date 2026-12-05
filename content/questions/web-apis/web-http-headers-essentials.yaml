@@ -1,0 +1,53 @@
+slug: web-http-headers-essentials
+title: "Какие HTTP-заголовки нужно знать бэкенд-разработчику?"
+category: web-apis
+difficulty: easy
+companies: []
+question:
+  - p: "Назовите основные заголовки запроса и ответа, которые важны для API: `Host`, `Content-Type`, `Accept`, `Authorization` и другие. Зачем каждый нужен?"
+hints:
+  - "Сгруппируй заголовки по вопросам, на которые они отвечают: куда идёт запрос, что в теле, что клиент хочет получить, кто он такой."
+  - "1. Маршрутизация: `Host`, `X-Forwarded-*`.\n2. Тело: `Content-Type`, `Content-Length`, `Content-Encoding`.\n3. Согласование: `Accept`, `Accept-Encoding`, `Accept-Language`.\n4. Аутентификация, кэш и трассировка: `Authorization`, `Cache-Control`, `ETag`, `X-Request-ID`."
+answer:
+  - p: "Заголовки — метаданные сообщения: куда идёт запрос (`Host`), что лежит в теле (`Content-Type`, `Content-Length`), что клиент готов принять (`Accept`, `Accept-Encoding`), кто он (`Authorization`, `Cookie`), как кэшировать (`Cache-Control`, `ETag`) и как связать запрос с логами (`X-Request-ID`, `traceparent`). Имена заголовков регистронезависимы, а в HTTP/2 передаются строчными буквами."
+  - h: "Заголовки запроса"
+  - p: |
+      | Заголовок | Зачем | Пример |
+      |---|---|---|
+      | `Host` | виртуальный хост | `api.example.com` |
+      | `Content-Type` | формат тела | `application/json` |
+      | `Accept` | желаемый формат ответа | `application/json` |
+      | `Authorization` | учётные данные | `Bearer <token>` |
+      | `User-Agent` | кто клиент | `my-sdk/1.4 python/3.12` |
+      | `Idempotency-Key` | защита от дублей | UUID |
+      | `If-None-Match` | условный GET | `"v42"` |
+      | `X-Request-ID` | id для логов | UUID |
+  - h: "Заголовки ответа"
+  - p: |
+      | Заголовок | Зачем |
+      |---|---|
+      | `Content-Type` | формат и кодировка тела |
+      | `Location` | адрес созданного ресурса или редиректа |
+      | `Cache-Control`, `ETag` | правила кэша и версия |
+      | `Retry-After` | когда повторить (429, 503) |
+      | `Set-Cookie` | установить cookie |
+      | `WWW-Authenticate` | как аутентифицироваться (401) |
+      | `Vary` | от каких заголовков зависит ответ |
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant P as Прокси
+        participant A as Приложение
+        C->>P: Host, Authorization,<br/>Accept, X-Request-ID
+        P->>A: + X-Forwarded-For,<br/>X-Forwarded-Proto
+        A-->>P: Content-Type, ETag,<br/>Cache-Control
+        P-->>C: тот же X-Request-ID
+    caption: "Прокси добавляет свои заголовки, а id запроса проходит через всю цепочку."
+  - h: "Тонкости"
+  - p: "- **`Content-Type` против `Accept`.** Первый описывает тело **этого** сообщения, второй — что клиент хочет получить. Если API не умеет формат из `Accept`, корректный ответ — `406`; на неподдерживаемый `Content-Type` тела — `415`.\n- **Параметры типа.** `text/plain; charset=utf-8`: кодировку текста лучше указывать явно. Для JSON она по стандарту всегда UTF-8.\n- **`X-Request-ID`.** Если клиент прислал id, его логируют и возвращают в ответе; если нет — генерирует первый прокси. С ним одна строка в логе клиента находит всю цепочку на сервере. Стандартный вариант для распределённой трассировки — `traceparent` из W3C Trace Context.\n- **`X-Forwarded-For`.** Реальный IP клиента за прокси. Доверять ему можно, только если его выставил ваш собственный прокси, иначе клиент подделает IP и обойдёт лимиты."
+  - warning: "Префикс `X-` для новых заголовков стандарт с 2012 года не рекомендует (RFC 6648), но привычные `X-Request-ID` и `X-Forwarded-For` никуда не делись. Для нового заголовка лучше осмысленное имя без `X-`, как `Idempotency-Key` или `RateLimit-Remaining`."
+  - info: "Уточняющие вопросы интервьюера: почему `Authorization` нельзя логировать; зачем нужен `Vary`; как узнать реальный IP клиента за балансировщиком; какая разница между `Forwarded` (RFC 7239) и `X-Forwarded-For`."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc9110
+  - https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers
+  - https://www.w3.org/TR/trace-context/
