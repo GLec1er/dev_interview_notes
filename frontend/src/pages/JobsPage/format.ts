@@ -97,6 +97,9 @@ export const DEFAULT_FILTERS: JobFilters = {
   mobility: false,
   new_only: false,
   show_hidden: false,
+  view: 'all',
+  move_axis: '',
+  currency: '',
   sort: 'score',
 };
 
@@ -110,4 +113,6 @@ export const activeFilterCount = (f: JobFilters) =>
   Number(f.with_salary) +
   Number(f.mobility) +
   Number(f.new_only) +
-  Number(f.show_hidden);
+  Number(f.show_hidden) +
+  Number(!!f.move_axis) +
+  Number(!!f.currency);

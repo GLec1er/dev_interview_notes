@@ -3,15 +3,17 @@ import { Alert, Box, Button, Chip, Skeleton, Stack, TextField, Typography } from
 import { Add, DescriptionOutlined, UploadFileOutlined } from '@mui/icons-material';
 import { ConfirmDialog, EmptyState } from '../../components/ui';
 import { radius, useTokens } from '../../theme/tokens';
-import { useDeleteResume, useResumes, useSaveResume } from '../../queries/jobs';
+import { useDeleteResume, useImportResume, useResumes, useSaveResume } from '../../queries/jobs';
 import type { Resume } from '../../types/jobs';
 import { errorText } from '../BillingPage/format';
 import { fullDate } from './format';
 
 const MAX = 60_000;
+const PDF_MAX = 5 * 1024 * 1024;
 
 const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: Resume) => void; onCancel?: () => void }) => {
   const save = useSaveResume();
+  const pdf = useImportResume();
   const [title, setTitle] = useState(resume?.title ?? '');
   const [text, setText] = useState(resume?.text ?? '');
   const [fileError, setFileError] = useState('');
@@ -20,11 +22,26 @@ const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: R
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
-      setFileError('Поддерживаются .txt и .md. Из PDF или DOCX скопируйте текст и вставьте его в поле.');
+    setFileError('');
+    if (/\.pdf$/i.test(file.name)) {
+      if (file.size > PDF_MAX) {
+        setFileError('PDF больше 5 МБ');
+        return;
+      }
+      // Текст достаёт сервер; сохраняется только после проверки и «Сохранить»
+      pdf.mutate(file, {
+        onSuccess: (r) => {
+          setText(r.text);
+          if (!title.trim()) setTitle(r.title);
+        },
+        onError: (err) => setFileError(errorText(err, 'Не удалось прочитать PDF')),
+      });
       return;
     }
-    setFileError('');
+    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
+      setFileError('Поддерживаются PDF, .txt и .md. Из DOCX скопируйте текст и вставьте его в поле.');
+      return;
+    }
     const content = (await file.text()).slice(0, MAX);
     setText(content);
     if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, ''));
@@ -54,13 +71,14 @@ const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: R
         >
           Сохранить
         </Button>
-        <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />}>
-          Загрузить .txt / .md
-          <input type="file" hidden accept=".txt,.md,.markdown,text/plain,text/markdown" onChange={readFile} />
+        <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />} disabled={pdf.isPending}>
+          {pdf.isPending ? 'Читаем PDF…' : 'Загрузить PDF / .txt / .md'}
+          <input type="file" hidden accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown" onChange={readFile} />
         </Button>
         {onCancel && <Button onClick={onCancel}>Отмена</Button>}
       </Stack>
       {fileError && <Alert severity="info">{fileError}</Alert>}
+      {pdf.isSuccess && !fileError && <Alert severity="success">Текст из PDF ({pdf.data.pages} стр.) вставлен в поле — проверьте его и сохраните.</Alert>}
       {save.isError && <Alert severity="error">{errorText(save.error, 'Не удалось сохранить резюме')}</Alert>}
     </Stack>
   );

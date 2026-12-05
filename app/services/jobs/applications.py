@@ -18,6 +18,7 @@ from app.schemas.jobs import (
     ApplicationCreate,
     ApplicationOut,
     ApplicationUpdate,
+    JobMatch,
     QueueFill,
     QueueOut,
 )
@@ -62,7 +63,7 @@ async def _out(
             item.score = posting.score
             if resume is not None:
                 m = match(posting.skills, list(resume.skills))
-                item.match = {"percent": m.percent, "matched": m.matched, "missing": m.missing}  # type: ignore[assignment]
+                item.match = JobMatch(percent=m.percent, matched=m.matched, missing=m.missing)
         out.append(item)
     return out
 
@@ -147,6 +148,8 @@ async def create(session: AsyncSession, user: User, data: ApplicationCreate) -> 
         )
     row.resume_id = data.resume_id
     row.notes = data.notes
+    row.letter_subject = data.letter_subject
+    row.letter = data.letter
     if row.url_key in await _existing_keys(session, user):
         raise ConflictError("Эта вакансия уже в очереди или трекере")
     if data.stage == "queued":
@@ -180,6 +183,10 @@ async def update(
         row.next_contact_on = data.next_contact_on
     if data.notes is not None:
         row.notes = data.notes
+    if data.letter_subject is not None:
+        row.letter_subject = data.letter_subject
+    if data.letter is not None:
+        row.letter = data.letter
     await session.flush()
     await session.refresh(row)
     return (await _out(session, user, [row]))[0]
@@ -236,7 +243,7 @@ async def fill_queue(session: AsyncSession, user: User, data: QueueFill) -> Queu
     if free <= 0:
         raise ConflictError(f"Сегодня в очередь уже взято {limit} вакансий — это дневной лимит")
     resume = await primary_resume(session, user.id)
-    filters = FeedFilters(**data.model_dump())
+    filters = FeedFilters.from_query(data)
     taken = await _existing_keys(session, user)
     candidates = (
         await session.scalars(

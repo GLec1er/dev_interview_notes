@@ -34,6 +34,8 @@ from app.db.models.jobs import (
 )
 from app.schemas.jobs import (
     CompanyCount,
+    CurrencyCount,
+    FeedQuery,
     JobDetail,
     JobListItem,
     JobMatch,
@@ -65,7 +67,15 @@ class FeedFilters:
     companies: list[str] = field(default_factory=list)
     new_only: bool = False
     show_hidden: bool = False
+    view: str = "all"
+    move_axis: str | None = None
+    currency: str | None = None
     sort: str = "score"
+
+    @classmethod
+    def from_query(cls, data: FeedQuery, **extra: Any) -> "FeedFilters":
+        """Фильтры сохранённого поиска или «Добрать» — в фильтры ленты."""
+        return cls(**data.model_dump(), **extra)
 
 
 async def primary_resume(session: AsyncSession, user_id: UUID) -> Resume | None:
@@ -122,6 +132,14 @@ def _conditions(
         cond.append(JobPosting.company.in_(f.companies))
     if f.new_only:
         cond.append(JobPosting.first_seen_at >= utcnow() - timedelta(days=NEW_DAYS))
+    if f.view == "move":
+        cond.append(func.cardinality(JobPosting.move_axes) > 0)
+        if f.move_axis:
+            cond.append(literal(f.move_axis) == any_(JobPosting.move_axes))
+    elif f.view == "fx":
+        cond.append(func.cardinality(JobPosting.fx_currencies) > 0)
+        if f.currency:
+            cond.append(literal(f.currency) == any_(JobPosting.fx_currencies))
     if f.min_match and resume_skills is not None:
         cond.append(_match_percent(resume_skills) >= f.min_match)
     return cond
@@ -337,6 +355,16 @@ async def meta(session: AsyncSession, user: User) -> JobsMeta:
         .order_by(func.count().desc(), JobPosting.company)
     )
     companies = [CompanyCount(company=c, count=n) for c, n in rows]
+    currency = func.unnest(JobPosting.fx_currencies).label("currency")
+    inner = select(currency).where(open_jobs).subquery()
+    currencies = [
+        CurrencyCount(currency=c, count=n)
+        for c, n in await session.execute(
+            select(inner.c.currency, func.count())
+            .group_by(inner.c.currency)
+            .order_by(func.count().desc(), inner.c.currency)
+        )
+    ]
     last = await session.scalar(
         select(func.max(JobCollectionRun.finished_at)).where(JobCollectionRun.status == "succeeded")
     )
@@ -344,6 +372,7 @@ async def meta(session: AsyncSession, user: User) -> JobsMeta:
     return JobsMeta(
         total_open=sum(c.count for c in companies),
         companies=companies,
+        currencies=currencies,
         last_collected_at=last,
         has_resume=bool(has_resume),
     )

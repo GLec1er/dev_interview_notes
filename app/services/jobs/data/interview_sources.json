@@ -1,0 +1,89 @@
+{
+  "openai": {
+    "url": "https://openai.com/interview-guide/",
+    "scope": "Общий процесс, формат зависит от команды",
+    "stages": [
+      "Первичное знакомство с командой или рекрутером.",
+      "Оценка навыков: парное программирование, домашний проект или технический тест.",
+      "Финальные интервью с несколькими сотрудниками по специализации."
+    ]
+  },
+  "anthropic": {
+    "url": "https://www.anthropic.com/careers",
+    "scope": "Общий процесс технических ролей",
+    "stages": [
+      "Видеоинтервью в Google Meet.",
+      "Для технических ролей компания указывает живое программирование в Colab или CodeSignal.",
+      "Обсуждение опыта, мотивации и вопросов кандидата."
+    ]
+  },
+  "databricks": {
+    "url": "https://www.databricks.com/company/careers/engineering-at-databricks",
+    "scope": "Инженерные роли",
+    "stages": [
+      "Звонок с нанимающим менеджером.",
+      "Технический звонок.",
+      "Серия виртуальных интервью."
+    ]
+  },
+  "mistral.ai": {
+    "url": "https://mistral.ai/careers/",
+    "scope": "Science, Product и Engineering",
+    "stages": [
+      "Беседа с рекрутером или нанимающим менеджером.",
+      "Техническая оценка в формате, который зависит от роли.",
+      "Беседа о рабочих подходах и команде."
+    ]
+  },
+  "amazon": {
+    "url": "https://www.aboutamazon.com/news/workplace/amazon-job-interview-software-development-engineer-recruiter-tips",
+    "scope": "Software Development Engineer, конкретный набор этапов зависит от роли",
+    "stages": [
+      "Подготовка к техническим задачам и обсуждению инженерных решений.",
+      "Поведенческие вопросы по Leadership Principles."
+    ]
+  },
+  "microsoft": {
+    "url": "https://careers.microsoft.com/v2/global/en/hiring-tips/technical-interviewing.html",
+    "scope": "Технические роли, темы из официального руководства",
+    "stages": [
+      "Постановка задачи и проектирование решения.",
+      "Написание и тестирование кода.",
+      "Темы по специализации, включая проектирование систем для соответствующих ролей."
+    ]
+  },
+  "google": {
+    "url": "https://www.youtube.com/watch?v=6ZZX9iIgFo",
+    "scope": "Подготовка к coding interview от Life at Google",
+    "stages": [
+      "Объяснение решения во время программирования.",
+      "Алгоритмы, структуры данных, тестирование и проверка ошибок."
+    ]
+  },
+  "atlassian": {
+    "url": "https://www.atlassian.com/company/careers/resources/interviewing/engineering",
+    "scope": "Инженерные роли",
+    "stages": [
+      "Интервью по программированию.",
+      "Проектирование системы.",
+      "Беседа с менеджером и интервью о ценностях."
+    ]
+  },
+  "bytedance": {
+    "url": "https://joinbytedance.com/apply",
+    "scope": "Общий процесс; формат зависит от команды",
+    "stages": [
+      "Разбор заявки и приглашение на собеседование.",
+      "Интервью с командой, детали уточняет рекрутер.",
+      "Решение и предложение при успешном прохождении."
+    ]
+  },
+  "gitlab": {
+    "url": "https://handbook.gitlab.com/job-description-library/engineering/backend-engineer/",
+    "scope": "Backend Engineering, типичный процесс по официальному руководству. Порядок может меняться по специализации.",
+    "stages": [
+      "Техническое интервью с Backend Engineer.",
+      "Беседа с Backend Engineering Manager. Состав остальных интервью зависит от команды."
+    ]
+  }
+}
