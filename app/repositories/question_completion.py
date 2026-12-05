@@ -275,6 +275,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             select(
                 Category.id,
                 Category.name,
+                Category.slug,
                 func.count(Question.id).label("total_count"),
                 func.count(QuestionCompletion.id)
                 .filter(QuestionCompletion.level == PASSED)
@@ -299,7 +300,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                     QuestionCompletion.user_id == user.id,
                 ),
             )
-            .group_by(Category.id, Category.name)
+            .group_by(Category.id, Category.name, Category.slug)
             .order_by(Category.name, Category.id)
         )
         rows = (await self.session.execute(stmt)).all()
@@ -307,6 +308,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
             {
                 "category_id": str(category_id),
                 "category_name": name,
+                "category_slug": slug,
                 "completed_count": completed,
                 "partial_count": partial,
                 "failed_count": failed,
@@ -315,7 +317,7 @@ class QuestionCompletionRepository(BaseRepository[QuestionCompletion, dict, dict
                 "readiness": readiness(float(strength), total),
                 "due_count": due,
             }
-            for category_id, name, total, completed, partial, failed, strength, due in rows
+            for category_id, name, slug, total, completed, partial, failed, strength, due in rows
         ]
 
 

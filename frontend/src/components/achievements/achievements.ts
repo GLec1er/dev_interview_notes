@@ -153,7 +153,13 @@ export interface CompletionStatsLike {
 
 const GENERAL = 'Общие';
 
-export const generalBadges = (stats: CompletionStatsLike, roadmapsDone: number, roadmapsTotal: number): Badge[] => {
+/** Прогресс роадмапа для «Первопроходца»: сколько вопросов пройдено из скольких. */
+export interface RoadmapProgressLike {
+  done: number;
+  total: number;
+}
+
+export const generalBadges = (stats: CompletionStatsLike, roadmaps: RoadmapProgressLike[]): Badge[] => {
   const share = (p: number) => Math.ceil((stats.total * p) / 100);
   const steps: [number, string, BadgeTier][] = [
     [10, 'Новичок', 'milestone'],
@@ -193,7 +199,11 @@ export const generalBadges = (stats: CompletionStatsLike, roadmapsDone: number, 
       unlocked: doneN >= totalN,
     });
   }
-  if (roadmapsTotal > 0) {
+  // Прогресс — по роадмапу, где осталось меньше всего вопросов: «13/26» понятнее, чем «0/1»
+  const nonEmpty = roadmaps.filter((r) => r.total > 0);
+  if (nonEmpty.length > 0) {
+    const closest = [...nonEmpty].sort((a, b) => a.total - a.done - (b.total - b.done) || b.done / b.total - a.done / a.total)[0];
+    const finished = closest.done >= closest.total;
     badges.push({
       id: 'all:roadmap-finisher',
       title: 'Первопроходец',
@@ -201,13 +211,23 @@ export const generalBadges = (stats: CompletionStatsLike, roadmapsDone: number, 
       tier: 'gold',
       glyph: '★',
       group: GENERAL,
-      progress: Math.min(roadmapsDone, 1),
-      target: 1,
-      unlocked: roadmapsDone >= 1,
+      progress: Math.min(closest.done, closest.total),
+      target: closest.total,
+      unlocked: finished,
     });
   }
   return badges;
 };
+
+/**
+ * Ближайшие значки: ещё не полученные, у которых осталось меньше всего вопросов;
+ * при равенстве — где пройдена большая доля.
+ */
+export const nextBadges = (badges: Badge[], count = 3): Badge[] =>
+  badges
+    .filter((b) => !b.unlocked && b.target > 0)
+    .sort((a, b) => a.target - a.progress - (b.target - b.progress) || b.progress / b.target - a.progress / a.target)
+    .slice(0, count);
 
 // ---- какие значки пользователь уже видел (чтобы поздравить с новыми один раз) ----
 

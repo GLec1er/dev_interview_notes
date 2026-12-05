@@ -14,6 +14,8 @@ from app.db.models.question import Question
 from app.db.models.question_utils import QuestionAttempt, QuestionNote
 from app.repositories.question import visible_questions_clause
 from app.schemas.study import (
+    ActivityDay,
+    ActivityResponse,
     AttemptItem,
     NoteResponse,
     StreakResponse,
@@ -23,6 +25,8 @@ from app.services.spaced_repetition import REVIEW_TZ
 
 #: Сколько дней показывать в полоске активности.
 RECENT_DAYS = 14
+#: Окно аналитики профиля: 26 недель (тепловая карта и недельный график).
+ACTIVITY_DAYS = 182
 #: ИИ-проверка относится к оценке, если оценка поставлена не позже чем через столько после неё
 #: (проверка пишется до запроса к модели, оценка — сразу после ответа).
 AI_MATCH_WINDOW = timedelta(minutes=10)
@@ -126,6 +130,66 @@ async def set_daily_goal(session: AsyncSession, user: User, goal: int | None) ->
     await session.execute(update(User).where(User.id == user.id).values(daily_goal=goal))
     user.daily_goal = goal
     return await get_streak(session, user)
+
+
+# ==================== Аналитика профиля ====================
+
+
+async def get_activity(
+    session: AsyncSession, user: User, now: datetime | None = None
+) -> ActivityResponse:
+    """Оценки по дням за полгода, итоги за всё время и средний балл ИИ — три запроса."""
+    today = moscow_today(now)
+    since = today - timedelta(days=ACTIVITY_DAYS - 1)
+    day = func.date(func.timezone(REVIEW_TZ.key, QuestionAttempt.created_at)).label("day")
+    qid = QuestionAttempt.question_id
+    level = QuestionAttempt.level
+    rows = await session.execute(
+        select(
+            day,
+            func.count(qid.distinct()),
+            func.count(qid.distinct()).filter(level == "passed"),
+            func.count(qid.distinct()).filter(level == "partial"),
+            func.count(qid.distinct()).filter(level == "failed"),
+        )
+        .where(QuestionAttempt.user_id == user.id, day >= since)
+        .group_by(day)
+    )
+    by_day = {d: (n, p, pa, f) for d, n, p, pa, f in rows}
+
+    total, rated, active = (
+        await session.execute(
+            select(func.count(), func.count(qid.distinct()), func.count(day.distinct())).where(
+                QuestionAttempt.user_id == user.id
+            )
+        )
+    ).one()
+    reviews, avg = (
+        await session.execute(
+            select(func.count(), func.avg(AIReview.score)).where(
+                AIReview.user_id == user.id,
+                AIReview.kind == "answer",
+                AIReview.status == "completed",
+                AIReview.score.is_not(None),
+            )
+        )
+    ).one()
+
+    days = []
+    for i in range(ACTIVITY_DAYS):
+        d = since + timedelta(days=i)
+        n, p, pa, f = by_day.get(d, (0, 0, 0, 0))
+        days.append(ActivityDay(date=d, count=n, passed=p, partial=pa, failed=f))
+    created = user.created_at.astimezone(REVIEW_TZ).date() if user.created_at else today
+    return ActivityResponse(
+        days=days,
+        total_attempts=total,
+        rated_questions=rated,
+        active_days=active,
+        ai_reviews=reviews,
+        ai_avg_score=round(float(avg), 1) if avg is not None else None,
+        member_since=created,
+    )
 
 
 # ==================== История оценок ====================

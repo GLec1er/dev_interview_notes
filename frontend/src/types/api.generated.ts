@@ -172,6 +172,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Загрузить фото профиля
+         * @description JPEG, PNG или WebP до 256 КБ (тип определяется по содержимому). Клиент заранее ужимает фото до 320×320. avatar_url начинает указывать на загруженный файл
+         */
+        put: operations["upload_avatar_api_v1_auth_me_avatar_put"];
+        post?: never;
+        /**
+         * Удалить фото профиля
+         * @description Удаляет загруженное фото и очищает avatar_url — показываются инициалы
+         */
+        delete: operations["delete_avatar_api_v1_auth_me_avatar_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -330,6 +354,26 @@ export interface paths {
         };
         /** Get Home */
         get: operations["get_home_api_v1_home__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Activity
+         * @description Аналитика для профиля: оценки по дням за 26 недель, итоги за всё время и средний балл ИИ-проверок (день — по Москве)
+         */
+        get: operations["get_my_activity_api_v1_me_activity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1086,6 +1130,26 @@ export interface paths {
         patch: operations["patch_user_api_v1_users__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/users/{user_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Avatar
+         * @description Фото профиля: своё — любому пользователю, чужое — только админу
+         */
+        get: operations["get_avatar_api_v1_users__user_id__avatar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1312,6 +1376,69 @@ export interface components {
             /** Today Reviews */
             today_reviews: number;
         };
+        /** ActivityDay */
+        ActivityDay: {
+            /**
+             * Count
+             * @description Разных вопросов, оценённых в этот день
+             */
+            count: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Failed */
+            failed: number;
+            /** Partial */
+            partial: number;
+            /**
+             * Passed
+             * @description Из них с оценкой «Прошёл»
+             */
+            passed: number;
+        };
+        /**
+         * ActivityResponse
+         * @description Аналитика занятий для профиля. День — по Москве.
+         */
+        ActivityResponse: {
+            /**
+             * Active Days
+             * @description Дней с хотя бы одной оценкой за всё время
+             */
+            active_days: number;
+            /**
+             * Ai Avg Score
+             * @description Средний балл ИИ-проверок (0..10)
+             */
+            ai_avg_score: number | null;
+            /**
+             * Ai Reviews
+             * @description Завершённых ИИ-проверок с баллом
+             */
+            ai_reviews: number;
+            /**
+             * Days
+             * @description Последние 182 дня, от старых к сегодняшнему
+             */
+            days: components["schemas"]["ActivityDay"][];
+            /**
+             * Member Since
+             * Format: date
+             */
+            member_since: string;
+            /**
+             * Rated Questions
+             * @description Разных вопросов, оценённых хотя бы раз
+             */
+            rated_questions: number;
+            /**
+             * Total Attempts
+             * @description Всего оценок за всё время
+             */
+            total_attempts: number;
+        };
         /**
          * AnswerCreate
          * @description Схема для создания ответа.
@@ -1430,11 +1557,20 @@ export interface components {
              * @default пусто
              */
             message: string;
+            /** Page */
+            page?: string | null;
+            /** Rating */
+            rating?: number | null;
             /**
              * Subject
-             * @default пусто
+             * @default
              */
             subject: string;
+        };
+        /** Body_upload_avatar_api_v1_auth_me_avatar_put */
+        Body_upload_avatar_api_v1_auth_me_avatar_put: {
+            /** File */
+            file: string;
         };
         /**
          * CategoryCompletionStats
@@ -1445,6 +1581,8 @@ export interface components {
             category_id: string;
             /** Category Name */
             category_name: string;
+            /** Category Slug */
+            category_slug?: string | null;
             /** Completed Count */
             completed_count: number;
             /**
@@ -1965,7 +2103,7 @@ export interface components {
          * FeedbackType
          * @enum {string}
          */
-        FeedbackType: "suggestion" | "bug" | "general";
+        FeedbackType: "suggestion" | "bug" | "content" | "general";
         /**
          * FollowUpRequest
          * @description Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.
@@ -3453,6 +3591,59 @@ export interface operations {
             };
         };
     };
+    upload_avatar_api_v1_auth_me_avatar_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_avatar_api_v1_auth_me_avatar_put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMe"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_avatar_api_v1_auth_me_avatar_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMe"];
+                };
+            };
+        };
+    };
     refresh_token_api_v1_auth_refresh_post: {
         parameters: {
             query?: never;
@@ -3789,6 +3980,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeResponse"];
+                };
+            };
+        };
+    };
+    get_my_activity_api_v1_me_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityResponse"];
                 };
             };
         };
@@ -5395,6 +5606,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserAdminBase"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_avatar_api_v1_users__user_id__avatar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
                 };
             };
             /** @description Validation Error */

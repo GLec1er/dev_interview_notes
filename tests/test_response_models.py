@@ -4,6 +4,8 @@ from tests.helpers import iter_api_routes
 
 # Routes that legitimately return no body.
 NO_BODY_STATUSES = {204}
+# Routes that return raw bytes (images), not a serialized object.
+BINARY_ROUTES = {"/api/v1/users/{user_id}/avatar"}
 
 
 class ResponseModelGuard(unittest.TestCase):
@@ -12,7 +14,9 @@ class ResponseModelGuard(unittest.TestCase):
         missing = [
             f"{sorted(r.methods)} {r.path}"
             for r in iter_api_routes()
-            if r.response_model is None and r.status_code not in NO_BODY_STATUSES
+            if r.response_model is None
+            and r.status_code not in NO_BODY_STATUSES
+            and r.path not in BINARY_ROUTES
         ]
         self.assertEqual(missing, [], "routes without response_model")
 

@@ -66,3 +66,23 @@ class QuestionHistoryResponse(BaseModel):
     """Все засчитанные оценки вопроса пользователем, от первой к последней."""
 
     items: list[AttemptItem]
+
+
+class ActivityDay(BaseModel):
+    date: date
+    count: int = Field(description="Разных вопросов, оценённых в этот день")
+    passed: int = Field(description="Из них с оценкой «Прошёл»")
+    partial: int
+    failed: int
+
+
+class ActivityResponse(BaseModel):
+    """Аналитика занятий для профиля. День — по Москве."""
+
+    days: list[ActivityDay] = Field(description="Последние 182 дня, от старых к сегодняшнему")
+    total_attempts: int = Field(description="Всего оценок за всё время")
+    rated_questions: int = Field(description="Разных вопросов, оценённых хотя бы раз")
+    active_days: int = Field(description="Дней с хотя бы одной оценкой за всё время")
+    ai_reviews: int = Field(description="Завершённых ИИ-проверок с баллом")
+    ai_avg_score: float | None = Field(description="Средний балл ИИ-проверок (0..10)")
+    member_since: date

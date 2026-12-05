@@ -38,6 +38,7 @@ import { FeedbackDialog } from '../FeedbackDialog';
 import { Logo } from './Logo';
 import { PracticeMascot } from './PracticeMascot';
 import { NAV_ITEMS, getInitials } from './nav';
+import { avatarSrc } from '../../utils/avatar';
 
 export const AppHeader = () => {
   const { c, shadow } = useTokens();
@@ -160,7 +161,7 @@ export const AppHeader = () => {
                     '&:hover': { backgroundColor: alpha(c.text, 0.05), borderColor: c.borderStrong, color: c.text },
                   }}
                 >
-                  <Avatar src={user?.avatar_url} sx={avatarSx(28)}>
+                  <Avatar src={avatarSrc(user?.avatar_url)} sx={avatarSx(28)}>
                     {initials}
                   </Avatar>
                   <ExpandMore
@@ -234,7 +235,7 @@ export const AppHeader = () => {
             borderBottom: `1px solid ${c.border}`,
           }}
         >
-          <Avatar src={user?.avatar_url} sx={avatarSx(40)}>
+          <Avatar src={avatarSrc(user?.avatar_url)} sx={avatarSx(40)}>
             {initials}
           </Avatar>
           <Box sx={{ minWidth: 0 }}>
@@ -284,7 +285,7 @@ export const AppHeader = () => {
             alignItems="center"
             sx={{ px: 2, py: 2, background: `linear-gradient(135deg, ${c.accentSoft}, transparent 70%)`, borderBottom: `1px solid ${c.border}` }}
           >
-            <Avatar src={user?.avatar_url} sx={avatarSx(40)}>
+            <Avatar src={avatarSrc(user?.avatar_url)} sx={avatarSx(40)}>
               {initials}
             </Avatar>
             <Box sx={{ minWidth: 0 }}>

@@ -5,7 +5,7 @@ import { TIER_LABEL } from './achievements';
 import type { Badge } from './achievements';
 
 /** Плитка значка: медаль, название, условие и прогресс до получения. */
-export const BadgeTile = ({ badge }: { badge: Badge }) => {
+export const BadgeTile = ({ badge, showGroup = false }: { badge: Badge; showGroup?: boolean }) => {
   const { c } = useTokens();
   const percent = badge.target > 0 ? Math.min(100, (badge.progress / badge.target) * 100) : 0;
   return (
@@ -25,6 +25,11 @@ export const BadgeTile = ({ badge }: { badge: Badge }) => {
     >
       <BadgeMedal tier={badge.tier} glyph={badge.glyph} unlocked={badge.unlocked} size={48} />
       <Box sx={{ minWidth: 0, flex: 1 }}>
+        {showGroup && (
+          <Typography variant="caption" sx={{ display: 'block', color: c.textSubtle, lineHeight: 1.3, overflowWrap: 'anywhere' }}>
+            {badge.group}
+          </Typography>
+        )}
         <Typography variant="body2" sx={{ fontWeight: 700, overflowWrap: 'anywhere', lineHeight: 1.3 }}>
           {badge.title}
         </Typography>
@@ -56,13 +61,13 @@ export const BadgeTile = ({ badge }: { badge: Badge }) => {
 };
 
 /** Сетка значков. */
-export const BadgeGrid = ({ badges }: { badges: Badge[] }) => (
+export const BadgeGrid = ({ badges, showGroup = false }: { badges: Badge[]; showGroup?: boolean }) => (
   <Box
     role="list"
-    sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' } }}
+    sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))' }}
   >
     {badges.map((badge) => (
-      <BadgeTile key={badge.id} badge={badge} />
+      <BadgeTile key={badge.id} badge={badge} showGroup={showGroup} />
     ))}
   </Box>
 );

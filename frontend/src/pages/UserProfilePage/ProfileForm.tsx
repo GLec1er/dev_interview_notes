@@ -6,7 +6,6 @@ import type { User } from '../../types';
 export interface ProfileFormValues {
   firstName: string;
   lastName: string;
-  avatarUrl: string;
 }
 
 interface ProfileFormProps {
@@ -19,22 +18,17 @@ interface ProfileFormProps {
 export const ProfileForm = ({ user, isSaving, onSubmit, onReset }: ProfileFormProps) => {
   const [firstName, setFirstName] = useState(user.first_name || '');
   const [lastName, setLastName] = useState(user.last_name || '');
-  const [avatarUrl, setAvatarUrl] = useState(user.avatar_url || '');
 
-  const isDirty =
-    firstName !== (user.first_name || '') ||
-    lastName !== (user.last_name || '') ||
-    avatarUrl !== (user.avatar_url || '');
+  const isDirty = firstName !== (user.first_name || '') || lastName !== (user.last_name || '');
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    onSubmit({ firstName, lastName, avatarUrl });
+    onSubmit({ firstName, lastName });
   };
 
   const handleReset = () => {
     setFirstName(user.first_name || '');
     setLastName(user.last_name || '');
-    setAvatarUrl(user.avatar_url || '');
     onReset();
   };
 
@@ -63,26 +57,14 @@ export const ProfileForm = ({ user, isSaving, onSubmit, onReset }: ProfileFormPr
             required
           />
         </Grid>
-        <Grid size={12}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <TextField
             label="Email"
             value={user.email}
             fullWidth
-            helperText="Email нельзя изменить"
+            helperText="Email нельзя изменить. Фото меняется кнопкой с камерой в шапке профиля"
             slotProps={{ input: { readOnly: true } }}
             disabled
-          />
-        </Grid>
-        <Grid size={12}>
-          <TextField
-            label="Ссылка на аватар"
-            value={avatarUrl}
-            onChange={(e) => setAvatarUrl(e.target.value)}
-            disabled={isSaving}
-            placeholder="https://example.com/avatar.png"
-            helperText="Необязательно. Если поле пустое, вместо фото показываются инициалы."
-            fullWidth
-            slotProps={{ htmlInput: { inputMode: 'url' } }}
           />
         </Grid>
       </Grid>

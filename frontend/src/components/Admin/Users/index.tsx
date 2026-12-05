@@ -34,6 +34,7 @@ import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState, SearchInput, getInitials } from '../../ui';
 import { SectionHeader, StatusChip } from '../common';
 import { UserDialog, type UserFormData } from './UserDialog';
+import { avatarSrc } from '../../../utils/avatar';
 
 const COLUMNS = 6;
 
@@ -244,7 +245,7 @@ export const AdminUsers: React.FC = () => {
         <TableCell sx={{ minWidth: 260 }}>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
             <Avatar
-              src={user.avatar_url}
+              src={avatarSrc(user.avatar_url)}
               alt=""
               sx={{ width: 32, height: 32, backgroundColor: c.accentSoft, color: c.accent }}
             >
