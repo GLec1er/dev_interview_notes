@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import type { JobFilters } from '../../types/jobs';
 import { DEFAULT_FILTERS } from './format';
 
-const KEY = 'jobs.filters.v1';
+// v2: подбор (personal) и сортировка по совпадению по умолчанию
+const KEY = 'jobs.filters.v2';
 
 const read = (): JobFilters => {
   try {

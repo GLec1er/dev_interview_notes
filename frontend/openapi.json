@@ -2988,6 +2988,12 @@
             ],
             "title": "Move Axis"
           },
+          "personal": {
+            "default": false,
+            "description": "Применить ответы подбора (GET /jobs/profile) поверх остальных фильтров",
+            "title": "Personal",
+            "type": "boolean"
+          },
           "q": {
             "anyOf": [
               {
@@ -5201,6 +5207,158 @@
           "level"
         ],
         "title": "MasteryResponse",
+        "type": "object"
+      },
+      "MatchProfile": {
+        "description": "Ответы подбора: где, в каком формате и кем ищет работу пользователь.\n\nГеография — «или»: страна из списка, регион из списка (``remote`` — удалёнка откуда\nугодно). Формат и направления — «или» внутри себя и «и» между собой. Пустой список —\n«неважно».",
+        "properties": {
+          "countries": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Countries",
+            "type": "array"
+          },
+          "regions": {
+            "default": [],
+            "items": {
+              "enum": [
+                "us",
+                "eu",
+                "ca",
+                "cis",
+                "ru",
+                "ge",
+                "kz",
+                "am",
+                "cy",
+                "ae",
+                "vn",
+                "remote"
+              ],
+              "type": "string"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "roles": {
+            "default": [],
+            "items": {
+              "enum": [
+                "backend",
+                "platform",
+                "data",
+                "applied-ai"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "workplace": {
+            "default": [],
+            "items": {
+              "enum": [
+                "remote",
+                "hybrid",
+                "onsite"
+              ],
+              "type": "string"
+            },
+            "title": "Workplace",
+            "type": "array"
+          }
+        },
+        "title": "MatchProfile",
+        "type": "object"
+      },
+      "MatchProfileOut": {
+        "properties": {
+          "countries": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Countries",
+            "type": "array"
+          },
+          "onboarded": {
+            "description": "Пользователь прошёл или пропустил знакомство с разделом",
+            "title": "Onboarded",
+            "type": "boolean"
+          },
+          "regions": {
+            "default": [],
+            "items": {
+              "enum": [
+                "us",
+                "eu",
+                "ca",
+                "cis",
+                "ru",
+                "ge",
+                "kz",
+                "am",
+                "cy",
+                "ae",
+                "vn",
+                "remote"
+              ],
+              "type": "string"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "roles": {
+            "default": [],
+            "items": {
+              "enum": [
+                "backend",
+                "platform",
+                "data",
+                "applied-ai"
+              ],
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "workplace": {
+            "default": [],
+            "items": {
+              "enum": [
+                "remote",
+                "hybrid",
+                "onsite"
+              ],
+              "type": "string"
+            },
+            "title": "Workplace",
+            "type": "array"
+          }
+        },
+        "required": [
+          "onboarded",
+          "updated_at"
+        ],
+        "title": "MatchProfileOut",
         "type": "object"
       },
       "MfaCodeRequest": {
@@ -7578,6 +7736,12 @@
               }
             ],
             "title": "Move Axis"
+          },
+          "personal": {
+            "default": false,
+            "description": "Применить ответы подбора (GET /jobs/profile) поверх остальных фильтров",
+            "title": "Personal",
+            "type": "boolean"
           },
           "q": {
             "anyOf": [
@@ -13286,6 +13450,18 @@
             }
           },
           {
+            "description": "Применить ответы подбора пользователя (GET /jobs/profile)",
+            "in": "query",
+            "name": "personal",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Применить ответы подбора пользователя (GET /jobs/profile)",
+              "title": "Personal",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -13999,6 +14175,78 @@
           }
         ],
         "summary": "Update Preferences",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/profile": {
+      "get": {
+        "description": "Ответы подбора: страны и регионы, формат, направления. `onboarded=false` — пользователь ещё не проходил знакомство с разделом",
+        "operationId": "get_profile_api_v1_jobs_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Profile",
+        "tags": [
+          "Jobs"
+        ]
+      },
+      "put": {
+        "description": "Сохранить ответы подбора; лента применяет их при `personal=true`. Пустые ответы — «просто покажите вакансии»",
+        "operationId": "save_profile_api_v1_jobs_profile_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Save Profile",
         "tags": [
           "Jobs"
         ]

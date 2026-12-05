@@ -81,6 +81,17 @@ const application = (stage: Application['stage']): Application => ({
   match: null,
 });
 
+const EMPTY_PROFILE = { countries: [], regions: [], workplace: [], roles: [] };
+const resume: Resume = {
+  id: '31111111-2222-4333-8444-555555555555',
+  title: 'Backend EN',
+  text: 'Python, FastAPI, PostgreSQL',
+  skills: ['python', 'fastapi', 'postgresql'],
+  is_primary: true,
+  created_at: '2026-12-05T08:00:00Z',
+  updated_at: '2026-12-05T08:00:00Z',
+};
+
 const base = () => [
   http.get(`${BASE}/auth/me`, () => HttpResponse.json(admin)),
   http.get(`${BASE}/me/access`, () => HttpResponse.json(access)),
@@ -94,6 +105,7 @@ const base = () => [
     }),
   ),
   http.get(`${BASE}/jobs/searches`, () => HttpResponse.json([])),
+  http.get(`${BASE}/jobs/profile`, () => HttpResponse.json({ ...EMPTY_PROFILE, onboarded: true, updated_at: '2026-12-05T08:00:00Z' })),
   http.get(`${BASE}/jobs/preferences`, () =>
     HttpResponse.json({ auto_queue: false, search_id: null, last_auto_fill_on: null }),
   ),
@@ -211,6 +223,10 @@ describe('JobsPage', () => {
     renderRoutes('/jobs');
 
     const card = await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
+    // По умолчанию — подбор и сортировка по совпадению с резюме
+    expect(feedUrls[0]).toMatch(/personal=true/);
+    expect(feedUrls[0]).toMatch(/sort=match/);
+    expect(screen.getByRole('status', { name: 'Подбор' })).toHaveTextContent('Сверху — вакансии, которые лучше всего совпадают с вашим резюме.');
     expect(within(card).getByLabelText('score 62')).toBeInTheDocument();
     // Вся карточка ведёт на страницу вакансии через ссылку заголовка
     expect(within(card).getByRole('link', { name: job.title })).toHaveAttribute('href', `/jobs/postings/${job.id}`);
@@ -238,7 +254,9 @@ describe('JobsPage', () => {
     fireEvent.click(usa);
     await waitFor(() => expect(feedUrls.at(-1)).toMatch(/countries=GB&countries=US/));
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Регион' }));
+    // Редкие фильтры спрятаны в «Ещё фильтры»
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Регион' }));
     fireEvent.click(await screen.findByRole('option', { name: /Европа/ }));
     await waitFor(() => expect(feedUrls.at(-1)).toMatch(/regions=eu/));
   });
@@ -397,13 +415,14 @@ describe('JobsPage', () => {
     renderRoutes('/jobs');
     await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Для переезда' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё фильтры' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Для переезда' }));
     await waitFor(() => expect(feedUrls.at(-1)).toMatch(/view=move/));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Поддержка' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Визовая' }));
     await waitFor(() => expect(feedUrls.at(-1)).toMatch(/move_axis=visa/));
 
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Поиск' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Сохранённый поиск' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Валютная удалёнка' }));
     await waitFor(() => expect(feedUrls.at(-1)).toMatch(/view=fx/));
     expect(feedUrls.at(-1)).not.toMatch(/move_axis/);
@@ -417,7 +436,8 @@ describe('JobsPage', () => {
     await waitFor(() =>
       expect(saved).toMatchObject({
         name: 'Евро',
-        filters: { view: 'fx', currency: 'EUR', move_axis: null },
+        // готовый поиск — вся лента, без подбора
+        filters: { view: 'fx', currency: 'EUR', move_axis: null, personal: false },
       }),
     );
   });
@@ -540,5 +560,100 @@ describe('JobsPage', () => {
       '2',
     );
     expect(within(funnel).getAllByText('50% от пред.')).toHaveLength(2);
+  });
+
+  it('walks a new user through resume and questions to a picked feed, then resets the pick', async () => {
+    const feedUrls: string[] = [];
+    let profileBody: unknown = null;
+    let resumeBody: unknown = null;
+    server.use(
+      http.get(`${BASE}/jobs/profile`, () => HttpResponse.json({ ...EMPTY_PROFILE, onboarded: false, updated_at: null })),
+      ...base(),
+      http.put(`${BASE}/jobs/profile`, async ({ request }) => {
+        profileBody = await request.json();
+        return HttpResponse.json({ ...(profileBody as object), onboarded: true, updated_at: '2026-12-05T09:00:00Z' });
+      }),
+      http.get(`${BASE}/jobs/resumes`, () => HttpResponse.json(resumeBody ? [resume] : [])),
+      http.post(`${BASE}/jobs/resumes`, async ({ request }) => {
+        resumeBody = await request.json();
+        return HttpResponse.json(resume, { status: 201 });
+      }),
+      http.get(`${BASE}/jobs`, ({ request }) => {
+        feedUrls.push(request.url);
+        return HttpResponse.json(page([job]));
+      }),
+    );
+    renderRoutes('/jobs');
+
+    // Шаг 1: резюме
+    expect(await screen.findByText('Подберём вакансии под вас')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Очередь/ })).not.toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText('Название версии'), { target: { value: 'Backend EN' } });
+    fireEvent.change(screen.getByLabelText('Текст резюме'), { target: { value: 'Python, FastAPI, PostgreSQL' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(resumeBody).toEqual({ title: 'Backend EN', text: 'Python, FastAPI, PostgreSQL' }));
+
+    // Шаг 2: три вопроса, страна — с карты
+    const geo = await screen.findByRole('region', { name: 'Где вы хотите работать?' });
+    fireEvent.click(await within(geo).findByRole('button', { name: 'Великобритания · 1' }));
+    fireEvent.click(within(geo).getByRole('button', { name: 'Удалёнка из любой страны' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Удалённо' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Backend/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Показать вакансии' }));
+    await waitFor(() =>
+      expect(profileBody).toEqual({ regions: ['remote'], countries: ['GB'], workplace: ['remote'], roles: ['backend'] }),
+    );
+
+    // Лента с подбором: понятно, почему показано именно это
+    const banner = await screen.findByRole('status', { name: 'Подбор' });
+    expect(banner).toHaveTextContent('Подобрано под ваше резюме и ответы: Великобритания, удалёнка из любой страны · удалённо · Backend');
+    await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
+    expect(feedUrls.at(-1)).toMatch(/personal=true/);
+    expect(screen.getByRole('tab', { name: /Очередь/ })).toHaveTextContent('до 10 на сегодня');
+
+    // Сброс подбора одной кнопкой
+    fireEvent.click(within(banner).getByRole('button', { name: 'Сбросить подбор' }));
+    await waitFor(() => expect(feedUrls.at(-1)).not.toMatch(/personal/));
+    expect(screen.getByRole('status', { name: 'Подбор' })).toHaveTextContent('Показаны все вакансии');
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуть подбор' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/personal=true/));
+  });
+
+  it('lets a new user skip straight to the feed', async () => {
+    let profileBody: unknown = null;
+    server.use(
+      http.get(`${BASE}/jobs/profile`, () => HttpResponse.json({ ...EMPTY_PROFILE, onboarded: false, updated_at: null })),
+      ...base(),
+      http.put(`${BASE}/jobs/profile`, async ({ request }) => {
+        profileBody = await request.json();
+        return HttpResponse.json({ ...EMPTY_PROFILE, onboarded: true, updated_at: '2026-12-05T09:00:00Z' });
+      }),
+      http.get(`${BASE}/jobs/resumes`, () => HttpResponse.json([])),
+      http.get(`${BASE}/jobs`, () => HttpResponse.json(page([job]))),
+    );
+    renderRoutes('/jobs');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Просто покажите вакансии' }));
+    await waitFor(() => expect(profileBody).toEqual(EMPTY_PROFILE));
+    expect(await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Настроить подбор' })).toHaveAttribute('href', '/jobs/setup');
+  });
+
+  it('suggests the next step when the pick finds nothing', async () => {
+    server.use(
+      http.get(`${BASE}/jobs/profile`, () =>
+        HttpResponse.json({ ...EMPTY_PROFILE, countries: ['DE'], onboarded: true, updated_at: '2026-12-05T09:00:00Z' }),
+      ),
+      ...base(),
+      http.get(`${BASE}/jobs`, ({ request }) =>
+        HttpResponse.json(new URL(request.url).searchParams.get('personal') ? page([]) : page([job])),
+      ),
+    );
+    renderRoutes('/jobs');
+
+    expect(await screen.findByText('Под ваш подбор ничего не нашлось')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Изменить подбор' })[0]).toHaveAttribute('href', '/jobs/setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Показать все вакансии' }));
+    expect(await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' })).toBeInTheDocument();
   });
 });

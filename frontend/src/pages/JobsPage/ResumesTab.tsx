@@ -11,7 +11,8 @@ import { fullDate } from './format';
 const MAX = 60_000;
 const PDF_MAX = 5 * 1024 * 1024;
 
-const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: Resume) => void; onCancel?: () => void }) => {
+/** Загрузка PDF или текста и редактор версии; используется и в первом шаге подбора. */
+export const ResumeEditor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: Resume) => void; onCancel?: () => void }) => {
   const save = useSaveResume();
   const pdf = useImportResume();
   const [title, setTitle] = useState(resume?.title ?? '');
@@ -191,7 +192,7 @@ export const ResumesTab = () => {
             {resumes.length === 0 && (
               <EmptyState compact icon={<DescriptionOutlined />} title="Резюме ещё нет" description="Вставьте текст резюме — по нему считается совпадение навыков с вакансиями." />
             )}
-            <Editor onSaved={(r) => setSelected(r.id)} onCancel={resumes.length ? () => setSelected(null) : undefined} />
+            <ResumeEditor onSaved={(r) => setSelected(r.id)} onCancel={resumes.length ? () => setSelected(null) : undefined} />
           </>
         ) : (
           current && (
@@ -206,7 +207,7 @@ export const ResumesTab = () => {
                 )}
               </Stack>
               {/* key сбрасывает черновик при выборе другой версии или после сохранения */}
-              <Editor key={`${current.id}:${current.updated_at}`} resume={current} onSaved={() => undefined} />
+              <ResumeEditor key={`${current.id}:${current.updated_at}`} resume={current} onSaved={() => undefined} />
               <Stack direction="row" spacing={1}>
                 {!current.is_primary && (
                   <Button variant="outlined" disabled={save.isPending} onClick={() => save.mutate({ id: current.id, data: { is_primary: true } })}>

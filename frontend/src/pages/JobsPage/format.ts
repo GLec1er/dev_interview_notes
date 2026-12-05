@@ -1,5 +1,5 @@
 import type { Palette } from '../../theme/tokens';
-import type { Compensation, JobFilters, JobListItem, MobilityStatus, Region, RoleGroup, ScorePart, Stage, Workplace } from '../../types/jobs';
+import type { Compensation, JobFilters, JobListItem, MatchProfile, MobilityStatus, Region, RoleGroup, ScorePart, Stage, Workplace } from '../../types/jobs';
 
 export const REGIONS: { value: Region; label: string }[] = [
   { value: 'eu', label: 'Европа' },
@@ -31,6 +31,8 @@ export const ROLES: { value: RoleGroup; label: string }[] = [
   { value: 'applied-ai', label: 'Applied AI' },
 ];
 export const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label])) as Record<string, string>;
+/** Короткие названия направлений — для вопросов подбора и строки «Подобрано под…». */
+export const ROLE_SHORT: Record<RoleGroup, string> = { backend: 'Backend', platform: 'Platform', data: 'Data', 'applied-ai': 'Applied AI' };
 
 /** Этапы трекера VacPar; queued — очередь на сегодня. */
 export const STAGES: { value: Stage; label: string }[] = [
@@ -102,7 +104,9 @@ export const DEFAULT_FILTERS: JobFilters = {
   view: 'all',
   move_axis: '',
   currency: '',
-  sort: 'score',
+  // Без резюме сервер сортирует по score
+  sort: 'match',
+  personal: true,
 };
 
 export const activeFilterCount = (f: JobFilters) =>
@@ -119,6 +123,22 @@ export const activeFilterCount = (f: JobFilters) =>
   Number(f.show_hidden) +
   Number(!!f.move_axis) +
   Number(!!f.currency);
+
+export const isProfileEmpty = (p: MatchProfile) =>
+  !p.countries.length && !p.regions.length && !p.workplace.length && !p.roles.length;
+
+/** «Германия, Нидерланды · удалённо · Backend» — ответы подбора одной строкой. */
+export const profileSummary = (p: MatchProfile): string => {
+  const regions = p.regions;
+  const geo = [
+    ...p.countries.map(countryName),
+    ...regions.filter((r) => r !== 'remote').map((r) => REGION_LABEL[r] ?? r),
+    ...(regions.includes('remote') ? ['удалёнка из любой страны'] : []),
+  ];
+  const places = p.workplace.map((w) => (WORKPLACE_LABEL[w] ?? w).toLowerCase());
+  const roles = p.roles.map((r) => ROLE_SHORT[r] ?? r);
+  return [geo.join(', '), places.join(' или '), roles.join(', ')].filter(Boolean).join(' · ');
+};
 
 let names: Intl.DisplayNames | null = null;
 // Intl даёт «Соединенные Штаты» — привычнее коротко

@@ -1269,6 +1269,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Profile
+         * @description Ответы подбора: страны и регионы, формат, направления. `onboarded=false` — пользователь ещё не проходил знакомство с разделом
+         */
+        get: operations["get_profile_api_v1_jobs_profile_get"];
+        /**
+         * Save Profile
+         * @description Сохранить ответы подбора; лента применяет их при `personal=true`. Пустые ответы — «просто покажите вакансии»
+         */
+        put: operations["save_profile_api_v1_jobs_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/queue": {
         parameters: {
             query?: never;
@@ -3744,6 +3768,12 @@ export interface components {
             mobility: boolean;
             /** Move Axis */
             move_axis?: ("visa" | "relocation") | null;
+            /**
+             * Personal
+             * @description Применить ответы подбора (GET /jobs/profile) поверх остальных фильтров
+             * @default false
+             */
+            personal: boolean;
             /** Q */
             q?: string | null;
             /**
@@ -4532,6 +4562,66 @@ export interface components {
              * Format: uuid
              */
             question_id: string;
+        };
+        /**
+         * MatchProfile
+         * @description Ответы подбора: где, в каком формате и кем ищет работу пользователь.
+         *
+         *     География — «или»: страна из списка, регион из списка (``remote`` — удалёнка откуда
+         *     угодно). Формат и направления — «или» внутри себя и «и» между собой. Пустой список —
+         *     «неважно».
+         */
+        MatchProfile: {
+            /**
+             * Countries
+             * @default []
+             */
+            countries: string[];
+            /**
+             * Regions
+             * @default []
+             */
+            regions: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+            /**
+             * Roles
+             * @default []
+             */
+            roles: ("backend" | "platform" | "data" | "applied-ai")[];
+            /**
+             * Workplace
+             * @default []
+             */
+            workplace: ("remote" | "hybrid" | "onsite")[];
+        };
+        /** MatchProfileOut */
+        MatchProfileOut: {
+            /**
+             * Countries
+             * @default []
+             */
+            countries: string[];
+            /**
+             * Onboarded
+             * @description Пользователь прошёл или пропустил знакомство с разделом
+             */
+            onboarded: boolean;
+            /**
+             * Regions
+             * @default []
+             */
+            regions: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+            /**
+             * Roles
+             * @default []
+             */
+            roles: ("backend" | "platform" | "data" | "applied-ai")[];
+            /** Updated At */
+            updated_at: string | null;
+            /**
+             * Workplace
+             * @default []
+             */
+            workplace: ("remote" | "hybrid" | "onsite")[];
         };
         /** MfaCodeRequest */
         MfaCodeRequest: {
@@ -5538,6 +5628,12 @@ export interface components {
             mobility: boolean;
             /** Move Axis */
             move_axis?: ("visa" | "relocation") | null;
+            /**
+             * Personal
+             * @description Применить ответы подбора (GET /jobs/profile) поверх остальных фильтров
+             * @default false
+             */
+            personal: boolean;
             /** Q */
             q?: string | null;
             /**
@@ -8488,6 +8584,8 @@ export interface operations {
                 /** @description Для view=fx */
                 currency?: string | null;
                 sort?: "score" | "new" | "match";
+                /** @description Применить ответы подбора пользователя (GET /jobs/profile) */
+                personal?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -8930,6 +9028,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_profile_api_v1_jobs_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchProfileOut"];
+                };
+            };
+        };
+    };
+    save_profile_api_v1_jobs_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MatchProfile"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchProfileOut"];
                 };
             };
             /** @description Validation Error */

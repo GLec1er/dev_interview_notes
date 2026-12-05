@@ -42,10 +42,12 @@ from app.schemas.jobs import (
     JobMatch,
     JobPage,
     JobsMeta,
+    MatchProfile,
     Mobility,
     ResumeMatch,
     ScorePart,
 )
+from app.services.jobs import profile as match_profile
 from app.services.jobs.analysis import score_parts
 from app.services.jobs.skills import match
 
@@ -75,6 +77,9 @@ class FeedFilters:
     move_axis: str | None = None
     currency: str | None = None
     sort: str = "score"
+    personal: bool = False
+    # Ответы подбора, подставляются with_profile() при personal=True
+    profile: MatchProfile | None = None
 
     @classmethod
     def from_query(cls, data: FeedQuery, **extra: Any) -> "FeedFilters":
@@ -86,6 +91,33 @@ async def primary_resume(session: AsyncSession, user_id: UUID) -> Resume | None:
     return await session.scalar(
         select(Resume).where(Resume.user_id == user_id, Resume.is_primary.is_(True))
     )
+
+
+async def with_profile(session: AsyncSession, user: User, f: FeedFilters) -> FeedFilters:
+    """Подставляет ответы подбора пользователя, если лента их просит (personal=True)."""
+    if not f.personal:
+        return f
+    return replace(f, profile=await match_profile.load(session, user))
+
+
+def _profile_conditions(p: MatchProfile) -> list[ColumnElement[Any]]:
+    """География — «или» по странам и регионам; формат и направления — как фильтры ленты."""
+    cond: list[ColumnElement[Any]] = []
+    geo: list[ColumnElement[Any]] = []
+    if p.countries:
+        geo.append(JobPosting.countries.overlap(literal(p.countries, ARRAY(String))))
+    if p.regions:
+        geo.append(JobPosting.regions.overlap(literal(p.regions, ARRAY(String))))
+    if geo:
+        cond.append(or_(*geo))
+    if p.workplace:
+        places = [JobPosting.workplace.in_(p.workplace)]
+        if "remote" in p.workplace:
+            places.append(JobPosting.remote.is_(True))
+        cond.append(or_(*places))
+    if p.roles:
+        cond.append(JobPosting.role_group.in_(p.roles))
+    return cond
 
 
 def _match_percent(resume_skills: list[str]) -> ColumnElement[Any]:
@@ -148,6 +180,8 @@ def _conditions(
             cond.append(literal(f.currency) == any_(JobPosting.fx_currencies))
     if f.min_match and resume_skills is not None:
         cond.append(_match_percent(resume_skills) >= f.min_match)
+    if f.profile is not None:
+        cond.extend(_profile_conditions(f.profile))
     return cond
 
 
@@ -247,6 +281,7 @@ async def _hidden_ids(session: AsyncSession, user_id: UUID, posting_ids: list[UU
 async def list_jobs(
     session: AsyncSession, user: User, f: FeedFilters, *, limit: int, offset: int
 ) -> JobPage:
+    f = await with_profile(session, user, f)
     resume = await primary_resume(session, user.id)
     resume_skills = list(resume.skills) if resume else None
     cond = _conditions(f, user.id, resume_skills)

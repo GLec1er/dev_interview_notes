@@ -107,6 +107,8 @@ MATRIX = {
     # Вакансии: пока режим «только админ», пользователь получает 404 (раздел скрыт)
     ("GET", "/api/v1/jobs"): (401, 404, 200),
     ("GET", "/api/v1/jobs/meta"): (401, 404, 200),
+    ("GET", "/api/v1/jobs/profile"): (401, 404, 200),
+    ("PUT", "/api/v1/jobs/profile"): (401, 404, 200),
     ("GET", "/api/v1/jobs/postings/{posting_id}"): (401, 404, 404),
     ("POST", "/api/v1/jobs/postings/{posting_id}/hide"): (401, 404, 404),
     ("DELETE", "/api/v1/jobs/postings/{posting_id}/hide"): (401, 404, 204),
