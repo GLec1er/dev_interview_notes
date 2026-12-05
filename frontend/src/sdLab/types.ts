@@ -1,9 +1,11 @@
 /**
  * Типы System Design симулятора: глава (`window.LAB` в public/sd-lab/chN/chN.js), граф на карте и результат движка.
  *
- * Главы пока остаются JS-файлами (данные с функциями: derive, model, rules, check), поэтому их типы описывают то,
- * на что опирается движок; у главы и у блоков бывают и свои поля — для них оставлены индексные сигнатуры.
+ * Главы — данные с функциями (derive, model, rules, check); src/sdLab/chapters/chN.ts пока без проверки типов,
+ * поэтому типы описывают то, на что опираются движок и интерфейс; у главы и у блоков бывают и свои поля —
+ * для них оставлены индексные сигнатуры.
  */
+import type { LabKit } from './kit';
 
 /** Тип блока (ключ в `lab.blocks`). Шаг цепочки потока может принимать любой из нескольких типов. */
 export type BlockType = string;
@@ -167,7 +169,7 @@ export interface NodeState {
   minRepWhy?: string;
   limitWhy?: string;
   needWhy?: string;
-  why?: { kind: 'off' | 'dup' | 'useless'; text: string };
+  why?: IdleWhy;
   /** Через блок идут только необязательные (фоновые) потоки. */
   bg?: boolean;
   [key: string]: unknown;
@@ -234,7 +236,48 @@ export interface Analysis {
   m: Metrics;
 }
 
-/** Глава симулятора (`window.LAB`). Поля интерфейса шагов (requirements, estimate, api, summary…) движок не читает. */
+/** Почему через блок не идёт ни один поток: off — не подключён, dup — такой блок уже работает, useless — не участвует в главе. */
+export interface IdleWhy {
+  kind: 'off' | 'dup' | 'useless';
+  text: string;
+}
+
+export interface AddBlockResult {
+  graph: Graph;
+  /** id добавленного блока. */
+  id: string;
+  /** Типы блоков, которые пришли вместе с ним (def.bring). */
+  brought: BlockType[];
+  /** Стрелки, которые он заменил (def.drop). */
+  dropped: Edge[];
+}
+
+export interface SizeResult {
+  cfg: Cfg;
+  r: Analysis;
+  /** Блок и те, кого он кормит, загружены не больше TARGET. */
+  ok: boolean;
+}
+
+export interface Blocker {
+  name: string;
+  util: number;
+  limit?: string;
+  need?: string;
+}
+
+export interface AdaptResult {
+  graph: Graph;
+  r: Analysis;
+  /** Расчёт эталона из книги без изменений. */
+  before: Analysis;
+  changes: string[];
+  original: boolean;
+  ok: boolean;
+  blockers: Blocker[];
+}
+
+/** Глава симулятора (`window.LAB`). Поля интерфейса шагов (requirements, estimate, api, summary…) описаны в ui/labTypes.ts. */
 export interface Lab {
   id: string;
   n: number;
@@ -252,4 +295,13 @@ export interface Lab {
   /** Кэш осмысленных стрелок (linkPairs). */
   _pairs?: Set<string>;
   [key: string]: unknown;
+}
+
+/**
+ * Аргумент главы (src/sdLab/chapters/chN.ts): то, что в iframe-версии глава брала из `window`.
+ * LAB — сама глава: summary.script и estimate ссылаются на неё через `g.LAB`; loadChapter кладёт её сюда после создания.
+ */
+export interface ChapterScope {
+  LabKit: typeof LabKit;
+  LAB?: Lab;
 }

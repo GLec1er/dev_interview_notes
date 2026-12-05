@@ -20,4 +20,15 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Главы симулятора переведены из public/sd-lab скриптом (scripts/sd-lab-port.mjs) без правок тела:
+    // @ts-nocheck до постепенной типизации, а неиспользуемые переменные исходника уйдут вместе с ней.
+    // Проверки глав перенесены из sd-lab-tests тем же способом (src/sdLab/__tests__/chN.test.ts).
+    files: ['src/sdLab/chapters/ch*.ts', 'src/sdLab/__tests__/ch*.test.ts'],
+    rules: {
+      '@typescript-eslint/ban-ts-comment': 'off',
+      '@typescript-eslint/no-unused-vars': 'off',
+      'prefer-const': 'off',
+    },
+  },
 ])
