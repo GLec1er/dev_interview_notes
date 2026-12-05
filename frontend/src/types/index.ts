@@ -416,3 +416,101 @@ export interface AIReviewStatus {
   daily_limit: number;
   used_today: number;
 }
+
+// ==================== Собеседование «как в компании на грейд» ====================
+
+export type MockGrade = 'junior' | 'middle' | 'senior';
+export type TimerMode = 'off' | 'soft' | 'strict';
+export type MockVerdict = 'pass' | 'borderline' | 'fail';
+
+export interface MockPreview {
+  preset: { grade: MockGrade; questions: number; minutes: number; question_minutes: number; pass_score: number };
+  total: number;
+  company_count: number;
+  bank_count: number;
+  behavioral: boolean;
+  company_questions_total: number;
+}
+
+export interface MockQuestion {
+  question_id: string;
+  position: number;
+  source: 'company' | 'bank';
+  title: string;
+  slug: string;
+  difficulty: string;
+  category: string | null;
+  topic: string;
+  review_id: string | null;
+  score: number | null;
+  main_score: number | null;
+  follow_ups: { question: string; score: number; skipped: boolean }[];
+  self_mark: 'knew' | 'partial' | 'missed' | null;
+  self_assessed: boolean;
+  answered: boolean;
+  revealed: boolean;
+  seconds_spent: number;
+  overtime: boolean;
+  gaps: string[];
+}
+
+export interface MockInterview {
+  id: string;
+  company_id: string;
+  company_name: string;
+  grade: MockGrade;
+  timer_mode: TimerMode;
+  follow_ups: boolean;
+  question_seconds: number;
+  total_seconds: number;
+  extra_seconds: number;
+  started_at: string;
+  finished_at: string | null;
+  questions: MockQuestion[];
+}
+
+export interface MockAnswerUpdate {
+  review_id: string | null;
+  score: number | null;
+  self_mark: 'knew' | 'partial' | 'missed' | null;
+  answered: boolean;
+  revealed: boolean;
+  seconds_spent: number;
+  overtime: boolean;
+  gaps: string[];
+}
+
+export interface MockTopic {
+  topic: string;
+  average: number;
+  count: number;
+}
+
+export interface MockReport {
+  interview: MockInterview;
+  verdict: MockVerdict;
+  pass_score: number;
+  average: number;
+  answered: number;
+  scored: number;
+  self_assessed: number;
+  duration_seconds: number;
+  time_limit_seconds: number;
+  overtime_questions: number;
+  company_count: number;
+  bank_count: number;
+  weak_topics: MockTopic[];
+  strong_topics: MockTopic[];
+  to_repeat: MockQuestion[];
+}
+
+export interface MockSummary {
+  id: string;
+  grade: MockGrade;
+  started_at: string;
+  finished_at: string | null;
+  total: number;
+  answered: number;
+  average: number;
+  verdict: MockVerdict;
+}

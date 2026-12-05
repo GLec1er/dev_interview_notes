@@ -174,6 +174,8 @@ interface AnswerPanelProps {
   placeholder?: string;
   /** Уточняющие вопросы ИИ после проверки (выключаются в настройках собеседования). */
   followUps?: boolean;
+  /** Строгий таймер: время вышло — поле закрывается, ответ сдаётся на проверку как есть. */
+  timeUp?: boolean;
 }
 
 /**
@@ -194,6 +196,7 @@ export const AnswerPanel = ({
   label = 'Ваш ответ',
   placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
   followUps = false,
+  timeUp = false,
 }: AnswerPanelProps) => {
   const { c } = useTokens();
   const masteryColor = useMasteryColor();
@@ -272,6 +275,15 @@ export const AnswerPanel = ({
     );
   };
 
+  // Строгий таймер: время вышло — сдаём то, что написано, один раз
+  const autoSubmitted = useRef(false);
+  useEffect(() => {
+    if (!timeUp || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    if (speech.listening) speech.stop();
+    if (canCheck && !result?.review) runCheck();
+  }, [timeUp]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** После оценки эталон — разбор ошибок; до неё — подсказка, и вопрос не засчитывается. */
   const reveal = () => {
     setConfirmReveal(false);
@@ -297,9 +309,9 @@ export const AnswerPanel = ({
         fullWidth
         value={answer}
         onChange={(e) => onChange({ answer: e.target.value })}
+        slotProps={{ input: { readOnly: timeUp }, formHelperText: { sx: { textAlign: 'right', mx: 0 } } }}
         error={answer.length > ANSWER_MAX}
-        helperText={`${answer.length} / ${ANSWER_MAX}${answer.length > ANSWER_MAX ? ' — сократите ответ' : ''}`}
-        slotProps={{ formHelperText: { sx: { textAlign: 'right', mx: 0 } } }}
+        helperText={timeUp ? 'Время на вопрос вышло: ответ сдан как есть' : `${answer.length} / ${ANSWER_MAX}${answer.length > ANSWER_MAX ? ' — сократите ответ' : ''}`}
       />
       {speech.listening && (
         <Stack direction="row" spacing={1} alignItems="center" role="status" sx={{ mt: 0.5, color: c.textMuted }}>
@@ -346,7 +358,7 @@ export const AnswerPanel = ({
               variant="outlined"
               color={speech.listening ? 'error' : 'primary'}
               onClick={speech.listening ? speech.stop : speech.start}
-              disabled={!speech.supported || review.isPending || revealed}
+              disabled={!speech.supported || review.isPending || revealed || timeUp}
               startIcon={speech.listening ? <StopIcon /> : <MicIcon />}
               aria-pressed={speech.listening}
               sx={{ width: { xs: '100%', sm: 'auto' } }}
