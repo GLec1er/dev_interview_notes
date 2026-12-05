@@ -2339,6 +2339,14 @@
           "difficulty": {
             "$ref": "#/components/schemas/DifficultyQuestionLevel"
           },
+          "hints": {
+            "description": "Подсказки перед эталоном",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",

@@ -1,4 +1,5 @@
 """Лестница подсказок: hints в YAML, импорт, карточка вопроса, потолок оценки, учёт в истории."""
+# ruff: noqa: F811 — фикстуры ai_on и provider импортированы из test_ai_review
 
 import json
 import textwrap
@@ -22,7 +23,9 @@ from tests.test_ai_review import (  # noqa: F401 — фикстуры ai_on и p
 from tests.test_content_import import make_catalog
 
 HINT_1 = "С какой стороны интерпретатор держит блокировку и когда её отпускает?"
-HINT_2 = "1. Зачем нужен GIL.\n2. Когда поток отпускает его.\n3. Что это значит для CPU- и IO-задач."
+HINT_2 = (
+    "1. Зачем нужен GIL.\n2. Когда поток отпускает его.\n3. Что это значит для CPU- и IO-задач."
+)
 
 # ==================== Правило ====================
 
@@ -105,7 +108,9 @@ async def test_mastery_with_two_hints_counts_as_partial_and_logs_hints(user_clie
         select(QuestionCompletion).where(QuestionCompletion.question_id == q.id)
     )
     assert completion_row.level == "partial"
-    attempt = await session.scalar(select(QuestionAttempt).where(QuestionAttempt.question_id == q.id))
+    attempt = await session.scalar(
+        select(QuestionAttempt).where(QuestionAttempt.question_id == q.id)
+    )
     assert (attempt.level, attempt.hints_used) == ("partial", 2)
 
 
@@ -116,7 +121,9 @@ async def test_mastery_with_one_hint_still_passes(user_client, session):
         f"/api/v1/questions/{q.id}/mastery", json={"level": "passed", "hints": 1}
     )
     assert r.json()["level"] == "passed"
-    attempt = await session.scalar(select(QuestionAttempt).where(QuestionAttempt.question_id == q.id))
+    attempt = await session.scalar(
+        select(QuestionAttempt).where(QuestionAttempt.question_id == q.id)
+    )
     assert attempt.hints_used == 1
 
 
@@ -162,3 +169,15 @@ async def test_ai_review_without_hints_keeps_score(ai_on, provider, user_client,
     assert (body["score"], body["raw_score"], body["hints"]) == (9, 9, 0)
     data = json.loads(json.loads(provider.calls[0].content)["messages"][1]["content"])
     assert data["hints_taken"] == []
+
+
+async def test_interview_list_with_content_carries_hints(user_client, session):
+    """Собеседование берёт вопросы списком ?include=content: подсказки нужны и там (шкала, лестница)."""
+    cat = await make_category(session)
+    q = await make_question(session, cat, hints=[HINT_1, HINT_2])
+    await session.commit()
+    body = (await user_client.get("/api/v1/questions/", params={"include": "content"})).json()
+    item = next(i for i in body["items"] if i["id"] == str(q.id))
+    assert item["hints"] == [HINT_1, HINT_2]
+    plain = (await user_client.get("/api/v1/questions/")).json()
+    assert "hints" not in next(i for i in plain["items"] if i["id"] == str(q.id))

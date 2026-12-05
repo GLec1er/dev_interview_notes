@@ -2172,6 +2172,11 @@ export interface components {
             created_at?: string | null;
             difficulty: components["schemas"]["DifficultyQuestionLevel"];
             /**
+             * Hints
+             * @description Подсказки перед эталоном
+             */
+            hints?: string[];
+            /**
              * Id
              * Format: uuid
              */
