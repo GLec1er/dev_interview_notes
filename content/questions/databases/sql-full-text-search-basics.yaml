@@ -79,3 +79,54 @@ sources:
 - https://www.postgresql.org/docs/15/textsearch-intro.html
 - https://www.postgresql.org/docs/15/textsearch-controls.html
 - https://www.postgresql.org/docs/15/textsearch-tables.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE docs (
+      id   int  PRIMARY KEY,
+      body text NOT NULL
+    );
+  columns: [q, id]
+  starter: |
+    -- Три выборки, каждая строка результата — (название выборки, id документа):
+    --   'q1' — есть слово database и хотя бы одно из index или query, в любой словоформе
+    --          (английская конфигурация полнотекстового поиска);
+    --   'q2' — есть оба слова quick и run в любой словоформе (английская конфигурация);
+    --   'q3' — поиск слова database в конфигурации simple, без стемминга.
+    SELECT 'q1' AS q, id FROM docs
+    WHERE to_tsvector('simple', body) @@ to_tsquery('simple', 'database & (index | query)')
+    UNION ALL
+    SELECT 'q2', id FROM docs
+    WHERE to_tsvector('simple', body) @@ plainto_tsquery('simple', 'quick run')
+    UNION ALL
+    SELECT 'q3', id FROM docs
+    WHERE to_tsvector('simple', body) @@ plainto_tsquery('simple', 'database');
+  solution: |
+    SELECT 'q1' AS q, id FROM docs
+    WHERE to_tsvector('english', body)
+          @@ to_tsquery('english', 'database & (index | query)')
+    UNION ALL
+    SELECT 'q2', id FROM docs
+    WHERE to_tsvector('english', body) @@ plainto_tsquery('english', 'quick run')
+    UNION ALL
+    SELECT 'q3', id FROM docs
+    WHERE to_tsvector('simple', body) @@ plainto_tsquery('simple', 'database');
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO docs VALUES
+        (1, 'Running quickly through the databases'),
+        (2, 'A database index speeds up queries'),
+        (3, 'Quick brown fox'),
+        (4, 'Indexes and queries: tuning databases');
+    expected: [[q1, 2], [q1, 4], [q2, 1], [q3, 2]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO docs VALUES
+        (1, 'Queried the Database'), (2, 'indexing databases quickly'),
+        (3, 'DATABASE'), (4, 'She runs quick tests');
+    expected: [[q1, 1], [q1, 2], [q2, 4], [q3, 1], [q3, 3]]
+  - setup: |
+      INSERT INTO docs VALUES (1, 'databaseindex query'), (2, 'run, quick!');
+    expected: [[q2, 2]]

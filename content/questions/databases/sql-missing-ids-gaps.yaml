@@ -75,3 +75,43 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-sequence.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE docs (id int);
+  columns: [gap_from, gap_to]
+  starter: |
+    -- Диапазоны пропущенных номеров между соседними существующими id:
+    -- gap_from — первый пропущенный номер, gap_to — последний (включительно).
+    -- Номера могут повторяться, бывают NULL (их не учитываем).
+    -- Пропуски до наименьшего и после наибольшего id не ищем. Порядок строк не важен.
+    SELECT id + 1 AS gap_from, next_id - 1 AS gap_to
+    FROM (
+      SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM docs
+    ) t
+    WHERE next_id <> id + 1;
+  solution: |
+    SELECT id + 1 AS gap_from, next_id - 1 AS gap_to
+    FROM (
+      SELECT id, lead(id) OVER (ORDER BY id) AS next_id FROM docs
+    ) t
+    WHERE next_id - id > 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO docs VALUES (1), (2), (3), (7), (8), (8), (12);
+    expected: [[4, 6], [9, 11]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO docs VALUES (5), (6), (7);
+    expected: []
+  - setup: |
+      INSERT INTO docs VALUES (3), (1), (-2);
+    expected: [[-1, 0], [2, 2]]
+  - setup: |
+      INSERT INTO docs VALUES (NULL), (10), (10), (13), (NULL);
+    expected: [[11, 12]]
+  - setup: |
+      INSERT INTO docs VALUES (42);
+    expected: []

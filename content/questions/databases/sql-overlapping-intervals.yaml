@@ -62,3 +62,52 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/rangetypes.html
 - https://www.postgresql.org/docs/15/btree-gist.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE bookings (
+      id        int PRIMARY KEY,
+      room      int NOT NULL,
+      check_in  date NOT NULL,
+      check_out date NOT NULL CHECK (check_out > check_in)
+    );
+  columns: [booking_a, booking_b, room]
+  starter: |
+    -- Пары броней одного номера, которые пересекаются по времени.
+    -- Бронь занимает [check_in, check_out): день выезда свободен, касание — не пересечение.
+    -- Каждая пара один раз: booking_a < booking_b; бронь с собой не сравнивать.
+    SELECT a.id AS booking_a, b.id AS booking_b, a.room
+    FROM bookings a
+    JOIN bookings b ON b.room = a.room AND b.id > a.id
+     AND a.check_in <= b.check_out AND b.check_in <= a.check_out;
+  solution: |
+    SELECT a.id AS booking_a, b.id AS booking_b, a.room
+    FROM bookings a
+    JOIN bookings b ON b.room = a.room AND b.id > a.id
+     AND a.check_in < b.check_out AND b.check_in < a.check_out;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO bookings VALUES
+        (1, 101, '2024-05-01', '2024-05-05'), (2, 101, '2024-05-04', '2024-05-08'),
+        (3, 101, '2024-05-08', '2024-05-10'), (4, 102, '2024-05-02', '2024-05-06'),
+        (5, 101, '2024-05-02', '2024-05-03');
+    expected: [[1, 2, 101], [1, 5, 101]]
+  - setup: |
+      INSERT INTO bookings VALUES
+        (1, 101, '2024-05-01', '2024-05-10'), (2, 101, '2024-05-03', '2024-05-04'),
+        (3, 101, '2024-05-01', '2024-05-10');
+    expected: [[1, 2, 101], [1, 3, 101], [2, 3, 101]]
+  - setup: |
+      INSERT INTO bookings VALUES (5, 101, '2024-05-01', '2024-05-05'), (2, 101, '2024-05-04', '2024-05-08');
+    expected: [[2, 5, 101]]
+  - setup: |
+      INSERT INTO bookings VALUES (1, 101, '2024-05-01', '2024-05-05'), (2, 102, '2024-05-01', '2024-05-05');
+    expected: []
+  - setup: |
+      INSERT INTO bookings VALUES
+        (1, 101, '2024-05-01', '2024-05-03'), (2, 101, '2024-05-03', '2024-05-05'),
+        (3, 101, '2024-05-05', '2024-05-07');
+    expected: []
+  - setup: ''
+    expected: []

@@ -75,3 +75,65 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-datetime.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE activity (
+      user_id int NOT NULL,
+      day     date NOT NULL
+    );
+  columns: [user_id]
+  starter: |
+    -- Пользователи, у которых есть события хотя бы в два последовательных календарных дня.
+    -- В таблице бывают дубли; несколько событий одного дня — не последовательные дни.
+    -- Каждый user_id — один раз, по возрастанию.
+    WITH x AS (
+      SELECT user_id, day,
+             lag(day) OVER (PARTITION BY user_id ORDER BY day) AS prev
+      FROM activity
+    )
+    SELECT user_id
+    FROM x
+    WHERE day - prev = 1
+    ORDER BY user_id;
+  solution: |
+    WITH days AS (
+      SELECT DISTINCT user_id, day FROM activity
+    ), x AS (
+      SELECT user_id, day,
+             lag(day) OVER (PARTITION BY user_id ORDER BY day) AS prev
+      FROM days
+    )
+    SELECT DISTINCT user_id
+    FROM x
+    WHERE day - prev = 1
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO activity VALUES
+        (1, '2026-01-01'), (1, '2026-01-01'), (1, '2026-01-02'),
+        (2, '2026-01-01'), (2, '2026-01-03'),
+        (3, '2026-01-01'), (3, '2026-01-01'),
+        (4, '2026-01-31'), (4, '2026-02-01');
+    expected: [[1], [4]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO activity VALUES
+        (7, '2026-03-03'), (7, '2026-03-01'), (7, '2026-03-02'), (7, '2026-03-02'), (7, '2026-03-04');
+    expected: [[7]]
+  - setup: |
+      INSERT INTO activity VALUES
+        (5, '2025-12-31'), (5, '2026-01-01'), (6, '2024-02-28'), (6, '2024-03-01');
+    expected: [[5]]
+  - setup: |
+      INSERT INTO activity VALUES
+        (1, '2026-05-05'), (1, '2026-05-05'), (1, '2026-05-05'), (2, '2026-05-01'), (2, '2026-05-03'),
+        (2, '2026-05-05');
+    expected: []
+  - setup: |
+      INSERT INTO activity VALUES
+        (9, '2026-01-10'), (3, '2026-01-02'), (9, '2026-01-11'), (3, '2026-01-01'), (8, '2026-01-01');
+    expected: [[3], [9]]

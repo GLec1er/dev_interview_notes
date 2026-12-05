@@ -64,3 +64,50 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE results (score int NOT NULL);
+  columns: [score, pr, cd]
+  starter: |
+    -- Одна строка на каждое различное значение score:
+    -- pr — percent_rank (доля остальных строк со значением строго ниже),
+    -- cd — cume_dist (доля всех строк со значением не выше текущего).
+    -- Обе доли округлить до двух знаков: round(x::numeric, 2). Порядок строк: по score.
+    SELECT DISTINCT score,
+           round((rank() OVER w - 1)::numeric / count(*) OVER (), 2) AS pr,
+           round((rank() OVER w)::numeric / count(*) OVER (), 2) AS cd
+    FROM results
+    WINDOW w AS (ORDER BY score)
+    ORDER BY score;
+  solution: |
+    SELECT DISTINCT score,
+           round((percent_rank() OVER w)::numeric, 2) AS pr,
+           round((cume_dist() OVER w)::numeric, 2) AS cd
+    FROM results
+    WINDOW w AS (ORDER BY score)
+    ORDER BY score;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO results VALUES (10), (20), (20), (30), (40);
+    expected:
+    - [10, 0.00, 0.20]
+    - [20, 0.25, 0.60]
+    - [30, 0.75, 0.80]
+    - [40, 1.00, 1.00]
+  - setup: |
+      INSERT INTO results VALUES (7);
+    expected: [[7, 0, 1]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO results VALUES (5), (5), (5);
+    expected: [[5, 0, 1]]
+  - setup: |
+      INSERT INTO results VALUES (3), (1), (3), (2);
+    expected: [[1, 0, 0.25], [2, 0.33, 0.5], [3, 0.67, 1]]
+  - setup: |
+      INSERT INTO results VALUES (1), (2), (1);
+    expected: [[1, 0, 0.67], [2, 1, 1]]

@@ -78,3 +78,70 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sold (
+      batch text NOT NULL,
+      num   int NOT NULL
+    );
+  columns: [batch, first_num, last_num, present, missing]
+  starter: |
+    -- Номера одной партии склеиваются в диапазон, если разность соседних различных номеров
+    -- не больше 2. Повторы номера считаются один раз; партии не смешиваются.
+    -- Для каждого диапазона: batch, first_num, last_num, present — число различных номеров
+    -- в диапазоне, missing — число отсутствующих номеров между first_num и last_num.
+    -- Порядок строк: по batch, затем по first_num.
+    WITH d AS (
+      SELECT DISTINCT batch, num FROM sold
+    ), g AS (
+      SELECT batch, num,
+             num - row_number() OVER (PARTITION BY batch ORDER BY num) AS grp
+      FROM d
+    )
+    SELECT batch, min(num) AS first_num, max(num) AS last_num,
+           count(*) AS present, max(num) - min(num) + 1 - count(*) AS missing
+    FROM g
+    GROUP BY batch, grp
+    ORDER BY batch, first_num;
+  solution: |
+    WITH d AS (
+      SELECT DISTINCT batch, num FROM sold
+    ), flagged AS (
+      SELECT batch, num,
+             CASE WHEN num - lag(num) OVER (PARTITION BY batch ORDER BY num) <= 2
+                  THEN 0 ELSE 1 END AS starts
+      FROM d
+    ), grp AS (
+      SELECT *, sum(starts) OVER (PARTITION BY batch ORDER BY num) AS g
+      FROM flagged
+    )
+    SELECT batch, min(num) AS first_num, max(num) AS last_num,
+           count(*) AS present, max(num) - min(num) + 1 - count(*) AS missing
+    FROM grp
+    GROUP BY batch, g
+    ORDER BY batch, first_num;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sold VALUES
+        ('x', 1), ('x', 2), ('x', 2), ('x', 4), ('x', 5), ('x', 9),
+        ('x', 12), ('x', 13), ('x', 15),
+        ('y', 7), ('y', 8), ('y', 10);
+    expected:
+    - [x, 1, 5, 4, 1]
+    - [x, 9, 9, 1, 0]
+    - [x, 12, 15, 3, 1]
+    - [y, 7, 10, 3, 1]
+  - setup: |
+      INSERT INTO sold VALUES ('a', 5), ('a', 5), ('a', 5), ('a', 7), ('a', 7);
+    expected: [[a, 5, 7, 2, 1]]
+  - setup: |
+      INSERT INTO sold VALUES ('b', 1), ('b', 4), ('b', 6);
+    expected: [[b, 1, 1, 1, 0], [b, 4, 6, 2, 1]]
+  - setup: |
+      INSERT INTO sold VALUES ('p', 10), ('q', 11), ('q', 12), ('p', 12);
+    expected: [[p, 10, 12, 2, 1], [q, 11, 12, 2, 0]]
+  - setup: ''
+    expected: []

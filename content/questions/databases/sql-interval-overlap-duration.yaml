@@ -71,3 +71,56 @@ sources:
 - https://www.postgresql.org/docs/15/functions-datetime.html
 - https://www.postgresql.org/docs/15/rangetypes.html
 - https://www.postgresql.org/docs/15/functions-range.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE shifts (
+      worker   int PRIMARY KEY,
+      start_at timestamp NOT NULL,
+      end_at   timestamp NOT NULL,
+      CHECK (start_at < end_at)
+    );
+  columns: [worker, minutes]
+  starter: |
+    -- Для каждой смены: worker и число минут её пересечения с окном
+    -- [2026-01-01 10:00, 2026-01-01 12:00) — дробное, без округления.
+    -- Смена, которая не пересекается с окном или только касается его границы, даёт 0.
+    -- Порядок строк не важен.
+    SELECT worker,
+           extract(epoch FROM least(end_at, timestamp '2026-01-01 12:00')
+                            - greatest(start_at, timestamp '2026-01-01 10:00')) / 60 AS minutes
+    FROM shifts;
+  solution: |
+    WITH w(ws, we) AS (
+      VALUES (timestamp '2026-01-01 10:00', timestamp '2026-01-01 12:00')
+    )
+    SELECT worker,
+           greatest(0, extract(epoch FROM least(end_at, we) - greatest(start_at, ws)) / 60) AS minutes
+    FROM shifts, w;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO shifts VALUES
+        (1, '2026-01-01 09:30', '2026-01-01 10:30'),
+        (2, '2026-01-01 12:00', '2026-01-01 13:00'),
+        (3, '2026-01-01 10:00', '2026-01-01 12:00'),
+        (4, '2026-01-01 10:00:30', '2026-01-01 10:01:00'),
+        (5, '2026-01-01 08:00', '2026-01-01 09:00');
+    expected: [[1, 30], [2, 0], [3, 120], [4, 0.5], [5, 0]]
+  - setup: |
+      INSERT INTO shifts VALUES (1, '2026-01-01 08:00', '2026-01-01 14:00');
+    expected: [[1, 120]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        (1, '2026-01-01 13:00', '2026-01-01 14:00'),
+        (2, '2026-01-02 10:00', '2026-01-02 11:00'),
+        (3, '2025-12-31 10:00', '2025-12-31 12:00');
+    expected: [[1, 0], [2, 0], [3, 0]]
+  - setup: |
+      INSERT INTO shifts VALUES
+        (1, '2025-12-31 22:00', '2026-01-01 10:45'),
+        (2, '2026-01-01 10:59:15', '2026-01-01 11:00'),
+        (3, '2026-01-01 11:30', '2026-01-02 08:00');
+    expected: [[1, 45], [2, 0.75], [3, 30]]
+  - setup: ''
+    expected: []

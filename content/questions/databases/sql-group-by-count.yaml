@@ -56,3 +56,46 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL,
+      amount      int NOT NULL,
+      created_at  date
+    );
+  columns: [customer_id, orders_cnt, total]
+  starter: |
+    -- Для каждого клиента с заказами: число заказов и общая сумма amount.
+    -- Порядок: по сумме по убыванию, при равной сумме — по customer_id по возрастанию.
+    SELECT customer_id, count(*) AS orders_cnt, sum(amount) AS total
+    FROM orders
+    GROUP BY customer_id
+    ORDER BY customer_id;
+  solution: |
+    SELECT customer_id, count(*) AS orders_cnt, sum(amount) AS total
+    FROM orders
+    GROUP BY customer_id
+    ORDER BY total DESC, customer_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected:
+    - [2, 2, 1100]
+    - [1, 3, 1050]
+    - [3, 1, 100]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 7, 200, '2024-01-01'), (2, 4, 150, '2024-01-02'), (3, 4, 50, '2024-01-03'),
+        (4, 1, 10, '2024-01-04');
+    expected: [[4, 2, 200], [7, 1, 200], [1, 1, 10]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 42, 999, NULL);
+    expected: [[42, 1, 999]]

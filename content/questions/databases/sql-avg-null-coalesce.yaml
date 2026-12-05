@@ -50,3 +50,42 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE scores (
+      student text NOT NULL,
+      mark    int
+    );
+  columns: [skip_nulls, nulls_as_zero]
+  starter: |
+    -- Одна строка с двумя средними, округлёнными до 2 знаков:
+    --   skip_nulls    — среднее по студентам с оценкой (NULL пропускается);
+    --   nulls_as_zero — среднее по всем студентам, пропуск считается нулём.
+    -- Если строк с оценкой нет — skip_nulls равно NULL; если таблица пуста — оба NULL.
+    SELECT round(avg(mark), 2) AS skip_nulls,
+           round(sum(mark) / count(*), 2) AS nulls_as_zero
+    FROM scores;
+  solution: |
+    SELECT round(avg(mark), 2) AS skip_nulls,
+           round(avg(coalesce(mark, 0)), 2) AS nulls_as_zero
+    FROM scores;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO scores VALUES ('a', 5), ('b', 3), ('c', NULL), ('d', 4);
+    expected: [[4, 3]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', 3), ('b', 4);
+    expected: [[3.5, 3.5]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', 5), ('b', NULL), ('c', NULL);
+    expected: [[5, 1.67]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', NULL), ('b', NULL);
+    expected: [[null, 0]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', 5), ('b', 4), ('c', 4), ('d', NULL);
+    expected: [[4.33, 3.25]]
+  - setup: ''
+    expected: [[null, null]]

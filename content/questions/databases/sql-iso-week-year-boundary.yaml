@@ -60,3 +60,44 @@ sources:
 - https://www.postgresql.org/docs/15/functions-formatting.html
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-TRUNC
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-EXTRACT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE sales (
+      day    date NOT NULL,
+      amount numeric NOT NULL
+    );
+  columns: [iso_week, total]
+  starter: |
+    -- Суммы продаж по неделям ISO 8601. iso_week — метка 'IYYY-Www': ISO-год, буква W
+    -- и двузначный номер ISO-недели, например '2026-W53'; total — сумма amount.
+    -- Недели без продаж не выводятся. Порядок строк не важен.
+    SELECT to_char(day, 'YYYY-"W"IW') AS iso_week, sum(amount) AS total
+    FROM sales
+    GROUP BY 1;
+  solution: |
+    SELECT to_char(day, 'IYYY-"W"IW') AS iso_week, sum(amount) AS total
+    FROM sales
+    GROUP BY 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES
+        ('2025-12-29', 64),
+        ('2026-12-28', 1), ('2026-12-31', 2), ('2027-01-01', 4),
+        ('2027-01-03', 8), ('2027-01-04', 16), ('2027-01-10', 32);
+    expected: [['2026-W01', 64], ['2026-W53', 15], ['2027-W01', 48]]
+  - setup: |
+      INSERT INTO sales VALUES ('2025-12-29', 1), ('2026-01-01', 2), ('2026-01-04', 4);
+    expected: [['2026-W01', 7]]
+  - setup: |
+      INSERT INTO sales VALUES ('2020-12-31', 1), ('2021-01-03', 2), ('2021-01-04', 4);
+    expected: [['2020-W53', 3], ['2021-W01', 4]]
+  - setup: |
+      INSERT INTO sales VALUES ('2026-06-01', 1), ('2026-06-07', 2), ('2026-06-08', 4);
+    expected: [['2026-W23', 3], ['2026-W24', 4]]
+  - setup: |
+      INSERT INTO sales VALUES ('2024-03-04', 10), ('2025-03-03', 20);
+    expected: [['2024-W10', 10], ['2025-W10', 20]]
+  - setup: ''
+    expected: []

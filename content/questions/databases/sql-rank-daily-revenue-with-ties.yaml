@@ -56,3 +56,73 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sales (
+      day    date    NOT NULL,
+      amount numeric NOT NULL
+    );
+  columns: [day, total]
+  starter: |
+    -- Дневная выручка total = сумма amount за день.
+    -- Вернуть дни, чья выручка входит в три наибольшие различные суммы,
+    -- включая все дни с одинаковой суммой.
+    -- Порядок строк: по total убыванию, при равенстве — по day возрастанию.
+    WITH daily AS (
+      SELECT day, sum(amount) AS total
+      FROM sales
+      GROUP BY day
+    ), ranked AS (
+      SELECT day, total, rank() OVER (ORDER BY total DESC) AS rnk
+      FROM daily
+    )
+    SELECT day, total
+    FROM ranked
+    WHERE rnk <= 3
+    ORDER BY total DESC, day;
+  solution: |
+    WITH daily AS (
+      SELECT day, sum(amount) AS total
+      FROM sales
+      GROUP BY day
+    ), ranked AS (
+      SELECT day, total, dense_rank() OVER (ORDER BY total DESC) AS rnk
+      FROM daily
+    )
+    SELECT day, total
+    FROM ranked
+    WHERE rnk <= 3
+    ORDER BY total DESC, day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES
+        ('2026-01-01', 10), ('2026-01-02', 4), ('2026-01-02', 6),
+        ('2026-01-03', 5), ('2026-01-03', 3), ('2026-01-04', 7),
+        ('2026-01-05', 5);
+    expected:
+    - ['2026-01-01', 10]
+    - ['2026-01-02', 10]
+    - ['2026-01-03', 8]
+    - ['2026-01-04', 7]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sales VALUES ('2026-01-01', 2), ('2026-01-01', 3);
+    expected: [['2026-01-01', 5]]
+  - setup: |
+      INSERT INTO sales VALUES
+        ('2026-01-03', 10), ('2026-01-01', 10), ('2026-01-02', 10), ('2026-01-04', 5);
+    expected: [['2026-01-01', 10], ['2026-01-02', 10], ['2026-01-03', 10], ['2026-01-04', 5]]
+  - setup: |
+      INSERT INTO sales VALUES
+        ('2026-01-01', 10), ('2026-01-02', 9), ('2026-01-04', 8), ('2026-01-03', 8),
+        ('2026-01-05', 7);
+    expected: [['2026-01-01', 10], ['2026-01-02', 9], ['2026-01-03', 8], ['2026-01-04', 8]]
+  - setup: |
+      INSERT INTO sales VALUES
+        ('2026-01-01', 6), ('2026-01-01', 6), ('2026-01-02', 10),
+        ('2026-01-03', 9), ('2026-01-04', 8);
+    expected: [['2026-01-01', 12], ['2026-01-02', 10], ['2026-01-03', 9]]

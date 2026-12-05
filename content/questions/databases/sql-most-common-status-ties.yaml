@@ -73,3 +73,60 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (
+      team   int NOT NULL,
+      status text
+    );
+  columns: [team, status, n]
+  starter: |
+    -- Для каждой команды — все известные (не NULL) статусы с максимальным числом строк
+    -- и это число n; при ничьей выводятся все лидеры. NULL-статусы не считаются вовсе,
+    -- команда только с NULL не выводится. Порядок строк: по team, затем по status.
+    WITH counts AS (
+      SELECT team, status, count(*) AS n
+      FROM events
+      GROUP BY team, status
+    ), ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY team ORDER BY n DESC, status) AS rn
+      FROM counts
+    )
+    SELECT team, status, n
+    FROM ranked
+    WHERE rn = 1
+    ORDER BY team, status;
+  solution: |
+    WITH counts AS (
+      SELECT team, status, count(*) AS n
+      FROM events
+      WHERE status IS NOT NULL
+      GROUP BY team, status
+    ), ranked AS (
+      SELECT *, max(n) OVER (PARTITION BY team) AS top
+      FROM counts
+    )
+    SELECT team, status, n
+    FROM ranked
+    WHERE n = top
+    ORDER BY team, status;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES
+        (1, 'A'), (1, 'A'), (1, 'B'), (1, 'B'), (1, NULL),
+        (2, 'C'), (2, NULL), (3, NULL);
+    expected: [[1, A, 2], [1, B, 2], [2, C, 1]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES (4, NULL), (4, NULL), (4, NULL), (4, 'X');
+    expected: [[4, X, 1]]
+  - setup: |
+      INSERT INTO events VALUES (6, 'R'), (6, 'P'), (6, 'Q'), (5, NULL);
+    expected: [[6, P, 1], [6, Q, 1], [6, R, 1]]
+  - setup: |
+      INSERT INTO events VALUES (7, 'K'), (7, 'L'), (7, 'K'), (7, 'L'), (7, 'K');
+    expected: [[7, K, 3]]

@@ -79,3 +79,80 @@ sources:
 - https://www.postgresql.org/docs/15/tutorial-window.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/queries-select-lists.html#QUERIES-DISTINCT
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE nav (
+      fund  text,
+      day   date,
+      value numeric NOT NULL,
+      PRIMARY KEY (fund, day)
+    );
+  columns: [fund, trough_day, peak, value, drawdown_pct]
+  starter: |
+    -- Стоимость фонда положительна. peak на день d — максимум value этого фонда за дни <= d.
+    -- Просадка дня: (value - peak) / peak. Для каждого фонда — день с самой глубокой
+    -- (наименьшей) просадкой; при равенстве — самый ранний день (без просадки — первый день).
+    -- Колонки: fund, trough_day, peak, value, drawdown_pct = round(просадка * 100, 1).
+    -- Порядок строк: по fund.
+    WITH t AS (
+      SELECT fund, day, value,
+             max(value) OVER (ORDER BY day) AS peak
+      FROM nav
+    )
+    SELECT DISTINCT ON (fund)
+           fund, day AS trough_day, peak, value,
+           round((value - peak) / peak * 100, 1) AS drawdown_pct
+    FROM t
+    ORDER BY fund, (value - peak) / peak, day;
+  solution: |
+    WITH t AS (
+      SELECT fund, day, value,
+             max(value) OVER (PARTITION BY fund ORDER BY day) AS peak
+      FROM nav
+    ), dd AS (
+      SELECT fund, day, peak, value,
+             (value - peak) / NULLIF(peak, 0) AS dd_ratio
+      FROM t
+    )
+    SELECT DISTINCT ON (fund)
+           fund, day AS trough_day, peak, value,
+           round(dd_ratio * 100, 1) AS drawdown_pct
+    FROM dd
+    ORDER BY fund, dd_ratio, day;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO nav VALUES
+        ('A', '2024-01-01', 100), ('A', '2024-01-02', 120), ('A', '2024-01-03', 90),
+        ('A', '2024-01-04', 110), ('A', '2024-01-05', 130), ('A', '2024-01-06', 125),
+        ('B', '2024-01-01', 50), ('B', '2024-01-02', 55), ('B', '2024-01-03', 60),
+        ('C', '2024-01-01', 200), ('C', '2024-01-02', 150),
+        ('C', '2024-01-03', 160), ('C', '2024-01-04', 100);
+    expected:
+    - [A, '2024-01-03', 120, 90, -25.0]
+    - [B, '2024-01-01', 50, 50, 0.0]
+    - [C, '2024-01-04', 200, 100, -50.0]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO nav VALUES ('X', '2024-03-10', 42);
+    expected: [[X, '2024-03-10', 42, 42, 0.0]]
+  - setup: |
+      INSERT INTO nav VALUES
+        ('D', '2024-01-01', 50), ('D', '2024-01-02', 100), ('D', '2024-01-03', 80),
+        ('D', '2024-01-04', 120);
+    expected: [[D, '2024-01-03', 100, 80, -20.0]]
+  - setup: |
+      INSERT INTO nav VALUES
+        ('E', '2024-01-01', 100), ('E', '2024-01-02', 90), ('E', '2024-01-03', 200),
+        ('E', '2024-01-04', 180), ('E', '2024-01-05', 100.5);
+    expected: [[E, '2024-01-05', 200, 100.5, -49.8]]
+  - setup: |
+      INSERT INTO nav VALUES
+        ('F', '2024-01-01', 100), ('F', '2024-01-02', 75), ('F', '2024-01-03', 200),
+        ('F', '2024-01-04', 150), ('G', '2024-01-01', 10), ('G', '2024-01-02', 8);
+    expected:
+    - [F, '2024-01-02', 100, 75, -25.0]
+    - [G, '2024-01-02', 10, 8, -20.0]

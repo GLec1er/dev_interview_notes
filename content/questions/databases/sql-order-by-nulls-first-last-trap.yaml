@@ -60,3 +60,42 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-order.html
 - https://www.postgresql.org/docs/15/indexes-ordering.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE scores (
+      name  text PRIMARY KEY,
+      score int
+    );
+  columns: [name, score]
+  starter: |
+    -- Два лучших участника по убыванию score. NULL — отсутствие результата: такие участники
+    -- идут после всех, у кого результат есть. При равенстве — по name по возрастанию.
+    -- Если участников меньше двух — сколько есть.
+    -- Порядок строк: место в рейтинге.
+    SELECT name, score
+    FROM scores
+    ORDER BY score DESC, name
+    LIMIT 2;
+  solution: |
+    SELECT name, score
+    FROM scores
+    ORDER BY score DESC NULLS LAST, name
+    LIMIT 2;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO scores VALUES ('a', 90), ('b', NULL), ('c', 80), ('d', 95), ('e', NULL);
+    expected: [[d, 95], [a, 90]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO scores VALUES ('x', 90), ('a', 90), ('m', 100), ('z', NULL);
+    expected: [[m, 100], [a, 90]]
+  - setup: |
+      INSERT INTO scores VALUES ('b', NULL), ('a', NULL), ('c', 10);
+    expected: [[c, 10], [a, null]]
+  - setup: |
+      INSERT INTO scores VALUES ('q', NULL);
+    expected: [[q, null]]

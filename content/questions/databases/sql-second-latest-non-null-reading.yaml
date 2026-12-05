@@ -83,3 +83,72 @@ sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
 - https://www.postgresql.org/docs/15/arrays.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE readings (
+      sensor     int NOT NULL,
+      reading_id int PRIMARY KEY,
+      ts         timestamptz NOT NULL,
+      value      int
+    );
+  columns: [sensor, value]
+  starter: |
+    -- Для каждого датчика, у которого есть хотя бы одна строка: предпоследнее по времени
+    -- непустое value (второе с конца среди строк с value IS NOT NULL).
+    -- Порядок времени: ts, при равном ts раньше строка с меньшим reading_id.
+    -- Если известных значений меньше двух — value = NULL. Порядок строк: по sensor.
+    WITH ranked AS (
+      SELECT sensor, value,
+             row_number() OVER (PARTITION BY sensor ORDER BY ts DESC) AS rn
+      FROM readings
+    )
+    SELECT sensor, value
+    FROM ranked
+    WHERE rn = 2
+    ORDER BY sensor;
+  solution: |
+    WITH sensors AS (
+      SELECT DISTINCT sensor FROM readings
+    ), ranked AS (
+      SELECT sensor, value,
+             row_number() OVER (PARTITION BY sensor
+                                ORDER BY ts DESC, reading_id DESC) AS rn
+      FROM readings
+      WHERE value IS NOT NULL
+    )
+    SELECT s.sensor, r.value
+    FROM sensors s
+    LEFT JOIN ranked r ON r.sensor = s.sensor AND r.rn = 2
+    ORDER BY s.sensor;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO readings VALUES
+        (1, 1, '2026-01-01 10:00+00', 2), (1, 2, '2026-01-01 11:00+00', NULL),
+        (1, 3, '2026-01-01 12:00+00', 7), (1, 4, '2026-01-01 12:00+00', 9),
+        (2, 5, '2026-01-01 10:00+00', 4), (3, 6, '2026-01-01 10:00+00', NULL);
+    expected: [[1, 7], [2, null], [3, null]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO readings VALUES
+        (1, 1, '2026-01-01 10:00+00', 5), (1, 2, '2026-01-01 11:00+00', 6),
+        (1, 3, '2026-01-01 12:00+00', NULL);
+    expected: [[1, 5]]
+  - setup: |
+      INSERT INTO readings VALUES
+        (4, 20, '2026-01-01 12:00+00', 1), (4, 10, '2026-01-01 12:00+00', 2),
+        (4, 5, '2026-01-01 09:00+00', 3);
+    expected: [[4, 2]]
+  - setup: |
+      INSERT INTO readings VALUES
+        (5, 1, '2026-01-01 10:00+00', 1), (5, 2, '2026-01-01 11:00+00', 2),
+        (5, 3, '2026-01-01 12:00+00', 3), (5, 4, '2026-01-01 13:00+00', 4);
+    expected: [[5, 3]]
+  - setup: |
+      INSERT INTO readings VALUES
+        (7, 1, '2026-01-02 10:00+00', 8), (6, 2, '2026-01-01 10:00+00', NULL),
+        (6, 3, '2026-01-01 11:00+00', NULL), (7, 4, '2026-01-01 10:00+00', 3);
+    expected: [[6, null], [7, 3]]

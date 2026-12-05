@@ -89,3 +89,45 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE scores (
+      player text PRIMARY KEY,
+      pts    int
+    );
+  columns: [player, pts]
+  starter: |
+    -- Два лучших игрока по очкам; если на втором месте ничья — все, кто её делит
+    -- (то же множество, что rank() <= 2 по pts DESC).
+    -- Игроки без очков (pts IS NULL) не участвуют. Порядок строк не важен.
+    SELECT player, pts
+    FROM scores
+    ORDER BY pts DESC, player
+    LIMIT 2;
+  solution: |
+    SELECT player, pts
+    FROM scores
+    WHERE pts IS NOT NULL
+    ORDER BY pts DESC
+    FETCH FIRST 2 ROWS WITH TIES;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO scores VALUES
+        ('ann', 90), ('bob', 85), ('cy', 85), ('dee', 85), ('eve', 70), ('fay', 60);
+    expected: [[ann, 90], [bob, 85], [cy, 85], [dee, 85]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO scores VALUES ('ann', 90), ('bob', 90), ('cy', 85);
+    expected: [[ann, 90], [bob, 90]]
+  - setup: |
+      INSERT INTO scores VALUES ('a', 50), ('b', 50), ('c', 50), ('d', 40);
+    expected: [[a, 50], [b, 50], [c, 50]]
+  - setup: |
+      INSERT INTO scores VALUES ('ann', NULL), ('bob', 10), ('cy', 5), ('dee', 5);
+    expected: [[bob, 10], [cy, 5], [dee, 5]]
+  - setup: |
+      INSERT INTO scores VALUES ('ann', 1);
+    expected: [[ann, 1]]

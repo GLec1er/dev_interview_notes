@@ -85,3 +85,55 @@ answer:
 - info: "Уточняющие вопросы интервьюера: что вернёт NOT IN, если в подзапросе есть NULL (ничего); как проверить, что EXISTS и IN дали одинаковый план (`EXPLAIN`: узлы Semi Join или Hash Join с уникализацией подзапроса); какой индекс ускорит EXISTS (`orders(customer_id)`, лучше с `amount` для условия)."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL,
+      city text
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int REFERENCES customers (id),
+      amount      numeric NOT NULL,
+      created_at  date NOT NULL
+    );
+  columns: [id, name]
+  starter: |
+    -- Клиенты (id, name), у которых есть хотя бы один заказ на сумму строго больше 500.
+    -- Каждый клиент — одной строкой, сколько бы таких заказов у него ни было.
+    -- Порядок строк не важен.
+    SELECT c.id, c.name
+    FROM customers c
+    JOIN orders o ON o.customer_id = c.id
+    WHERE o.amount > 500;
+  solution: |
+    SELECT c.id, c.name
+    FROM customers c
+    WHERE EXISTS (
+      SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.amount > 500
+    );
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected: [[2, Ольга]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань');
+      INSERT INTO orders VALUES (1, 1, 600, '2024-01-05'), (2, 1, 900, '2024-01-06'), (3, 1, 501, '2024-01-07');
+    expected: [[1, Иван]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Иван', 'Казань');
+      INSERT INTO orders VALUES (1, 1, 800, '2024-01-05'), (2, 2, 800, '2024-01-05'), (3, 2, 1000, '2024-01-06');
+    expected: [[1, Иван], [2, Иван]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва');
+      INSERT INTO orders VALUES (1, 1, 500, '2024-01-05'), (2, NULL, 900, '2024-01-06');
+    expected: []
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань');
+    expected: []

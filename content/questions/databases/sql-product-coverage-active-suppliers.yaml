@@ -74,3 +74,61 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE products (
+      id int PRIMARY KEY
+    );
+    CREATE TABLE suppliers (
+      id     int     PRIMARY KEY,
+      active boolean NOT NULL
+    );
+    CREATE TABLE offers (
+      product_id  int,
+      supplier_id int
+    );
+  columns: [id]
+  starter: |
+    -- Товары, у которых нет ни одного предложения от активного поставщика.
+    -- В offers возможны дубли, NULL и ссылки на несуществующих поставщиков
+    -- (такая ссылка не подтверждает наличие активного поставщика).
+    SELECT p.id
+    FROM products p
+    WHERE p.id NOT IN (
+      SELECT o.product_id
+      FROM offers o
+      JOIN suppliers s ON s.id = o.supplier_id
+      WHERE s.active
+    );
+  solution: |
+    SELECT p.id
+    FROM products p
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM offers o
+      JOIN suppliers s ON s.id = o.supplier_id AND s.active
+      WHERE o.product_id = p.id
+    );
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO products VALUES (1), (2), (3), (4), (5);
+      INSERT INTO suppliers VALUES (1, true), (2, false);
+      INSERT INTO offers VALUES (1, 1), (1, 1), (2, 2), (4, 9), (5, 2), (5, 1), (NULL, 1);
+    expected: [[2], [3], [4]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO products VALUES (1), (2);
+    expected: [[1], [2]]
+  - setup: |
+      INSERT INTO products VALUES (1), (2);
+      INSERT INTO suppliers VALUES (1, false);
+      INSERT INTO offers VALUES (1, 1), (1, 1), (2, 7), (2, NULL);
+    expected: [[1], [2]]
+  - setup: |
+      INSERT INTO products VALUES (1), (2);
+      INSERT INTO suppliers VALUES (1, true), (2, false);
+      INSERT INTO offers VALUES (1, 1), (2, 2), (2, 1);
+    expected: []

@@ -94,3 +94,54 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int  PRIMARY KEY,
+      customer_id int  NOT NULL,
+      amount      int  NOT NULL,
+      created_at  date NOT NULL
+    );
+  columns: [customer_id, id, created_at, amount, running]
+  starter: |
+    -- Для каждого заказа — накопленная сумма amount заказов того же клиента
+    -- до этого заказа включительно. Заказы клиента упорядочены по created_at,
+    -- при одинаковой дате — по id. Порядок строк не важен.
+    SELECT customer_id, id, created_at, amount,
+           sum(amount) OVER (PARTITION BY customer_id ORDER BY created_at) AS running
+    FROM orders;
+  solution: |
+    SELECT customer_id, id, created_at, amount,
+           sum(amount) OVER (
+             PARTITION BY customer_id ORDER BY created_at, id
+             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+           ) AS running
+    FROM orders;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected:
+    - [1, 1, '2024-01-05', 500, 500]
+    - [1, 2, '2024-01-20', 300, 800]
+    - [1, 5, '2024-03-01', 250, 1050]
+    - [2, 3, '2024-02-03', 700, 700]
+    - [2, 6, '2024-03-10', 400, 1100]
+    - [3, 4, '2024-02-15', 100, 100]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-05'), (3, 1, 200, '2024-01-20');
+    expected: [[1, 1, '2024-01-05', 500, 500], [1, 2, '2024-01-05', 300, 800], [1, 3, '2024-01-20', 200, 1000]]
+  - setup: |
+      INSERT INTO orders VALUES (5, 1, 100, '2024-01-01'), (2, 1, 50, '2024-01-03'), (9, 1, 10, '2024-01-02');
+    expected: [[1, 5, '2024-01-01', 100, 100], [1, 9, '2024-01-02', 10, 110], [1, 2, '2024-01-03', 50, 160]]
+  - setup: |
+      INSERT INTO orders VALUES (7, 1, 10, '2024-01-01'), (3, 1, 20, '2024-01-01');
+    expected: [[1, 3, '2024-01-01', 20, 20], [1, 7, '2024-01-01', 10, 30]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 100, '2024-01-01'), (2, 2, 200, '2024-01-02');
+    expected: [[1, 1, '2024-01-01', 100, 100], [2, 2, '2024-01-02', 200, 200]]

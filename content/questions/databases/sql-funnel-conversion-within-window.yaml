@@ -86,3 +86,94 @@ sources:
 - https://www.postgresql.org/docs/15/queries-with.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/functions-datetime.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE ev (
+      user_id int NOT NULL,
+      step    text NOT NULL CHECK (step IN ('view', 'cart', 'buy')),
+      ts      timestamp NOT NULL
+    );
+  columns: [step, value]
+  starter: |
+    -- Четыре строки (step, value), порядок строк не важен:
+    --   'view' — пользователи, у которых есть просмотр; t1 — время их первого просмотра;
+    --   'cart' — из них те, у кого есть корзина в окне t1 <= ts < t1 + 24 часа;
+    --   'buy'  — из них те, у кого есть покупка не раньше их самой ранней такой корзины
+    --            (одновременно — можно) и тоже до t1 + 24 часа;
+    --   'conv' — 100 * buy / view, округлить до 1 знака; если view = 0 — NULL.
+    -- События до первого просмотра и после окна не учитываются.
+    WITH viewers AS (
+      SELECT DISTINCT user_id FROM ev WHERE step = 'view'
+    ), c AS (
+      SELECT count(*) AS n_view,
+             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ev e WHERE e.user_id = v.user_id AND e.step = 'cart')) AS n_cart,
+             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ev e WHERE e.user_id = v.user_id AND e.step = 'buy')) AS n_buy
+      FROM viewers v
+    )
+    SELECT 'view' AS step, n_view::numeric AS value FROM c
+    UNION ALL SELECT 'cart', n_cart FROM c
+    UNION ALL SELECT 'buy', n_buy FROM c
+    UNION ALL SELECT 'conv', round(100.0 * n_buy / nullif(n_view, 0), 1) FROM c;
+  solution: |
+    WITH s1 AS (
+      SELECT user_id, min(ts) AS t1
+      FROM ev WHERE step = 'view'
+      GROUP BY user_id
+    ), s2 AS (
+      SELECT s1.user_id, s1.t1, min(e.ts) AS t2
+      FROM s1
+      LEFT JOIN ev e
+        ON e.user_id = s1.user_id AND e.step = 'cart'
+       AND e.ts >= s1.t1 AND e.ts < s1.t1 + interval '24 hours'
+      GROUP BY s1.user_id, s1.t1
+    ), s3 AS (
+      SELECT s2.user_id, s2.t2, min(e.ts) AS t3
+      FROM s2
+      LEFT JOIN ev e
+        ON e.user_id = s2.user_id AND e.step = 'buy'
+       AND s2.t2 IS NOT NULL
+       AND e.ts >= s2.t2 AND e.ts < s2.t1 + interval '24 hours'
+      GROUP BY s2.user_id, s2.t2, s2.t1
+    )
+    SELECT 'view' AS step, count(*)::numeric AS value FROM s1
+    UNION ALL SELECT 'cart', count(t2) FROM s2
+    UNION ALL SELECT 'buy', count(t3) FROM s3
+    UNION ALL SELECT 'conv', round(100.0 * count(t3) / nullif(count(*), 0), 1) FROM s3;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO ev VALUES
+        (1, 'view', '2026-04-01 10:00'), (1, 'cart', '2026-04-01 10:30'), (1, 'buy', '2026-04-01 18:00'),
+        (2, 'view', '2026-04-01 09:00'), (2, 'cart', '2026-04-01 09:10'), (2, 'buy', '2026-04-03 09:00'),
+        (3, 'view', '2026-04-01 12:00'), (3, 'buy', '2026-04-01 12:05'),
+        (4, 'view', '2026-04-01 08:00'), (4, 'cart', '2026-04-02 08:00'),
+        (4, 'cart', '2026-04-01 09:00'), (4, 'buy', '2026-04-01 09:30'),
+        (5, 'cart', '2026-04-01 07:00'), (5, 'buy', '2026-04-01 07:30'),
+        (6, 'view', '2026-04-02 10:00'), (6, 'view', '2026-04-02 11:00');
+    expected: [[view, 5], [cart, 3], [buy, 2], [conv, 40.0]]
+  - setup: |
+      INSERT INTO ev VALUES
+        (1, 'view', '2026-04-01 10:00'), (1, 'buy', '2026-04-01 10:10'), (1, 'cart', '2026-04-01 10:20'),
+        (2, 'view', '2026-04-01 10:00'), (2, 'cart', '2026-04-01 11:00'), (2, 'buy', '2026-04-01 11:00');
+    expected: [[view, 2], [cart, 2], [buy, 1], [conv, 50.0]]
+  - setup: |
+      INSERT INTO ev VALUES
+        (1, 'cart', '2026-04-01 09:00'), (1, 'view', '2026-04-01 10:00'), (1, 'buy', '2026-04-01 10:30'),
+        (2, 'view', '2026-04-01 00:00'), (2, 'view', '2026-04-03 00:00'),
+        (2, 'cart', '2026-04-03 01:00'), (2, 'buy', '2026-04-03 02:00');
+    expected: [[view, 2], [cart, 0], [buy, 0], [conv, 0.0]]
+  - setup: |
+      INSERT INTO ev VALUES
+        (1, 'view', '2026-04-01 00:00'), (1, 'cart', '2026-04-01 01:00'), (1, 'buy', '2026-04-02 00:00'),
+        (2, 'view', '2026-04-01 00:00'), (2, 'cart', '2026-04-01 01:00'), (2, 'buy', '2026-04-01 23:59:59'),
+        (3, 'view', '2026-04-01 00:00');
+    expected: [[view, 3], [cart, 2], [buy, 1], [conv, 33.3]]
+  - setup: |
+      INSERT INTO ev VALUES
+        (1, 'view', '2026-04-01 10:00'), (1, 'view', '2026-04-01 10:05'),
+        (1, 'cart', '2026-04-01 10:10'), (1, 'cart', '2026-04-01 10:20'),
+        (1, 'buy', '2026-04-01 10:30'), (1, 'buy', '2026-04-01 10:40');
+    expected: [[view, 1], [cart, 1], [buy, 1], [conv, 100.0]]
+  - setup: ''
+    expected: [[view, 0], [cart, 0], [buy, 0], [conv, null]]

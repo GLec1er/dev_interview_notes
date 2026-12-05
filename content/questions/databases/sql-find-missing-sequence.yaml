@@ -82,3 +82,38 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
 - https://www.postgresql.org/docs/15/functions-srf.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE readings (seq int);
+  columns: [n]
+  starter: |
+    -- Номера от 1 до 5 включительно, которых нет в readings.seq, по возрастанию.
+    -- В readings возможны дубли, NULL и значения вне диапазона — они ничего не закрывают.
+    -- При пустой таблице — все пять номеров.
+    SELECT n
+    FROM generate_series(1, 5) AS g(n)
+    WHERE n NOT IN (SELECT seq FROM readings)
+    ORDER BY n;
+  solution: |
+    SELECT n
+    FROM generate_series(1, 5) AS g(n)
+    WHERE NOT EXISTS (SELECT 1 FROM readings r WHERE r.seq = g.n)
+    ORDER BY n;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO readings VALUES (1), (2), (2), (5), (NULL), (10);
+    expected: [[3], [4]]
+  - setup: ''
+    expected: [[1], [2], [3], [4], [5]]
+  - setup: |
+      INSERT INTO readings VALUES (5), (4), (3), (2), (1), (1);
+    expected: []
+  - setup: |
+      INSERT INTO readings VALUES (NULL), (NULL);
+    expected: [[1], [2], [3], [4], [5]]
+  - setup: |
+      INSERT INTO readings VALUES (0), (-1), (6), (100), (3);
+    expected: [[1], [2], [4], [5]]

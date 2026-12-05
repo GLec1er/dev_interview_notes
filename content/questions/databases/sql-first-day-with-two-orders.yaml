@@ -65,3 +65,54 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-GROUP
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE orders (
+      user_id int NOT NULL,
+      id      int PRIMARY KEY,
+      day     date NOT NULL
+    );
+  columns: [user_id, first_day]
+  starter: |
+    -- Для каждого пользователя — первый (самый ранний) день, в который у него
+    -- не меньше двух заказов. Пользователи без такого дня не выводятся.
+    -- Порядок строк: по user_id.
+    SELECT user_id, min(day) AS first_day
+    FROM orders
+    GROUP BY user_id
+    HAVING count(*) >= 2
+    ORDER BY user_id;
+  solution: |
+    WITH daily AS (
+      SELECT user_id, day
+      FROM orders
+      GROUP BY user_id, day
+      HAVING count(*) >= 2
+    )
+    SELECT user_id, min(day) AS first_day
+    FROM daily
+    GROUP BY user_id
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, '2026-01-01'), (1, 2, '2026-01-02'), (1, 3, '2026-01-02'),
+        (1, 4, '2026-01-03'), (1, 5, '2026-01-03'), (2, 6, '2026-01-01');
+    expected: [[1, '2026-01-02']]
+  - setup: |
+      INSERT INTO orders VALUES
+        (3, 1, '2026-02-01'), (3, 2, '2026-02-02'), (3, 3, '2026-02-03');
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES
+        (2, 1, '2026-03-05'), (2, 2, '2026-03-05'), (2, 3, '2026-03-05'),
+        (1, 4, '2026-03-09'), (1, 5, '2026-03-01'), (1, 6, '2026-03-09'), (1, 7, '2026-03-07'), (1, 8, '2026-03-07');
+    expected: [[1, '2026-03-07'], [2, '2026-03-05']]
+  - setup: |
+      INSERT INTO orders VALUES (4, 1, '2026-01-10'), (4, 2, '2026-01-10');
+    expected: [[4, '2026-01-10']]
+  - setup: ''
+    expected: []

@@ -67,3 +67,84 @@ sources:
 - https://www.postgresql.org/docs/15/functions-datetime.html
 - https://www.postgresql.org/docs/15/functions-subquery.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE activity (
+      user_id int  NOT NULL,
+      day     date NOT NULL
+    );
+  columns: [cohort, users, returned]
+  starter: |
+    -- Когорта пользователя — первое число месяца его первого события (тип date).
+    -- Для каждой когорты: users — число пользователей в ней, returned — сколько из них
+    -- имели хотя бы одно событие в следующем календарном месяце (с учётом смены года).
+    -- Дубли событий не увеличивают счётчики.
+    -- Порядок строк: по cohort.
+    WITH cohorts AS (
+      SELECT user_id, date_trunc('month', min(day)::timestamp)::date AS cohort
+      FROM activity
+      GROUP BY user_id
+    )
+    SELECT c.cohort, count(DISTINCT c.user_id) AS users, count(a.user_id) AS returned
+    FROM cohorts c
+    LEFT JOIN activity a
+      ON a.user_id = c.user_id
+     AND extract(month FROM a.day) = extract(month FROM c.cohort) + 1
+    GROUP BY c.cohort
+    ORDER BY c.cohort;
+  solution: |
+    WITH cohorts AS (
+      SELECT user_id,
+             date_trunc('month', min(day)::timestamp)::date AS cohort
+      FROM activity
+      GROUP BY user_id
+    ),
+    flags AS (
+      SELECT c.cohort,
+             EXISTS (
+               SELECT 1 FROM activity a
+               WHERE a.user_id = c.user_id
+                 AND a.day >= c.cohort + interval '1 month'
+                 AND a.day <  c.cohort + interval '2 months'
+             ) AS returned
+      FROM cohorts c
+    )
+    SELECT cohort,
+           count(*) AS users,
+           count(*) FILTER (WHERE returned) AS returned
+    FROM flags
+    GROUP BY cohort
+    ORDER BY cohort;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO activity VALUES
+        (1, '2026-01-03'), (1, '2026-02-05'), (1, '2026-02-05'),
+        (2, '2026-01-20'),
+        (3, '2026-02-01'),
+        (4, '2026-12-15'), (4, '2027-01-31');
+    expected:
+    - ['2026-01-01', 2, 1]
+    - ['2026-02-01', 1, 0]
+    - ['2026-12-01', 1, 1]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO activity VALUES
+        (1, '2026-01-05'), (1, '2026-02-01'), (1, '2026-02-01'), (1, '2026-02-28');
+    expected: [['2026-01-01', 1, 1]]
+  - setup: |
+      INSERT INTO activity VALUES
+        (1, '2026-01-10'), (1, '2026-03-01'),
+        (2, '2026-01-31'), (2, '2026-02-01');
+    expected: [['2026-01-01', 2, 1]]
+  - setup: |
+      INSERT INTO activity VALUES
+        (1, '2025-12-20'), (1, '2026-01-05'),
+        (2, '2025-11-03'), (2, '2026-12-01');
+    expected: [['2025-11-01', 1, 0], ['2025-12-01', 1, 1]]
+  - setup: |
+      INSERT INTO activity VALUES (1, '2026-03-15'), (1, '2026-03-01');
+    expected: [['2026-03-01', 1, 0]]

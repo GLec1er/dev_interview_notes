@@ -78,3 +78,57 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
 - https://www.postgresql.org/docs/15/functions-window.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE sales (
+      day    date PRIMARY KEY,
+      amount int NOT NULL
+    );
+  columns: [day, amount, ma3]
+  starter: |
+    -- Для каждой строки sales: day, amount и ma3 — среднее amount по текущей строке
+    -- и двум предыдущим строкам в порядке day (даты без продаж в таблице отсутствуют
+    -- и не считаются). В начале ряда — среднее по имеющимся строкам.
+    -- ma3 округлить до 2 знаков: round(..., 2). Порядок строк не важен.
+    SELECT day, amount,
+           round(avg(amount) OVER (ORDER BY day), 2) AS ma3
+    FROM sales;
+  solution: |
+    SELECT day, amount,
+           round(avg(amount) OVER w, 2) AS ma3
+    FROM sales
+    WINDOW w AS (ORDER BY day ROWS BETWEEN 2 PRECEDING AND CURRENT ROW);
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES
+        ('2024-01-01', 10), ('2024-01-02', 20), ('2024-01-03', 60),
+        ('2024-01-04', 30), ('2024-01-05', 90);
+    expected:
+    - ['2024-01-01', 10, 10.00]
+    - ['2024-01-02', 20, 15.00]
+    - ['2024-01-03', 60, 30.00]
+    - ['2024-01-04', 30, 36.67]
+    - ['2024-01-05', 90, 60.00]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sales VALUES ('2024-02-01', 7);
+    expected: [['2024-02-01', 7, 7.00]]
+  - setup: |
+      INSERT INTO sales VALUES
+        ('2024-01-03', 30), ('2024-01-01', 30), ('2024-01-02', 0), ('2024-01-04', 3);
+    expected:
+    - ['2024-01-01', 30, 30.00]
+    - ['2024-01-02', 0, 15.00]
+    - ['2024-01-03', 30, 20.00]
+    - ['2024-01-04', 3, 11.00]
+  - setup: |
+      INSERT INTO sales VALUES
+        ('2024-01-01', 10), ('2024-01-02', 20), ('2024-01-05', 90), ('2024-01-09', 1);
+    expected:
+    - ['2024-01-01', 10, 10.00]
+    - ['2024-01-02', 20, 15.00]
+    - ['2024-01-05', 90, 40.00]
+    - ['2024-01-09', 1, 37.00]
