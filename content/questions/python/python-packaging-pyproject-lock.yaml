@@ -1,0 +1,85 @@
+slug: python-packaging-pyproject-lock
+title: "Что такое pyproject.toml и чем poetry, uv и pip-tools управляют зависимостями?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Зачем нужен pyproject.toml и что в нём описывается? Чем диапазоны версий отличаются от lock-файла, как poetry, uv и pip-tools обеспечивают воспроизводимую установку и почему библиотеке и приложению нужны разные подходы?"
+hints:
+  - "По `httpx>=0.27` сегодня поставится одна версия, через месяц другая. Какой файл должен отвечать на вопрос «что именно установить», а какой — «с чем проект совместим»?"
+  - "1. `pyproject.toml`: метаданные проекта (PEP 621) и сборка (PEP 517/518, build backend).\n2. Два уровня: диапазоны совместимости против точных версий с хешами в lock-файле.\n3. Инструменты: poetry, uv, pip-tools — как создают lock и как синхронизируют окружение.\n4. Библиотека против приложения; группы зависимостей; проверка lock в CI."
+answer:
+  - p: "`pyproject.toml` — стандартный файл конфигурации Python-проекта: в `[project]` (PEP 621) лежат имя, версия, требуемый Python и зависимости в виде **диапазонов** совместимости, в `[build-system]` (PEP 517/518) — чем собирать пакет, а в `[tool.*]` — настройки инструментов (ruff, mypy, pytest). Диапазоны не дают воспроизводимости, поэтому менеджеры зависимостей (poetry, uv, pip-tools) решают их в **lock-файл**: точные версии всего дерева, включая транзитивные зависимости, с хешами файлов. Приложение коммитит lock и ставит строго по нему, а библиотека публикует только диапазоны: её lock пользователям не нужен."
+  - h: "Два уровня описания зависимостей"
+  - diagram: |
+      flowchart TB
+        P["pyproject.toml<br/>диапазоны: httpx>=0.27,<1"] --> R["резолвер<br/>uv lock, poetry lock, pip-compile"]
+        R --> L["lock-файл<br/>точные версии и хеши"]
+        L --> S["установка по lock<br/>локально, в CI, в Docker"]
+        P --> B["build backend<br/>hatchling, poetry-core"]
+        B --> W["wheel и sdist для PyPI"]
+    caption: "Lock нужен, чтобы установить ровно то, что проверили. При сборке пакета в метаданные попадают только диапазоны."
+  - code: |
+      [project]
+      name = "orders-api"
+      version = "1.4.0"
+      requires-python = ">=3.12"
+      dependencies = [
+          "fastapi>=0.115,<1",
+          "sqlalchemy>=2.0,<2.2",
+          "httpx~=0.28.1",          # >=0.28.1, <0.29
+      ]
+
+      [project.optional-dependencies]  # экстры для пользователей: pip install pkg[pg]
+      pg = ["psycopg[binary]>=3.2"]
+
+      [dependency-groups]              # PEP 735: только для разработки, не публикуется
+      dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13"]
+
+      [build-system]                   # PEP 517/518: чем собирать wheel
+      requires = ["hatchling"]
+      build-backend = "hatchling.build"
+
+      [tool.ruff]
+      line-length = 100
+    lang: text
+  - p: "PEP 518 ввёл `[build-system]`: какие пакеты нужны для сборки. PEP 517 описал интерфейс между **фронтендом** (pip, `python -m build`, uv) и **бэкендом** (setuptools, hatchling, poetry-core, flit-core): фронтенд создаёт изолированное окружение, ставит туда бэкенд и вызывает `build_wheel`. Поэтому `setup.py` больше не обязателен, а инструменты стали взаимозаменяемы. PEP 621 стандартизировал секцию `[project]`; Poetry до версии 2.0 хранил всё в `[tool.poetry]` со своим синтаксисом (`^1.2`), сейчас поддерживает и стандартную секцию."
+  - h: "Lock-файл"
+  - p: "Lock-файл фиксирует результат резолвинга: точную версию каждого пакета дерева, включая транзитивные, и хеши архивов. Установка по нему воспроизводима (у всех и в CI те же версии) и защищена: если на индексе подменили файл, хеш не совпадёт и установка упадёт. Обновление становится явным действием (`uv lock --upgrade-package httpx`), которое видно в diff и проходит ревью, а не случайностью при пересборке Docker-образа."
+  - p: |
+      | | poetry | uv | pip-tools |
+      |---|---|---|---|
+      | Lock | `poetry.lock` | `uv.lock` | `requirements.txt` |
+      | Кросс-платформенный | да | да | нет, под текущую |
+      | Синхронизация | `poetry sync` | `uv sync` | `pip-sync` |
+      | Проверка в CI | `poetry check --lock` | `uv sync --locked` | перегенерация и diff |
+      | Окружение | создаёт сам | создаёт сам | вручную |
+  - code: |
+      # uv: добавить зависимость, обновить lock, поставить строго по нему
+      uv add "httpx>=0.28"
+      uv lock --upgrade-package httpx
+      uv sync --locked          # упадёт, если lock не соответствует pyproject
+      uv run pytest
+
+      # poetry
+      poetry add httpx
+      poetry check --lock
+      poetry sync               # поставить по lock и удалить лишнее
+
+      # pip-tools: lock — это requirements.txt с точными версиями и хешами
+      pip-compile pyproject.toml --generate-hashes -o requirements.txt
+      pip install --require-hashes -r requirements.txt
+    lang: bash
+  - p: "uv написан на Rust и заметно быстрее pip и poetry за счёт параллельной загрузки, глобального кеша и ссылок на файлы вместо копирования. Он заодно умеет ставить сами версии Python (`uv python install`) и запускать утилиты без установки (`uvx ruff`). pip-tools проще всех: он лишь превращает список прямых зависимостей в закреплённый `requirements.txt`, а окружение вы ведёте сами. Есть и стандарт формата lock-файла — PEP 751 (`pylock.toml`), инструменты постепенно добавляют его поддержку."
+  - h: "Библиотека и приложение"
+  - p: "- **Приложение** (сервис, CLI для своей команды) коммитит lock-файл, ставит строго по нему в CI и Docker и обновляет зависимости осознанно, например ботом Dependabot или Renovate.\n- **Библиотека** публикует только диапазоны: её поставят рядом с десятками других пакетов, и узкие рамки (`==2.31.0` или `<2.32`) сделают окружение пользователя нерешаемым. Верхние границы ставят только при известной несовместимости. Lock в репозитории библиотеки нужен лишь для воспроизводимого CI самой библиотеки, в wheel он не попадает.\n- **Группы** `[dependency-groups]` (dev, test, docs) не попадают в метаданные пакета, в отличие от `optional-dependencies`, которые пользователь может запросить как экстру."
+  - warning: "`pip freeze > requirements.txt` — не замена lock-файлу: он снимает всё, что случайно стоит в окружении (включая сам pip-tools и забытые пакеты), не различает прямые и транзитивные зависимости и не содержит хешей. А `pip install -r requirements.txt` без `--require-hashes` и без точных версий в CI ставит «что получится сегодня», и сборка, прошедшая вчера, может упасть или повести себя иначе."
+  - warning: "Lock-файл, который не проверяется в CI, быстро расходится с `pyproject.toml`: кто-то добавил зависимость руками и забыл перегенерировать lock, и в проде ставится не то, что в CI. Добавьте шаг `uv sync --locked` или `poetry check --lock`, а в Dockerfile ставьте по lock (`uv sync --frozen`, `poetry install --no-root`), а не по диапазонам."
+  - info: "Уточняющие вопросы интервьюера: что делает build backend и чем hatchling отличается от setuptools для пользователя (почти ничем); почему у библиотеки не должно быть `==` в зависимостях; чем `uv sync --locked` отличается от `--frozen` (первый проверяет актуальность lock, второй ставит как есть); где хранить dev-зависимости; как обновить одну зависимость, не трогая остальные; зачем хеши в lock-файле."
+sources:
+  - https://packaging.python.org/en/latest/guides/writing-pyproject-toml/
+  - https://peps.python.org/pep-0517/
+  - https://peps.python.org/pep-0621/
+  - https://peps.python.org/pep-0735/
+  - https://docs.astral.sh/uv/concepts/projects/sync/
+  - https://python-poetry.org/docs/basic-usage/

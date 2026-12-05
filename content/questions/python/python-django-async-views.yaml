@@ -1,0 +1,96 @@
+slug: python-django-async-views
+title: "Что дают асинхронные вьюхи в Django и где их пределы?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как Django выполняет `async def`-вьюхи под ASGI и под WSGI? Насколько асинхронен ORM, что делают `sync_to_async` и `async_to_sync`, почему важны синхронные middleware и в каких задачах асинхронные вьюхи действительно окупаются?"
+hints:
+  - "Ты переписал CRUD-вьюху на `async def` и `await Book.objects.aget(...)`, а пропускная способность не выросла. Где на самом деле выполняется запрос к базе?"
+  - "1. Сервер: ASGI против WSGI и что Django делает с async-вьюхой в каждом случае.\n2. Async ORM: методы с префиксом `a`, `async for`, а внутри — синхронный драйвер в потоке; транзакции и ленивые связи.\n3. Мосты `sync_to_async` (`thread_sensitive`) и `async_to_sync`; цена синхронных middleware.\n4. Где выигрыш: параллельные внешние вызовы, стриминг, долгие соединения; WebSocket — Channels."
+answer:
+  - p: "`async def`-вьюха даёт выигрыш только под ASGI-сервером (uvicorn, daphne, hypercorn): тогда она выполняется в event loop, и пока она ждёт внешний API, воркер обслуживает другие запросы. Под WSGI Django запускает её в одноразовом цикле на запрос, и пользы нет, только накладные расходы. ORM получил асинхронный интерфейс (`aget`, `acreate`, `async for`), но внутри работает синхронный драйвер БД в отдельном потоке через `sync_to_async`; транзакции в async-режиме пока не поддерживаются, а ленивое обращение к связи поднимает `SynchronousOnlyOperation`. Окупается async там, где запрос в основном ждёт сеть: несколько параллельных вызовов внешних сервисов, стриминг, long polling; WebSocket делают через Django Channels."
+  - h: "Как Django выполняет вьюху"
+  - p: "Django поддерживает оба мира и сам склеивает их. Под ASGI обработчик запроса асинхронный: `async def`-вьюха вызывается прямо в event loop, а обычная `def`-вьюха оборачивается в `sync_to_async(thread_sensitive=True)` и уходит в поток. Под WSGI наоборот: обработчик синхронный, и async-вьюху Django выполняет через `async_to_sync`, то есть поднимает цикл ради одного вызова. Тот же принцип для middleware: каждое объявляет, умеет ли оно sync, async или оба режима (`sync_capable`, `async_capable`). Если в цепочке под ASGI есть синхронное middleware, Django переключается в поток и обратно на каждом таком звене, а это порядка миллисекунды на переключение и потеря части выигрыша. Узнать, где идёт адаптация, можно по debug-логам `django.request` («Asynchronous handler adapted for middleware...»)."
+  - diagram: |
+      sequenceDiagram
+        participant L as event loop
+        participant T as поток запроса
+        participant DB as БД
+        participant API as внешние API
+        L->>API: 3 вызова через asyncio.gather
+        API-->>L: ответы (время самого медленного)
+        L->>T: await Book.objects.aget(pk=1)
+        T->>DB: SELECT синхронным драйвером
+        DB-->>T: строка
+        T-->>L: объект Book
+        Note over L: пока поток ждёт БД,<br/>цикл обслуживает другие запросы
+    caption: "Внешние вызовы идут параллельно в цикле, а ORM уходит в поток: асинхронный интерфейс, синхронная начинка."
+  - h: "Async ORM и его ограничения"
+  - p: |
+      | Операция в `async def` | Работает? |
+      |---|---|
+      | `await qs.aget()`, `acreate()`, `acount()` | да, через поток |
+      | `async for obj in qs` | да, через поток |
+      | `book.author` без `select_related` | `SynchronousOnlyOperation` |
+      | `transaction.atomic()` | нет, нужен `sync_to_async` |
+      | `requests.get(...)` | работает, но блокирует цикл |
+  - p: "Защита `SynchronousOnlyOperation` срабатывает, когда синхронный код ORM вызван в потоке с работающим event loop: Django не даёт заблокировать цикл и испортить соединение, которое привязано к потоку. Ленивые связи поэтому загружают заранее (`select_related`, `prefetch_related`) или читают через async-методы связанных менеджеров. Всё, что требует транзакции или сложной синхронной логики, собирают в обычную функцию и вызывают одним `sync_to_async`: так переключение в поток будет одно, а не на каждый запрос к БД."
+  - code: |
+      import asyncio
+
+      import httpx
+      from asgiref.sync import sync_to_async
+      from django.db import transaction
+      from django.http import JsonResponse, StreamingHttpResponse
+
+      from .models import Order
+
+
+      async def order_dashboard(request, pk):
+          # связь загружаем заранее: ленивый order.customer тут упадёт
+          order = await Order.objects.select_related("customer").aget(pk=pk)
+          async with httpx.AsyncClient(timeout=3) as client:  # лучше один на процесс
+              delivery, payment, stock = await asyncio.gather(
+                  client.get(f"https://delivery.example/orders/{pk}"),
+                  client.get(f"https://payments.example/orders/{pk}"),
+                  client.get(f"https://stock.example/orders/{pk}"),
+              )  # три вызова за время самого медленного
+          return JsonResponse({
+              "customer": order.customer.name,
+              "delivery": delivery.json(),
+              "paid": payment.json()["paid"],
+              "in_stock": stock.json()["ok"],
+          })
+
+
+      @sync_to_async  # транзакции в async-режиме не поддерживаются
+      def pay_order(pk: int) -> None:
+          with transaction.atomic():
+              order = Order.objects.select_for_update().get(pk=pk)
+              order.mark_paid()
+
+
+      async def pay(request, pk):
+          await pay_order(pk)
+          return JsonResponse({"ok": True})
+
+
+      async def events(request):
+          async def stream():  # SSE: соединение живёт долго, поток не занят
+              for i in range(3):
+                  yield f"data: tick {i}\n\n"
+                  await asyncio.sleep(1)
+
+          return StreamingHttpResponse(stream(), content_type="text/event-stream")
+    lang: python
+  - h: "sync_to_async и async_to_sync"
+  - p: "- `sync_to_async(fn, thread_sensitive=True)` (по умолчанию) выполняет функцию в потоке, общем для всего thread-sensitive кода текущего запроса. Это нужно ORM: соединение с БД привязано к потоку, и все обращения запроса должны идти через одно соединение.\n- `thread_sensitive=False` отправляет вызов в общий пул потоков. Так можно распараллелить независимые синхронные вызовы, но не код, который трогает ORM или другие объекты, привязанные к потоку.\n- `async_to_sync(coro_fn)` — обратный мост: вызвать async-код из синхронного, например `channel_layer.group_send` из обычной вьюхи или Celery-задачи. Внутри уже работающего event loop его вызывать нельзя.\n- Начиная с Django 5.0, под ASGI при обрыве соединения клиентом в async-вьюху прилетает `asyncio.CancelledError`: его можно поймать для очистки, но нужно пробросить дальше."
+  - warning: "Async-вьюха с синхронными вызовами хуже обычной `def`-вьюхи. `requests.get`, синхронный SDK, `time.sleep` или «забытый» синхронный вызов ORM (если его не поймала защита) выполняются прямо в event loop и останавливают все запросы воркера. Под ASGI синхронная вьюха безопаснее: Django сам отправит её в поток. Переходить на `async def` стоит, только если весь путь запроса асинхронный или явно обёрнут."
+  - warning: "Не ждите от async ORM ускорения CRUD: каждый вызов — это переход в поток и обратно, а драйвер остаётся синхронным, так что простая вьюха «прочитать и вернуть» под async часто чуть медленнее. Кроме того, для ASGI документация Django советует отключить постоянные соединения (`CONN_MAX_AGE`) и использовать пул соединений бэкенда или PgBouncer; иначе соединения могут копиться в потоках."
+  - info: "WebSocket в Django без сторонних пакетов не поддерживается: используют Django Channels (consumers, channel layer на Redis) или выносят real-time в отдельный сервис. Уточняющие вопросы интервьюера: что будет с async-вьюхой под gunicorn с синхронными воркерами; почему `book.author` в async-вьюхе падает; как выполнить транзакцию из async-кода; чем `thread_sensitive=True` отличается от `False`; во что обходятся синхронные middleware в ASGI-стеке; когда async-вьюха реально ускорит сервис (агрегатор внешних API, SSE)."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/async/
+  - https://docs.djangoproject.com/en/stable/topics/http/middleware/#asynchronous-support
+  - https://docs.djangoproject.com/en/stable/howto/deployment/asgi/
+  - https://docs.djangoproject.com/en/stable/ref/databases/#persistent-connections

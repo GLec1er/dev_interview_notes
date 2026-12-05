@@ -1,0 +1,135 @@
+slug: python-django-request-lifecycle
+title: "Как Django обрабатывает запрос и где в этом пути middleware?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Опишите путь HTTP-запроса в Django от веб-сервера до view и обратно. Как устроен middleware, почему важен порядок в `MIDDLEWARE` и как написать свой?"
+hints:
+  - "Код в middleware до вызова следующего звена и код после него выполняются в разные моменты. В каком порядке их увидят пять middleware из списка?"
+  - "1. Точка входа: WSGI/ASGI-хендлер, сборка цепочки middleware при старте, сигнал `request_started`.\n2. Луковица: путь вниз по списку `MIDDLEWARE`, URLconf и `process_view`, вызов view, путь вверх в обратном порядке.\n3. Хуки `process_exception` и `process_template_response`, досрочный ответ.\n4. Как написать свой middleware и почему порядок в списке важен."
+answer:
+  - p: "Сервер (gunicorn, uvicorn) вызывает `WSGIHandler` или `ASGIHandler`, тот создаёт объект `HttpRequest` и передаёт его в цепочку middleware, собранную один раз при старте. Middleware устроены как луковица: запрос проходит их сверху вниз по списку `MIDDLEWARE`, затем URLconf находит view, вызываются хуки `process_view`, сама view, а ответ возвращается через те же слои снизу вверх. Любой слой может ответить сам и не пустить запрос глубже."
+  - h: "Путь запроса"
+  - diagram: |
+      flowchart TB
+        S["gunicorn / uvicorn"] --> H["WSGIHandler / ASGIHandler<br/>сигнал request_started"]
+        H --> D["Middleware сверху вниз<br/>код до get_response()"]
+        D --> U["URLconf: resolve(path)"]
+        U --> V["process_view каждого слоя"]
+        V --> W["view(request, **kwargs)"]
+        W --> R["Middleware снизу вверх<br/>код после get_response()"]
+        R --> F["Ответ клиенту<br/>сигнал request_finished"]
+    caption: "Middleware оборачивают view слоями: каждый видит запрос на входе и ответ на выходе."
+  - p: "При старте `BaseHandler.load_middleware()` проходит список `MIDDLEWARE` с конца и оборачивает: последний слой получает view-диспетчер как `get_response`, предпоследний получает последний и так далее. Поэтому первый в списке слой первым видит запрос и последним видит ответ. Внутри самой внутренней функции Django ищет маршрут (`ROOT_URLCONF` или `request.urlconf`, если его выставил middleware), вызывает `process_view` всех слоёв по порядку, затем view. Если `ATOMIC_REQUESTS=True`, транзакцией оборачивается только view, middleware остаются снаружи."
+  - p: "Исключение из view или из слоя Django превращает в ответ (404, 403, 500) на границе каждого слоя (`convert_exception_to_response`). Поэтому код после `get_response()` всегда получает объект ответа, а не исключение, и `try/except` вокруг `get_response` в middleware обычно ничего не ловит."
+  - h: "Хуки middleware"
+  - p: |
+      Кроме `__call__` у класса middleware есть необязательные методы:
+
+      | Хук | Когда вызывается | Порядок |
+      |---|---|---|
+      | код до `get_response` | запрос пришёл | сверху вниз |
+      | `process_view` | маршрут найден, view ещё нет | сверху вниз |
+      | `process_exception` | view бросила исключение | снизу вверх |
+      | `process_template_response` | у ответа есть `render()` | снизу вверх |
+      | код после `get_response` | ответ готов | снизу вверх |
+  - p: "Если `process_view` или `process_exception` вернули `HttpResponse`, дальнейшие обработчики этого типа и сама view пропускаются, но ответ всё равно поднимается через внешние слои. Досрочный ответ из `__call__` работает так же: внутренние слои и view не выполняются, внешние видят ответ на обратном пути."
+  - h: "Модель луковицы на чистом Python"
+  - code: |
+      def view(request):
+          print("    view")
+          return {"status": 200}
+
+      def timing(get_response):
+          def middleware(request):
+              print("timing: до")
+              response = get_response(request)
+              print("timing: после", response["status"])
+              return response
+          return middleware
+
+      def auth(get_response):
+          def middleware(request):
+              print("  auth: до")
+              if not request.get("user"):
+                  print("  auth: 403, дальше не пускаем")
+                  return {"status": 403}
+              response = get_response(request)
+              print("  auth: после")
+              return response
+          return middleware
+
+      def load_middleware(middleware, handler):
+          for factory in reversed(middleware):  # как BaseHandler.load_middleware
+              handler = factory(handler)
+          return handler
+
+      handler = load_middleware([timing, auth], view)
+      handler({"user": "alice"})
+      print("---")
+      handler({})
+    lang: python
+    runnable: true
+    expect: |
+      timing: до
+        auth: до
+          view
+        auth: после
+      timing: после 200
+      ---
+      timing: до
+        auth: до
+        auth: 403, дальше не пускаем
+      timing: после 403
+  - h: "Свой middleware в Django"
+  - code: |
+      import logging
+      import time
+      import uuid
+
+      logger = logging.getLogger(__name__)
+
+
+      class RequestIdMiddleware:
+          def __init__(self, get_response):
+              # вызывается один раз при старте процесса, не на каждый запрос
+              self.get_response = get_response
+
+          def __call__(self, request):
+              rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+              request.request_id = rid
+              started = time.monotonic()
+              response = self.get_response(request)
+              response["X-Request-ID"] = rid
+              elapsed = time.monotonic() - started
+              logger.info("%s %s %s %.3fs", request.method, request.path,
+                          response.status_code, elapsed)
+              return response
+
+          def process_exception(self, request, exception):
+              logger.exception("unhandled error, request_id=%s", request.request_id)
+              return None  # пусть Django отдаст обычный 500
+
+
+      # settings.py
+      MIDDLEWARE = [
+          "django.middleware.security.SecurityMiddleware",
+          "myapp.middleware.RequestIdMiddleware",
+          "django.contrib.sessions.middleware.SessionMiddleware",
+          "django.middleware.common.CommonMiddleware",
+          "django.middleware.csrf.CsrfViewMiddleware",
+          "django.contrib.auth.middleware.AuthenticationMiddleware",
+          "django.contrib.messages.middleware.MessageMiddleware",
+      ]
+    lang: python
+  - p: "Порядок в списке задаёт зависимости: `AuthenticationMiddleware` читает `request.session`, поэтому стоит после `SessionMiddleware`; `CsrfViewMiddleware` проверяет токен в `process_view` и должен идти раньше слоёв, которые считают запрос уже проверенным; `SecurityMiddleware` ставят первым, чтобы редирект на HTTPS срабатывал до всей остальной работы. Свой логирующий слой ставят повыше, чтобы он видел итоговый статус ответа от всех внутренних слоёв."
+  - p: "Сигналы `request_started` и `request_finished` отправляет хендлер. К ним подключена `close_old_connections`: она закрывает соединения с БД, у которых истёк `CONN_MAX_AGE` или сломалось состояние. Для потокового ответа `request_finished` придёт, только когда сервер закроет ответ, а не при выходе из view."
+  - warning: "Экземпляр middleware создаётся один раз и обслуживает все запросы во всех потоках воркера. Сохранять данные запроса в `self` нельзя: соседний поток перезапишет их. Всё, что относится к запросу, кладите в `request` или в локальные переменные `__call__`."
+  - warning: "Middleware выполняется на каждый запрос, включая health-check, статику через WhiteNoise и 404. Запрос к БД или внешний HTTP-вызов в нём добавляет задержку ко всему сайту. Если логика нужна паре view, лучше декоратор или mixin. В ASGI-режиме синхронный middleware в цепочке асинхронных заставляет Django переключать контекст через `sync_to_async` на каждом запросе: подробнее в вопросе об асинхронных вьюхах."
+  - info: "Уточняющие вопросы: почему первый в списке middleware последним видит ответ; поймает ли `try/except` вокруг `get_response()` исключение из view (нет, придёт ответ 500); где появляется `request.user` и почему он ленивый (`AuthenticationMiddleware` кладёт `SimpleLazyObject`, пользователь грузится при первом обращении); чем `process_view` удобнее `__call__` (знает view и её аргументы, например для проверки атрибута `csrf_exempt`)."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/http/middleware/
+  - https://docs.djangoproject.com/en/stable/ref/middleware/#middleware-ordering
+  - https://docs.djangoproject.com/en/stable/topics/http/urls/#how-django-processes-a-request
+  - https://docs.djangoproject.com/en/stable/ref/signals/#request-started

@@ -1,0 +1,149 @@
+slug: python-pydantic-config-serialization
+title: "Как настраивать модели Pydantic v2: model_config, алиасы и сериализация?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что можно настроить в model_config модели Pydantic v2? Чем alias отличается от validation_alias и serialization_alias, и какие параметры есть у model_dump?"
+hints:
+  - "Фронтенд присылает `orderId`, в Python поле называется `order_id`, а в ответе снова нужен `orderId` без пустых полей. Сколько разных «направлений» у модели и где каждое настраивается?"
+  - "1. `ConfigDict`: поведение модели целиком (лишние ключи, неизменяемость, чтение из ORM, проверка при присваивании).\n2. Алиасы: отдельно для входа (`validation_alias`) и выхода (`serialization_alias`).\n3. `model_dump`: режим python/json, `by_alias`, `exclude_none` против `exclude_unset`.\n4. Свои правила вывода: `field_serializer`, `computed_field`; разные способы валидации на входе."
+answer:
+  - p: "Модель Pydantic v2 работает в двух направлениях: валидация (dict, JSON или объект → модель) и сериализация (модель → dict или JSON). Поведение модели целиком задаётся в `model_config = ConfigDict(...)`: что делать с лишними ключами (`extra`), заморозить ли объект (`frozen`), читать ли атрибуты ORM-объектов (`from_attributes`), проверять ли присваивание (`validate_assignment`). Внешние имена полей задают алиасы, причём для входа и выхода отдельно, а вывод настраивают параметры `model_dump` (`mode=\"json\"`, `by_alias`, `exclude_none`, `exclude_unset`), `field_serializer` и `computed_field`."
+  - h: "Два направления"
+  - diagram: |
+      flowchart LR
+        IN["dict, JSON,<br/>ORM-объект"] -->|"model_validate<br/>validation_alias"| M["модель Python"]
+        M -->|"model_dump<br/>serialization_alias"| OUT["dict или JSON"]
+    caption: "На входе работают validation_alias и правила валидации, на выходе — serialization_alias, сериализаторы и параметры model_dump."
+  - h: "model_config"
+  - p: |
+      | Опция | Что делает | По умолчанию |
+      |---|---|---|
+      | `extra` | лишние ключи: ignore, allow, forbid | `ignore` |
+      | `frozen` | запрет присваивания, есть `__hash__` | `False` |
+      | `from_attributes` | читать `obj.attr`, а не ключи | `False` |
+      | `validate_assignment` | проверять `m.x = ...` | `False` |
+      | `str_strip_whitespace` | обрезать пробелы в `str` | `False` |
+      | `validate_by_name` | принимать имя поля при алиасе | `False` |
+  - p: "`from_attributes=True` — бывший `orm_mode` из v1: модель берёт значения из атрибутов объекта (SQLAlchemy, dataclass), а не из ключей словаря. `validate_by_name` появился в 2.11 на смену `populate_by_name` (старое имя пока работает). Конфиг наследуется: удобно завести базовый класс со своими настройками и наследовать от него все схемы API."
+  - h: "Алиасы и сериализация"
+  - p: |
+      | Параметр `Field` | Вход | Выход |
+      |---|---|---|
+      | `alias` | да | да, при `by_alias=True` |
+      | `validation_alias` | да, можно `AliasChoices` | нет |
+      | `serialization_alias` | нет | да, при `by_alias=True` |
+  - code: |
+      from datetime import date
+      from decimal import Decimal
+
+      from pydantic import (
+          AliasChoices,
+          BaseModel,
+          ConfigDict,
+          Field,
+          ValidationError,
+          computed_field,
+          field_serializer,
+      )
+
+
+      class Order(BaseModel):
+          model_config = ConfigDict(
+              extra="forbid",  # лишний ключ — ошибка, а не тихий пропуск
+              str_strip_whitespace=True,  # "  Ann " → "Ann"
+              validate_assignment=True,  # проверять и o.total = ...
+              validate_by_name=True,  # принимать order_id, а не только алиасы
+          )
+
+          order_id: int = Field(
+              validation_alias=AliasChoices("orderId", "id"),
+              serialization_alias="orderId",
+          )
+          customer: str
+          total: Decimal
+          shipped: date | None = None
+          note: str | None = None
+
+          @computed_field
+          @property
+          def is_shipped(self) -> bool:
+              return self.shipped is not None
+
+          @field_serializer("total")
+          def money(self, value: Decimal) -> str:
+              return f"{value:.2f}"
+
+
+      o = Order.model_validate(
+          {"orderId": 7, "customer": "  Ann ", "total": "10.5", "shipped": "2026-12-01"}
+      )
+      print(o.model_dump())
+      print(o.model_dump(mode="json", by_alias=True, exclude_none=True))
+      print(Order(order_id=8, customer="Bob", total=1).order_id)
+      try:
+          Order.model_validate({"id": 1, "customer": "x", "total": 1, "discont": 5})
+      except ValidationError as e:
+          print([(err["loc"], err["type"]) for err in e.errors()])
+      try:
+          o.total = "abc"
+      except ValidationError as e:
+          print(e.errors()[0]["type"])
+    lang: python
+    runnable: true
+    expect: |
+      {'order_id': 7, 'customer': 'Ann', 'total': '10.50', 'shipped': datetime.date(2026, 12, 1), 'note': None, 'is_shipped': True}
+      {'orderId': 7, 'customer': 'Ann', 'total': '10.50', 'shipped': '2026-12-01', 'is_shipped': True}
+      8
+      [(('discont',), 'extra_forbidden')]
+      decimal_parsing
+  - p: "Что видно из примера:\n- `model_dump()` по умолчанию в режиме `python`: дата остаётся объектом `date`, ключи — имена полей. `mode=\"json\"` приводит всё к JSON-совместимым типам (дата → строка ISO), `by_alias=True` берёт `serialization_alias`.\n- `computed_field` попадает в вывод и в JSON-схему, хотя на входе его нет; `field_serializer` меняет только представление `total`, внутри модели остаётся `Decimal`.\n- Опечатка `discont` при `extra=\"forbid\"` стала ошибкой. При `extra=\"ignore\"` (по умолчанию) ключ молча отбросился бы.\n- `validate_assignment=True` проверил присваивание: без него в `total` спокойно легла бы строка `\"abc\"`."
+  - h: "ORM-объекты, frozen и PATCH"
+  - code: |
+      from pydantic import BaseModel, ConfigDict, ValidationError
+
+
+      class UserOut(BaseModel):
+          model_config = ConfigDict(from_attributes=True, frozen=True)
+          id: int
+          name: str
+
+
+      class UserRow:  # так выглядит объект ORM
+          def __init__(self):
+              self.id, self.name, self.password_hash = 1, "ann", "secret"
+
+
+      u = UserOut.model_validate(UserRow())
+      print(u, hash(u) == hash(UserOut(id=1, name="ann")))
+      try:
+          u.name = "bob"
+      except ValidationError as e:
+          print(e.errors()[0]["type"])
+      print(UserOut.model_validate_json('{"id": "2", "name": "eve"}'))
+
+
+      class UserPatch(BaseModel):
+          name: str | None = None
+          age: int | None = None
+
+
+      patch = UserPatch.model_validate({"name": None})  # клиент стирает имя
+      print(patch.model_dump(exclude_unset=True), patch.model_dump(exclude_none=True))
+    lang: python
+    runnable: true
+    expect: |
+      id=1 name='ann' True
+      frozen_instance
+      id=2 name='eve'
+      {'name': None} {}
+  - p: "`password_hash` не попал в `UserOut`: схема ответа берёт только объявленные поля, и это главный способ не выдать наружу лишнее. `model_validate_json` разбирает JSON сразу в pydantic-core, без промежуточного `json.loads`, а `model_validate` принимает уже готовый dict или объект. Для частичного обновления (PATCH) нужен `exclude_unset=True`: он отличает «поле не прислали» от «прислали `null`», а `exclude_none` эту разницу теряет."
+  - warning: "`model_dump()` по умолчанию не использует алиасы и возвращает Python-объекты (`date`, `Decimal`, `UUID`), которые `json.dumps` не умеет сериализовать. Для API берите `model_dump_json()` или `model_dump(mode=\"json\")`. FastAPI при `response_model` сам вызывает сериализацию с `by_alias=True`, поэтому в ответе будут алиасы, а в ваших логах через `model_dump()` — имена полей."
+  - warning: "С `extra=\"ignore\"` (по умолчанию) опечатка в ключе запроса не вызывает ошибки: поле просто остаётся значением по умолчанию, и баг всплывает далеко от места причины. Для входных схем API часто ставят `extra=\"forbid\"`. А `frozen=True` защищает только от присваивания атрибута: список внутри замороженной модели по-прежнему можно изменить через `append`."
+  - info: "Ещё полезное: `alias_generator=to_camel` в конфиге задаёт алиасы всем полям сразу, `model_serializer` переопределяет сериализацию всей модели, `exclude=True` в `Field` навсегда исключает поле из вывода, `model_copy(update=...)` создаёт копию с изменениями (без валидации). Уточняющие вопросы интервьюера: как принимать camelCase и отдавать camelCase; чем `exclude_unset` отличается от `exclude_defaults` и `exclude_none`; что заменило `orm_mode` и `.dict()` в v2; как не отдать наружу хеш пароля."
+sources:
+  - https://docs.pydantic.dev/latest/concepts/config/
+  - https://docs.pydantic.dev/latest/concepts/alias/
+  - https://docs.pydantic.dev/latest/concepts/serialization/
+  - https://docs.pydantic.dev/latest/concepts/models/

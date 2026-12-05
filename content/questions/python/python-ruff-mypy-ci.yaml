@@ -1,0 +1,146 @@
+slug: python-ruff-mypy-ci
+title: "Как настроить ruff и mypy в CI и что они ловят?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что проверяют ruff и mypy и чем линтер отличается от тайпчекера? Как подключить их к проекту и CI так, чтобы они реально мешали мержить ошибки, но не мешали работать?"
+hints:
+  - "Неиспользуемый импорт, `except:` без типа и вызов `.split()` у значения, которое может быть `None`. Какую из этих ошибок можно найти, глядя на одну строку, а для какой нужно знать типы по всей программе?"
+  - "1. Ruff: линтер и форматтер, какие инструменты он заменяет, правила и `select`.\n2. Mypy: проверка типов, что он находит и как вводить строгость постепенно.\n3. Подключение: конфиг в `pyproject.toml`, pre-commit локально, отдельные шаги CI, которые падают при ошибке.\n4. Точечные исключения: `# noqa: КОД` и `# type: ignore[код]`."
+answer:
+  - p: "Ruff — быстрый линтер и форматтер на Rust: одной утилитой заменяет flake8 с плагинами, isort, pyupgrade и black (`ruff format`). Он смотрит на код по шаблонам: неиспользуемые импорты, голый `except`, изменяемые значения по умолчанию, порядок импортов, стиль. Mypy — статический анализатор типов: по аннотациям проверяет, что значения используются совместимо с их типами, например что у `str | None` не вызывают `.split()` без проверки на `None`. В CI это отдельные шаги (`ruff check`, `ruff format --check`, `mypy`), которые падают с ненулевым кодом и блокируют merge, а локально их запускает pre-commit до коммита."
+  - h: "Что ловит каждый"
+  - code: |
+      import os
+      from dataclasses import dataclass
+
+
+      @dataclass
+      class User:
+          name: str
+          email: str | None = None
+
+
+      def add_tag(tag: str, tags: list[str] = []) -> list[str]:
+          tags.append(tag)
+          return tags
+
+
+      def domain(user: User) -> str:
+          return user.email.split("@")[1]
+
+
+      def find(users: list[User], name: str) -> User:
+          for u in users:
+              if u.name == name:
+                  return u
+
+
+      def load(path):
+          try:
+              return open(path).read()
+          except:
+              return None
+
+
+      total: int = "0"
+    lang: python
+  - code: |
+      $ ruff check --select E,F,B,UP,I --output-format=concise app.py
+      app.py:1:8: F401 [*] `os` imported but unused
+      app.py:11:41: B006 Do not use mutable data structures for argument defaults
+      app.py:29:5: E722 Do not use bare `except`
+
+      $ mypy --strict app.py
+      app.py:17: error: Item "None" of "str | None" has no attribute "split"  [union-attr]
+      app.py:20: error: Missing return statement  [return]
+      app.py:26: error: Function is missing a type annotation  [no-untyped-def]
+      app.py:33: error: Incompatible types in assignment (expression has type "str",
+          variable has type "int")  [assignment]
+    lang: text
+  - p: "Ruff не нашёл ни одной ошибки типов, mypy — ни одной проблемы стиля и шаблонов: инструменты дополняют друг друга. Ruff работает по одному файлу и синтаксическому дереву, поэтому мгновенный (сотни тысяч строк за секунды) и умеет исправлять сам (`--fix`, пометка `[*]`). Mypy строит модель типов всей программы с учётом импортов, поэтому медленнее и требует аннотаций: функцию `load` без аннотаций он по умолчанию вообще не проверяет, и только `--strict` (флаг `disallow_untyped_defs`) заставил о ней сообщить."
+  - p: |
+      | | ruff | mypy |
+      |---|---|---|
+      | Что проверяет | шаблоны, стиль, импорты | совместимость типов |
+      | Нужны аннотации | нет | да |
+      | Скорость | мгновенно | секунды, есть кеш |
+      | Автоисправление | `--fix`, `format` | нет |
+      | Подавить строку | `# noqa: B006` | `# type: ignore[union-attr]` |
+  - h: "Конфигурация"
+  - code: |
+      [tool.ruff]
+      line-length = 100
+      target-version = "py312"
+
+      [tool.ruff.lint]
+      # E/W — pycodestyle, F — pyflakes, I — isort, B — bugbear, UP — pyupgrade
+      select = ["E", "W", "F", "I", "B", "UP"]
+      ignore = ["E501"]                    # длину строк отдаём форматтеру
+
+      [tool.ruff.lint.per-file-ignores]
+      "tests/**" = ["B011"]
+
+      [tool.mypy]
+      python_version = "3.12"
+      plugins = ["pydantic.mypy"]
+      check_untyped_defs = true            # проверять и тела без аннотаций
+      warn_unused_ignores = true           # лишние type: ignore — ошибка
+      warn_return_any = true
+
+      [[tool.mypy.overrides]]              # новый код — сразу строго
+      module = ["app.billing.*"]
+      disallow_untyped_defs = true
+
+      [[tool.mypy.overrides]]              # библиотека без стабов типов
+      module = ["legacy_sdk.*"]
+      ignore_missing_imports = true
+    lang: text
+  - p: "Правила ruff включают группами по префиксу: по умолчанию включены только `E` (частично) и `F`, остальное (`B` — вероятные баги, `UP` — устаревший синтаксис, `I` — сортировка импортов, `S` — безопасность, `SIM` — упрощения) добавляют осознанно. Mypy в существующий проект вводят постепенно: сначала настройки по умолчанию и `check_untyped_defs`, потом `disallow_untyped_defs` по модулям через `overrides`, и только в конце `strict = true` для всего кода. Сразу `--strict` на большом проекте даёт тысячи ошибок, и инструмент просто отключают."
+  - h: "Pre-commit и CI"
+  - diagram: |
+      flowchart LR
+        A["pre-commit:<br/>ruff --fix, format"] --> B["CI: ruff check,<br/>format --check, mypy"]
+        B -->|"всё зелёное"| C["merge"]
+    caption: "Pre-commit ловит ошибки до коммита и экономит время, но его можно пропустить. Решающая проверка — в CI."
+  - code: |
+      # .pre-commit-config.yaml
+      repos:
+        - repo: https://github.com/astral-sh/ruff-pre-commit
+          rev: v0.17.6
+          hooks:
+            - id: ruff-check
+              args: [--fix]
+            - id: ruff-format
+        - repo: local                 # mypy из окружения проекта, с его зависимостями
+          hooks:
+            - id: mypy
+              name: mypy
+              entry: mypy app
+              language: system
+              pass_filenames: false
+
+      # .github/workflows/lint.yml (фрагмент)
+      steps:
+        - uses: actions/checkout@v4
+        - uses: astral-sh/setup-uv@v6
+        - run: uv sync --locked
+        - run: uv run ruff check --output-format=github .
+        - run: uv run ruff format --check .
+        - uses: actions/cache@v4
+          with:
+            path: .mypy_cache
+            key: mypy-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+        - run: uv run mypy app
+    lang: yaml
+  - p: "В CI форматтер запускают с `--check` (только проверить, не переписывать), а `--output-format=github` превращает ошибки ruff в аннотации прямо в diff pull request. Кеш `.mypy_cache` между запусками сокращает время mypy в разы. Версии ruff и mypy фиксируют в lock-файле и в `rev` pre-commit: новая версия часто добавляет правила, и сборка падает без изменений в коде."
+  - warning: "Mypy через стандартный хук `mirrors-mypy` работает в изолированном окружении без зависимостей проекта: импорты pydantic, SQLAlchemy и других библиотек превращаются в `Any`, и mypy молча пропускает целые классы ошибок. Либо перечисляйте зависимости в `additional_dependencies`, либо запускайте mypy из окружения проекта (`language: system`), как в примере."
+  - warning: "Голые `# type: ignore` и `# noqa` без кода глушат все ошибки строки, включая будущие. Пишите конкретный код (`# type: ignore[union-attr]`, `# noqa: B006`) и включайте `warn_unused_ignores`, чтобы устаревшие исключения всплывали. Если игноров много, это сигнал исправить код или правило в конфиге, а не размножать заглушки."
+  - info: "Уточняющие вопросы интервьюера: чем линтер отличается от тайпчекера; почему mypy не проверяет функции без аннотаций по умолчанию; как ввести mypy в большой проект без тысяч ошибок; почему pre-commit недостаточно и нужна проверка в CI; что такое стабы типов (`types-requests`, `py.typed`); чем pyright отличается от mypy (быстрее, проверяет и неаннотированный код, используется в VS Code через Pylance)."
+sources:
+  - https://docs.astral.sh/ruff/linter/
+  - https://docs.astral.sh/ruff/rules/
+  - https://docs.astral.sh/ruff/integrations/
+  - https://mypy.readthedocs.io/en/stable/existing_code.html
+  - https://mypy.readthedocs.io/en/stable/config_file.html

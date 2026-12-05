@@ -1,0 +1,163 @@
+slug: python-django-transaction-atomic
+title: "Как работает transaction.atomic в Django и что такое on_commit?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как Django управляет транзакциями по умолчанию? Что делает `transaction.atomic`, что происходит при вложенных блоках и исключениях, и зачем нужен `transaction.on_commit`?"
+hints:
+  - "Задача Celery «отправить письмо о заказе» стартовала раньше, чем транзакция с заказом зафиксировалась. Что увидит воркер, когда пойдёт в базу за заказом?"
+  - "1. Autocommit по умолчанию и что `atomic` меняет: BEGIN, COMMIT или ROLLBACK на выходе из блока.\n2. Вложенный `atomic` как savepoint и куда ставить `try/except`.\n3. `ATOMIC_REQUESTS`: транзакция на весь запрос и её цена.\n4. `on_commit`: побочные эффекты только после фиксации, поведение при откате и в тестах."
+answer:
+  - p: "По умолчанию Django работает в режиме autocommit: каждый запрос фиксируется сразу. `transaction.atomic` (блок `with` или декоратор) открывает транзакцию и на выходе делает COMMIT, а если вылетело исключение — ROLLBACK. Вложенный `atomic` создаёт savepoint, поэтому ошибку внутри него можно поймать снаружи и откатить только его часть. `transaction.on_commit(fn)` откладывает побочный эффект (задачу Celery, письмо, сброс кеша) до успешного COMMIT внешней транзакции и выбрасывает его при откате."
+  - h: "Что делает atomic"
+  - p: |
+      | Блок | Выход без ошибки | Выход с исключением |
+      |---|---|---|
+      | внешний `atomic` | COMMIT, затем `on_commit` | ROLLBACK, колбэки выброшены |
+      | вложенный `atomic` | RELEASE SAVEPOINT | ROLLBACK TO SAVEPOINT |
+      | вложенный, `savepoint=False` | ничего | откатится вся транзакция |
+      | `atomic(durable=True)` | COMMIT | ROLLBACK |
+  - p: "`durable=True` (Django 3.2+) гарантирует, что блок самый внешний: если его вложить в другой `atomic`, будет `RuntimeError`. Это защищает код, которому важно, что после выхода данные уже зафиксированы. Транзакция привязана к одному соединению: `atomic(using=\"replica\")` и `atomic()` для `default` — две разные транзакции."
+  - diagram: |
+      sequenceDiagram
+        participant V as view
+        participant DB as PostgreSQL
+        participant Q as Celery
+        V->>DB: BEGIN
+        V->>DB: INSERT order
+        V->>DB: SAVEPOINT s1
+        V->>DB: INSERT coupon (дубль)
+        DB-->>V: IntegrityError
+        V->>DB: ROLLBACK TO SAVEPOINT s1
+        V->>DB: COMMIT
+        V->>Q: on_commit: send_email.delay(id)
+    caption: "Ошибка во вложенном блоке откатывает только savepoint, а задача уходит в очередь после COMMIT, когда заказ уже виден другим соединениям."
+  - h: "Как это выглядит в коде"
+  - code: |
+      import logging
+      from functools import partial
+
+      from django.db import IntegrityError, transaction
+
+      logger = logging.getLogger(__name__)
+
+
+      @transaction.atomic
+      def place_order(user, cart):
+          order = Order.objects.create(user=user, total=cart.total)
+          OrderItem.objects.bulk_create(
+              [OrderItem(order=order, sku=i.sku, qty=i.qty) for i in cart.items]
+          )
+          if cart.coupon:
+              try:
+                  with transaction.atomic():  # savepoint вокруг рискованной части
+                      Coupon.objects.create(order=order, code=cart.coupon)
+              except IntegrityError:
+                  logger.warning("coupon %s already used", cart.coupon)
+          # воркер получит задачу только после COMMIT, когда заказ уже виден
+          transaction.on_commit(partial(send_order_email.delay, order.id))
+          return order
+
+
+      # НЕПРАВИЛЬНО: ошибку поймали внутри atomic, без своего savepoint
+      with transaction.atomic():
+          try:
+              Coupon.objects.create(order=order, code="DUP")
+          except IntegrityError:
+              pass
+          Order.objects.filter(pk=order.pk).update(status="paid")
+          # TransactionManagementError: An error occurred in the current
+          # transaction. You can't execute queries until the end of the
+          # 'atomic' block.
+    lang: python
+  - p: "Почему второй вариант падает: в PostgreSQL после ошибки транзакция переходит в состояние aborted и отвергает все команды до ROLLBACK. Django знает об этом и помечает блок «нужен откат». Чтобы продолжить работу после ожидаемой ошибки, рискованную операцию заворачивают в собственный вложенный `atomic`, а `try/except` ставят снаружи него: тогда откатится только savepoint."
+  - h: "Модель atomic и on_commit на sqlite3"
+  - p: "Упрощённая модель того, что делает Django: счётчик вложенности, savepoint для внутренних блоков и очередь колбэков, которая исполняется после COMMIT и обрезается при откате блока."
+  - code: |
+      import sqlite3
+      from contextlib import contextmanager
+
+      db = sqlite3.connect(":memory:", isolation_level=None)  # autocommit, как в Django
+      db.execute("CREATE TABLE orders (code TEXT UNIQUE)")
+      depth = 0
+      callbacks = []  # очередь on_commit
+
+
+      @contextmanager
+      def atomic():
+          global depth
+          sp = f"sp{depth}"
+          db.execute("BEGIN" if depth == 0 else f"SAVEPOINT {sp}")
+          depth += 1
+          mark = len(callbacks)
+          try:
+              yield
+          except Exception:
+              depth -= 1
+              del callbacks[mark:]  # колбэки откатанного блока выбрасываются
+              if depth == 0:
+                  db.execute("ROLLBACK")
+              else:
+                  db.execute(f"ROLLBACK TO {sp}")
+                  db.execute(f"RELEASE {sp}")
+              raise
+          depth -= 1
+          if depth > 0:
+              db.execute(f"RELEASE {sp}")
+              return
+          db.execute("COMMIT")
+          while callbacks:
+              callbacks.pop(0)()
+
+
+      def on_commit(fn):
+          if depth == 0:
+              fn()  # вне транзакции: сразу
+          else:
+              callbacks.append(fn)
+
+
+      def insert(code):
+          db.execute("INSERT INTO orders VALUES (?)", (code,))
+
+
+      with atomic():
+          insert("A-1")
+          on_commit(lambda: print("письмо по A-1 отправлено"))
+          try:
+              with atomic():  # вложенный блок = SAVEPOINT
+                  on_commit(lambda: print("не будет вызвано"))
+                  insert("A-1")  # дубль
+          except sqlite3.IntegrityError:
+              print("дубль откатили до savepoint")
+          print("транзакция ещё открыта, письма нет")
+
+      try:
+          with atomic():
+              insert("A-2")
+              on_commit(lambda: print("не будет вызвано"))
+              raise RuntimeError("ошибка после INSERT")
+      except RuntimeError:
+          print("внешний блок откатили целиком")
+
+      print(db.execute("SELECT code FROM orders").fetchall())
+    lang: python
+    runnable: true
+    expect: |
+      дубль откатили до savepoint
+      транзакция ещё открыта, письма нет
+      письмо по A-1 отправлено
+      внешний блок откатили целиком
+      [('A-1',)]
+  - h: "ATOMIC_REQUESTS и on_commit на практике"
+  - p: "`ATOMIC_REQUESTS=True` в настройках базы оборачивает каждую view в `atomic`: удобно, но транзакция держится всё время работы view, включая внешние HTTP-вызовы, а блокировки строк не отпускаются до ответа. Отдельные view исключают декоратором `@transaction.non_atomic_requests`. Middleware, рендеринг `TemplateResponse` и генерация потокового ответа выполняются уже вне транзакции."
+  - p: "`on_commit` вне транзакции выполняет функцию сразу. Колбэки исполняются в порядке регистрации после COMMIT самого внешнего блока; если откатился savepoint, колбэки, зарегистрированные внутри него, тоже выбрасываются. Исключение в колбэке не откатит уже зафиксированные данные, а с `robust=True` (Django 4.2+) оно будет залогировано и не помешает остальным колбэкам."
+  - warning: "Задача Celery, поставленная внутри транзакции через `.delay()`, может стартовать раньше COMMIT: воркер не найдёт заказ (`DoesNotExist`) или прочитает старые данные. При откате задача уйдёт вовсе ни за чем, например отправит письмо о заказе, которого нет. Ставьте задачи и письма через `transaction.on_commit`, а в задачу передавайте id, а не объект."
+  - warning: "`TestCase` оборачивает каждый тест в транзакцию, которая никогда не фиксируется, поэтому колбэки `on_commit` в тестах сами не срабатывают. Используйте `with self.captureOnCommitCallbacks(execute=True):` (Django 3.2+) или `TransactionTestCase`. Ещё одна ловушка: откат транзакции не возвращает атрибуты объектов в памяти; после ROLLBACK у экземпляра модели могут остаться значения, которых нет в базе."
+  - info: "Уточняющие вопросы: что будет, если поймать `IntegrityError` внутри `atomic` без вложенного блока (TransactionManagementError в PostgreSQL); сколько транзакций откроют три вложенных `atomic` (одну и два savepoint); когда выполнится `on_commit`, вызванный во вложенном блоке (после COMMIT внешнего); почему `select_for_update` требует открытой транзакции (про это отдельный вопрос)."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/db/transactions/
+  - https://docs.djangoproject.com/en/stable/topics/db/transactions/#performing-actions-after-commit
+  - https://docs.djangoproject.com/en/stable/topics/db/transactions/#controlling-transactions-explicitly
+  - https://docs.djangoproject.com/en/stable/topics/testing/tools/#django.test.TestCase.captureOnCommitCallbacks

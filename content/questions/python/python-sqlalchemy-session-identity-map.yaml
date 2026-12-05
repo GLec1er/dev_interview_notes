@@ -1,0 +1,112 @@
+slug: python-sqlalchemy-session-identity-map
+title: "Как устроена Session в SQLAlchemy: unit of work, flush и identity map?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Что делает Session в SQLAlchemy ORM? Объясните состояния объекта, разницу между flush и commit, что такое autoflush, identity map и expire_on_commit. Как правильно определять время жизни сессии?"
+hints:
+  - "Ты дважды запросил одного и того же пользователя в одной сессии и получил `a is b == True`. А когда после `session.add(user)` реально выполняется INSERT и почему id до этого `None`?"
+  - "1. Состояния объекта: transient, pending, persistent, deleted, detached — и переходы между ними.\n2. Unit of work: изменения копятся, `flush` отправляет SQL, `commit` фиксирует транзакцию; autoflush перед запросами.\n3. Identity map: один объект на первичный ключ в сессии, `get` без запроса.\n4. `expire_on_commit` и время жизни сессии: одна на запрос или задачу, не делить между потоками."
+answer:
+  - p: "Session — это рабочая область ORM поверх одной транзакции. Она реализует **unit of work**: изменения объектов копятся в памяти и отправляются в базу пачкой при `flush()` в правильном порядке (сначала родители, потом дети), а `commit()` делает flush и фиксирует транзакцию. **Identity map** гарантирует, что внутри одной сессии строке с данным первичным ключом соответствует ровно один объект, поэтому `session.get()` может вернуть его без запроса. После `commit()` все объекты по умолчанию помечаются устаревшими (`expire_on_commit=True`) и перечитываются при следующем обращении. Сессия дешёвая и не потокобезопасная: одна на HTTP-запрос или задачу."
+  - h: "Состояния объекта"
+  - diagram: |
+      stateDiagram-v2
+        [*] --> Transient: User()
+        Transient --> Pending: add()
+        Pending --> Persistent: flush()
+        Persistent --> Deleted: delete() + flush()
+        Deleted --> Detached: commit()
+        Persistent --> Detached: close() или expunge()
+        Detached --> Persistent: add() или merge()
+    caption: "Объект привязан к сессии в состояниях pending, persistent и deleted. Detached-объект живёт сам по себе и не может подгрузить ленивые атрибуты."
+  - p: "- **Transient** — обычный Python-объект, сессия о нём не знает, `id` нет.\n- **Pending** — после `add()`: сессия запомнит его, но INSERT ещё не отправлен.\n- **Persistent** — у объекта есть строка в базе (в рамках текущей транзакции) и место в identity map.\n- **Deleted** — DELETE отправлен flush-ем, но транзакция ещё не зафиксирована; после commit объект становится detached.\n- **Detached** — был в сессии, но её закрыли или объект убрали через `expunge()`. Загруженные атрибуты читаются, а устаревшие и ленивые — нет: `DetachedInstanceError`."
+  - h: "Что происходит в сессии по шагам"
+  - code: |
+      from sqlalchemy import String, create_engine, event, inspect, select
+      from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+
+      class Base(DeclarativeBase):
+          pass
+
+
+      class User(Base):
+          __tablename__ = "users"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          name: Mapped[str] = mapped_column(String(50))
+
+
+      engine = create_engine("sqlite://")
+      Base.metadata.create_all(engine)
+      sql = []
+      event.listen(
+          engine,
+          "before_cursor_execute",
+          lambda conn, cursor, statement, *args: sql.append(statement.split()[0]),
+      )
+      STATES = ("transient", "pending", "persistent", "deleted", "detached")
+
+
+      def state(obj):
+          insp = inspect(obj)
+          return next(name for name in STATES if getattr(insp, name))
+
+
+      def step(label, *values):
+          print(label, *values, sql)
+          sql.clear()
+
+
+      with Session(engine) as s:
+          u = User(name="ann")
+          step("1", state(u))
+          s.add(u)
+          step("2", state(u), u.id)
+          s.flush()  # INSERT ушёл, транзакция ещё открыта
+          step("3", state(u), u.id)
+          step("4", s.get(User, 1) is u)  # из identity map, без SQL
+          same = s.scalars(select(User).where(User.name == "ann")).one()
+          step("5", same is u)  # SQL был, но объект тот же
+          s.commit()
+          step("6", "name" in u.__dict__)  # commit пометил атрибуты устаревшими
+          step("7", u.name)  # первое обращение перечитывает строку
+          u.name = "bob"
+          found = s.scalars(select(User).where(User.name == "bob")).first()
+          step("8", found is u)  # autoflush: UPDATE перед SELECT
+          s.rollback()
+          step("9", u.name)  # изменения откатились, значение из базы
+      step("10", state(u))
+    lang: python
+    runnable: true
+    expect: |
+      1 transient []
+      2 pending None []
+      3 persistent 1 ['INSERT']
+      4 True []
+      5 True ['SELECT']
+      6 False []
+      7 ann ['SELECT']
+      8 True ['UPDATE', 'SELECT']
+      9 ann ['SELECT']
+      10 detached []
+  - p: "Разбор вывода:\n- Шаги 2–3: `add()` не пишет в базу, `id` появляется только после `flush()`. Если нужен id до коммита (например, чтобы положить его в другую запись), делают явный `flush()`.\n- Шаг 4: `session.get()` сначала смотрит в identity map и не идёт в базу. Шаг 5: обычный `select` в базу сходил, но по первичному ключу из результата нашёл уже существующий объект и вернул его же.\n- Шаги 6–7: после `commit()` атрибуты удалены из `__dict__`, первое обращение выполнило SELECT. Так сессия не отдаёт данные, которые могли поменяться в другой транзакции.\n- Шаг 8: перед `select` сработал autoflush — изменённое имя отправлено UPDATE-ом, иначе запрос не нашёл бы `bob`.\n- Шаг 9: `rollback()` откатил транзакцию и пометил объекты устаревшими, значение снова прочитано из базы."
+  - h: "flush и commit"
+  - p: |
+      | | flush() | commit() |
+      |---|---|---|
+      | SQL в базу | да | да (делает flush) |
+      | Транзакция | остаётся открытой | фиксируется |
+      | Видно другим | нет | да |
+      | После | объекты как есть | атрибуты устаревают |
+  - p: "Unit of work при flush сортирует операции по зависимостям между таблицами (INSERT родителя до INSERT ребёнка с внешним ключом, DELETE в обратном порядке) и группирует однотипные запросы. Autoflush срабатывает перед выполнением запроса через сессию и при ленивой загрузке, чтобы запрос видел ваши несохранённые изменения. Если объект ещё не готов (обязательное поле не заполнено), autoflush может упасть с `IntegrityError` в неожиданном месте; временно отключить его можно блоком `with session.no_autoflush:`."
+  - h: "Время жизни сессии"
+  - p: "Сессия создаётся на единицу работы: HTTP-запрос, задачу Celery, итерацию скрипта. Обычно через фабрику `sessionmaker(engine)` и контекстный менеджер `with Session() as s, s.begin():`, который коммитит при успехе и откатывает при исключении. Глобальная сессия на всё приложение — ошибка: транзакция висит открытой часами, загруженные объекты показывают данные многочасовой давности, изменённые копятся в памяти до коммита, а одновременное использование из нескольких потоков ломает её внутреннее состояние."
+  - warning: "Identity map не перезаписывает уже загруженный объект при новом SELECT: если строку поменяла другая транзакция, а объект в сессии не устарел, вы увидите старые значения, хотя запрос в базу ушёл. Нужны свежие данные — `session.refresh(obj)`, `session.expire(obj)` или `select(...).execution_options(populate_existing=True)`. Для гонок «прочитал — изменил — записал» identity map не помогает вообще: нужны блокировки (`with_for_update()`) или атомарный UPDATE."
+  - warning: "Сессия не потокобезопасна и не годится для конкурентного использования: нельзя передавать одну сессию в несколько потоков или в несколько задач `asyncio.gather`. А объект после закрытия сессии становится detached: обращение к ленивой связи или к устаревшему после commit атрибуту даёт `DetachedInstanceError`. Поэтому для ответа API данные либо сериализуют до закрытия сессии, либо создают её с `expire_on_commit=False` и заранее загружают связи."
+  - info: "Уточняющие вопросы интервьюера: когда у нового объекта появляется id; почему после commit обращение к атрибуту делает запрос и как это отключить; что вернёт `get()` для объекта, удалённого в другой транзакции; чем `merge()` отличается от `add()` (merge копирует состояние в объект сессии и возвращает его); зачем `scoped_session` и почему в async-коде вместо него используют сессию на задачу."
+sources:
+  - https://docs.sqlalchemy.org/en/20/orm/session_basics.html
+  - https://docs.sqlalchemy.org/en/20/orm/session_state_management.html
+  - https://docs.sqlalchemy.org/en/20/orm/session_transaction.html

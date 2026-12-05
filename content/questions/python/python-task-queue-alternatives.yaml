@@ -1,0 +1,105 @@
+slug: python-task-queue-alternatives
+title: "Когда вместо Celery брать RQ, Dramatiq или arq?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Сравните Celery с RQ, Dramatiq и arq. Что выбрать для небольшого сервиса на FastAPI, а что для крупного проекта на Django? Когда очередь можно держать прямо в PostgreSQL?"
+hints:
+  - "Какие возможности Celery вы реально используете в проекте, и сколько настроек приходится менять, чтобы поведение по умолчанию стало безопасным?"
+  - "1. Критерии: брокер, sync или asyncio, ретраи и ack по умолчанию, workflow и расписание.\n2. RQ, Dramatiq, arq: на чём построены и чем жертвуют.\n3. Celery: когда его возможности окупают сложность.\n4. Очередь в PostgreSQL: транзакционная постановка и `SKIP LOCKED`."
+answer:
+  - p: "Celery — самый функциональный вариант (много брокеров, canvas, beat, rate limits, экосистема), но и самый сложный, а его умолчания (ранний ack, нет ретраев) приходится донастраивать. RQ — минимализм на Redis: функция плюс очередь, задача в отдельном форке. Dramatiq проще Celery и надёжнее по умолчанию: ack после выполнения, ретраи с backoff и dead letter queue из коробки. arq — очередь на asyncio и Redis для `async def`-задач, естественная пара к FastAPI. Если брокера нет и нагрузка умеренная, задачи можно хранить в PostgreSQL и забирать через `FOR UPDATE SKIP LOCKED`."
+  - h: "Сравнение"
+  - p: |
+      | | Брокер | Задачи | Ретраи | Сильная сторона |
+      |---|---|---|---|---|
+      | Celery | Redis, RabbitMQ, SQS | sync | opt-in | canvas, beat |
+      | RQ | Redis | sync, fork | `Retry`, opt-in | простота |
+      | Dramatiq | RabbitMQ, Redis | sync, async | 20, backoff | умолчания, DLQ |
+      | arq | Redis | `async def` | `Retry`, 5 попыток | asyncio, cron |
+      | Очередь в БД | PostgreSQL | любые | свои | транзакции |
+  - h: "RQ"
+  - p: "Задача — любая импортируемая функция: `q.enqueue(send_email, user_id)`. Воркер для каждой задачи делает `fork()` («work horse»): утечки памяти и упавшие C-расширения не копят мусор в воркере, но форк стоит дорого для тысяч мелких задач и не работает на Windows. Ретраи включаются явно (`retry=Retry(max=3, interval=[10, 30, 60])`), отложенные задачи (`enqueue_in`) требуют воркера с `--with-scheduler`. Результаты хранятся в Redis 500 секунд по умолчанию. Хороший выбор для небольшого проекта, где нужна просто фоновая работа."
+  - h: "Dramatiq"
+  - p: "Задуман как «Celery с правильными умолчаниями»: сообщение подтверждается после выполнения, middleware `Retries` повторяет упавшие задачи до 20 раз с экспоненциальной паузой, а исчерпавшие попытки уходят в dead letter queue на разбор. Результаты по умолчанию не хранятся (есть middleware `Results`), есть `pipeline` и `group`, но без богатого canvas Celery. С версии 1.15 поддерживает `async def`-акторы. Ретраи по умолчанию означают, что идемпотентность нужна с первого дня."
+  - h: "arq"
+  - p: "Задачи — корутины, воркер выполняет их конкурентно в одном event loop, поэтому сотни I/O-задач (HTTP-запросы, вебхуки) не требуют сотен процессов. Используется «пессимистичное» выполнение: задача удаляется из очереди только после завершения, и при остановке воркера она выполнится заново. Есть ретраи через исключение `Retry(defer=...)` (по умолчанию до 5 попыток), уникальность по `_job_id` и встроенные cron-задачи. Ограничения: только Redis и только async-код; блокирующий вызов в задаче остановит весь воркер."
+  - h: "Очередь в PostgreSQL"
+  - p: "Главный плюс очереди в той же базе — задача ставится **в той же транзакции**, что и бизнес-данные. Нет гонки «задача пришла раньше коммита» и нет потерянных задач при откате: это то, что в Django приходится решать через `on_commit`, а в общем виде через паттерн outbox. Воркеры забирают задачи через `SELECT ... FOR UPDATE SKIP LOCKED`: каждый пропускает строки, заблокированные соседями. Готовые библиотеки: procrastinate, django-q2 и другие."
+  - code: |
+      -- воркер берёт одну задачу; конкуренты пропускают занятые строки
+      UPDATE jobs SET status = 'running', started_at = now()
+      WHERE id = (
+          SELECT id FROM jobs
+          WHERE status = 'queued' AND run_at <= now()
+          ORDER BY id
+          FOR UPDATE SKIP LOCKED
+          LIMIT 1
+      )
+      RETURNING id, task, args;
+    lang: sql
+  - p: "Транзакционную постановку видно и на SQLite из стандартной библиотеки (`SKIP LOCKED` там нет, его заменяет блокировка всей базы):"
+  - code: |
+      import sqlite3
+
+      db = sqlite3.connect(":memory:", isolation_level=None)  # транзакции вручную
+      db.executescript("""
+          CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER);
+          CREATE TABLE jobs (
+              id INTEGER PRIMARY KEY, task TEXT, arg INTEGER,
+              status TEXT NOT NULL DEFAULT 'queued'
+          );
+      """)
+
+
+      def create_order(total, fail=False):
+          db.execute("BEGIN")
+          try:
+              cur = db.execute("INSERT INTO orders (total) VALUES (?)", (total,))
+              db.execute(
+                  "INSERT INTO jobs (task, arg) VALUES ('send_receipt', ?)",
+                  (cur.lastrowid,),
+              )
+              if fail:
+                  raise RuntimeError("ошибка после вставки")
+              db.execute("COMMIT")
+          except RuntimeError:
+              db.execute("ROLLBACK")  # заказ и задача откатились вместе
+
+
+      def claim_job():
+          db.execute("BEGIN IMMEDIATE")  # в PostgreSQL: FOR UPDATE SKIP LOCKED
+          row = db.execute(
+              "SELECT id, task, arg FROM jobs WHERE status = 'queued' "
+              "ORDER BY id LIMIT 1"
+          ).fetchone()
+          if row:
+              db.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (row[0],))
+          db.execute("COMMIT")
+          return row
+
+
+      create_order(100)
+      create_order(200, fail=True)
+      print("заказов:", db.execute("SELECT count(*) FROM orders").fetchone()[0])
+      print("взяли:", claim_job())
+      print("взяли:", claim_job())
+    lang: python
+    runnable: true
+    expect: |
+      заказов: 1
+      взяли: (1, 'send_receipt', 1)
+      взяли: None
+  - p: "Откаченный заказ не оставил «сиротской» задачи. С Redis-брокером `delay()` внутри той же транзакции уже отправил бы письмо о заказе, которого нет."
+  - h: "Как выбирать"
+  - p: "- Нужны сложные workflow (chord), расписание, rate limits, несколько очередей с маршрутизацией, команда знает Celery — **Celery**.\n- Небольшой синхронный проект, хочется понятного кода и минимум настроек — **RQ** или **Dramatiq** (последний, если важны надёжные умолчания и RabbitMQ).\n- Асинхронный стек (FastAPI, httpx, asyncpg), задачи в основном I/O — **arq** или Taskiq.\n- Задач немного (сотни в секунду, а не десятки тысяч), PostgreSQL уже есть, важна согласованность с данными — **очередь в БД**.\n- Задача короткая, потеря при рестарте не страшна — хватит `BackgroundTasks` FastAPI без всякой очереди."
+  - warning: "Смена библиотеки не снимает главных требований: при любой надёжной очереди задача может выполниться больше одного раза, поэтому её делают идемпотентной; аргументы передают простыми id, а не объектами; долгие задачи ограничивают таймаутами. «Простая» очередь без ретраев и мониторинга теряет задачи так же тихо, как и неправильно настроенный Celery."
+  - warning: "Очередь в PostgreSQL нагружает основную базу: частые `UPDATE` создают мёртвые строки, и таблицу задач нужно агрессивно вакуумировать и чистить от выполненных записей. Опрос раз в 100 мс от десятков воркеров тоже стоит денег; помогает `LISTEN/NOTIFY`. При десятках тысяч задач в секунду специализированный брокер выгоднее."
+  - info: "Уточняющие вопросы: почему RQ не работает на Windows; что даёт ack после выполнения в Dramatiq и чем за это платим; что будет с синхронным вызовом `requests` внутри задачи arq; зачем `SKIP LOCKED`, если есть `FOR UPDATE`; как решить гонку «задача раньше коммита» в Celery и почему в очереди на PostgreSQL её нет."
+sources:
+  - https://docs.celeryq.dev/en/stable/getting-started/introduction.html
+  - https://python-rq.org/docs/
+  - https://dramatiq.io/guide.html
+  - https://arq-docs.helpmanual.io/
+  - https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE

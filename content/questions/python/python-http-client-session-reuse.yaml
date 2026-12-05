@@ -1,0 +1,133 @@
+slug: python-http-client-session-reuse
+title: "Почему httpx- и aiohttp-клиент нужно переиспользовать, а не создавать на каждый запрос?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "В сервисе каждый обработчик делает `async with httpx.AsyncClient() as client: await client.get(...)`. Под нагрузкой растёт латентность и появляются ошибки соединения. Что не так и как правильно жить с HTTP-клиентом в приложении?"
+hints:
+  - "Что физически происходит в сети до того, как первый байт запроса уйдёт на сервер, и кто это может запомнить между двумя запросами?"
+  - "1. Что хранит объект клиента: пул соединений, keep-alive, TLS-сессии, настройки.\n2. Сколько стоит новое соединение и что будет при тысячах запросов в секунду.\n3. Лимиты и таймауты пула, значения по умолчанию в httpx, aiohttp и requests.\n4. Жизненный цикл: один клиент на приложение, создание и закрытие в lifespan."
+answer:
+  - p: "`httpx.Client`, `httpx.AsyncClient`, `aiohttp.ClientSession` и `requests.Session` держат пул TCP-соединений с keep-alive. Повторный запрос к тому же хосту идёт по уже открытому соединению без DNS, TCP- и TLS-рукопожатия. Клиент, созданный на каждый запрос, каждый раз платит полную цену соединения, теряет пул и копит сокеты в TIME_WAIT. Правильно: один клиент на приложение (или на внешний сервис), создаётся при старте, закрывается при остановке, а лимиты и таймауты задаются явно."
+  - h: "Сколько стоит новое соединение"
+  - p: |
+      До первого байта ответа новое HTTPS-соединение проходит несколько этапов, и каждый стоит сетевых круговых задержек (RTT):
+
+      | Этап | Новый клиент | Общий клиент |
+      |---|---|---|
+      | DNS-резолв | каждый раз | из пула, не нужен |
+      | TCP handshake | 1 RTT | нет |
+      | TLS handshake | 1–2 RTT | нет |
+      | HTTP/2 мультиплекс | нет | да, если включён |
+      | закрытие сокета | TIME_WAIT | соединение живёт |
+  - p: "При RTT 30 мс до соседнего дата-центра это 60–90 мс лишней задержки на каждый вызов плюс CPU на криптографию. При тысячах запросов в секунду короткоживущие соединения упираются в лимит эфемерных портов и файловых дескрипторов, а удалённая сторона начинает резать новые подключения. Общий клиент держит прогретые соединения и раздаёт их запросам по очереди."
+  - diagram: |
+      sequenceDiagram
+        participant H as обработчик
+        participant C as AsyncClient (пул)
+        participant S as api.example.com
+        H->>C: get /a
+        C->>S: DNS + TCP + TLS
+        C->>S: GET /a
+        S-->>C: 200, keep-alive
+        C-->>H: ответ, соединение в пул
+        H->>C: get /b
+        C->>S: GET /b по тому же сокету
+        S-->>C: 200
+    caption: "Второй запрос берёт соединение из пула и не платит за рукопожатия. Клиент на каждый запрос проходил бы полный путь заново."
+  - p: "Пример ниже поднимает локальный HTTP/1.1-сервер на свободном порту и считает, сколько TCP-соединений к нему открыто: пять запросов через новый клиент против пяти через общий."
+  - code: |
+      import threading
+      from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+      import httpx
+
+      class Handler(BaseHTTPRequestHandler):
+          protocol_version = "HTTP/1.1"  # keep-alive
+          connections = 0
+          lock = threading.Lock()
+
+          def setup(self):  # вызывается один раз на TCP-соединение
+              super().setup()
+              with Handler.lock:
+                  Handler.connections += 1
+
+          def do_GET(self):
+              self.send_response(200)
+              self.send_header("Content-Length", "2")
+              self.end_headers()
+              self.wfile.write(b"ok")
+
+          def log_message(self, *args):
+              pass
+
+      server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+      threading.Thread(target=server.serve_forever, daemon=True).start()
+      url = f"http://127.0.0.1:{server.server_address[1]}/"
+
+      for _ in range(5):  # антипаттерн: клиент на каждый запрос
+          with httpx.Client(trust_env=False) as client:
+              client.get(url)
+      print("новый клиент на запрос, соединений:", Handler.connections)
+
+      Handler.connections = 0
+      with httpx.Client(trust_env=False) as client:  # один на всё приложение
+          for _ in range(5):
+              client.get(url)
+      print("общий клиент, соединений:", Handler.connections)
+
+      server.shutdown()
+      server.server_close()
+    lang: python
+    runnable: true
+    expect: |
+      новый клиент на запрос, соединений: 5
+      общий клиент, соединений: 1
+  - p: "Функции верхнего уровня `httpx.get()` и `requests.get()` внутри создают и закрывают клиент на каждый вызов, поэтому в сервисах их тоже не используют для частых запросов."
+  - h: "Один клиент на приложение"
+  - code: |
+      from contextlib import asynccontextmanager
+
+      import httpx
+      from fastapi import FastAPI, Request
+
+      @asynccontextmanager
+      async def lifespan(app: FastAPI):
+          app.state.http = httpx.AsyncClient(
+              base_url="https://api.example.com",
+              timeout=httpx.Timeout(10.0, connect=2.0),
+              limits=httpx.Limits(max_connections=100, max_keepalive_connections=20),
+          )
+          yield
+          await app.state.http.aclose()  # закрыть пул при остановке
+
+      app = FastAPI(lifespan=lifespan)
+
+      @app.get("/profile/{uid}")
+      async def profile(uid: int, request: Request):
+          resp = await request.app.state.http.get(f"/users/{uid}")
+          resp.raise_for_status()
+          return resp.json()
+    lang: python
+  - p: "Что важно настроить и помнить:\n\n- **Таймауты.** У httpx по умолчанию 5 секунд на подключение, чтение, запись и ожидание свободного соединения из пула. У `requests` таймаута нет вообще: зависший сервер держит поток вечно. У aiohttp общий таймаут сессии 5 минут, его почти всегда стоит уменьшить через `ClientTimeout`.\n- **Лимиты пула.** httpx: `max_connections=100`, `max_keepalive_connections=20`, `keepalive_expiry=5` секунд. Когда все соединения заняты, запрос ждёт и падает с `PoolTimeout`. aiohttp: `TCPConnector(limit=100, limit_per_host=0)`.\n- **Закрытие.** `async with` или `aclose()` в lifespan. Незакрытая `aiohttp.ClientSession` пишет в лог `Unclosed client session`, незакрытые сокеты дают `ResourceWarning`.\n- **Разные сервисы.** Отдельный клиент на каждую внешнюю зависимость удобен: свои `base_url`, авторизация, таймауты, лимиты, и медленный партнёр не съест пул остальных."
+  - code: |
+      import aiohttp
+
+      async def main():
+          timeout = aiohttp.ClientTimeout(total=10, connect=2)
+          connector = aiohttp.TCPConnector(limit=100, limit_per_host=20)
+          async with aiohttp.ClientSession(timeout=timeout, connector=connector) as s:
+              for uid in (1, 2, 3):  # все запросы идут через пул сессии
+                  async with s.get(f"https://api.example.com/users/{uid}") as r:
+                      print(r.status, await r.json())
+    lang: python
+  - warning: "Асинхронный клиент привязан к event loop, в котором открыл соединения. Клиент, созданный при импорте модуля или в одном `asyncio.run`, а использованный в другом (частая история в тестах с разным циклом на тест), падает с `Event loop is closed` или зависает. Создавайте его внутри работающего цикла (lifespan, фикстура) и закрывайте в нём же. С gunicorn и `--preload` не создавайте клиент до fork: дочерние процессы унаследуют одни и те же сокеты."
+  - warning: "Общий клиент не отменяет лимитов: если запустить 10 000 запросов через `gather`, 100 уйдут в сеть, а остальные встанут в очередь пула и через 5 секунд упадут с `PoolTimeout`. Конкурентность ограничивают отдельно (семафор, очередь воркеров), а лимит пула согласуют с тем, что выдержит удалённая сторона."
+  - info: "Уточняющие вопросы: что такое keep-alive и кто решает закрыть соединение (заголовок `Connection: close`, `keepalive_expiry`, таймаут простоя сервера); чем HTTP/2 в httpx (`http2=True`) помогает при множестве запросов к одному хосту; почему `requests` в async-коде блокирует цикл; как подменить HTTP в тестах (`httpx.MockTransport`, respx) без отключения пула в продакшене."
+sources:
+  - https://www.python-httpx.org/advanced/clients/
+  - https://www.python-httpx.org/advanced/resource-limits/
+  - https://www.python-httpx.org/advanced/timeouts/
+  - https://docs.aiohttp.org/en/stable/client_advanced.html
+  - https://docs.python.org/3/library/http.server.html

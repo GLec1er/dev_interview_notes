@@ -1,0 +1,134 @@
+slug: python-django-select-for-update
+title: "Как защититься от гонки при обновлении строк в Django через select_for_update?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как в Django заблокировать строки, чтобы параллельные запросы не перезаписали изменения друг друга? Как работают `select_for_update`, его параметры `nowait`, `skip_locked`, `of`, и как при этом не получить дедлок?"
+hints:
+  - "Перевод денег читает баланс, проверяет его в Python и записывает новый. Что должно произойти со вторым таким же запросом, пока первый между чтением и записью?"
+  - "1. `SELECT ... FOR UPDATE`: блокировка до конца транзакции, поэтому только внутри `atomic`; когда реально берётся блокировка.\n2. Параметры: `nowait`, `skip_locked`, `of`, `no_key` и сценарии для каждого.\n3. Дедлоки: порядок блокировок, короткие транзакции, повтор.\n4. Когда достаточно `F()` или оптимистичной блокировки по версии."
+answer:
+  - p: "`select_for_update()` добавляет к запросу `FOR UPDATE`: найденные строки блокируются до конца транзакции, и другой запрос, который хочет их изменить или тоже заблокировать, ждёт COMMIT или ROLLBACK. Поэтому он работает только внутри `transaction.atomic`, а блокировка берётся в момент вычисления QuerySet. `nowait=True` сразу падает, если строка занята, `skip_locked=True` пропускает занятые строки (очереди задач), `of=` ограничивает блокировку нужными таблицами. Чтобы не ловить дедлоки, строки блокируют в одном порядке и держат транзакцию короткой."
+  - h: "Как это работает"
+  - p: "Сценарий read-check-write (прочитать баланс, проверить в Python, записать) нельзя свести к одному `UPDATE ... SET x = x - 1`, как делает `F()`. Значит, между чтением и записью другие транзакции не должны менять эти строки. `FOR UPDATE` даёт ровно это: второй `SELECT ... FOR UPDATE` той же строки встаёт в очередь и после COMMIT первого получает уже обновлённые данные. Обычный `SELECT` без `FOR UPDATE` при этом не блокируется (в PostgreSQL читатели писателей не ждут благодаря MVCC). Подробно уровни блокировок строк разобраны в вопросе про SELECT FOR UPDATE в разделе баз данных; здесь — сторона Django."
+  - diagram: |
+      sequenceDiagram
+        participant A as Транзакция A
+        participant DB as PostgreSQL
+        participant B as Транзакция B
+        A->>DB: SELECT ... FOR UPDATE (id=1)
+        DB-->>A: balance = 100, строка заблокирована
+        B->>DB: SELECT ... FOR UPDATE (id=1)
+        Note over B,DB: ждёт
+        A->>DB: UPDATE balance = 30
+        A->>DB: COMMIT
+        DB-->>B: balance = 30
+        B->>DB: проверка: 30 < 50, отказ
+    caption: "Вторая транзакция видит баланс только после фиксации первой, поэтому проверка в Python работает с актуальным значением."
+  - code: |
+      from decimal import Decimal
+
+      from django.db import transaction
+
+
+      class InsufficientFunds(Exception):
+          pass
+
+
+      def transfer(src_id: int, dst_id: int, amount: Decimal) -> None:
+          with transaction.atomic():
+              qs = (
+                  Account.objects.select_for_update()
+                  .filter(pk__in=[src_id, dst_id])
+                  .order_by("pk")  # всегда один порядок блокировки
+              )
+              accounts = {a.pk: a for a in qs}  # здесь SELECT ... FOR UPDATE
+              src, dst = accounts[src_id], accounts[dst_id]
+              if src.balance < amount:
+                  raise InsufficientFunds(src_id)
+              src.balance -= amount
+              dst.balance += amount
+              src.save(update_fields=["balance"])
+              dst.save(update_fields=["balance"])
+          # блокировки сняты COMMIT-ом на выходе из atomic
+
+
+      # очередь задач: каждый воркер берёт свою строку, занятые пропускает
+      def take_job():
+          with transaction.atomic():
+              job = (
+                  Job.objects.select_for_update(skip_locked=True)
+                  .filter(status="pending")
+                  .order_by("id")
+                  .first()  # ... FOR UPDATE SKIP LOCKED LIMIT 1
+              )
+              if job is None:
+                  return None
+              job.status = "running"
+              job.save(update_fields=["status"])
+              return job.pk
+    lang: python
+  - h: "Параметры"
+  - p: |
+      | Параметр | SQL | Когда нужен |
+      |---|---|---|
+      | по умолчанию | `FOR UPDATE` | ждать, пока строку отпустят |
+      | `nowait=True` | `FOR UPDATE NOWAIT` | сразу ошибка, ответить «занято» |
+      | `skip_locked=True` | `SKIP LOCKED` | очереди: взять свободную строку |
+      | `of=("self",)` | `FOR UPDATE OF ...` | не блокировать JOIN-таблицы |
+      | `no_key=True` | `FOR NO KEY UPDATE` | не мешать вставкам с FK (PG) |
+  - p: "`nowait` и `skip_locked` вместе использовать нельзя. С `select_related` PostgreSQL по умолчанию блокирует строки всех присоединённых таблиц, а для nullable-связи (LEFT JOIN) падает с ошибкой «FOR UPDATE cannot be applied to the nullable side of an outer join»: тогда нужен `of=(\"self\",)`. `no_key=True` (только PostgreSQL) берёт более слабую блокировку и не мешает другим транзакциям вставлять строки, ссылающиеся на заблокированную по внешнему ключу; подходит, если транзакция не меняет первичный и уникальные ключи строки."
+  - h: "Дедлоки и порядок блокировок"
+  - p: "Перевод A→B блокирует A, затем B, а встречный перевод B→A — B, затем A. Каждый держит одну строку и ждёт другую. PostgreSQL обнаружит цикл примерно через `deadlock_timeout` (1 секунда по умолчанию) и откатит одну из транзакций с ошибкой «deadlock detected». Лечение — блокировать строки в одном порядке (`order_by(\"pk\")` в одном запросе), держать транзакцию короткой и повторять откатанную транзакцию целиком. Модель на потоках: timeout у первого перевода играет роль детектора дедлоков."
+  - code: |
+      import threading
+
+      locks = {"A": threading.Lock(), "B": threading.Lock()}
+
+
+      def transfer(src, dst, wait, ordered, barrier, log):
+          first, second = sorted([src, dst]) if ordered else (src, dst)
+          with locks[first]:
+              if barrier:
+                  barrier.wait()  # оба держат по первой строке
+              # timeout вместо детектора дедлоков: жертва ждёт меньше
+              if locks[second].acquire(timeout=wait):
+                  locks[second].release()
+                  log.append(f"{src}->{dst}: ok")
+              else:
+                  log.append(f"{src}->{dst}: deadlock, откат")
+
+
+      def run(ordered):
+          log = []
+          barrier = None if ordered else threading.Barrier(2)
+          jobs = [("A", "B", 0.1), ("B", "A", 2.0)]
+          threads = [
+              threading.Thread(target=transfer, args=(s, d, w, ordered, barrier, log))
+              for s, d, w in jobs
+          ]
+          for t in threads:
+              t.start()
+          for t in threads:
+              t.join()
+          return sorted(log)
+
+
+      print("разный порядок:", run(ordered=False))
+      print("по возрастанию:", run(ordered=True))
+    lang: python
+    runnable: true
+    expect: |
+      разный порядок: ['A->B: deadlock, откат', 'B->A: ok']
+      по возрастанию: ['A->B: ok', 'B->A: ok']
+  - h: "Когда блокировка не нужна"
+  - p: "Если новое значение выражается через старое одной операцией, хватит атомарного `update()` с `F()` и условием: `filter(pk=pk, balance__gte=amount).update(balance=F(\"balance\") - amount)` вернёт 0, если денег не хватило, и обойдётся без отдельного SELECT. Если конфликты редки, а между чтением и записью много логики или участие пользователя (форма редактирования), подходит оптимистичная блокировка: поле `version` и `filter(pk=pk, version=v).update(..., version=F(\"version\") + 1)`; 0 обновлённых строк означает, что кто-то успел раньше. Сравнение подходов есть в вопросе об оптимистичной и пессимистичной блокировке."
+  - warning: "Вычисление `select_for_update()` вне `atomic` в режиме autocommit бросает `TransactionManagementError`, но в тестах на `TestCase` ошибки не будет: каждый тест уже внутри транзакции. А SQLite молча игнорирует `select_for_update`, так что тесты на SQLite не проверяют ни блокировку, ни дедлоки. Конкурентное поведение проверяют на той же СУБД, что в проде, через `TransactionTestCase` и несколько потоков или соединений."
+  - warning: "Блокировка живёт до конца транзакции, а не до конца запроса. Внешний HTTP-вызов, отправка письма или долгий расчёт внутри блока держат строки заблокированными, и очередь ожидающих растёт, вплоть до исчерпания соединений пула. С `ATOMIC_REQUESTS=True` блокировка держится до конца всей view. Внутри `atomic` оставляйте только чтение, проверку и запись, а побочные эффекты выносите в `transaction.on_commit`."
+  - info: "Уточняющие вопросы: почему `.first()` с `skip_locked` подходит для очереди, а `.get()` нет (нужна любая свободная строка, а не конкретная); что вернёт `select_for_update(nowait=True)` для занятой строки (`DatabaseError`); почему `order_by(\"pk\")` защищает от дедлока; что выбрать для счётчика просмотров (`F()`), для перевода денег (`select_for_update`) и для формы редактирования статьи (версия)."
+sources:
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#select-for-update
+  - https://docs.djangoproject.com/en/stable/topics/db/transactions/
+  - https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS
+  - https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE

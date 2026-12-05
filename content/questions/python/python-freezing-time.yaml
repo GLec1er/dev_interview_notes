@@ -1,0 +1,103 @@
+slug: python-freezing-time
+title: "Как тестировать код, зависящий от текущего времени?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Функция проверяет, истёк ли токен, и внутри вызывает `datetime.now()`. Как написать для неё надёжный тест, который не зависит от того, когда его запустили? Какие есть инструменты и подходы?"
+hints:
+  - "Тест должен давать один и тот же результат сегодня, ночью тридцать первого декабря и через год. Что в функции мешает этому и откуда она берёт это значение?"
+  - "1. Сделать время входом функции: параметр или объект-часы.\n2. Если код менять нельзя: freezegun или time-machine, чем они отличаются.\n3. Часовые пояса: aware против naive datetime.\n4. Что не стоит замораживать: `time.monotonic` и event loop asyncio."
+answer:
+  - p: "Лучший способ: сделать время явной зависимостью. Функция принимает `now` или объект-часы, в продакшене туда идёт настоящее время, а в тесте фиксированное, которое можно двигать вручную. Если код менять нельзя, время подменяют библиотеками: freezegun подменяет `datetime` и функции `time` на уровне Python, time-machine перехватывает часы на уровне C и работает быстрее. Сравнивают и хранят aware-datetime в UTC, а интервалы меряют `time.monotonic`, который не замораживают."
+  - h: "Время как зависимость"
+  - code: |
+      from datetime import datetime, timedelta, timezone
+
+      def utcnow():
+          return datetime.now(timezone.utc)
+
+      def is_expired(expires_at, clock=utcnow):
+          return clock() >= expires_at
+
+      class FakeClock:
+          def __init__(self, start):
+              self.now = start
+
+          def __call__(self):
+              return self.now
+
+          def advance(self, **delta):
+              self.now += timedelta(**delta)
+
+      start = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+      clock = FakeClock(start)
+      token_expires = start + timedelta(hours=1)
+
+      print(is_expired(token_expires, clock))
+      clock.advance(minutes=59)
+      print(is_expired(token_expires, clock))
+      clock.advance(minutes=1)
+      print(is_expired(token_expires, clock))
+
+      try:  # встроенный тип не пропатчить напрямую
+          datetime.now = lambda tz=None: start
+      except TypeError as e:
+          print("TypeError:", e)
+
+      try:  # naive и aware не сравниваются
+          datetime(2026, 1, 1) < start
+      except TypeError as e:
+          print("TypeError:", e)
+    lang: python
+    runnable: true
+    expect: |
+      False
+      False
+      True
+      TypeError: cannot set 'now' attribute of immutable type 'datetime.datetime'
+      TypeError: can't compare offset-naive and offset-aware datetimes
+  - p: "Тест не ждёт ни секунды реального времени и проверяет границу точно: за минуту до срока токен жив, ровно в срок истёк. Значение по умолчанию `clock=utcnow` сохраняет удобный вызов в продакшене. В больших системах часы (тип `Callable[[], datetime]` или маленький класс с методом `now()`) передают в конструктор сервиса или через DI-контейнер."
+  - h: "Если код менять нельзя"
+  - code: |
+      from datetime import datetime, timedelta, timezone
+
+      import time_machine
+      from freezegun import freeze_time
+
+      from myapp.tokens import is_expired_now  # внутри datetime.now(timezone.utc)
+
+      @freeze_time("2026-01-01 12:00:00")
+      def test_not_expired_yet():
+          exp = datetime(2026, 1, 1, 13, 0, tzinfo=timezone.utc)
+          assert not is_expired_now(exp)
+
+      def test_expires_after_hour():
+          exp = datetime(2026, 1, 1, 13, 0, tzinfo=timezone.utc)
+          with freeze_time("2026-01-01 12:00:00") as frozen:
+              assert not is_expired_now(exp)
+              frozen.tick(timedelta(hours=1))  # сдвинуть замороженное время
+              assert is_expired_now(exp)
+
+      @time_machine.travel(datetime(2026, 1, 1, 12, tzinfo=timezone.utc), tick=False)
+      def test_with_time_machine():
+          assert datetime.now(timezone.utc).hour == 12
+    lang: python
+  - p: |
+      Чем отличаются подходы:
+
+      | Подход | Как работает | Минусы |
+      |---|---|---|
+      | параметр `clock` | время передают явно | надо менять код |
+      | `mock.patch` имени | патч `mod.datetime` | легко промахнуться |
+      | freezegun | подмена во всех модулях | медленнее, трогает monotonic |
+      | time-machine | перехват C-функций часов | только CPython |
+  - p: "freezegun при входе обходит загруженные модули и заменяет ссылки на `datetime`, `date`, `time.time` своими фейками; в большом проекте это заметно замедляет тесты. time-machine подменяет сами C-функции получения времени, поэтому ловит и то, что freezegun пропускает (например, вызовы из расширений), и работает быстрее. `tick=False` замораживает время полностью, по умолчанию же часы стартуют с заданного момента и идут дальше."
+  - warning: "Не замораживайте монотонные часы. Event loop asyncio считает таймеры по `time.monotonic()`: если он стоит, `asyncio.sleep` и таймауты не сработают никогда, и тест зависнет. freezegun по умолчанию подменяет и `monotonic`, для async-кода у него есть параметр `real_asyncio=True`; time-machine `monotonic` и `perf_counter` не трогает вообще. Задержки в async-коде лучше тестировать, внедряя функцию `sleep`, а не реальным ожиданием."
+  - warning: "Наивный `datetime.now()` возвращает локальное время машины: тест проходит у разработчика в Москве и падает в CI в UTC, или ломается в ночь перевода часов. Храните и сравнивайте aware-datetime в UTC (`datetime.now(timezone.utc)`), а в локальную зону переводите только для показа. `datetime.utcnow()` с 3.12 объявлен устаревшим: он возвращает naive-объект, который легко принять за локальное время."
+  - info: "Уточняющие вопросы: почему длительность считают через `time.monotonic`, а не разность `datetime.now()` (перевод часов и NTP-коррекция); как протестировать задачу, которая должна сработать «завтра в 9:00 по времени пользователя» (часовой пояс как вход, `zoneinfo`); почему `mock.patch(\"datetime.datetime.now\")` не работает и что патчат вместо этого (имя `datetime` в тестируемом модуле)."
+sources:
+  - https://docs.python.org/3/library/datetime.html#aware-and-naive-objects
+  - https://docs.python.org/3/library/time.html#time.monotonic
+  - https://github.com/spulec/freezegun
+  - https://github.com/adamchainz/time-machine

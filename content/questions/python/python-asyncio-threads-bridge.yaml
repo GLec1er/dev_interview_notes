@@ -1,0 +1,113 @@
+slug: python-asyncio-threads-bridge
+title: "Как asyncio взаимодействует с потоками: to_thread, run_in_executor и run_coroutine_threadsafe?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как из корутины вызвать блокирующую функцию в потоке и как, наоборот, из обычного потока запустить корутину в работающем event loop? Чем `to_thread` отличается от `run_in_executor`, и что будет с потоком при отмене задачи?"
+hints:
+  - "Event loop живёт в одном потоке и почти ничего в нём не защищено блокировками. Что тогда должно случиться, чтобы чужой поток мог безопасно «попросить» цикл что-то сделать?"
+  - "1. Направление «цикл → поток»: `run_in_executor`, `to_thread`, пул по умолчанию и его размер, что с контекстом.\n2. Отмена и таймауты: что происходит с функцией, которая уже выполняется в потоке.\n3. Направление «поток → цикл»: `run_coroutine_threadsafe` и `call_soon_threadsafe`, какой Future возвращается.\n4. Что в asyncio не потокобезопасно и как не получить дедлок."
+answer:
+  - p: "Мостов два, по одному на направление. Из корутины в поток: `loop.run_in_executor(executor, fn, *args)` отдаёт функцию пулу и возвращает asyncio-Future, а `asyncio.to_thread(fn, ...)` (3.9+) это то же самое на пуле по умолчанию плюс копия `contextvars` и поддержка kwargs. Из чужого потока в цикл: `asyncio.run_coroutine_threadsafe(coro, loop)` планирует корутину и возвращает `concurrent.futures.Future`, а `loop.call_soon_threadsafe(cb)` ставит обычный колбэк и будит цикл. Все остальные методы цикла и примитивы asyncio потокобезопасными не являются."
+  - h: "Как устроены оба направления"
+  - p: "`run_in_executor` вызывает `executor.submit(fn, *args)`, получает `concurrent.futures.Future` и оборачивает его в asyncio-Future через `asyncio.wrap_future`. Когда поток закончил, колбэк future переносит результат в цикл через `call_soon_threadsafe`, и ждущая корутина просыпается. `to_thread` сверху делает `contextvars.copy_context()` и запускает функцию через `ctx.run`, поэтому request id, локаль и прочий контекст в потоке видны. Голый `run_in_executor` контекст не переносит."
+  - p: "Обратное направление нужно, когда синхронный код (колбэк библиотеки, обработчик сигнала из другого потока, GUI, старый воркер) должен отдать работу асинхронной части. `run_coroutine_threadsafe` кладёт в очередь цикла колбэк, который создаст задачу, и пишет байт в self-pipe, чтобы цикл вышел из `select()`. Вызывающий поток может дождаться результата через `future.result(timeout=...)`."
+  - diagram: |
+      sequenceDiagram
+        participant L as event loop
+        participant P as пул потоков
+        participant F as чужой поток
+        L->>P: to_thread(fn): submit + copy_context
+        Note over L: цикл обслуживает другие задачи
+        P-->>L: call_soon_threadsafe(результат)
+        F->>L: run_coroutine_threadsafe(coro, loop)
+        Note over L: задача выполняется в цикле
+        L-->>F: concurrent.futures.Future готов
+        F->>L: call_soon_threadsafe(cb)
+    caption: "Любое пересечение границы потока идёт через потокобезопасную очередь цикла и пробуждение через self-pipe. Прямые вызовы методов цикла из чужого потока запрещены."
+  - code: |
+      import asyncio
+      import contextvars
+
+      request_id = contextvars.ContextVar("request_id", default="-")
+
+      def blocking(tag):
+          return f"{tag}: request_id={request_id.get()}"
+
+      async def save(item):
+          await asyncio.sleep(0.01)
+          return f"saved {item}"
+
+      def legacy_worker(loop, log):
+          # Обычный поток: напрямую трогать цикл нельзя
+          fut = asyncio.run_coroutine_threadsafe(save("a"), loop)
+          log.append(fut.result(timeout=1))  # concurrent.futures.Future
+          loop.call_soon_threadsafe(log.append, "callback ran in loop")
+
+      async def main():
+          request_id.set("req-42")
+          loop = asyncio.get_running_loop()
+          print(await asyncio.to_thread(blocking, "to_thread"))
+          print(await loop.run_in_executor(None, blocking, "run_in_executor"))
+
+          log = []
+          await asyncio.to_thread(legacy_worker, loop, log)
+          print(log)
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      to_thread: request_id=req-42
+      run_in_executor: request_id=-
+      ['saved a', 'callback ran in loop']
+  - p: "Порядок в последней строке гарантирован: поток сначала ставит в очередь `log.append`, а потом завершается, и только после этого цикл получает колбэк о готовности `to_thread`. Очередь `call_soon` работает по FIFO."
+  - h: "Сравнение инструментов"
+  - p: |
+      Что выбрать в зависимости от направления и задачи:
+
+      | Инструмент | Откуда | Что возвращает | Контекст |
+      |---|---|---|---|
+      | `to_thread` | корутина | awaitable | копируется |
+      | `run_in_executor` | корутина | asyncio-Future | нет |
+      | `run_coroutine_threadsafe` | чужой поток | cf.Future | нет |
+      | `call_soon_threadsafe` | чужой поток | Handle | можно `context=` |
+      | `asyncio.run` в потоке | чужой поток | результат | новый цикл |
+  - h: "Пул по умолчанию и CPU-задачи"
+  - p: "Пул по умолчанию создаётся лениво при первом вызове: `ThreadPoolExecutor` с `min(32, os.cpu_count() + 4)` потоками (с 3.13 вместо `cpu_count` берётся `process_cpu_count`). Если сотня корутин одновременно уйдёт в `to_thread`, лишние встанут в очередь пула, и латентность вырастет без видимой причины. Размер можно поменять через `loop.set_default_executor(ThreadPoolExecutor(max_workers=...))` или завести отдельный пул под конкретную зависимость, чтобы медленный сервис не съел потоки всего приложения. `asyncio.run` при выходе вызывает `shutdown_default_executor()` и ждёт, пока потоки доработают."
+  - p: "Для CPU-тяжёлого чистого Python потоки бесполезны из-за GIL, нужен `run_in_executor(ProcessPoolExecutor(), fn, arg)`. Функция и аргументы при этом сериализуются через pickle, так что лямбды и замыкания не подойдут, а `contextvars` в другой процесс не попадут вообще."
+  - code: |
+      import asyncio
+      import threading
+      import time
+
+      finished = threading.Event()
+
+      def slow_io():
+          time.sleep(0.2)  # нельзя прервать снаружи
+          finished.set()
+
+      async def main():
+          try:
+              async with asyncio.timeout(0.05):
+                  await asyncio.to_thread(slow_io)
+          except TimeoutError:
+              print("timeout, поток ещё работает:", not finished.is_set())
+          await asyncio.to_thread(finished.wait)
+          print("поток всё равно доработал:", finished.is_set())
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      timeout, поток ещё работает: True
+      поток всё равно доработал: True
+  - warning: "Отмена задачи, которая ждёт `to_thread` или `run_in_executor`, отменяет только ожидание. Python не умеет прерывать поток, функция доработает до конца, займёт слот пула и, возможно, сделает побочный эффект (запись в БД, платёж) уже после того, как клиент получил ошибку таймаута. Для долгих операций передавайте в функцию `threading.Event` для кооперативной остановки и ставьте таймауты на уровне самой библиотеки (таймаут сокета, `statement_timeout`)."
+  - warning: "`run_coroutine_threadsafe(...).result()` из потока самого цикла даёт вечный дедлок: поток ждёт future, а цикл, который должен его выполнить, заблокирован этим ожиданием. Так же опасны `asyncio.Queue`, `Lock` и `Event` из чужого потока: они не потокобезопасны и не будят цикл. Чтобы передать данные из потока, используйте `loop.call_soon_threadsafe(queue.put_nowait, item)`."
+  - info: "Уточняющие вопросы: почему `run_in_executor` не переносит `contextvars`, а `to_thread` переносит; что будет, если вызвать `asyncio.get_running_loop()` из потока пула (`RuntimeError`, цикла там нет, его надо передать явно); как ограничить число одновременных блокирующих вызовов (отдельный пул или `Semaphore` вокруг `to_thread`); почему `ProcessPoolExecutor` не принимает лямбду; как в FastAPI синхронные обработчики попадают в пул потоков AnyIO."
+sources:
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.run_coroutine_threadsafe
+  - https://docs.python.org/3/library/asyncio-eventloop.html#asyncio.loop.run_in_executor
+  - https://docs.python.org/3/library/asyncio-dev.html#concurrency-and-multithreading

@@ -1,0 +1,128 @@
+slug: python-asyncio-semaphore
+title: "Как ограничить число одновременных запросов в asyncio?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно скачать 10 000 URL через asyncio. Что будет, если отдать все корутины в `gather` разом, и как ограничить число одновременных запросов? Чем ограничение конкурентности отличается от rate limiting?"
+hints:
+  - "Что именно открывается в момент, когда десять тысяч корутин одновременно доходят до сетевого вызова, и сколько такого ресурса есть у процесса и у сервера?"
+  - "1. Чем плох `gather` без лимита: сокеты, лимиты сервера, память.\n2. `Semaphore` и `BoundedSemaphore`: как ограничить число одновременных операций.\n3. Пул воркеров на `Queue` для больших или потоковых входов; лимиты пула HTTP-клиента.\n4. Конкурентность против запросов в секунду."
+answer:
+  - p: "`gather` на 10 000 корутин запускает их все сразу: процесс упирается в лимит файловых дескрипторов (`Too many open files`), сервер отвечает 429 или банит, а таймауты сыплются из-за очередей в сети. Число одновременных операций ограничивают `asyncio.Semaphore(n)`: каждая корутина делает `async with sem` вокруг запроса, и внутри одновременно не больше `n`. Для очень больших или потоковых входов лучше фиксированный пул из `n` воркеров, читающих из `asyncio.Queue`. И это не то же самое, что rate limit: семафор ограничивает число запросов «в полёте», а не число запросов в секунду."
+  - h: "Semaphore"
+  - p: "Семафор — счётчик разрешений. `acquire()` уменьшает его или ждёт, если разрешений нет; `release()` увеличивает и будит одного ожидающего. `async with sem` гарантирует освобождение даже при исключении и отмене. `BoundedSemaphore` дополнительно бросает `ValueError`, если `release()` вызвали больше раз, чем `acquire()`: это ловит баги с ручным освобождением."
+  - code: |
+      import asyncio
+      from contextlib import nullcontext
+
+
+      class Probe:
+          """Считает, сколько «запросов» идёт одновременно."""
+
+          def __init__(self):
+              self.now = self.peak = 0
+
+          async def fetch(self, i):
+              self.now += 1
+              self.peak = max(self.peak, self.now)
+              await asyncio.sleep(0.01)  # сетевой запрос
+              self.now -= 1
+              return i * i
+
+
+      async def run(limit):
+          probe = Probe()
+          guard = asyncio.Semaphore(limit) if limit else nullcontext()
+
+          async def limited(i):
+              async with guard:
+                  return await probe.fetch(i)
+
+          results = await asyncio.gather(*(limited(i) for i in range(20)))
+          print(f"лимит {limit}: пик {probe.peak}, первые результаты {results[:4]}")
+
+
+      async def main():
+          await run(None)
+          await run(3)
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      лимит None: пик 20, первые результаты [0, 1, 4, 9]
+      лимит 3: пик 3, первые результаты [0, 1, 4, 9]
+  - p: "Порядок результатов `gather` сохраняется и с семафором. Но семафор ограничивает только участок внутри `async with`: все 20 корутин (и 10 000 тоже) всё равно созданы и висят в памяти, ожидая разрешения."
+  - h: "Пул воркеров на очереди"
+  - p: "Если вход огромный или приходит потоком (строки файла, страницы API), удобнее не создавать задачу на каждый элемент, а запустить `n` воркеров, которые берут элементы из `asyncio.Queue`. Очередь с `maxsize` даёт обратное давление: производитель ждёт на `put`, пока воркеры не освободят место, и в памяти не скапливается весь вход."
+  - diagram: |
+      flowchart TB
+        P["Производитель<br/>await queue.put(url)"] --> Q["asyncio.Queue(maxsize=10)"]
+        Q --> W1["воркер 1"]
+        Q --> W2["воркер 2"]
+        Q --> W3["воркер 3"]
+        W1 --> API["Внешний API"]
+        W2 --> API
+        W3 --> API
+    caption: "Одновременных запросов не больше числа воркеров, а maxsize ограничивает, сколько элементов ждёт в памяти."
+  - code: |
+      import asyncio
+
+
+      async def worker(queue, probe, results):
+          while True:
+              i = await queue.get()
+              try:
+                  results[i] = await probe(i)
+              finally:
+                  queue.task_done()
+
+
+      async def main():
+          in_flight = peak = 0
+
+          async def probe(i):
+              nonlocal in_flight, peak
+              in_flight += 1
+              peak = max(peak, in_flight)
+              await asyncio.sleep(0.005)
+              in_flight -= 1
+              return i * i
+
+          queue = asyncio.Queue(maxsize=10)  # не держим в памяти весь вход
+          results = {}
+          workers = [
+              asyncio.create_task(worker(queue, probe, results)) for _ in range(3)
+          ]
+          for i in range(100):  # вход может быть генератором на миллион строк
+              await queue.put(i)
+          await queue.join()
+          for w in workers:
+              w.cancel()
+          await asyncio.gather(*workers, return_exceptions=True)
+          print("обработано:", len(results), "пик:", peak, "воркеров:", len(workers))
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      обработано: 100 пик: 3 воркеров: 3
+  - h: "Чем ещё ограничивают"
+  - p: |
+      | Инструмент | Ограничивает | Когда |
+      |---|---|---|
+      | `Semaphore(n)` | операций в полёте | вход умеренный |
+      | `Queue` + n воркеров | операций и память | поток, миллионы элементов |
+      | лимиты пула клиента | соединений | всегда, как страховка |
+      | rate limiter | запросов в секунду | квота API |
+  - p: "У HTTP-клиентов свой пул: в `httpx` по умолчанию `Limits(max_connections=100, max_keepalive_connections=20)`, у `aiohttp` `TCPConnector(limit=100)`. Лишние запросы ждут свободное соединение, и в `httpx` это ожидание ограничено таймаутом `pool` (5 секунд по умолчанию): при 10 000 запросах без семафора вы получите массовый `PoolTimeout`, хотя сервер в порядке. Поэтому прикладной лимит (семафор) ставят не больше размера пула.\n\nRate limit — другая задача. Семафор на 10 при ответах за 10 мс пропустит около 1000 запросов в секунду и легко превысит квоту «100 в секунду». Для квот нужен алгоритм token bucket или leaky bucket (например, библиотека `aiolimiter`), часто вместе с семафором: один ограничивает темп, другой — нагрузку на соединения и память."
+  - warning: "Не создавайте семафор на каждый вызов функции: `async with asyncio.Semaphore(10)` внутри корутины даёт каждой свой счётчик и не ограничивает ничего. Семафор должен быть общим для всех участников. С 3.10 примитивы привязываются к циклу, когда в них впервые кто-то ждёт, поэтому модульный семафор, использованный в двух разных `asyncio.run` (например, в тестах), упадёт с `RuntimeError ... bound to a different event loop`; создавайте его внутри работающего цикла."
+  - warning: "Держите под семафором только сам запрос, а не обработку ответа или запись в БД: иначе медленный разбор займёт разрешения, и реальная конкурентность сети упадёт. И наоборот, если под семафором есть ретраи с паузами, паузы тоже занимают слот; иногда это и нужно (не долбить упавший сервис), но это стоит делать осознанно."
+  - info: "Уточняющие вопросы: чем `Semaphore` отличается от `BoundedSemaphore`; почему семафор не спасает от 10 000 созданных корутин; как остановить воркеров после `queue.join()`; как выбрать `n` (лимит сервера, размер пула соединений, ulimit); как ограничить запросы в секунду, а не одновременные; что будет, если внутри `async with sem` вылетит исключение."
+sources:
+  - https://docs.python.org/3/library/asyncio-sync.html#semaphore
+  - https://docs.python.org/3/library/asyncio-queue.html
+  - https://www.python-httpx.org/advanced/resource-limits/

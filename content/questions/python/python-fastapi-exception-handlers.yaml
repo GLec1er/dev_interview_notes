@@ -1,0 +1,125 @@
+slug: python-fastapi-exception-handlers
+title: "Как в FastAPI устроена обработка ошибок и свои exception handlers?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как FastAPI превращает исключения в HTTP-ответы? Как сделать единый формат ошибок для доменных исключений, ошибок валидации и непредвиденных сбоев, и где в этой цепочке middleware?"
+hints:
+  - "Ты зарегистрировал обработчик для `fastapi.HTTPException`, но на несуществующий URL клиент всё равно получает старый формат `{\"detail\": \"Not Found\"}`. Кто бросил эту ошибку?"
+  - "1. Встроенные исключения: `HTTPException` (FastAPI и Starlette), `RequestValidationError` и код 422.\n2. `@app.exception_handler`: поиск обработчика по иерархии классов, доменные исключения вместо HTTP в бизнес-логике.\n3. Необработанные исключения: 500, где живёт обработчик `Exception` и что видит middleware.\n4. Единый формат ошибок и логирование."
+answer:
+  - p: "Исключение, вылетевшее из обработчика или зависимости, FastAPI ищет в таблице exception handlers по классу исключения и его предкам. Из коробки зарегистрированы три: `HTTPException` превращается в ответ с его кодом и `{\"detail\": ...}`, `RequestValidationError` — в 422 со списком ошибок pydantic, а всё остальное — в 500 `Internal Server Error`. Свои обработчики подключают через `@app.exception_handler(Класс)`: так бизнес-логика бросает доменные исключения (`OrderNotFound`), а слой API переводит их в HTTP с единым форматом тела. Обработчик `Exception` стоит особняком: он работает в самом внешнем слое, снаружи пользовательских middleware."
+  - h: "Где ловятся исключения"
+  - p: "Starlette собирает приложение слоями. Снаружи `ServerErrorMiddleware`: он ловит всё, что долетело до верха, отвечает 500 (или вызывает ваш обработчик `Exception`/500) и **пробрасывает исключение дальше**, чтобы сервер записал трейсбек в лог. Затем идут ваши middleware. Ближе всего к маршрутам — `ExceptionMiddleware`: он ловит `HTTPException`, `RequestValidationError` и все исключения, для которых вы зарегистрировали обработчик (кроме `Exception` и 500), и превращает их в обычный ответ."
+  - diagram: |
+      flowchart TB
+        S["ServerErrorMiddleware<br/>handler для Exception, 500"] --> M["ваши middleware"]
+        M --> E["ExceptionMiddleware<br/>HTTPException, 422, свои"]
+        E --> R["роутер, зависимости, обработчик"]
+        R -.->|"известное исключение"| E
+        R -.->|"неизвестное летит выше"| M
+        M -.-> S
+    caption: "Известные исключения middleware видят уже как ответ с кодом, а необработанные — как исключение, которое летит мимо них к ServerErrorMiddleware."
+  - code: |
+      from fastapi import FastAPI, HTTPException, Request
+      from fastapi.exceptions import RequestValidationError
+      from fastapi.responses import JSONResponse
+      from fastapi.testclient import TestClient
+      from starlette.exceptions import HTTPException as StarletteHTTPException
+
+      app = FastAPI()
+
+
+      class DomainError(Exception):  # ошибки бизнес-логики, без знания об HTTP
+          status_code, code = 400, "domain_error"
+
+
+      class OrderNotFound(DomainError):
+          status_code, code = 404, "order_not_found"
+
+
+      def error(status: int, code: str, message, headers=None) -> JSONResponse:
+          body = {"error": {"code": code, "message": message}}
+          return JSONResponse(body, status_code=status, headers=headers)
+
+
+      @app.exception_handler(DomainError)  # срабатывает и для наследников
+      async def domain_handler(request: Request, exc: DomainError):
+          return error(exc.status_code, exc.code, str(exc))
+
+
+      @app.exception_handler(StarletteHTTPException)  # и FastAPI-шный, и 404 роутера
+      async def http_handler(request: Request, exc: StarletteHTTPException):
+          return error(exc.status_code, "http_error", exc.detail, exc.headers)
+
+
+      @app.exception_handler(RequestValidationError)
+      async def validation_handler(request: Request, exc: RequestValidationError):
+          fields = [".".join(map(str, e["loc"])) for e in exc.errors()]
+          return error(422, "validation_error", fields)
+
+
+      @app.exception_handler(Exception)  # всё необработанное: ответ 500
+      async def unhandled_handler(request: Request, exc: Exception):
+          return error(500, "internal", "internal error")  # без деталей наружу
+
+
+      @app.middleware("http")
+      async def observe(request: Request, call_next):
+          try:
+              response = await call_next(request)
+          except Exception as exc:
+              print("middleware: exception", type(exc).__name__)
+              raise
+          print("middleware: status", response.status_code)
+          return response
+
+
+      @app.get("/orders/{order_id}")
+      async def get_order(order_id: int):
+          if order_id == 0:
+              raise OrderNotFound(f"order {order_id} not found")
+          if order_id == 1:
+              raise HTTPException(status_code=403, detail="forbidden")
+          if order_id == 2:
+              return 1 / 0  # баг
+          return {"id": order_id}
+
+
+      client = TestClient(app, raise_server_exceptions=False)
+      for path in ["/orders/0", "/orders/1", "/orders/abc", "/orders/2", "/nope"]:
+          r = client.get(path)
+          print(path, r.status_code, r.json()["error"])
+    lang: python
+    runnable: true
+    expect: |
+      middleware: status 404
+      /orders/0 404 {'code': 'order_not_found', 'message': 'order 0 not found'}
+      middleware: status 403
+      /orders/1 403 {'code': 'http_error', 'message': 'forbidden'}
+      middleware: status 422
+      /orders/abc 422 {'code': 'validation_error', 'message': ['path.order_id']}
+      middleware: exception ZeroDivisionError
+      /orders/2 500 {'code': 'internal', 'message': 'internal error'}
+      middleware: status 404
+      /nope 404 {'code': 'http_error', 'message': 'Not Found'}
+  - h: "Что видно из примера"
+  - p: "- Обработчик ищется по MRO исключения: `OrderNotFound` поймал обработчик `DomainError`. Удобно завести иерархию доменных ошибок с кодом и HTTP-статусом и один обработчик на корень.\n- Обработчик зарегистрирован на `starlette.exceptions.HTTPException`, поэтому поймал и FastAPI-шный `HTTPException` (это его наследник), и 404 от роутера для несуществующего пути. Обработчик только на `fastapi.HTTPException` 404 и 405 роутера не увидит.\n- Невалидный `order_id` даже не дошёл до функции: 422 сформировал FastAPI на этапе разбора параметров.\n- Для `ZeroDivisionError` middleware получил исключение, а не ответ: обработчик `Exception` сработал снаружи, в `ServerErrorMiddleware`."
+  - h: "Какие исключения есть"
+  - p: |
+      | Исключение | Откуда | Ответ по умолчанию |
+      |---|---|---|
+      | `HTTPException` | ваш код, роутер (404, 405) | код + `{"detail": ...}` |
+      | `RequestValidationError` | разбор запроса | 422 + список ошибок |
+      | `ResponseValidationError` | ответ не прошёл `response_model` | 500 |
+      | любое другое | баг, сбой БД | 500, трейсбек в лог |
+  - p: "`fastapi.HTTPException` отличается от Starlette-версии тем, что `detail` может быть любым JSON-сериализуемым значением (словарь, список), а не только строкой. Если нужно лишь дополнить стандартное поведение (например, залогировать), из обработчика можно вызвать встроенные `http_exception_handler` и `request_validation_exception_handler` из `fastapi.exception_handlers`. Код 422 FastAPI выбрал для ошибок валидации осознанно: синтаксически запрос корректен, но данные не проходят проверку; многие команды переопределяют его на 400 ради единообразия с другими сервисами. Для единого формата есть стандарт RFC 9457 (`application/problem+json` с полями `type`, `title`, `status`, `detail`)."
+  - warning: "Не бросайте `HTTPException` из глубины бизнес-логики и репозиториев: сервис начинает знать про HTTP, и его нельзя переиспользовать из CLI или задачи Celery. Бросайте доменные исключения и переводите их в HTTP одним обработчиком на границе. И не отдавайте наружу `str(exc)` для непредвиденных ошибок: в тексте исключения бывают SQL, пути и данные пользователей."
+  - warning: "Обработчик `Exception` не отменяет проброс: `ServerErrorMiddleware` после ответа всё равно поднимает исключение выше. Сервер его залогирует (это хорошо), а `TestClient` по умолчанию (`raise_server_exceptions=True`) поднимет его в тесте, хотя ответ 500 сформирован. Ещё ловушка: middleware, который оборачивает `call_next` в `try/except` и молча возвращает свой 500, глушит трейсбек; логируйте исключение там, где его поймали."
+  - info: "Уточняющие вопросы интервьюера: почему 422, а не 400, и как это поменять; почему обработчик `fastapi.HTTPException` не ловит 404 несуществующего маршрута; в каком порядке ищется обработчик для класса-наследника; что увидит middleware при необработанном исключении; как добавить `request_id` в каждую ошибку (middleware кладёт его в `request.state` и заголовок, обработчики читают оттуда); что будет с ошибкой в фоновой задаче (ответ уже ушёл, только лог)."
+sources:
+  - https://fastapi.tiangolo.com/tutorial/handling-errors/
+  - https://www.starlette.io/exceptions/
+  - https://www.starlette.io/middleware/
+  - https://www.rfc-editor.org/rfc/rfc9457

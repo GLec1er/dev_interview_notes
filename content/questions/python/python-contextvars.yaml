@@ -1,0 +1,111 @@
+slug: python-contextvars
+title: "Зачем нужны contextvars и чем они лучше threading.local в async-коде?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно, чтобы каждая строка лога содержала request id текущего запроса, но передавать его параметром через все функции не хочется. Почему `threading.local` для этого не годится в asyncio-сервисе и как решают задачу через `contextvars`?"
+hints:
+  - "Сколько потоков обслуживает тысячу одновременных запросов в asyncio-сервере? А сколько «текущих запросов» существует в каждый момент с точки зрения одного потока?"
+  - "1. Почему хранилище «на поток» перемешивает данные конкурентных задач.\n2. `ContextVar`: `get`, `set`, `reset(token)`, значение по умолчанию.\n3. Когда контекст копируется: создание задачи, `copy_context().run`, `to_thread`.\n4. Практика: фильтр логирования с request id и типичные ошибки."
+answer:
+  - p: "`contextvars.ContextVar` хранит значение в текущем контексте выполнения, а не в потоке. asyncio при создании каждой задачи копирует текущий контекст, поэтому у конкурентных задач в одном потоке свои значения переменной. `threading.local` различает только потоки, и в asyncio все задачи видят и перезаписывают одно и то же значение. Типичное применение: request id и trace id для логов, текущий пользователь, локаль, тенант."
+  - h: "Почему threading.local ломается"
+  - p: "В asyncio все корутины выполняются в одном потоке и переключаются на каждом `await`. Задача A записала `local.rid = \"A\"` и ушла ждать базу, задача B записала `\"B\"`, и когда A проснётся, она прочитает чужой id. Контекстные переменные решают это так: `Context` это неизменяемое отображение «переменная → значение», задача запускает каждый свой шаг через `context.run(...)`, а `set` внутри задачи меняет только её копию."
+  - diagram: |
+      flowchart TB
+        M["контекст main: rid = '-'"]
+        M -->|create_task копирует| A["копия задачи A"]
+        M -->|create_task копирует| B["копия задачи B"]
+        A --> A2["A: rid.set('A')"]
+        B --> B2["B: rid.set('B')"]
+        A2 -.->|не видно| M
+        B2 -.->|не видно| M
+    caption: "Каждая задача получает снимок контекста в момент создания. Изменения внутри задачи не видны ни родителю, ни соседям."
+  - code: |
+      import asyncio
+      import contextvars
+      import logging
+      import sys
+      import threading
+
+      request_id = contextvars.ContextVar("request_id", default="-")
+      local = threading.local()
+
+      class RequestIdFilter(logging.Filter):
+          def filter(self, record):
+              record.request_id = request_id.get()
+              return True
+
+      handler = logging.StreamHandler(sys.stdout)
+      handler.addFilter(RequestIdFilter())
+      handler.setFormatter(logging.Formatter("[%(request_id)s] %(message)s"))
+      log = logging.getLogger("app")
+      log.addHandler(handler)
+      log.setLevel(logging.INFO)
+
+      async def handle(rid, delay):
+          request_id.set(rid)
+          local.rid = rid
+          await asyncio.sleep(delay)  # ждём БД, другие задачи работают
+          log.info("done, threading.local видит %s", local.rid)
+
+      async def main():
+          await asyncio.gather(handle("A", 0.02), handle("B", 0))
+          log.info("в main значение не изменилось")
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      [B] done, threading.local видит B
+      [A] done, threading.local видит B
+      [-] в main значение не изменилось
+  - p: "Фильтр логирования читает `request_id.get()` в момент записи, поэтому id не нужно протаскивать через аргументы. `threading.local` у задачи A показал `B`: B перезаписала общее для потока значение, пока A ждала. На практике переменную выставляет middleware в начале запроса, а форматтер или structlog подхватывают её автоматически."
+  - h: "Когда контекст копируется"
+  - p: |
+      Правило одно: контекст копируется при старте нового «потока выполнения», а изменения назад не возвращаются.
+
+      | Ситуация | Что видит вызываемый код |
+      |---|---|
+      | `create_task`, `gather`, `TaskGroup` | копию на момент создания |
+      | обычный `await coro()` | тот же контекст |
+      | `asyncio.to_thread` | копию, через `ctx.run` |
+      | `loop.run_in_executor` | контекст потока пула |
+      | `copy_context().run(fn)` | копию, изменения в ней |
+  - p: "Отсюда два следствия. Корутина, которую просто ждут через `await`, работает в контексте вызывающего, и её `set` виден вызывающему после возврата. А `set` внутри задачи, потока из `to_thread` или синхронной зависимости FastAPI, выполненной в пуле потоков, наружу не вернётся: изменения остаются в копии. С 3.11 `create_task` и `TaskGroup.create_task` принимают параметр `context=`, если нужно запустить задачу в заранее подготовленном контексте."
+  - code: |
+      import contextvars
+
+      user = contextvars.ContextVar("user", default="anonymous")
+
+      def current():
+          return user.get()
+
+      token = user.set("alice")
+      snapshot = contextvars.copy_context()  # снимок: user = alice
+      user.set("bob")
+      print(current(), snapshot.run(current))
+
+      user.reset(token)  # вернуть значение, бывшее до set("alice")
+      print(current())
+
+      def change():
+          user.set("mallory")
+          return user.get()
+
+      print(contextvars.copy_context().run(change), current())
+    lang: python
+    runnable: true
+    expect: |
+      bob alice
+      anonymous
+      mallory anonymous
+  - p: "`set` возвращает `Token`, а `reset(token)` восстанавливает предыдущее значение. Это аналог `try/finally` для временной смены: в middleware и фикстурах тестов пишут `token = var.set(x)` и в `finally` делают `var.reset(token)`, чтобы значение не утекло в следующий запрос, который обслужит тот же поток или та же задача."
+  - warning: "Копия контекста поверхностная. Если в `ContextVar` лежит изменяемый объект (список, dict) и задача делает `var.get().append(...)`, изменение увидят все задачи, разделяющие этот объект, включая значение по умолчанию. Храните неизменяемые значения и заменяйте их целиком через `set`. По той же причине нельзя писать `ContextVar(\"x\", default=[])`."
+  - warning: "Создавайте `ContextVar` один раз на уровне модуля. Переменная, созданная внутри функции на каждый запрос, это новый ключ, и старые контексты продолжают держать ссылки на значения: утечка памяти, а `get()` из другого места кода её всё равно не найдёт."
+  - info: "Уточняющие вопросы: почему `set` в задаче не виден родителю и как вернуть значение наружу (вернуть результатом или положить изменяемый контейнер); что увидит колбэк `loop.call_soon` (контекст на момент планирования); как request id попадает в поток пула при `to_thread` и почему не попадает при `run_in_executor`; где выставлять и сбрасывать переменную в FastAPI или Django (middleware)."
+sources:
+  - https://docs.python.org/3/library/contextvars.html
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.create_task
+  - https://peps.python.org/pep-0567/
