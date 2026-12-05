@@ -75,6 +75,7 @@ const WITH_TEXT_SCALE: Record<MasteryLevel, string> = {
 
 const WITH_TEXT_HOW_TO = ['Собрать алгоритм из блоков', 'Сдать сборку', 'Объяснить словами, что спрошено', 'Итог — среднее двух баллов'];
 const CODE_HOW_TO = ['Написать функцию, прогнать примеры', 'Сдать код на все тесты', 'Объяснить подход и сложность', 'Итог — среднее двух баллов'];
+const SQL_HOW_TO = ['Написать запрос, прогнать пример', 'Сдать запрос на все наборы данных', 'Объяснить, почему запрос верный', 'Итог — среднее двух баллов'];
 
 /** Код с тестами и объяснением: уровень по среднему двух частей. */
 const CODE_SCALE: Record<MasteryLevel, string> = {
@@ -99,15 +100,15 @@ export const GradeScale = ({
   aiAvailable: boolean;
   /** Задание-конструктор: replace — только сборка, with_text — сборка и объяснение. */
   build?: false | ConstructorMode;
-  /** Вид задания: алгоритм из шагов, схема БД или код на тестах (всегда with_text). */
-  kind?: ConstructorKind | 'code';
+  /** Вид задания: алгоритм из шагов, схема БД, код или SQL-запрос на тестах (всегда with_text). */
+  kind?: ConstructorKind | 'code' | 'sql';
   /** Сколько подсказок есть у вопроса: показываем цену каждой. */
   hintsTotal?: number;
 }) => {
   const withText = build === 'with_text';
   const schema = kind === 'schema';
-  const code = kind === 'code';
-  const howTo = code ? CODE_HOW_TO : withText ? (schema ? SCHEMA_WITH_TEXT_HOW_TO : WITH_TEXT_HOW_TO) : build ? (schema ? SCHEMA_HOW_TO : BUILD_HOW_TO) : HOW_TO;
+  const code = kind === 'code' || kind === 'sql';
+  const howTo = kind === 'sql' ? SQL_HOW_TO : code ? CODE_HOW_TO : withText ? (schema ? SCHEMA_WITH_TEXT_HOW_TO : WITH_TEXT_HOW_TO) : build ? (schema ? SCHEMA_HOW_TO : BUILD_HOW_TO) : HOW_TO;
   const { c } = useTokens();
   const color = useMasteryColor();
   const current = result?.self ? SELF_TO_LEVEL[result.self] : null;

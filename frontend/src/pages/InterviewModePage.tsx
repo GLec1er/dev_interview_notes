@@ -16,6 +16,7 @@ import {
   SCHEMA_SILENCE_LINES,
   buildQuestionLine,
   CODE_SILENCE_LINES,
+  SQL_SILENCE_LINES,
   codeQuestionLine,
   INTERVIEW_ROLE,
   markedLine,
@@ -36,7 +37,7 @@ import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
 import { BuildPanel } from '../components/interview/constructor/BuildPanel';
 import { CodeTaskPanel } from '../components/interview/CodeTaskPanel';
-import { findPracticeTask } from '../components/practice/task';
+import { findPracticeTask, taskLang } from '../components/practice/task';
 import { withoutConstructor } from '../components/interview/constructor/sequence';
 import { findConstructorTask } from '../components/interview/constructor/task';
 import { InterviewResults } from '../components/interview/InterviewResults';
@@ -130,7 +131,7 @@ const QuestionView = ({ question, result, onChange, followUps, timeUp = false }:
       () =>
         task
           ? bitSay(task.kind === 'schema' ? pickLine('silence:schema', SCHEMA_SILENCE_LINES) : pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' })
-          : bitSay(practice ? pickLine('silence:code', CODE_SILENCE_LINES) : pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' }),
+          : bitSay(practice ? (taskLang(practice) === 'sql' ? pickLine('silence:sql', SQL_SILENCE_LINES) : pickLine('silence:code', CODE_SILENCE_LINES)) : pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' }),
       SILENCE_MS,
     );
     return () => window.clearTimeout(timer);
@@ -337,10 +338,11 @@ export const InterviewFlow = ({
     if (!currentQuestion) return;
     const revisit = isAnswered(session?.results[currentQuestion.id]);
     const task = findConstructorTask(currentQuestion.content);
+    const practiceTask = task ? null : findPracticeTask(currentQuestion.content);
     const line = task
       ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text', task.kind)
-      : findPracticeTask(currentQuestion.content)
-        ? codeQuestionLine(currentIndex, plan.length, revisit)
+      : practiceTask
+        ? codeQuestionLine(currentIndex, plan.length, revisit, taskLang(practiceTask))
         : questionLine(currentIndex, plan.length, currentQuestion, revisit);
     if (mock && currentIndex === 0 && !isAnswered(session?.results[currentQuestion.id]) && !mockAnnounced.current) {
       mockAnnounced.current = true;
@@ -608,7 +610,7 @@ export const InterviewFlow = ({
             result={currentResult}
             aiAvailable={aiAvailable}
             build={currentPractice ? 'with_text' : (currentTask?.mode ?? false)}
-            kind={currentPractice ? 'code' : currentTask?.kind}
+            kind={currentPractice ? (taskLang(currentPractice) === 'sql' ? 'sql' : 'code') : currentTask?.kind}
             hintsTotal={currentTask || currentPractice ? 0 : (currentQuestion.hints?.length ?? 0)}
           />
         </Box>

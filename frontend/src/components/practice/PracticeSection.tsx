@@ -3,7 +3,7 @@ import { Alert, Box, Button, Typography } from '@mui/material';
 import { CodeRounded as CodeIcon } from '@mui/icons-material';
 import { radius, useTokens } from '../../theme/tokens';
 import { CodeRunner } from './CodeRunner';
-import { loadCode, saveCode, type PracticeTask, type RunOutcome } from './task';
+import { loadCode, saveCode, sqlContract, type PracticeTask, type RunOutcome } from './task';
 
 interface PracticeSectionProps {
   task: PracticeTask;
@@ -45,8 +45,19 @@ export const PracticeSection = ({ task, slug, canMarkPassed = false, onMarkPasse
             Решите задачу в редакторе
           </Typography>
           <Typography variant="body2" sx={{ color: c.textMuted }}>
-            Python прямо в браузере: напишите функцию <Box component="code" sx={{ fontSize: '0.85em' }}>{task.entry}</Box> и проверьте её на {task.cases.length} тестах.
+            {task.lang === 'sql' ? (
+              <>PostgreSQL прямо в браузере: напишите запрос и проверьте его на {task.cases.length} наборах данных.</>
+            ) : (
+              <>
+                Python прямо в браузере: напишите функцию <Box component="code" sx={{ fontSize: '0.85em' }}>{task.entry}</Box> и проверьте её на {task.cases.length} тестах.
+              </>
+            )}
           </Typography>
+          {task.lang === 'sql' && (
+            <Typography variant="caption" sx={{ display: 'block', mt: 0.25, color: c.textSubtle }}>
+              {sqlContract(task)}
+            </Typography>
+          )}
         </Box>
         {!open && (
           <Button variant="contained" onClick={() => setOpen(true)} sx={{ bgcolor: c.accent, color: c.onAccent, '&:hover': { bgcolor: c.accentHover } }}>

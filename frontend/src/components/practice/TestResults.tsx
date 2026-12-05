@@ -9,8 +9,9 @@ import {
   TimerOutlined as TimeoutIcon,
 } from '@mui/icons-material';
 import { fonts, radius, useTokens } from '../../theme/tokens';
-import { callText, pyFromJson, pyValue, type CaseResult, type PracticeTask, type RunOutcome } from './task';
+import { callText, pyFromJson, pyValue, type CaseResult, type PracticeTask, type RunOutcome, type SqlTask } from './task';
 import { CASE_TIMEOUT_MS } from './runner';
+import { SqlTableView } from './SqlTableView';
 
 const Pre = ({ children, color }: { children: string; color?: string }) => {
   const { c } = useTokens();
@@ -45,6 +46,53 @@ const STATUS_TEXT: Record<CaseResult['status'], string> = {
   skipped: 'не запускался',
 };
 
+const Label = ({ children }: { children: string }) => (
+  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontWeight: 600 }}>
+    {children}
+  </Typography>
+);
+
+/** Подробности SQL-теста: данные, ожидаемые и полученные строки; несовпавшие подсвечены. */
+const SqlCaseDetails = ({ task, result }: { task: SqlTask; result: CaseResult }) => {
+  const { c } = useTokens();
+  const test = task.cases[result.index];
+  const failed = result.status !== 'pass';
+  return (
+    <>
+      {result.input && result.input.length > 0 && (
+        <>
+          <Label>Данные теста</Label>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
+            {result.input.map((t) => (
+              <Box key={t.name} sx={{ minWidth: 0, maxWidth: '100%' }}>
+                <SqlTableView caption={t.name} columns={t.columns} rows={t.rows} total={t.total} />
+              </Box>
+            ))}
+          </Box>
+        </>
+      )}
+      {test && (
+        <>
+          <Label>{result.missing?.length ? 'Ожидалось (красным — строки, которых нет в результате)' : 'Ожидалось'}</Label>
+          <SqlTableView columns={task.columns} rows={test.expected} marked={result.missing} label="Ожидаемые строки" />
+        </>
+      )}
+      {result.table && (
+        <>
+          <Label>{result.extra?.length ? 'Получено (красным — лишние или не на своём месте)' : 'Получено'}</Label>
+          <SqlTableView columns={result.table.columns} rows={result.table.rows} total={result.table.total} marked={failed ? result.extra : undefined} label="Полученные строки" />
+        </>
+      )}
+      {result.note && <Field label="Почему не сошлось" color={c.danger}>{result.note}</Field>}
+      {result.error && (
+        <Field label="Ошибка" color={c.danger}>
+          {result.error}
+        </Field>
+      )}
+    </>
+  );
+};
+
 const CaseRow = ({ task, result, defaultOpen }: { task: PracticeTask; result: CaseResult; defaultOpen: boolean }) => {
   const { c } = useTokens();
   const [open, setOpen] = useState(defaultOpen);
@@ -75,7 +123,12 @@ const CaseRow = ({ task, result, defaultOpen }: { task: PracticeTask; result: Ca
         )}
         {expandable && (open ? <ExpandLessIcon fontSize="small" sx={{ ml: result.ms === undefined ? 'auto' : 0, color: c.textMuted }} /> : <ExpandMoreIcon fontSize="small" sx={{ ml: result.ms === undefined ? 'auto' : 0, color: c.textMuted }} />)}
       </ButtonBase>
-      {open && expandable && test && (
+      {open && expandable && test && task.lang === 'sql' && (
+        <Box sx={{ px: 1.5, pb: 1.5 }}>
+          <SqlCaseDetails task={task} result={result} />
+        </Box>
+      )}
+      {open && expandable && test && task.lang !== 'sql' && 'args' in test && (
         <Box sx={{ px: 1.5, pb: 1.5 }}>
           <Field label="Вызов">{callText(task.entry, test.args)}</Field>
           <Field label="Ожидалось">{pyValue(test.expected)}</Field>
@@ -106,7 +159,7 @@ export const TestResults = ({ task, outcome }: { task: PracticeTask; outcome: Ru
     <Box role="region" aria-label="Результаты тестов" sx={{ mt: 2 }}>
       {outcome.loadError ? (
         <Alert severity="error" sx={{ '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}>
-          Код не выполнился — тесты не запускались.
+          {task.lang === 'sql' ? 'Запрос не выполнился — тесты не запускались.' : 'Код не выполнился — тесты не запускались.'}
           <Pre color={c.danger}>{outcome.loadError}</Pre>
         </Alert>
       ) : (
