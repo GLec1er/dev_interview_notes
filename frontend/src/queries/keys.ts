@@ -35,4 +35,5 @@ export const keys = {
     report: (id: string) => ['mock', 'report', id] as const,
   },
   admin: (section: string, filters: object = {}) => ['admin', section, filters] as const,
+  sdProgress: (chapter: string, userId: string | null) => ['sd-progress', chapter, userId] as const,
 };

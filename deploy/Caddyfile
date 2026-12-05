@@ -14,7 +14,9 @@ interviewbox.ru {
 		# Content-Security-Policy. The sha256 is the inline theme script in frontend/index.html;
 		# recompute it if that script changes. 'wasm-unsafe-eval' and worker-src: Python for code tasks
 		# (Pyodide WebAssembly in a Web Worker, files from /assets/pyodide-<version>/).
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-GlSy4NFRIHjp6HTqsAUD1qgLwlJuo0btimPmCQeAjn8='; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# frame-ancestors 'self': /system-design embeds the simulator (/sd-lab/*) in a same-origin iframe;
+		# other sites still cannot frame us.
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-GlSy4NFRIHjp6HTqsAUD1qgLwlJuo0btimPmCQeAjn8='; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 		-Server
 	}
 

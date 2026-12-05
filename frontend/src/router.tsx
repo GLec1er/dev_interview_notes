@@ -57,6 +57,12 @@ export const routes: RouteObject[] = [
             errorElement: <RouteError />,
             children: [
               { index: true, lazy: () => import('./pages/HomePage').then((m) => ({ Component: m.HomePage })) },
+              // System Design симулятор открыт и гостям: их прогресс живёт в localStorage
+              { path: 'system-design', lazy: () => import('./pages/SystemDesignPage').then((m) => ({ Component: m.SystemDesignPage })) },
+              {
+                path: 'system-design/:chapter',
+                lazy: () => import('./pages/SystemDesignPage/ChapterPage').then((m) => ({ Component: m.SystemDesignChapterPage })),
+              },
               {
                 element: <ProtectedRoute />,
                 children: [
