@@ -1,6 +1,12 @@
 from app.db.models.ai_review import AIReview
 from app.db.models.ai_settings import AISettingsRow
-from app.db.models.auth import AdminAuditLog, Feedback, PasswordResetToken, User
+from app.db.models.auth import (
+    AdminAuditLog,
+    Feedback,
+    PasswordResetToken,
+    SecurityEvent,
+    User,
+)
 from app.db.models.base import Base
 from app.db.models.billing import FeatureAccess, Payment, PaymentEvent, Plan, Subscription
 from app.db.models.mock_interview import MockInterview, MockInterviewQuestion
@@ -18,6 +24,7 @@ __all__ = [
     "AISettingsRow",
     "User",
     "AdminAuditLog",
+    "SecurityEvent",
     "Feedback",
     "PasswordResetToken",
     "Question",

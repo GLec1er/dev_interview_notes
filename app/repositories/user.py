@@ -156,9 +156,13 @@ class UserRepository(
             log.error(f"❌ Ошибка при разблокировке: {e}")
             return False
 
-    async def update_last_login(self, user_id: UUID) -> None:
-        """Обновить время последнего входа."""
-        stmt = update(User).where(User.id == user_id).values(last_login=func.now())
+    async def update_last_login(self, user_id: UUID, ip: str | None = None) -> None:
+        """Обновить время последнего входа (и последней активности)."""
+        stmt = (
+            update(User)
+            .where(User.id == user_id)
+            .values(last_login=func.now(), last_seen_at=func.now(), last_seen_ip=ip)
+        )
         await self.session.execute(stmt)
         await self.session.flush()
         await self.session.flush()
@@ -215,3 +219,45 @@ class UserRepository(
             await self.session.rollback()
             log.error(f"❌ Ошибка при обновлении пароля: {e}")
             raise
+
+    # ------------------------------------------------------------------ 2FA и сессии
+    async def get_totp_secret(self, user_id: UUID) -> str | None:
+        """Зашифрованный секрет TOTP (колонка deferred, читается только здесь)."""
+        return await self.session.scalar(
+            select(User.totp_secret_encrypted).where(User.id == user_id)
+        )
+
+    async def set_totp_last_step(self, user_id: UUID, step: int) -> None:
+        await self.session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(totp_last_step=step, updated_at=User.updated_at)
+        )
+
+    async def set_totp(
+        self, user_id: UUID, encrypted_secret: str | None, enabled_at: datetime | None
+    ) -> None:
+        """Сохранить или сбросить секрет 2FA (сессии отзывает вызывающий)."""
+        values: dict = {
+            "totp_secret_encrypted": encrypted_secret,
+            "totp_enabled_at": enabled_at,
+            "totp_last_step": None,
+            "updated_at": func.now(),
+        }
+        await self.session.execute(update(User).where(User.id == user_id).values(**values))
+
+    async def revoke_sessions(self, user_id: UUID) -> int:
+        """Инвалидировать все выданные токены пользователя; вернуть новый token_version."""
+        return await self.session.scalar(
+            update(User)
+            .where(User.id == user_id)
+            .values(token_version=User.token_version + 1, updated_at=func.now())
+            .returning(User.token_version)
+        )
+
+    async def unlock(self, user_id: UUID) -> None:
+        await self.session.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(failed_login_attempts=0, locked_until=None, updated_at=func.now())
+        )

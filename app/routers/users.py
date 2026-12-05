@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request, status
@@ -56,8 +56,23 @@ async def get_users(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
     page_number: Annotated[int, Query(ge=1, le=1_000_000)] = 1,
+    sort_by: Annotated[
+        Literal["created_at", "last_seen_at", "last_login", "email"], Query()
+    ] = "created_at",
+    sort_dir: Annotated[Literal["asc", "desc"], Query()] = "asc",
+    status_filter: Annotated[
+        Literal["active", "blocked", "locked", "admins", "no_mfa_admins"] | None,
+        Query(alias="status", description="Быстрый фильтр"),
+    ] = None,
 ):
-    users, total = await service.list_users(q=q, limit=limit, page_number=page_number)
+    users, total = await service.list_users(
+        q=q,
+        limit=limit,
+        page_number=page_number,
+        sort_by=sort_by,
+        sort_dir=sort_dir,
+        status=status_filter,
+    )
     return {"items": [UserAdminBase.model_validate(u) for u in users], "total": total}
 
 

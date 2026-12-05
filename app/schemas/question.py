@@ -273,9 +273,14 @@ class QuestionFilterParams(BaseModel):
 class QuestionSortParams(SortMixin):
     """Параметры сортировки вопросов."""
 
-    sort_by: Literal["created_at", "updated_at", "title", "difficulty", "position"] = Field(
+    sort_by: Literal[
+        "created_at", "updated_at", "title", "difficulty", "position", "is_published"
+    ] = Field(
         "created_at",
-        description="Поле для сортировки (position — порядок внутри темы, как у соседей вопроса)",
+        description=(
+            "Поле для сортировки (position — порядок внутри темы, как у соседей вопроса; "
+            "is_published — колонка «Статус» в админке)"
+        ),
     )
 
     @property

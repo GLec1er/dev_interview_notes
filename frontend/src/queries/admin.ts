@@ -84,11 +84,21 @@ export interface AdminPageParams {
   q?: string;
 }
 
-/** Пользователи: серверная пагинация и поиск (`GET /users/?q&limit&page_number`). */
-export const useAdminUsers = ({ page, limit, q }: AdminPageParams) =>
+export type AdminUserStatus = 'active' | 'blocked' | 'locked' | 'admins' | 'no_mfa_admins';
+export type AdminUserSort = 'created_at' | 'last_seen_at' | 'last_login' | 'email';
+
+/** Пользователи: серверная пагинация, поиск, сортировка и быстрый фильтр (`GET /users/`). */
+export const useAdminUsers = ({
+  page,
+  limit,
+  q,
+  status,
+  sortBy = 'created_at',
+  sortDir = 'desc',
+}: AdminPageParams & { status?: AdminUserStatus | ''; sortBy?: AdminUserSort; sortDir?: 'asc' | 'desc' }) =>
   useQuery({
-    queryKey: keys.admin('users', { page, limit, q: q?.trim() || '' }),
-    queryFn: ({ signal }) => userService.getUsers(page, limit, 'created_at', 'desc', { q, signal }),
+    queryKey: keys.admin('users', { page, limit, q: q?.trim() || '', status: status || '', sortBy, sortDir }),
+    queryFn: ({ signal }) => userService.getUsers(page, limit, sortBy, sortDir, { q, signal, status: status || undefined }),
     placeholderData: keepPreviousData,
   });
 

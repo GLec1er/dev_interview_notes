@@ -28,6 +28,8 @@ from app.schemas.user import (
 )
 from app.services.auth import CurrentActiveUser, set_cookies
 from app.services.deps import AuthServiceDep
+from app.services.security_events import RequestMeta, SecurityEventType, record_event
+from app.services.user import MfaRequiredError
 
 router = APIRouter(
     prefix=f"{settings.app.api_prefix}/auth",
@@ -53,7 +55,16 @@ async def register(
     Регистрация нового пользователя.
     """
     try:
-        return await service.register(user_data)
+        user = await service.register(user_data)
+        # user_id не ставим: строка пользователя ещё не закоммичена (журнал пишет
+        # отдельной транзакцией, FK не прошёл бы); id кладём в details
+        await record_event(
+            SecurityEventType.REGISTER,
+            RequestMeta.from_request(request),
+            email=user.email,
+            details={"user_id": str(user.id)},
+        )
+        return user
 
     except ValueError as e:
         log.warning(f"⚠️ Ошибка валидации при регистрации: {str(e)[:100]}")
@@ -77,12 +88,16 @@ async def login(
     request: Request,
     response: Response,
     service: AuthServiceDep,
+    background_tasks: BackgroundTasks,
 ):
     """
-    Аутентификация пользователя
+    Аутентификация пользователя. Если у аккаунта включена 2FA, а ``otp_code`` не передан,
+    ответ 401 с ``detail = "mfa_required"`` (пароль верный, нужен код из приложения).
     """
     try:
-        result = await service.login(login_data)
+        result = await service.login(
+            login_data, RequestMeta.from_request(request), background_tasks
+        )
 
         # Устанавливаем токены в HTTP-only cookies
         await set_cookies(
@@ -93,6 +108,12 @@ async def login(
 
         return result["user"]
 
+    except MfaRequiredError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="mfa_required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     except ValueError as e:
         log.warning(f"⚠️ Неудачная попытка входа: {str(e)[:50]}")
         raise HTTPException(
@@ -161,6 +182,12 @@ async def refresh_token(
         )
 
     if payload.get("tv", 0) != user.token_version:
+        await record_event(
+            SecurityEventType.REVOKED_TOKEN_USED,
+            RequestMeta.from_request(request),
+            user_id=user.id,
+            email=user.email,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
@@ -194,6 +221,7 @@ async def refresh_token(
     ],
 )
 async def logout(
+    request: Request,
     current_user: CurrentActiveUser,
     response: Response,
 ):
@@ -214,6 +242,12 @@ async def logout(
         )
 
     log.info(f"✅ Пользователь вышел из системы: {current_user.email}")
+    await record_event(
+        SecurityEventType.LOGOUT,
+        RequestMeta.from_request(request),
+        user_id=current_user.id,
+        email=current_user.email,
+    )
 
     return {
         "message": "Successfully logged out",
@@ -317,6 +351,11 @@ async def forgot_password(
 ):
     started = time.monotonic()
     await service.request_password_reset(forgot_data.email, background_tasks)
+    await record_event(
+        SecurityEventType.PASSWORD_RESET_REQUESTED,
+        RequestMeta.from_request(request),
+        email=forgot_data.email.lower().strip(),
+    )
     # Выравниваем время ответа для известного и неизвестного email (нет перебора по таймингу)
     remaining = FORGOT_PASSWORD_MIN_SECONDS - (time.monotonic() - started)
     if remaining > 0:
@@ -335,10 +374,15 @@ async def reset_password(
     reset_data: ResetPasswordRequest, session: SessionDep, request: Request, service: AuthServiceDep
 ):
     try:
-        await service.reset_password(reset_data.token, reset_data.new_password)
+        user_id = await service.reset_password(reset_data.token, reset_data.new_password)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         )
+    await record_event(
+        SecurityEventType.PASSWORD_RESET_COMPLETED,
+        RequestMeta.from_request(request),
+        user_id=user_id,
+    )
     return ForgotPasswordResponse(message="Пароль изменён. Войдите с новым паролем")
