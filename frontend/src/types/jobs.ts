@@ -37,6 +37,8 @@ export type SavedSearch = S['SavedSearchOut'];
 export type FeedQuery = S['FeedQuery'];
 export type Preferences = S['PreferencesOut'];
 export type Funnel = S['FunnelOut'];
+export type CountryCount = S['CountryCount'];
+export type ScorePart = S['ScorePart'];
 
 export type Region = NonNullable<S['QueueFill']['regions']>[number];
 export type Workplace = NonNullable<S['QueueFill']['workplace']>[number];
@@ -49,6 +51,8 @@ export type MoveAxis = NonNullable<S['QueueFill']['move_axis']>;
 export interface JobFilters {
   q: string;
   regions: Region[];
+  /** Страны ISO 3166-1 alpha-2 — выбираются на карте. */
+  countries: string[];
   workplace: Workplace[];
   roles: RoleGroup[];
   companies: string[];

@@ -20,6 +20,7 @@ from app.schemas.jobs import (
     ApplicationCreate,
     ApplicationOut,
     ApplicationUpdate,
+    CountryCode,
     FeedQuery,
     FeedSort,
     FeedView,
@@ -80,6 +81,10 @@ async def list_jobs(
     session: SessionDep,
     q: Annotated[str | None, Query(max_length=200)] = None,
     regions: Annotated[list[Region], Query()] = [],  # noqa: B006 — FastAPI копирует значение
+    countries: Annotated[
+        list[CountryCode],
+        Query(max_length=50, description="Страны ISO 3166-1 alpha-2: US, DE…"),
+    ] = [],  # noqa: B006
     workplace: Annotated[list[Workplace], Query()] = [],  # noqa: B006
     roles: Annotated[list[RoleGroup], Query()] = [],  # noqa: B006
     companies: Annotated[list[str], Query(max_length=50)] = [],  # noqa: B006
@@ -101,6 +106,7 @@ async def list_jobs(
     query = FeedQuery(
         q=q,
         regions=list(regions),
+        countries=list(countries),
         workplace=list(workplace),
         roles=list(roles),
         companies=list(companies),

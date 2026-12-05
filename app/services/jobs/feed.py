@@ -1,6 +1,6 @@
 """Лента вакансий: фильтры, сортировка, совпадение с резюме, скрытие."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -34,6 +34,7 @@ from app.db.models.jobs import (
 )
 from app.schemas.jobs import (
     CompanyCount,
+    CountryCount,
     CurrencyCount,
     FeedQuery,
     JobDetail,
@@ -43,7 +44,9 @@ from app.schemas.jobs import (
     JobsMeta,
     Mobility,
     ResumeMatch,
+    ScorePart,
 )
+from app.services.jobs.analysis import score_parts
 from app.services.jobs.skills import match
 
 NEW_DAYS = 3
@@ -58,6 +61,7 @@ def utcnow() -> datetime:
 class FeedFilters:
     q: str | None = None
     regions: list[str] = field(default_factory=list)
+    countries: list[str] = field(default_factory=list)
     workplace: list[str] = field(default_factory=list)
     roles: list[str] = field(default_factory=list)
     min_score: int = 0
@@ -115,6 +119,8 @@ def _conditions(
         )
     if f.regions:
         cond.append(JobPosting.regions.overlap(literal(f.regions, ARRAY(String))))
+    if f.countries:
+        cond.append(JobPosting.countries.overlap(literal(f.countries, ARRAY(String))))
     if f.workplace:
         places = [JobPosting.workplace.in_(f.workplace)]
         if "remote" in f.workplace:
@@ -187,9 +193,14 @@ def _item_fields(
         "title": job.title,
         "location": job.location,
         "regions": job.regions,
+        "countries": job.countries or [],
         "workplace": job.workplace,
         "remote": job.remote,
         "score": job.score,
+        "score_parts": [
+            ScorePart(label=label, points=points)
+            for label, points in score_parts(job.title, job.matched, job.warnings)
+        ],
         "matched": job.matched,
         "warnings": job.warnings,
         "role_group": job.role_group,
@@ -267,7 +278,30 @@ async def list_jobs(
         )
         for j in jobs
     ]
-    return JobPage(items=items, total=total or 0)
+    countries, without_country = await _country_counts(
+        session, _conditions(replace(f, countries=[]), user.id, resume_skills)
+    )
+    return JobPage(
+        items=items, total=total or 0, countries=countries, without_country=without_country
+    )
+
+
+async def _country_counts(
+    session: AsyncSession, cond: list[ColumnElement[Any]]
+) -> tuple[list[CountryCount], int]:
+    """Вакансии по странам для карты: те же фильтры, кроме самих стран."""
+    sub = select(func.unnest(JobPosting.countries).label("country")).where(*cond).subquery()
+    rows = await session.execute(
+        select(sub.c.country, func.count())
+        .group_by(sub.c.country)
+        .order_by(func.count().desc(), sub.c.country)
+    )
+    without = await session.scalar(
+        select(func.count())
+        .select_from(JobPosting)
+        .where(*cond, func.coalesce(func.cardinality(JobPosting.countries), 0) == 0)
+    )
+    return [CountryCount(country=c, count=n) for c, n in rows], without or 0
 
 
 async def get_posting(session: AsyncSession, posting_id: UUID) -> JobPosting:

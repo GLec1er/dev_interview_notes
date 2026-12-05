@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.db.models.jobs import JobPosting
+from app.services.jobs.geo import posting_countries
 from app.services.jobs.skills import RESUME_SKILLS
+from app.services.jobs.vacpar import core
 
 Kind = Literal["found", "partial", "missing", "manual"]
 Tone = Literal["found", "partial", "missing", "manual"]
@@ -734,4 +736,38 @@ def fx_currencies(job: JobPosting) -> list[str]:
 
 
 def collection_signals(job: JobPosting) -> dict[str, list[str]]:
-    return {"move_axes": move_axes(job.mobility or {}), "fx_currencies": fx_currencies(job)}
+    return {
+        "move_axes": move_axes(job.mobility or {}),
+        "fx_currencies": fx_currencies(job),
+        "countries": posting_countries(job),
+    }
+
+
+# ==================== Из чего сложился score ====================
+
+# Подписи бонусов за название — в порядке core.TITLE_BONUS
+_TITLE_LABELS = (
+    "Python в названии",
+    "Backend в названии",
+    "AI/LLM в названии",
+    "Фреймворк в названии",
+    "Интеграции в названии",
+    "Senior",
+    "Staff/Lead",
+    "Platform",
+)
+_SKILL_POINTS = {label: weight for label, _, weight in core.SKILLS}
+_PENALTY_POINTS = {label: weight for label, _, weight in core.PENALTY}
+
+
+def score_parts(title: str, matched: list[str], warnings: list[str]) -> list[tuple[str, int]]:
+    """Слагаемые score VacPar: бонусы за название, найденные навыки, штрафы."""
+    t = (title or "").lower()
+    parts = [
+        (label, weight)
+        for label, (pattern, weight) in zip(_TITLE_LABELS, core.TITLE_BONUS.items(), strict=True)
+        if re.search(pattern, t)
+    ]
+    parts += [(label, _SKILL_POINTS[label]) for label in matched if label in _SKILL_POINTS]
+    parts += [(label, _PENALTY_POINTS[label]) for label in warnings if label in _PENALTY_POINTS]
+    return parts

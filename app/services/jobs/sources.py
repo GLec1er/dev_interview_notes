@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,7 +73,9 @@ async def backfill_signals(session: AsyncSession, batch: int = 500) -> int:
         jobs = list(
             (
                 await session.scalars(
-                    select(JobPosting).where(JobPosting.move_axes.is_(None)).limit(batch)
+                    select(JobPosting)
+                    .where(or_(JobPosting.move_axes.is_(None), JobPosting.countries.is_(None)))
+                    .limit(batch)
                 )
             ).all()
         )
