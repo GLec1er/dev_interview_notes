@@ -1,0 +1,59 @@
+slug: de-stream-stateful-processing
+title: "Как устроена stateful-обработка потоков и checkpointing?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Потоковый джоб считает агрегаты по окнам, дедуплицирует события и делает join двух потоков. Где он хранит состояние, как не потерять его при падении и как получить exactly-once результат?"
+hints:
+  - "Джоб упал посреди потока. Чтобы продолжить без потерь и дублей, нужно восстановить согласованно две вещи. Какие, и как сохранить их одновременно, не останавливая обработку?"
+  - "1. Что такое состояние и почему оно привязано к ключу.\n2. Где оно хранится: память или RocksDB, и чем это различается.\n3. Checkpoint: согласованный снимок состояния и позиций в источнике (barriers во Flink, checkpointLocation в Spark).\n4. Exactly-once end-to-end, TTL состояния, масштабирование."
+answer:
+  - p: "Stateful-оператор помнит что-то между событиями: счётчики окон, уже виденные id для дедупликации, буфер для join. Состояние партиционировано по ключу и живёт рядом с оператором — в памяти или в локальном RocksDB. Для отказоустойчивости движок периодически делает checkpoint: согласованный снимок состояния всех операторов вместе с позициями чтения источника, и после падения откатывается к нему. Exactly-once end-to-end получается, когда источник умеет перечитывать с позиции, а приёмник пишет транзакционно или идемпотентно."
+  - h: "Keyed state"
+  - p: "После `keyBy(user_id)` (во Flink) или `groupBy` (в Spark) все события одного ключа приходят в один параллельный экземпляр оператора, и у каждого ключа своё состояние: `ValueState`, `ListState`, `MapState` во Flink, состояние агрегатов и `mapGroupsWithState`/`transformWithState` в Spark. Ключи сгруппированы в key groups (во Flink их число задаётся `maxParallelism`), и именно key groups переезжают между экземплярами при изменении параллелизма."
+  - h: "State backend"
+  - p: |
+      | Backend | Где живёт | Размер | Скорость | Снимок |
+      |---|---|---|---|---|
+      | HashMap (heap) | память JVM | до ГБ | быстро | полный |
+      | RocksDB | локальный диск | до ТБ | сериализация | инкрементальный |
+  - p: "RocksDB хранит состояние на локальном диске TaskManager'а, поэтому вмещает гораздо больше памяти, но каждое обращение — это сериализация и чтение с диска. Её снимки инкрементальные: в хранилище (S3, HDFS) уходят только новые SST-файлы. В Spark Structured Streaming тоже есть провайдеры состояния: по умолчанию HDFS-backed (в памяти executor'а), для больших состояний — RocksDB."
+  - h: "Checkpoint"
+  - p: "Во Flink checkpoint основан на алгоритме Chandy–Lamport. JobManager вставляет в источники маркеры-barriers с номером checkpoint'а. Barrier течёт по графу вместе с данными; оператор, получив barrier со всех входов, сохраняет своё состояние асинхронно и передаёт barrier дальше. Когда все операторы отчитались, checkpoint считается завершённым, а в нём записаны offset'ы Kafka, соответствующие ровно тому состоянию. Обработка при этом не останавливается. В Spark каждый микробатч пишет в `checkpointLocation` offset log (какие offset'ы взяты), commit log (что батч завершён) и дельты состояния; при рестарте незавершённый батч переигрывается."
+  - diagram: |
+      sequenceDiagram
+        participant S as Источник Kafka
+        participant O as Оператор
+        participant JM as JobManager
+        participant DFS as S3
+        JM->>S: barrier n
+        S->>O: события, затем barrier n
+        O->>DFS: снимок состояния
+        S->>DFS: offset'ы на момент barrier n
+        O->>JM: ack checkpoint n
+        JM->>JM: checkpoint n завершён
+    caption: "Barrier разделяет поток на «до» и «после» снимка: состояние и offset'ы согласованы."
+  - h: "Exactly-once end-to-end"
+  - p: "Checkpoint даёт exactly-once для состояния: после отката к checkpoint'у события после него переигрываются, но состояние тоже откатилось, поэтому каждое событие учтено один раз. Для внешнего мира этого мало: приёмник мог уже получить результаты, которые сейчас пересчитаются. Решения: transactional sink с two-phase commit (Flink `KafkaSink` с `DeliveryGuarantee.EXACTLY_ONCE` открывает транзакцию Kafka и коммитит её при завершении checkpoint'а) или идемпотентный приёмник (upsert по ключу, запись файлов с детерминированными именами по номеру батча — так делает Spark file sink и Delta/Iceberg с id батча)."
+  - code: |
+      query = (
+          events.withWatermark("event_ts", "10 minutes")
+          .dropDuplicates(["event_id", "event_ts"])   # состояние: виденные event_id
+          .groupBy(F.window("event_ts", "5 minutes"), "page").count()
+          .writeStream
+          .option("checkpointLocation", "s3://dwh/chk/page_counts")  # не менять!
+          .outputMode("append")
+          .format("delta")
+          .start("s3://dwh/gold/page_counts")
+      )
+    lang: python
+  - h: "TTL и масштабирование"
+  - p: "Состояние без ограничения растёт бесконечно: дедупликация «по всем id за всё время» рано или поздно упрётся в диск. Ограничители: watermark (Spark удаляет состояние окон и дедупликации старше него, поэтому в `dropDuplicates` включают колонку времени), State TTL во Flink (`StateTtlConfig` со сроком жизни записи), таймеры, которые чистят ключ. При изменении параллелизма Flink восстанавливает job из savepoint и перераспределяет key groups; число key groups (`maxParallelism`) после первого запуска менять нельзя, поэтому его задают с запасом."
+  - warning: "Checkpoint привязан к структуре джоба. В Spark после изменения запроса (другой набор агрегатов, другая схема состояния) старый `checkpointLocation` может оказаться несовместим, а удалить его — значит потерять offset'ы и состояние: джоб начнёт с `startingOffsets` и создаст дубли или дыры. Во Flink операторам задают стабильные `uid`, иначе состояние не сопоставится при восстановлении из savepoint."
+  - info: "Уточняющие вопросы интервьюера: чем checkpoint отличается от savepoint во Flink; что такое aligned и unaligned checkpoints и когда нужны вторые (backpressure); почему источник должен уметь перечитывать данные; как ограничить состояние дедупликации; что будет, если удалить checkpoint-директорию Spark."
+sources:
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/stateful-stream-processing/
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/state/state_backends/
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/fault-tolerance/state/#state-time-to-live-ttl
+  - https://spark.apache.org/docs/latest/structured-streaming-programming-guide.html#recovering-from-failures-with-checkpointing

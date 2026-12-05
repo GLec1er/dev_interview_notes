@@ -1,0 +1,86 @@
+slug: de-dbt-incremental-models
+title: "Как работают инкрементальные модели в dbt?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Таблица фактов выросла до миллиардов строк, и пересоздавать её каждый запуск дорого. Как устроена инкрементальная модель dbt, какие бывают стратегии и как не потерять опоздавшие данные?"
+hints:
+  - "При первом запуске таблицы ещё нет, при следующих она есть. Как один и тот же SQL-файл должен вести себя в этих двух случаях и как понять, какие строки «новые»?"
+  - "1. Первый запуск и последующие: `is_incremental()` и `{{ this }}`.\n2. `unique_key` и стратегии: append, merge, delete+insert, insert_overwrite.\n3. Опоздавшие данные: окно перечитывания.\n4. `--full-refresh` и `on_schema_change`."
+answer:
+  - p: "Инкрементальная модель при первом запуске создаёт таблицу целиком, а при следующих обрабатывает только новые строки и вливает их в существующую таблицу. Фильтр «новых» пишут внутри `{% if is_incremental() %}`, сравнивая со значением в самой таблице через `{{ this }}`. Как вливать, определяет `incremental_strategy`: `append` дописывает, `merge` и `delete+insert` заменяют строки по `unique_key`, `insert_overwrite` перезаписывает партиции целиком."
+  - h: "Как это выглядит"
+  - code: |
+      -- models/marts/fct_events.sql
+      {{ config(
+          materialized='incremental',
+          unique_key='event_id',
+          incremental_strategy='merge',
+          on_schema_change='append_new_columns'
+      ) }}
+
+      select event_id, user_id, status, updated_at
+      from {{ ref('stg_events') }}
+
+      {% if is_incremental() %}
+        -- запас в 1 день: подберём строки, которые приехали с опозданием
+        where updated_at >= (select max(updated_at) - interval '1 day' from {{ this }})
+      {% endif %}
+    lang: sql
+  - p: "`is_incremental()` истинно, только если таблица уже существует, модель материализуется как incremental и запуск без `--full-refresh`. На первом запуске фильтра нет, и dbt выполняет обычный `CREATE TABLE AS`. На следующих dbt создаёт временную таблицу из SELECT и вливает её в целевую выбранной стратегией."
+  - h: "Стратегии"
+  - p: |
+      | Стратегия | Что делает | Риск |
+      |---|---|---|
+      | append | только INSERT | дубли при перечитывании |
+      | merge | MERGE по unique_key | дорогой скан цели |
+      | delete+insert | DELETE ключей, INSERT | две операции |
+      | insert_overwrite | замена партиций | нужна партиция |
+      | microbatch | батчи по event_time | dbt 1.9+ |
+  - p: "Набор стратегий зависит от адаптера: Postgres умеет `append`, `merge` (с 15-й версии), `delete+insert`; BigQuery и Spark/Databricks — `merge` и `insert_overwrite`; Snowflake — `merge`, `delete+insert`, `append`. Стратегия `microbatch` (dbt 1.9) сама режет обработку на интервалы по `event_time` и умеет перезапускать отдельные батчи — по сути встроенный идемпотентный бэкфилл."
+  - h: "Во что это компилируется"
+  - p: "Ниже — упрощённый эквивалент того, что выполняет стратегия merge на Postgres: перечитываем окно с запасом, существующие ключи обновляем, новые вставляем. Повторный запуск даст тот же результат, потому что строки сопоставляются по ключу."
+  - code: |
+      CREATE TABLE stg_events (event_id int, user_id int, status text, updated_at date);
+      CREATE TABLE fct_events (event_id int PRIMARY KEY, user_id int, status text,
+                               updated_at date);
+      INSERT INTO fct_events VALUES
+        (1, 10, 'new', '2026-03-01'), (2, 11, 'new', '2026-03-01');
+      INSERT INTO stg_events VALUES
+        (1, 10, 'new',  '2026-03-01'),   -- уже в витрине, не изменилось
+        (2, 11, 'paid', '2026-03-02'),   -- обновление существующего ключа
+        (3, 12, 'new',  '2026-03-02');   -- новая строка
+
+      MERGE INTO fct_events AS t
+      USING (
+        SELECT * FROM stg_events
+        -- is_incremental(): только новое, с запасом в 1 день
+        WHERE updated_at >= (SELECT max(updated_at) - 1 FROM fct_events)
+      ) AS s
+      ON t.event_id = s.event_id                     -- unique_key
+      WHEN MATCHED THEN
+        UPDATE SET user_id = s.user_id, status = s.status, updated_at = s.updated_at
+      WHEN NOT MATCHED THEN
+        INSERT VALUES (s.event_id, s.user_id, s.status, s.updated_at);
+
+      SELECT event_id, status, updated_at FROM fct_events ORDER BY event_id;
+    lang: sql
+    runnable: true
+    expect: "1|new|2026-03-01\n2|paid|2026-03-02\n3|new|2026-03-02"
+  - diagram: |
+      flowchart TB
+        A["dbt run"] --> B{"Таблица есть?"}
+        B -->|нет или full-refresh| C["CREATE TABLE AS<br/>весь SELECT"]
+        B -->|да| D["Временная таблица<br/>из SELECT с фильтром"]
+        D --> E["merge / delete+insert<br/>/ append в цель"]
+    caption: "Один SQL-файл: полная сборка в первый раз, вливание новых строк потом."
+  - h: "Опоздавшие данные и схема"
+  - p: "Фильтр `updated_at > max(updated_at)` теряет строки, которые пришли позже, но с меньшей меткой времени (мобильные события, ретраи загрузчика). Поэтому берут окно с запасом (`- interval '3 days'`) и полагаются на `unique_key`, чтобы повторно прочитанные строки не задвоились. Размер окна — компромисс между ценой скана и полнотой. Изредка, по расписанию или после смены логики, модель пересобирают целиком: `dbt run --full-refresh -s fct_events`. Для изменения схемы источника есть `on_schema_change`: `ignore` (по умолчанию), `fail`, `append_new_columns`, `sync_all_columns`."
+  - warning: "`append` без `unique_key` вместе с окном перечитывания гарантированно даёт дубли. А `merge` на огромной таблице без партиционной обрезки сканирует всю цель на каждом запуске: на BigQuery и Snowflake это деньги. Помогают `incremental_predicates` (ограничить скан цели последними днями) или стратегия `insert_overwrite` по партициям."
+  - info: "Уточняющие вопросы интервьюера: что вернёт `is_incremental()` при первом запуске и при `--full-refresh`; почему `max(updated_at)` теряет опоздавшие строки; чем `delete+insert` отличается от `merge` по семантике; как пересчитать один месяц инкрементальной модели (переменные, microbatch с `--event-time-start`); что делает `on_schema_change`."
+sources:
+  - https://docs.getdbt.com/docs/build/incremental-models
+  - https://docs.getdbt.com/docs/build/incremental-strategy
+  - https://docs.getdbt.com/docs/build/incremental-microbatch
+  - https://www.postgresql.org/docs/15/sql-merge.html

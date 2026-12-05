@@ -1,0 +1,85 @@
+slug: de-idempotent-incremental-load-sql
+title: "Как написать идемпотентную инкрементальную загрузку в SQL?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Таблица заказов в источнике содержит колонку `updated_at`. Напишите инкрементальную загрузку в хранилище, которая забирает только изменённые строки, корректно переживает повторный запуск после падения и не теряет записи, закоммиченные в источнике с опозданием."
+hints:
+  - "Представь, что джоб упал после записи данных, но до сохранения прогресса, и его перезапустили. Что должно произойти со строками, которые уже попали в хранилище?"
+  - "1. Отметка прогресса (high-water mark) и где её хранить.\n2. Запись через upsert по ключу или замену окна целиком.\n3. Перекрытие окна на поздние коммиты и защита от затирания свежего старым.\n4. Обновление отметки в той же транзакции и проверка повторного запуска."
+answer:
+  - p: "Идемпотентная загрузка даёт один и тот же результат при любом числе повторов. Инкремент выбирают по отметке прогресса (high-water mark) — максимальному `updated_at`, уже загруженному в хранилище, — с небольшим перекрытием назад на поздние коммиты. Пишут через upsert по первичному ключу (`INSERT ... ON CONFLICT DO UPDATE`) или через удаление и вставку окна целиком, а отметку обновляют в той же транзакции. Тогда повтор и перекрытие просто перезаписывают те же строки теми же значениями."
+  - h: "Из чего состоит загрузка"
+  - p: "- **Отметка прогресса.** Хранится в служебной таблице (или вычисляется как `max(updated_at)` в цели). Нельзя опираться на «время последнего запуска» по часам ETL-сервера: часы источника и сервера расходятся, а запуск мог упасть.\n- **Выборка с перекрытием.** `updated_at > hwm - 1 hour`. Транзакция в источнике могла начаться раньше и закоммититься позже, и её `updated_at` окажется меньше уже сохранённой отметки. Перекрытие безопасно именно потому, что запись идемпотентна.\n- **Запись.** Upsert по бизнес-ключу с условием `WHERE target.updated_at < EXCLUDED.updated_at`: повтор старых данных не затрёт более свежую версию.\n- **Атомарность.** Данные и новая отметка коммитятся вместе. Если упали посередине, откатится всё, и следующий запуск начнёт с той же отметки."
+  - diagram: |
+      sequenceDiagram
+        participant J as Загрузка
+        participant W as etl_watermark
+        participant S as src_orders
+        participant T as dwh_orders
+        J->>W: прочитать hwm (FOR UPDATE)
+        J->>S: updated_at > hwm − 1 час
+        J->>T: upsert по id
+        J->>W: hwm = max(updated_at)
+        J->>J: COMMIT всё вместе
+    caption: "Данные и отметка прогресса меняются в одной транзакции."
+  - h: "Решение"
+  - code: |
+      CREATE TABLE src_orders (id int PRIMARY KEY, amount numeric, updated_at timestamp);
+      CREATE TABLE dwh_orders (id int PRIMARY KEY, amount numeric, updated_at timestamp,
+                               loaded_at timestamp);
+      CREATE TABLE etl_watermark (job text PRIMARY KEY, hwm timestamp NOT NULL);
+      INSERT INTO etl_watermark VALUES ('orders', '-infinity');
+
+      CREATE PROCEDURE load_orders() LANGUAGE plpgsql AS $$
+      DECLARE
+        wm timestamp;
+      BEGIN
+        SELECT hwm INTO wm FROM etl_watermark WHERE job = 'orders' FOR UPDATE;
+        INSERT INTO dwh_orders AS t (id, amount, updated_at, loaded_at)
+        SELECT id, amount, updated_at, now()
+        FROM src_orders
+        WHERE updated_at > wm - interval '1 hour'      -- перекрытие на поздние коммиты
+        ON CONFLICT (id) DO UPDATE
+          SET amount = EXCLUDED.amount,
+              updated_at = EXCLUDED.updated_at,
+              loaded_at = EXCLUDED.loaded_at
+          WHERE t.updated_at < EXCLUDED.updated_at;    -- старое не затирает новое
+        UPDATE etl_watermark
+           SET hwm = GREATEST(hwm, (SELECT max(updated_at) FROM dwh_orders))
+         WHERE job = 'orders';
+      END $$;
+
+      INSERT INTO src_orders VALUES
+        (1, 100, '2026-12-01 10:00'), (2, 200, '2026-12-01 11:00');
+      CALL load_orders();
+      CALL load_orders();                              -- повтор: ничего не изменится
+      SELECT count(*), sum(amount) FROM dwh_orders;
+
+      UPDATE src_orders SET amount = 250, updated_at = '2026-12-01 12:00' WHERE id = 2;
+      INSERT INTO src_orders VALUES (3, 50, '2026-12-01 10:30');  -- поздний коммит
+      CALL load_orders();
+      CALL load_orders();
+      SELECT id, amount FROM dwh_orders ORDER BY id;
+      SELECT hwm FROM etl_watermark;
+    lang: sql
+    runnable: true
+    expect: "2|300\n1|100\n2|250\n3|50\n2026-12-01 12:00:00"
+  - p: |
+      Строка 3 получила `updated_at = 10:30`, хотя отметка уже стояла на 11:00, — это и есть поздний коммит. Без перекрытия она бы потерялась навсегда.
+
+      | Запуск | hwm до | Окно выборки | Изменено строк |
+      |---|---|---|---|
+      | 1 | -infinity | всё | 2 |
+      | 2 (повтор) | 11:00 | > 10:00 | 0 |
+      | 3 | 11:00 | > 10:00 | 2 (id 2, 3) |
+      | 4 (повтор) | 12:00 | > 11:00 | 0 |
+  - h: "Альтернатива: замена окна"
+  - p: "Для фактов, разбитых по дням (партициям), часто удобнее не upsert, а перезапись окна целиком: `DELETE FROM fact WHERE day = :ds; INSERT ... WHERE day = :ds` в одной транзакции, или `INSERT OVERWRITE PARTITION` в Spark/Hive, или `replace_where` в Delta. Каждый запуск оркестратора отвечает за свой интервал (`data_interval_start`–`data_interval_end` в Airflow), и перезапуск за любую дату даёт тот же результат. Это же делает бэкфилл тривиальным."
+  - warning: "`updated_at` в источнике должен реально обновляться при каждом изменении (триггер или ORM), а удаления он не ловит вовсе: строка просто пропадает из источника. Если нужны удаления и все промежуточные изменения, инкремент по колонке заменяют на CDC из журнала транзакций (Debezium). И ещё: при `INSERT ... ON CONFLICT DO UPDATE` две строки с одним ключом в одном батче вызовут ошибку — источник выборки должен быть уникален по ключу."
+  - info: "Уточняющие вопросы интервьюера: почему нельзя брать отметку как `now()` в момент запуска; как выбрать размер перекрытия; как сделать то же в Spark (MERGE в Delta/Iceberg или перезапись партиций); как проверить, что инкрементальная загрузка ничего не теряет (сверка количества и сумм с источником)."
+sources:
+  - https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
+  - https://airflow.apache.org/docs/apache-airflow/stable/best-practices.html
+  - https://maximebeauchemin.medium.com/functional-data-engineering-a-modern-paradigm-for-batch-data-processing-2327ec32c42a

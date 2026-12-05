@@ -1,0 +1,71 @@
+slug: de-dedup-events-sql
+title: "Как дедуплицировать события при загрузке?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Продюсеры шлют события с гарантией at-least-once, поэтому в сыром слое встречаются дубли: внутри одного батча и между батчами. Как загрузить события в чистую таблицу без дублей, чтобы и перезапуск загрузки их не создавал? Напишите SQL."
+hints:
+  - "Сначала договорись, что считать «одним и тем же событием»: одинаковое содержимое, одинаковое время или что-то, что назначил сам отправитель?"
+  - "1. Ключ дедупликации: идентификатор события от продюсера или натуральный ключ.\n2. Дубли внутри батча: оконная функция и выбор одной строки.\n3. Дубли между батчами и перезапуски: уникальный ключ в цели и вставка с игнорированием конфликта.\n4. События и состояния: оставить первое или последнее."
+answer:
+  - p: "Дедупликация опирается на ключ, однозначно определяющий событие: лучше всего `event_id`, который генерирует продюсер (UUID), иначе натуральный ключ из полей события. Дубли внутри батча убирают `row_number() OVER (PARTITION BY ключ ORDER BY ...)` с фильтром `rn = 1`, дубли между батчами и при перезапусках — уникальным ключом в целевой таблице и `INSERT ... ON CONFLICT DO NOTHING`. Для неизменяемых событий оставляют первую доставку, для записей-состояний (профиль, статус заказа) — последнюю версию по времени изменения."
+  - h: "Откуда дубли"
+  - p: "- **Ретраи продюсера.** Не дождался подтверждения от брокера — отправил ещё раз, хотя первая отправка дошла.\n- **Повторное чтение консьюмером.** Упал после записи, но до коммита офсета — после рестарта прочитает те же сообщения.\n- **Перезапуск батча.** Джоб загрузки за день выполнили дважды.\n- **Несколько источников.** Одно и то же событие пришло из мобильного SDK и из серверного лога.\n\nПоэтому в пайплайнах принято: доставка at-least-once плюс идемпотентная запись на приёмнике — это дешевле и надёжнее, чем exactly-once по всей цепочке."
+  - h: "Решение"
+  - code: |
+      CREATE TABLE raw_events (event_id text, user_id int, event_type text,
+                               event_ts timestamp, ingested_at timestamp);
+      INSERT INTO raw_events VALUES
+        ('e1', 1, 'click', '2026-12-01 10:00', '2026-12-01 10:00:05'),
+        ('e1', 1, 'click', '2026-12-01 10:00', '2026-12-01 10:03:00'),  -- ретрай
+        ('e2', 2, 'view',  '2026-12-01 10:01', '2026-12-01 10:01:02'),
+        ('e3', 1, 'buy',   '2026-12-01 10:02', '2026-12-01 10:02:01'),
+        ('e3', 1, 'buy',   '2026-12-01 10:02', '2026-12-01 10:02:09');
+      CREATE TABLE events (event_id text PRIMARY KEY, user_id int,
+                           event_type text, event_ts timestamp);
+
+      CREATE PROCEDURE load_events() LANGUAGE sql AS $$
+        INSERT INTO events
+        SELECT event_id, user_id, event_type, event_ts
+        FROM (SELECT *, row_number() OVER (PARTITION BY event_id
+                                           ORDER BY ingested_at) AS rn
+              FROM raw_events) x
+        WHERE rn = 1                       -- дубли внутри батча
+        ON CONFLICT (event_id) DO NOTHING  -- дубли между батчами и перезапуски
+      $$;
+
+      CALL load_events();
+      CALL load_events();                  -- перезапуск того же батча
+      SELECT (SELECT count(*) FROM raw_events), (SELECT count(*) FROM events);
+      SELECT event_id, event_type FROM events ORDER BY event_id;
+    lang: sql
+    runnable: true
+    expect: "5|3\ne1|click\ne2|view\ne3|buy"
+  - p: |
+      Пять строк в сыром слое превратились в три события, повторный вызов ничего не добавил:
+
+      | event_id | Доставок | rn = 1 | В events |
+      |---|---|---|---|
+      | e1 | 2 | 10:00:05 | 1 |
+      | e2 | 1 | 10:01:02 | 1 |
+      | e3 | 2 | 10:02:01 | 1 |
+  - h: "Последняя версия вместо первой"
+  - p: "Если строки — не события, а снимки состояния (CDC по таблице заказов, обновления профиля), нужна последняя версия: сортировка `ORDER BY updated_at DESC`, а в цели — upsert с защитой от затирания свежего старым. В PostgreSQL короче через `DISTINCT ON`:"
+  - code: |
+      INSERT INTO orders_current AS t (order_id, status, updated_at)
+      SELECT DISTINCT ON (order_id) order_id, status, updated_at
+      FROM raw_order_changes
+      ORDER BY order_id, updated_at DESC, change_lsn DESC
+      ON CONFLICT (order_id) DO UPDATE
+        SET status = EXCLUDED.status, updated_at = EXCLUDED.updated_at
+        WHERE t.updated_at < EXCLUDED.updated_at;
+    lang: sql
+  - h: "Если нет event_id"
+  - p: "Ключ собирают из полей: `(user_id, event_type, event_ts)` или хеш всего содержимого `md5(payload::text)`. Риски: два настоящих события с одинаковыми полями (двойной клик в ту же миллисекунду) склеятся, а дубль с чуть разным содержимым (продюсер проставил время отправки, а не события) не склеится. Поэтому правильный долгосрочный ответ — договориться с продюсерами о `event_id` в контракте данных."
+  - warning: "`ON CONFLICT DO NOTHING` без предварительной дедупликации внутри батча сработает, а вот `ON CONFLICT DO UPDATE` упадёт с ошибкой «command cannot affect row a second time», если в одном `INSERT` два раза встречается один ключ. И в хранилищах без уникальных ограничений (BigQuery, Snowflake, большинство lakehouse-таблиц) первичный ключ не проверяется — там дедупликацию делают через `MERGE` или `QUALIFY row_number() = 1`."
+  - info: "Уточняющие вопросы интервьюера: как дедуплицировать бесконечный поток, если нельзя хранить все `event_id` (окно дедупликации, TTL состояния, watermark); где дешевле дедуплицировать — на входе или в витрине; как проверить, что дублей нет (тест уникальности в dbt); почему exactly-once в Kafka не избавляет от дублей на приёмнике."
+sources:
+  - https://www.postgresql.org/docs/15/sql-insert.html#SQL-ON-CONFLICT
+  - https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT
+  - https://docs.getdbt.com/reference/resource-properties/data-tests#unique

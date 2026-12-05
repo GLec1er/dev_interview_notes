@@ -1,0 +1,72 @@
+slug: de-stream-windows
+title: "Какие бывают окна в потоковой обработке?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Поток бесконечен, а агрегат (count, sum) требует конечного набора событий. Какие виды окон существуют, чем они отличаются и когда какое использовать?"
+hints:
+  - "Сравни три вопроса: «сколько заказов за каждый час», «сколько заказов за последние 10 минут, обновляя каждую минуту» и «сколько действий сделал пользователь за один заход на сайт»."
+  - "1. Зачем окна: превращают бесконечный поток в конечные группы.\n2. Окна фиксированного размера: без перекрытия и с перекрытием (размер и шаг).\n3. Окна по активности: граница определяется паузой.\n4. Как событие назначается окну и сколько окон на событие, плюс глобальные окна с триггерами."
+answer:
+  - p: "Окно режет бесконечный поток на конечные группы, по которым можно посчитать агрегат. Основные виды: tumbling — окна фиксированного размера встык без перекрытия; hopping (sliding) — фиксированного размера, но сдвигаются с шагом меньше размера и перекрываются; session — окна по активности ключа, которые закрываются после паузы длиннее gap. Окна обычно строят по event time и по ключу."
+  - h: "Виды окон"
+  - p: "- **Tumbling** (`size = 1 час`): каждое событие попадает ровно в одно окно, начало окна — `ts - ts % size`. Почасовые и посуточные отчёты, биллинг.\n- **Hopping / sliding** (`size = 10 мин, slide = 1 мин`): событие попадает в `size / slide` окон. Скользящие метрики: «запросов за последние 10 минут» для алертинга и антифрода. Терминология разная: в Flink это sliding window, в Kafka Streams — hopping, а sliding window в Kafka Streams означает окна, привязанные к самим событиям.\n- **Session** (`gap = 30 мин`): у каждого ключа своё окно, которое растёт, пока события идут чаще gap; приход события может склеить две сессии в одну. Размер заранее не известен. Аналитика сессий, поведение пользователя.\n- **Global** — одно окно на ключ на всё время, результат выдаёт триггер (например, каждые 100 событий). Это заготовка для нестандартной логики."
+  - p: |
+      | Окно | Параметры | Окон на событие | Перекрытие | Пример |
+      |---|---|---|---|---|
+      | Tumbling | size | 1 | нет | заказы за час |
+      | Hopping | size, slide | size / slide | да | ошибки за 10 мин |
+      | Session | gap | 1 (может слиться) | нет | визит на сайт |
+      | Global | trigger | 1 | — | каждые N событий |
+  - diagram: |
+      flowchart TB
+        S["События u1: 3, 7, 12, 31, 34"]
+        S --> T["Tumbling 10:<br/>[0,10)=2, [10,20)=1, [30,40)=2"]
+        S --> H["Hopping 10/5:<br/>[0,10)=2, [5,15)=2, [10,20)=1, ..."]
+        S --> X["Session gap 15:<br/>[3..12]=3, [31..34]=2"]
+    caption: "Одни и те же события по-разному группируются окнами разных видов."
+  - h: "Пример назначения окон"
+  - code: |
+      events = [("u1", 3), ("u1", 7), ("u1", 12), ("u1", 31), ("u1", 34), ("u2", 9)]
+      SIZE = 10   # tumbling: окна [0,10), [10,20), ...
+      GAP = 15    # session: новая сессия, если пауза между событиями > GAP
+
+      tumbling = {}
+      for user, ts in events:
+          start = ts - ts % SIZE
+          tumbling[(user, start)] = tumbling.get((user, start), 0) + 1
+      for (user, start), n in sorted(tumbling.items()):
+          print(f"tumbling {user} [{start},{start + SIZE}) -> {n}")
+
+      sessions = {}
+      for user, ts in sorted(events):
+          s = sessions.setdefault(user, [])
+          if s and ts - s[-1][1] <= GAP:
+              s[-1][1] = ts
+              s[-1][2] += 1
+          else:
+              s.append([ts, ts, 1])
+      for user, items in sessions.items():
+          for first, last, n in items:
+              print(f"session {user} [{first},{last}] -> {n}")
+    lang: python
+    runnable: true
+    expect: "tumbling u1 [0,10) -> 2\ntumbling u1 [10,20) -> 1\ntumbling u1 [30,40) -> 2\ntumbling u2 [0,10) -> 1\nsession u1 [3,12] -> 3\nsession u1 [31,34] -> 2\nsession u2 [9,9] -> 1"
+  - p: "В примере события отсортированы заранее. В настоящем потоке событие может прийти не по порядку и попасть между двумя открытыми сессиями ключа — тогда движок сливает их в одну. Поэтому сессионные окна дороже: их нельзя закрыть по расписанию, только по watermark плюс gap."
+  - h: "То же в Spark и Flink"
+  - code: |
+      from pyspark.sql import functions as F
+
+      ev = events.withWatermark("event_ts", "15 minutes")
+      tumbling = ev.groupBy(F.window("event_ts", "1 hour"), "user_id").count()
+      hopping = ev.groupBy(F.window("event_ts", "10 minutes", "1 minute")).count()
+      sessions = ev.groupBy(F.session_window("event_ts", "30 minutes"), "user_id").count()
+    lang: python
+  - p: "Во Flink то же самое задают через `TumblingEventTimeWindows.of(...)`, `SlidingEventTimeWindows.of(size, slide)` и `EventTimeSessionWindows.withGap(...)` после `keyBy`."
+  - warning: "Hopping-окна множат состояние и выход: при `size = 1 час` и `slide = 1 минута` каждое событие попадает в 60 окон. Если нужен «скользящий» агрегат с мелким шагом, часто дешевле считать tumbling-окна по минуте и складывать последние 60 в запросе к результату. И помните о часовых поясах: окно «сутки» по умолчанию считается в UTC, а не в локальном времени бизнеса."
+  - info: "Уточняющие вопросы интервьюера: когда окно закрывается и выдаёт результат (watermark, триггеры); что происходит с сессией, если пришло опоздавшее событие между двумя сессиями; как окна влияют на размер состояния; чем окно отличается от `OVER (... ROWS BETWEEN ...)` в SQL."
+sources:
+  - https://nightlies.apache.org/flink/flink-docs-stable/docs/dev/datastream/operators/windows/
+  - https://spark.apache.org/docs/latest/structured-streaming-programming-guide.html#types-of-time-windows
+  - https://docs.confluent.io/platform/current/streams/developer-guide/dsl-api.html#windowing

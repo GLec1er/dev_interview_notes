@@ -1,0 +1,62 @@
+slug: de-spark-shuffle
+title: "Что такое shuffle в Spark и почему он дорогой?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Что физически происходит при shuffle в Spark? Почему это самая дорогая часть большинства джоб и как выбирать число партиций после shuffle?"
+hints:
+  - "Строки с одинаковым ключом лежат на разных машинах, а посчитать сумму по ключу надо в одном месте. Проследи, через какие ресурсы пройдёт каждая строка по дороге."
+  - "1. Зачем нужен shuffle и какие операции его вызывают.\n2. Map-сторона и reduce-сторона: что пишется на диск и что читается по сети.\n3. Почему дорого: диск, сеть, сериализация, барьер, память.\n4. `spark.sql.shuffle.partitions`, размер партиции, `maxPartitionBytes`, как уменьшить shuffle."
+answer:
+  - p: "Shuffle — перераспределение строк между партициями так, чтобы все строки с одним ключом оказались в одной партиции. Его вызывают широкие операции: `groupBy`, `join` без broadcast, `distinct`, `orderBy`, `repartition`. Каждый task предыдущего stage раскладывает свои строки по корзинам и пишет их на локальный диск, затем task'и следующего stage скачивают свои корзины со всех executor'ов. Дорого, потому что это сериализация, диск, сеть, сортировка и барьер между stage."
+  - h: "Map-сторона и reduce-сторона"
+  - p: "**Map-сторона (shuffle write).** Каждый task stage N для каждой строки вычисляет номер целевой партиции (`hash(key) % numPartitions` для группировок и join'ов, диапазоны для `orderBy`). Строки сортируются по номеру партиции в памяти (с частичной агрегацией, если это `groupBy`), при нехватке памяти сбрасываются на диск (spill), и в конце task пишет один data-файл плюс индекс смещений на локальный диск executor'а.\n\n**Reduce-сторона (shuffle read).** Каждый task stage N+1 отвечает за одну выходную партицию. Он запрашивает у всех executor'ов свой кусок из каждого map-файла, десериализует, при необходимости сортирует или строит хеш-таблицу и только потом считает агрегат или join."
+  - diagram: |
+      flowchart TB
+        subgraph S0["Stage 0: map, 3 task"]
+          M1["task 1"]
+          M2["task 2"]
+          M3["task 3"]
+        end
+        M1 --> F["shuffle-файлы<br/>на локальных дисках"]
+        M2 --> F
+        M3 --> F
+        F -->|сеть| R1["reduce task: ключи 0"]
+        F -->|сеть| R2["reduce task: ключи 1"]
+    caption: "Каждый map-task пишет корзины для всех reduce-партиций; каждый reduce-task читает свою корзину у всех map-task'ов."
+  - h: "Почему это дорого"
+  - p: "- **Сериализация и диск**: каждая строка сериализуется, сжимается, пишется на диск и потом читается обратно.\n- **Сеть**: M map-task'ов × R reduce-партиций = M×R блоков. При 2000 × 2000 это четыре миллиона мелких запросов.\n- **Барьер**: stage N+1 не стартует, пока не закончится самый медленный task stage N. Один перекошенный ключ тормозит всё.\n- **Память**: на reduce-стороне сортировка или хеш-таблица для партиции; не влезает — spill на диск, ещё один круг ввода-вывода.\n- **Хрупкость**: потеря executor'а с shuffle-файлами вызывает пересчёт map-stage."
+  - h: "Сколько партиций после shuffle"
+  - p: |
+      Число reduce-партиций для DataFrame задаёт `spark.sql.shuffle.partitions` (по умолчанию 200) — независимо от объёма данных. Ориентир: 100–200 МБ данных на партицию после shuffle и число партиций, кратное числу ядер, чтобы не оставалось хвоста из одной-двух волн. С включённым AQE (по умолчанию с Spark 3.2) Spark сам склеивает мелкие партиции после shuffle, так что можно ставить число с запасом.
+
+      | Shuffle-объём | 200 партиций | Что делать |
+      |---|---|---|
+      | 2 ГБ | по 10 МБ | меньше или AQE |
+      | 40 ГБ | по 200 МБ | норм |
+      | 2 ТБ | по 10 ГБ, spill | ~10–20 тыс. |
+  - p: "Входные партиции чтения файлов — отдельная настройка: `spark.sql.files.maxPartitionBytes` (по умолчанию 128 МБ) определяет, сколько байт файлов попадает в одну партицию при сканировании. Она влияет на число task'ов первого stage, а `shuffle.partitions` — на stage после обмена."
+  - code: |
+      spark.conf.set("spark.sql.adaptive.enabled", "true")
+      spark.conf.set("spark.sql.shuffle.partitions", "800")   # потолок, AQE склеит
+      spark.conf.set("spark.sql.adaptive.advisoryPartitionSizeInBytes", "128m")
+      spark.conf.set("spark.sql.files.maxPartitionBytes", "256m")  # меньше task на чтении
+
+      agg = (
+          orders
+          .select("user_id", "amount")      # в shuffle поедут только 2 колонки
+          .where("amount > 0")              # и только нужные строки
+          .groupBy("user_id")
+          .sum("amount")
+      )
+      agg.explain()   # ищите Exchange hashpartitioning(user_id, 800)
+    lang: python
+  - h: "Как уменьшить shuffle"
+  - p: "- Фильтровать и отбрасывать колонки до широкой операции.\n- Маленькую сторону join'а отправлять broadcast'ом.\n- Не делать лишних `repartition` и `orderBy` (сортировка ради красоты результата — это ещё один shuffle).\n- Переиспользовать разбиение: два `groupBy` по одному ключу подряд или join после `repartition` по ключу не требуют второго обмена.\n- Для регулярных join'ов больших таблиц по одному ключу — bucketing при записи."
+  - warning: "Слишком много мелких партиций тоже плохо: накладные расходы на планирование task'ов, миллионы мелких сетевых блоков и тысячи мелких файлов на выходе. Слишком мало крупных — spill и OOM. Число 200 по умолчанию подходит только для «средних» данных."
+  - info: "Уточняющие вопросы интервьюера: что такое external shuffle service и зачем он при dynamic allocation (shuffle-файлы переживают удаление executor'а); чем sort-based shuffle отличается от старого hash-based; почему `groupByKey` на RDD хуже `reduceByKey`; как в Spark UI найти stage с самым большим Shuffle Read."
+sources:
+  - https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations
+  - https://spark.apache.org/docs/latest/sql-performance-tuning.html
+  - https://spark.apache.org/docs/latest/configuration.html#shuffle-behavior

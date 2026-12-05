@@ -1,0 +1,93 @@
+slug: de-spark-skew-salting
+title: "Как найти и исправить перекос данных (skew) в Spark?"
+category: data-engineering
+difficulty: hard
+companies: []
+question:
+  - p: "Джоба с join'ом по `user_id` висит на последних task'ах: 199 из 200 закончились за минуту, последний идёт час и иногда падает с OOM. Как подтвердить, что это перекос данных, и какими способами его исправить? Покажите salting на PySpark."
+hints:
+  - "Shuffle кладёт все строки одного ключа в одну партицию. Что будет, если у одного ключа строк в тысячи раз больше, чем у остальных, и как этот ключ искусственно «размазать»?"
+  - "1. Симптомы в Spark UI и как найти горячие ключи.\n2. AQE skew join: что делает сам Spark.\n3. Salting для join: соль на большой стороне, размножение маленькой.\n4. Salting для агрегации в два шага, отдельная обработка горячих ключей, broadcast."
+answer:
+  - p: "Skew — ситуация, когда после shuffle одна партиция в десятки раз больше остальных, потому что на один ключ (часто `NULL`, `0`, `unknown` или крупный клиент) приходится огромная доля строк. Подтверждают по Spark UI (медиана и максимум длительности и Shuffle Read task'ов) и запросом топа ключей. Лечат: AQE skew join, broadcast маленькой стороны, отдельная обработка горячих ключей или salting — добавление случайной соли к ключу, чтобы горячий ключ разошёлся по нескольким партициям."
+  - h: "Как подтвердить"
+  - p: "В Spark UI на странице stage смотрим Summary Metrics: если `Max` по Duration и Shuffle Read Size в десятки раз больше `Median` (75-й перцентиль тоже маленький), это перекос, а не просто нехватка ресурсов. Там же виден spill у одного task'а. Дальше ищем ключи:"
+  - code: |
+      from pyspark.sql import functions as F
+
+      (orders.groupBy("user_id").count()
+             .orderBy(F.desc("count"))
+             .show(10))
+      # user_id = NULL  -> 410 млн строк, следующий ключ -> 90 тыс.
+    lang: python
+  - p: |
+      | Метрика stage | Median | Max |
+      |---|---|---|
+      | Duration | 40 s | 58 min |
+      | Shuffle Read | 120 MB | 46 GB |
+      | Spill (disk) | 0 | 80 GB |
+  - h: "Способы по возрастанию сложности"
+  - p: "1. **Убрать мусорный ключ.** Строки с `NULL` в ключе join'а всё равно ни с чем не соединятся (inner join), их можно отфильтровать до join'а, а для left join — обработать отдельно и сделать `union`.\n2. **Broadcast.** Если вторая сторона меньше нескольких сотен мегабайт, `broadcast(dim)` убирает shuffle большой таблицы, а с ним и перекос.\n3. **AQE skew join** (`spark.sql.adaptive.skewJoin.enabled`, по умолчанию включён вместе с AQE). После shuffle Spark видит реальные размеры партиций: партиция, которая больше `skewedPartitionFactor` (5) × медиана и больше `skewedPartitionThresholdInBytes` (256 МБ), режется на куски, а соответствующая партиция другой стороны копируется к каждому куску. Работает только для sort-merge и shuffle hash join, не для агрегаций.\n4. **Разделить горячие и обычные ключи.** Горячие ключи (их обычно единицы) обработать отдельным join'ом с broadcast, остальные — обычным, результаты объединить.\n5. **Salting** — когда ничего из перечисленного не помогает."
+  - h: "Salting для join"
+  - p: "На большой стороне к ключу добавляем случайную соль от 0 до N−1, маленькую сторону размножаем в N копий — по одной на каждую соль. Join идёт по паре (ключ, соль): горячий ключ теперь разъезжается по N партициям, а размножение затрагивает только маленькую таблицу."
+  - code: |
+      from pyspark.sql import functions as F
+
+      N = 16  # число солей: ~ во сколько раз горячая партиция больше медианы
+
+      orders_s = orders.withColumn("salt", (F.rand(seed=42) * N).cast("int"))
+
+      users_s = users.withColumn(
+          "salt", F.explode(F.sequence(F.lit(0), F.lit(N - 1)))
+      )  # каждая строка users ×N
+
+      joined = (
+          orders_s.join(users_s, ["user_id", "salt"], "left")
+          .drop("salt")
+      )
+    lang: python
+  - p: "Солить можно только горячие ключи, чтобы не раздувать всю маленькую таблицу: `salt = when(user_id.isin(hot), rand-соль).otherwise(0)`, а у `users` размножать только строки горячих ключей."
+  - h: "Salting для агрегации"
+  - p: "Для `groupBy` соль даёт двухшаговую агрегацию: сначала частичный агрегат по (ключ, соль) — горячий ключ считают N task'ов, затем финальный агрегат по ключу над N частичными строками. Так работают только агрегаты, которые можно собрать из частей: `sum`, `count`, `min`, `max`; `avg` — через сумму и количество, а точный `countDistinct` так не складывается."
+  - code: |
+      partial = (
+          events.withColumn("salt", (F.rand() * N).cast("int"))
+          .groupBy("user_id", "salt")
+          .agg(F.sum("amount").alias("s"), F.count("*").alias("c"))
+      )
+      final = (
+          partial.groupBy("user_id")
+          .agg(F.sum("s").alias("amount"), F.sum("c").alias("events"))
+      )
+    lang: python
+  - h: "Почему соль помогает: модель"
+  - p: "Небольшая модель hash-партиционирования на чистом Python: 9000 строк одного горячего ключа и 1000 обычных раскладываем по 8 партициям, как это делает shuffle, затем солим горячий ключ."
+  - code: |
+      import zlib
+      from collections import Counter
+
+      P = 8  # число reduce-партиций
+
+
+      def partition(key: str) -> int:
+          return zlib.crc32(key.encode()) % P
+
+
+      keys = ["hot"] * 9000 + [f"user{i}" for i in range(1000)]
+      before = Counter(partition(k) for k in keys)
+
+      SALT = 8
+      salted = [f"{k}#{i % SALT}" if k == "hot" else k for i, k in enumerate(keys)]
+      after = Counter(partition(k) for k in salted)
+
+      print("max/avg до соли:", max(before.values()), len(keys) // P)
+      print("max/avg после:", max(after.values()), len(keys) // P)
+    lang: python
+    runnable: true
+    expect: "max/avg до соли: 9125 1250\nmax/avg после: 1251 1250"
+  - warning: "Соль через `rand()` недетерминирована: при повторе упавшего task'а строки могут получить другую соль. Для join это безопасно только потому, что маленькая сторона содержит все соли; но если результат кэшируется частично или сравнивается между запусками, берите детерминированную соль, например `pmod(hash(order_id), N)`. И не делайте N слишком большим: маленькая сторона растёт в N раз."
+  - info: "Уточняющие вопросы интервьюера: почему увеличение `spark.sql.shuffle.partitions` не лечит перекос (все строки одного ключа всё равно в одной партиции); как AQE понимает, что партиция перекошена; почему skew особенно опасен на `NULL`-ключах в left join; как выбрать N; чем перекос на чтении (один огромный неразбиваемый gzip-файл) отличается от перекоса после shuffle."
+sources:
+  - https://spark.apache.org/docs/latest/sql-performance-tuning.html#optimizing-skew-join
+  - https://spark.apache.org/docs/latest/web-ui.html#stage-detail
+  - https://docs.databricks.com/aws/en/optimizations/skew-join

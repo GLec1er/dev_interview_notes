@@ -1,0 +1,57 @@
+slug: de-spark-dag-stages-tasks
+title: "Как Spark превращает код в job, stage и task?"
+category: data-engineering
+difficulty: medium
+companies: []
+question:
+  - p: "Что происходит между вызовом `df.write.parquet(...)` и работой executor'ов? Что такое job, stage и task, и где проходят границы между stage?"
+hints:
+  - "Представь, что кластер должен перераспределить строки между машинами. Можно ли продолжать вычисление, не дождавшись, пока все машины закончат предыдущий шаг?"
+  - "1. Роли driver и executor.\n2. Действие → job, план → DAG.\n3. Граница stage — там, где нужен обмен данными между партициями.\n4. Task = одна партиция одного stage; как это видно в Spark UI."
+answer:
+  - p: "Каждое действие порождает **job**. Driver строит для него физический план, DAGScheduler режет план на **stage** по границам shuffle (широких зависимостей), а каждый stage выполняется как набор **task** — по одной на партицию. Task'и одного stage работают параллельно на executor'ах; следующий stage стартует, когда предыдущие записали свои shuffle-файлы."
+  - h: "Кто что делает"
+  - p: "**Driver** — процесс с вашим кодом и `SparkSession`. Он строит и оптимизирует план (Catalyst), режет его на stage и раздаёт task'и. **Executor** — JVM-процесс на рабочем узле: у него есть ядра (слоты для task) и память для вычислений и кэша. **Cluster manager** (YARN, Kubernetes, standalone) только выделяет ресурсы под executor'ы. Сам driver данные не обрабатывает, если вы явно не притащили их туда через `collect()`."
+  - h: "От действия до task"
+  - p: "1. Действие (`count`, `write`, `collect`) создаёт job.\n2. Catalyst превращает логический план в физический: операторы сканирования, фильтры, `Exchange` (shuffle), сортировки, join'ы.\n3. DAGScheduler идёт от конца плана назад и разрезает его в каждой точке `Exchange`: всё между двумя shuffle — один stage. Узкие операции внутри stage склеиваются в конвейер и выполняются за один проход по партиции.\n4. Stage, который пишет данные для следующего, называется **ShuffleMapStage**; последний, который отдаёт результат действию, — **ResultStage**.\n5. TaskScheduler отправляет task'и на свободные ядра executor'ов с учётом локальности данных. Число task в stage = число партиций его входа."
+  - diagram: |
+      flowchart TB
+        A["Действие: write"] --> B["Job 0"]
+        B --> S1["Stage 0: scan orders + filter<br/>200 task = 200 файловых партиций"]
+        B --> S2["Stage 1: scan users<br/>40 task"]
+        S1 -->|shuffle по user_id| S3["Stage 2: join + agg<br/>200 task = shuffle.partitions"]
+        S2 -->|shuffle по user_id| S3
+        S3 --> W["запись Parquet"]
+    caption: "Stage 0 и 1 независимы и идут параллельно. Stage 2 ждёт, пока оба запишут shuffle-файлы."
+  - h: "Пример"
+  - code: |
+      from pyspark.sql import SparkSession, functions as F
+
+      spark = SparkSession.builder.getOrCreate()
+      orders = spark.read.parquet("s3://lake/orders/")    # stage 0
+      users = spark.read.parquet("s3://lake/users/")      # stage 1
+
+      result = (
+          orders.where(F.col("status") == "paid")         # узкая, в том же stage
+          .join(users, "user_id")                        # Exchange → новый stage
+          .groupBy("country")                            # ещё один Exchange
+          .agg(F.sum("amount").alias("revenue"))
+      )
+      result.write.mode("overwrite").parquet("s3://mart/revenue/")  # одно действие
+    lang: python
+  - p: "Здесь один job, но до четырёх stage: два сканирования, join (после shuffle по `user_id`) и финальная агрегация (после shuffle по `country`). Если таблица `users` маленькая, Spark выберет broadcast join, и shuffle по `user_id` исчезнет вместе с одним stage. В Spark UI вкладка **Jobs** показывает job'ы по действиям, **Stages** — stage с числом task, временем, объёмом shuffle read/write и spill, а **SQL / DataFrame** — физический план с метриками каждого оператора."
+  - h: "Как это читать на практике"
+  - p: |
+      | Что видно в UI | Что это значит |
+      |---|---|
+      | 1 task из 200 идёт в 50 раз дольше | перекос данных (skew) |
+      | Огромный Shuffle Write | широкая операция на большом объёме |
+      | Spill (memory/disk) | партиции не влезают в память |
+      | Stage в статусе retry | потеряны shuffle-файлы, executor упал |
+      | 10 000 task по 50 мс | слишком мелкие партиции |
+  - warning: "Один и тот же код может дать несколько job'ов: каждое действие — отдельный job, а некоторые операции запускают служебные job'ы сами (например, `inferSchema` при чтении CSV, сэмплирование для `orderBy`, сбор broadcast-таблицы). Если в UI job'ов больше, чем вы ожидали, ищите лишние действия и `count()` для отладки."
+  - info: "Уточняющие вопросы интервьюера: что будет, если executor упадёт посреди stage 2 (Spark перезапустит его task'и, а если потеряны shuffle-файлы stage 0 — пересчитает и их по lineage); почему число task в stage после shuffle равно `spark.sql.shuffle.partitions`, а не числу файлов; что такое speculative execution; сколько task выполняется одновременно (executors × cores)."
+sources:
+  - https://spark.apache.org/docs/latest/cluster-overview.html
+  - https://spark.apache.org/docs/latest/web-ui.html
+  - https://spark.apache.org/docs/latest/job-scheduling.html
