@@ -71,6 +71,27 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `PATCH` | `/admin/billing/plans/{plan_code}` | Admin | Изменить название, описание, цену или видимость тарифа |
 | `GET` | `/admin/feature-access` | Admin | Кто видит платные разделы: off, admin, paid или all |
 | `PUT` | `/admin/feature-access` | Admin | Сменить режим доступа к разделу «Вакансии»: off — выключен, admin — только админ, paid — по подписке, all — всем вошедшим |
+| `GET` | `/jobs` | Authenticated | Лента вакансий, собранных на сервере. По умолчанию — открытые, без скрытых, по убыванию score. `match` — совпадение с основным резюме. |
+| `GET` | `/jobs/meta` | Authenticated | Компании для фильтра, число открытых вакансий, время последнего сбора |
+| `GET` | `/jobs/postings/{posting_id}` | Authenticated | Вакансия целиком: описание, сигналы визы и релокации, совпадение с каждым резюме |
+| `POST` | `/jobs/postings/{posting_id}/hide` | Authenticated | Скрыть вакансию из ленты |
+| `DELETE` | `/jobs/postings/{posting_id}/hide` | Authenticated | Вернуть скрытую вакансию в ленту |
+| `GET` | `/jobs/resumes` | Authenticated | Версии резюме; основная — первой |
+| `POST` | `/jobs/resumes` | Authenticated | Добавить версию резюме (текст). Первая версия становится основной |
+| `PATCH` | `/jobs/resumes/{resume_id}` | Authenticated | Изменить название или текст, сделать основной |
+| `DELETE` | `/jobs/resumes/{resume_id}` | Authenticated | Удалить версию резюме. Если она была основной, основной станет последняя изменённая |
+| `GET` | `/jobs/applications` | Authenticated | Трекер откликов (без очереди). active — в работе, closed — отказ и завершённые |
+| `POST` | `/jobs/applications` | Authenticated | Добавить вакансию в трекер или очередь: из ленты (`posting_id`) или с другого сайта (`url`, `company`, `title`). Очередь ограничена дневным лимитом |
+| `PATCH` | `/jobs/applications/{application_id}` | Authenticated | Этап, даты, заметки, версия резюме. Смена этапа пишется в историю |
+| `DELETE` | `/jobs/applications/{application_id}` | Authenticated | Удалить запись из трекера или очереди |
+| `GET` | `/jobs/queue` | Authenticated | Очередь откликов: вакансии, отобранные для отправки, и дневной лимит |
+| `POST` | `/jobs/queue/fill` | Authenticated | Добрать в очередь лучшие вакансии по фильтрам ленты до дневного лимита |
+| `GET` | `/admin/jobs` | Admin | Сбор вакансий: источники, расписание, последние запуски |
+| `GET` | `/admin/jobs/sources` | Admin | Источники вакансий. Сначала — с ошибкой последней проверки |
+| `POST` | `/admin/jobs/sources` | Admin | Добавить компанию: площадка и идентификатор из адреса страницы вакансий |
+| `PATCH` | `/admin/jobs/sources/{source_id}` | Admin | Включить/выключить источник, поправить площадку, идентификатор, название |
+| `POST` | `/admin/jobs/runs` | Admin | Запустить сбор (все включённые источники или выбранные). Сбор выполняет сервис jobs-worker в течение минуты; повторный запрос вернёт ещё не начатый запуск |
+| `GET` | `/admin/jobs/runs/{run_id}` | Admin | Запуск сбора: статус и статистика |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |

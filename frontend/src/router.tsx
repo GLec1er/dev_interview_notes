@@ -75,7 +75,8 @@ export const routes: RouteObject[] = [
                     lazy: () => import('./pages/QuestionDetailPage').then((m) => ({ Component: m.QuestionDetailPage })),
                   },
                   { path: 'profile', lazy: () => import('./pages/UserProfilePage').then((m) => ({ Component: m.UserProfilePage })) },
-                  { path: 'jobs', lazy: () => import('./pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },
+                  // Вкладки раздела маршрутизируются внутри его чанка — не раздуваем стартовый бандл
+                  { path: 'jobs/*', lazy: () => import('./pages/JobsPage').then((m) => ({ Component: m.JobsLayout })) },
                   { path: 'billing', lazy: () => import('./pages/BillingPage').then((m) => ({ Component: m.BillingPage })) },
                   {
                     path: 'billing/mock-checkout/:paymentId',

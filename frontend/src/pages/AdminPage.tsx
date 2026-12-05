@@ -27,6 +27,7 @@ import {
   QuestionAnswer as QuestionsIcon,
   AutoAwesomeOutlined as AIIcon,
   CreditCardOutlined as BillingIcon,
+  WorkOutline as JobsIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../context/auth-context';
 import { layout, radius, useTokens, wideFrame } from '../theme/tokens';
@@ -47,7 +48,10 @@ const AdminArchitecture = lazy(() =>
   import('../components/Admin/Architecture').then((m) => ({ default: m.AdminArchitecture })),
 );
 
-const ArchitectureSection: React.FC = () => (
+// Сбор вакансий нужен только админу раздела — тоже отдельным чанком.
+const AdminJobs = lazy(() => import('../components/Admin/Jobs').then((m) => ({ default: m.AdminJobs })));
+
+const LazySection: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <Suspense
     fallback={
       <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
@@ -55,7 +59,7 @@ const ArchitectureSection: React.FC = () => (
       </Box>
     }
   >
-    <AdminArchitecture />
+    {children}
   </Suspense>
 );
 
@@ -69,7 +73,26 @@ const SECTIONS = [
   { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
   { slug: 'ai', label: 'ИИ-проверка', icon: <AIIcon fontSize="small" />, content: <AdminAISettings /> },
   { slug: 'billing', label: 'Подписки', icon: <BillingIcon fontSize="small" />, content: <AdminBilling /> },
-  { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <ArchitectureSection /> },
+  {
+    slug: 'jobs',
+    label: 'Сбор вакансий',
+    icon: <JobsIcon fontSize="small" />,
+    content: (
+      <LazySection>
+        <AdminJobs />
+      </LazySection>
+    ),
+  },
+  {
+    slug: 'architecture',
+    label: 'Схема системы',
+    icon: <ArchitectureIcon fontSize="small" />,
+    content: (
+      <LazySection>
+        <AdminArchitecture />
+      </LazySection>
+    ),
+  },
 ];
 
 export const AdminPage: React.FC = () => {
@@ -108,7 +131,7 @@ export const AdminPage: React.FC = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: 6 }}>
       <PageHeader
         title="Админка"
-        description="Управление вопросами, ответами, категориями, компаниями, роадмапами, пользователями, ИИ-проверкой и подписками."
+        description="Управление вопросами, ответами, категориями, компаниями, роадмапами, пользователями, ИИ-проверкой, подписками и сбором вакансий."
       />
 
       {isMobile && (
