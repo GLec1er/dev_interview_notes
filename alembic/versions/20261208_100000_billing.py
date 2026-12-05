@@ -1,7 +1,7 @@
 """billing: plans, subscriptions, payments, payment_events, feature_access
 
 Revision ID: e4a1c7d92b16
-Revises: f2b9d5e83c27
+Revises: ebe2b06baa0b
 Create Date: 2026-12-08 09:00:00
 
 Этап 0 раздела «Вакансии» (docs/superpowers/plans/2026-12-05-interviewbox-jobs-autoapply.md):
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "e4a1c7d92b16"
-down_revision: str | Sequence[str] | None = "f2b9d5e83c27"
+down_revision: str | Sequence[str] | None = "ebe2b06baa0b"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
