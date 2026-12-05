@@ -32,3 +32,6 @@
 - slug: web-apis
   name: Web & APIs
   description: "HTTP, проектирование REST API, GraphQL и gRPC, вебхуки, аутентификация и OAuth2, CORS, CSRF и безопасность API"
+- slug: system-design
+  name: System Design
+  description: "Проектирование систем: оценка нагрузки, масштабирование, кэши, очереди, шардирование и репликация, согласованность, отказоустойчивость, несколько регионов, rate limiting и AI-системы"
