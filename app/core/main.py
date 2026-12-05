@@ -35,6 +35,7 @@ from app.routers.question_completion import router as question_completion_router
 from app.routers.question_favorite import router as question_favorite_router
 from app.routers.questions import router as question_router
 from app.routers.roadmap import router as roadmap_router
+from app.routers.sd_lab import router as sd_lab_router
 from app.routers.study import router as study_router
 from app.routers.users import router as users_router
 
@@ -63,6 +64,7 @@ ROUTERS = (
     jobs_router,
     mock_interviews_router,
     roadmap_router,
+    sd_lab_router,
     auth_router,
     mfa_router,
     users_router,

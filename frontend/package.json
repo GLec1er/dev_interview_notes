@@ -18,7 +18,8 @@
     "gen:api": "cd .. && poetry run python scripts/dump_openapi.py > frontend/openapi.json && cd frontend && openapi-typescript openapi.json -o src/types/api.generated.ts",
     "knip": "knip",
     "size": "size-limit",
-    "check:diagrams": "node scripts/check-diagrams.mjs"
+    "check:diagrams": "node scripts/check-diagrams.mjs",
+    "test:sd-lab": "node sd-lab-tests/run-tests.js"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",

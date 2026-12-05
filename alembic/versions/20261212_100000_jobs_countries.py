@@ -1,7 +1,7 @@
 """jobs: countries of postings for the map and filter
 
 Revision ID: c4e8a2f62c51
-Revises: c4e8a2f61b73
+Revises: d2a6f9c41e07
 Create Date: 2026-12-12 10:00:00
 
 Страны вакансии (ISO 3166-1 alpha-2) для карты и фильтра ленты. NULL — ещё не
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'c4e8a2f62c51'
-down_revision: Union[str, Sequence[str], None] = 'c4e8a2f61b73'
+down_revision: Union[str, Sequence[str], None] = 'd2a6f9c41e07'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
