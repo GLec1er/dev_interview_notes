@@ -1,0 +1,75 @@
+slug: infra-nat
+title: "Как работает NAT и почему через NAT-шлюз «зависают» долгие соединения?"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое SNAT и DNAT, где они встречаются в обычной инфраструктуре (дом, облако, Docker, Kubernetes)? Сервис в приватной подсети ходит во внешнюю базу через NAT-шлюз, и долгие запросы иногда виснут навсегда. Почему?"
+hints:
+  - "Чтобы вернуть ответ правильной машине, транслятор адресов должен что-то запомнить. Подумай, сколько живёт эта память, если по соединению долго ничего не передаётся."
+  - "1. SNAT: подмена источника при выходе наружу, таблица соответствий портов.\n2. DNAT: подмена назначения, проброс портов, Docker `-p`, Service в Kubernetes.\n3. conntrack и таймауты простоя: что происходит с тихим соединением.\n4. Лечение: TCP keepalive, пулы с проверкой, лимиты портов и таблицы."
+answer:
+  - p: "NAT переписывает адреса в пакетах: SNAT меняет источник (много приватных машин выходят в интернет с одного публичного IP), DNAT меняет назначение (проброс порта, балансировка на внутренние адреса). Чтобы ответы находили дорогу назад, NAT хранит таблицу соединений (conntrack) с таймаутом простоя. Если по TCP-соединению долго нет пакетов, запись удаляется; обе стороны считают соединение живым, но следующие пакеты NAT уже не знает куда отправить — запрос виснет или получает RST."
+  - h: "SNAT и DNAT"
+  - diagram: |
+      sequenceDiagram
+        participant A as App 10.0.1.5
+        participant N as NAT 203.0.113.7
+        participant D as DB 198.51.100.9
+        A->>N: 10.0.1.5:51000 → DB:5432
+        Note over N: запись conntrack:<br/>51000 ↔ 40000
+        N->>D: 203.0.113.7:40000 → DB:5432
+        D->>N: DB:5432 → 203.0.113.7:40000
+        N->>A: DB:5432 → 10.0.1.5:51000
+    caption: "SNAT: база видит публичный адрес шлюза, а ответ возвращается приложению по записи в таблице."
+  - p: |
+      | Где | Тип | Что происходит |
+      |---|---|---|
+      | Домашний роутер | SNAT | вся квартира за одним IP |
+      | NAT gateway в VPC | SNAT | приватные подсети ходят наружу |
+      | `docker run -p 8080:80` | DNAT | порт хоста → контейнер |
+      | Service в Kubernetes | DNAT | ClusterIP → IP пода |
+      | Выход из контейнера | SNAT | MASQUERADE на адрес хоста |
+  - p: "В Linux всё это делает netfilter: правила в цепочках `PREROUTING` (DNAT) и `POSTROUTING` (SNAT/MASQUERADE), а состояние хранится в conntrack. kube-proxy в режиме iptables реализует Service как набор DNAT-правил со случайным выбором пода."
+  - h: "Почему виснут долгие соединения"
+  - p: "У NAT-шлюзов есть таймаут простоя для TCP: у AWS NAT Gateway — 350 секунд, у других облаков и фаерволов — от 4 минут до часа. Представьте ETL: запрос к внешней базе считает агрегат 10 минут и ничего не шлёт. Запись в NAT истекла, база отвечает на порт 40000, а шлюз такого соединения уже не знает и отвечает RST или молча дропает. Клиент без таймаута ждёт вечно. То же с пулом соединений: соединение простояло в пуле 10 минут, приложение берёт его, отправляет запрос — и получает `connection reset by peer`."
+  - code: |
+      import itertools
+
+      class Nat:
+          def __init__(self, public_ip: str, idle_timeout: int):
+              self.ip, self.idle = public_ip, idle_timeout
+              self.ports = itertools.count(40000)
+              self.table: dict[tuple[str, str], list[int]] = {}
+
+          def out(self, src: str, dst: str, now: int) -> str:
+              entry = self.table.get((src, dst))
+              if entry is None or now - entry[1] > self.idle:
+                  entry = [next(self.ports), now]  # старая запись забыта
+                  self.table[(src, dst)] = entry
+              entry[1] = now
+              return f"{self.ip}:{entry[0]}"
+
+      nat = Nat("203.0.113.7", idle_timeout=350)
+      print(nat.out("10.0.1.5:51000", "db:5432", now=0))
+      print(nat.out("10.0.1.5:51000", "db:5432", now=300))
+      print(nat.out("10.0.1.5:51000", "db:5432", now=700))
+    lang: python
+    runnable: true
+    expect: "203.0.113.7:40000\n203.0.113.7:40000\n203.0.113.7:40001"
+  - p: "После 400 секунд тишины тот же поток получает новый публичный порт: для сервера это чужое соединение, старое для него по-прежнему открыто и ждёт."
+  - h: "Как лечить"
+  - p: "- **TCP keepalive** короче таймаута NAT. По умолчанию в Linux первая проба через 7200 секунд — это бесполезно. Включайте на сокете (`SO_KEEPALIVE`, `TCP_KEEPIDLE=60`) или в драйвере: у libpq это `keepalives_idle`.\n- **Пул с проверкой**: `pool_pre_ping` и `pool_recycle` меньше таймаута простоя.\n- **Таймауты на запросы** на клиенте: висеть вечно хуже, чем упасть и повторить.\n- **Лимит портов**: один публичный IP даёт ~64 тыс. одновременных соединений к одной паре адрес:порт назначения; при упоре — ошибки соединения и пакеты в метрике `ErrorPortAllocation` на NAT Gateway."
+  - code: |
+      sysctl net.ipv4.tcp_keepalive_time net.netfilter.nf_conntrack_max
+      conntrack -L -p tcp --dport 5432       # записи conntrack к базе
+      dmesg | grep -i 'nf_conntrack: table full'
+    lang: bash
+  - warning: "Переполненная таблица conntrack на ноде (`nf_conntrack: table full, dropping packet`) выглядит как случайные таймауты новых соединений по всему узлу. Это частая проблема нагруженных нод Kubernetes и прокси: смотрите `nf_conntrack_count` против `nf_conntrack_max`."
+  - info: "Уточняющие вопросы интервьюера: почему за NAT нельзя просто так принять входящее соединение и как работает проброс порта; что такое hairpin NAT; почему сервер за SNAT видит один IP для всех клиентов и как сохранить реальный адрес (X-Forwarded-For, PROXY protocol); чем MASQUERADE отличается от SNAT."
+sources:
+  - https://www.rfc-editor.org/rfc/rfc3022
+  - https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-troubleshooting.html
+  - https://man7.org/linux/man-pages/man7/tcp.7.html
+  - https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-KEEPALIVES
+  - https://kubernetes.io/docs/reference/networking/virtual-ips/

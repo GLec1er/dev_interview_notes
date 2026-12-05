@@ -1,0 +1,69 @@
+slug: infra-k8s-hpa
+title: "Horizontal Pod Autoscaler: как считается число реплик и на чём масштабировать"
+category: infrastructure
+difficulty: medium
+companies: []
+question:
+  - p: "Как HPA решает, сколько реплик нужно? Почему HPA по CPU плохо подходит для Celery-воркеров, разбирающих очередь, и на какой метрике их масштабировать? Что делать с «дёрганием» числа реплик?"
+hints:
+  - "Утилизация CPU в HPA считается в процентах от чего-то, что ты сам указываешь в манифесте пода. От чего именно, и что тогда скажет эта метрика про воркер, который ждёт сеть?"
+  - "1. Формула: желаемые реплики = текущие × текущее значение / целевое, округление вверх.\n2. Utilization считается относительно requests, без requests HPA по CPU не работает.\n3. Метрики: ресурсы, custom (RPS, латентность), external (длина очереди); KEDA.\n4. Стабильность: окна стабилизации, политики скорости, допуск 10%, время старта пода."
+answer:
+  - p: "HPA периодически (по умолчанию раз в 15 секунд) считает `desired = ceil(current × currentMetric / targetMetric)` и ограничивает результат `minReplicas`/`maxReplicas`. Для CPU и памяти «утилизация» — это процент от **requests** пода, поэтому без requests HPA по CPU не работает, а при заниженных requests масштабирует слишком агрессивно. Воркеры, которые ждут сеть или базу, почти не тратят CPU даже при огромной очереди: правильная метрика для них — длина очереди или лаг консьюмера на реплику, через external metrics или KEDA."
+  - h: "Формула на примере"
+  - p: "Пусть 4 реплики API, requests 500m CPU, цель — 60% утилизации. Средняя загрузка выросла до 450m, то есть 90% от requests. HPA посчитает `ceil(4 × 90 / 60) = 6`. Если отношение текущего к целевому в пределах допуска (по умолчанию ±10%), масштабирование не происходит — это защита от мелких колебаний."
+  - code: |
+      import math
+
+      def desired(current, value, target, tolerance=0.1):
+          ratio = value / target
+          if abs(ratio - 1) <= tolerance:
+              return current
+          return math.ceil(current * ratio)
+
+      print(desired(4, 90, 60))      # CPU 90% при цели 60%
+      print(desired(4, 63, 60))      # в пределах допуска 10%
+      print(desired(3, 1200 / 3, 100))  # 1200 задач на 3 воркера, цель 100 на воркер
+    lang: python
+    runnable: true
+    expect: "6\n4\n12"
+  - p: "Для external-метрики с `target.type: AverageValue` HPA делит суммарное значение на число реплик: 1200 сообщений на 3 воркера — это 400 на воркер при цели 100, итог `ceil(3 × 4) = 12`, то есть по сути `1200 / 100`. С `type: Value` значение сравнивается с целью целиком, поэтому важно понимать, отдаёт метрика сумму по очереди или среднее на под."
+  - diagram: |
+      flowchart TB
+        M["metrics-server / Prometheus Adapter<br/>или KEDA"] --> H["HPA controller<br/>каждые 15 с"]
+        H --> C["ceil(текущие × факт / цель)"]
+        C --> S["стабилизация и политики"]
+        S --> D["Deployment.spec.replicas"]
+    caption: "HPA лишь меняет replicas в Deployment: сколько подов реально запустится, решают ресурсы кластера."
+  - h: "Манифест с несколькими метриками и поведением"
+  - code: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: {name: worker}
+      spec:
+        scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: worker}
+        minReplicas: 2
+        maxReplicas: 40
+        metrics:
+          - type: External
+            external:
+              metric:
+                name: rabbitmq_queue_messages_ready
+                selector: {matchLabels: {queue: etl}}
+              target: {type: AverageValue, averageValue: "100"}
+        behavior:
+          scaleUp:
+            # не больше чем удвоение за минуту
+            policies: [{type: Percent, value: 100, periodSeconds: 60}]
+          scaleDown:
+            stabilizationWindowSeconds: 300   # брать максимум рекомендаций за 5 минут
+            policies: [{type: Pods, value: 2, periodSeconds: 60}]
+    lang: yaml
+  - h: "Что учитывать"
+  - p: "- **Несколько метрик**: HPA считает реплики по каждой и берёт максимум.\n- **Дёрганье (flapping)**: по умолчанию scale down использует окно стабилизации 300 секунд — берётся максимальная рекомендация за окно, поэтому реплики не исчезают сразу после пика. Scale up быстрый; при необходимости его ограничивают политиками.\n- **Время старта пода** — реальная задержка реакции: сбор метрик (15–60 с) + планирование + pull образа + startup probe. Пиковую нагрузку, приходящую за секунды, HPA не догонит: нужен запас по `minReplicas` или масштабирование по расписанию.\n- **Узлы**: HPA создаёт поды, а если для них нет места, они висят в `Pending`, пока Cluster Autoscaler или Karpenter не добавит узел — ещё минуты.\n- **KEDA** удобна для воркеров: готовые scalers для RabbitMQ, Kafka (lag), Redis, SQS, Prometheus, умеет масштабировать до нуля и запускать Job на каждую партию сообщений.\n- **HPA и VPA** не используют вместе по одной и той же метрике CPU/памяти: они будут бороться."
+  - warning: "Масштабирование консьюмеров Kafka упирается в число партиций: реплик больше, чем партиций в топике, — лишние воркеры простаивают. А масштабирование воркеров, пишущих в базу, может просто перенести узкое место в PostgreSQL и исчерпать `max_connections`. `maxReplicas` должен учитывать ёмкость зависимостей."
+  - info: "Уточняющие вопросы интервьюера: почему масштабирование по памяти для Python-сервиса почти бесполезно (память редко освобождается после пика); как HPA обрабатывает поды, которые ещё не ready (не учитывает их метрики CPU сразу после старта); чем HPA отличается от Cluster Autoscaler; как масштабировать на ноль."
+sources:
+  - https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+  - https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/
+  - https://keda.sh/docs/latest/concepts/scaling-deployments/

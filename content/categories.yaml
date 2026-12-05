@@ -23,3 +23,6 @@
 - slug: ai-coding
   name: AI coding
   description: "Работа с ИИ-помощником в небольшом репозитории: требования, патчи, тесты, проверка"
+- slug: infrastructure
+  name: Infrastructure
+  description: "Сети (TCP/IP, DNS, TLS, балансировка), Linux, контейнеры, Kubernetes, CI/CD и наблюдаемость"
