@@ -93,3 +93,19 @@ export const saveCode = (slug: string, code: string | null) => {
     /* приватный режим или переполнение: код живёт только в памяти */
   }
 };
+
+/** Код в ИИ-проверку: столько символов хватает на решение задачи собеседования. */
+const CODE_CONTEXT_MAX = 2500;
+
+/** Код кандидата и результат тестов — контекст для ИИ, который оценивает объяснение. */
+export const codeReviewContext = (code: string | undefined, outcome: RunOutcome | undefined) => {
+  const trimmed = (code ?? '').trim();
+  if (!trimmed) return undefined;
+  const tests = outcome
+    ? outcome.loadError
+      ? 'код не выполнился'
+      : `пройдено ${outcome.passed} из ${outcome.total}`
+    : 'код ещё не сдан';
+  const body = trimmed.length > CODE_CONTEXT_MAX ? `${trimmed.slice(0, CODE_CONTEXT_MAX)}\n# …код обрезан` : trimmed;
+  return `Код кандидата (тесты: ${tests}):\n\`\`\`python\n${body}\n\`\`\``;
+};

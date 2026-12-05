@@ -14,19 +14,19 @@ const SCALE: Record<MasteryLevel, { range: string; hint: string }> = {
 
 const HOW_TO = ['Суть в одной фразе', 'Как это устроено', 'Пример из практики', 'Подводные камни'];
 
-/** Как называть собранную часть: схема БД или сборка алгоритма. */
-const buildNoun = (result: QuestionResult) => (result.build?.fields ? 'схема' : 'сборка');
+/** Как называть первую часть: код на тестах, схема БД или сборка алгоритма. */
+const buildNoun = (result: QuestionResult) => (result.code ? 'код' : result.build?.fields ? 'схема' : 'сборка');
 
 /** Откуда уровень: для сборки с текстом — итог и обе части. */
 const withTextSource = (result: QuestionResult) => {
   const final = scoreOf(result);
-  const build = result.build?.score;
+  const build = result.build?.score ?? result.code?.score;
   const text = textScoreOf(result);
   const noun = buildNoun(result);
   if (result.revealed && final === undefined) return 'Подсмотрен эталон';
   if (final !== undefined) return `Итог: ${final}/10 (${noun} ${build}, объяснение ${text})`;
   if (build !== undefined) return `${capitalize(noun)}: ${build}/10, объяснение ещё не оценено`;
-  if (text !== undefined) return `Объяснение: ${text}/10, ${noun} не сдана`;
+  if (text !== undefined) return `Объяснение: ${text}/10, ${noun} не ${result.code ? 'сдан' : 'сдана'}`;
   return null;
 };
 
@@ -71,6 +71,14 @@ const WITH_TEXT_SCALE: Record<MasteryLevel, string> = {
 };
 
 const WITH_TEXT_HOW_TO = ['Собрать алгоритм из блоков', 'Сдать сборку', 'Объяснить словами, что спрошено', 'Итог — среднее двух баллов'];
+const CODE_HOW_TO = ['Написать функцию, прогнать примеры', 'Сдать код на все тесты', 'Объяснить подход и сложность', 'Итог — среднее двух баллов'];
+
+/** Код с тестами и объяснением: уровень по среднему двух частей. */
+const CODE_SCALE: Record<MasteryLevel, string> = {
+  passed: 'В среднем 8+: тесты проходят, объяснение сильное',
+  partial: 'В среднем 5–7: часть тестов или объяснение хромают',
+  failed: 'Тесты и объяснение слабые или подсмотренный эталон',
+};
 const SCHEMA_WITH_TEXT_HOW_TO = ['Разложить поля по таблицам', 'Сдать схему', 'Объяснить словами, что спрошено', 'Итог — среднее двух баллов'];
 
 /**
@@ -87,12 +95,13 @@ export const GradeScale = ({
   aiAvailable: boolean;
   /** Задание-конструктор: replace — только сборка, with_text — сборка и объяснение. */
   build?: false | ConstructorMode;
-  /** Вид конструктора: алгоритм из шагов или схема БД. */
-  kind?: ConstructorKind;
+  /** Вид задания: алгоритм из шагов, схема БД или код на тестах (всегда with_text). */
+  kind?: ConstructorKind | 'code';
 }) => {
   const withText = build === 'with_text';
   const schema = kind === 'schema';
-  const howTo = withText ? (schema ? SCHEMA_WITH_TEXT_HOW_TO : WITH_TEXT_HOW_TO) : build ? (schema ? SCHEMA_HOW_TO : BUILD_HOW_TO) : HOW_TO;
+  const code = kind === 'code';
+  const howTo = code ? CODE_HOW_TO : withText ? (schema ? SCHEMA_WITH_TEXT_HOW_TO : WITH_TEXT_HOW_TO) : build ? (schema ? SCHEMA_HOW_TO : BUILD_HOW_TO) : HOW_TO;
   const { c } = useTokens();
   const color = useMasteryColor();
   const current = result?.self ? SELF_TO_LEVEL[result.self] : null;
@@ -124,7 +133,7 @@ export const GradeScale = ({
                     <Typography sx={{ fontSize: '.875rem', fontWeight: 650, color: active ? fg : c.text }}>{MASTERY_LABEL[level]}</Typography>
                     <Typography sx={{ fontSize: '.75rem', fontVariantNumeric: 'tabular-nums', color: c.textMuted, flexShrink: 0 }}>{SCALE[level].range}</Typography>
                   </Stack>
-                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{withText ? WITH_TEXT_SCALE[level] : build ? (schema ? SCHEMA_SCALE : BUILD_SCALE)[level] : SCALE[level].hint}</Typography>
+                  <Typography sx={{ fontSize: '.75rem', lineHeight: 1.4, color: c.textMuted }}>{code ? CODE_SCALE[level] : withText ? WITH_TEXT_SCALE[level] : build ? (schema ? SCHEMA_SCALE : BUILD_SCALE)[level] : SCALE[level].hint}</Typography>
                 </Box>
               </Box>
             );
@@ -132,7 +141,9 @@ export const GradeScale = ({
         </Stack>
         <Typography role="status" variant="caption" component="p" sx={{ mt: 1.25, color: source ? c.text : c.textMuted, fontWeight: source ? 600 : 400 }}>
           {source ??
-            (withText
+            (code
+              ? 'Код проверят тесты, объяснение — ИИ; итог — среднее.'
+              : withText
               ? `${schema ? 'Схему' : 'Сборку'} оценит эталон, объяснение — ИИ; итог — среднее.`
               : build
               ? `Балл посчитается по эталону сразу после сдачи ${schema ? 'схемы' : 'сборки'}.`

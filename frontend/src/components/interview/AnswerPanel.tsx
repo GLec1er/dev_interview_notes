@@ -171,6 +171,8 @@ interface AnswerPanelProps {
   /** Подпись и подсказка поля ответа. */
   label?: string;
   placeholder?: string;
+  /** Что добавить к ответу для ИИ (код кандидата и результат тестов); в поле ответа не показывается. */
+  reviewContext?: string;
 }
 
 /**
@@ -190,6 +192,7 @@ export const AnswerPanel = ({
   part = false,
   label = 'Ваш ответ',
   placeholder = 'Ответьте так, как ответили бы интервьюеру: суть, как это устроено, пример, подводные камни',
+  reviewContext,
 }: AnswerPanelProps) => {
   const { c } = useTokens();
   const masteryColor = useMasteryColor();
@@ -251,8 +254,10 @@ export const AnswerPanel = ({
   const runCheck = () => {
     if (speech.listening) speech.stop();
     const text = answer.trim();
+    // контекст (код) обрезается, а не ответ: лимит запроса — ANSWER_MAX символов
+    const payload = reviewContext ? `${text}\n\n${reviewContext}`.slice(0, ANSWER_MAX) : text;
     review.mutate(
-      { questionId, answer: text },
+      { questionId, answer: payload },
       {
         onSuccess: (data) => {
           const line = reviewLine(data.score);

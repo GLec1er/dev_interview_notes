@@ -15,6 +15,8 @@ import {
   BUILD_SILENCE_LINES,
   SCHEMA_SILENCE_LINES,
   buildQuestionLine,
+  CODE_SILENCE_LINES,
+  codeQuestionLine,
   INTERVIEW_ROLE,
   markedLine,
   questionLine,
@@ -26,6 +28,8 @@ import {
 import { ContentRenderer } from '../components/ContentRenderer';
 import { AnswerPanel } from '../components/interview/AnswerPanel';
 import { BuildPanel } from '../components/interview/constructor/BuildPanel';
+import { CodeTaskPanel } from '../components/interview/CodeTaskPanel';
+import { findPracticeTask } from '../components/practice/task';
 import { withoutConstructor } from '../components/interview/constructor/sequence';
 import { findConstructorTask } from '../components/interview/constructor/task';
 import { InterviewResults } from '../components/interview/InterviewResults';
@@ -101,17 +105,21 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
   const ai = useAIReviewStatus();
   const hasAnswer = isAnswered(result);
   const task = useMemo(() => findConstructorTask(question.content), [question.content]);
+  const practice = useMemo(() => (task ? null : findPracticeTask(question.content)), [task, question.content]);
   const blocks = useMemo(() => withoutConstructor(question.content ?? []), [question.content]);
 
   // Молчание на вопросе: Бит один раз мягко подталкивает начать
   useEffect(() => {
     if (hasAnswer) return;
     const timer = window.setTimeout(
-      () => (task ? bitSay(task.kind === 'schema' ? pickLine('silence:schema', SCHEMA_SILENCE_LINES) : pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' }) : bitSay(pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' })),
+      () =>
+        task
+          ? bitSay(task.kind === 'schema' ? pickLine('silence:schema', SCHEMA_SILENCE_LINES) : pickLine('silence:build', BUILD_SILENCE_LINES), 'focus', { move: 'nod' })
+          : bitSay(practice ? pickLine('silence:code', CODE_SILENCE_LINES) : pickLine('silence', SILENCE_LINES), 'focus', { move: 'nod' }),
       SILENCE_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [hasAnswer, task]);
+  }, [hasAnswer, task, practice]);
 
   return (
     <Box sx={{ p: { xs: 2.5, sm: 4 }, border: `1px solid ${c.border}`, borderRadius: `${radius.lg}px`, backgroundColor: c.surface }}>
@@ -119,8 +127,10 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         <DifficultyChip difficulty={question.difficulty} />
         {question.category?.name && <CategoryChip name={question.category.name} />}
         {task && <Chip size="small" variant="outlined" label="Конструктор" />}
+        {practice && <Chip size="small" variant="outlined" label="Код" />}
         {result?.review && <Chip size="small" label={`ИИ: ${result.review.score}/10`} />}
         {result?.build?.score !== undefined && <Chip size="small" label={`${task?.kind === 'schema' ? 'Схема' : 'Сборка'}: ${result.build.score}/10`} />}
+        {result?.code?.score !== undefined && <Chip size="small" label={`Тесты: ${result.code.score}/10`} />}
       </Stack>
 
       <Typography variant="h4" component="h1" sx={{ overflowWrap: 'anywhere', mb: 3 }}>
@@ -143,6 +153,18 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
         <BuildPanel
           questionId={question.id}
           task={task}
+          result={result}
+          onChange={onChange}
+          answerBlocks={card.data?.answers?.[0]?.content}
+          answersLoading={card.isPending}
+          answersFailed={card.isError}
+          ai={ai.data}
+          aiPending={ai.isPending}
+        />
+      ) : practice ? (
+        <CodeTaskPanel
+          questionId={question.id}
+          task={practice}
           result={result}
           onChange={onChange}
           answerBlocks={card.data?.answers?.[0]?.content}
@@ -260,7 +282,9 @@ export const InterviewFlow = ({
     const task = findConstructorTask(currentQuestion.content);
     const line = task
       ? buildQuestionLine(currentIndex, plan.length, revisit, task.mode === 'with_text', task.kind)
-      : questionLine(currentIndex, plan.length, currentQuestion, revisit);
+      : findPracticeTask(currentQuestion.content)
+        ? codeQuestionLine(currentIndex, plan.length, revisit)
+        : questionLine(currentIndex, plan.length, currentQuestion, revisit);
     if (startedRef.current && currentIndex === 0) {
       bitSay(`${startLine(startedRef.current).text} ${line.text}`, 'cheer');
       startedRef.current = 0;
@@ -369,6 +393,7 @@ export const InterviewFlow = ({
   const isLast = currentIndex === plan.length - 1;
   const currentResult = session?.results[currentQuestion.id];
   const currentTask = findConstructorTask(currentQuestion.content);
+  const currentPractice = currentTask ? null : findPracticeTask(currentQuestion.content);
 
   const aiAvailable = Boolean(ai.data?.enabled) && ai.data!.used_today < ai.data!.daily_limit;
 
@@ -419,7 +444,12 @@ export const InterviewFlow = ({
           </Stack>
         </Box>
         <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
-          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={currentTask?.mode ?? false} kind={currentTask?.kind} />
+          <GradeScale
+            result={currentResult}
+            aiAvailable={aiAvailable}
+            build={currentPractice ? 'with_text' : (currentTask?.mode ?? false)}
+            kind={currentPractice ? 'code' : currentTask?.kind}
+          />
         </Box>
       </Box>
     </Frame>
