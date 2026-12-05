@@ -1292,7 +1292,7 @@ export const CADDY: {
     'Referrer-Policy: strict-origin-when-cross-origin',
     'Permissions-Policy: camera, geolocation, payment запрещены; microphone только для своего сайта (голосовой ввод ответа)',
     "Content-Security-Policy-Report-Only: default-src 'self', script-src с sha256",
-    "CSP: frame-ancestors 'none', object-src 'none', form-action 'self'",
+    "CSP: frame-ancestors 'self' (iframe симулятора /sd-lab), object-src 'none', form-action 'self'",
     '-Server: заголовок Server удаляется',
   ],
   other: [

@@ -118,6 +118,8 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `POST` | `/roadmaps/{roadmap_id}/items` | Admin | Добавить элемент в дорожную карту (только для админа) |
 | `PUT` | `/roadmaps/items/{item_id}` | Admin | Обновить элемент дорожной карты (только для админа) |
 | `DELETE` | `/roadmaps/items/{item_id}` | Admin | Удалить элемент дорожной карты (только для админа) |
+| `GET` | `/me/sd-progress/{chapter}` | Authenticated | Сохранённое состояние главы симулятора; state = null, если глава не начата |
+| `PUT` | `/me/sd-progress/{chapter}` | Authenticated | Сохранить состояние главы симулятора (до 64 КБ JSON), перезаписывает прежнее |
 | `POST` | `/auth/register` | Public | Создает новый аккаунт пользователя с валидацией данных |
 | `POST` | `/auth/login` | Public | Проверяет учетные данные и выдает токены доступа |
 | `POST` | `/auth/refresh` | Public | Выдает новый access токен на основе refresh токена |

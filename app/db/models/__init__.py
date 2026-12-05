@@ -26,6 +26,7 @@ from app.db.models.question_utils import (
     QuestionFavorite,
     QuestionNote,
 )
+from app.db.models.sd_progress import SdProgress
 
 __all__ = [
     "Base",
@@ -58,4 +59,5 @@ __all__ = [
     "MockInterviewQuestion",
     "QuestionNote",
     "UserAvatar",
+    "SdProgress",
 ]

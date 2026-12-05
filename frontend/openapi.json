@@ -7363,6 +7363,60 @@
         "title": "RoadmapUpdate",
         "type": "object"
       },
+      "SdProgressRequest": {
+        "properties": {
+          "state": {
+            "additionalProperties": true,
+            "description": "Состояние главы из lab.js, сервер его не разбирает",
+            "title": "State",
+            "type": "object"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SdProgressRequest",
+        "type": "object"
+      },
+      "SdProgressResponse": {
+        "properties": {
+          "chapter": {
+            "title": "Chapter",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null — глава ещё не сохранялась",
+            "title": "State"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "chapter",
+          "state"
+        ],
+        "title": "SdProgressResponse",
+        "type": "object"
+      },
       "SecurityEventOut": {
         "properties": {
           "created_at": {
@@ -12789,6 +12843,116 @@
         "summary": "Get My Progress",
         "tags": [
           "Progress"
+        ]
+      }
+    },
+    "/api/v1/me/sd-progress/{chapter}": {
+      "get": {
+        "description": "Сохранённое состояние главы симулятора; state = null, если глава не начата",
+        "operationId": "get_sd_progress_api_v1_me_sd_progress__chapter__get",
+        "parameters": [
+          {
+            "description": "Глава: ch1…chN",
+            "in": "path",
+            "name": "chapter",
+            "required": true,
+            "schema": {
+              "description": "Глава: ch1…chN",
+              "pattern": "^ch[1-9][0-9]?$",
+              "title": "Chapter",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Sd Progress",
+        "tags": [
+          "System Design Lab"
+        ]
+      },
+      "put": {
+        "description": "Сохранить состояние главы симулятора (до 64 КБ JSON), перезаписывает прежнее",
+        "operationId": "put_sd_progress_api_v1_me_sd_progress__chapter__put",
+        "parameters": [
+          {
+            "description": "Глава: ch1…chN",
+            "in": "path",
+            "name": "chapter",
+            "required": true,
+            "schema": {
+              "description": "Глава: ch1…chN",
+              "pattern": "^ch[1-9][0-9]?$",
+              "title": "Chapter",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SdProgressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SdProgressResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Put Sd Progress",
+        "tags": [
+          "System Design Lab"
         ]
       }
     },

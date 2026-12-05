@@ -140,6 +140,8 @@ jobs:
       - run: yarn test:cov
       - name: Mermaid-схемы в content/ разбираются той же версией mermaid
         run: yarn check:diagrams
+      - name: System Design симулятор (public/sd-lab): проверки движка и глав
+        run: yarn test:sd-lab
       - run: yarn knip
       - run: yarn build
       - name: yarn audit (fail on high/critical only)

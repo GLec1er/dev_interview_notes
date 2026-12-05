@@ -1393,6 +1393,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sd-progress/{chapter}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sd Progress
+         * @description Сохранённое состояние главы симулятора; state = null, если глава не начата
+         */
+        get: operations["get_sd_progress_api_v1_me_sd_progress__chapter__get"];
+        /**
+         * Put Sd Progress
+         * @description Сохранить состояние главы симулятора (до 64 КБ JSON), перезаписывает прежнее
+         */
+        put: operations["put_sd_progress_api_v1_me_sd_progress__chapter__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/streak": {
         parameters: {
             query?: never;
@@ -5341,6 +5365,30 @@ export interface components {
              */
             title?: string | null;
         };
+        /** SdProgressRequest */
+        SdProgressRequest: {
+            /**
+             * State
+             * @description Состояние главы из lab.js, сервер его не разбирает
+             */
+            state: {
+                [key: string]: unknown;
+            };
+        };
+        /** SdProgressResponse */
+        SdProgressResponse: {
+            /** Chapter */
+            chapter: string;
+            /**
+             * State
+             * @description null — глава ещё не сохранялась
+             */
+            state: {
+                [key: string]: unknown;
+            } | null;
+            /** Updated At */
+            updated_at?: string | null;
+        };
         /** SecurityEventOut */
         SecurityEventOut: {
             /**
@@ -8360,6 +8408,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressResponse"];
+                };
+            };
+        };
+    };
+    get_sd_progress_api_v1_me_sd_progress__chapter__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Глава: ch1…chN */
+                chapter: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SdProgressResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_sd_progress_api_v1_me_sd_progress__chapter__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Глава: ch1…chN */
+                chapter: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SdProgressRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SdProgressResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
