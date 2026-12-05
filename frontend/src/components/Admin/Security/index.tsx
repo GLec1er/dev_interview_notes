@@ -44,6 +44,7 @@ import {
 import { radius, useTokens } from '../../../theme/tokens';
 import { EmptyState, SearchInput } from '../../ui';
 import { SectionHeader } from '../common';
+import { QrCode } from './QrCode';
 import { EVENT_LABELS, eventDetails, eventLabel, formatDateTime, relativeTime, shortUserAgent } from './labels';
 
 const Card = ({ title, children }: { title: string; children: ReactNode }) => {
@@ -131,29 +132,37 @@ const MyMfaCard = () => {
       ) : secret ? (
         <>
           <Typography variant="body2">
-            1. Откройте приложение-аутентификатор (Google Authenticator, 1Password, Яндекс Ключ, Bitwarden) и добавьте аккаунт вручную по секрету:
+            1. Отсканируйте QR-код приложением-аутентификатором (Google Authenticator, Яндекс Ключ, 1Password, Bitwarden):
           </Typography>
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ my: 1.5 }}>
-            <Box
-              component="code"
-              data-testid="mfa-secret"
-              sx={{ px: 1.5, py: 1, borderRadius: `${radius.md}px`, backgroundColor: c.surface2, fontSize: 15, letterSpacing: '0.08em', wordBreak: 'break-all' }}
-            >
-              {groupSecret(secret.secret)}
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2.5} alignItems={{ xs: 'flex-start', sm: 'center' }} sx={{ my: 1.5 }}>
+            <QrCode value={secret.otpauth_uri} label="QR-код для приложения-аутентификатора" />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" color="text.secondary">
+                Не сканируется — добавьте аккаунт вручную по секрету:
+              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ my: 1 }}>
+                <Box
+                  component="code"
+                  data-testid="mfa-secret"
+                  sx={{ px: 1.5, py: 1, borderRadius: `${radius.md}px`, backgroundColor: c.surface2, fontSize: 15, letterSpacing: '0.08em', wordBreak: 'break-all' }}
+                >
+                  {groupSecret(secret.secret)}
+                </Box>
+                <Tooltip title={copied ? 'Скопировано' : 'Скопировать'}>
+                  <IconButton aria-label="Скопировать секрет" onClick={() => copy(secret.secret)}>
+                    <CopyIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+              <Typography variant="body2" color="text.secondary">
+                С телефона —{' '}
+                <Link href={secret.otpauth_uri} underline="hover">
+                  открыть в приложении
+                </Link>
+                . Тип: по времени (TOTP), 6 цифр, 30 секунд.
+              </Typography>
             </Box>
-            <Tooltip title={copied ? 'Скопировано' : 'Скопировать'}>
-              <IconButton aria-label="Скопировать секрет" onClick={() => copy(secret.secret)}>
-                <CopyIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
           </Stack>
-          <Typography variant="body2" color="text.secondary">
-            С телефона можно открыть ссылку —{' '}
-            <Link href={secret.otpauth_uri} underline="hover">
-              добавить в приложение
-            </Link>
-            . Тип: по времени (TOTP), 6 цифр, 30 секунд.
-          </Typography>
           <Typography variant="body2" sx={{ mt: 2 }}>
             2. Введите код, который показывает приложение:
           </Typography>

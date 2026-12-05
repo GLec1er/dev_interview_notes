@@ -9,12 +9,14 @@
 import asyncio
 import sys
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.db.database import AsyncSessionFactory
 from app.db.models.auth import User
-from app.repositories.user import UserRepository
 from app.services.security_events import RequestMeta, SecurityEventType, record_event
+
+# Без app.repositories: при «холодном» запуске скрипта пакеты repositories и services
+# импортируют друг друга по кругу (в приложении порядок импорта это скрывает).
 
 
 async def main(email: str) -> int:
@@ -23,9 +25,17 @@ async def main(email: str) -> int:
         if user is None:
             print(f"Пользователь {email} не найден")
             return 1
-        repo = UserRepository(session)
-        await repo.set_totp(user.id, None, None)
-        await repo.revoke_sessions(user.id)
+        await session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(
+                totp_secret_encrypted=None,
+                totp_enabled_at=None,
+                totp_last_step=None,
+                token_version=User.token_version + 1,
+                updated_at=func.now(),
+            )
+        )
         await session.commit()
     await record_event(
         SecurityEventType.MFA_DISABLED,

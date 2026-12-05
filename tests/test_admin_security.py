@@ -371,3 +371,17 @@ async def test_reset_mfa_cli(admin_client, session):
     assert await reset_mfa.main("nobody@example.com") == 1
     events = await _events(session, "mfa_disabled")
     assert events and events[-1].details == {"reset_by_cli": True}
+
+
+def test_reset_mfa_cli_starts_in_a_clean_interpreter():
+    """``python -m app.scripts.reset_mfa`` импортируется без циклов (как на сервере)."""
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-c", "import app.scripts.reset_mfa"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
