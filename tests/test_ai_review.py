@@ -417,6 +417,31 @@ async def test_dont_know_scores_zero_without_calling_the_provider(
     assert r.status_code == 409
 
 
+async def test_follow_ups_do_not_lift_the_score_above_the_hints_cap(
+    ai_on, provider, user_client, session
+):
+    q = await question_with_answer(session)
+    q.hints = ["С чего зайти", "План ответа"]
+    await session.commit()
+    provider.reply = (200, completion(json.dumps({**REVIEW, "score": 9})))
+    r = await user_client.post(
+        f"/api/v1/questions/{q.id}/ai-review", json={"answer": "Мой ответ", "hints": 2}
+    )
+    body = r.json()
+    assert (body["score"], body["raw_score"], body["hints"]) == (6, 9, 2)
+    session.expire_all()
+    assert next(row for row in await rows(session) if row.kind == "answer").hints == 2
+
+    provider.reply = (200, completion(json.dumps({**FOLLOW, "score": 10})))
+    r = await user_client.post(
+        f"/api/v1/ai-reviews/{body['review_id']}/follow-up",
+        json={"answer": "Отличное уточнение", "history": ["Мой ответ"]},
+    )
+    assert r.status_code == 200, r.text
+    # (2·6 + 10) / 3 = 7.33, но с двумя подсказками потолок 6
+    assert r.json()["final_score"] == 6
+
+
 async def test_follow_up_of_someone_else_or_stale_history_is_rejected(
     ai_on, provider, user_client, admin_client, session
 ):

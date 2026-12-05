@@ -61,6 +61,13 @@ class AIReview(Base):
         comment="pending | completed | failed | skipped",
     )
     score: Mapped[int | None] = mapped_column(SmallInteger, nullable=True, comment="0..10")
+    hints: Mapped[int] = mapped_column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="Сколько подсказок взято до ответа: потолок балла 10 / 8 / 6",
+    )
     follow_up: Mapped[str | None] = mapped_column(
         Text, nullable=True, comment="Уточняющий вопрос, который ИИ задал после этой проверки"
     )

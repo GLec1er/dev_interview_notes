@@ -9,6 +9,9 @@ question:
     prices(sku PRIMARY KEY, price)
     incoming(sku, price, deleted boolean)
   lang: text
+hints:
+  - "Каждой строке партии нужно одно из трёх действий: от чего зависит выбор — от наличия пары в целевой таблице, от флага или от обоих сразу?"
+  - "1. `MERGE INTO prices USING incoming ON ...` — общая схема.\n2. Ветки `WHEN MATCHED AND deleted THEN DELETE`, `WHEN MATCHED THEN UPDATE`, `WHEN NOT MATCHED AND NOT deleted THEN INSERT`.\n3. Срабатывает первая подходящая ветка — почему важен их порядок.\n4. Что происходит с артикулами, которых нет в партии, и с дублями в источнике."
 answer:
 - p: |
     В PostgreSQL 15 появилась команда `MERGE INTO цель USING источник ON условие`, которая в одном операторе описывает разные действия для совпавших (`WHEN MATCHED`) и несовпавших (`WHEN NOT MATCHED`) строк источника. Ветки уточняются условием `AND`, поэтому обновление, удаление и вставку можно развести по флагу `deleted`.

@@ -1,6 +1,7 @@
 import type { AIReview, MasteryLevel, Question } from '../../types';
 import type { FieldMark, PlacedField } from './constructor/schema';
 import type { PlacedStep, StepMark } from './constructor/sequence';
+import { capScore } from '../hints/ladder';
 
 /** Уровень по вопросу: ставит ИИ, сам кандидат — только если ИИ недоступен. */
 export type SelfMark = 'knew' | 'partial' | 'missed';
@@ -17,6 +18,8 @@ export interface QuestionResult {
   self?: SelfMark;
   /** Эталон открыт до оценки: вопрос засчитан как «Не прошёл», проверка ИИ закрыта. */
   revealed?: boolean;
+  /** Сколько подсказок взято до оценки: потолок балла 10 / 8 / 6. */
+  hints?: number;
   /** Задание-конструктор: собранный порядок, после сдачи — балл и пометки строк. */
   build?: BuildResult;
   /** Конструктор рядом с текстом: итог — среднее балла сборки и балла ответа. */
@@ -56,9 +59,9 @@ export const followUpScores = (result: QuestionResult | undefined): number[] =>
 export const hasOpenFollowUp = (result: QuestionResult | undefined) =>
   Boolean(result?.followUps?.some((f) => f.score === undefined));
 
-/** Оценка ИИ за текстовый ответ: с учётом уточнений, если на них отвечали. */
+/** Оценка ИИ за текстовый ответ: с учётом уточнений, но не выше потолка за подсказки. */
 export const aiScoreOf = (result: QuestionResult | undefined): number | undefined =>
-  result?.review ? finalScore(result.review.score, followUpScores(result)) : undefined;
+  result?.review ? capScore(finalScore(result.review.score, followUpScores(result)), result.review.hints ?? 0) : undefined;
 
 export interface BuildResult {
   /** Алгоритм из шагов: собранный порядок (у схемы пустой). */

@@ -12,6 +12,7 @@ import { radius, useTokens } from '../../theme/tokens';
 import { bitSay, holdBitMood } from '../ui/bitVoice';
 import { followUpAskLine, followUpScoredLine } from './bitInterview';
 import { ScoreBadge } from './ScoreBadge';
+import { capScore } from '../hints/ladder';
 import { finalScore, type FollowUpEntry } from './session';
 import { appendDictation, useSpeechRecognition } from './useSpeechRecognition';
 
@@ -21,6 +22,8 @@ interface FollowUpThreadProps {
   reviewId: string;
   /** Основной балл ИИ за ответ на вопрос. */
   mainScore: number;
+  /** Подсказки до ответа: итог с уточнениями не выше потолка за них. */
+  hints?: number;
   /** Ответ, который проверял ИИ: сервер получает его как контекст, но не хранит. */
   reviewedAnswer: string;
   entries: FollowUpEntry[];
@@ -33,7 +36,7 @@ interface FollowUpThreadProps {
  * Уточняющие вопросы интервьюера после ИИ-проверки: до двух, как на живом собеседовании.
  * Итог вопроса — (2·основной + Σ уточнений) / (2 + n); «Не знаю» — 0 за уточнение.
  */
-export const FollowUpThread = ({ reviewId, mainScore, reviewedAnswer, entries, aiEnabled, onChange }: FollowUpThreadProps) => {
+export const FollowUpThread = ({ reviewId, mainScore, hints = 0, reviewedAnswer, entries, aiEnabled, onChange }: FollowUpThreadProps) => {
   const { c } = useTokens();
   const mutation = useFollowUpAnswer();
   const [draft, setDraft] = useState('');
@@ -80,7 +83,7 @@ export const FollowUpThread = ({ reviewId, mainScore, reviewedAnswer, entries, a
           if (isFollowUpDone(err)) {
             // сервер уже закрыл ветку (например, ответили в другой вкладке): дальше не спрашиваем
             setClosed(true);
-            onChange(answered, finalScore(mainScore, scores));
+            onChange(answered, capScore(finalScore(mainScore, scores), hints));
           }
         },
       },
@@ -187,7 +190,7 @@ export const FollowUpThread = ({ reviewId, mainScore, reviewedAnswer, entries, a
 
       {answered.length > 0 && (
         <Typography variant="body2" sx={{ mt: 2, pt: 1.5, borderTop: `1px solid ${c.border}` }}>
-          <b>Итог по вопросу: {finalScore(mainScore, scores)}/10</b>
+          <b>Итог по вопросу: {capScore(finalScore(mainScore, scores), hints)}/10</b>
           <Box component="span" sx={{ color: c.textMuted }}>
             {' '}
             · ответ {mainScore}, {scores.length === 1 ? 'уточнение' : 'уточнения'} {scores.join(' и ')}; основной ответ весит вдвое больше

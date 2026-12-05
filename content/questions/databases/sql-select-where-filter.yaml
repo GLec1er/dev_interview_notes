@@ -8,6 +8,9 @@ question:
 - code: |
     employees(id, name, dept_id, salary, manager_id) -- manager_id ссылается на employees.id
   lang: text
+hints:
+  - "Какие строки отбирает `WHERE`, а что делает `ORDER BY` — и что нужно, чтобы при равной зарплате порядок не плавал между запусками?"
+  - "1. Условие `dept_id IN (10, 20) AND salary >= 150` — граница включена.\n2. `ORDER BY salary DESC, name` — направление для каждого ключа своё.\n3. Логический порядок `FROM → WHERE → SELECT → ORDER BY` и где виден псевдоним.\n4. Ловушка приоритета `AND`/`OR` без `IN` или скобок."
 answer:
 - p: 'Строки отбирает WHERE: `dept_id IN (10, 20) AND salary >= 150`. Порядок задаёт `ORDER BY salary DESC, name` — второй ключ нужен, чтобы при равных зарплатах результат был детерминированным. Без ORDER BY порядок строк не гарантирован вовсе.'
 - h: Разбор

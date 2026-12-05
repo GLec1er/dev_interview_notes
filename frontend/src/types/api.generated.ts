@@ -717,7 +717,7 @@ export interface paths {
         put?: never;
         /**
          * Review Answer
-         * @description Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется.
+         * @description Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6.
          */
         post: operations["review_answer_api_v1_questions__question_id__ai_review_post"];
         delete?: never;
@@ -876,7 +876,7 @@ export interface paths {
         get?: never;
         /**
          * Set Question Mastery
-         * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно.
+         * @description Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. hints — сколько подсказок взято: с двумя passed засчитывается как partial.
          */
         put: operations["set_question_mastery_api_v1_questions__question_id__mastery_put"];
         post?: never;
@@ -1260,6 +1260,12 @@ export interface components {
              * @description Ответ кандидата
              */
             answer: string;
+            /**
+             * Hints
+             * @description Сколько подсказок кандидат взял: потолок оценки 10 / 8 / 6
+             * @default 0
+             */
+            hints: number;
         };
         /** AIReviewResponse */
         AIReviewResponse: {
@@ -1272,12 +1278,23 @@ export interface components {
             follow_up: string;
             /** Gaps */
             gaps: string[];
+            /**
+             * Hints
+             * @description Сколько подсказок учтено
+             * @default 0
+             */
+            hints: number;
             /** Improved Answer */
             improved_answer: string;
             /** Mistakes */
             mistakes: string[];
             /** Model */
             model: string;
+            /**
+             * Raw Score
+             * @description Оценка модели до потолка за подсказки
+             */
+            raw_score: number;
             /**
              * Review Id
              * Format: uuid
@@ -1286,7 +1303,7 @@ export interface components {
             review_id: string;
             /**
              * Score
-             * @description Оценка 0..10
+             * @description Оценка 0..10 с учётом потолка за подсказки
              */
             score: number;
             /** Strengths */
@@ -2142,6 +2159,12 @@ export interface components {
          */
         MasteryRequest: {
             /**
+             * Hints
+             * @description Сколько подсказок взято перед оценкой: с двумя «passed» засчитывается как «partial»
+             * @default 0
+             */
+            hints: number;
+            /**
              * Level
              * @description passed | partial | failed | null
              */
@@ -2463,6 +2486,11 @@ export interface components {
             created_at?: string | null;
             difficulty: components["schemas"]["DifficultyQuestionLevel"];
             /**
+             * Hints
+             * @description Подсказки перед эталоном: с чего зайти, план ответа
+             */
+            hints?: string[];
+            /**
              * Id
              * Format: uuid
              */
@@ -2652,6 +2680,11 @@ export interface components {
             created_at?: string | null;
             difficulty: components["schemas"]["DifficultyQuestionLevel"];
             /**
+             * Hints
+             * @description Подсказки перед эталоном
+             */
+            hints?: string[];
+            /**
              * Id
              * Format: uuid
              */
@@ -2711,6 +2744,11 @@ export interface components {
             /** Created At */
             created_at?: string | null;
             difficulty: components["schemas"]["DifficultyQuestionLevel"];
+            /**
+             * Hints
+             * @description Подсказки перед эталоном: с чего зайти, план ответа
+             */
+            hints?: string[];
             /**
              * Id
              * Format: uuid

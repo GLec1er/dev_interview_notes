@@ -61,7 +61,8 @@ async def get_ai_review_status(current_user: CurrentActiveUser, session: Session
     response_model=AIReviewResponse,
     description=(
         "Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, "
-        "ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется."
+        "ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. "
+        "hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6."
     ),
     responses={
         409: {"description": "Предыдущая проверка ещё идёт"},
@@ -78,7 +79,9 @@ async def review_answer(
     session: SessionDep,
     client: AIClientDep,
 ):
-    return await ai_review.review_answer(session, client, current_user, question_id, body.answer)
+    return await ai_review.review_answer(
+        session, client, current_user, question_id, body.answer, hints=body.hints
+    )
 
 
 @router.post(

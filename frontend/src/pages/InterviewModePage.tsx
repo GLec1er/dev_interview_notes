@@ -178,6 +178,7 @@ const QuestionView = ({ question, result, onChange, followUps, timeUp = false }:
           answersFailed={card.isError}
           followUps={followUps}
           timeUp={timeUp}
+          hints={card.data?.hints ?? question.hints}
         />
       )}
     </Box>
@@ -578,7 +579,13 @@ export const InterviewFlow = ({
           </Stack>
         </Box>
         <Box sx={{ position: { md: 'sticky' }, top: { md: 88 } }}>
-          <GradeScale result={currentResult} aiAvailable={aiAvailable} build={currentTask?.mode ?? false} kind={currentTask?.kind} />
+          <GradeScale
+            result={currentResult}
+            aiAvailable={aiAvailable}
+            build={currentTask?.mode ?? false}
+            kind={currentTask?.kind}
+            hintsTotal={currentTask ? 0 : (currentQuestion.hints?.length ?? 0)}
+          />
         </Box>
       </Box>
     </Frame>

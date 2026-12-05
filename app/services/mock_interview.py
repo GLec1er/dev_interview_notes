@@ -41,7 +41,8 @@ from app.schemas.mock_interview import (
     MockReport,
     TopicScore,
 )
-from app.services.ai_review import final_score
+from app.services.ai_review import thread_score
+from app.services.hints import cap_score
 
 BEHAVIORAL = "behavioral"
 DIFFICULTIES = ("easy", "medium", "hard")
@@ -311,8 +312,8 @@ async def _topics(session: AsyncSession, ids: list[UUID]) -> dict[UUID, str]:
 
 async def _threads(
     session: AsyncSession, review_ids: list[UUID]
-) -> dict[UUID, tuple[int | None, list[FollowUpBrief]]]:
-    """Основной балл и уточнения по каждой проверке ИИ."""
+) -> dict[UUID, tuple[AIReview | None, list[FollowUpBrief]]]:
+    """Завершённая проверка ИИ (None — не завершена) и её уточнения по каждому id."""
     if not review_ids:
         return {}
     rows = (
@@ -331,7 +332,7 @@ async def _threads(
     for r in rows:
         if r.parent_id in roots and r.status in ("completed", "skipped"):
             children[r.parent_id].append(r)
-    out: dict[UUID, tuple[int | None, list[FollowUpBrief]]] = {}
+    out: dict[UUID, tuple[AIReview | None, list[FollowUpBrief]]] = {}
     for rid, root in roots.items():
         question = root.follow_up
         briefs: list[FollowUpBrief] = []
@@ -344,7 +345,7 @@ async def _threads(
                 )
             )
             question = child.follow_up
-        out[rid] = (root.score if root.status == "completed" else None, briefs)
+        out[rid] = (root if root.status == "completed" else None, briefs)
     return out
 
 
@@ -368,10 +369,12 @@ async def _questions_out(session: AsyncSession, interview: MockInterview) -> lis
     threads = await _threads(session, [r[0].review_id for r in rows if r[0].review_id])
     out: list[MockQuestionOut] = []
     for item, title, slug, difficulty, category in rows:
-        main, follow_ups = threads.get(item.review_id, (None, [])) if item.review_id else (None, [])
+        root, follow_ups = threads.get(item.review_id, (None, [])) if item.review_id else (None, [])
         self_assessed = False
-        if main is not None:
-            score: int | None = final_score(main, [f.score for f in follow_ups])
+        # балл ИИ — под потолком за подсказки, уточнения его не поднимают
+        main = cap_score(root.score or 0, root.hints or 0) if root is not None else None
+        if root is not None:
+            score: int | None = thread_score(root, [f.score for f in follow_ups])
         elif item.score is not None:
             score = item.score
         elif item.self_mark in SELF_SCORE:

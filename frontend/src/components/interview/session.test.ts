@@ -80,4 +80,12 @@ describe('interview session', () => {
     expect(hasOpenFollowUp(result)).toBe(true);
     expect(hasOpenFollowUp({ answer: 'x', review: review(8) })).toBe(false);
   });
+
+  it('keeps the final score under the hints cap: follow-ups do not lift it', () => {
+    // две подсказки: потолок 6; (2·6 + 10) / 3 = 7,33 → всё равно 6
+    const capped = { answer: 'x', review: { ...review(6), hints: 2 }, followUps: [{ question: 'a', score: 10 }] };
+    expect(scoreOf(capped)).toBe(6);
+    // уточнения опускают балл как обычно
+    expect(scoreOf({ ...capped, followUps: [{ question: 'a', score: 0 }] })).toBe(4);
+  });
 });

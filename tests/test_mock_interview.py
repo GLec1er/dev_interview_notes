@@ -413,3 +413,43 @@ async def test_finished_interview_is_frozen(user_client, session):
     assert (await user_client.post(f"{base}/extend")).status_code == 409
     again = (await user_client.get(f"{base}/report")).json()
     assert again["average"] == report["average"]
+
+
+async def test_ai_score_stays_under_the_hints_cap(user_client, session):
+    co, _, _ = await setup_company(session)
+    interview = (
+        await user_client.post(
+            f"/api/v1/companies/{co.id}/mock-interviews", json={"grade": "junior"}
+        )
+    ).json()
+    qid = interview["questions"][0]["question_id"]
+    # ответ на 10 с двумя подсказками (потолок 6) и уточнение на 10: итог всё равно 6
+    root = AIReview(
+        user_id=user_client.user.id,
+        question_id=qid,
+        model="m",
+        status="completed",
+        score=10,
+        hints=2,
+        follow_up="А если данных в 100 раз больше?",
+    )
+    session.add(root)
+    await session.flush()
+    session.add(
+        AIReview(
+            user_id=user_client.user.id,
+            question_id=qid,
+            parent_id=root.id,
+            kind="follow_up",
+            model="m",
+            status="completed",
+            score=10,
+        )
+    )
+    await session.commit()
+    r = await user_client.put(
+        f"/api/v1/mock-interviews/{interview['id']}/questions/{qid}",
+        json={"review_id": str(root.id), "answered": True},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["score"], r.json()["main_score"]) == (6, 6)

@@ -37,6 +37,7 @@ from app.schemas.ai_review import (
 )
 from app.schemas.ai_settings import is_header_safe_key
 from app.services.ai_settings import AIConfig, load_ai_config
+from app.services.hints import cap_score
 
 QUESTION_TEXT_LIMIT = 3000
 REFERENCE_TEXT_LIMIT = 8000
@@ -111,6 +112,11 @@ points, the way it should be said aloud at an interview.
 aimed at the main weakness, or, if the answer is strong, at scale, trade-offs, edge cases or \
 an alternative ("what if the data is 100x larger?", "why not a hash table?"). One sentence; \
 the candidate will answer it.
+
+If "hints_taken" is not empty, the candidate saw these hints before answering. Grade the \
+answer on its own merits, but give no credit for merely restating or paraphrasing the hints: \
+credit only what goes beyond them. The score cap for hints is applied separately, do not \
+lower the score yourself because hints were used.
 """
 
 _str_list = {"type": "array", "items": {"type": "string"}}
@@ -208,6 +214,7 @@ def build_payload(
     category: str | None,
     reference: str,
     answer: str,
+    hints: list[str] | None = None,
 ) -> dict[str, Any]:
     data = {
         "question": {
@@ -217,6 +224,7 @@ def build_payload(
             "topic": category or "",
         },
         "reference_answer": reference or "(no reference answer; rely on your own knowledge)",
+        "hints_taken": hints or [],
         "candidate_answer": answer,
     }
     return {
@@ -391,6 +399,7 @@ async def _question_data(
         "difficulty": getattr(question.difficulty, "value", question.difficulty),
         "category": question.category.name if question.category else None,
         "reference": blocks_to_text(answers[0].content, reference_limit) if answers else "",
+        "hints": list(getattr(question, "hints", None) or []),
     }
 
 
@@ -400,10 +409,12 @@ async def review_answer(
     user: User,
     question_id: UUID,
     answer: str,
+    hints: int = 0,
 ) -> AIReviewResponse:
     ai = await _usable_config(session)
     q = await _question_data(session, user, question_id, REFERENCE_TEXT_LIMIT)
-    payload = build_payload(ai, **q, answer=answer)
+    hint_texts = q.pop("hints")[:hints]
+    payload = build_payload(ai, **q, answer=answer, hints=hint_texts)
     row = await _reserve(session, user, question_id, ai)
 
     parsed, accounting = await _call_model(session, client, ai, row, payload, _ModelReview)
@@ -413,13 +424,16 @@ async def review_answer(
         row,
         status="completed",
         score=parsed.score,
+        hints=hints,
         follow_up=follow_up or None,
         **accounting,
     )
     clean = lambda items: [s.strip() for s in items if s.strip()]  # noqa: E731
     return AIReviewResponse(
         review_id=row.id,
-        score=parsed.score,
+        score=cap_score(parsed.score, hints),
+        raw_score=parsed.score,
+        hints=hints,
         summary=parsed.summary.strip(),
         strengths=clean(parsed.strengths)[:4],
         gaps=clean(parsed.gaps)[:5],
@@ -433,6 +447,16 @@ async def review_answer(
 
 
 # ==================== Уточняющие вопросы ====================
+
+
+def thread_score(root: AIReview, follow_ups: list[int]) -> int:
+    """Итог по вопросу: основной балл и уточнения, под потолком за подсказки к ответу.
+
+    Уточнения не поднимают балл выше потолка: иначе подсказки обходились бы через них.
+    """
+    hints = root.hints or 0
+    return cap_score(final_score(cap_score(root.score or 0, hints), follow_ups), hints)
+
 
 MAX_FOLLOW_UPS = 2
 FOLLOW_UP_QUESTION_LIMIT = 600
@@ -600,6 +624,7 @@ async def answer_follow_up(
     else:
         ai = await _usable_config(session)
         q = await _question_data(session, user, root.question_id, FOLLOW_UP_REFERENCE_LIMIT)
+        q.pop("hints")
         asked = [root.follow_up, *[c.follow_up for c in done]]
         turns = [{"role": "candidate", "text": body.history[0]}]
         for i, reply in enumerate([*body.history[1:], body.answer]):
@@ -638,5 +663,5 @@ async def answer_follow_up(
         comment=comment,
         next_follow_up=next_question,
         follow_ups=thread,
-        final_score=final_score(root.score or 0, [t.score for t in thread]),
+        final_score=thread_score(root, [t.score for t in thread]),
     )

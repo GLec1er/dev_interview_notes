@@ -205,6 +205,14 @@
             "minLength": 1,
             "title": "Answer",
             "type": "string"
+          },
+          "hints": {
+            "default": 0,
+            "description": "Сколько подсказок кандидат взял: потолок оценки 10 / 8 / 6",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Hints",
+            "type": "integer"
           }
         },
         "required": [
@@ -231,6 +239,12 @@
             "title": "Gaps",
             "type": "array"
           },
+          "hints": {
+            "default": 0,
+            "description": "Сколько подсказок учтено",
+            "title": "Hints",
+            "type": "integer"
+          },
           "improved_answer": {
             "title": "Improved Answer",
             "type": "string"
@@ -246,6 +260,13 @@
             "title": "Model",
             "type": "string"
           },
+          "raw_score": {
+            "description": "Оценка модели до потолка за подсказки",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Raw Score",
+            "type": "integer"
+          },
           "review_id": {
             "description": "Id проверки: по нему отвечают на уточняющий вопрос",
             "format": "uuid",
@@ -253,7 +274,7 @@
             "type": "string"
           },
           "score": {
-            "description": "Оценка 0..10",
+            "description": "Оценка 0..10 с учётом потолка за подсказки",
             "maximum": 10.0,
             "minimum": 0.0,
             "title": "Score",
@@ -278,6 +299,7 @@
         "required": [
           "review_id",
           "score",
+          "raw_score",
           "summary",
           "strengths",
           "gaps",
@@ -1887,6 +1909,14 @@
       "MasteryRequest": {
         "description": "Степень знания вопроса; ``null`` — снять отметку («не выполнял»).",
         "properties": {
+          "hints": {
+            "default": 0,
+            "description": "Сколько подсказок взято перед оценкой: с двумя «passed» засчитывается как «partial»",
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Hints",
+            "type": "integer"
+          },
           "level": {
             "anyOf": [
               {
@@ -2640,6 +2670,14 @@
           "difficulty": {
             "$ref": "#/components/schemas/DifficultyQuestionLevel"
           },
+          "hints": {
+            "description": "Подсказки перед эталоном: с чего зайти, план ответа",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3055,6 +3093,14 @@
           "difficulty": {
             "$ref": "#/components/schemas/DifficultyQuestionLevel"
           },
+          "hints": {
+            "description": "Подсказки перед эталоном",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3215,6 +3261,14 @@
           },
           "difficulty": {
             "$ref": "#/components/schemas/DifficultyQuestionLevel"
+          },
+          "hints": {
+            "description": "Подсказки перед эталоном: с чего зайти, план ответа",
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
           },
           "id": {
             "format": "uuid",
@@ -6888,7 +6942,7 @@
     },
     "/api/v1/questions/{question_id}/ai-review": {
       "post": {
-        "description": "Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется.",
+        "description": "Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6.",
         "operationId": "review_answer_api_v1_questions__question_id__ai_review_post",
         "parameters": [
           {
@@ -7599,7 +7653,7 @@
     },
     "/api/v1/questions/{question_id}/mastery": {
       "put": {
-        "description": "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно.",
+        "description": "Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. hints — сколько подсказок взято: с двумя passed засчитывается как partial.",
         "operationId": "set_question_mastery_api_v1_questions__question_id__mastery_put",
         "parameters": [
           {
