@@ -82,3 +82,20 @@ answer:
   - info: Уточняющие вопросы. Что показывает число инверсий (сколько обменов соседних элементов сделает сортировка пузырьком; мера несортированности, на ней основано расстояние Кендалла между ранжированиями). Как посчитать «значимые» инверсии a[i] > 2·a[j] (отдельный проход двумя указателями перед слиянием, потому что условие подсчёта уже не совпадает с условием слияния). Как обойтись без рекурсии (восходящая сортировка слиянием по блокам 1, 2, 4, …).
 sources:
   - https://algs4.cs.princeton.edu/code/edu/princeton/cs/algs4/Inversions.java.html
+practice:
+  entry: count_inversions
+  starter: |
+    def count_inversions(values):
+        """Число пар i < j с values[i] > values[j], быстрее O(n²)."""
+        pass
+  solution: |
+    def count_inversions(values):
+        return sum(1 for i in range(len(values)) for j in range(i + 1, len(values)) if values[i] > values[j])
+  cases:
+  - {args: [[2, 4, 1, 3, 5]], expected: 3, example: true}
+  - {args: [[5, 4, 3, 2, 1]], expected: 10, example: true}
+  - {args: [[1, 1, 1]], expected: 0}
+  - {args: [[]], expected: 0}
+  - {args: [[3, 1, 2, 1]], expected: 4}
+  - {args: [[5, 6, 5, 6, 2]], expected: 5}
+  - {args: [[4, 1, 4, 0, 4, 5, 1, 3]], expected: 12}

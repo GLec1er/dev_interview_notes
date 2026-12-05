@@ -84,3 +84,21 @@ answer:
 sources:
   - https://leetcode.com/problems/permutations/
   - https://docs.python.org/3/library/itertools.html#itertools.permutations
+practice:
+  entry: permute
+  compare: unordered
+  starter: |
+    def permute(nums):
+        """Все перестановки различных чисел; порядок перестановок не важен."""
+        pass
+  solution: |
+    from itertools import permutations
+
+
+    def permute(nums):
+        return [list(p) for p in permutations(nums)]
+  cases:
+  - {args: [[1, 2, 3]], expected: [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]], example: true}
+  - {args: [[0, 1]], expected: [[0, 1], [1, 0]], example: true}
+  - {args: [[1]], expected: [[1]]}
+  - {args: [[5, 4, 6, 2]], expected: [[5, 4, 6, 2], [5, 4, 2, 6], [5, 6, 4, 2], [5, 6, 2, 4], [5, 2, 4, 6], [5, 2, 6, 4], [4, 5, 6, 2], [4, 5, 2, 6], [4, 6, 5, 2], [4, 6, 2, 5], [4, 2, 5, 6], [4, 2, 6, 5], [6, 5, 4, 2], [6, 5, 2, 4], [6, 4, 5, 2], [6, 4, 2, 5], [6, 2, 5, 4], [6, 2, 4, 5], [2, 5, 4, 6], [2, 5, 6, 4], [2, 4, 5, 6], [2, 4, 6, 5], [2, 6, 5, 4], [2, 6, 4, 5]]}
