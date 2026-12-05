@@ -66,10 +66,14 @@ export const useAIReviewStatus = () =>
     queryFn: async ({ signal }): Promise<AIReviewStatus> => (await api.get<AIReviewStatus>('/me/ai-review/status', { signal })).data,
   });
 
+/** Ключ мутаций, которые ждут ИИ: таймер собеседования на это время останавливается. */
+export const AI_MUTATION_KEY = ['ai'] as const;
+
 /** ИИ-оценка ответа. Модель думает до ~45 с, поэтому таймаут больше общего. */
 export const useAIReview = () => {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: AI_MUTATION_KEY,
     /** hints — сколько подсказок взято: модель видит их, балл ограничен 10 / 8 / 6. */
     mutationFn: async ({ questionId, answer, hints = 0 }: { questionId: string; answer: string; hints?: number }): Promise<AIReview> =>
       (await api.post<AIReview>(`/questions/${questionId}/ai-review`, hints ? { answer, hints } : { answer }, { timeout: 70_000 })).data,
@@ -85,6 +89,7 @@ export const useAIReview = () => {
  */
 export const useFollowUpAnswer = () =>
   useMutation({
+    mutationKey: AI_MUTATION_KEY,
     mutationFn: async ({ reviewId, answer, history }: { reviewId: string; answer: string | null; history: string[] }): Promise<FollowUpReply> =>
       (await api.post<FollowUpReply>(`/ai-reviews/${reviewId}/follow-up`, { answer, history }, { timeout: 70_000 })).data,
   });

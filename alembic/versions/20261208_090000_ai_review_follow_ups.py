@@ -1,7 +1,7 @@
 """ai_reviews: уточняющие вопросы (parent_id, kind, follow_up, hints)
 
 Revision ID: e1a8c4d72b16
-Revises: e1f4b7c93a26
+Revises: e1a4b7c92d36
 Create Date: 2026-12-08 09:00:00
 
 Уточняющие вопросы интервьюера после ИИ-проверки. Ответ на уточнение — дочерняя строка
@@ -18,7 +18,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "e1a8c4d72b16"
-down_revision: Union[str, Sequence[str], None] = "e1f4b7c93a26"
+down_revision: Union[str, Sequence[str], None] = "e1a4b7c92d36"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
