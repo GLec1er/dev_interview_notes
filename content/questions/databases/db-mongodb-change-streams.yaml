@@ -1,0 +1,58 @@
+slug: db-mongodb-change-streams
+title: "Что такое change streams в MongoDB и как на них строить обработку событий?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "Как подписаться на изменения данных в MongoDB? Как устроены change streams, как продолжить чтение после падения потребителя и чем это лучше периодического опроса коллекции?"
+hints:
+  - "Все изменения на replica set уже где-то записываются по порядку, чтобы их могли повторить secondary. Подумай, как приложению читать тот же поток и не потерять место после перезапуска."
+  - "1. Источник: oplog, поэтому нужен replica set или шардированный кластер.\n2. Подписка: watch на коллекцию, базу или кластер, фильтрация pipeline, fullDocument и pre-images.\n3. Resume token: где хранить и что будет, если oplog уже перезаписан.\n4. Гарантии: at-least-once, идемпотентный потребитель, outbox, сравнение с polling и Debezium."
+answer:
+  - p: "Change streams — API подписки на изменения в коллекции, базе или всём кластере. Под капотом это чтение **oplog**, поэтому они работают только на replica set или шардированном кластере. Каждое событие (`insert`, `update`, `replace`, `delete` и др.) несёт **resume token**: потребитель сохраняет его и после перезапуска продолжает с того же места. По умолчанию события содержат только подтверждённые большинством изменения, так что откаченная запись в поток не попадёт. Доставка — at-least-once, поэтому обработчик должен быть идемпотентным."
+  - h: "Как это работает"
+  - diagram: |
+      flowchart TB
+        W["Запись в orders"] --> P["Primary: применение + oplog"]
+        P --> S["Secondary: репликация oplog"]
+        P --> CS["Change stream: события<br/>majority-committed"]
+        CS --> C["Потребитель"]
+        C --> T["Хранилище resume token"]
+    caption: "Change stream читает тот же oplog, что и реплики."
+  - p: "Подписку открывают методом `watch()` и могут сразу отфильтровать события aggregation pipeline из ограниченного набора стадий (`$match`, `$project`, `$addFields` и др.). Для `update` по умолчанию приходит только дельта (`updateDescription`: изменённые и удалённые поля). Полный документ можно запросить:\n- `fullDocument: \"updateLookup\"` — сервер дочитывает **текущую** версию документа; она может оказаться новее события, если документ успели изменить ещё раз;\n- `fullDocument: \"whenAvailable\"` / `\"required\"` и `fullDocumentBeforeChange` — post- и pre-images (MongoDB 6.0+), сохранённые на момент изменения; их включают на коллекции через `changeStreamPreAndPostImages`."
+  - h: "Пример потребителя"
+  - code: |
+      from pymongo import MongoClient
+
+      client = MongoClient("mongodb://db1,db2,db3/?replicaSet=rs0")
+      orders, state = client.shop.orders, client.shop.consumer_state
+
+      saved = state.find_one({"_id": "order-events"})
+      token = saved["token"] if saved else None
+      pipeline = [{"$match": {"operationType": {"$in": ["insert", "update"]}}}]
+
+      with orders.watch(pipeline, full_document="updateLookup",
+                        resume_after=token) as stream:
+          for event in stream:
+              handle(event)  # идемпотентно: по event["_id"] или ключу документа
+              state.update_one({"_id": "order-events"},
+                               {"$set": {"token": event["_id"]}}, upsert=True)
+    lang: python
+  - p: "Порядок «обработать, затем сохранить token» даёт at-least-once: если процесс упадёт между двумя шагами, событие придёт повторно. Обратный порядок даёт at-most-once и потерю событий. Поэтому обработчик проверяет, не применено ли событие (уникальный ключ, `upsert`, версия документа), или сохраняет token и результат в одной транзакции, если результат пишется в ту же MongoDB."
+  - h: "Сравнение с другими способами"
+  - p: |-
+      | Способ | Задержка | Видит удаления | Нагрузка | Минусы |
+      |---|---|---|---|---|
+      | Polling по `updatedAt` | интервал опроса | нет | запросы к коллекции | пропуски при одинаковом времени |
+      | Change streams | доли секунды | да | чтение oplog | окно oplog, нужен свой потребитель |
+      | Debezium (CDC) | доли секунды | да | чтение oplog | Kafka и Connect в инфраструктуре |
+  - p: "Polling прост, но не видит удаления, пропускает записи с одинаковой меткой времени и нагружает базу. Debezium MongoDB connector сам читает change streams и складывает события в Kafka — удобно, когда событиями пользуются несколько систем. Свой потребитель на change streams хорош для точечных задач: инвалидация кеша, синхронизация в Elasticsearch, отправка уведомлений."
+  - h: "Outbox-паттерн"
+  - p: "Чтобы атомарно изменить данные и опубликовать событие для других сервисов, сервис в одной транзакции (или одном документе) пишет изменение и запись в коллекцию `outbox`. Change stream на `outbox` публикует события в брокер. Так не бывает ситуации «данные сохранили, а событие потеряли» или наоборот, как при отдельном вызове брокера после записи в базу."
+  - warning: "Подводные камни: если потребитель стоял дольше, чем хранит oplog, resume token указывает на уже перезаписанную позицию и возобновить поток нельзя (`ChangeStreamHistoryLost`) — нужна полная пересинхронизация, а окно oplog надо мониторить; `updateLookup` возвращает не версию на момент события, а текущую; событие `invalidate` (drop или rename коллекции) закрывает поток; каждый открытый поток — курсор на сервере, тысячи потоков (по одному на пользователя) нагружают кластер — лучше один поток с маршрутизацией в приложении. На шардированном кластере mongos сливает события всех шардов по времени кластера, и медленный шард задерживает весь поток."
+  - info: "Что ещё спросят на собеседовании:\n- Чем `resumeAfter` отличается от `startAfter` и `startAtOperationTime`?\n- Как масштабировать обработку, если одного потребителя не хватает (разделение по ключу документа, публикация в Kafka)?\n- Как события транзакции попадают в поток (после commit, с общим `txnNumber` и `lsid`)?\n- Почему для синхронизации в поисковый индекс нужна идемпотентность и версия документа?"
+sources:
+  - https://www.mongodb.com/docs/manual/changeStreams/
+  - https://www.mongodb.com/docs/manual/reference/change-events/
+  - https://www.mongodb.com/docs/manual/changeStreams/#resume-a-change-stream
+  - https://debezium.io/documentation/reference/stable/connectors/mongodb.html

@@ -1,0 +1,60 @@
+slug: db-mongodb-write-read-concern
+title: "Что такое write concern, read concern и read preference в MongoDB?"
+category: databases
+difficulty: hard
+companies: []
+question:
+  - p: "Объясните write concern, read concern и read preference в MongoDB. Какие комбинации гарантируют, что пользователь увидит свою только что сделанную запись, и чем приходится платить?"
+hints:
+  - "Это три независимые ручки: когда запись считается сделанной, какие данные разрешено вернуть при чтении и с какого узла читать. Подумай, что сломается при failover в каждом случае."
+  - "1. Write concern: w (1, majority, число), j, wtimeout — что значит подтверждение.\n2. Read concern: local, majority, linearizable, snapshot — что может «откатиться».\n3. Read preference: primary, secondary, nearest — откуда читать и почему это про задержку и свежесть.\n4. Read-your-writes: majority + majority + causal consistency session, цена в задержке."
+answer:
+  - p: "**Write concern** задаёт, когда сервер подтверждает запись: после применения на primary (`w: 1`), на большинстве узлов (`w: \"majority\"`) и с записью в журнал (`j: true`). **Read concern** задаёт, какие данные чтение вправе вернуть: любые применённые на узле (`local`) или только подтверждённые большинством, которые не откатятся (`majority`). **Read preference** выбирает узел для чтения: primary, secondary или ближайший. Гарантия «прочитать свою запись» с любого узла получается сочетанием `w: \"majority\"`, `readConcern: \"majority\"` и **causally consistent session**; цена — задержка на репликацию."
+  - h: "Write concern"
+  - p: "- `w: 0` — клиент не ждёт ответа вообще; ошибки не узнает.\n- `w: 1` — запись применена на primary. Быстро, но при падении primary до репликации запись откатится (rollback), хотя клиент получил успех.\n- `w: \"majority\"` — запись есть на большинстве голосующих узлов и переживёт выборы. С MongoDB 5.0 это **умолчание**.\n- `j: true` — запись попала в журнал на диске на подтвердивших узлах (для majority журналирование включено по умолчанию).\n- `wtimeout` — сколько ждать подтверждения. Ошибка по таймауту **не** откатывает запись: она уже применена на primary и, скорее всего, доедет до остальных — повтор должен быть идемпотентным."
+  - h: "Read concern"
+  - p: |-
+      | Read concern | Что возвращает | Может откатиться? | Цена |
+      |---|---|---|---|
+      | `local` | данные узла как есть | да | минимальная |
+      | `available` | как local, на шардах без проверок | да | минимальная |
+      | `majority` | подтверждённые большинством | нет | читает чуть устаревший снимок |
+      | `linearizable` | majority + свежайшее на момент запроса | нет | только primary, медленно |
+      | `snapshot` | один снимок на всю операцию/транзакцию | нет | транзакции и снимки |
+  - p: "`majority` не ждёт репликации: каждый узел хранит снимок «подтверждённой большинством точки» и читает из него, поэтому такое чтение может не увидеть самую свежую запись даже на primary. `linearizable` гарантирует, что чтение увидит все записи, подтверждённые до его начала: primary перед ответом проверяет через большинство, что он всё ещё primary. Это единственный режим, защищающий от чтения со «старого» primary в момент сетевого разделения, но он работает только для запросов по одному документу и стоит сетевого круга."
+  - h: "Read preference"
+  - p: "`primary` (умолчание) — всегда актуальные данные, вся нагрузка на один узел. `primaryPreferred` — primary, а при его недоступности secondary. `secondary` и `secondaryPreferred` разгружают primary, но читают с задержкой репликации. `nearest` — узел с минимальной сетевой задержкой, удобен для гео-распределённых кластеров. `maxStalenessSeconds` отсекает слишком отставшие secondary, а теги (`{ dc: \"eu\" }`) направляют чтение в нужный ДЦ."
+  - h: "Read-your-writes: какие комбинации работают"
+  - p: |-
+      | Запись | Чтение | Откуда | Своя запись видна? |
+      |---|---|---|---|
+      | `w: 1` | `local` | primary | да, пока нет failover |
+      | `w: 1` | `local` | secondary | не гарантировано |
+      | `majority` | `majority` | primary | да, кроме гонки при failover |
+      | `majority` | `majority` в causal-сессии | любой узел | да |
+      | `majority` | `linearizable` | primary | да, строго |
+  - p: "**Causal consistency** — режим клиентской сессии: каждый ответ сервера несёт `operationTime` и `clusterTime`, драйвер передаёт их в следующем запросе как `afterClusterTime`, и узел-получатель ждёт, пока не догонит эту точку, прежде чем ответить. Так чтение с secondary после записи в той же сессии гарантированно её увидит. Гарантии полные только при `w: \"majority\"` и `readConcern: \"majority\"`."
+  - code: |
+      from pymongo import MongoClient, ReadPreference
+      from pymongo.read_concern import ReadConcern
+      from pymongo.write_concern import WriteConcern
+
+      client = MongoClient("mongodb://db1,db2,db3/?replicaSet=rs0")
+      orders = client.shop.get_collection(
+          "orders",
+          write_concern=WriteConcern(w="majority", wtimeout=5000),
+          read_concern=ReadConcern("majority"),
+          read_preference=ReadPreference.SECONDARY_PREFERRED,
+      )
+      with client.start_session(causal_consistency=True) as s:
+          orders.insert_one({"_id": 1001, "status": "new"}, session=s)
+          # чтение может уйти на secondary, но дождётся записи 1001
+          print(orders.find_one({"_id": 1001}, session=s))
+    lang: python
+  - warning: "Подводные камни: `w: 1` с чтением с secondary — классический источник «пропавших» только что созданных объектов; таймаут `wtimeout` — не откат, а неизвестность; `w` с числом узлов (`w: 3`) блокирует запись, если один из трёх недоступен; при arbiter в наборе `majority`-записи перестают подтверждаться после потери одного узла с данными; causal consistency работает только внутри одной сессии — между разными процессами или пользователями её нужно передавать вручную (`advance_cluster_time`/`advance_operation_time`). Настройки по умолчанию задаются на уровне кластера (`setDefaultRWConcern`), клиента, базы, коллекции и отдельной операции — проверяйте, какая из них сработала."
+  - info: "Что ещё спросят на собеседовании:\n- Почему `readConcern: \"majority\"` на primary может вернуть данные старше последней записи?\n- Как эти настройки соотносятся с CAP и PACELC: где здесь выбор между задержкой и согласованностью?\n- Как ведут себя write concern и read concern внутри транзакции (задаются на уровне транзакции, а не операций)?\n- Зачем читать с secondary, если primary справляется?"
+sources:
+  - https://www.mongodb.com/docs/manual/reference/write-concern/
+  - https://www.mongodb.com/docs/manual/reference/read-concern/
+  - https://www.mongodb.com/docs/manual/core/read-preference/
+  - https://www.mongodb.com/docs/manual/core/causal-consistency-read-write-concerns/

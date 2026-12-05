@@ -1,0 +1,90 @@
+slug: db-clickhouse-replacing-mergetree
+title: "Как ReplacingMergeTree убирает дубли и почему не сразу?"
+category: databases
+difficulty: medium
+companies: []
+question:
+  - p: "В ClickHouse хранится текущее состояние пользователей: при каждом изменении профиля приложение вставляет новую строку с бо́льшей версией. Как сделать, чтобы запросы видели только последнюю версию? Как работает ReplacingMergeTree, почему дубли видны после вставки и какими тремя способами получить актуальное состояние?"
+hints:
+  - "Вспомни, в какой момент ClickHouse вообще трогает уже записанные данные. Если дедупликация привязана к этому моменту, когда она случится и кто это гарантирует?"
+  - "1. ReplacingMergeTree(ver, is_deleted): что считается дублем (ключ ORDER BY) и какая строка остаётся.\n2. Дедупликация происходит только при фоновом слиянии и только внутри партиции — eventual.\n3. Три способа прочитать актуальное: FINAL, argMax с GROUP BY, LIMIT 1 BY — и их цена.\n4. Удаления через is_deleted и подводные камни."
+answer:
+  - p: "ReplacingMergeTree при **фоновом слиянии** parts оставляет из строк с одинаковым ключом `ORDER BY` одну — с максимальной версией `ver` (без `ver` — последнюю вставленную). Слияние происходит когда-нибудь и только внутри одной партиции, поэтому дубли видны сразу после вставки и могут жить долго: дедупликация **в конечном счёте** (eventual), а не гарантия. Запросы, которым нужна точная картина, дедуплицируют при чтении: модификатором `FINAL`, агрегатом `argMax` или `LIMIT 1 BY`."
+  - h: "Таблица и как она выглядит до и после слияния"
+  - code: |
+      CREATE TABLE user_state
+      (
+          user_id    UInt64,
+          plan       LowCardinality(String),
+          email      String,
+          version    UInt64,  -- например, timestamp изменения в мс
+          is_deleted UInt8
+      )
+      ENGINE = ReplacingMergeTree(version, is_deleted)
+      ORDER BY user_id;
+    lang: sql
+  - p: |-
+      Три вставки по пользователю 1 попали в разные parts. Пока слияния не было, обычный `SELECT` вернёт все три строки:
+
+      | Момент | user_id | plan | version | Что видит SELECT |
+      |---|---|---|---|---|
+      | до слияния | 1 | free | 1 | все 3 строки |
+      | до слияния | 1 | trial | 2 | все 3 строки |
+      | до слияния | 1 | pro | 3 | все 3 строки |
+      | после слияния | 1 | pro | 3 | одна строка |
+  - h: "Три способа получить актуальное состояние"
+  - code: |
+      -- 1. FINAL: слияние «на лету» при чтении
+      SELECT user_id, plan, email
+      FROM user_state FINAL
+      WHERE user_id IN (1, 2, 3);
+
+      -- 2. argMax: значение колонки из строки с максимальной версией
+      SELECT
+          user_id,
+          argMax(plan, version)  AS plan,
+          argMax(email, version) AS email
+      FROM user_state
+      GROUP BY user_id
+      HAVING argMax(is_deleted, version) = 0;
+
+      -- 3. LIMIT 1 BY: первая строка в каждой группе после сортировки
+      SELECT user_id, plan, email
+      FROM user_state
+      ORDER BY user_id, version DESC
+      LIMIT 1 BY user_id;
+    lang: sql
+  - p: |-
+      | Способ | Плюсы | Минусы |
+      |---|---|---|
+      | `FINAL` | короткий запрос, учитывает `is_deleted` | дороже обычного чтения, сливает parts при каждом запросе |
+      | `argMax` + `GROUP BY` | работает везде, легко комбинировать с агрегатами | надо писать `argMax` на каждую колонку, память на GROUP BY |
+      | `LIMIT 1 BY` | читается как «последняя версия» | сортировка всего набора, плохо на больших объёмах |
+
+      В свежих версиях ClickHouse `FINAL` заметно ускорили (параллельная обработка, слияние только пересекающихся диапазонов ключа), и для таблиц с умеренным числом parts это часто самый практичный вариант. Важно сначала отфильтровать данные по ключу или партиции: `FINAL` по всей таблице на миллиардах строк по-прежнему дорог.
+  - h: "Тот же приём в PostgreSQL"
+  - p: "В строковой OLTP-базе «последняя версия строки» делается запросом с `DISTINCT ON`; полезно уметь сравнить на собеседовании:"
+  - code: |
+      CREATE TEMP TABLE user_state (user_id int, plan text, email text, version bigint);
+      INSERT INTO user_state VALUES
+        (1, 'free',  'a@x.io',   1),
+        (1, 'pro',   'a@x.io',   3),
+        (1, 'trial', 'a@x.io',   2),
+        (2, 'free',  'b@x.io',   1),
+        (3, 'pro',   'c@x.io',   5),
+        (3, 'free',  'c@new.io', 7);
+      -- последняя версия каждого пользователя
+      SELECT DISTINCT ON (user_id) user_id, plan, email
+      FROM user_state
+      ORDER BY user_id, version DESC;
+    lang: sql
+    runnable: true
+    expect: "1|pro|a@x.io\n2|free|b@x.io\n3|free|c@new.io"
+  - p: "В PostgreSQL, впрочем, обычно просто делают `UPDATE` или `INSERT ... ON CONFLICT DO UPDATE` — версия в одной строке. В ClickHouse точечный `UPDATE` дорог, поэтому изменяемое состояние моделируют вставкой новых версий."
+  - warning: "Подводные камни:\n- Дублем считаются строки с одинаковым **ключом сортировки** (`ORDER BY`), а не `PRIMARY KEY`, и только **внутри одной партиции**. Если партиция зависит от изменяемого поля (например, от даты обновления), версии одной записи попадут в разные партиции и никогда не схлопнутся.\n- `OPTIMIZE TABLE ... FINAL` по расписанию «для чистоты» перезаписывает всю таблицу; это аварийный инструмент, а не способ дедупликации.\n- Без колонки версии при равных ключах остаётся последняя вставленная строка, а порядок вставок при ретраях и параллельной загрузке не гарантирован — версию лучше задавать явно.\n- `count()` без `FINAL` по такой таблице завышен."
+  - info: "Что ещё спросят на собеседовании:\n- Чем ReplacingMergeTree отличается от CollapsingMergeTree и когда нужен второй?\n- Как удалить запись через `is_deleted` и почему строка-«надгробие» физически может оставаться?\n- Как сделать дедупликацию повторных вставок одной и той же пачки (insert deduplication по блокам в Replicated-таблицах)?\n- Почему CDC из PostgreSQL в ClickHouse (Debezium, PeerDB) обычно пишет именно в ReplacingMergeTree?"
+sources:
+  - https://clickhouse.com/docs/en/engines/table-engines/mergetree-family/replacingmergetree
+  - https://clickhouse.com/docs/en/guides/replacing-merge-tree
+  - https://clickhouse.com/docs/en/sql-reference/statements/select/from#final-modifier
+  - https://clickhouse.com/docs/en/sql-reference/aggregate-functions/reference/argmax
