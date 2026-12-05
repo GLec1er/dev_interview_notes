@@ -1,7 +1,7 @@
 """jobs stage 2: signals, letters, searches, preferences
 
 Revision ID: c4e8a2f61b73
-Revises: b7c3e9a1d540
+Revises: c4e8a2f17b93
 Create Date: 2026-12-11 09:00:00
 
 Этап 2 раздела «Вакансии» (docs/superpowers/plans/2026-12-05-interviewbox-jobs-autoapply.md):
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'c4e8a2f61b73'
-down_revision: Union[str, Sequence[str], None] = 'b7c3e9a1d540'
+down_revision: Union[str, Sequence[str], None] = 'c4e8a2f17b93'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
