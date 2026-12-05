@@ -1,0 +1,142 @@
+slug: python-coverage-meaning
+title: "Что на самом деле показывает покрытие кода тестами?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "У проекта 95% покрытия по отчёту pytest-cov. Значит ли это, что код хорошо протестирован? Чем покрытие строк отличается от покрытия ветвлений и как ещё можно оценить качество тестов?"
+hints:
+  - "Покрытие записывает, какой код выполнился во время тестов. А что именно тесты при этом проверили, оно знает?"
+  - "1. Как coverage.py собирает данные и что считается «покрытой» строкой.\n2. Покрытие строк против покрытия ветвлений: пример с `if` без `else`.\n3. Почему 100% не значит «без багов»: тесты без проверок.\n4. Как пользоваться метрикой: порог в CI, исключения, мутационное тестирование."
+answer:
+  - p: "Покрытие показывает, какой код **выполнился** во время тестов, и ничего не говорит о том, что тесты что-то **проверили**. Тест без единого `assert` даёт такое же покрытие, как тщательный. Покрытие строк считает выполненные строки, покрытие ветвлений (`--branch`) ещё и проверяет, что каждое условие сработало в обе стороны. Полезнее всего метрика в обратную сторону: непокрытый код точно не протестирован, и отчёт показывает, где тестов нет. Качество самих проверок оценивает мутационное тестирование."
+  - h: "Как считается покрытие"
+  - p: "coverage.py (и обёртка pytest-cov) ставит трассировщик (`sys.settrace`, а на 3.12+ может использовать более быстрый `sys.monitoring`) и записывает номера выполненных строк, а в режиме ветвлений ещё и переходы между ними: пары «из строки A в строку B». Потом сравнивает их с тем, что можно было выполнить по анализу исходника. Пример ниже делает то же самое вручную для одной функции."
+  - code: |
+      import sys
+
+      def discount(price, is_vip):
+          total = price
+          if is_vip:
+              total = price * 0.9
+          return total
+
+      def run_traced(func, *args):
+          """Мини-coverage: какие строки и переходы между ними выполнились."""
+          code, first = func.__code__, func.__code__.co_firstlineno
+          arcs, prev = set(), None
+
+          def tracer(frame, event, arg):
+              nonlocal prev
+              if frame.f_code is not code:
+                  return None
+              if event == "line":
+                  line = frame.f_lineno - first  # номер строки внутри функции
+                  if prev is not None:
+                      arcs.add((prev, line))
+                  prev = line
+              return tracer
+
+          sys.settrace(tracer)
+          try:
+              func(*args)
+          finally:
+              sys.settrace(None)
+          return arcs
+
+      def lines(arcs):
+          return {line for arc in arcs for line in arc}
+
+      only_vip = run_traced(discount, 100, True)  # единственный тест
+      all_arcs = only_vip | run_traced(discount, 100, False)
+
+      print("строки:", f"{len(lines(only_vip))}/{len(lines(all_arcs))}")
+      print("переходы:", f"{len(only_vip)}/{len(all_arcs)}")
+      print("не пройден переход:", sorted(all_arcs - only_vip))
+    lang: python
+    runnable: true
+    expect: |
+      строки: 4/4
+      переходы: 3/4
+      не пройден переход: [(2, 4)]
+  - p: "Один тест с `is_vip=True` выполнил все строки: покрытие строк 100%. Но переход из `if` (строка 2) сразу к `return` (строка 4), то есть случай обычного клиента, не проверен ни разу. Покрытие ветвлений это видит и показывает в отчёте как `2->4` в колонке пропущенного."
+  - p: |
+      Что измеряет каждая метрика:
+
+      | Метрика | Что видит | Что пропускает |
+      |---|---|---|
+      | строки | невыполненный код | непройденные ветки |
+      | ветвления | условия в одну сторону | слабые проверки |
+      | мутации | тесты без нужных assert | дорого считать |
+  - h: "Почему 100% не гарантия"
+  - p: "Мутационное тестирование (mutmut, cosmic-ray) вносит в код маленькие ошибки: меняет `0.9` на `1.0`, `<` на `<=`, `if x` на `if not x`. Если после мутации тесты всё равно зелёные, мутант «выжил», и это место проверено плохо, каким бы ни было покрытие. Демонстрация на той же функции:"
+  - code: |
+      SRC = """
+      def discount(price, is_vip):
+          total = price
+          if is_vip:
+              total = price * 0.9
+          return total
+      """
+
+      MUTANTS = {
+          "0.9 -> 1.0": ("0.9", "1.0"),
+          "if -> if not": ("if is_vip", "if not is_vip"),
+      }
+
+      def weak_suite(discount):  # 100% строк, но ничего не проверяет
+          discount(100, True)
+
+      def strong_suite(discount):
+          assert discount(100, True) == 90
+          assert discount(100, False) == 100
+
+      for name, (old, new) in MUTANTS.items():
+          ns = {}
+          exec(SRC.replace(old, new), ns)
+          verdicts = []
+          for suite in (weak_suite, strong_suite):
+              try:
+                  suite(ns["discount"])
+                  verdicts.append("выжил")
+              except AssertionError:
+                  verdicts.append("убит")
+          print(f"{name}: слабые тесты — {verdicts[0]}, сильные — {verdicts[1]}")
+    lang: python
+    runnable: true
+    expect: |
+      0.9 -> 1.0: слабые тесты — выжил, сильные — убит
+      if -> if not: слабые тесты — выжил, сильные — убит
+  - h: "Как пользоваться в проекте"
+  - code: |
+      # разово
+      coverage run --branch -m pytest
+      coverage report -m          # колонка Missing: номера строк и переходы 12->15
+      coverage html               # htmlcov/index.html с подсветкой
+
+      # через pytest-cov, в CI
+      pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=85
+    lang: bash
+  - code: |
+      [tool.coverage.run]
+      branch = true
+      source = ["app"]
+
+      [tool.coverage.report]
+      fail_under = 85
+      show_missing = true
+      exclude_also = [
+          "if TYPE_CHECKING:",
+          "raise NotImplementedError",
+      ]
+    lang: text
+  - p: "- `--cov-fail-under` (или `fail_under`) роняет CI, если покрытие упало ниже порога: это защита от того, что новый код приходит совсем без тестов.\n- `# pragma: no cover` и `exclude_also` исключают код, который тестировать бессмысленно (отладочные ветки, `if TYPE_CHECKING:`, абстрактные заглушки).\n- Полезнее общего процента покрытие изменённых строк в pull request (diff-cover и аналоги): оно отвечает на вопрос «протестирован ли новый код».\n- Строки `def` и `class`, а также код уровня модуля выполняются при импорте, поэтому считаются покрытыми, даже если ни один тест не вызвал функцию: процент немного льстит."
+  - warning: "Когда процент покрытия становится целью (KPI команды или жёсткий порог 100%), появляются тесты, которые вызывают код и ничего не проверяют, и злоупотребление `pragma: no cover`. Метрика растёт, а уверенности не прибавляется. Порог ставят на уровне, который защищает от совсем непокрытого кода, а на ревью смотрят на содержание проверок."
+  - warning: "Без `--branch` отчёт показывает только строки и пропускает непроверенные ветки `if` без `else`, однострочные условия вроде `x = a if cond else b` и ранние `return`. Включайте покрытие ветвлений сразу, иначе процент выглядит лучше, чем есть. Код, выполненный в подпроцессах (`multiprocessing`, `subprocess`), по умолчанию не учитывается вовсе и требует отдельной настройки."
+  - info: "Уточняющие вопросы: какой порог покрытия разумен и почему не 100%; как найти тесты без проверок (мутационное тестирование, ревью); что такое покрытие ветвлений на примере `if` без `else`; как не учитывать в покрытии код, который тестировать не нужно."
+sources:
+  - https://coverage.readthedocs.io/en/latest/branch.html
+  - https://coverage.readthedocs.io/en/latest/excluding.html
+  - https://coverage.readthedocs.io/en/latest/config.html
+  - https://pytest-cov.readthedocs.io/en/latest/
+  - https://mutmut.readthedocs.io/

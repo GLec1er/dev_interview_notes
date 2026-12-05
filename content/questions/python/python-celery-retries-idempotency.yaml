@@ -1,0 +1,139 @@
+slug: python-celery-retries-idempotency
+title: "Как делать ретраи задач Celery с backoff и почему задачи должны быть идемпотентными?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Задача Celery вызывает внешний платёжный API, который иногда отвечает таймаутом. Как настроить повторы с backoff, какие ошибки стоит повторять и как не списать деньги дважды?"
+hints:
+  - "Если задача упала после того, как платёж уже прошёл, но до записи в базу, что увидит повторная попытка?"
+  - "1. `self.retry` и `autoretry_for`: как задача ставит себя в очередь снова, `max_retries`.\n2. Экспоненциальный backoff и jitter: зачем рандомизировать паузу.\n3. Какие ошибки повторять, а какие нет.\n4. Идемпотентность: ключ, upsert, проверка статуса, `on_commit`."
+answer:
+  - p: "Ретрай в Celery — это новое сообщение с той же задачей и задержкой (`countdown`). Его ставят вручную через `self.retry(exc=..., countdown=...)` в задаче с `bind=True` или декларативно через `autoretry_for` с `retry_backoff=True`: задержка растёт как 1, 2, 4, 8... секунд до `retry_backoff_max` (600), а `retry_jitter` (включён по умолчанию) берёт случайное значение от нуля до этого потолка. Повторять стоит только временные ошибки. А поскольку ретраи, поздний ack и повторная доставка делают выполнение at-least-once, задача должна давать тот же результат при повторном запуске: это идемпотентность."
+  - h: "Два способа"
+  - code: |
+      import requests
+      from celery import shared_task
+
+
+      class PermanentError(Exception):
+          """4xx, невалидные данные: повтор не поможет."""
+
+
+      @shared_task(
+          bind=True,
+          autoretry_for=(requests.ConnectionError, requests.Timeout),
+          retry_backoff=True,  # 1, 2, 4, 8... секунд
+          retry_backoff_max=300,
+          retry_jitter=True,  # по умолчанию True
+          max_retries=5,
+      )
+      def charge_order(self, order_id: int):
+          order = Order.objects.get(pk=order_id)  # свежие данные, а не снимок
+          if order.status == "paid":
+              return "already paid"  # повторная доставка: ничего не делаем
+          resp = requests.post(
+              PAY_URL,
+              json={"order": order_id, "amount": str(order.amount)},
+              headers={"Idempotency-Key": f"order-{order_id}"},
+              timeout=10,
+          )
+          if resp.status_code == 429:
+              delay = int(resp.headers.get("Retry-After", 30))
+              raise self.retry(countdown=delay)  # ручной ретрай
+          if 400 <= resp.status_code < 500:
+              raise PermanentError(resp.text)  # не входит в autoretry_for
+          resp.raise_for_status()
+          Order.objects.filter(pk=order_id).update(status="paid")
+    lang: python
+  - p: "`self.retry()` бросает исключение `Retry`, поэтому код после него не выполняется, а `raise` перед вызовом просто делает это явным. Когда попытки кончились, Celery поднимает исходное исключение (если его передали в `exc`) или `MaxRetriesExceededError`, и задача уходит в `FAILURE`. По умолчанию `max_retries=3`, а пауза ручного ретрая без `countdown` равна `default_retry_delay`, трём минутам."
+  - h: "Что повторять"
+  - diagram: |
+      flowchart TB
+        E["Исключение в задаче"] --> T{"Временная?"}
+        T -->|"нет: 4xx, баг,<br/>невалидные данные"| F["FAILURE, алерт,<br/>разбор вручную"]
+        T -->|"да: таймаут, 5xx,<br/>429, дедлок БД"| L{"Попытки есть?"}
+        L -->|"да"| R["retry с backoff<br/>и jitter"]
+        L -->|"нет"| F
+        R --> E
+    caption: "Повтор оправдан, только если следующая попытка может пройти: сеть, перегрузка, блокировки. Ошибку в данных ретрай лишь умножит."
+  - h: "Зачем backoff и jitter"
+  - p: "Если сервис упал, все задачи падают одновременно. С фиксированной паузой они и вернутся одновременно, устроив сервису повторный пик нагрузки (thundering herd). Экспонента даёт сервису время подняться, а jitter размазывает повторы по интервалу. Ниже та же формула, что в Celery: потолок `min(maximum, factor * 2**retries)` и случайное значение от нуля до него."
+  - code: |
+      import random
+
+
+      def backoff(retries, factor=1, maximum=600, jitter=True, rng=random):
+          """Та же формула, что у retry_backoff в Celery."""
+          countdown = min(maximum, factor * 2**retries)
+          if jitter:
+              countdown = rng.randrange(countdown + 1)  # от 0 до потолка
+          return countdown
+
+
+      print("потолки:", [backoff(n, jitter=False) for n in range(11)])
+      for worker in range(3):  # три воркера упали на одной ошибке одновременно
+          rng = random.Random(worker)
+          print(f"воркер {worker}:", [backoff(n, rng=rng) for n in range(6)])
+    lang: python
+    runnable: true
+    expect: |
+      потолки: [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 600]
+      воркер 0: [1, 1, 0, 4, 16, 31]
+      воркер 1: [0, 2, 0, 4, 3, 31]
+      воркер 2: [0, 0, 0, 5, 5, 19]
+  - h: "Идемпотентность"
+  - p: "Ретрай выполняет задачу с начала, а не с места падения. Если платёж прошёл, а запись статуса упала, повтор спишет деньги второй раз. Приёмы, которые делают повтор безопасным:\n\n- **Ключ идемпотентности** у внешнего API (заголовок `Idempotency-Key` у платёжных шлюзов): повторный запрос с тем же ключом вернёт прежний результат.\n- **Уникальный индекс и upsert**: `INSERT ... ON CONFLICT DO NOTHING` или `get_or_create` по естественному ключу вместо слепой вставки.\n- **Проверка состояния**: «если заказ уже оплачен, выйти». Чтобы две копии не прошли проверку одновременно, проверку и смену статуса делают атомарно (`UPDATE ... WHERE status = 'new'` или `select_for_update`).\n- **Мелкие шаги**: «списать» и «отправить письмо» — отдельные задачи, чтобы ретрай второго шага не повторял первый."
+  - code: |
+      class TransientError(Exception):
+          pass
+
+
+      class PaymentGateway:
+          def __init__(self, fail_times):
+              self.fail_times = fail_times
+              self.charges = []
+
+          def charge(self, order_id, amount):
+              if self.fail_times:
+                  self.fail_times -= 1
+                  raise TransientError("timeout")
+              self.charges.append((order_id, amount))
+
+
+      processed = set()  # в жизни: уникальный индекс в БД
+
+
+      def charge_task(gateway, order_id, amount, max_retries=3):
+          key = f"charge:{order_id}"
+          for attempt in range(max_retries + 1):
+              if key in processed:
+                  return f"{key}: уже сделано, пропускаю"
+              try:
+                  gateway.charge(order_id, amount)
+              except TransientError:
+                  continue  # Celery: raise self.retry(countdown=backoff(attempt))
+              processed.add(key)
+              return f"{key}: оплачено с попытки {attempt + 1}"
+          return f"{key}: ретраи исчерпаны"
+
+
+      gw = PaymentGateway(fail_times=2)
+      print(charge_task(gw, 42, 100))
+      print(charge_task(gw, 42, 100))  # повторная доставка того же сообщения
+      print(charge_task(PaymentGateway(fail_times=10), 43, 50))
+      print("списаний по заказу 42:", len(gw.charges))
+    lang: python
+    runnable: true
+    expect: |
+      charge:42: оплачено с попытки 3
+      charge:42: уже сделано, пропускаю
+      charge:43: ретраи исчерпаны
+      списаний по заказу 42: 1
+  - warning: "Задачу ставят в очередь из транзакции, а воркер успевает её взять раньше коммита: `Order.DoesNotExist` или старый статус, и ретраи маскируют эту гонку. Отправляйте задачу после коммита: `transaction.on_commit(lambda: charge_order.delay(order.id))`. И передавайте id, а не объект: объект сериализуется снимком, который к моменту выполнения (тем более ретрая через минуты) устарел."
+  - warning: "Ретрай с `countdown` — это сообщение с ETA. С Redis-брокером задержка больше visibility timeout (по умолчанию час) приводит к повторной доставке и дублям, поэтому держите `retry_backoff_max` заметно меньше VT. Бесконечные ретраи (`max_retries=None`) без алерта превращают сбой в тихую очередь из тысяч сообщений: после исчерпания попыток задача должна громко падать или уходить в отдельную очередь на разбор."
+  - info: "Уточняющие вопросы: чем `autoretry_for` отличается от `self.retry`; что поднимется после `max_retries`; зачем jitter, если уже есть экспонента; почему ретрай на `IntegrityError` обычно бесполезен; как сделать идемпотентной отправку письма (запись «письмо N отправлено» с уникальным ключом до или после отправки и чем рискуем в каждом случае)."
+sources:
+  - https://docs.celeryq.dev/en/stable/userguide/tasks.html
+  - https://docs.celeryq.dev/en/stable/userguide/calling.html
+  - https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html

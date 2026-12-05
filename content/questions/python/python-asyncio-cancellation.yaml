@@ -1,0 +1,162 @@
+slug: python-asyncio-cancellation
+title: "Как работает отмена задач в asyncio и почему нельзя глотать CancelledError?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Что происходит внутри задачи после `task.cancel()`? Почему код, который ловит `CancelledError` и не пробрасывает его, ломает `asyncio.timeout` и `TaskGroup`, и как правильно защитить операцию от отмены?"
+hints:
+  - "Цикл не может прервать корутину посреди строки Python-кода. В какой момент и каким способом отмена вообще может попасть внутрь неё?"
+  - "1. Механизм: `cancel()` ставит запрос, `CancelledError` бросается в точке `await`, задача становится `cancelled()`.\n2. Очистка в `finally` и почему исключение нужно пробросить.\n3. Кто опирается на отмену: `timeout`, `TaskGroup`, `asyncio.run`; счётчик `cancelling()` и `uncancel()`.\n4. `shield` и его ограничения."
+answer:
+  - p: "`task.cancel()` не останавливает задачу сразу, а лишь просит её отмениться: если задача ждёт Future, этот Future отменяется, и на следующем шаге цикл бросает `CancelledError` внутрь корутины в той точке `await`, где она стоит. Исключение раскручивает стек, выполняя `finally` и `__aexit__`, и если оно вылетает из корутины, задача получает состояние `cancelled`. С Python 3.8 `CancelledError` наследует `BaseException`, поэтому `except Exception` его не ловит. Проглотить отмену — значит соврать вызывающему коду: на ней построены `asyncio.timeout`, `TaskGroup`, `wait_for` и завершение `asyncio.run`, и все они перестают работать."
+  - h: "Как отмена попадает в корутину"
+  - diagram: |
+      sequenceDiagram
+        participant M as main
+        participant T as Task worker
+        participant F as Future (sleep)
+        M->>T: cancel("клиент ушёл")
+        T->>F: fut.cancel()
+        Note over T: шаг задачи в очереди цикла
+        T->>T: coro.throw(CancelledError)
+        Note over T: except / finally:<br/>очистка ресурсов
+        T-->>M: await t: CancelledError,<br/>t.cancelled() == True
+    caption: "cancel() только ставит запрос. Исключение появляется в точке await на следующей итерации цикла, а код без await прервать нельзя."
+  - code: |
+      import asyncio
+
+
+      async def worker():
+          try:
+              print("worker: жду ответа")
+              await asyncio.sleep(1)
+              print("worker: сюда не дойдём")
+          except asyncio.CancelledError:
+              print("worker: CancelledError в точке await")
+              raise
+          finally:
+              print("worker: finally освобождает ресурсы")
+
+
+      async def main():
+          t = asyncio.create_task(worker())
+          await asyncio.sleep(0.01)
+          print("cancel() вернул", t.cancel("клиент ушёл"))
+          print("done сразу после cancel:", t.done())
+          try:
+              await t
+          except asyncio.CancelledError as e:
+              if asyncio.current_task().cancelling():
+                  raise  # отменяют нас самих: не глотаем
+              print("main: дочерняя задача отменена,", e.args)
+          print("cancelled:", t.cancelled())
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      worker: жду ответа
+      cancel() вернул True
+      done сразу после cancel: False
+      worker: CancelledError в точке await
+      worker: finally освобождает ресурсы
+      main: дочерняя задача отменена, ('клиент ушёл',)
+      cancelled: True
+  - p: "`cancel()` вернул `True` (запрос принят), но задача ещё не завершена: она отменится, только когда цикл дойдёт до её шага. Обратите внимание на `main`: она ловит `CancelledError` от дочерней задачи, которую отменила сама, и это законно. Но если в тот же момент отменяют саму `main`, ошибку надо пробросить: это проверяет `current_task().cancelling()` (Python 3.11+), иначе внешняя отмена потеряется."
+  - h: "Почему нельзя глотать отмену"
+  - p: "С 3.11 задача хранит счётчик запросов на отмену: `cancel()` увеличивает его, `uncancel()` уменьшает, `cancelling()` возвращает текущее значение. `asyncio.timeout` по истечении срока отменяет текущую задачу, а на выходе из блока проверяет: пришёл ли `CancelledError` и не было ли других запросов, кроме его собственного. Если да, превращает отмену в `TimeoutError`. Если корутина внутри проглотила `CancelledError`, таймауту нечего превращать: блок завершается «успешно», с результатом, которого никто не ждал."
+  - code: |
+      import asyncio
+
+
+      async def bad():
+          try:
+              await asyncio.sleep(1)
+          except asyncio.CancelledError:
+              print("bad: проглотила CancelledError")
+          return "частичный результат"
+
+
+      async def good():
+          try:
+              await asyncio.sleep(1)
+          finally:
+              print("good: cleanup и отмена дальше")
+
+
+      async def main():
+          for fn in (bad, good):
+              try:
+                  async with asyncio.timeout(0.05):
+                      print("вернулось:", await fn())
+              except TimeoutError:
+                  print("TimeoutError, как и ожидали")
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      bad: проглотила CancelledError
+      вернулось: частичный результат
+      good: cleanup и отмена дальше
+      TimeoutError, как и ожидали
+  - p: |
+      | Код | Отмену | Вердикт |
+      |---|---|---|
+      | `except Exception:` | не ловит (3.8+) | безопасно |
+      | `except:` / `BaseException` | ловит | только с `raise` |
+      | `except CancelledError: pass` | глотает | ломает timeout |
+      | `finally:` | не ловит, выполняется | правильная очистка |
+      | `suppress(CancelledError)` | глотает | только для чужой задачи |
+  - p: "Та же беда с `TaskGroup`: при ошибке в одной задаче группа отменяет остальных и ждёт их завершения. Задача, проглотившая отмену, продолжит работать, и группа будет ждать её до конца. `asyncio.run` при выходе отменяет все оставшиеся задачи, а с 3.11 по Ctrl+C отменяет главную задачу: такие «бессмертные» корутины мешают программе корректно остановиться. Если подавить отмену действительно нужно (редкий случай: задача сама решает доработать), вызывают `asyncio.current_task().uncancel()`, чтобы очистить состояние."
+  - h: "shield: защита от отмены"
+  - p: "`asyncio.shield(aw)` разрывает распространение отмены: если отменили внешнюю корутину, она получит `CancelledError`, а внутренняя операция продолжит работу. Это способ доделать критичную запись (сохранить платёж), даже если клиент ушёл и обработчик отменили."
+  - code: |
+      import asyncio
+
+      background = set()  # сильные ссылки на «защищённые» задачи
+
+
+      async def save_payment():
+          await asyncio.sleep(0.05)
+          print("платёж сохранён")
+
+
+      async def handler():
+          task = asyncio.create_task(save_payment())
+          background.add(task)
+          task.add_done_callback(background.discard)
+          await asyncio.shield(task)
+          print("сюда не дойдём: handler отменён раньше")
+
+
+      async def main():
+          h = asyncio.create_task(handler())
+          await asyncio.sleep(0.01)
+          h.cancel()
+          try:
+              await h
+          except asyncio.CancelledError:
+              print("handler отменён, внутренняя задача работает")
+          await asyncio.sleep(0.1)
+          print("в фоне осталось задач:", len(background))
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      handler отменён, внутренняя задача работает
+      платёж сохранён
+      в фоне осталось задач: 0
+  - warning: "`shield` не защищает от завершения процесса: при остановке `asyncio.run` отменит и «защищённую» задачу как оставшуюся. Цикл хранит задачи слабыми ссылками, поэтому на задачу внутри `shield` нужна своя сильная ссылка, иначе её может собрать GC. Код после `await shield(...)` во внешней корутине не выполнится: отменённой окажется она сама."
+  - warning: "Отмена приходит только в точке `await`. Синхронный цикл на секунду CPU, блокирующий вызов или `asyncio.to_thread` отменой не прерываются: в последнем случае задача перестанет ждать, а поток доработает до конца. Очистка в `finally` тоже может содержать `await` (закрыть соединение), но её саму могут отменить повторным `cancel()`, поэтому она должна быть короткой; при необходимости её оборачивают в `shield` или ограничивают таймаутом."
+  - info: "Где ещё прилетает отмена: таймауты (`timeout`, `wait_for`), соседняя задача упала в `TaskGroup`, сервер останавливается или (в aiohttp при `handler_cancellation=True`) клиент разорвал соединение. Уточняющие вопросы: почему `CancelledError` перенесли в `BaseException`; что вернёт `cancel()` для уже завершённой задачи (`False`); как отличить свою отмену дочерней задачи от отмены себя (`cancelling()`); чем `shield` отличается от игнорирования отмены; как отменить задачу, застрявшую в CPU-цикле (никак, только разбить работу `await`-ами или вынести в процесс)."
+sources:
+  - https://docs.python.org/3/library/asyncio-task.html#task-cancellation
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.Task.cancel
+  - https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
+  - https://docs.python.org/3/library/asyncio-exceptions.html

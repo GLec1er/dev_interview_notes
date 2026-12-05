@@ -1,0 +1,114 @@
+slug: python-pydantic-v2-performance
+title: "Почему Pydantic v2 быстрее v1 и как не потерять эту скорость?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "За счёт чего Pydantic v2 валидирует данные быстрее v1? Какие приёмы в коде сохраняют эту скорость, а какие сводят её на нет?"
+hints:
+  - "Подумай, на каком языке выполняется проверка `int` или `list[Item]` в v2 и что происходит, когда в эту цепочку вставлена функция, написанная на Python."
+  - "1. Устройство v2: pydantic-core, схема собирается один раз при определении класса.\n2. Что дорого: построение схемы (`TypeAdapter` в цикле), переходы в Python-валидаторы, wrap-валидаторы, union без дискриминатора.\n3. Что быстро: `model_validate_json`, встроенные ограничения `Field`, `model_construct` для доверенных данных.\n4. Переход с v1: переименования API и смена поведения."
+answer:
+  - p: "В v1 валидация была написана на Python: на каждое поле вызывались Python-функции. В v2 ядро вынесено в pydantic-core на Rust: при определении класса pydantic один раз строит из аннотаций core-схему и компилирует её в `SchemaValidator` и `SchemaSerializer`, а сама проверка данных идёт в Rust. Отсюда разница в разы, но она держится, пока работа остаётся в Rust. Скорость теряют, когда схему строят заново (`TypeAdapter` в цикле), разбирают JSON дважды (`json.loads` + `model_validate`), переносят простые проверки в Python-валидаторы, злоупотребляют `wrap` и union без дискриминатора."
+  - h: "Где тратится время"
+  - diagram: |
+      flowchart TB
+        A["class Item(BaseModel)"] --> B["core-схема из аннотаций<br/>(при импорте модуля)"]
+        B --> C["SchemaValidator и<br/>SchemaSerializer на Rust"]
+        C --> D["model_validate:<br/>разбор и проверка в Rust"]
+        D -.->|"field_validator"| E["вызов Python-функции"]
+        E -.-> D
+    caption: "Дорогая сборка схемы происходит один раз, проверка данных идёт в Rust. Каждый Python-валидатор — это переход в интерпретатор и обратно."
+  - p: "Построение схемы — заметная работа, поэтому её делают при импорте, а не на каждом запросе. Для больших приложений с сотнями моделей это сказывается на времени старта; `model_config = ConfigDict(defer_build=True)` откладывает сборку до первого использования. Сама валидация в Rust не создаёт промежуточных Python-объектов, пока они не нужны: `model_validate_json` читает байты и сразу строит модели."
+  - h: "Приёмы, которые сохраняют скорость"
+  - code: |
+      from typing import Annotated, Literal
+
+      from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+
+      class Item(BaseModel):
+          id: int
+          price: float
+
+
+      print(type(Item.__pydantic_validator__).__name__)
+
+      ITEMS = TypeAdapter(list[Item])  # один раз на модуль, а не в цикле
+      raw = b'[{"id": "1", "price": 9.5}, {"id": 2, "price": "3"}]'
+      items = ITEMS.validate_json(raw)  # байты → модели за один проход в Rust
+      print(items)
+      print(ITEMS.dump_json(items))
+
+
+      class StrictItem(Item):
+          model_config = ConfigDict(strict=True)
+
+
+      try:
+          StrictItem.model_validate({"id": "1", "price": 9.5})
+      except ValidationError as e:
+          print("strict:", e.errors()[0]["type"])
+
+      trusted = Item.model_construct(id="не число", price=None)  # без проверок
+      print(repr(trusted.id), trusted.price)
+
+
+      class Card(BaseModel):
+          kind: Literal["card"]
+          number: str
+
+
+      class Cash(BaseModel):
+          kind: Literal["cash"]
+          amount: int
+
+
+      plain = TypeAdapter(Card | Cash)
+      tagged = TypeAdapter(Annotated[Card | Cash, Field(discriminator="kind")])
+      bad = {"kind": "cash", "amount": "x"}
+      for name, adapter in [("union", plain), ("tagged", tagged)]:
+          try:
+              adapter.validate_python(bad)
+          except ValidationError as e:
+              print(name, [err["loc"] for err in e.errors()])
+    lang: python
+    runnable: true
+    expect: |
+      SchemaValidator
+      [Item(id=1, price=9.5), Item(id=2, price=3.0)]
+      b'[{"id":1,"price":9.5},{"id":2,"price":3.0}]'
+      strict: int_type
+      'не число' None
+      union [('Card', 'kind'), ('Card', 'number'), ('Cash', 'amount')]
+      tagged [('cash', 'amount')]
+  - p: "- **`TypeAdapter`** валидирует типы, которые не являются моделью (`list[Item]`, `dict[str, int]`, `TypedDict`). Его конструктор строит схему, поэтому адаптер создают на уровне модуля и переиспользуют. `TypeAdapter(list[Item])` внутри обработчика запроса означает сборку схемы на каждый вызов.\n- **`validate_json` / `model_validate_json`** разбирают JSON прямо в pydantic-core. Вариант `model_validate(json.loads(raw))` сначала строит дерево Python-словарей, а потом обходит его второй раз.\n- **Дискриминатор** (`Field(discriminator=\"kind\")`) сразу выбирает нужный вариант union по значению поля. Без него pydantic пробует варианты по очереди, что видно по ошибкам: проверены и `Card`, и `Cash`. Ошибки с дискриминатором ещё и понятнее.\n- **`model_construct`** создаёт модель без валидации. Это быстро, но мусор попадает внутрь как есть, поэтому только для данных, которые уже проверены (например, прочитаны из своей же БД и уже прошли схему)."
+  - h: "Что замедляет"
+  - p: |
+      | Приём | Почему медленно | Замена |
+      |---|---|---|
+      | `TypeAdapter` в функции | сборка схемы на вызов | адаптер на модуль |
+      | `json.loads` + validate | два прохода по данным | `model_validate_json` |
+      | after-валидатор `> 0` | переход в Python | `Field(gt=0)` |
+      | `mode="wrap"` | данные копируются в Python | before/after |
+      | union без тега | перебор вариантов | `discriminator` |
+  - p: "Встроенные ограничения (`Field(gt=0, max_length=50, pattern=...)`, `conint`, `Literal`) проверяются в Rust, а `field_validator` с той же логикой — в Python, с переходом через границу на каждое значение. `wrap`-валидатор особенно дорог: ему нужно материализовать данные в Python-объекты. Мелкие советы из документации: `list` и `dict` быстрее абстрактных `Sequence` и `Mapping` (не нужно проверять, к какому типу приводить), `Literal` быстрее `Enum`, а для вложенных структур, где не нужны методы модели, `TypedDict` дешевле вложенного `BaseModel`."
+  - h: "Strict и lax"
+  - p: "По умолчанию v2 работает в lax-режиме: строка `\"1\"` приводится к `int`, `1.0` тоже, а `1.5` уже нет. `strict=True` (в `ConfigDict`, в `Field` или в вызове `model_validate(..., strict=True)`) отключает приведения: `\"1\"` для `int` — ошибка. Это скорее про корректность, чем про скорость: строгий режим полезен для внутренних границ, где неверный тип означает баг. При разборе JSON strict разумно мягче: дату можно передать строкой, потому что другого способа в JSON нет."
+  - h: "Переход с v1"
+  - p: |
+      | v1 | v2 |
+      |---|---|
+      | `.dict()`, `.json()` | `model_dump()`, `model_dump_json()` |
+      | `parse_obj`, `parse_raw` | `model_validate`, `model_validate_json` |
+      | `class Config: orm_mode` | `model_config`, `from_attributes` |
+      | `@validator`, `@root_validator` | `@field_validator`, `@model_validator` |
+      | `parse_obj_as(T, data)` | `TypeAdapter(T).validate_python` |
+  - warning: "Скорость v2 легко потерять незаметно: хелпер вида `def parse(tp, data): return TypeAdapter(tp).validate_python(data)` в горячем пути заново собирает схему на каждый вызов. Если тип действительно динамический, кешируйте адаптеры (`functools.cache` по типу). И не меряйте «на глаз»: профилируйте реальную нагрузку, часто узкое место не pydantic, а ORM или сеть."
+  - warning: "`model_construct` не только пропускает проверки, но и не применяет приведения типов: строка останется строкой, вложенный dict не станет моделью. Если такие данные потом сериализовать или передать дальше, ошибка всплывёт далеко от места причины. Используйте его только на действительно доверенных данных и в узком горячем участке."
+  - info: "Ещё о поведении v2, которое отличается от v1: `int` больше не принимает `1.5` (в v1 молча округлялось), `str` не принимает число, `Optional[int]` без значения по умолчанию обязателен. Уточняющие вопросы интервьюера: где строится схема модели и чем это грозит времени старта; зачем `defer_build`; почему `model_validate_json` быстрее; как ускорить валидацию union; когда допустим `model_construct`; почему after-валидатор медленнее `Field(gt=0)`."
+sources:
+  - https://docs.pydantic.dev/latest/concepts/performance/
+  - https://docs.pydantic.dev/latest/concepts/type_adapter/
+  - https://docs.pydantic.dev/latest/concepts/unions/
+  - https://docs.pydantic.dev/latest/migration/

@@ -1,0 +1,131 @@
+slug: python-alembic-autogenerate
+title: "Что Alembic autogenerate видит, а что пропускает?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как работает `alembic revision --autogenerate`? Какие изменения моделей он находит, какие пропускает или понимает неправильно, и что нужно проверить в сгенерированной миграции перед коммитом?"
+hints:
+  - "Autogenerate видит только два снимка: схему из моделей и схему из живой базы. Что он может понять из сравнения «было — стало», а о чём такое сравнение ничего не скажет?"
+  - "1. Механизм: `target_metadata` против схемы, прочитанной из базы (reflection).\n2. Что находит уверенно: таблицы, колонки, nullable, индексы, внешние ключи, типы.\n3. Что пропускает или искажает: переименования, CHECK, `server_default`, enum, данные.\n4. Практика: читать миграцию, `naming_convention`, data migrations, `alembic check` в CI."
+answer:
+  - p: "Autogenerate сравнивает схему, описанную в моделях (`target_metadata` в `env.py`), со схемой, которую Alembic прочитал из базы (reflection), и пишет черновик миграции с `op.add_column`, `op.create_index` и т. п. Уверенно находит добавление и удаление таблиц и колонок, изменение `nullable`, индексы, уникальные и внешние ключи, а с Alembic 1.12 и смену типа. Пропускает или понимает неправильно: переименование (видит как удаление и добавление, то есть потерю данных), CHECK-ограничения, `server_default` (без отдельной опции), значения enum, представления, триггеры и любые данные. Поэтому сгенерированную миграцию всегда читают и правят руками."
+  - h: "Как это работает"
+  - diagram: |
+      flowchart TB
+        M["модели: target_metadata"] --> C["compare_metadata"]
+        DB["живая база: reflection"] --> C
+        C --> R["черновик versions/xxx.py"]
+        R --> H["ревью и правка руками"]
+        H --> U["alembic upgrade head"]
+    caption: "Alembic сравнивает два снимка схемы. Намерения разработчика (переименовать, перенести данные) в снимках не видны."
+  - p: "Сравнение видно и без команды `revision`: функция `compare_metadata` возвращает список различий, из которых autogenerate строит код миграции. Ниже модели «после правок»: колонку `name` переименовали в `full_name`, у `bio` сменили тип, у `age` убрали `NULL`, добавили `server_default`, CHECK и индекс, таблицу `legacy` удалили, `orders` добавили."
+  - code: |
+      from alembic.autogenerate import compare_metadata
+      from alembic.migration import MigrationContext
+      from sqlalchemy import (CheckConstraint, Column, Index, Integer, MetaData, String,
+                              Table, Text, create_engine)
+
+      engine = create_engine("sqlite://")
+      old = MetaData()
+      Table("users", old,
+            Column("id", Integer, primary_key=True),
+            Column("name", String(50)),
+            Column("bio", String(100)),
+            Column("age", Integer))
+      Table("legacy", old, Column("id", Integer, primary_key=True))
+      old.create_all(engine)
+
+      new = MetaData()  # модели «после правок»
+      Table("users", new,
+            Column("id", Integer, primary_key=True),
+            Column("full_name", String(50)),            # переименовали name
+            Column("bio", Text),                         # сменили тип
+            Column("age", Integer, nullable=False, server_default="0"),
+            CheckConstraint("age >= 0", name="ck_users_age"),
+            Index("ix_users_age", "age"))
+      Table("orders", new, Column("id", Integer, primary_key=True))
+
+
+      def show(opts):
+          with engine.connect() as conn:
+              ctx = MigrationContext.configure(conn, opts=opts)
+              for diff in compare_metadata(ctx, new):
+                  if isinstance(diff, list):  # modify_* приходят списком
+                      for op, _, table, col, *_ in diff:
+                          print(" ", op, f"{table}.{col}")
+                  elif diff[0].endswith("_column"):
+                      print(" ", diff[0], f"{diff[2]}.{diff[3].name}")
+                  else:
+                      print(" ", diff[0], diff[1].name)
+
+
+      print("по умолчанию:")
+      show({})
+      print("compare_server_default=True:")
+      show({"compare_server_default": True})
+    lang: python
+    runnable: true
+    expect: |
+      по умолчанию:
+        add_table orders
+        remove_table legacy
+        add_column users.full_name
+        modify_type users.bio
+        modify_nullable users.age
+        add_index ix_users_age
+        remove_column users.name
+      compare_server_default=True:
+        add_table orders
+        remove_table legacy
+        add_column users.full_name
+        modify_type users.bio
+        modify_nullable users.age
+        modify_default users.age
+        add_index ix_users_age
+        remove_column users.name
+  - p: "Переименование превратилось в `add_column full_name` + `remove_column name`: применив такую миграцию, вы потеряете все имена. CHECK-ограничение не найдено вовсе, а `server_default` появился только с `compare_server_default=True`."
+  - h: "Что видно, а что нет"
+  - p: |
+      | Изменение | Autogenerate | Что делать |
+      |---|---|---|
+      | таблица, колонка | находит | проверить порядок |
+      | nullable, индекс, FK | находит | проверить имена |
+      | тип колонки | находит (с 1.12) | проверить USING |
+      | переименование | drop + add | `alter_column` руками |
+      | CHECK, enum, view | не видит | дописать руками |
+      | `server_default` | по опции | сравнить вывод |
+      | данные | не видит | data migration |
+  - h: "Правка миграции и naming_convention"
+  - code: |
+      # было сгенерировано: add_column + drop_column — потеря данных
+      def upgrade() -> None:
+          op.alter_column("users", "name", new_column_name="full_name")
+          op.create_check_constraint("ck_users_age", "users", "age >= 0")
+
+
+      def downgrade() -> None:
+          op.drop_constraint("ck_users_age", "users", type_="check")
+          op.alter_column("users", "full_name", new_column_name="name")
+
+
+      # models/base.py: предсказуемые имена ограничений и индексов
+      metadata = MetaData(naming_convention={
+          "ix": "ix_%(column_0_label)s",
+          "uq": "uq_%(table_name)s_%(column_0_name)s",
+          "ck": "ck_%(table_name)s_%(constraint_name)s",
+          "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+          "pk": "pk_%(table_name)s",
+      })
+    lang: python
+  - p: "Без `naming_convention` у безымянных ограничений имя придумывает база, оно разное в PostgreSQL и SQLite, и миграция `drop_constraint` не знает, что удалять. С соглашением об именах Alembic генерирует одинаковые имена везде, а autogenerate корректно находит изменения уникальных и внешних ключей. Соглашение лучше задать до первой миграции: потом придётся переименовывать существующие ограничения."
+  - h: "Данные и проверка в CI"
+  - p: "- **Data migration** пишут в `upgrade()` через `op.execute(...)` или `op.get_bind()`. Модели приложения не импортируют: через полгода модель изменится, а старая миграция должна работать со схемой своего времени. Описывают нужную таблицу прямо в миграции через `sa.table(\"users\", sa.column(\"id\"), ...)`.\n- **Большие таблицы**: `NOT NULL`-колонку добавляют в несколько шагов (nullable → заполнить пачками → `SET NOT NULL`), индекс в PostgreSQL — `postgresql_concurrently=True` вне транзакции.\n- **`alembic check`** (1.9+) запускает сравнение и падает, если модели и миграции разошлись: удобно в CI, чтобы никто не забыл сгенерировать миграцию.\n- **`alembic upgrade head --sql`** (offline-режим) печатает SQL вместо выполнения: его можно отдать DBA на ревью или применить вручную."
+  - warning: "Autogenerate сравнивает с базой, к которой подключён `env.py`. Если локальная база отстала или в ней остались таблицы от другой ветки, в миграцию попадут лишние `drop_table`. Генерируйте миграцию на базе, накатанной ровно до `head`, и не включайте в `target_metadata` чужие таблицы (для них есть хук `include_object`)."
+  - warning: "Смена типа генерируется как `alter_column(type_=...)`, но PostgreSQL не всегда умеет привести данные сам (например, `varchar` → `integer` требует `USING col::integer`), а на большой таблице такой `ALTER` переписывает её целиком под эксклюзивной блокировкой. Для enum в PostgreSQL новые значения добавляются через `ALTER TYPE ... ADD VALUE`, autogenerate этого не напишет."
+  - info: "Уточняющие вопросы интервьюера: как Alembic узнаёт текущую версию базы (таблица `alembic_version`); что делать, если в двух ветках появились миграции с одним `down_revision` (`alembic merge`); как переименовать колонку без потери данных; зачем `naming_convention`; как убедиться в CI, что миграции соответствуют моделям (`alembic check`, тест upgrade/downgrade, pytest-alembic)."
+sources:
+  - https://alembic.sqlalchemy.org/en/latest/autogenerate.html
+  - https://alembic.sqlalchemy.org/en/latest/naming.html
+  - https://alembic.sqlalchemy.org/en/latest/offline.html
+  - https://docs.sqlalchemy.org/en/20/core/constraints.html#configuring-constraint-naming-conventions

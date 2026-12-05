@@ -1,0 +1,109 @@
+slug: python-django-custom-managers
+title: "Зачем в Django свои менеджеры и QuerySet-методы?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Чем менеджер модели отличается от QuerySet? Зачем писать свои менеджеры и методы QuerySet, что делают `as_manager()` и `from_queryset()`, и как менеджер по умолчанию влияет на админку и связанные объекты?"
+hints:
+  - "Метод `published()` объявлен в классе менеджера. Почему `Article.objects.published()` работает, а `Article.objects.filter(author=u).published()` падает с `AttributeError`?"
+  - "1. Менеджер — точка входа (`Model.objects`), QuerySet — цепочка запроса; где жить фильтрам, чтобы они комбинировались.\n2. `QuerySet.as_manager()` и `Manager.from_queryset()`.\n3. Менеджер по умолчанию и базовый менеджер: админка, `dumpdata`, проверка unique, связанные объекты.\n4. Что класть в менеджеры, а что в сервисный слой."
+answer:
+  - p: "Менеджер — точка входа в запросы модели (`Article.objects`), а QuerySet — сам запрос, который возвращается из каждого `filter()` и продолжает цепочку. Повторяющиеся фильтры и аннотации выносят в методы своего класса `QuerySet` и подключают его через `as_manager()` или `Manager.from_queryset()`: тогда `published()` работает и в начале, и в середине цепочки, и на обратных связях. Переопределённый `get_queryset()` меняет базовый набор строк, но первый объявленный менеджер становится менеджером по умолчанию для админки, `dumpdata` и проверок уникальности, поэтому фильтрующий менеджер первым ставить опасно."
+  - h: "Менеджер или QuerySet"
+  - p: "Метод, объявленный только в менеджере, доступен на `Article.objects`, но `filter()` возвращает уже QuerySet, у которого этого метода нет. Если же метод объявить в подклассе `QuerySet`, он доступен везде, где появляется QuerySet этой модели, а `as_manager()` копирует публичные методы QuerySet на менеджер, чтобы их можно было вызывать и сразу с `objects`."
+  - p: |
+      | | Метод менеджера | Метод QuerySet |
+      |---|---|---|
+      | Вызов | `Model.objects.m()` | в любом месте цепочки |
+      | После `filter()` | недоступен | доступен |
+      | Для чего | создание, точки входа | фильтры, аннотации |
+      | Подключение | `class M(Manager)` | `as_manager()`, `from_queryset()` |
+  - code: |
+      from django.db import models
+      from django.utils import timezone
+
+
+      class ArticleQuerySet(models.QuerySet):
+          def published(self):
+              return self.filter(status="published", published_at__lte=timezone.now())
+
+          def by_author(self, user):
+              return self.filter(author=user)
+
+          def with_comment_count(self):
+              return self.annotate(n_comments=models.Count("comments"))
+
+
+      class ArticleManager(models.Manager.from_queryset(ArticleQuerySet)):
+          def create_draft(self, author, title):  # нужен только на входе
+              return self.create(author=author, title=title, status="draft")
+
+
+      class Article(models.Model):
+          title = models.CharField(max_length=200)
+          status = models.CharField(max_length=20, default="draft")
+          published_at = models.DateTimeField(null=True, blank=True)
+          author = models.ForeignKey("auth.User", on_delete=models.CASCADE)
+
+          objects = ArticleManager()
+
+
+      # методы комбинируются в любом порядке, итог — один SQL
+      Article.objects.published().by_author(u).with_comment_count()
+      Article.objects.filter(title__icontains="django").published()
+      u.article_set.published()  # обратная связь знает методы менеджера по умолчанию
+      Article.objects.create_draft(u, "Черновик")
+    lang: python
+  - p: "Если менеджеру не нужны свои методы, хватает `objects = ArticleQuerySet.as_manager()`. `from_queryset()` нужен, когда кроме методов QuerySet хочется добавить что-то только на менеджер: фабрику вроде `create_draft` или переопределённый `get_queryset()`. Так устроен и `UserManager` с его `create_user()`."
+  - h: "Менеджер по умолчанию и базовый менеджер"
+  - p: "Менеджером по умолчанию (`_default_manager`) Django считает первый объявленный в модели или заданный в `Meta.default_manager_name`. Базовый менеджер (`_base_manager`) по умолчанию обычный `Manager()`, он не должен ничего фильтровать: через него Django достаёт объект по прямой связи, даже если тот скрыт фильтрующим менеджером."
+  - p: |
+      | Кто | Какой менеджер |
+      |---|---|
+      | ваш код `Model.alive...` | тот, что вызвали |
+      | админка, generic views | `_default_manager` |
+      | `dumpdata` без `--all` | `_default_manager` |
+      | проверка `unique` в формах | `_default_manager` |
+      | `user.article_set` | класс `_default_manager` |
+      | `comment.article` (прямая FK) | `_base_manager` |
+  - h: "Мягкое удаление: где поставить фильтр"
+  - code: |
+      class AliveQuerySet(models.QuerySet):
+          def delete(self):  # мягкое удаление для массовых операций
+              return self.update(deleted_at=timezone.now())
+
+
+      class AliveManager(models.Manager.from_queryset(AliveQuerySet)):
+          def get_queryset(self):
+              return super().get_queryset().filter(deleted_at__isnull=True)
+
+
+      class Comment(models.Model):
+          text = models.TextField()
+          article = models.ForeignKey(
+              Article, on_delete=models.CASCADE, related_name="comments"
+          )
+          deleted_at = models.DateTimeField(null=True, blank=True)
+
+          objects = models.Manager()  # первый = по умолчанию: видит все строки
+          alive = AliveManager()      # для бизнес-кода
+
+          class Meta:
+              default_manager_name = "objects"  # явно, чтобы не зависеть от порядка
+
+
+      Comment.alive.filter(article=a)  # только живые
+      article.comments.all()           # обратная связь: класс менеджера по умолчанию, все
+    lang: python
+  - p: "Если поставить `AliveManager` первым, удалённые комментарии исчезнут из админки (их не восстановить через интерфейс), `dumpdata` их не выгрузит, обратные связи их не покажут, а проверка уникальности в формах не увидит удалённую строку, и сохранение упадёт уже на ограничении в базе с `IntegrityError`. Иногда это ровно то, что нужно, но решение должно быть осознанным и явным через `default_manager_name`."
+  - h: "Толстые модели или сервисы"
+  - p: "Методы QuerySet хороши для переиспользуемых правил выборки: «опубликованные», «видимые пользователю», «с числом комментариев». Это чистые функции от запроса к запросу, их легко комбинировать и тестировать. Операции с побочными эффектами (создать заказ, списать склад, отправить письмо) лучше держать в явном сервисном слое, а не в менеджере: менеджер про «как найти», сервис про «что сделать». Тонкие фабрики вроде `create_user()` в менеджере уместны, если только создают объект."
+  - warning: "Фильтрующий `get_queryset()` не действует на прямые связи: `comment.article` достаётся через базовый менеджер и вернёт статью, даже если она скрыта вашим менеджером. Наоборот, переопределять `get_queryset()` у базового менеджера так, чтобы он отбрасывал строки, нельзя: Django не сможет загрузить связанные объекты. Ещё деталь: исторические модели в миграциях получают ваш менеджер только при `use_in_migrations = True`."
+  - warning: "Метод QuerySet, который возвращает не QuerySet (список, число, объект), обрывает цепочку и выполняет запрос сразу. Если `published()` случайно вернёт `list(...)`, все последующие `.filter()` упадут, а ленивость пропадёт. Методы-фильтры всегда возвращают `self.filter(...)`, `self.annotate(...)` и подобные."
+  - info: "Уточняющие вопросы: чем `as_manager()` отличается от `from_queryset()`; почему `Article.objects.filter(...).published()` не работает, если метод только на менеджере; какой менеджер использует админка и как это поменять (`ModelAdmin.get_queryset` или `default_manager_name`); почему базовый менеджер не должен фильтровать; где держать бизнес-операции. Подгрузка связей (`select_related`, `prefetch_related`) в методах QuerySet — частый приём, сама проблема N+1 разобрана в отдельном вопросе."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/db/managers/
+  - https://docs.djangoproject.com/en/stable/topics/db/managers/#creating-a-manager-with-queryset-methods
+  - https://docs.djangoproject.com/en/stable/topics/db/managers/#default-managers
+  - https://docs.djangoproject.com/en/stable/topics/db/managers/#base-managers

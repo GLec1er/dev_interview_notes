@@ -1,0 +1,98 @@
+slug: python-django-migrations
+title: "Как устроены миграции Django: data migrations, squash и безопасный деплой?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Как Django строит и применяет миграции? Как правильно написать data migration, что делает `squashmigrations`, как разрешить конфликт миграций из двух веток и как добавить NOT NULL поле в большую таблицу, не уронив прод во время выкатки?"
+hints:
+  - "Во время выкатки миграция уже применена, а часть воркеров ещё работает со старым кодом. Что сломается, если старый код вставляет строку, не зная о новой колонке без DEFAULT?"
+  - "1. `makemigrations` сравнивает модели с состоянием, собранным из файлов миграций; граф зависимостей и таблица `django_migrations`.\n2. `RunPython`: исторические модели через `apps.get_model`, `reverse_code`, атомарность и батчи.\n3. Ветки и история: `--merge`, `squashmigrations` и `replaces`.\n4. Деплой без простоя: expand/contract, `db_default`, `SeparateDatabaseAndState`, индексы без блокировки."
+answer:
+  - p: "`makemigrations` сравнивает текущие модели с состоянием, которое Django собирает, проигрывая операции из файлов миграций (не с реальной базой), и записывает разницу как список операций. `migrate` обходит граф зависимостей и применяет то, чего нет в таблице `django_migrations`. Data migration пишется через `RunPython` и исторические модели `apps.get_model()`, с обратной функцией. Для деплоя без простоя миграция должна быть совместима и со старым, и с новым кодом: изменения раскладывают на шаги expand/contract, удаление колонок откладывают на следующий релиз."
+  - h: "Как Django строит миграции"
+  - p: "Каждый файл — класс `Migration` со списком `dependencies` (предыдущая миграция приложения и нужные миграции других приложений) и `operations` (`CreateModel`, `AddField`, `AlterField`, `RunPython`, `RunSQL`...). Из файлов строится граф; у каждого приложения должен быть ровно один лист. Проигрывая операции, Django получает «историческое» состояние моделей на любой точке графа. `makemigrations` сравнивает последнее состояние с `models.py`, поэтому ручная правка базы ему не видна, а удалённая из файлов операция создаст миграцию заново."
+  - code: |
+      python manage.py makemigrations shop
+      python manage.py sqlmigrate shop 0012          # какой SQL выполнит миграция
+      python manage.py migrate --plan                # что и в каком порядке применится
+      python manage.py makemigrations --check --dry-run  # CI: модели и файлы в синхроне
+      python manage.py makemigrations --merge        # две ветки добавили по 0013
+      python manage.py squashmigrations shop 0001 0040
+      python manage.py migrate shop 0011             # откат до 0011 через reverse
+    lang: bash
+  - p: "Если две ветки независимо создали `0013_*`, у приложения появляются два листа, и `migrate` откажется работать. `makemigrations --merge` создаст пустую миграцию, зависящую от обоих листов; это безопасно, если ветки трогали разные поля. Часто чище перегенерировать свою миграцию поверх свежего main, чтобы история осталась линейной."
+  - h: "Data migration"
+  - code: |
+      # shop/migrations/0012_fill_order_number.py
+      from django.db import migrations
+
+
+      def fill_numbers(apps, schema_editor):
+          Order = apps.get_model("shop", "Order")  # историческая модель, не import
+          todo = Order.objects.filter(number__isnull=True).order_by("pk")
+          while batch := list(todo[:1000]):  # каждый срез — новый запрос
+              for order in batch:
+                  order.number = f"ORD-{order.pk:08d}"
+              Order.objects.bulk_update(batch, ["number"])
+
+
+      class Migration(migrations.Migration):
+          atomic = False  # батчи фиксируются по очереди, без одной огромной транзакции
+          dependencies = [("shop", "0011_order_number")]
+          operations = [
+              migrations.RunPython(fill_numbers, migrations.RunPython.noop),
+          ]
+    lang: python
+  - p: "Почему не `from shop.models import Order`: миграция должна работать и через год, когда в модели появятся новые поля или её удалят. Импортированный класс описывает модель на сегодня, а `apps.get_model` — на момент этой миграции. У исторических моделей нет ваших методов и переопределённого `save()`, а свои менеджеры доступны только с `use_in_migrations = True`. Без второго аргумента `RunPython` миграцию нельзя откатить (`IrreversibleError`); `RunPython.noop` объявляет откат пустым."
+  - p: "На PostgreSQL каждая миграция по умолчанию выполняется в одной транзакции, и DDL откатывается вместе с ней. Схемные операции и `RunPython` в одной миграции на PostgreSQL лучше не смешивать (возможна ошибка «pending trigger events»), а большие обновления данных делают батчами с `atomic = False` или отдельной management-командой. MySQL не умеет транзакционный DDL: упавшая посередине миграция оставит схему в промежуточном состоянии."
+  - h: "Squash"
+  - p: "`squashmigrations shop 0001 0040` сворачивает цепочку в одну миграцию с атрибутом `replaces`. Пока он есть, Django применяет сжатую миграцию на новых базах, а на базах, где часть старых уже применена, продолжает по старым. Когда все окружения прошли точку 0040, старые файлы удаляют, ссылки на них переводят на сжатую миграцию и убирают `replaces`. `RunPython` с `elidable=True` при сжатии выбрасываются; если остальные ссылаются на функции из старых файлов, функции надо перенести до удаления этих файлов."
+  - h: "Деплой без простоя"
+  - p: "Во время выкатки миграция применена, а старые воркеры ещё работают. Django при `AddField(..., default=0)` добавляет колонку с DEFAULT и сразу снимает его: default живёт в Python, а не в базе. Старый код вставляет строки без новой колонки, и база отвечает нарушением NOT NULL. Обратная ситуация с удалением: новый код колонку не знает, а старый её выбирает и падает."
+  - diagram: |
+      flowchart TB
+        A["Релиз 1: миграция<br/>поле null=True"] --> B["Релиз 1: код пишет<br/>новое поле"]
+        B --> C["Бэкфилл старых строк<br/>батчами"]
+        C --> D["Релиз 2: миграция<br/>NOT NULL"]
+        D --> E["Релиз 3: убрать старую<br/>колонку из кода и БД"]
+    caption: "Expand/contract: каждая миграция совместима с кодом, который работает до и после неё."
+  - p: |
+      | Операция | Чем опасна | Как безопасно |
+      |---|---|---|
+      | NOT NULL поле с `default` | старый код не пишет поле | `db_default` или null → бэкфилл |
+      | `RemoveField` | старый код читает колонку | сначала из state, потом из БД |
+      | `RenameField` | старый код не найдёт колонку | новое поле и двойная запись |
+      | `AddIndex` | блокирует запись | `AddIndexConcurrently` |
+      | `RunPython` на всю таблицу | долгая транзакция | батчи, `atomic = False` |
+  - code: |
+      from django.contrib.postgres.operations import AddIndexConcurrently
+      from django.db import migrations, models
+
+
+      class Migration(migrations.Migration):
+          atomic = False  # CONCURRENTLY не работает внутри транзакции
+          dependencies = [("shop", "0014_order_nullable_legacy_code")]
+          operations = [
+              AddIndexConcurrently(
+                  "order", models.Index(fields=["created_at"], name="order_created_idx")
+              ),
+              # релиз N: убрать поле только из состояния Django, колонка остаётся;
+              # 0014 уже сделала её nullable, чтобы новый код мог вставлять строки
+              migrations.SeparateDatabaseAndState(
+                  state_operations=[migrations.RemoveField("order", "legacy_code")],
+                  database_operations=[],
+              ),
+          ]
+      # релиз N+1: отдельная миграция с RunSQL("ALTER TABLE ... DROP COLUMN ...")
+    lang: python
+  - p: "С Django 5.0 `db_default=0` кладёт значение по умолчанию в саму базу, и старый код спокойно вставляет строки без новой колонки. `SeparateDatabaseAndState` разделяет, что Django думает о схеме, и что реально выполняется в базе: так поле убирают из кода раньше, чем из таблицы. Про блокировки ALTER TABLE, `lock_timeout` и бэкфилл в общем виде есть вопрос о миграциях без простоя в разделе баз данных."
+  - warning: "Импорт модели из `models.py` в миграцию работает сегодня и ломается позже: когда в модель добавят поле, старая миграция начнёт выбирать несуществующую колонку на свежей базе (в CI, у нового разработчика). Всегда `apps.get_model()`. И проверяйте `sqlmigrate`: безобидный на вид `AlterField` (смена типа колонки, добавление `unique`) может переписать всю таблицу под эксклюзивной блокировкой."
+  - warning: "`migrate --fake` помечает миграцию применённой, ничего не выполняя. Это инструмент для ручного восстановления, а не способ обойти ошибку: состояние Django и реальная схема разойдутся, и следующая миграция упадёт уже на проде. Отдельная ловушка — правка уже применённой миграции: на окружениях, где она прошла, изменения не выполнятся никогда; нужна новая миграция."
+  - info: "Уточняющие вопросы: почему `makemigrations` не видит ручных изменений в базе; что будет при `migrate` с двумя листами в одном приложении; как откатить релиз, если в нём была миграция (обратная миграция или «forward fix», код должен быть совместим с обеими схемами); как поймать в CI забытую миграцию (`makemigrations --check`); зачем `elidable=True`."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/migrations/
+  - https://docs.djangoproject.com/en/stable/howto/writing-migrations/
+  - https://docs.djangoproject.com/en/stable/ref/migration-operations/
+  - https://docs.djangoproject.com/en/stable/ref/contrib/postgres/operations/#concurrent-index-operations
+  - https://docs.djangoproject.com/en/stable/ref/models/fields/#db-default

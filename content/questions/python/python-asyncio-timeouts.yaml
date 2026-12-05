@@ -1,0 +1,119 @@
+slug: python-asyncio-timeouts
+title: "Как ставить таймауты в asyncio: wait_for, timeout и wait?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Какими средствами в asyncio ограничить время операции? Чем `asyncio.timeout` отличается от `wait_for` и от `asyncio.wait(..., timeout=...)`, и как задать общий дедлайн на запрос с несколькими ретраями?"
+hints:
+  - "После того как время вышло, медленная операция продолжает работать или её останавливают? И в каком из инструментов ответ на этот вопрос другой?"
+  - "1. `asyncio.timeout` и `timeout_at` (3.11+): блок с дедлайном, отмена и `TimeoutError`.\n2. `wait_for`: таймаут на одну awaitable, тоже с отменой.\n3. `wait` и `as_completed`: таймаут без отмены, `done` и `pending`.\n4. Таймаут на шаг против дедлайна на всю операцию; таймауты HTTP-клиентов."
+answer:
+  - p: "`asyncio.timeout(delay)` (Python 3.11+) — асинхронный менеджер контекста: по истечении срока он отменяет текущую задачу и на выходе из блока превращает `CancelledError` в `TimeoutError`; `timeout_at(when)` делает то же с абсолютным дедлайном по `loop.time()`. `wait_for(aw, timeout)` — то же для одной awaitable: при таймауте она отменяется. `asyncio.wait(tasks, timeout=...)` ведёт себя иначе: просто возвращает `(done, pending)` и ничего не отменяет. С 3.11 `asyncio.TimeoutError` — это встроенный `TimeoutError`."
+  - h: "Три инструмента"
+  - p: |
+      | | `timeout()` | `wait_for()` | `wait(timeout=)` |
+      |---|---|---|---|
+      | Ограничивает | блок кода | одну awaitable | набор задач |
+      | По истечении | отмена | отмена | ничего |
+      | Результат | `TimeoutError` | `TimeoutError` | `(done, pending)` |
+      | С версии | 3.11 | давно | давно |
+  - code: |
+      import asyncio
+
+
+      async def op(name, delay):
+          try:
+              await asyncio.sleep(delay)
+              return name
+          except asyncio.CancelledError:
+              print(f"{name}: отменена")
+              raise
+
+
+      async def main():
+          try:
+              async with asyncio.timeout(0.05):
+                  await op("A", 1)
+          except TimeoutError:
+              print("timeout(): TimeoutError")
+
+          try:
+              await asyncio.wait_for(op("B", 1), timeout=0.05)
+          except TimeoutError:
+              print("wait_for(): TimeoutError")
+
+          fast = asyncio.create_task(op("fast", 0.01))
+          slow = asyncio.create_task(op("slow", 1))
+          done, pending = await asyncio.wait({fast, slow}, timeout=0.05)
+          print("wait(): готово", [t.result() for t in done], "ждут", len(pending))
+          print("slow всё ещё работает:", not slow.done())
+          slow.cancel()
+          await asyncio.gather(slow, return_exceptions=True)
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      A: отменена
+      timeout(): TimeoutError
+      B: отменена
+      wait_for(): TimeoutError
+      wait(): готово ['fast'] ждут 1
+      slow всё ещё работает: True
+      slow: отменена
+  - p: "`timeout` и `wait_for` отменили операцию и дождались, пока она обработает отмену (строка «отменена» печатается до `TimeoutError`). `wait` вернул управление, но `slow` продолжила работать: отменять её пришлось вручную. Это удобно, когда нужен «первый ответ из нескольких» (`return_when=FIRST_COMPLETED`), но опасно, если забыть про `pending`: задачи утекут и продолжат тратить ресурсы."
+  - h: "Как устроен asyncio.timeout"
+  - p: "Внутри это обычный `call_at` на дедлайн, колбэк которого вызывает `task.cancel()`. Выход из блока смотрит, была ли отмена «своей»: счётчик `task.cancelling()` после `uncancel()` должен вернуться к значению, которое было на входе. Поэтому вложенные таймауты работают правильно: сработал внешний — внутренний пропускает `CancelledError` дальше, и `TimeoutError` поднимается на нужном уровне. Срок можно менять на лету (`cm.reschedule(new_when)`), `timeout(None)` означает «без срока, но можно назначить позже», а `cm.expired()` показывает, сработал ли он. С 3.12 `wait_for` реализован через `timeout`."
+  - h: "Шаг и дедлайн"
+  - p: "Типичная ошибка — таймаут только на попытку: три ретрая по 10 секунд превращают «запрос с таймаутом 10 с» в 30 с плюс паузы, а клиент давно ушёл. Правильно задать общий дедлайн на всю операцию (`timeout_at`) и меньший таймаут на каждый шаг внутри."
+  - diagram: |
+      flowchart TB
+        D["timeout_at(старт + 125 мс)<br/>дедлайн всей операции"] --> A1["попытка 1<br/>timeout(50 мс)"]
+        A1 -->|"TimeoutError шага"| A2["попытка 2<br/>timeout(50 мс)"]
+        A2 -->|"TimeoutError шага"| A3["попытка 3"]
+        A3 -->|"125 мс: сработал<br/>внешний дедлайн"| E["TimeoutError<br/>всей операции"]
+    caption: "Внутренний таймаут ограничивает попытку, внешний — суммарное время. Третья попытка прерывается дедлайном, а не своим таймаутом."
+  - code: |
+      import asyncio
+
+
+      async def flaky_call():
+          await asyncio.sleep(1)  # сервис «повис»
+
+
+      async def call_with_retries(total, per_try):
+          loop = asyncio.get_running_loop()
+          attempt = 0
+          try:
+              async with asyncio.timeout_at(loop.time() + total):
+                  while True:
+                      attempt += 1
+                      try:
+                          async with asyncio.timeout(per_try):
+                              return await flaky_call()
+                      except TimeoutError:
+                          print(f"попытка {attempt}: таймаут шага")
+          except TimeoutError:
+              print(f"общий дедлайн истёк на попытке {attempt}")
+
+
+      asyncio.run(call_with_retries(total=0.125, per_try=0.05))
+    lang: python
+    runnable: true
+    expect: |
+      попытка 1: таймаут шага
+      попытка 2: таймаут шага
+      общий дедлайн истёк на попытке 3
+  - p: "На третьей попытке сработал внешний дедлайн. Внутренний `timeout` не принял эту отмену за свою и пропустил её наружу, поэтому `except TimeoutError` внутри цикла не поймал её, и ретраи прекратились."
+  - h: "Таймауты HTTP-клиентов"
+  - p: "У `httpx` по умолчанию 5 секунд на каждую фазу (`connect`, `read`, `write`, `pool`), но `read` — это пауза между порциями данных, а не время всего ответа: сервер, который отдаёт по байту раз в 4 секунды, не упрётся в таймаут никогда. Общий лимит на запрос задают снаружи через `asyncio.timeout`. У `aiohttp` есть `ClientTimeout(total=...)` (по умолчанию 5 минут). У синхронного `requests` таймаута по умолчанию нет вообще."
+  - warning: "Таймаут работает только через отмену, а отмена приходит в точке `await`. Блокирующий вызов (`time.sleep`, синхронный драйвер) внутри `asyncio.timeout` не прервётся: цикл стоит, и таймер просто не может сработать до возврата из вызова. С `asyncio.to_thread` таймаут перестанет ждать, но поток доработает. И если операция проглатывает `CancelledError`, таймаут не поднимет `TimeoutError`."
+  - warning: "`wait_for` и `timeout` после истечения срока ждут, пока операция обработает отмену. Долгая очистка в `finally` (например, закрытие соединения без собственного таймаута) затягивает и сам таймаут. До 3.11 ловили `asyncio.TimeoutError`, а не встроенный `TimeoutError`, и старый код с `except TimeoutError` на 3.10 его пропускал."
+  - info: "Уточняющие вопросы: что будет с задачами из `pending` после `asyncio.wait`; как получить первый успешный ответ из трёх зеркал и отменить остальные; почему вложенные `timeout` не путают свои отмены; как сделать общий дедлайн запроса, если внутри три последовательных вызова; почему `read`-таймаут httpx не ограничивает время всего ответа."
+sources:
+  - https://docs.python.org/3/library/asyncio-task.html#timeouts
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.wait_for
+  - https://docs.python.org/3/library/asyncio-task.html#asyncio.wait
+  - https://www.python-httpx.org/advanced/timeouts/

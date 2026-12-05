@@ -1,0 +1,110 @@
+slug: python-fastapi-sync-async-threadpool
+title: "Как FastAPI выполняет def- и async def-обработчики и чем ограничен пул потоков?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Где именно выполняются `def`- и `async def`-обработчики и зависимости FastAPI? Сколько синхронных запросов процесс обработает одновременно, как это поменять и что происходит, когда лимит исчерпан?"
+hints:
+  - "Синхронный обработчик ходит во внешний API без таймаута, и тот завис. Сколько таких запросов нужно, чтобы перестали отвечать все остальные `def`-маршруты процесса, даже самые быстрые?"
+  - "1. Как FastAPI выбирает место выполнения: event loop или поток через AnyIO.\n2. `CapacityLimiter` по умолчанию: сколько слотов, кто их делит (обработчики, зависимости, фоновые задачи), как поменять.\n3. Что происходит при исчерпании: очередь, рост латентности, связь с пулом БД.\n4. GIL и CPU-bound: почему потоки не помогают и как масштабировать процессами."
+answer:
+  - p: "FastAPI смотрит на функцию при регистрации маршрута: `async def` вызывается прямо в event loop, обычный `def` отправляется в рабочий поток через `anyio.to_thread.run_sync`. Все такие вызовы в процессе проходят через один `CapacityLimiter` AnyIO на **40** слотов по умолчанию, и его делят `def`-обработчики, `def`-зависимости, синхронные фоновые задачи и синхронные генераторы стриминга. Сорок зависших синхронных вызовов — и остальные встают в очередь, хотя CPU простаивает. Лимит меняют через `current_default_thread_limiter().total_tokens` в lifespan, но настоящий потолок задают пул БД и GIL: CPU-тяжёлую работу масштабируют процессами, а не потоками."
+  - h: "Куда попадает вызов"
+  - p: "При разборе маршрута FastAPI запоминает для обработчика и каждой зависимости, корутина это или нет. На запросе корутину он просто `await`-ит, а синхронную функцию оборачивает в `run_in_threadpool` из Starlette, то есть в `anyio.to_thread.run_sync`. Перед запуском потока AnyIO берёт токен у лимитера по умолчанию; если свободных нет, корутина запроса ждёт в очереди, не блокируя цикл. Потоки AnyIO создаёт по требованию и держит простаивающие для переиспользования, так что 40 — это лимит одновременных вызовов, а не заранее созданный пул."
+  - diagram: |
+      flowchart TB
+        R["Запрос: обработчик или зависимость"] --> Q["async def?"]
+        Q -->|да| L["await в event loop"]
+        Q -->|нет| T["run_in_threadpool"]
+        T --> C["CapacityLimiter: 40 токенов"]
+        C -->|есть токен| W["рабочий поток"]
+        C -->|нет токена| Z["ждать в очереди"]
+        Z --> W
+    caption: "def-код любого уровня (обработчик, зависимость, фоновая задача) конкурирует за одни и те же токены процесса."
+  - code: |
+      import asyncio
+      import threading
+      import time
+      from contextlib import asynccontextmanager
+
+      import anyio.to_thread
+      import httpx
+      from fastapi import FastAPI
+      from fastapi.concurrency import run_in_threadpool
+
+      busy = {"now": 0, "peak": 0}
+      lock = threading.Lock()
+
+
+      def blocking_io():  # синхронный драйвер БД, requests, чтение файла
+          with lock:
+              busy["now"] += 1
+              busy["peak"] = max(busy["peak"], busy["now"])
+          time.sleep(0.05)
+          with lock:
+              busy["now"] -= 1
+          return threading.current_thread() is not threading.main_thread()
+
+
+      @asynccontextmanager
+      async def lifespan(app):
+          limiter = anyio.to_thread.current_default_thread_limiter()
+          print("tokens by default:", limiter.total_tokens)
+          limiter.total_tokens = 3  # обычно поднимают, здесь уменьшаем для наглядности
+          yield
+
+
+      app = FastAPI(lifespan=lifespan)
+
+
+      @app.get("/sync")
+      def sync_endpoint():  # def: FastAPI сам отправит в пул потоков
+          return {"in_thread": blocking_io()}
+
+
+      @app.get("/async")
+      async def async_endpoint():  # async def: блокирующий кусок явно в пул
+          return {"in_thread": await run_in_threadpool(blocking_io)}
+
+
+      async def main():
+          async with lifespan(app):  # ASGITransport сам lifespan не запускает
+              transport = httpx.ASGITransport(app=app)
+              async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                  start = time.perf_counter()
+                  urls = ["/sync", "/async"] * 6
+                  responses = await asyncio.gather(*(c.get(u) for u in urls))
+                  elapsed = time.perf_counter() - start
+          print({r.json()["in_thread"] for r in responses}, "peak:", busy["peak"])
+          print("12 запросов / 3 слота = 4 волны:", elapsed >= 0.2)
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      tokens by default: 40
+      {True} peak: 3
+      12 запросов / 3 слота = 4 волны: True
+  - p: "Двенадцать одновременных запросов, но больше трёх блокирующих вызовов разом не шло: остальные ждали токен. `run_in_threadpool` внутри `async def` и автоматический запуск `def`-обработчика пользуются одним и тем же лимитером. Лимитер привязан к event loop, поэтому менять его нужно, когда цикл уже запущен (в lifespan), а не при импорте модуля."
+  - h: "Какой вариант выбрать"
+  - p: |
+      | Код внутри | Как объявить | Что будет |
+      |---|---|---|
+      | только `await` (asyncpg, httpx) | `async def` | без потоков, тысячи запросов |
+      | sync-драйвер, `requests` | `def` | поток, лимит 40 |
+      | async + немного sync | `async def` + `run_in_threadpool` | поток только на sync-часть |
+      | блокирующий вызов | `async def` без обёртки | стоит весь цикл |
+      | тяжёлый CPU | процесс или очередь | потоки упрутся в GIL |
+  - p: "Смешанный случай встречается часто: `async def`-обработчик с синхронной зависимостью (`def get_db()` с SQLAlchemy Session) — зависимость уйдёт в поток и займёт токен, а вот обращение к этой же сессии в теле `async def` выполнится в event loop и заблокирует его. Правило: синхронную сессию используют только из `def`-кода."
+  - h: "Сколько ставить и при чём здесь GIL"
+  - p: "Поднимать лимит имеет смысл, только если узкое место действительно в токенах. Если `def`-обработчики ходят в БД через пул SQLAlchemy на 10+10 соединений, двести потоков просто встанут в очередь уже на `pool_timeout` пула БД. Для отдельной тяжёлой операции удобнее свой лимитер: `anyio.to_thread.run_sync(fn, limiter=CapacityLimiter(5))`, тогда она не съест общие токены (в свежих версиях FastAPI похожую задачу решает `Depends(..., max_concurrency=N)`).\n\nПотоки помогают с ожиданием I/O и с C-кодом, отпускающим GIL (`hashlib`, сжатие, NumPy). Чистый Python на CPU в 40 потоках выполняется по очереди под GIL и вдобавок отнимает время у потока event loop, поэтому дорожают и `async`-запросы. CPU масштабируют процессами: `uvicorn --workers N` или gunicorn с `UvicornWorker`, у каждого воркера свой цикл и свои 40 токенов, а долгие вычисления уносят в очередь задач или `ProcessPoolExecutor`."
+  - warning: "Исчерпание пула выглядит как «сервис тормозит при низком CPU». Типичная причина — синхронный HTTP-вызов без таймаута (`requests` по умолчанию ждёт бесконечно): 40 зависших вызовов, и все `def`-маршруты, включая health check на `def`, ждут токен. Лечится таймаутами на всех внешних вызовах, async-клиентами и отдельными лимитерами для медленных интеграций. Отменить зависший поток нельзя: даже если клиент отключился, функция в потоке доработает до конца."
+  - warning: "`def`-обработчики одного процесса выполняются параллельно в разных потоках, поэтому общие изменяемые объекты (кеш в словаре модуля, счётчики, ленивая инициализация клиента) требуют блокировок. Сессия SQLAlchemy не потокобезопасна: одна на запрос через зависимость, а не глобальная. В `async def` таких гонок между `await` меньше, зато любая блокировка останавливает всех."
+  - info: "Уточняющие вопросы интервьюера: почему `def`-обработчик с `time.sleep(1)` не вешает сервер, а `async def` вешает; сколько одновременных `def`-запросов обработает один воркер по умолчанию; поможет ли увеличить лимит до 1000 для CPU-задачи (нет, GIL и переключения контекста); как лимит потоков соотносится с размером пула БД; почему `total_tokens` меняют внутри lifespan."
+sources:
+  - https://fastapi.tiangolo.com/async/
+  - https://anyio.readthedocs.io/en/stable/threads.html
+  - https://fastapi.tiangolo.com/deployment/server-workers/
+  - https://fastapi.tiangolo.com/advanced/advanced-dependencies/

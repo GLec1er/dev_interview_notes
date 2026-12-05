@@ -1,0 +1,115 @@
+slug: python-celery-broker-vs-backend
+title: "Чем в Celery брокер отличается от result backend?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Зачем Celery нужны брокер и result backend? Можно ли обойтись без backend и что будет, если вызвать `result.get()`?"
+hints:
+  - "Задача ушла воркеру и выполнилась. Где теперь лежит её результат и кто его прочитает, если сообщение из очереди уже удалено?"
+  - "1. Брокер: очередь сообщений от продюсера к воркеру (Redis, RabbitMQ).\n2. Result backend: хранилище статусов и результатов, его читает `AsyncResult`.\n3. Когда backend не нужен: `ignore_result`, TTL результатов.\n4. Ловушки: `get()` блокирует, сериализация аргументов."
+answer:
+  - p: "Брокер — это транспорт: очередь, через которую вызов `task.delay()` доставляет сообщение (имя задачи, аргументы, id) воркеру. Result backend — отдельное хранилище, куда воркер записывает статус и результат задачи, чтобы вызывающий код мог прочитать их через `AsyncResult`. Брокер обязателен, backend нет: если результат никому не нужен, его не хранят вовсе (`ignore_result=True`)."
+  - h: "Кто что делает"
+  - diagram: |
+      flowchart TB
+        P["Веб-приложение<br/>add.delay(2, 3)"] -->|"сообщение"| B["Брокер<br/>Redis / RabbitMQ"]
+        B -->|"забирает"| W["Воркер Celery"]
+        W -->|"SUCCESS, 5"| R["Result backend<br/>Redis / БД / rpc"]
+        P -.->|"AsyncResult(id).get()"| R
+    caption: "Сообщение живёт в брокере до подтверждения воркером, а статус и результат лежат в backend, пока не истечёт TTL."
+  - p: |
+      | | Брокер | Result backend |
+      |---|---|---|
+      | Что хранит | сообщения-задачи | статусы, результаты |
+      | Кто пишет | продюсер | воркер |
+      | Кто читает | воркер | вызывающий код |
+      | Обязателен | да | нет |
+      | Время жизни | до ack | `result_expires` |
+  - p: "Брокер отвечает за доставку: очередь, подтверждения (ack), повторную доставку. Типичные варианты — RabbitMQ (родной протокол AMQP, подтверждения привязаны к соединению) и Redis (проще в эксплуатации, но повторная доставка держится на visibility timeout). Сообщение удаляется из очереди после подтверждения, поэтому результат там хранить негде.\n\nBackend хранит состояние задачи по её id: `PENDING`, `STARTED` (только при `task_track_started=True`), `RETRY`, `SUCCESS`, `FAILURE`. Это может быть Redis, база через SQLAlchemy или Django ORM (`django-celery-results`), а также `rpc://`, который отправляет результат обратно сообщением через RabbitMQ: прочитать его может только клиент, запустивший задачу, и только один раз."
+  - h: "Модель на стандартной библиотеке"
+  - p: "Celery здесь не нужен, чтобы увидеть разделение ролей: очередь — это брокер, словарь — backend."
+  - code: |
+      import queue
+      import threading
+      import uuid
+
+      broker = queue.Queue()  # только доставка сообщений
+      backend = {}  # task_id -> (state, result)
+      TASKS = {"add": lambda a, b: a + b}
+
+
+      def delay(name, *args):
+          task_id = str(uuid.uuid4())
+          broker.put({"id": task_id, "task": name, "args": args})
+          return task_id
+
+
+      def state(task_id):
+          return backend.get(task_id, ("PENDING", None))  # неизвестный id = PENDING
+
+
+      def worker():
+          while True:
+              msg = broker.get()
+              try:
+                  result = TASKS[msg["task"]](*msg["args"])
+                  backend[msg["id"]] = ("SUCCESS", result)
+              except Exception as exc:
+                  backend[msg["id"]] = ("FAILURE", repr(exc))
+              finally:
+                  broker.task_done()  # аналог ack
+
+
+      ok, bad = delay("add", 2, 3), delay("add", 1, None)
+      print("до воркера:", state(ok)[0], "в брокере:", broker.qsize())
+      threading.Thread(target=worker, daemon=True).start()
+      broker.join()
+      print("после:", state(ok), state(bad)[0], "в брокере:", broker.qsize())
+      print("неизвестный id:", state("no-such-id")[0])
+    lang: python
+    runnable: true
+    expect: |
+      до воркера: PENDING в брокере: 2
+      после: ('SUCCESS', 5) FAILURE в брокере: 0
+      неизвестный id: PENDING
+  - p: "Обратите внимание на последнюю строку: backend не отличает «ещё не выполнена» от «такой задачи нет», и в Celery тоже любой неизвестный id возвращает `PENDING`."
+  - h: "Как это выглядит в Celery"
+  - code: |
+      from celery import Celery
+
+      app = Celery(
+          "shop",
+          broker="redis://localhost:6379/0",
+          backend="redis://localhost:6379/1",
+      )
+      app.conf.update(
+          task_serializer="json",
+          result_serializer="json",
+          accept_content=["json"],
+          result_expires=3600,  # по умолчанию сутки
+      )
+
+
+      @app.task
+      def add(a, b):
+          return a + b
+
+
+      @app.task(ignore_result=True)  # результат никто не читает
+      def send_welcome_email(user_id):
+          ...
+
+
+      res = add.delay(2, 3)  # AsyncResult, задача уже в брокере
+      print(res.id, res.status)
+      print(res.get(timeout=10))  # блокирует до готовности или таймаута
+    lang: python
+  - p: "Сериализация по умолчанию `json`, поэтому аргументы должны быть простыми типами. Передавайте `user_id`, а не ORM-объект: объект не сериализуется, а если и сериализуется (через `pickle`), воркер получит устаревший снимок. `pickle` к тому же небезопасен: десериализация сообщения из брокера может выполнить произвольный код."
+  - warning: "`AsyncResult.get()` блокирует вызывающий поток. В веб-запросе это превращает фоновую задачу обратно в синхронную, а внутри другой задачи может привести к дедлоку: все процессы воркера ждут подзадачи, которые некому выполнить. Celery по умолчанию бросает `RuntimeError` при `get()` внутри задачи; вместо ожидания стройте цепочки (`chain`, `chord`). Без настроенного backend `get()` вообще не работает: результат некуда было записать."
+  - warning: "Backend растёт, даже если результаты никто не читает: каждая задача оставляет ключ. Для fire-and-forget задач ставьте `ignore_result=True` (или глобально `task_ignore_result`), для остальных держите разумный `result_expires`. В Redis ключи истекают сами, а при backend в БД чистку делает периодическая задача `celery.backend_cleanup`, которую запускает beat. Большие результаты (файлы, тысячи строк) в backend не кладут: сохраняют в S3 или БД и возвращают ссылку."
+  - info: "Уточняющие вопросы: почему неизвестный id показывает `PENDING`; можно ли использовать один Redis и как брокер, и как backend (да, обычно разные номера БД); что потеряется при падении Redis-брокера без персистентности; зачем `rpc://` и почему его результат читается один раз; почему `chord` не работает без backend (callback ждёт результаты всей группы)."
+sources:
+  - https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/index.html
+  - https://docs.celeryq.dev/en/stable/userguide/tasks.html
+  - https://docs.celeryq.dev/en/stable/userguide/configuration.html

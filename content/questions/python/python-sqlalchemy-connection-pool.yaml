@@ -1,0 +1,100 @@
+slug: python-sqlalchemy-connection-pool
+title: "Как настроить пул соединений SQLAlchemy: pool_size, max_overflow, pre_ping?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как работает пул соединений в SQLAlchemy? Что означают pool_size, max_overflow, pool_timeout, pool_recycle и pool_pre_ping, как посчитать нужный размер пула и что делать с пулом при fork и при PgBouncer?"
+hints:
+  - "Приложение запущено в 4 подах по 4 воркера gunicorn, у каждого Engine с настройками по умолчанию. Сколько соединений оно может открыть к PostgreSQL, у которого `max_connections = 100`?"
+  - "1. Как Engine выдаёт соединения: QueuePool, постоянные (`pool_size`) и временные (`max_overflow`), ожидание (`pool_timeout`).\n2. Живучесть: `pool_pre_ping` и `pool_recycle` против оборванных соединений.\n3. Арифметика: процессы × (size + overflow) против `max_connections`.\n4. Особые случаи: fork воркеров, внешний пул (PgBouncer) и `NullPool`."
+answer:
+  - p: "Engine в SQLAlchemy держит пул соединений: `engine.connect()` или сессия берут соединение из пула, а `close()` возвращает его обратно, физически не закрывая. Для PostgreSQL и MySQL по умолчанию используется `QueuePool`: `pool_size` (5) постоянных соединений, сверх них до `max_overflow` (10) временных, которые закрываются при возврате, и `pool_timeout` (30 с) ожидания свободного соединения, после которого летит `TimeoutError`. `pool_pre_ping` проверяет соединение перед выдачей, `pool_recycle` пересоздаёт слишком старые. Пул живёт в процессе, поэтому общий лимит — это число процессов × (`pool_size` + `max_overflow`), и он должен помещаться в `max_connections` базы."
+  - h: "Как выдаётся соединение"
+  - diagram: |
+      flowchart TB
+        A["engine.connect()"] --> B["есть свободное в пуле?"]
+        B -->|"да"| C["pre_ping, при обрыве<br/>переподключиться"]
+        B -->|"нет"| D["открыто меньше<br/>pool_size + max_overflow?"]
+        D -->|"да"| E["открыть новое соединение"]
+        D -->|"нет"| F["ждать до pool_timeout,<br/>затем TimeoutError"]
+        C --> G["соединение у кода"]
+        E --> G
+    caption: "При возврате соединение откатывает незакрытую транзакцию и ложится в пул; соединения сверх pool_size закрываются."
+  - h: "Параметры"
+  - p: |
+      | Параметр | По умолчанию | Смысл |
+      |---|---|---|
+      | `pool_size` | 5 | постоянные соединения |
+      | `max_overflow` | 10 | временные сверх пула |
+      | `pool_timeout` | 30 с | ожидание свободного |
+      | `pool_recycle` | -1 (выкл.) | пересоздать старше N секунд |
+      | `pool_pre_ping` | `False` | проверить перед выдачей |
+  - code: |
+      from sqlalchemy import create_engine, event, text
+      from sqlalchemy.exc import TimeoutError as PoolTimeout
+      from sqlalchemy.pool import QueuePool
+
+      engine = create_engine(
+          "sqlite://",
+          poolclass=QueuePool,  # для PostgreSQL он и так по умолчанию
+          pool_size=2,
+          max_overflow=1,
+          pool_timeout=0.1,  # ждать свободное соединение не дольше 0.1 с
+          pool_pre_ping=True,
+      )
+      opened = []
+      event.listen(engine, "connect", lambda dbapi_conn, record: opened.append(1))
+      pool = engine.pool
+
+
+      def status(label):
+          print(f"{label}: выдано {pool.checkedout()}, в пуле {pool.checkedin()}, "
+                f"overflow {pool.overflow()}")
+
+
+      held = [engine.connect() for _ in range(3)]  # 2 из пула + 1 overflow
+      status("заняты все")
+      try:
+          engine.connect()
+      except PoolTimeout as e:
+          print("4-е соединение:", type(e).__name__)
+      for conn in held:
+          conn.close()  # вернуть в пул; лишнее overflow-соединение закроется
+      status("вернули")
+      for _ in range(5):
+          with engine.connect() as conn:
+              conn.execute(text("SELECT 1"))
+      print("физических подключений за всё время:", len(opened))
+    lang: python
+    runnable: true
+    expect: |
+      заняты все: выдано 3, в пуле 0, overflow 1
+      4-е соединение: TimeoutError
+      вернули: выдано 0, в пуле 2, overflow 0
+      физических подключений за всё время: 3
+  - p: "Четвёртый запрос не получил соединение и через `pool_timeout` упал: в проде так выглядит исчерпание пула — запросы висят, а потом сыплются `QueuePool limit of size ... overflow ... reached`. Пять следующих `connect()` переиспользовали два соединения из пула, новых подключений не было. Для SQLite in-memory SQLAlchemy по умолчанию выбирает другой пул (`SingletonThreadPool`), здесь `QueuePool` задан явно для демонстрации."
+  - h: "Как посчитать размер"
+  - p: "Лимит считается на процесс, а процессов много: `поды × воркеры × (pool_size + max_overflow)`. При 4 подах по 4 воркера и настройках по умолчанию это 4 × 4 × 15 = 240 соединений, а у PostgreSQL по умолчанию `max_connections = 100`, из них часть зарезервирована. Отсюда правило: сначала решить, сколько соединений база реально выдержит (обычно десятки, а не сотни, около числа ядер × 2–4 активных), потом разделить на число процессов. Больше соединений не значит быстрее: сверх числа ядер запросы начинают мешать друг другу. Если процессов слишком много, ставят внешний пул (PgBouncer, подробнее в вопросе о пулах соединений в разделе баз данных)."
+  - h: "Живучесть соединений"
+  - p: "- `pool_pre_ping=True` перед выдачей выполняет лёгкую проверку (аналог `SELECT 1`). Если база перезапустилась или файрвол оборвал простаивающее соединение, пул тихо переподключится, а не отдаст коду мёртвое соединение. Цена — один короткий round-trip на каждую выдачу.\n- `pool_recycle=1800` пересоздаёт соединения старше 30 минут. Нужен, когда сервер или прокси сам закрывает простаивающие соединения по таймауту (MySQL `wait_timeout`, облачные балансировщики).\n- `pool_use_lifo=True` выдаёт последнее возвращённое соединение: в тихие периоды лишние соединения простаивают и могут закрыться по таймауту сервера.\n- При возврате в пул выполняется `ROLLBACK` (`reset_on_return`), поэтому забытая транзакция не «переезжает» в следующий запрос."
+  - h: "Fork, PgBouncer, async"
+  - code: |
+      # gunicorn --preload: engine создан в мастере до fork
+      def post_fork(server, worker):
+          engine.dispose(close=False)  # новый пул, чужие сокеты не трогать
+
+      # перед PgBouncer в transaction mode: свой пул не держим
+      from sqlalchemy.pool import NullPool
+      engine = create_engine("postgresql+psycopg://app@pgbouncer/app", poolclass=NullPool)
+
+      # async: тот же пул (AsyncAdaptedQueuePool) и те же параметры
+      engine = create_async_engine(DSN, pool_size=10, max_overflow=5, pool_pre_ping=True)
+    lang: python
+  - warning: "Пул нельзя наследовать через `fork`: родитель и дочерний процесс получат одни и те же сокеты и начнут писать в одно соединение вперемешку, ответы перепутаются. Если Engine создан до форка (`gunicorn --preload`, `multiprocessing`, Celery prefork), в дочернем процессе вызывайте `engine.dispose(close=False)` или создавайте Engine уже после форка."
+  - warning: "Исчерпание пула часто вызвано не нагрузкой, а утечкой: сессию не закрыли, соединение держится на время долгого HTTP-вызова внутри транзакции, или фоновая задача взяла сессию из запроса. Прежде чем увеличивать `pool_size`, проверьте, что сессии закрываются контекстным менеджером и транзакции не обнимают внешние вызовы. Увеличение пула только переносит проблему в базу."
+  - info: "Уточняющие вопросы интервьюера: что будет при `max_overflow=-1` (без ограничения — опасно); почему `pool_pre_ping` лучше, чем ловить ошибку на первом запросе; зачем `NullPool` и когда он вреден (без внешнего пула каждое подключение — новый процесс PostgreSQL); как посмотреть состояние пула (`engine.pool.status()`, событие `checkout`); почему asyncpg за PgBouncer в transaction mode требует отключить кеш prepared statements."
+sources:
+  - https://docs.sqlalchemy.org/en/20/core/pooling.html
+  - https://docs.sqlalchemy.org/en/20/core/engines.html
+  - https://docs.sqlalchemy.org/en/20/core/pooling.html#using-connection-pools-with-multiprocessing-or-os-fork

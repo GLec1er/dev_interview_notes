@@ -1,0 +1,129 @@
+slug: python-testing-async-code
+title: "Как тестировать асинхронный код в pytest?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как в pytest запускать тесты на `async def` функции и асинхронные фикстуры? Как подменять асинхронные зависимости, проверять таймауты и ретраи без реального ожидания и какие ошибки здесь встречаются чаще всего?"
+hints:
+  - "Сам pytest вызывает тест как обычную функцию. Что он получит, вызвав `async def`, и кто должен запустить для этого event loop?"
+  - "1. Кто запускает цикл: pytest-asyncio (режимы strict и auto, маркер, `loop_scope`) или плагин anyio.\n2. Асинхронные фикстуры и согласование их scope с циклом.\n3. Подмена зависимостей: `AsyncMock`, проверки `assert_awaited_*`.\n4. Время: внедрённый `sleep`, маленькие таймауты, ловушка забытого `await`."
+answer:
+  - p: "pytest сам не умеет выполнять корутины: вызов `async def` теста лишь создаёт объект корутины. Цикл запускает плагин: pytest-asyncio (маркер `@pytest.mark.asyncio` или `asyncio_mode = \"auto\"`) или плагин anyio (`@pytest.mark.anyio`). Асинхронные фикстуры объявляются через `@pytest_asyncio.fixture` в strict-режиме, и их `loop_scope` должен совпадать с циклом тестов. Зависимости подменяют `AsyncMock`, а время (sleep, backoff, таймауты) делают внедряемым, чтобы тесты не ждали по-настоящему."
+  - h: "Кто запускает event loop"
+  - diagram: |
+      sequenceDiagram
+        participant P as pytest
+        participant A as pytest-asyncio
+        participant L as event loop
+        participant T as async-тест
+        P->>A: собрать async def тест
+        A->>L: взять цикл нужного loop_scope
+        A->>L: run(async-фикстуры до yield)
+        L->>T: await test(...)
+        T-->>L: результат или исключение
+        A->>L: run(фикстуры после yield)
+        A-->>P: passed / failed
+    caption: "Плагин оборачивает корутину теста и фикстуры в синхронные вызовы для pytest и выполняет их в цикле нужной области."
+  - code: |
+      # pyproject.toml
+      # [tool.pytest.ini_options]
+      # asyncio_mode = "auto"                        # маркер на каждом тесте не нужен
+      # asyncio_default_fixture_loop_scope = "function"
+
+      import httpx
+      import pytest
+      import pytest_asyncio
+
+      from myapp.main import app
+
+      @pytest_asyncio.fixture
+      async def client():
+          transport = httpx.ASGITransport(app=app)
+          async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+              yield c  # teardown после yield тоже выполняется в цикле
+
+      @pytest.mark.asyncio  # в auto-режиме можно не писать
+      async def test_health(client):
+          resp = await client.get("/health")
+          assert resp.status_code == 200
+
+      @pytest.mark.asyncio(loop_scope="module")  # общий цикл для тестов модуля
+      async def test_uses_module_loop():
+          ...
+    lang: python
+  - p: |
+      Инструменты и когда их брать:
+
+      | Инструмент | Для чего | Заметка |
+      |---|---|---|
+      | pytest-asyncio | тесты на asyncio | strict по умолчанию |
+      | anyio plugin | asyncio и trio | `@pytest.mark.anyio` |
+      | `IsolatedAsyncioTestCase` | unittest без плагинов | цикл на каждый тест |
+      | `AsyncMock` | подмена корутин | `assert_awaited_*` |
+  - p: "В strict-режиме (по умолчанию) плагин трогает только тесты с маркером и фикстуры, объявленные через `@pytest_asyncio.fixture`; так он уживается с anyio и другими асинхронными плагинами. В auto-режиме он забирает все `async def` тесты и фикстуры сам. По умолчанию у каждого теста свой цикл (`loop_scope=\"function\"`); дорогие асинхронные ресурсы вроде пула БД на всю сессию требуют фикстуры с `loop_scope=\"session\"` и тестов в том же цикле."
+  - h: "AsyncMock и время без ожидания"
+  - code: |
+      import asyncio
+      from unittest.mock import AsyncMock, call
+
+      async def fetch_with_retry(client, url, *, sleep=asyncio.sleep, attempts=3):
+          for i in range(attempts):
+              try:
+                  return await client.get(url)
+              except ConnectionError:
+                  if i == attempts - 1:
+                      raise
+                  await sleep(0.5 * 2**i)  # backoff: 0.5, 1.0, ...
+
+      async def get_profile(client, uid, timeout=5.0):
+          try:
+              async with asyncio.timeout(timeout):
+                  return await client.get(f"/users/{uid}")
+          except TimeoutError:
+              return None
+
+      async def test_retry_then_success():
+          client = AsyncMock()
+          client.get.side_effect = [ConnectionError(), ConnectionError(), {"id": 1}]
+          sleep = AsyncMock()  # никакого реального ожидания
+          assert await fetch_with_retry(client, "/u/1", sleep=sleep) == {"id": 1}
+          assert client.get.await_count == 3
+          sleep.assert_has_awaits([call(0.5), call(1.0)])
+          print("retry: ok")
+
+      async def test_timeout_returns_none():
+          async def hang(*args):
+              await asyncio.Event().wait()  # сервер, который не отвечает
+          client = AsyncMock()
+          client.get.side_effect = hang
+          assert await get_profile(client, 1, timeout=0.01) is None
+          print("timeout: ok")
+
+      async def is_admin(user):
+          return user == "root"
+
+      def test_forgot_await():
+          result = is_admin("guest")  # без await: корутина, а не bool
+          print("coroutine is truthy:", bool(result))
+          result.close()  # иначе RuntimeWarning: never awaited
+
+      asyncio.run(test_retry_then_success())
+      asyncio.run(test_timeout_returns_none())
+      test_forgot_await()
+    lang: python
+    runnable: true
+    expect: |
+      retry: ok
+      timeout: ok
+      coroutine is truthy: True
+  - p: "- `AsyncMock` при вызове возвращает корутину, а `await` даёт `return_value` или отрабатывает `side_effect`: список значений и исключений по очереди или асинхронную функцию, как `hang` выше. Проверяют именно ожидание: `assert_awaited_once_with`, `await_count`, `await_args_list`; `assert_called_*` пройдёт, даже если корутину создали, но не дождались.\n- `mock.patch` сам создаёт `AsyncMock`, если подменяемая функция асинхронная; для объекта-клиента удобен `AsyncMock(spec=Client)`.\n- Ретраи с backoff тестируют через внедрённый `sleep`, таймауты через маленькое значение таймаута и зависающую заглушку. Тест, который реально ждёт 30 секунд ретраев, превращает набор тестов в многоминутный.\n- Для HTTP-клиентов вместо `AsyncMock` часто удобнее `httpx.MockTransport` или respx: подменяется транспорт, а код клиента работает по-настоящему."
+  - warning: "Забытый `await` в тесте или коде даёт ложно зелёный результат: `assert is_admin(\"guest\")` проверяет объект корутины, а он всегда истинный. Единственный след в выводе это `RuntimeWarning: coroutine ... was never awaited`. Не игнорируйте это предупреждение (в pytest его можно сделать ошибкой через `filterwarnings`) и подключите проверку типов: mypy по умолчанию ругается на неиспользованную корутину (код `unused-coroutine`), а с включённым кодом `truthy-bool` и на корутину в условии. Без плагина современный pytest роняет `async def` тест с сообщением о том, что такие функции не поддерживаются, а старые версии его молча пропускали."
+  - warning: "Асинхронный ресурс принадлежит циклу, в котором создан. Фикстура `scope=\"session\"` с пулом соединений или `AsyncClient`, использованная в тестах с циклом на функцию, даёт `Future attached to a different loop`, `Event loop is closed` или зависание. Согласуйте `loop_scope` фикстуры и тестов или создавайте такие ресурсы на каждый тест."
+  - info: "Уточняющие вопросы: чем strict-режим pytest-asyncio отличается от auto и зачем он нужен; как протестировать FastAPI-приложение асинхронно (`httpx.AsyncClient` с `ASGITransport`, lifespan при этом нужно запускать отдельно); как проверить, что задача корректно обрабатывает отмену; как не ждать реальные секунды в тестах с таймерами (внедрённые часы и sleep, библиотеки с виртуальным временем цикла)."
+sources:
+  - https://pytest-asyncio.readthedocs.io/en/stable/concepts.html
+  - https://pytest-asyncio.readthedocs.io/en/stable/how-to-guides/change_default_fixture_loop.html
+  - https://anyio.readthedocs.io/en/stable/testing.html
+  - https://docs.python.org/3/library/unittest.mock.html#unittest.mock.AsyncMock
+  - https://docs.python.org/3/library/unittest.html#unittest.IsolatedAsyncioTestCase

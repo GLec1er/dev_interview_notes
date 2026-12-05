@@ -1,0 +1,71 @@
+slug: python-django-queryset-laziness
+title: "Когда QuerySet в Django выполняет запрос к базе?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Что значит «QuerySet ленивый»? Какие операции выполняют запрос к базе, а какие нет, и как работает кеш результата QuerySet?"
+hints:
+  - "Почему строка `qs = Book.objects.filter(year=2024).order_by(\"title\")` выполняется мгновенно даже на таблице в сотни миллионов строк?"
+  - "1. Цепочка `filter`/`exclude`/`order_by` только строит запрос и возвращает новый QuerySet.\n2. Какие действия вычисляют QuerySet: итерация, `list`, `len`, `bool`, срез с шагом.\n3. Кеш результата: когда заполняется и когда переиспользуется.\n4. `count()`, `exists()`, `iterator()` и когда они лучше."
+answer:
+  - p: "QuerySet описывает запрос, но не выполняет его: `filter`, `exclude`, `order_by`, `annotate` и срез без шага возвращают новый QuerySet, база не трогается. SQL уходит в момент вычисления: итерация, `list()`, `len()`, `bool()`, срез с шагом. После полного вычисления строки лежат в кеше этого объекта, и повторный проход по той же переменной запросов не делает."
+  - h: "Что вычисляет QuerySet"
+  - p: |
+      | Операция | Запрос к БД | Кеш |
+      |---|---|---|
+      | `filter`, `order_by`, `qs[:10]` | нет | не трогает |
+      | `for x in qs`, `list(qs)` | все строки | заполняет |
+      | `len(qs)`, `if qs:` | все строки | заполняет |
+      | `qs[5]` | `LIMIT 1 OFFSET 5` | не заполняет |
+      | `repr(qs)`, `print(qs)` | `LIMIT 21` | не заполняет |
+      | `qs[::2]` | все строки, вернёт list | не заполняет |
+      | `count()`, `exists()` | `COUNT(*)`, `LIMIT 1` | читает, если есть |
+      | `iterator()` | порциями | не заполняет |
+  - p: "Методы, которые возвращают не QuerySet, выполняются сразу: `get()`, `first()`, `last()`, `count()`, `exists()`, `aggregate()`, `update()`, `delete()`, `create()`. Если QuerySet уже вычислен целиком, `count()` и `exists()` берут ответ из кеша без запроса."
+  - h: "Как это выглядит в коде"
+  - code: |
+      qs = Book.objects.filter(year__gte=2020)      # 0 запросов
+      qs = qs.exclude(title="").order_by("-year")   # всё ещё 0: новый QuerySet
+      top = qs[:10]                                 # 0: QuerySet с LIMIT 10
+
+      for book in qs:          # 1 запрос: SELECT ... WHERE ... ORDER BY
+          print(book.title)
+      for book in qs:          # 0: строки уже в кеше qs
+          print(book.year)
+
+      print(len(Book.objects.all()))  # тянет все строки, считает в Python
+      print(Book.objects.count())     # SELECT COUNT(*)
+
+      books = Book.objects.all()
+      books[3]
+      books[3]                 # 2 запроса: индекс не заполняет кеш
+      list(books)
+      books[3]                 # 1 запрос на list(), индекс берётся из кеша
+
+      for _ in range(3):
+          Book.objects.all()   # каждый вызов создаёт новый QuerySet без кеша
+
+      if Book.objects.filter(author=author).exists():  # SELECT 1 ... LIMIT 1
+          notify(author)
+
+      # подзапрос без вычисления: один SQL c IN (SELECT ...)
+      ru_authors = Author.objects.filter(country="RU")
+      ru_books = Book.objects.filter(author__in=ru_authors)
+
+      # потоковая выгрузка: без кеша, память не растёт с размером таблицы
+      for book in Book.objects.order_by("pk").iterator(chunk_size=2000):
+          export_row(book)
+    lang: python
+  - p: "Ленивость даёт две вещи. Первая: запрос можно собирать по частям в разных функциях (фильтр по правам, затем поиск, затем пагинация), и в базу уйдёт один итоговый SQL. Вторая: QuerySet можно передать в другой фильтр как подзапрос, и Django встроит его в SQL, не выполняя отдельно."
+  - h: "exists, count или вычислить целиком"
+  - p: "Правило простое: если нужны сами объекты, вычисляйте QuerySet один раз и работайте с кешем; если нужно только «есть ли» или «сколько», используйте `exists()` и `count()`. Код `if qs: for x in qs: ...` нормален: `if` заполнит кеш, цикл возьмёт строки из него. А вот `if qs.exists():` с последующим циклом даст два запроса, а `len(qs)` ради числа строк загрузит всю таблицу в память."
+  - p: "`iterator()` читает строки порциями (на PostgreSQL через серверный курсор) и не складывает их в кеш, поэтому подходит для выгрузок и фоновых обработок больших таблиц. Цена: повторный проход снова пойдёт в базу, а `prefetch_related` работает с ним только при явном `chunk_size`."
+  - warning: "Индекс и срез без шага у невычисленного QuerySet каждый раз идут в базу. `qs[0]` внутри цикла или `qs[i]` в `for i in range(n)` дают N запросов. Если элементы нужны по индексу многократно, сначала сделайте `list(qs)`."
+  - warning: "Запрос выполняется там, где QuerySet вычислили, а не там, где его создали. QuerySet, переданный в шаблон или сериализатор, выполнится при рендеринге, возможно уже после закрытия транзакции и с другими данными. А QuerySet, сохранённый в атрибуте класса или модуля, вычисляется один раз и потом отдаёт устаревший кеш, поэтому generic views и DRF вызывают `queryset.all()` на каждый запрос, чтобы получить свежую копию."
+  - info: "Посмотреть SQL можно через `print(qs.query)`, `qs.explain()` или `connection.queries` при `DEBUG=True`; число запросов в тесте фиксирует `assertNumQueries`. Связанные объекты в цикле подгружаются лениво тоже: это проблема N+1, она разобрана в отдельном вопросе про `select_related` и `prefetch_related`. Уточняющие вопросы: почему `print(qs)` не заполняет кеш; сколько запросов даст `books[3]` дважды подряд; чем `iterator()` отличается от обычной итерации."
+sources:
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#when-querysets-are-evaluated
+  - https://docs.djangoproject.com/en/stable/topics/db/queries/#querysets-are-lazy
+  - https://docs.djangoproject.com/en/stable/topics/db/queries/#caching-and-querysets
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#iterator

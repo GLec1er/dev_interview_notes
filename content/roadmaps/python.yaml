@@ -33,3 +33,36 @@ steps:
   - title: Тестирование, память и производительность
     category: python
     questions: [python-pytest-fixtures, python-mock-patch, python-logging-basics, python-reference-counting-gc, python-weakref, python-profiling]
+  - title: "Django: ORM и QuerySet"
+    category: python
+    questions: [python-django-queryset-laziness, python-django-n-plus-one, python-django-f-q-expressions, python-django-annotate-aggregate, python-django-custom-managers]
+  - title: "Django: запрос, транзакции и миграции"
+    category: python
+    questions: [python-django-request-lifecycle, python-django-transaction-atomic, python-django-select-for-update, python-django-signals, python-django-migrations]
+  - title: "Django REST framework, кеш и async"
+    category: python
+    questions: [python-drf-serializers, python-drf-viewsets-permissions, python-django-caching, python-django-async-views]
+  - title: FastAPI
+    category: python
+    questions: [python-fastapi-basics, python-fastapi-dependencies-yield, python-fastapi-lifespan, python-fastapi-sync-async-threadpool, python-fastapi-exception-handlers, python-fastapi-background-tasks, python-fastapi-testing]
+  - title: Pydantic v2
+    category: python
+    questions: [python-pydantic-validators, python-pydantic-config-serialization, python-pydantic-v2-performance]
+  - title: SQLAlchemy 2.0 и Alembic
+    category: python
+    questions: [python-sqlalchemy-core-vs-orm, python-sqlalchemy-session-identity-map, python-sqlalchemy-loading-strategies, python-sqlalchemy-async-pitfalls, python-sqlalchemy-connection-pool, python-alembic-autogenerate]
+  - title: Фоновые задачи и Celery
+    category: python
+    questions: [python-celery-broker-vs-backend, python-celery-acks-late, python-celery-retries-idempotency, python-celery-beat, python-celery-canvas, python-task-queue-alternatives]
+  - title: "asyncio изнутри"
+    category: python
+    questions: [python-asyncio-event-loop-internals, python-asyncio-threads-bridge, python-async-generators-context-managers, python-contextvars]
+  - title: "asyncio на практике: отмена, таймауты, лимиты"
+    category: python
+    questions: [python-asyncio-cancellation, python-asyncio-timeouts, python-asyncio-semaphore, python-http-client-session-reuse]
+  - title: Тестирование на практике
+    category: python
+    questions: [python-test-factories, python-testing-real-db-vs-mocks, python-freezing-time, python-hypothesis-property-testing, python-coverage-meaning, python-testing-async-code]
+  - title: Пакеты, зависимости и линтеры
+    category: python
+    questions: [python-packaging-pyproject-lock, python-ruff-mypy-ci]
