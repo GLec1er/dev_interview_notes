@@ -1101,6 +1101,26 @@ export interface paths {
         patch: operations["update_application_api_v1_jobs_applications__application_id__patch"];
         trace?: never;
     };
+    "/api/v1/jobs/funnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Funnel
+         * @description Воронка откликов: сколько отправленных дошли до скрининга, собеседования и оффера. Фильтры — страна, источник (площадка или сайт), версия резюме
+         */
+        get: operations["get_funnel_api_v1_jobs_funnel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/meta": {
         parameters: {
             query?: never;
@@ -1110,7 +1130,7 @@ export interface paths {
         };
         /**
          * Jobs Meta
-         * @description Компании для фильтра, число открытых вакансий, время последнего сбора
+         * @description Компании и валюты для фильтров, число открытых вакансий, время последнего сбора
          */
         get: operations["jobs_meta_api_v1_jobs_meta_get"];
         put?: never;
@@ -1160,6 +1180,70 @@ export interface paths {
          * @description Вернуть скрытую вакансию в ленту
          */
         delete: operations["unhide_job_api_v1_jobs_postings__posting_id__hide_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/postings/{posting_id}/letter-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Letter Ai
+         * @description Письмо работодателю от ИИ по вакансии и версии резюме. Ключ и модель — из «ИИ-проверки»; свой дневной лимит jobs.ai.daily. Письмо не сохраняется: сохраните его в отклик через PATCH /jobs/applications/{id}
+         */
+        post: operations["letter_ai_api_v1_jobs_postings__posting_id__letter_ai_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/postings/{posting_id}/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prepare Job
+         * @description Подготовка отклика: требования против резюме (по умолчанию — лучшая версия), условия найма для кандидата из РФ, совет, черновик письма, правки резюме, план собеседования и ссылки на вопросы InterviewBox
+         */
+        get: operations["prepare_job_api_v1_jobs_postings__posting_id__prepare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Preferences
+         * @description Автоочередь: раз в день сервер добирает очередь по выбранному поиску
+         */
+        get: operations["get_preferences_api_v1_jobs_preferences_get"];
+        /**
+         * Update Preferences
+         * @description Включить или выключить автоочередь и выбрать сохранённый поиск (пусто — вся лента)
+         */
+        put: operations["update_preferences_api_v1_jobs_preferences_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1229,6 +1313,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/resumes/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Resume
+         * @description Текст резюме из PDF (до 5 МБ и 10 страниц). Ничего не сохраняет: проверьте текст и сохраните версию через POST /jobs/resumes
+         */
+        post: operations["import_resume_api_v1_jobs_resumes_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/resumes/{resume_id}": {
         parameters: {
             query?: never;
@@ -1251,6 +1355,50 @@ export interface paths {
          * @description Изменить название или текст, сделать основной
          */
         patch: operations["update_resume_api_v1_jobs_resumes__resume_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/jobs/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Searches
+         * @description Сохранённые поиски ленты
+         */
+        get: operations["list_searches_api_v1_jobs_searches_get"];
+        put?: never;
+        /**
+         * Create Search
+         * @description Сохранить фильтры ленты под названием (до 20)
+         */
+        post: operations["create_search_api_v1_jobs_searches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/searches/{search_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Search
+         * @description Удалить сохранённый поиск. Если по нему шла автоочередь, она возьмёт всю ленту
+         */
+        delete: operations["delete_search_api_v1_jobs_searches__search_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/me/access": {
@@ -2355,6 +2503,15 @@ export interface components {
             /** Used Today */
             used_today: number;
         };
+        /** AIStatusOut */
+        AIStatusOut: {
+            /** Daily Limit */
+            daily_limit: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Used Today */
+            used_today: number;
+        };
         /** AITestRequest */
         AITestRequest: {
             /**
@@ -2607,6 +2764,13 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** AdviceOut */
+        AdviceOut: {
+            /** Action */
+            action: string;
+            /** Requirement */
+            requirement: string;
+        };
         /**
          * AnswerCreate
          * @description Схема для создания ответа.
@@ -2707,6 +2871,16 @@ export interface components {
             /** Company */
             company?: string | null;
             /**
+             * Letter
+             * @default
+             */
+            letter: string;
+            /**
+             * Letter Subject
+             * @default
+             */
+            letter_subject: string;
+            /**
              * Location
              * @default
              */
@@ -2751,6 +2925,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Letter
+             * @default
+             */
+            letter: string;
+            /**
+             * Letter Subject
+             * @default
+             */
+            letter_subject: string;
             /** Location */
             location: string;
             match?: components["schemas"]["JobMatch"] | null;
@@ -2790,6 +2974,10 @@ export interface components {
         ApplicationUpdate: {
             /** Applied On */
             applied_on?: string | null;
+            /** Letter */
+            letter?: string | null;
+            /** Letter Subject */
+            letter_subject?: string | null;
             /** Next Contact On */
             next_contact_on?: string | null;
             /** Notes */
@@ -2849,6 +3037,11 @@ export interface components {
             request_id: string | null;
             /** User Agent */
             user_agent: string | null;
+        };
+        /** Body_import_resume_api_v1_jobs_resumes_import_post */
+        Body_import_resume_api_v1_jobs_resumes_import_post: {
+            /** File */
+            file: string;
         };
         /** Body_send_feedback_api_v1_users_feedback_post */
         Body_send_feedback_api_v1_users_feedback_post: {
@@ -3325,6 +3518,13 @@ export interface components {
              */
             total_partial: number;
         };
+        /** CurrencyCount */
+        CurrencyCount: {
+            /** Count */
+            count: number;
+            /** Currency */
+            currency: string;
+        };
         /** DailyGoalRequest */
         DailyGoalRequest: {
             /**
@@ -3461,6 +3661,66 @@ export interface components {
              */
             jobs_mode: "off" | "admin" | "paid" | "all";
         };
+        /**
+         * FeedQuery
+         * @description Фильтры ленты: по ним «Добрать» берёт вакансии в очередь, их же хранит сохранённый поиск.
+         */
+        FeedQuery: {
+            /**
+             * Companies
+             * @default []
+             */
+            companies: string[];
+            /** Currency */
+            currency?: string | null;
+            /**
+             * Min Score
+             * @default 0
+             */
+            min_score: number;
+            /**
+             * Mobility
+             * @default false
+             */
+            mobility: boolean;
+            /** Move Axis */
+            move_axis?: ("visa" | "relocation") | null;
+            /** Q */
+            q?: string | null;
+            /**
+             * Regions
+             * @default []
+             */
+            regions: ("us" | "eu" | "ca" | "cis" | "ru" | "ge" | "kz" | "am" | "cy" | "ae" | "vn" | "remote")[];
+            /**
+             * Roles
+             * @default []
+             */
+            roles: ("backend" | "platform" | "data" | "applied-ai")[];
+            /**
+             * Sort
+             * @default score
+             * @enum {string}
+             */
+            sort: "score" | "new" | "match";
+            /**
+             * View
+             * @description move — «Для переезда», fx — «Валютная удалёнка»
+             * @default all
+             * @enum {string}
+             */
+            view: "all" | "move" | "fx";
+            /**
+             * With Salary
+             * @default false
+             */
+            with_salary: boolean;
+            /**
+             * Workplace
+             * @default []
+             */
+            workplace: ("remote" | "hybrid" | "onsite")[];
+        };
         /** FeedbackOut */
         FeedbackOut: {
             /**
@@ -3595,6 +3855,41 @@ export interface components {
              */
             message: string;
         };
+        /** FunnelOption */
+        FunnelOption: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** FunnelOut */
+        FunnelOut: {
+            /** Countries */
+            countries: string[];
+            /** Resumes */
+            resumes: components["schemas"]["FunnelOption"][];
+            /** Sources */
+            sources: string[];
+            /** Stages */
+            stages: components["schemas"]["FunnelStage"][];
+            /**
+             * Total
+             * @description Отправленных откликов в выборке
+             */
+            total: number;
+        };
+        /** FunnelStage */
+        FunnelStage: {
+            /** Count */
+            count: number;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "applied" | "screening" | "interview" | "offer";
+            /** Label */
+            label: string;
+        };
         /** GradePreset */
         GradePreset: {
             /**
@@ -3685,6 +3980,33 @@ export interface components {
             companies_with_questions_count: number;
             /** Questions Count */
             questions_count: number;
+        };
+        /** IBCompanyOut */
+        IBCompanyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Questions */
+            questions: number;
+        };
+        /** InterviewPlan */
+        InterviewPlan: {
+            /** @description Та же компания в InterviewBox */
+            company: components["schemas"]["IBCompanyOut"] | null;
+            /** Evidence */
+            evidence: string;
+            links: components["schemas"]["PrepLinks"];
+            published: components["schemas"]["PublishedProcess"] | null;
+            /** Steps */
+            steps: components["schemas"]["PrepStep"][];
+            /** Topics */
+            topics: components["schemas"]["PrepTopic"][];
+            /** Track */
+            track: string;
         };
         /**
          * IsFavoritedResponse
@@ -3873,6 +4195,48 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * JobPrepare
+         * @description Разбор вакансии под выбранную (или лучшую) версию резюме и под кандидата из РФ.
+         */
+        JobPrepare: {
+            /** Advice */
+            advice: components["schemas"]["AdviceOut"][];
+            ai: components["schemas"]["AIStatusOut"];
+            /**
+             * Best Resume Id
+             * @description Версия с наибольшим числом подтверждений
+             */
+            best_resume_id: string | null;
+            /** Countries */
+            countries: string[];
+            /**
+             * Email
+             * @description Адрес для отклика письмом, если указан в вакансии
+             */
+            email: string | null;
+            /** @description Условия найма для кандидата из РФ */
+            hiring: components["schemas"]["Verdict"];
+            /** @description Черновик письма по шаблону; сохранённое — из трекера */
+            letter: components["schemas"]["LetterOut"];
+            /** Letter Saved */
+            letter_saved: boolean;
+            plan: components["schemas"]["InterviewPlan"];
+            /**
+             * Proof
+             * @description Строки резюме, которые стоит поднять выше
+             */
+            proof: string[];
+            /** Requirements */
+            requirements: components["schemas"]["RequirementCheck"][];
+            /** @description Версия, по которой сделан разбор */
+            resume: components["schemas"]["ResumeRef"] | null;
+            resume_verdict: components["schemas"]["Verdict"];
+            /** @description Откуда можно работать */
+            scope: components["schemas"]["ScopeOut"];
+            /** Tailor */
+            tailor: components["schemas"]["TailorEdit"][];
+        };
         /** JobRunCreate */
         JobRunCreate: {
             /**
@@ -4000,12 +4364,47 @@ export interface components {
         JobsMeta: {
             /** Companies */
             companies: components["schemas"]["CompanyCount"][];
+            /**
+             * Currencies
+             * @description Валюты зарплат удалённых вакансий — для «Валютной удалёнки»
+             * @default []
+             */
+            currencies: components["schemas"]["CurrencyCount"][];
             /** Has Resume */
             has_resume: boolean;
             /** Last Collected At */
             last_collected_at: string | null;
             /** Total Open */
             total_open: number;
+        };
+        /** LetterAIOut */
+        LetterAIOut: {
+            /** Body */
+            body: string;
+            /** Daily Limit */
+            daily_limit: number;
+            /** Subject */
+            subject: string;
+            /** Used Today */
+            used_today: number;
+        };
+        /** LetterAIRequest */
+        LetterAIRequest: {
+            /**
+             * Notes
+             * @description Пожелания к письму
+             * @default
+             */
+            notes: string;
+            /** Resume Id */
+            resume_id?: string | null;
+        };
+        /** LetterOut */
+        LetterOut: {
+            /** Body */
+            body: string;
+            /** Subject */
+            subject: string;
         };
         /**
          * LevelCompanyInterview
@@ -4547,6 +4946,57 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** PreferencesOut */
+        PreferencesOut: {
+            /** Auto Queue */
+            auto_queue: boolean;
+            /** Last Auto Fill On */
+            last_auto_fill_on: string | null;
+            /** Search Id */
+            search_id: string | null;
+        };
+        /** PreferencesUpdate */
+        PreferencesUpdate: {
+            /** Auto Queue */
+            auto_queue: boolean;
+            /** Search Id */
+            search_id?: string | null;
+        };
+        /** PrepLinks */
+        PrepLinks: {
+            /** H1B Url */
+            h1b_url: string;
+            /**
+             * Levels Embed
+             * @description Levels.fyi отдаёт график компании для встраивания
+             */
+            levels_embed: boolean;
+            /** Levels Url */
+            levels_url: string;
+        };
+        /** PrepStep */
+        PrepStep: {
+            /** Check */
+            check: string;
+            /** Question */
+            question: string;
+            /** Title */
+            title: string;
+        };
+        /** PrepTopic */
+        PrepTopic: {
+            /** Check */
+            check: string;
+            /** Question */
+            question: string;
+            /**
+             * Search
+             * @description Запрос для поиска вопросов InterviewBox по теме
+             */
+            search: string;
+            /** Topic */
+            topic: string;
+        };
         /**
          * ProgressResponse
          * @description Идентификаторы видимых пользователю вопросов по степени знания и избранные.
@@ -4567,6 +5017,15 @@ export interface components {
             favorite_ids?: string[];
             /** Partial Ids */
             partial_ids?: string[];
+        };
+        /** PublishedProcess */
+        PublishedProcess: {
+            /** Scope */
+            scope: string;
+            /** Stages */
+            stages: string[];
+            /** Url */
+            url: string | null;
         };
         /**
          * QuestionBySlugResponse
@@ -4961,6 +5420,8 @@ export interface components {
              * @default []
              */
             companies: string[];
+            /** Currency */
+            currency?: string | null;
             /**
              * Min Score
              * @default 0
@@ -4971,6 +5432,8 @@ export interface components {
              * @default false
              */
             mobility: boolean;
+            /** Move Axis */
+            move_axis?: ("visa" | "relocation") | null;
             /** Q */
             q?: string | null;
             /**
@@ -4989,6 +5452,13 @@ export interface components {
              * @enum {string}
              */
             sort: "score" | "new" | "match";
+            /**
+             * View
+             * @description move — «Для переезда», fx — «Валютная удалёнка»
+             * @default all
+             * @enum {string}
+             */
+            view: "all" | "move" | "fx";
             /**
              * With Salary
              * @default false
@@ -5012,6 +5482,39 @@ export interface components {
             /** Used Today */
             used_today: number;
         };
+        /** RequirementCheck */
+        RequirementCheck: {
+            /**
+             * Evidence
+             * @description Строки резюме, подтверждающие требование
+             */
+            evidence: string[];
+            /**
+             * Gaps
+             * @description Навыки из требования, которых нет в найденных строках
+             */
+            gaps: string[];
+            /**
+             * Has Duration
+             * @default false
+             */
+            has_duration: boolean;
+            /**
+             * Kind
+             * @description found — подтверждено, partial — частично, missing — нет, manual — вручную
+             * @enum {string}
+             */
+            kind: "found" | "partial" | "missing" | "manual";
+            /** Labels */
+            labels: string[];
+            /**
+             * Min Years
+             * @default 0
+             */
+            min_years: number;
+            /** Requirement */
+            requirement: string;
+        };
         /** ResetPasswordRequest */
         ResetPasswordRequest: {
             /**
@@ -5032,6 +5535,15 @@ export interface components {
              * @default false
              */
             is_primary: boolean;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
+        /** ResumeImportOut */
+        ResumeImportOut: {
+            /** Pages */
+            pages: number;
             /** Text */
             text: string;
             /** Title */
@@ -5083,6 +5595,16 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** ResumeRef */
+        ResumeRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** ResumeUpdate */
         ResumeUpdate: {
@@ -5311,6 +5833,38 @@ export interface components {
              */
             title?: string | null;
         };
+        /** SavedSearchCreate */
+        SavedSearchCreate: {
+            filters: components["schemas"]["FeedQuery"];
+            /** Name */
+            name: string;
+        };
+        /** SavedSearchOut */
+        SavedSearchOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            filters: components["schemas"]["FeedQuery"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ScopeOut */
+        ScopeOut: {
+            /** Label */
+            label: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+        };
         /** SecurityEventOut */
         SecurityEventOut: {
             /**
@@ -5423,6 +5977,31 @@ export interface components {
              * @enum {string}
              */
             status: "trialing" | "active" | "past_due" | "canceled" | "expired";
+        };
+        /** TailorEdit */
+        TailorEdit: {
+            /** After */
+            after: string;
+            /**
+             * At
+             * @description Номер строки резюме, к которой относится правка
+             */
+            at: number;
+            /** Before */
+            before: string;
+            /** Evidence */
+            evidence: string;
+            /**
+             * Highlight
+             * @default false
+             */
+            highlight: boolean;
+            /** Requirement */
+            requirement?: string | null;
+            /** Section */
+            section?: string | null;
+            /** Title */
+            title: string;
         };
         /** TopicScore */
         TopicScore: {
@@ -5818,6 +6397,21 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Verdict */
+        Verdict: {
+            /** Label */
+            label: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "found" | "partial" | "missing" | "manual";
         };
     };
     responses: never;
@@ -7722,6 +8316,12 @@ export interface operations {
                 new_only?: boolean;
                 /** @description Показать только скрытые */
                 show_hidden?: boolean;
+                /** @description move — «Для переезда», fx — «Валютная удалёнка» */
+                view?: "all" | "move" | "fx";
+                /** @description Для view=move */
+                move_axis?: ("visa" | "relocation") | null;
+                /** @description Для view=fx */
+                currency?: string | null;
                 sort?: "score" | "new" | "match";
                 limit?: number;
                 offset?: number;
@@ -7887,6 +8487,39 @@ export interface operations {
             };
         };
     };
+    get_funnel_api_v1_jobs_funnel_get: {
+        parameters: {
+            query?: {
+                country?: string | null;
+                source?: string | null;
+                resume_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     jobs_meta_api_v1_jobs_meta_get: {
         parameters: {
             query?: never;
@@ -7984,6 +8617,155 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    letter_ai_api_v1_jobs_postings__posting_id__letter_ai_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterAIRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterAIOut"];
+                };
+            };
+            /** @description Предыдущий запрос к ИИ ещё выполняется */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Дневной лимит писем исчерпан */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Провайдер ИИ не ответил */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ИИ не настроен или выключен */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    prepare_job_api_v1_jobs_postings__posting_id__prepare_get: {
+        parameters: {
+            query?: {
+                resume_id?: string | null;
+            };
+            header?: never;
+            path: {
+                posting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPrepare"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_preferences_api_v1_jobs_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesOut"];
+                };
+            };
+        };
+    };
+    update_preferences_api_v1_jobs_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreferencesOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -8109,6 +8891,39 @@ export interface operations {
             };
         };
     };
+    import_resume_api_v1_jobs_resumes_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_resume_api_v1_jobs_resumes_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResumeImportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_resume_api_v1_jobs_resumes__resume_id__delete: {
         parameters: {
             query?: never;
@@ -8161,6 +8976,95 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ResumeOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_searches_api_v1_jobs_searches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"][];
+                };
+            };
+        };
+    };
+    create_search_api_v1_jobs_searches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedSearchCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedSearchOut"];
+                };
+            };
+            /** @description Такое название уже есть или достигнут предел */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_search_api_v1_jobs_searches__search_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                search_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

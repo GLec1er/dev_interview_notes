@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { renderRoutes } from '../../test/renderRoutes';
 import type { Access } from '../../types';
-import type { Application, JobListItem, JobsAdminOverview, JobSource, Resume } from '../../types/jobs';
+import type { Application, JobDetail, JobListItem, JobPrepare, JobsAdminOverview, JobSource, Resume } from '../../types/jobs';
 
 const BASE = 'http://localhost:8888/api/v1';
 const server = setupServer();
@@ -59,6 +59,8 @@ const application = (stage: Application['stage']): Application => ({
   applied_on: stage === 'applied' ? '2026-12-05' : null,
   next_contact_on: null,
   notes: '',
+  letter_subject: '',
+  letter: '',
   history: [{ stage: 'queued', at: '2026-12-05T08:00:00Z' }],
   created_at: '2026-12-05T08:00:00Z',
   updated_at: '2026-12-05T08:00:00Z',
@@ -71,9 +73,111 @@ const base = () => [
   http.get(`${BASE}/auth/me`, () => HttpResponse.json(admin)),
   http.get(`${BASE}/me/access`, () => HttpResponse.json(access)),
   http.get(`${BASE}/jobs/meta`, () =>
-    HttpResponse.json({ total_open: 1, companies: [{ company: 'Anthropic', count: 1 }], last_collected_at: '2026-12-05T08:00:00Z', has_resume: true }),
+    HttpResponse.json({
+      total_open: 1,
+      companies: [{ company: 'Anthropic', count: 1 }],
+      currencies: [{ currency: 'EUR', count: 3 }],
+      last_collected_at: '2026-12-05T08:00:00Z',
+      has_resume: true,
+    }),
+  ),
+  http.get(`${BASE}/jobs/searches`, () => HttpResponse.json([])),
+  http.get(`${BASE}/jobs/preferences`, () =>
+    HttpResponse.json({ auto_queue: false, search_id: null, last_auto_fill_on: null }),
   ),
 ];
+
+const RESUME_ID = '31111111-2222-4333-8444-555555555555';
+const detail: JobDetail = {
+  ...job,
+  description: 'Requirements:\n- Python\n- Kubernetes in production',
+  listing_url: null,
+  posted: null,
+  skills: ['python', 'kubernetes'],
+  role_evidence: [],
+  mobility: {
+    relocation: 'unknown',
+    visa: 'yes',
+    work_authorization_required: 'unknown',
+    citizenship_required: 'unknown',
+    evidence: [],
+    russia_note: null,
+  },
+  resumes: [
+    {
+      resume_id: RESUME_ID,
+      title: 'Backend EN',
+      is_primary: true,
+      percent: 50,
+      matched: ['python'],
+      missing: ['kubernetes'],
+    },
+  ],
+  last_seen_at: '2026-12-05T08:00:00Z',
+  source_company: 'Anthropic',
+};
+
+const prepare: JobPrepare = {
+  resume: { id: RESUME_ID, title: 'Backend EN' },
+  best_resume_id: RESUME_ID,
+  requirements: [
+    {
+      requirement: 'Python',
+      kind: 'found',
+      evidence: ['Built Python services'],
+      labels: ['Python'],
+      gaps: [],
+      min_years: 0,
+      has_duration: false,
+    },
+    {
+      requirement: 'Kubernetes in production',
+      kind: 'missing',
+      evidence: [],
+      labels: [],
+      gaps: ['Kubernetes'],
+      min_years: 0,
+      has_duration: false,
+    },
+  ],
+  resume_verdict: {
+    tone: 'partial',
+    label: 'Частичное совпадение',
+    note: 'Backend EN · 1 подтверждено',
+  },
+  hiring: { tone: 'partial', label: 'Указана визовая поддержка', note: 'We sponsor visas' },
+  scope: { label: 'География по объявлению', quote: 'London' },
+  countries: ['Великобритания'],
+  advice: [
+    {
+      requirement: 'Kubernetes in production',
+      action: 'Если есть опыт с Kubernetes, добавьте проект.',
+    },
+  ],
+  proof: ['Built Python services'],
+  letter: { subject: 'Application for Senior Python Engineer', body: 'Hi Anthropic hiring team' },
+  letter_saved: false,
+  email: 'jobs@anthropic.example',
+  tailor: [],
+  plan: {
+    track: 'Python Backend и API',
+    evidence: 'Пример API',
+    published: {
+      scope: 'Engineering',
+      stages: ['Recruiter call', 'Onsite'],
+      url: 'https://anthropic.example/interviews',
+    },
+    steps: [{ title: 'Скрининг', question: 'Расскажи о себе', check: 'Один результат' }],
+    topics: [{ topic: 'Kubernetes', question: 'Ошибки 5xx', check: 'Откат', search: 'Kubernetes' }],
+    links: {
+      levels_url: 'https://www.levels.fyi/x',
+      levels_embed: true,
+      h1b_url: 'https://www.google.com/search?q=h1b',
+    },
+    company: { id: '51111111-2222-4333-8444-555555555555', name: 'Anthropic', questions: 4 },
+  },
+  ai: { enabled: true, used_today: 0, daily_limit: 10 },
+};
 
 describe('JobsPage', () => {
   it('shows the feed, passes filters as repeated params and queues a job', async () => {
@@ -214,5 +318,167 @@ describe('JobsPage', () => {
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Собирать Anthropic' }));
     await waitFor(() => expect(toggled).toEqual({ enabled: false }));
+  });
+
+  it('switches to the relocation view, applies a preset and saves a search', async () => {
+    const feedUrls: string[] = [];
+    let saved: unknown = null;
+    server.use(
+      ...base(),
+      http.get(`${BASE}/jobs`, ({ request }) => {
+        feedUrls.push(request.url);
+        return HttpResponse.json({ items: [job], total: 1 });
+      }),
+      http.post(`${BASE}/jobs/searches`, async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(
+          {
+            id: '61111111-2222-4333-8444-555555555555',
+            created_at: '2026-12-05T08:00:00Z',
+            ...(saved as object),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderRoutes('/jobs');
+    await screen.findByRole('article', { name: 'Senior Python Engineer — Anthropic' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Для переезда' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/view=move/));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Поддержка' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Визовая' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/move_axis=visa/));
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Поиск' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Валютная удалёнка' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/view=fx/));
+    expect(feedUrls.at(-1)).not.toMatch(/move_axis/);
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Валюта' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'EUR (3)' }));
+    await waitFor(() => expect(feedUrls.at(-1)).toMatch(/currency=EUR/));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить поиск' }));
+    fireEvent.change(await screen.findByLabelText('Название'), { target: { value: 'Евро' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() =>
+      expect(saved).toMatchObject({
+        name: 'Евро',
+        filters: { view: 'fx', currency: 'EUR', move_axis: null },
+      }),
+    );
+  });
+
+  it('prepares an application: requirements, interview links and an AI letter saved to the tracker', async () => {
+    let aiBody: unknown = null;
+    let created: unknown = null;
+    server.use(
+      ...base(),
+      http.get(`${BASE}/jobs/postings/${POSTING}`, () => HttpResponse.json(detail)),
+      http.get(`${BASE}/jobs/postings/${POSTING}/prepare`, () => HttpResponse.json(prepare)),
+      http.post(`${BASE}/jobs/postings/${POSTING}/letter-ai`, async ({ request }) => {
+        aiBody = await request.json();
+        return HttpResponse.json({
+          subject: 'AI subject',
+          body: 'AI body text',
+          used_today: 1,
+          daily_limit: 10,
+        });
+      }),
+      http.post(`${BASE}/jobs/applications`, async ({ request }) => {
+        created = await request.json();
+        return HttpResponse.json(application('planned'), { status: 201 });
+      }),
+    );
+    renderRoutes(`/jobs/postings/${POSTING}`);
+
+    const panel = await screen.findByRole('region', { name: 'Подготовка отклика' });
+    expect(
+      within(panel).getByText('Kubernetes in production', { selector: 'p' }),
+    ).toBeInTheDocument();
+    expect(within(panel).getByText('Нет в резюме')).toBeInTheDocument();
+    expect(within(panel).getByText('Указана визовая поддержка')).toBeInTheDocument();
+
+    const interview = screen.getByRole('region', { name: /Подготовка к собеседованию/ });
+    expect(within(interview).getByText('Recruiter call')).toBeInTheDocument();
+    expect(within(interview).getByRole('link', { name: 'Вопросы по теме' })).toHaveAttribute(
+      'href',
+      '/questions?q=Kubernetes',
+    );
+    expect(within(interview).getByRole('link', { name: 'Вопросы Anthropic (4)' })).toHaveAttribute(
+      'href',
+      '/companies/51111111-2222-4333-8444-555555555555/questions',
+    );
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Письмо работодателю' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Письмо работодателю' });
+    expect(within(dialog).getByText('jobs@anthropic.example')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Тема')).toHaveValue(
+      'Application for Senior Python Engineer',
+    );
+    fireEvent.change(within(dialog).getByLabelText(/Пожелания/), { target: { value: 'короче' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Улучшить с ИИ' }));
+    await waitFor(() => expect(within(dialog).getByLabelText('Тема')).toHaveValue('AI subject'));
+    expect(aiBody).toEqual({ resume_id: RESUME_ID, notes: 'короче' });
+    expect(within(dialog).getByRole('link', { name: 'Открыть в почте' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('mailto:jobs@anthropic.example?subject=AI%20subject'),
+    );
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Сохранить в трекер' }));
+    await waitFor(() =>
+      expect(created).toEqual({
+        posting_id: POSTING,
+        stage: 'planned',
+        resume_id: RESUME_ID,
+        letter_subject: 'AI subject',
+        letter: 'AI body text',
+      }),
+    );
+  });
+
+  it('turns on the daily auto queue and shows the tracker funnel', async () => {
+    let put: unknown = null;
+    server.use(
+      ...base(),
+      http.get(`${BASE}/jobs/queue`, () =>
+        HttpResponse.json({ limit: 10, used_today: 0, items: [] }),
+      ),
+      http.put(`${BASE}/jobs/preferences`, async ({ request }) => {
+        put = await request.json();
+        return HttpResponse.json({ ...(put as object), last_auto_fill_on: null });
+      }),
+    );
+    const { unmount } = renderRoutes('/jobs/queue');
+    fireEvent.click(await screen.findByRole('switch', { name: 'Добирать очередь каждый день' }));
+    await waitFor(() => expect(put).toEqual({ auto_queue: true, search_id: null }));
+    expect(await screen.findByRole('combobox', { name: 'По поиску' })).toBeInTheDocument();
+    unmount();
+
+    server.use(
+      http.get(`${BASE}/jobs/applications`, () => HttpResponse.json([])),
+      http.get(`${BASE}/jobs/funnel`, () =>
+        HttpResponse.json({
+          total: 4,
+          stages: [
+            { key: 'applied', label: 'Отправлено', count: 4 },
+            { key: 'screening', label: 'Скрининг', count: 2 },
+            { key: 'interview', label: 'Собеседование', count: 1 },
+            { key: 'offer', label: 'Оффер', count: 0 },
+          ],
+          countries: ['Германия'],
+          sources: ['greenhouse'],
+          resumes: [],
+        }),
+      ),
+    );
+    renderRoutes('/jobs/tracker');
+    const funnel = await screen.findByRole('region', { name: 'Воронка откликов' });
+    expect(within(funnel).getByText('Воронка: 4 отправлено')).toBeInTheDocument();
+    expect(within(funnel).getByRole('meter', { name: 'Скрининг' })).toHaveAttribute(
+      'aria-valuenow',
+      '2',
+    );
+    expect(within(funnel).getAllByText('50% от пред.')).toHaveLength(2);
   });
 });

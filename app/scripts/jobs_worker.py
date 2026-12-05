@@ -2,6 +2,7 @@
 
 Раз в ``JOBS_WORKER_POLL_SECONDS`` проверяет очередь запусков (кнопка в админке) и ставит
 плановый сбор раз в ``JOBS_COLLECT_INTERVAL_HOURS``. Одновременно идёт один сбор.
+Раз в сутки добирает очередь откликов тем, кто включил автоочередь.
 
     python -m app.scripts.jobs_worker           # постоянный процесс
     python -m app.scripts.jobs_worker --once    # один сбор всех источников и выход
@@ -15,13 +16,20 @@ from datetime import timedelta
 from app.core.configs import settings
 from app.core.loggers import log
 from app.db.database import AsyncSessionFactory
-from app.services.jobs import runs
+from app.services.jobs import runs, searches
 from app.services.jobs.sources import sync_sources
 
 
 async def tick() -> bool:
-    """Один шаг: зависшие запуски, плановый сбор, выполнение следующего. True — что-то собрали."""
+    """Один шаг: автоочередь, зависшие запуски, плановый сбор, выполнение следующего.
+
+    True — что-то собрали.
+    """
     cfg = settings.jobs
+    async with AsyncSessionFactory() as session:
+        filled = await searches.auto_fill(session)
+    if filled:
+        log.info(f"jobs auto queue filled for {filled} user(s)")
     async with AsyncSessionFactory() as session:
         await runs.fail_stale(session, timedelta(minutes=cfg.run_timeout_minutes))
         if cfg.schedule_enabled:

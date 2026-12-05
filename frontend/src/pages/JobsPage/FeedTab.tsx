@@ -17,15 +17,24 @@ import {
   Skeleton,
   Stack,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
 import { WorkOutline } from '@mui/icons-material';
 import { EmptyState, FilterBar, SearchInput } from '../../components/ui';
 import { useJobsFeed, useJobsMeta } from '../../queries/jobs';
-import type { FeedSort, JobFilters } from '../../types/jobs';
+import type { FeedSort, FeedView, JobFilters, MoveAxis } from '../../types/jobs';
 import { useJobFilters } from './filters';
 import { DEFAULT_FILTERS, REGIONS, ROLES, WORKPLACES, activeFilterCount, dateTime } from './format';
 import { JobCard } from './JobCard';
+import { Searches } from './Searches';
+
+const VIEWS: { value: FeedView; label: string; hint: string }[] = [
+  { value: 'all', label: 'Все', hint: '' },
+  { value: 'move', label: 'Для переезда', hint: 'Работодатель с цитатой обещает визу или помощь с переездом и не запрещает найм из-за рубежа.' },
+  { value: 'fx', label: 'Валютная удалёнка', hint: 'Удалённые вакансии с опубликованной зарплатой в иностранной валюте.' },
+];
 
 function MultiSelect<T extends string>({
   label,
@@ -84,17 +93,70 @@ export const FeedTab = () => {
   const total = feed.data?.pages[0]?.total ?? 0;
   const hasResume = !!meta.data?.has_resume;
   const companies = meta.data?.companies ?? [];
+  const currencies = meta.data?.currencies ?? [];
+  const hint = VIEWS.find((v) => v.value === filters.view)?.hint;
 
   return (
     <Stack spacing={2.5}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ md: 'center' }}>
+        <ToggleButtonGroup
+          exclusive
+          size="small"
+          color="primary"
+          aria-label="Подборка"
+          value={filters.view}
+          onChange={(_, v: FeedView | null) => v && setFilters((f) => ({ ...f, view: v, move_axis: '', currency: '' }))}
+        >
+          {VIEWS.map((v) => (
+            <ToggleButton key={v.value} value={v.value} sx={{ px: 1.75 }}>
+              {v.label}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <Searches
+          filters={filters}
+          onApply={(f) => {
+            setQ(f.q);
+            setFilters(f);
+          }}
+        />
+      </Stack>
+      {hint && (
+        <Typography variant="body2" color="text.secondary">
+          {hint}
+        </Typography>
+      )}
       <FilterBar
         activeCount={activeFilterCount(filters)}
         onReset={() => {
           setQ('');
-          setFilters({ ...DEFAULT_FILTERS, sort: filters.sort });
+          setFilters({ ...DEFAULT_FILTERS, view: filters.view, sort: filters.sort });
         }}
         leading={<SearchInput value={q} onChange={setQ} placeholder="Название, компания, город" maxLength={200} />}
       >
+        {filters.view === 'move' && (
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel id="jobs-axis">Поддержка</InputLabel>
+            <Select labelId="jobs-axis" label="Поддержка" value={filters.move_axis} onChange={(e) => set('move_axis', e.target.value as MoveAxis | '')}>
+              <MenuItem value="">любая</MenuItem>
+              <MenuItem value="visa">Визовая</MenuItem>
+              <MenuItem value="relocation">Переезд</MenuItem>
+            </Select>
+          </FormControl>
+        )}
+        {filters.view === 'fx' && (
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel id="jobs-currency">Валюта</InputLabel>
+            <Select labelId="jobs-currency" label="Валюта" value={filters.currency} onChange={(e) => set('currency', e.target.value)}>
+              <MenuItem value="">любая</MenuItem>
+              {currencies.map((c) => (
+                <MenuItem key={c.currency} value={c.currency}>
+                  {c.currency} ({c.count})
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
         <MultiSelect label="География" value={filters.regions} options={REGIONS} onChange={(v) => set('regions', v)} />
         <MultiSelect label="Формат" value={filters.workplace} options={WORKPLACES} onChange={(v) => set('workplace', v)} />
         <MultiSelect label="Направление" value={filters.roles} options={ROLES} onChange={(v) => set('roles', v)} />

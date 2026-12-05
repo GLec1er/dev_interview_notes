@@ -1,17 +1,52 @@
 """Версии резюме пользователя. Хранится только текст; навыки пересчитываются при сохранении."""
 
+import io
+import logging
+import re
 from uuid import UUID
 
+from pypdf import PdfReader
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, DomainValidationError, NotFoundError
 from app.db.models.auth import User
 from app.db.models.jobs import Resume
 from app.schemas.jobs import ResumeCreate, ResumeUpdate
 from app.services.jobs.skills import find_skills
 
+logger = logging.getLogger(__name__)
+
 MAX_RESUMES = 20
+PDF_MAX_BYTES = 5 * 1024 * 1024
+PDF_MAX_PAGES = 10
+TEXT_LIMIT = 60_000
+
+
+def pdf_text(data: bytes) -> tuple[str, int]:
+    """Текст PDF-резюме и число страниц. Синхронно (разбор PDF — CPU): вызывать через to_thread."""
+    if not data.startswith(b"%PDF-"):
+        raise DomainValidationError("Это не PDF-файл")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise DomainValidationError("PDF защищён паролем — снимите защиту и загрузите снова")
+        pages = len(reader.pages)
+        if pages > PDF_MAX_PAGES:
+            raise DomainValidationError(f"В резюме больше {PDF_MAX_PAGES} страниц")
+        raw = "\n".join(page.extract_text() or "" for page in reader.pages)
+    except DomainValidationError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — pypdf бросает разные ошибки на битых файлах
+        logger.info("resume pdf unreadable: %s", type(exc).__name__)
+        raise DomainValidationError("Не удалось прочитать PDF") from exc
+    lines = [re.sub(r"[ \t\u00a0]+", " ", line).strip() for line in raw.splitlines()]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()[:TEXT_LIMIT]
+    if not text:
+        raise DomainValidationError(
+            "В PDF нет текстового слоя (похоже на скан) — вставьте текст резюме вручную"
+        )
+    return text, pages
 
 
 async def list_resumes(session: AsyncSession, user: User) -> list[Resume]:

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.jobs import MANUAL_PLATFORM, JobSource
+from app.db.models.jobs import MANUAL_PLATFORM, JobPosting, JobSource
 from app.services.jobs.vacpar.core import FETCHERS
 
 SOURCES_FILE = Path(__file__).parent / "data" / "sources.json"
@@ -62,3 +62,25 @@ async def collectable_sources(
     if source_ids is not None:
         stmt = stmt.where(JobSource.id.in_(source_ids))
     return list((await session.scalars(stmt.order_by(JobSource.id))).all())
+
+
+async def backfill_signals(session: AsyncSession, batch: int = 500) -> int:
+    """Досчитывает подборки у вакансий, собранных до их появления. Только flush."""
+    from app.services.jobs.analysis import collection_signals
+
+    done = 0
+    while True:
+        jobs = list(
+            (
+                await session.scalars(
+                    select(JobPosting).where(JobPosting.move_axes.is_(None)).limit(batch)
+                )
+            ).all()
+        )
+        if not jobs:
+            return done
+        for job in jobs:
+            for key, value in collection_signals(job).items():
+                setattr(job, key, value)
+        await session.flush()
+        done += len(jobs)

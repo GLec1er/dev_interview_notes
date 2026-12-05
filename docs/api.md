@@ -79,20 +79,29 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/admin/feature-access` | Admin | Кто видит платные разделы: off, admin, paid или all |
 | `PUT` | `/admin/feature-access` | Admin | Сменить режим доступа к разделу «Вакансии»: off — выключен, admin — только админ, paid — по подписке, all — всем вошедшим |
 | `GET` | `/jobs` | Authenticated | Лента вакансий, собранных на сервере. По умолчанию — открытые, без скрытых, по убыванию score. `match` — совпадение с основным резюме. |
-| `GET` | `/jobs/meta` | Authenticated | Компании для фильтра, число открытых вакансий, время последнего сбора |
+| `GET` | `/jobs/meta` | Authenticated | Компании и валюты для фильтров, число открытых вакансий, время последнего сбора |
 | `GET` | `/jobs/postings/{posting_id}` | Authenticated | Вакансия целиком: описание, сигналы визы и релокации, совпадение с каждым резюме |
+| `GET` | `/jobs/postings/{posting_id}/prepare` | Authenticated | Подготовка отклика: требования против резюме (по умолчанию — лучшая версия), условия найма для кандидата из РФ, совет, черновик письма, правки резюме, план собеседования и ссылки на вопросы InterviewBox |
+| `POST` | `/jobs/postings/{posting_id}/letter-ai` | Authenticated | Письмо работодателю от ИИ по вакансии и версии резюме. Ключ и модель — из «ИИ-проверки»; свой дневной лимит jobs.ai.daily. Письмо не сохраняется: сохраните его в отклик через PATCH /jobs/applications/{id} |
 | `POST` | `/jobs/postings/{posting_id}/hide` | Authenticated | Скрыть вакансию из ленты |
 | `DELETE` | `/jobs/postings/{posting_id}/hide` | Authenticated | Вернуть скрытую вакансию в ленту |
 | `GET` | `/jobs/resumes` | Authenticated | Версии резюме; основная — первой |
 | `POST` | `/jobs/resumes` | Authenticated | Добавить версию резюме (текст). Первая версия становится основной |
+| `POST` | `/jobs/resumes/import` | Authenticated | Текст резюме из PDF (до 5 МБ и 10 страниц). Ничего не сохраняет: проверьте текст и сохраните версию через POST /jobs/resumes |
 | `PATCH` | `/jobs/resumes/{resume_id}` | Authenticated | Изменить название или текст, сделать основной |
 | `DELETE` | `/jobs/resumes/{resume_id}` | Authenticated | Удалить версию резюме. Если она была основной, основной станет последняя изменённая |
 | `GET` | `/jobs/applications` | Authenticated | Трекер откликов (без очереди). active — в работе, closed — отказ и завершённые |
 | `POST` | `/jobs/applications` | Authenticated | Добавить вакансию в трекер или очередь: из ленты (`posting_id`) или с другого сайта (`url`, `company`, `title`). Очередь ограничена дневным лимитом |
 | `PATCH` | `/jobs/applications/{application_id}` | Authenticated | Этап, даты, заметки, версия резюме. Смена этапа пишется в историю |
 | `DELETE` | `/jobs/applications/{application_id}` | Authenticated | Удалить запись из трекера или очереди |
+| `GET` | `/jobs/funnel` | Authenticated | Воронка откликов: сколько отправленных дошли до скрининга, собеседования и оффера. Фильтры — страна, источник (площадка или сайт), версия резюме |
+| `GET` | `/jobs/searches` | Authenticated | Сохранённые поиски ленты |
+| `POST` | `/jobs/searches` | Authenticated | Сохранить фильтры ленты под названием (до 20) |
+| `DELETE` | `/jobs/searches/{search_id}` | Authenticated | Удалить сохранённый поиск. Если по нему шла автоочередь, она возьмёт всю ленту |
 | `GET` | `/jobs/queue` | Authenticated | Очередь откликов: вакансии, отобранные для отправки, и дневной лимит |
 | `POST` | `/jobs/queue/fill` | Authenticated | Добрать в очередь лучшие вакансии по фильтрам ленты до дневного лимита |
+| `GET` | `/jobs/preferences` | Authenticated | Автоочередь: раз в день сервер добирает очередь по выбранному поиску |
+| `PUT` | `/jobs/preferences` | Authenticated | Включить или выключить автоочередь и выбрать сохранённый поиск (пусто — вся лента) |
 | `GET` | `/admin/jobs` | Admin | Сбор вакансий: источники, расписание, последние запуски |
 | `GET` | `/admin/jobs/sources` | Admin | Источники вакансий. Сначала — с ошибкой последней проверки |
 | `POST` | `/admin/jobs/sources` | Admin | Добавить компанию: площадка и идентификатор из адреса страницы вакансий |

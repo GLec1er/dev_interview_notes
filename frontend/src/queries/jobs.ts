@@ -4,19 +4,26 @@ import type {
   Application,
   ApplicationInput,
   ApplicationPatch,
+  FeedQuery,
+  Funnel,
   JobDetail,
   JobFilters,
   JobPage,
+  JobPrepare,
   JobRun,
   JobsAdminOverview,
   JobsMeta,
   JobSource,
   JobSourceInput,
   JobSourcePatch,
+  LetterAI,
+  Preferences,
   Queue,
   Resume,
+  ResumeImport,
   ResumeInput,
   ResumePatch,
+  SavedSearch,
 } from '../types/jobs';
 import { keys } from './keys';
 
@@ -29,6 +36,10 @@ const jobKeys = {
   resumes: ['jobs', 'resumes'] as const,
   applications: (view: string) => ['jobs', 'applications', view] as const,
   queue: ['jobs', 'queue'] as const,
+  prepare: (id: string, resumeId: string | null) => ['jobs', 'prepare', id, resumeId] as const,
+  searches: ['jobs', 'searches'] as const,
+  preferences: ['jobs', 'preferences'] as const,
+  funnel: (filters: object) => ['jobs', 'funnel', filters] as const,
 };
 
 const PAGE = 30;
@@ -42,8 +53,28 @@ export const filterParams = (f: JobFilters) => {
     if (Array.isArray(v) ? v.length : v !== '' && v !== false && v !== 0) out[k] = v;
   }
   if (f.sort === 'score') delete out.sort;
+  if (f.view === 'all') delete out.view;
+  // Ось и валюта имеют смысл только в своей подборке
+  if (f.view !== 'move') delete out.move_axis;
+  if (f.view !== 'fx') delete out.currency;
   return out;
 };
+
+/** Фильтры, которые принимает очередь и хранит сохранённый поиск. */
+export const feedQuery = (f: JobFilters): FeedQuery => ({
+  q: f.q || null,
+  regions: f.regions,
+  workplace: f.workplace,
+  roles: f.roles,
+  companies: f.companies,
+  min_score: f.min_score,
+  with_salary: f.with_salary,
+  mobility: f.mobility,
+  view: f.view,
+  move_axis: f.view === 'move' && f.move_axis ? f.move_axis : null,
+  currency: f.view === 'fx' && f.currency ? f.currency : null,
+  sort: f.sort,
+});
 
 export const useJobsFeed = (filters: JobFilters) => {
   const params = filterParams(filters);
@@ -152,13 +183,87 @@ export const useDeleteApplication = () => {
 export const useFillQueue = () => {
   const invalidate = useInvalidateJobs();
   return useMutation({
-    mutationFn: async (filters: JobFilters) => {
-      // «Новые», «скрытые» и «совпадение» — фильтры только ленты; очередь их не принимает
-      const { q, regions, workplace, roles, companies, min_score, with_salary, mobility, sort } = filters;
-      const body = { q, regions, workplace, roles, companies, min_score, with_salary, mobility, sort };
-      return (await api.post<Queue>('/jobs/queue/fill', body)).data;
-    },
+    // «Новые», «скрытые» и «совпадение» — фильтры только ленты; очередь их не принимает
+    mutationFn: async (filters: JobFilters) => (await api.post<Queue>('/jobs/queue/fill', feedQuery(filters))).data,
     onSettled: invalidate,
+  });
+};
+
+export const usePreferences = () =>
+  useQuery({
+    queryKey: jobKeys.preferences,
+    queryFn: async ({ signal }) => (await api.get<Preferences>('/jobs/preferences', { signal })).data,
+  });
+
+export const useSavePreferences = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: { auto_queue: boolean; search_id: string | null }) => (await api.put<Preferences>('/jobs/preferences', data)).data,
+    onSuccess: (data) => qc.setQueryData(jobKeys.preferences, data),
+  });
+};
+
+export const useFunnel = (filters: { country?: string; source?: string; resume_id?: string }) =>
+  useQuery({
+    queryKey: jobKeys.funnel(filters),
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => (await api.get<Funnel>('/jobs/funnel', { params: filters, signal })).data,
+  });
+
+// ==================== Подготовка отклика ====================
+
+export const usePrepare = (postingId: string | undefined, resumeId: string | null) =>
+  useQuery({
+    queryKey: jobKeys.prepare(postingId ?? '', resumeId),
+    enabled: !!postingId,
+    retry: false,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) =>
+      (await api.get<JobPrepare>(`/jobs/postings/${postingId}/prepare`, { params: resumeId ? { resume_id: resumeId } : {}, signal })).data,
+  });
+
+export const useLetterAI = (postingId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: { resume_id: string | null; notes: string }) =>
+      // ИИ отвечает дольше обычного таймаута клиента
+      (await api.post<LetterAI>(`/jobs/postings/${postingId}/letter-ai`, data, { timeout: 70_000 })).data,
+    // Счётчик ИИ показан в подготовке — обновляем его
+    onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', 'prepare', postingId] }),
+  });
+};
+
+export const useImportResume = () =>
+  useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.append('file', file);
+      // multipart явно: у клиента по умолчанию JSON
+      return (await api.post<ResumeImport>('/jobs/resumes/import', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+    },
+  });
+
+// ==================== Сохранённые поиски ====================
+
+export const useSearches = () =>
+  useQuery({
+    queryKey: jobKeys.searches,
+    queryFn: async ({ signal }) => (await api.get<SavedSearch[]>('/jobs/searches', { signal })).data,
+  });
+
+export const useSaveSearch = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: { name: string; filters: FeedQuery }) => (await api.post<SavedSearch>('/jobs/searches', data)).data,
+    onSettled: () => qc.invalidateQueries({ queryKey: jobKeys.searches }),
+  });
+};
+
+export const useDeleteSearch = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete(`/jobs/searches/${id}`),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: jobKeys.searches }), qc.invalidateQueries({ queryKey: jobKeys.preferences })]),
   });
 };
 

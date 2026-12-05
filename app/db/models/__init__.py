@@ -15,6 +15,8 @@ from app.db.models.jobs import (
     JobApplication,
     JobCollectionRun,
     JobPosting,
+    JobPreference,
+    JobSearch,
     JobSource,
     Resume,
 )
@@ -54,6 +56,8 @@ __all__ = [
     "Resume",
     "JobApplication",
     "HiddenJob",
+    "JobSearch",
+    "JobPreference",
     "MockInterview",
     "MockInterviewQuestion",
     "QuestionNote",

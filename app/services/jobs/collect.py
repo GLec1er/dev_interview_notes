@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.jobs import MOBILITY_STATUSES, JobPosting, JobSource
+from app.services.jobs import analysis
 from app.services.jobs.skills import find_skills
 from app.services.jobs.vacpar import core
 from app.services.jobs.vacpar.itrelocate import canonical_job_url
@@ -136,7 +137,7 @@ def _row(source: JobSource | None, job: core.Job, seen_at: datetime) -> dict[str
     if source is not None and company.casefold() == source.slug.casefold():
         company = source.company
     mobility = job.mobility or {}
-    return {
+    row = {
         "source_id": source.id if source else None,
         "url_key": canonical_job_url(job.url)[:1000],
         "url": job.url,
@@ -167,6 +168,7 @@ def _row(source: JobSource | None, job: core.Job, seen_at: datetime) -> dict[str
         "last_seen_at": seen_at,
         "closed_at": None,
     }
+    return row | analysis.collection_signals(JobPosting(**row))
 
 
 async def save(

@@ -9,6 +9,7 @@ import type { JobDetail } from '../../types/jobs';
 import { NotFoundPage } from '../NotFoundPage';
 import { errorText } from '../BillingPage/format';
 import { MatchChip, ScoreChip } from './JobCard';
+import { PreparePanel } from './PreparePanel';
 import { MOBILITY_LABEL, REGION_LABEL, ROLE_LABEL, STAGE_LABEL, WORKPLACE_LABEL, fullDate, salary } from './format';
 
 const Block = ({ title, children }: { title: string; children: React.ReactNode }) => {
@@ -175,6 +176,8 @@ export const JobDetailPage = () => {
         </Block>
         <Mobility job={job} />
       </Box>
+
+      <PreparePanel job={job} />
 
       {(job.compensation.length > 0 || job.role_evidence.length > 0) && (
         <Block title="Из текста вакансии">
