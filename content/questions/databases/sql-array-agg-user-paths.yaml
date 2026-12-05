@@ -53,3 +53,85 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/functions-array.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE events (
+      user_id int NOT NULL,
+      step    int NOT NULL,
+      name    text NOT NULL,
+      PRIMARY KEY (user_id, step)
+    );
+  columns: [route, users, ids]
+  starter: |
+    -- Путь пользователя — имена его событий в порядке step (повторы сохраняются).
+    -- Сгруппируйте пользователей с одинаковыми путями и верните:
+    --   route — путь через '>', users — число пользователей, ids — массив их user_id по возрастанию.
+    -- Порядок строк: по users убыванию, при равенстве — по route.
+    WITH paths AS (
+      SELECT user_id, array_agg(name) AS path
+      FROM events
+      GROUP BY user_id
+    )
+    SELECT array_to_string(path, '>') AS route,
+           count(*) AS users,
+           array_agg(user_id) AS ids
+    FROM paths
+    GROUP BY path
+    ORDER BY users DESC, route;
+  solution: |
+    WITH paths AS (
+      SELECT user_id, array_agg(name ORDER BY step) AS path
+      FROM events
+      GROUP BY user_id
+    )
+    SELECT array_to_string(path, '>') AS route,
+           count(*) AS users,
+           array_agg(user_id ORDER BY user_id) AS ids
+    FROM paths
+    GROUP BY path
+    ORDER BY users DESC, route;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO events VALUES
+        (1, 3, 'pay'), (1, 1, 'view'), (1, 2, 'cart'),
+        (2, 1, 'view'), (2, 2, 'view'), (2, 3, 'cart'),
+        (3, 1, 'view'), (3, 2, 'cart'), (3, 3, 'pay');
+    expected:
+    - [view>cart>pay, 2, '{1,3}']
+    - [view>view>cart, 1, '{2}']
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO events VALUES (7, 1, 'view');
+    expected: [[view, 1, '{7}']]
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 20, 'pay'), (1, 5, 'cart'), (1, 10, 'view'),
+        (2, 2, 'cart'), (2, 1, 'pay'),
+        (3, 9, 'cart'), (3, 1, 'view');
+    expected:
+    - [cart>view>pay, 1, '{1}']
+    - [pay>cart, 1, '{2}']
+    - [view>cart, 1, '{3}']
+  - setup: |
+      INSERT INTO events VALUES
+        (9, 1, 'view'), (9, 2, 'cart'),
+        (4, 1, 'view'), (4, 2, 'cart'),
+        (6, 1, 'cart'), (6, 2, 'view'),
+        (2, 1, 'view'), (2, 2, 'cart'),
+        (5, 1, 'cart'), (5, 2, 'view');
+    expected:
+    - [view>cart, 3, '{2,4,9}']
+    - [cart>view, 2, '{5,6}']
+  - setup: |
+      INSERT INTO events VALUES
+        (1, 1, 'view'), (1, 2, 'cart'),
+        (2, 1, 'view'), (2, 2, 'cart'), (2, 3, 'pay'),
+        (3, 1, 'view');
+    expected:
+    - [view, 1, '{3}']
+    - [view>cart, 1, '{1}']
+    - [view>cart>pay, 1, '{2}']

@@ -1,7 +1,7 @@
 """admin security: security_events, 2FA, last_seen, audit context, immutable journals
 
 Revision ID: b7d3f1a9c2e4
-Revises: e4a1c7d92b16
+Revises: f2b6d8e41a57
 Create Date: 2026-12-10 09:00:00
 
 Только добавления: новые nullable-колонки и таблица security_events, данные не меняются.
@@ -23,7 +23,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "b7d3f1a9c2e4"
-down_revision: str | Sequence[str] | None = "e4a1c7d92b16"
+down_revision: str | Sequence[str] | None = "f2b6d8e41a57"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

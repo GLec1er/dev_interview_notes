@@ -78,3 +78,67 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
 - https://www.postgresql.org/docs/15/tablefunc.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL,
+      amount      int NOT NULL,
+      created_at  timestamp NOT NULL
+    );
+  columns: [customer_id, jan, feb, mar, total]
+  starter: |
+    -- Сводка за первый квартал 2024 года: строка на клиента, у которого есть хотя бы один
+    -- заказ с 2024-01-01 00:00 до 2024-04-01 00:00 (не включая).
+    -- jan, feb, mar — сумма amount за январь, февраль, март 2024; месяц без заказов — 0.
+    -- total = jan + feb + mar. Заказы других лет и месяцев не учитываются. Порядок не важен.
+    SELECT customer_id,
+           sum(amount) FILTER (WHERE extract(month FROM created_at) = 1) AS jan,
+           sum(amount) FILTER (WHERE extract(month FROM created_at) = 2) AS feb,
+           sum(amount) FILTER (WHERE extract(month FROM created_at) = 3) AS mar,
+           sum(amount) AS total
+    FROM orders
+    GROUP BY customer_id;
+  solution: |
+    WITH q1 AS (
+      SELECT customer_id, amount, extract(month FROM created_at) AS m
+      FROM orders
+      WHERE created_at >= TIMESTAMP '2024-01-01' AND created_at < TIMESTAMP '2024-04-01'
+    )
+    SELECT customer_id,
+           coalesce(sum(amount) FILTER (WHERE m = 1), 0) AS jan,
+           coalesce(sum(amount) FILTER (WHERE m = 2), 0) AS feb,
+           coalesce(sum(amount) FILTER (WHERE m = 3), 0) AS mar,
+           sum(amount) AS total
+    FROM q1
+    GROUP BY customer_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'),
+        (3, 2, 700, '2024-02-03'), (4, 3, 100, '2024-02-15'),
+        (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10'),
+        (7, 2, 999, '2023-01-15');
+    expected:
+    - [1, 800, 0, 250, 1050]
+    - [2, 0, 700, 400, 1100]
+    - [3, 0, 100, 0, 100]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 5, 10, '2024-03-31 23:59:59'), (2, 5, 20, '2024-04-01 00:00:00'),
+        (3, 6, 5, '2024-01-01 00:00:00'), (4, 6, 7, '2023-12-31 23:59:59');
+    expected: [[5, 0, 0, 10, 10], [6, 5, 0, 0, 5]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 7, 300, '2025-02-10'), (2, 7, 50, '2024-05-01'),
+        (3, 8, 40, '2024-02-29 12:00:00');
+    expected: [[8, 0, 40, 0, 40]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 9, 1, '2024-01-02'), (2, 9, 2, '2024-01-30'), (3, 9, 3, '2024-02-14'),
+        (4, 9, 4, '2024-03-08'), (5, 9, 5, '2024-03-09');
+    expected: [[9, 3, 3, 9, 15]]

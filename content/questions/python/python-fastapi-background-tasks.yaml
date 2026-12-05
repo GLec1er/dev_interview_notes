@@ -1,0 +1,104 @@
+slug: python-fastapi-background-tasks
+title: "Когда хватит BackgroundTasks в FastAPI, а когда нужна очередь?"
+category: python
+difficulty: easy
+companies: []
+question:
+  - p: "Как работают `BackgroundTasks` в FastAPI? Для каких задач их достаточно, а когда нужно брать Celery, arq или другую очередь?"
+hints:
+  - "Задача отправки письма поставлена, клиент получил 201, и тут воркер перезапускают при деплое. Где теперь эта задача и кто о ней знает?"
+  - "1. Когда и где выполняется задача: после отправки ответа, в том же процессе; `def` и `async def`.\n2. Чего нет: персистентности, ретраев, статуса, распределения по машинам.\n3. Ловушки: ошибка задачи не видна клиенту, сессия из `yield`-зависимости, тяжёлая работа в процессе веб-сервера.\n4. Критерии перехода на очередь."
+answer:
+  - p: "`BackgroundTasks` выполняет функции после того, как ответ отправлен клиенту, в том же процессе и на том же event loop, что и обработчик: `def`-задачи уходят в пул потоков, `async def` выполняются в цикле. Это удобно для коротких необязательных действий (письмо, запись аудита, сброс кеша). Но задачи живут только в памяти: при рестарте или падении процесса они пропадают, ретраев и статуса нет. Если задачу нельзя потерять, она долгая, тяжёлая по CPU или её нужно масштабировать отдельно от API, нужна очередь: Celery, arq, Dramatiq."
+  - h: "Как это устроено"
+  - p: "Параметр с типом `BackgroundTasks` FastAPI создаёт на каждый запрос, а после обработчика прикрепляет к объекту ответа. Starlette сначала отправляет заголовки и тело, затем по очереди выполняет задачи в порядке `add_task`. Клиент получает ответ сразу, но запрос с точки зрения сервера ещё не завершён: соединение и ресурсы воркера заняты, пока не отработают все задачи."
+  - diagram: |
+      sequenceDiagram
+        participant C as Клиент
+        participant A as FastAPI
+        participant T as Задачи
+        C->>A: POST /signup
+        A->>A: обработчик, add_task(...)
+        A-->>C: 200 + тело ответа
+        A->>T: send_email (в потоке)
+        A->>T: write_audit (в цикле)
+        Note over A,T: ошибка задачи остаётся<br/>только в логах сервера
+    caption: "Ответ уходит до запуска задач, поэтому клиент не узнает, что задача упала."
+  - code: |
+      from fastapi import BackgroundTasks, FastAPI
+      from fastapi.testclient import TestClient
+
+      log = []
+
+
+      def send_email(to: str):  # def: выполнится в пуле потоков
+          log.append(f"email to {to}")
+
+
+      async def write_audit(event: str):  # async def: прямо в event loop
+          log.append(f"audit {event}")
+
+
+      def flaky():
+          log.append("flaky started")
+          raise RuntimeError("SMTP down")
+
+
+      app = FastAPI()
+
+
+      @app.post("/signup")
+      def signup(email: str, tasks: BackgroundTasks):
+          tasks.add_task(send_email, email)
+          tasks.add_task(write_audit, "signup")
+          log.append("handler done")
+          return {"status": "created"}
+
+
+      @app.post("/broken")
+      def broken(tasks: BackgroundTasks):
+          tasks.add_task(flaky)
+          tasks.add_task(send_email, "never@example.com")
+          return {"status": "ok"}
+
+
+      def spy(asgi_app):  # ASGI-обёртка: отмечает момент отправки тела ответа
+          async def wrapper(scope, receive, send):
+              async def send_and_log(message):
+                  await send(message)
+                  if message["type"] == "http.response.body":
+                      log.append("response sent")
+
+              await asgi_app(scope, receive, send_and_log)
+
+          return wrapper
+
+
+      client = TestClient(spy(app), raise_server_exceptions=False)
+      print(client.post("/signup?email=a@b.c").status_code, log)
+      log.clear()
+      print(client.post("/broken").status_code, log)
+    lang: python
+    runnable: true
+    expect: |
+      200 ['handler done', 'response sent', 'email to a@b.c', 'audit signup']
+      200 ['response sent', 'flaky started']
+  - p: "Во втором запросе клиент получил 200, а задача упала. Хуже того, следующая задача (`send_email`) не запустилась вовсе: задачи выполняются последовательно, и исключение прерывает всю цепочку. Ретрая не будет, а единственный след — трейсбек в логе сервера."
+  - h: "BackgroundTasks или очередь"
+  - p: |
+      | | BackgroundTasks | Очередь (Celery, arq) |
+      |---|---|---|
+      | Где выполняется | процесс API | отдельные воркеры |
+      | Рестарт процесса | задача потеряна | лежит в брокере |
+      | Ретраи, backoff | пишите сами | из коробки |
+      | Статус и результат | нет | result backend |
+      | Расписание | нет | beat, cron |
+      | Инфраструктура | не нужна | брокер (Redis, RabbitMQ) |
+  - p: "Хватит `BackgroundTasks`, если задача короткая (миллисекунды или пара секунд), её потеря не критична, и она не грузит CPU: уведомление в Slack, инвалидация кеша, запись метрики, письмо «спасибо за регистрацию», которое можно и не доставить. Очередь нужна, когда задача обязана выполниться (списание, отправка документа), долго работает (генерация отчёта, обработка видео), требует ретраев с backoff, должна масштабироваться отдельно от API или запускаться по расписанию. Промежуточный вариант для критичных событий — записать задачу в таблицу в той же транзакции, что и бизнес-данные (transactional outbox), а отдельный воркер её разберёт."
+  - warning: "Тяжёлая задача в процессе API бьёт по всем запросам воркера: `async def` с CPU-нагрузкой или блокирующим вызовом замораживает event loop, а `def`-задачи занимают потоки того же пула (по умолчанию 40 слотов), что и синхронные обработчики. Сто долгих задач в фоне — и новые запросы ждут свободный поток."
+  - warning: "Не передавайте в задачу ORM-объект или сессию из `yield`-зависимости: к моменту запуска задачи сессия может быть уже закрыта или закоммичена, а момент её очистки зависит от версии FastAPI и `scope` зависимости. Передавайте id и открывайте в задаче свою сессию. И помните про несколько воркеров: задача выполнится в том процессе, который обработал запрос, общего списка задач нет."
+  - info: "Уточняющие вопросы интервьюера: что увидит клиент, если фоновая задача упала (ничего, ответ уже отправлен); выполнятся ли задачи при остановке сервера (только те, что успеют до конца graceful shutdown); чем `BackgroundTasks` отличается от `asyncio.create_task` в обработчике (у второго нет привязки к ответу, ссылку на задачу нужно хранить самому, иначе её соберёт сборщик мусора); как гарантировать отправку письма после COMMIT (outbox или постановка в очередь после фиксации транзакции)."
+sources:
+  - https://fastapi.tiangolo.com/tutorial/background-tasks/
+  - https://www.starlette.io/background/
+  - https://docs.celeryq.dev/en/stable/getting-started/introduction.html

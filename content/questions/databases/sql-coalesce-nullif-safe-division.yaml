@@ -48,3 +48,39 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-conditional.html
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE traffic (
+      day    int PRIMARY KEY,
+      visits int,
+      orders int
+    );
+  columns: [day, conversion_pct]
+  starter: |
+    -- Конверсия заказов к визитам по каждому дню в процентах: 100 * orders / visits,
+    -- округлённая до одного знака: round(..., 1).
+    -- Если визитов 0 или NULL либо orders IS NULL — вывести 0 (без ошибки деления на ноль).
+    -- По строке на каждый день из traffic, порядок строк не важен.
+    SELECT day, round(100 * orders / visits, 1) AS conversion_pct
+    FROM traffic;
+  solution: |
+    SELECT day,
+           coalesce(round(100.0 * orders / nullif(visits, 0), 1), 0) AS conversion_pct
+    FROM traffic;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO traffic VALUES (1, 200, 10), (2, 0, 0), (3, 50, 5), (4, NULL, 3);
+    expected: [[1, 5.0], [2, 0], [3, 10.0], [4, 0]]
+  - setup: |
+      INSERT INTO traffic VALUES (1, 3, 1), (2, 6, 1), (3, 8, 3);
+    expected: [[1, 33.3], [2, 16.7], [3, 37.5]]
+  - setup: |
+      INSERT INTO traffic VALUES (1, 0, 5);
+    expected: [[1, 0]]
+  - setup: |
+      INSERT INTO traffic VALUES (1, NULL, NULL), (2, 10, NULL), (3, 10, 0);
+    expected: [[1, 0], [2, 0], [3, 0]]
+  - setup: ''
+    expected: []

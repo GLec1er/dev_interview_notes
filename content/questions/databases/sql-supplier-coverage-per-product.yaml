@@ -105,3 +105,65 @@ answer:
     - Как вывести самих поставщиков? Убрать `count`, оставить пары из `covered` или из условия `NOT EXISTS`.
 sources:
 - https://www.postgresql.org/docs/15/functions-subquery.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE required (
+      product_id int,
+      part_id    int,
+      PRIMARY KEY (product_id, part_id)
+    );
+    CREATE TABLE supplies (
+      supplier_id int,
+      part_id     int
+    );
+  columns: [product_id, suppliers]
+  starter: |
+    -- Для каждого изделия из required: число различных поставщиков, у которых в supplies
+    -- есть все детали этого изделия. Изделие без таких поставщиков — с числом 0.
+    -- Повторы строк supplies не важны; строка с NULL в supplier_id или part_id ничего не поставляет.
+    -- Порядок строк не важен.
+    SELECT r.product_id, count(DISTINCT s.supplier_id) AS suppliers
+    FROM required r
+    JOIN supplies s ON s.part_id = r.part_id
+    GROUP BY r.product_id;
+  solution: |
+    WITH products AS (
+      SELECT DISTINCT product_id FROM required
+    ), suppliers AS (
+      SELECT DISTINCT supplier_id FROM supplies WHERE supplier_id IS NOT NULL
+    )
+    SELECT p.product_id, count(s.supplier_id) AS suppliers
+    FROM products p
+    LEFT JOIN suppliers s ON NOT EXISTS (
+      SELECT 1 FROM required r
+      WHERE r.product_id = p.product_id
+        AND NOT EXISTS (
+          SELECT 1 FROM supplies x
+          WHERE x.supplier_id = s.supplier_id AND x.part_id = r.part_id
+        )
+    )
+    GROUP BY p.product_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO required VALUES (1, 1), (1, 2), (2, 3);
+      INSERT INTO supplies VALUES (10, 1), (10, 2), (10, 2), (11, 1), (11, NULL);
+    expected: [[1, 1], [2, 0]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO required VALUES (1, 1);
+    expected: [[1, 0]]
+  - setup: |
+      INSERT INTO required VALUES (1, 1), (1, 2);
+      INSERT INTO supplies VALUES (10, 1), (10, 1), (11, 1), (11, 2);
+    expected: [[1, 1]]
+  - setup: |
+      INSERT INTO required VALUES (3, 5);
+      INSERT INTO supplies VALUES (20, 5), (20, 6), (21, 5), (22, 6);
+    expected: [[3, 2]]
+  - setup: |
+      INSERT INTO required VALUES (1, 1), (2, 2);
+      INSERT INTO supplies VALUES (NULL, 1), (NULL, 2), (30, NULL), (31, 2);
+    expected: [[1, 0], [2, 1]]

@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Text,
@@ -306,4 +307,29 @@ class Feedback(Base):
     )
     read_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True, comment="Когда админ отметил прочитанным"
+    )
+    rating: Mapped[int | None] = mapped_column(
+        SmallInteger, nullable=True, comment="Оценка сервиса 1..5; NULL — не поставлена"
+    )
+    page: Mapped[str | None] = mapped_column(
+        String(300), nullable=True, comment="Страница, с которой отправлен отзыв"
+    )
+
+
+#: Предел размера аватара. Клиент ужимает фото до 320×320 WebP/JPEG (обычно 15–40 КБ).
+AVATAR_MAX_BYTES = 256 * 1024
+
+
+class UserAvatar(Base):
+    """Загруженное фото профиля. Отдельная таблица: байты не тянутся в каждый SELECT users."""
+
+    __tablename__ = "user_avatars"
+
+    user_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    content_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )

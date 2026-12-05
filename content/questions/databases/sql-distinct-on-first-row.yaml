@@ -69,3 +69,48 @@ answer:
 - info: "Производительность: индекс `(customer_id, created_at, id)` позволяет обойтись без сортировки. Если клиентов мало, а заказов у каждого очень много, быстрее перебрать клиентов и для каждого взять `LIMIT 1` через `LATERAL`: это несколько коротких спусков по индексу вместо чтения всех заказов. Уточняющие вопросы интервьюера: что вернётся при равных датах; как взять последний заказ (`created_at DESC`); как получить первые три заказа."
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL,
+      amount      numeric,
+      created_at  date NOT NULL
+    );
+  columns: [customer_id, first_order_id, created_at, amount]
+  starter: |
+    -- По одной строке на клиента: его первый заказ (самая ранняя created_at),
+    -- при нескольких заказах в эту дату — заказ с меньшим id.
+    -- Колонки: customer_id, first_order_id (id заказа), created_at, amount — всё из одного заказа.
+    -- Порядок строк не важен.
+    SELECT customer_id, min(id) AS first_order_id,
+           min(created_at) AS created_at, min(amount) AS amount
+    FROM orders
+    GROUP BY customer_id;
+  solution: |
+    SELECT DISTINCT ON (customer_id)
+           customer_id, id AS first_order_id, created_at, amount
+    FROM orders
+    ORDER BY customer_id, created_at, id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'), (3, 2, 700, '2024-02-03'),
+        (4, 3, 100, '2024-02-15'), (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected:
+    - [1, 1, '2024-01-05', 500]
+    - [2, 3, '2024-02-03', 700]
+    - [3, 4, '2024-02-15', 100]
+  - setup: |
+      INSERT INTO orders VALUES (9, 1, 100, '2024-03-01'), (4, 1, 900, '2024-03-01'), (2, 1, 50, '2024-04-01');
+    expected: [[1, 4, '2024-03-01', 900]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 5, 10, '2024-05-01'), (2, 5, 20, '2024-02-01'), (3, 6, 30, '2024-01-01');
+    expected: [[5, 2, '2024-02-01', 20], [6, 3, '2024-01-01', 30]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 7, NULL, '2024-01-01'), (2, 7, 5, '2024-01-02');
+    expected: [[7, 1, '2024-01-01', null]]
+  - setup: ''
+    expected: []

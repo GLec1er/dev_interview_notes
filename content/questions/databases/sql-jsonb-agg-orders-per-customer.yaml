@@ -83,3 +83,68 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/functions-json.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int NOT NULL REFERENCES customers (id),
+      total       numeric NOT NULL,
+      placed      date NOT NULL
+    );
+  columns: [name, orders]
+  starter: |
+    -- Для каждого клиента: имя и массив его заказов типа jsonb
+    -- из объектов {"id": ..., "total": ...}, упорядоченных по placed, затем по id заказа.
+    -- У клиента без заказов — пустой массив [], не NULL и не [{"id": null, ...}].
+    -- Порядок строк — по id клиента.
+    SELECT c.name,
+           jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total)) AS orders
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    GROUP BY c.id
+    ORDER BY c.id;
+  solution: |
+    SELECT c.name,
+           coalesce(
+             jsonb_agg(jsonb_build_object('id', o.id, 'total', o.total)
+                       ORDER BY o.placed, o.id)
+               FILTER (WHERE o.id IS NOT NULL),
+             '[]'::jsonb
+           ) AS orders
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    GROUP BY c.id
+    ORDER BY c.id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Eve');
+      INSERT INTO orders VALUES
+        (10, 1, 30, '2026-01-05'), (11, 1, 15.5, '2026-01-02'), (12, 2, 8, '2026-01-03');
+    expected:
+    - [Ann, '[{"id": 11, "total": 15.5}, {"id": 10, "total": 30}]']
+    - [Bob, '[{"id": 12, "total": 8}]']
+    - [Eve, '[]']
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Ann'), (2, 'Bob');
+    expected: [[Ann, '[]'], [Bob, '[]']]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Ann');
+      INSERT INTO orders VALUES
+        (21, 1, 5, '2026-02-01'), (19, 1, 1, '2026-02-02'), (20, 1, 7, '2026-02-01');
+    expected: [[Ann, '[{"id": 20, "total": 7}, {"id": 21, "total": 5}, {"id": 19, "total": 1}]']]
+  - setup: |
+      INSERT INTO customers VALUES (3, 'Ann'), (1, 'Zoe'), (2, 'Max');
+      INSERT INTO orders VALUES (5, 1, 100, '2026-03-01');
+    expected:
+    - [Zoe, '[{"id": 5, "total": 100}]']
+    - [Max, '[]']
+    - [Ann, '[]']

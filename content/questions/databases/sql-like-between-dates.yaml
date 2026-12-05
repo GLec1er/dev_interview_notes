@@ -77,3 +77,61 @@ sources:
 - https://www.postgresql.org/docs/15/functions-matching.html#FUNCTIONS-LIKE
 - https://www.postgresql.org/docs/15/indexes-opclass.html
 - https://www.postgresql.org/docs/15/pgtrgm.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (id int PRIMARY KEY, name text NOT NULL, city text);
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int REFERENCES customers (id),
+      amount      int,
+      created_at  timestamp NOT NULL
+    );
+  columns: [id, name, created_at]
+  starter: |
+    -- Заказы за февраль 2024 года (весь месяц, включая последний день до конца суток)
+    -- от клиентов, имя которых начинается с заглавной «О» (с учётом регистра).
+    -- Вернуть id заказа, имя клиента и created_at.
+    SELECT o.id, c.name, o.created_at
+    FROM orders o
+    JOIN customers c ON c.id = o.customer_id
+    WHERE o.created_at BETWEEN '2024-02-01' AND '2024-02-29'
+      AND c.name LIKE 'О%';
+  solution: |
+    SELECT o.id, c.name, o.created_at
+    FROM orders o
+    JOIN customers c ON c.id = o.customer_id
+    WHERE o.created_at >= DATE '2024-02-01'
+      AND o.created_at < DATE '2024-03-01'
+      AND c.name LIKE 'О%';
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES
+        (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (5, 'Оскар', NULL);
+      INSERT INTO orders VALUES
+        (1, 2, 500, '2024-01-31 23:59'), (2, 2, 700, '2024-02-03 10:00'),
+        (3, 3, 100, '2024-02-15 12:00'), (4, 2, 250, '2024-02-29 18:30'),
+        (5, 2, 400, '2024-03-01 00:00'), (6, 5, 300, '2024-02-10 09:00');
+    expected:
+    - [2, Ольга, '2024-02-03 10:00:00']
+    - [4, Ольга, '2024-02-29 18:30:00']
+    - [6, Оскар, '2024-02-10 09:00:00']
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Олег', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 10, '2024-01-31 23:59:59.999'), (2, 1, 20, '2024-02-01 00:00:00'),
+        (3, 1, 30, '2024-02-29 23:59:59'), (4, 1, 40, '2024-03-01 00:00:00');
+    expected: [[2, Олег, '2024-02-01 00:00:00'], [3, Олег, '2024-02-29 23:59:59']]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'ольга', NULL), (2, 'Борис О', NULL), (3, 'Олег', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 10, '2024-02-10 10:00'), (2, 2, 20, '2024-02-10 11:00'),
+        (3, 3, 30, '2024-02-10 12:00');
+    expected: [[3, Олег, '2024-02-10 12:00:00']]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', NULL);
+      INSERT INTO orders VALUES (1, 1, 10, '2024-02-10 10:00');
+    expected: []
+  - setup: ''
+    expected: []

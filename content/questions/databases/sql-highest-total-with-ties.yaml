@@ -59,3 +59,46 @@ sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-LIMIT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE sales (team int NOT NULL, amount numeric);
+  columns: [team, total]
+  starter: |
+    -- Все команды с наибольшей суммой известных amount (NULL не учитывается) и эта сумма.
+    -- Ничьи включить. Команда, у которой все amount NULL, не участвует.
+    -- Если известных продаж нет совсем — пустой результат.
+    SELECT team, sum(amount) AS total
+    FROM sales
+    GROUP BY team
+    ORDER BY total DESC
+    LIMIT 1;
+  solution: |
+    WITH totals AS (
+      SELECT team, sum(amount) AS total
+      FROM sales
+      GROUP BY team
+      HAVING count(amount) > 0
+    ), ranked AS (
+      SELECT team, total, max(total) OVER () AS best
+      FROM totals
+    )
+    SELECT team, total
+    FROM ranked
+    WHERE total = best;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sales VALUES (1, 2), (1, 3), (2, 5), (3, NULL), (4, -1);
+    expected: [[1, 5], [2, 5]]
+  - setup: |
+      INSERT INTO sales VALUES (1, 10), (2, 3), (2, 4);
+    expected: [[1, 10]]
+  - setup: |
+      INSERT INTO sales VALUES (1, -5), (2, -2), (2, NULL), (3, -2), (4, NULL);
+    expected: [[2, -2], [3, -2]]
+  - setup: |
+      INSERT INTO sales VALUES (1, NULL), (2, NULL);
+    expected: []
+  - setup: ''
+    expected: []

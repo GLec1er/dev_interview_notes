@@ -1,0 +1,109 @@
+slug: python-fastapi-lifespan
+title: "Зачем в FastAPI lifespan и что в нём инициализировать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Что такое `lifespan` в FastAPI, чем он лучше `@app.on_event(\"startup\")` и какие ресурсы в нём создавать? Как он ведёт себя при нескольких воркерах и в тестах?"
+hints:
+  - "Пул соединений к БД дорого открывать на каждый запрос, а создавать при импорте модуля рискованно. В какой момент жизни процесса его лучше открыть и кто его закроет?"
+  - "1. Протокол lifespan в ASGI: события startup и shutdown на процесс.\n2. Менеджер контекста: код до `yield`, после `yield`, передача ресурсов через `app.state` или словарь из `yield`.\n3. Что класть: пул БД, HTTP-клиент, модели ML, планировщик; порядок закрытия.\n4. Несколько воркеров и тесты: `with TestClient(app)`, ASGITransport."
+answer:
+  - p: "`lifespan` — асинхронный менеджер контекста, который FastAPI выполняет один раз на процесс: код до `yield` работает до приёма первого запроса, код после `yield` — при остановке сервера. В нём создают долгоживущие ресурсы: пул соединений к БД, общий `httpx.AsyncClient`, загруженную ML-модель, и закрывают их в обратном порядке. Он заменил устаревшие `on_event(\"startup\")` и `on_event(\"shutdown\")`: подготовка и очистка лежат в одной функции и делят локальные переменные, а `try/finally` гарантирует закрытие. Важно помнить, что это «на процесс»: у четырёх воркеров uvicorn будет четыре lifespan и четыре пула."
+  - h: "Как это устроено"
+  - p: "Lifespan — часть протокола ASGI: сервер открывает специальное соединение с `scope[\"type\"] == \"lifespan\"`, шлёт событие `lifespan.startup`, ждёт ответа `startup.complete` и только потом начинает принимать HTTP. Если код до `yield` упал, сервер получает `startup.failed` и не стартует: это правильное поведение fail-fast, лучше упасть сразу, чем отдавать 500 на каждый запрос. При SIGTERM сервер дожидается текущих запросов и шлёт `lifespan.shutdown`, тогда выполняется код после `yield`."
+  - diagram: |
+      sequenceDiagram
+        participant S as uvicorn
+        participant L as lifespan
+        participant A as обработчики
+        S->>L: lifespan.startup
+        L->>L: открыть пул, клиент, модель
+        L-->>S: startup.complete
+        S->>A: HTTP-запросы
+        A->>L: request.state.pool
+        S->>L: lifespan.shutdown (SIGTERM)
+        L->>L: закрыть в обратном порядке
+    caption: "Один lifespan на процесс: ресурсы живут между запросами и закрываются при штатной остановке."
+  - h: "Пример"
+  - code: |
+      from contextlib import asynccontextmanager
+
+      import httpx
+      from fastapi import APIRouter, FastAPI, Request
+      from fastapi.testclient import TestClient
+
+      log = []
+
+
+      class Pool:  # вместо asyncpg/SQLAlchemy engine
+          def __init__(self, name):
+              self.name = name
+              log.append(f"open {name}")
+
+          async def close(self):
+              log.append(f"close {self.name}")
+
+
+      @asynccontextmanager
+      async def lifespan(app: FastAPI):
+          pool = Pool("db")
+          http = httpx.AsyncClient(timeout=5)  # один клиент на процесс
+          app.state.version = "1.0"
+          try:
+              yield {"pool": pool, "http": http}  # попадёт в request.state
+          finally:
+              await http.aclose()
+              await pool.close()
+
+
+      @asynccontextmanager
+      async def search_lifespan(app):
+          index = Pool("search")
+          yield
+          await index.close()
+
+
+      router = APIRouter(lifespan=search_lifespan)
+      app = FastAPI(lifespan=lifespan)
+      app.include_router(router)
+
+
+      @app.get("/health")
+      async def health(request: Request):
+          return {"pool": request.state.pool.name, "v": request.app.state.version}
+
+
+      try:
+          TestClient(app).get("/health")  # без with lifespan не запускается
+      except AttributeError as exc:
+          print("no lifespan:", exc)
+
+      with TestClient(app) as client:
+          print(client.get("/health").json())
+      print(log)
+    lang: python
+    runnable: true
+    expect: |
+      no lifespan: 'State' object has no attribute 'pool'
+      {'pool': 'db', 'v': '1.0'}
+      ['open db', 'open search', 'close search', 'close db']
+  - p: "Что видно из примера:\n- Словарь из `yield` (lifespan state) копируется в `request.state` каждого запроса. Это предпочтительный способ: состояние привязано к конкретному запуску приложения, его легко типизировать через `TypedDict`. Старый способ — `app.state.x = ...`, доступ через `request.app.state.x`.\n- Lifespan роутера при `include_router` объединяется с lifespan приложения: роутер открылся вторым и закрылся первым, как вложенные `async with`.\n- `TestClient(app)` без `with` lifespan не выполняет, и обработчик падает на отсутствующем ресурсе. `with TestClient(app) as client` запускает startup на входе и shutdown на выходе."
+  - h: "Что инициализировать"
+  - p: |
+      | Ресурс | Где создавать | Почему |
+      |---|---|---|
+      | пул БД, engine | lifespan | дорого, общий на процесс |
+      | `httpx.AsyncClient` | lifespan | пул TCP и keep-alive |
+      | ML-модель, справочники | lifespan | грузятся секунды |
+      | сессия БД, транзакция | зависимость с `yield` | своя на запрос |
+      | настройки (`Settings`) | при импорте или lifespan | дёшево, без I/O |
+  - p: "Правило простое: всё, что дорого создавать и безопасно делить между запросами, живёт в lifespan; всё, что несёт состояние конкретного запроса (сессия, транзакция, текущий пользователь), создаёт зависимость. Закрывайте в порядке, обратном открытию: удобно через `contextlib.AsyncExitStack` или вложенные `async with`. Фоновые циклы (обновление кеша, consumer очереди) запускают в lifespan через `asyncio.create_task` или task group, а при shutdown отменяют и дожидаются."
+  - warning: "Lifespan выполняется в каждом процессе. `uvicorn --workers 4` или четыре пода дают четыре пула: при `pool_size=10, max_overflow=10` это до 80 соединений к PostgreSQL, и `max_connections` кончится раньше, чем кажется. Одноразовые действия на весь кластер (миграции, прогрев общего кеша) в lifespan не кладут: их делают отдельным шагом деплоя, иначе они выполнятся N раз параллельно."
+  - warning: "Не создавайте пул или клиент на уровне модуля при импорте: с `gunicorn --preload` модуль импортируется в мастер-процессе до fork, и воркеры унаследуют общие сокеты, а в асинхронном коде объект может привязаться к чужому event loop. Ещё ловушки: если передан `lifespan`, обработчики `on_event` игнорируются; lifespan смонтированных через `app.mount` подприложений не вызывается; долгий startup (загрузка модели на минуту) нужно учитывать в readiness-пробах."
+  - info: "В тестах: `with TestClient(app)` запускает lifespan, а `httpx.AsyncClient(transport=ASGITransport(app=app))` — нет; для async-тестов берут пакет `asgi-lifespan`: `LifespanManager(app)` запускает startup и shutdown, а его `manager.app` передаёт словарь из `yield` в запросы (ручной `async with app.router.lifespan_context(app)` заполнит `app.state`, но не `request.state`). Уточняющие вопросы интервьюера: что будет, если в startup не доступна БД (сервер не поднимется); выполнится ли shutdown при `kill -9` (нет, поэтому не храните там ничего критичного); сколько соединений к БД откроют 8 воркеров; почему не `on_event`."
+sources:
+  - https://fastapi.tiangolo.com/advanced/events/
+  - https://fastapi.tiangolo.com/advanced/testing-events/
+  - https://www.starlette.io/lifespan/
+  - https://asgi.readthedocs.io/en/latest/specs/lifespan.html

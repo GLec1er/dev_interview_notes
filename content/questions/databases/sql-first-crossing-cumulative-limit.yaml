@@ -72,3 +72,59 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-WINDOW-FUNCTIONS
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE deposits (
+      account_id int NOT NULL,
+      id         int PRIMARY KEY,
+      ts         int NOT NULL,
+      amount     int NOT NULL CHECK (amount >= 0)
+    );
+  columns: [account_id, id]
+  starter: |
+    -- Для каждого счёта — id первого пополнения (порядок ts, затем id), после которого
+    -- накопленная сумма стала не меньше 10. Если порог не достигнут — счёт не выводится.
+    SELECT DISTINCT ON (account_id) account_id, id
+    FROM (
+      SELECT *, sum(amount) OVER (PARTITION BY account_id ORDER BY ts) AS total
+      FROM deposits
+    ) s
+    WHERE total >= 10
+    ORDER BY account_id, ts, id;
+  solution: |
+    WITH sums AS (
+      SELECT *, sum(amount) OVER (
+               PARTITION BY account_id ORDER BY ts, id
+               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS total
+      FROM deposits
+    ),
+    ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY account_id ORDER BY ts, id) AS rn
+      FROM sums
+      WHERE total >= 10
+    )
+    SELECT account_id, id FROM ranked WHERE rn = 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO deposits VALUES
+        (1, 1, 1, 4), (1, 2, 2, 3), (1, 3, 3, 5),
+        (2, 4, 1, 2), (2, 5, 2, 2),
+        (3, 6, 1, 10);
+    expected: [[1, 3], [3, 6]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO deposits VALUES (1, 1, 5, 5), (1, 2, 5, 5), (1, 3, 6, 1);
+    expected: [[1, 2]]
+  - setup: |
+      INSERT INTO deposits VALUES
+        (1, 10, 1, 6), (1, 5, 2, 4),
+        (2, 7, 1, 10), (2, 8, 2, 0);
+    expected: [[1, 5], [2, 7]]
+  - setup: |
+      INSERT INTO deposits VALUES
+        (1, 1, 1, 0), (1, 2, 2, 9),
+        (2, 3, 1, 0), (2, 4, 2, 10), (2, 5, 3, 0);
+    expected: [[2, 4]]

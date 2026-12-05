@@ -1,0 +1,133 @@
+slug: python-sqlalchemy-loading-strategies
+title: "Какие стратегии загрузки связей есть в SQLAlchemy и как выбрать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как SQLAlchemy загружает связанные объекты (relationship)? Чем отличаются lazy, joinedload, selectinload, raiseload и contains_eager, и где их задают: в модели или в запросе?"
+hints:
+  - "Связь «автор → книги» можно получить JOIN-ом, вторым запросом по списку id или отдельным запросом на каждого автора. Сколько строк и запросов даёт каждый способ на 100 авторов по 50 книг?"
+  - "1. Ленивая загрузка по умолчанию и откуда берётся N+1.\n2. Жадные стратегии: JOIN (`joinedload`) и второй запрос с `IN` (`selectinload`) — для каких связей что.\n3. `raiseload` как защита и `contains_eager`, когда JOIN уже написан руками.\n4. Где задавать: `lazy=` в `relationship` по умолчанию, `options()` в конкретном запросе."
+answer:
+  - p: "По умолчанию связь в SQLAlchemy загружается лениво (`lazy=\"select\"`): отдельный SELECT при первом обращении к атрибуту, отсюда N+1 в циклах. Жадные стратегии подгружают связь вместе с основным запросом: `joinedload` — через LEFT OUTER JOIN в том же запросе (хорошо для «многие к одному»), `selectinload` — вторым запросом `WHERE fk IN (...)` (лучший выбор для коллекций). `raiseload` запрещает неявную загрузку и превращает будущий N+1 в исключение, а `contains_eager` говорит ORM взять связь из JOIN, который вы написали сами. Стратегию по умолчанию задают в `relationship(lazy=...)`, а в конкретном запросе переопределяют через `.options(...)`."
+  - h: "Стратегии"
+  - p: |
+      | Стратегия | Как грузит | Запросов | Когда |
+      |---|---|---|---|
+      | `lazy` (select) | SELECT при обращении | 1 + N | связь нужна редко |
+      | `joinedload` | LEFT OUTER JOIN | 1 | многие к одному |
+      | `selectinload` | второй SELECT с `IN` | 1 + 1 на связь | коллекции |
+      | `subqueryload` | повтор запроса подзапросом | 1 + 1 | устаревший вариант |
+      | `raiseload` | исключение | — | запрет N+1 |
+  - h: "Считаем запросы"
+  - code: |
+      from sqlalchemy import ForeignKey, create_engine, event, select
+      from sqlalchemy.exc import InvalidRequestError
+      from sqlalchemy.orm import (
+          DeclarativeBase,
+          Mapped,
+          Session,
+          joinedload,
+          mapped_column,
+          raiseload,
+          relationship,
+          selectinload,
+      )
+
+
+      class Base(DeclarativeBase):
+          pass
+
+
+      class Author(Base):
+          __tablename__ = "author"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          name: Mapped[str]
+          books: Mapped[list["Book"]] = relationship(back_populates="author")
+
+
+      class Book(Base):
+          __tablename__ = "book"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          title: Mapped[str]
+          author_id: Mapped[int] = mapped_column(ForeignKey("author.id"))
+          author: Mapped[Author] = relationship(back_populates="books")
+
+
+      engine = create_engine("sqlite://")
+      Base.metadata.create_all(engine)
+      queries = []
+      event.listen(
+          engine, "before_cursor_execute", lambda c, cur, sql, *a: queries.append(sql)
+      )
+
+      with Session(engine) as s:
+          s.add_all(
+              Author(name=f"a{i}", books=[Book(title=f"b{i}{j}") for j in range(2)])
+              for i in range(3)
+          )
+          s.commit()
+
+
+      def run(label, *options):
+          queries.clear()
+          with Session(engine) as s:
+              authors = s.scalars(select(Author).options(*options)).unique().all()
+              try:
+                  counts = [len(a.books) for a in authors]
+              except InvalidRequestError as e:
+                  counts = type(e).__name__
+          print(f"{label:<8} запросов: {len(queries)} {counts}")
+
+
+      run("lazy")
+      run("joined", joinedload(Author.books))
+      run("raise", raiseload(Author.books))
+      run("selectin", selectinload(Author.books))
+      print(" ".join(queries[-1].split()))
+    lang: python
+    runnable: true
+    expect: |
+      lazy     запросов: 4 [2, 2, 2]
+      joined   запросов: 1 [2, 2, 2]
+      raise    запросов: 1 InvalidRequestError
+      selectin запросов: 2 [2, 2, 2]
+      SELECT book.author_id, book.id, book.title FROM book WHERE book.author_id IN (?, ?, ?)
+  - p: "Три автора лениво — четыре запроса, и это число растёт вместе с данными. `joinedload` уложился в один запрос, `selectinload` — в два при любом числе авторов (большие списки id он режет на пачки по 500). `raiseload` не дал выполнить неявный SELECT: лучше упасть в тесте, чем незаметно делать сотни запросов в проде."
+  - h: "Почему коллекции грузят через selectinload"
+  - p: "JOIN по коллекции размножает строки родителя: автор с 50 книгами приезжает 50 раз со всеми своими колонками, а два `joinedload` по разным коллекциям дают декартово произведение (50 книг × 20 наград = 1000 строк на автора). Поэтому в 2.0 результат с `joinedload` коллекции нужно пропустить через `.unique()`, иначе SQLAlchemy бросит ошибку: без дедупликации один автор вернулся бы несколько раз. `selectinload` не размножает строки и хорошо работает с `LIMIT` и пагинацией. Для «многие к одному» (книга → автор) JOIN добавляет только колонки, а не строки, и `joinedload` здесь оптимален; с `innerjoin=True` он делает INNER JOIN, если связь обязательна."
+  - h: "Где задавать стратегию"
+  - code: |
+      # модели как выше, у Book ещё есть year и связь tags
+      class Author(Base):
+          __tablename__ = "author"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          # по умолчанию: обращаться к books без явной загрузки нельзя
+          books: Mapped[list["Book"]] = relationship(lazy="raise")
+
+
+      # загрузка по цепочке: авторы → книги → теги книг
+      stmt = select(Author).options(selectinload(Author.books).selectinload(Book.tags))
+
+      # многие к одному: JOIN, связь обязательна
+      stmt = select(Book).options(joinedload(Book.author, innerjoin=True))
+
+      # всё, что не перечислено, запрещено
+      stmt = select(Author).options(selectinload(Author.books), raiseload("*"))
+
+      # JOIN нужен для фильтра — заодно заполнить им коллекцию
+      stmt = (
+          select(Author)
+          .join(Author.books)
+          .where(Book.year >= 2020)
+          .options(contains_eager(Author.books))
+      )
+    lang: python
+  - p: "`lazy=` в `relationship` задаёт поведение по умолчанию для всех запросов, `options()` переопределяет его в конкретном запросе. Практичный подход: в модели оставить `lazy=\"raise\"` (или `\"raise_on_sql\"`) и в каждом запросе явно перечислять нужные связи, тогда случайный N+1 невозможен. Ставить `lazy=\"joined\"` или `\"selectin\"` в модели опасно: связь будет грузиться в каждом запросе, даже там, где она не нужна."
+  - warning: "`contains_eager` вместе с фильтром по связанной таблице заполняет коллекцию только отфильтрованными строками: `author.books` будет содержать книги после 2020 года, хотя выглядит как полный список. Если этот объект уже был в сессии, коллекция и вовсе не перезапишется без `execution_options(populate_existing=True)`. Используйте такой приём осознанно и не отдавайте «урезанную» коллекцию туда, где ждут полную."
+  - warning: "Жадная загрузка не бесплатна: `selectinload` на коллекции из десятков тысяч элементов на родителя загрузит их все в память. Для огромных коллекций используют `WriteOnlyMapped` (связь, которую читают только явным запросом с фильтром и пагинацией) или отдельный запрос. И помните про async: в `AsyncSession` ленивая загрузка не работает и падает с `MissingGreenlet`, там связи грузят только явно."
+  - info: "Уточняющие вопросы интервьюера: почему для коллекций `selectinload`, а не `joinedload`; зачем `.unique()` после `joinedload`; сколько запросов даст `selectinload(A.b).selectinload(B.c)` (три); как запретить N+1 на уровне проекта (`lazy=\"raise\"`, `raiseload(\"*\")`); чем `contains_eager` отличается от `joinedload` (JOIN пишете вы и можете фильтровать по нему)."
+sources:
+  - https://docs.sqlalchemy.org/en/20/orm/queryguide/relationships.html
+  - https://docs.sqlalchemy.org/en/20/orm/relationship_api.html
+  - https://docs.sqlalchemy.org/en/20/orm/large_collections.html

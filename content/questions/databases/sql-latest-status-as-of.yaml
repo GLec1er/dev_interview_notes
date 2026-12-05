@@ -84,3 +84,70 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-LATERAL
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE objects (
+      id int PRIMARY KEY
+    );
+    CREATE TABLE changes (
+      object_id  int,
+      change_id  int         PRIMARY KEY,
+      changed_at timestamptz NOT NULL,
+      status     text
+    );
+  columns: [id, status]
+  starter: |
+    -- Момент T = timestamptz '2026-01-01 10:30+00'.
+    -- Для каждого объекта из objects: id и status последнего изменения с changed_at <= T
+    -- (включительно). При одинаковом changed_at побеждает больший change_id.
+    -- Объект без изменений до T включительно — со status NULL.
+    -- Порядок строк: по id.
+    WITH ranked AS (
+      SELECT *, row_number() OVER (PARTITION BY object_id ORDER BY changed_at DESC) AS rn
+      FROM changes
+      WHERE changed_at <= timestamptz '2026-01-01 10:30+00'
+    )
+    SELECT o.id, r.status
+    FROM objects o
+    JOIN ranked r ON r.object_id = o.id AND r.rn = 1
+    ORDER BY o.id;
+  solution: |
+    WITH ranked AS (
+      SELECT *, row_number() OVER (
+               PARTITION BY object_id ORDER BY changed_at DESC, change_id DESC) AS rn
+      FROM changes
+      WHERE changed_at <= timestamptz '2026-01-01 10:30+00'
+    )
+    SELECT o.id, r.status
+    FROM objects o
+    LEFT JOIN ranked r ON r.object_id = o.id AND r.rn = 1
+    ORDER BY o.id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO objects VALUES (1), (2), (3);
+      INSERT INTO changes VALUES
+        (1, 1, '2026-01-01 10:00+00', 'A'), (1, 2, '2026-01-01 11:00+00', 'B'),
+        (3, 3, '2026-01-01 10:00+00', 'A'), (3, 4, '2026-01-01 10:00+00', 'C');
+    expected: [[1, A], [2, null], [3, C]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO objects VALUES (2), (1);
+    expected: [[1, null], [2, null]]
+  - setup: |
+      INSERT INTO objects VALUES (1), (2), (3);
+      INSERT INTO changes VALUES
+        (1, 1, '2026-01-01 10:30+00', 'X'), (1, 2, '2026-01-01 10:31+00', 'Y'),
+        (2, 3, '2026-01-01 11:00+00', 'Z'),
+        (3, 4, '2026-01-01 13:00+03', 'M');
+    expected: [[1, X], [2, null], [3, M]]
+  - setup: |
+      INSERT INTO objects VALUES (1), (2);
+      INSERT INTO changes VALUES
+        (1, 5, '2026-01-01 09:00+00', 'A'), (1, 2, '2026-01-01 09:00+00', 'B'),
+        (2, 3, '2026-01-01 08:00+00', 'P'), (2, 4, '2026-01-01 09:00+00', NULL),
+        (9, 6, '2026-01-01 09:00+00', 'Q');
+    expected: [[1, A], [2, null]]

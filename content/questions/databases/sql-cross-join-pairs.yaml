@@ -71,3 +71,58 @@ answer:
     - Как показать количество на складе вместо флага? (`LEFT JOIN` к агрегату `stock` по паре и `COALESCE(qty, 0)`.)
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE sizes (size text PRIMARY KEY);
+    CREATE TABLE colors (color text PRIMARY KEY);
+    CREATE TABLE stock (
+      size  text NOT NULL,
+      color text NOT NULL
+    );
+  columns: [size, color, missing]
+  starter: |
+    -- Все варианты товара «размер × цвет» из справочников sizes и colors,
+    -- по одной строке на вариант; missing = true, если пары нет в stock.
+    -- Одна пара может встречаться в stock несколько раз (разные склады).
+    -- Пары из stock с размером или цветом не из справочников не выводятся.
+    -- Порядок строк не важен.
+    SELECT st.size, st.color, false AS missing
+    FROM stock st;
+  solution: |
+    SELECT s.size, c.color,
+           NOT EXISTS (
+             SELECT 1 FROM stock st WHERE st.size = s.size AND st.color = c.color
+           ) AS missing
+    FROM sizes s
+    CROSS JOIN colors c;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sizes VALUES ('S'), ('M'), ('L');
+      INSERT INTO colors VALUES ('red'), ('blue');
+      INSERT INTO stock VALUES ('S', 'red'), ('M', 'red'), ('M', 'blue'), ('L', 'blue');
+    expected:
+    - [L, blue, false]
+    - [L, red, true]
+    - [M, blue, false]
+    - [M, red, false]
+    - [S, blue, true]
+    - [S, red, false]
+  - setup: |
+      INSERT INTO sizes VALUES ('S'), ('M');
+      INSERT INTO colors VALUES ('red');
+    expected: [[S, red, true], [M, red, true]]
+  - setup: |
+      INSERT INTO sizes VALUES ('S'), ('M');
+    expected: []
+  - setup: |
+      INSERT INTO sizes VALUES ('S');
+      INSERT INTO colors VALUES ('red'), ('blue');
+      INSERT INTO stock VALUES ('S', 'red'), ('S', 'red');
+    expected: [[S, red, false], [S, blue, true]]
+  - setup: |
+      INSERT INTO sizes VALUES ('M');
+      INSERT INTO colors VALUES ('red');
+      INSERT INTO stock VALUES ('M', 'red'), ('XL', 'red'), ('M', 'green');
+    expected: [[M, red, false]]

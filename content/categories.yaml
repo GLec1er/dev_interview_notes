@@ -3,13 +3,13 @@
   name: Python
   description: Язык, стандартная библиотека, внутреннее устройство интерпретатора, конкурентность
 - slug: databases
-  name: Базы данных
+  name: Databases
   description: SQL, индексы, транзакции, проектирование схем, масштабирование
 - slug: algorithms
-  name: Алгоритмы
+  name: Algorithms
   description: Сложность, структуры данных и типовые алгоритмические задачи
 - slug: pandas
-  name: pandas
+  name: Pandas
   description: Практическая обработка табличных данных в pandas
 - slug: behavioral
   name: Behavioral
@@ -18,7 +18,7 @@
   name: Low-level design
   description: "Проектирование модулей и классов: интерфейсы, инварианты, ошибки, конкуренция, тесты"
 - slug: machine-learning
-  name: Машинное обучение
+  name: Machine learning
   description: Подготовка данных, выбор модели, метрики, валидация, утечки и диагностика
 - slug: ai-coding
   name: AI coding

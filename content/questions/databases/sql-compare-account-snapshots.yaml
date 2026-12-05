@@ -54,3 +54,51 @@ sources:
 - https://www.postgresql.org/docs/15/functions-comparison.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html
 - https://www.postgresql.org/docs/15/queries-union.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE old_accounts (id int PRIMARY KEY, balance numeric);
+    CREATE TABLE new_accounts (id int PRIMARY KEY, balance numeric);
+  columns: [id, status]
+  starter: |
+    -- Каждый id из объединения двух снимков и статус:
+    -- 'added' (только в new_accounts), 'removed' (только в old_accounts),
+    -- 'changed' (есть в обоих, balance различается), 'same' (есть в обоих, balance равен).
+    -- Два NULL balance равны; NULL и число различаются.
+    SELECT coalesce(o.id, n.id) AS id,
+           CASE WHEN o.balance IS NULL THEN 'added'
+                WHEN n.balance IS NULL THEN 'removed'
+                WHEN o.balance <> n.balance THEN 'changed'
+                ELSE 'same' END AS status
+    FROM old_accounts o
+    FULL JOIN new_accounts n ON o.id = n.id;
+  solution: |
+    SELECT coalesce(o.id, n.id) AS id,
+           CASE WHEN o.id IS NULL THEN 'added'
+                WHEN n.id IS NULL THEN 'removed'
+                WHEN o.balance IS DISTINCT FROM n.balance THEN 'changed'
+                ELSE 'same' END AS status
+    FROM old_accounts o
+    FULL JOIN new_accounts n ON o.id = n.id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO old_accounts VALUES (1, 5), (2, NULL), (4, 5), (5, NULL);
+      INSERT INTO new_accounts VALUES (2, NULL), (3, 7), (4, 6), (5, 0);
+    expected: [[1, removed], [2, same], [3, added], [4, changed], [5, changed]]
+  - setup: |
+      INSERT INTO old_accounts VALUES (1, 1), (2, NULL);
+    expected: [[1, removed], [2, removed]]
+  - setup: |
+      INSERT INTO new_accounts VALUES (1, NULL), (2, 3);
+    expected: [[1, added], [2, added]]
+  - setup: |
+      INSERT INTO old_accounts VALUES (1, 5);
+      INSERT INTO new_accounts VALUES (1, NULL);
+    expected: [[1, changed]]
+  - setup: |
+      INSERT INTO old_accounts VALUES (1, 1), (2, 2), (3, NULL);
+      INSERT INTO new_accounts VALUES (1, 1.00), (2, 3), (3, NULL);
+    expected: [[1, same], [2, changed], [3, same]]
+  - setup: ''
+    expected: []

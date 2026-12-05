@@ -77,3 +77,60 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html
 - https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE friendships (
+      a int NOT NULL,
+      b int NOT NULL,
+      CHECK (a < b),
+      PRIMARY KEY (a, b)
+    );
+  columns: [person, suggested, mutual]
+  starter: |
+    -- Пары людей person < suggested, которые не дружат, но имеют хотя бы одного общего друга;
+    -- mutual — число общих друзей. Дружба симметрична: пара (a, b) хранится один раз с a < b.
+    -- Порядок строк: mutual по убыванию, затем person, затем suggested.
+    SELECT f1.a AS person, f2.b AS suggested, count(*) AS mutual
+    FROM friendships f1
+    JOIN friendships f2 ON f2.a = f1.b
+    GROUP BY f1.a, f2.b
+    ORDER BY mutual DESC, person, suggested;
+  solution: |
+    WITH edges AS (
+      SELECT a AS u, b AS v FROM friendships
+      UNION ALL
+      SELECT b, a FROM friendships
+    )
+    SELECT e1.u AS person, e2.v AS suggested, count(*) AS mutual
+    FROM edges e1
+    JOIN edges e2 ON e2.u = e1.v AND e2.v <> e1.u
+    WHERE NOT EXISTS (SELECT 1 FROM edges d WHERE d.u = e1.u AND d.v = e2.v)
+      AND e1.u < e2.v
+    GROUP BY e1.u, e2.v
+    ORDER BY mutual DESC, person, suggested;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO friendships VALUES (1, 2), (1, 3), (2, 4), (3, 4), (3, 5), (5, 6), (7, 8);
+    expected:
+    - [1, 4, 2]
+    - [2, 3, 2]
+    - [1, 5, 1]
+    - [3, 6, 1]
+    - [4, 5, 1]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO friendships VALUES (1, 2);
+    expected: []
+  - setup: |
+      INSERT INTO friendships VALUES (1, 2), (2, 3), (1, 3);
+    expected: []
+  - setup: |
+      INSERT INTO friendships VALUES (1, 2), (1, 3), (1, 4);
+    expected: [[2, 3, 1], [2, 4, 1], [3, 4, 1]]
+  - setup: |
+      INSERT INTO friendships VALUES (1, 3), (1, 4), (2, 3), (2, 4), (3, 5);
+    expected: [[1, 2, 2], [3, 4, 2], [1, 5, 1], [2, 5, 1]]

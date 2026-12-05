@@ -1,0 +1,150 @@
+slug: python-fastapi-dependencies-yield
+title: "Как устроено внедрение зависимостей в FastAPI и yield-зависимости?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Как FastAPI разрешает дерево `Depends` на каждый запрос? Когда выполняется код после `yield` в зависимости и что происходит с исключениями обработчика?"
+hints:
+  - "Сессию БД просят и обработчик, и зависимость «текущий пользователь». Сколько сессий откроется на запрос и кто её закроет, если обработчик упадёт?"
+  - "1. Граф зависимостей: сигнатуры разбираются при регистрации маршрута, значения кешируются на запрос (`use_cache`).\n2. Формы зависимостей: функции, классы, `Annotated`-алиасы, `dependencies=[...]` у роутера и приложения, `Security` со scopes.\n3. `yield`: исключение обработчика приходит в точку `yield`, его нужно пробросить; когда идёт очистка (`scope`).\n4. Тесты: `app.dependency_overrides`."
+answer:
+  - p: "FastAPI при регистрации маршрута разбирает сигнатуру обработчика и строит дерево зависимостей, а на каждый запрос обходит его в глубину: сначала вызывает листья, затем тех, кто от них зависит. Внутри одного запроса одна и та же зависимость вызывается один раз и её значение переиспользуется (`use_cache=True`). Зависимость с `yield` работает как менеджер контекста: исключение обработчика бросается в точку `yield`, его можно обработать (откатить транзакцию), но нужно пробросить дальше. Код после `yield` по умолчанию выполняется уже после отправки ответа, а с `Depends(..., scope=\"function\")` — до неё."
+  - h: "Граф зависимостей и кеш на запрос"
+  - p: "Зависимость — любой вызываемый объект: функция (`def` или `async def`), генератор, класс или экземпляр с `__call__`. Её параметры FastAPI разбирает так же, как параметры обработчика: query, заголовки, тело и другие зависимости. Разбор сигнатур происходит один раз при старте, поэтому на запрос остаётся только вызвать функции и провалидировать входные данные. Ключ кеша — сама функция плюс набор security-scopes: если `get_session` нужна и `current_user`, и обработчику, сессия откроется одна. `Depends(fn, use_cache=False)` заставит вызвать функцию повторно."
+  - diagram: |
+      flowchart TB
+        R["router: dependencies=[audit]"] --> H["обработчик me()"]
+        H --> U["current_user"]
+        H --> P["Paging (класс)"]
+        U --> S["get_session (yield)"]
+        H -.->|"из кеша запроса"| S
+        U --> X["заголовок X-User"]
+    caption: "Порядок вызова: audit, get_session, current_user, Paging, обработчик. get_session вызывается один раз, второй потребитель получает значение из кеша."
+  - code: |
+      from typing import Annotated
+
+      from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
+      from fastapi.testclient import TestClient
+
+      log = []
+
+
+      def get_session():
+          log.append("open")
+          try:
+              yield "session"
+              log.append("commit")
+          except Exception as exc:
+              log.append(f"rollback:{type(exc).__name__}")
+              raise  # обязательно пробросить дальше
+          finally:
+              log.append("close")
+
+
+      Session = Annotated[str, Depends(get_session)]
+
+
+      def current_user(s: Session, x_user: Annotated[str | None, Header()] = None):
+          log.append("auth")
+          if x_user is None:
+              raise HTTPException(status_code=401, detail="no user")
+          return x_user
+
+
+      class Paging:  # класс как зависимость: параметры __init__ берутся из query
+          def __init__(self, limit: int = 10, offset: int = 0):
+              self.limit, self.offset = limit, offset
+
+
+      def audit():
+          log.append("audit")  # значение не нужно, важен побочный эффект
+
+
+      router = APIRouter(dependencies=[Depends(audit)])
+
+
+      @router.get("/me")
+      def me(
+          user: Annotated[str, Depends(current_user)],
+          s: Session,  # та же зависимость: из кеша запроса
+          page: Annotated[Paging, Depends()],
+      ):
+          log.append("handler")
+          return {"user": user, "limit": page.limit}
+
+
+      app = FastAPI()
+      app.include_router(router)
+      client = TestClient(app)
+
+      r = client.get("/me?limit=5", headers={"X-User": "ann"})
+      print(r.status_code, r.json(), log)
+      log.clear()
+      print(client.get("/me").status_code, log)
+      log.clear()
+      app.dependency_overrides[current_user] = lambda: "fake"
+      print(client.get("/me").json(), log)
+      app.dependency_overrides.clear()
+    lang: python
+    runnable: true
+    expect: |
+      200 {'user': 'ann', 'limit': 5} ['audit', 'open', 'auth', 'handler', 'commit', 'close']
+      401 ['audit', 'open', 'auth', 'rollback:HTTPException', 'close']
+      {'user': 'fake', 'limit': 10} ['audit', 'open', 'handler', 'commit', 'close']
+  - p: "Что видно из примера:\n- `open` один раз, хотя `Session` запрошена дважды: сработал кеш запроса.\n- `Depends()` без аргумента берёт зависимость из аннотации: `Paging` вызван с `limit=5` из query.\n- `dependencies=[...]` у роутера (или у `FastAPI(...)`, или в декораторе маршрута) подходит для проверок, чьё значение обработчику не нужно: аудит, проверка ключа API.\n- `HTTPException` из `current_user` пришёл в `get_session` в точку `yield`: сработали `rollback` и `close`, клиент получил 401.\n- `dependency_overrides` подменил `current_user` целиком вместе с его поддеревом, поэтому `auth` в логе нет. Ключ словаря — исходная функция, а не алиас."
+  - h: "Когда выполняется код после yield"
+  - p: "Зависимости с `yield` FastAPI заходит в порядке разрешения графа и выходит в обратном (LIFO): сессия, открытая первой, закроется последней. Синхронные генераторы выполняются в пуле потоков. Момент очистки задаёт параметр `scope` у `Depends`, и от него зависит, увидит ли клиент ошибку, случившуюся после `yield`:"
+  - p: |
+      | | по умолчанию | `scope="function"` |
+      |---|---|---|
+      | Код после `yield` | после отправки ответа | до отправки ответа |
+      | Ошибка в очистке | ответ уже ушёл | клиент получит 500 |
+      | Стриминг ответа | ресурс жив до конца | закрыт до стрима |
+      | Подходит для | закрыть ресурс | COMMIT транзакции |
+  - code: |
+      from typing import Annotated
+
+      from fastapi import Depends, FastAPI
+      from fastapi.testclient import TestClient
+
+
+      def tx():
+          yield "tx"
+          raise RuntimeError("commit failed")  # ошибка при COMMIT
+
+
+      app = FastAPI()
+
+
+      @app.post("/default")
+      def default(t: Annotated[str, Depends(tx)]):
+          return {"ok": True}
+
+
+      @app.post("/function")
+      def function(t: Annotated[str, Depends(tx, scope="function")]):
+          return {"ok": True}
+
+
+      client = TestClient(app, raise_server_exceptions=False)
+      print(client.post("/default").status_code)
+      print(client.post("/function").status_code)
+    lang: python
+    runnable: true
+    expect: |
+      200
+      500
+  - p: "Первый клиент получил 200, хотя данные не сохранились: ответ уже ушёл, когда COMMIT упал. Поэтому либо коммитят явно в обработчике или сервисе до возврата ответа, либо объявляют транзакционную зависимость с `scope=\"function\"`. Момент очистки менялся между версиями FastAPI (в какой-то период она шла до отправки ответа, потом её вернули после ради стриминга), так что на собеседовании полезно назвать версию, о которой говорите."
+  - h: "Security и scopes"
+  - p: "`Security(dep, scopes=[\"items:write\"])` — это `Depends` с дополнительным списком прав: зависимость принимает параметр `SecurityScopes` и сверяет требуемые scopes с теми, что есть в токене. Scopes входят в ключ кеша, поэтому `Security(user, scopes=[\"read\"])` и `Security(user, scopes=[\"write\"])` в одном запросе вызовут функцию дважды. Ещё scopes попадают в схему OpenAPI, и Swagger UI показывает, какие права нужны маршруту."
+  - warning: "Нельзя глотать исключение в `yield`-зависимости: `except Exception: pass` без `raise` оставляет запрос без ответа. FastAPI отдаст 500 и поднимет `FastAPIError` с подсказкой про bare except, а исходная ошибка не попадёт в лог. Обработали (откатили транзакцию, записали метрику) — пробросьте дальше через `raise` или превратите в `HTTPException`."
+  - warning: "Не передавайте сессию из `yield`-зависимости в `BackgroundTasks` или в генератор `StreamingResponse`, полагаясь на текущий момент очистки: он зависит от `scope` и от версии фреймворка. Фоновой задаче передают id и открывают в ней свою сессию. Ещё ловушка: `dependency_overrides` — обычный словарь на объекте приложения, и подмена, не очищенная после теста, протечёт в соседние тесты."
+  - info: "Уточняющие вопросы интервьюера: сколько раз вызовется зависимость, нужная трём другим (один, если не `use_cache=False`); как сделать параметризованную зависимость (класс с `__init__(self, role)` и `__call__`, затем `Depends(RoleChecker(\"admin\"))`); чем `dependencies=[...]` отличается от параметра обработчика (значение не передаётся); почему транзакцию лучше коммитить до ответа; как подменить зависимость в тестах и почему ключ — исходная функция."
+sources:
+  - https://fastapi.tiangolo.com/tutorial/dependencies/
+  - https://fastapi.tiangolo.com/tutorial/dependencies/sub-dependencies/
+  - https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/
+  - https://fastapi.tiangolo.com/tutorial/dependencies/global-dependencies/
+  - https://fastapi.tiangolo.com/advanced/advanced-dependencies/
+  - https://fastapi.tiangolo.com/advanced/security/oauth2-scopes/

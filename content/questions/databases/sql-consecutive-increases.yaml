@@ -57,3 +57,60 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/tutorial-window.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE metrics (
+      sensor int NOT NULL,
+      seq    int NOT NULL,
+      value  int,
+      PRIMARY KEY (sensor, seq)
+    );
+  columns: [sensor, seq]
+  starter: |
+    -- Строки, где значение и два предыдущих строго возрастают: v[i-2] < v[i-1] < v[i].
+    -- Предыдущие — это предыдущие существующие строки того же датчика в порядке seq
+    -- (номера seq могут идти с пропусками). Любой NULL в тройке разрывает сравнение.
+    -- Порядок строк: по sensor, затем по seq.
+    SELECT m.sensor, m.seq
+    FROM metrics m
+    JOIN metrics p1 ON p1.sensor = m.sensor AND p1.seq = m.seq - 1
+    JOIN metrics p2 ON p2.sensor = m.sensor AND p2.seq = m.seq - 2
+    WHERE p2.value < p1.value AND p1.value < m.value
+    ORDER BY m.sensor, m.seq;
+  solution: |
+    WITH x AS (
+      SELECT sensor, seq, value,
+             lag(value, 1) OVER w AS prev,
+             lag(value, 2) OVER w AS prev2
+      FROM metrics
+      WINDOW w AS (PARTITION BY sensor ORDER BY seq)
+    )
+    SELECT sensor, seq
+    FROM x
+    WHERE prev2 < prev AND prev < value
+    ORDER BY sensor, seq;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO metrics VALUES
+        (1, 1, 1), (1, 3, 3), (1, 4, 5), (1, 5, 4),
+        (2, 1, 1), (2, 2, NULL), (2, 3, 4),
+        (3, 1, 2), (3, 2, 2), (3, 3, 3),
+        (4, 1, 1), (4, 2, 2), (4, 3, 3), (4, 4, 4);
+    expected: [[1, 4], [4, 3], [4, 4]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO metrics VALUES (1, 10, 1), (1, 20, 2), (1, 30, 3), (2, 1, 5), (2, 2, 6);
+    expected: [[1, 30]]
+  - setup: |
+      INSERT INTO metrics VALUES (1, 1, 1), (1, 2, 2), (1, 3, NULL), (1, 4, 3), (1, 5, 4), (1, 6, 5);
+    expected: [[1, 6]]
+  - setup: |
+      INSERT INTO metrics VALUES (1, 1, -5), (1, 2, -3), (1, 3, -3), (1, 4, 0), (1, 5, 7);
+    expected: [[1, 5]]
+  - setup: |
+      INSERT INTO metrics VALUES (1, 1, 1), (1, 2, 2), (2, 3, 3), (2, 4, 4), (2, 5, 5);
+    expected: [[2, 5]]

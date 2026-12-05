@@ -53,3 +53,58 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-srf.html
 - https://www.postgresql.org/docs/15/rangetypes.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE bookings (
+      id     int PRIMARY KEY,
+      room   text NOT NULL,
+      d_from date NOT NULL,
+      d_to   date NOT NULL
+    );
+  columns: [night, busy]
+  starter: |
+    -- Для каждой даты-ночи, занятой хотя бы одной бронью: night (date) и busy — число броней,
+    -- у которых night попадает в [d_from, d_to): заезд включается, дата выезда — нет.
+    -- Брони одного номера по ночам не пересекаются. Бронь с d_to <= d_from ночей не даёт.
+    -- Даты без броней не выводить. Порядок строк не важен.
+    SELECT b.d_from + k AS night, count(*) AS busy
+    FROM bookings b
+    CROSS JOIN LATERAL generate_series(0, b.d_to - b.d_from) AS k
+    GROUP BY 1;
+  solution: |
+    SELECT b.d_from + k AS night, count(*) AS busy
+    FROM bookings b
+    CROSS JOIN LATERAL generate_series(0, b.d_to - b.d_from - 1) AS k
+    GROUP BY 1;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO bookings VALUES
+        (1, 'A', '2026-06-01', '2026-06-04'),
+        (2, 'B', '2026-06-03', '2026-06-05'),
+        (3, 'A', '2026-06-10', '2026-06-11');
+    expected:
+    - ['2026-06-01', 1]
+    - ['2026-06-02', 1]
+    - ['2026-06-03', 2]
+    - ['2026-06-04', 1]
+    - ['2026-06-10', 1]
+  - setup: |
+      INSERT INTO bookings VALUES
+        (1, 'A', '2026-06-01', '2026-06-03'),
+        (2, 'A', '2026-06-03', '2026-06-04');
+    expected: [['2026-06-01', 1], ['2026-06-02', 1], ['2026-06-03', 1]]
+  - setup: |
+      INSERT INTO bookings VALUES
+        (1, 'A', '2026-06-05', '2026-06-05'),
+        (2, 'B', '2026-06-07', '2026-06-06'),
+        (3, 'C', '2026-06-01', '2026-06-02');
+    expected: [['2026-06-01', 1]]
+  - setup: |
+      INSERT INTO bookings VALUES
+        (1, 'A', '2026-01-30', '2026-02-02'),
+        (2, 'B', '2026-01-31', '2026-02-01');
+    expected: [['2026-01-30', 1], ['2026-01-31', 2], ['2026-02-01', 1]]
+  - setup: ''
+    expected: []

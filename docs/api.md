@@ -54,6 +54,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `PUT` | `/questions/{question_id}/note` | Authenticated | Сохранить личную заметку к вопросу; пустой текст удаляет заметку |
 | `GET` | `/questions/{question_id}/history` | Authenticated | История оценок вопроса: каждая засчитанная отметка с баллом ИИ-проверки, если оценка поставлена по её итогам |
 | `GET` | `/me/streak` | Authenticated | Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве) |
+| `GET` | `/me/activity` | Authenticated | Аналитика для профиля: оценки по дням за 26 недель, итоги за всё время и средний балл ИИ-проверок (день — по Москве) |
 | `PUT` | `/me/daily-goal` | Authenticated | Поставить цель на день (1..100 вопросов) или убрать её (null) |
 | `GET` | `/me/ai-review/status` | Authenticated | Включена ли ИИ-проверка и сколько проверок осталось на сегодня (UTC) |
 | `POST` | `/questions/{question_id}/ai-review` | Authenticated | Беспристрастная оценка ответа кандидата моделью (0..10, сильные стороны, пробелы, ошибки, улучшенный ответ). Суточный лимит на пользователя; ответ не сохраняется. hints — сколько подсказок взято: модель видит их текст, балл ограничен 10 / 8 / 6. |
@@ -102,6 +103,8 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `POST` | `/auth/logout` | Authenticated | Очищает все токены аутентификации |
 | `GET` | `/auth/me` | Authenticated | Возвращает информацию о текущем аутентифицированном пользователе |
 | `PUT` | `/auth/me` | Authenticated | Обновление доступных полей профиля текущего пользователя |
+| `PUT` | `/auth/me/avatar` | Authenticated | JPEG, PNG или WebP до 256 КБ (тип определяется по содержимому). Клиент заранее ужимает фото до 320×320. avatar_url начинает указывать на загруженный файл |
+| `DELETE` | `/auth/me/avatar` | Authenticated | Удаляет загруженное фото и очищает avatar_url — показываются инициалы |
 | `POST` | `/auth/forgot-password` | Public | Всегда отвечает одинаково; если аккаунт есть, отправляет ссылку для сброса |
 | `POST` | `/auth/reset-password` | Public | Сброс пароля по токену из письма |
 | `GET` | `/auth/mfa` | Authenticated | Статус 2FA текущего пользователя |
@@ -110,6 +113,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `POST` | `/auth/mfa/disable` | Authenticated | Выключить 2FA (нужен текущий код) |
 | `GET` | `/users/` | Admin | Получение списка всех пользователей (только для админа) |
 | `GET` | `/users/{user_id}` | Admin | Получение пользователя по ID (только для админа) |
+| `GET` | `/users/{user_id}/avatar` | Authenticated | Фото профиля: своё — любому пользователю, чужое — только админу |
 | `PUT` | `/users/{user_id}` | Admin | Обновление пользователя по ID (только для админа) |
 | `PATCH` | `/users/{user_id}` | Admin | Частичное обновление: меняются только переданные поля (только для админа) |
 | `DELETE` | `/users/{user_id}` | Admin | Удаление пользователя по ID (только для админа) |

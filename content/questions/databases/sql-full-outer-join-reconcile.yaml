@@ -90,3 +90,60 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-JOIN
 - https://www.postgresql.org/docs/15/functions-comparison.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE billing (payment_id int PRIMARY KEY, amount numeric(12, 2));
+    CREATE TABLE bank (payment_id int PRIMARY KEY, amount numeric(12, 2));
+  columns: [payment_id, billing, bank, problem]
+  starter: |
+    -- Расхождения между billing и bank по payment_id:
+    --   'only_billing'    — платёж есть только в billing;
+    --   'only_bank'       — платёж есть только в bank;
+    --   'amount_mismatch' — платёж есть в обеих, но суммы различаются
+    --                       (NULL против числа — различие, NULL против NULL — совпадение).
+    -- Колонки: payment_id, сумма из billing, сумма из bank (NULL, если стороны нет), problem.
+    -- Совпадающие платежи не выводить. Порядок строк не важен.
+    SELECT b.payment_id, b.amount AS billing, k.amount AS bank,
+           CASE WHEN k.payment_id IS NULL THEN 'only_billing'
+                ELSE 'amount_mismatch' END AS problem
+    FROM billing b
+    LEFT JOIN bank k ON k.payment_id = b.payment_id
+    WHERE k.payment_id IS NULL OR b.amount <> k.amount;
+  solution: |
+    SELECT coalesce(b.payment_id, k.payment_id) AS payment_id,
+           b.amount AS billing, k.amount AS bank,
+           CASE WHEN b.payment_id IS NULL THEN 'only_bank'
+                WHEN k.payment_id IS NULL THEN 'only_billing'
+                ELSE 'amount_mismatch' END AS problem
+    FROM billing b
+    FULL JOIN bank k ON k.payment_id = b.payment_id
+    WHERE b.payment_id IS NULL OR k.payment_id IS NULL
+       OR b.amount IS DISTINCT FROM k.amount;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO billing VALUES (1, 100), (2, 200), (3, 300);
+      INSERT INTO bank VALUES (2, 200), (3, 350), (4, 400);
+    expected:
+    - [1, 100, null, only_billing]
+    - [3, 300, 350, amount_mismatch]
+    - [4, null, 400, only_bank]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO billing VALUES (1, 10.50), (2, 20);
+      INSERT INTO bank VALUES (1, 10.5), (2, 20.00);
+    expected: []
+  - setup: |
+      INSERT INTO bank VALUES (5, 50), (6, NULL);
+    expected: [[5, null, 50, only_bank], [6, null, null, only_bank]]
+  - setup: |
+      INSERT INTO billing VALUES (1, NULL), (2, 100), (3, NULL);
+      INSERT INTO bank VALUES (1, 100), (2, NULL), (3, NULL);
+    expected:
+    - [1, null, 100, amount_mismatch]
+    - [2, 100, null, amount_mismatch]
+  - setup: |
+      INSERT INTO billing VALUES (7, 70);
+    expected: [[7, 70, null, only_billing]]

@@ -65,3 +65,77 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-array.html
 - https://www.postgresql.org/docs/15/arrays.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE articles (
+      id   int PRIMARY KEY,
+      tags text[]
+    );
+  columns: [q, id]
+  starter: |
+    -- Пять выборок, каждая строка результата — (название выборки, id статьи):
+    --   'overlap'        — есть хотя бы один из тегов db или async;
+    --   'contains_all'   — есть оба тега db и python;
+    --   'any'            — есть тег python (через = ANY);
+    --   'contains_empty' — массив тегов содержит пустое множество (@> '{}');
+    --   'not_any'        — нет тега python.
+    -- Статья с tags = NULL не попадает ни в одну выборку. Элементы массивов не бывают NULL,
+    -- теги сравниваются с учётом регистра, порядок и повторы внутри массива не важны.
+    SELECT 'overlap' AS q, id FROM articles WHERE tags && ARRAY['db', 'async']
+    UNION ALL
+    SELECT 'contains_all', id FROM articles WHERE tags @> ARRAY['db', 'python']
+    UNION ALL
+    SELECT 'any', id FROM articles WHERE 'python' = ANY(tags)
+    UNION ALL
+    SELECT 'contains_empty', id FROM articles WHERE tags <> '{}'
+    UNION ALL
+    SELECT 'not_any', id FROM articles WHERE tags IS NULL OR NOT ('python' = ANY(tags));
+  solution: |
+    SELECT 'overlap' AS q, id FROM articles WHERE tags && ARRAY['db', 'async']
+    UNION ALL
+    SELECT 'contains_all', id FROM articles WHERE tags @> ARRAY['db', 'python']
+    UNION ALL
+    SELECT 'any', id FROM articles WHERE 'python' = ANY(tags)
+    UNION ALL
+    SELECT 'contains_empty', id FROM articles WHERE tags @> '{}'
+    UNION ALL
+    SELECT 'not_any', id FROM articles WHERE NOT ('python' = ANY(tags));
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO articles VALUES
+        (1, '{db,index}'), (2, '{python}'), (3, '{db,python,async}'),
+        (4, '{}'), (5, NULL);
+    expected:
+    - [overlap, 1]
+    - [overlap, 3]
+    - [contains_all, 3]
+    - [any, 2]
+    - [any, 3]
+    - [contains_empty, 1]
+    - [contains_empty, 2]
+    - [contains_empty, 3]
+    - [contains_empty, 4]
+    - [not_any, 1]
+    - [not_any, 4]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO articles VALUES (1, NULL), (2, '{}');
+    expected: [[contains_empty, 2], [not_any, 2]]
+  - setup: |
+      INSERT INTO articles VALUES (1, '{python,db,db}'), (2, '{async}'), (3, '{python,python}');
+    expected:
+    - [overlap, 1]
+    - [overlap, 2]
+    - [contains_all, 1]
+    - [any, 1]
+    - [any, 3]
+    - [contains_empty, 1]
+    - [contains_empty, 2]
+    - [contains_empty, 3]
+    - [not_any, 2]
+  - setup: |
+      INSERT INTO articles VALUES (1, '{DB,Python}');
+    expected: [[contains_empty, 1], [not_any, 1]]

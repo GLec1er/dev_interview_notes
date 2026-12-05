@@ -8,6 +8,7 @@ from pydantic import BaseModel
 class FeedbackType(str, Enum):
     SUGGESTION = "suggestion"
     BUG = "bug"
+    CONTENT = "content"
     GENERAL = "general"
 
 
@@ -20,3 +21,4 @@ class FeedbackResponse(BaseModel):
 
 SUBJECT_MAX_LENGTH = 200
 MESSAGE_MAX_LENGTH = 5000
+PAGE_MAX_LENGTH = 300

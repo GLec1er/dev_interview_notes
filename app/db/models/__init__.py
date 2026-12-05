@@ -6,6 +6,7 @@ from app.db.models.auth import (
     PasswordResetToken,
     SecurityEvent,
     User,
+    UserAvatar,
 )
 from app.db.models.base import Base
 from app.db.models.billing import FeatureAccess, Payment, PaymentEvent, Plan, Subscription
@@ -42,4 +43,5 @@ __all__ = [
     "MockInterview",
     "MockInterviewQuestion",
     "QuestionNote",
+    "UserAvatar",
 ]

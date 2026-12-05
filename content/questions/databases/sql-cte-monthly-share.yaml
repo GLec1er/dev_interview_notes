@@ -43,7 +43,7 @@ answer:
     2024-02-01|800|35.6
     2024-03-01|650|28.9
 - p: 'Без оконной функции общую сумму берут отдельным подзапросом: `CROSS JOIN (SELECT sum(amount) AS total FROM orders) t`. Это лишний проход по `orders`, но так пишут в СУБД без окон. Если нужна доля внутри года, а не за всё время, окно делят: `sum(revenue) OVER (PARTITION BY date_trunc(''year'', month))`.'
-- warning: 'Целочисленное деление: `sum(int)` даёт `bigint`, и `100 * revenue / total` без `100.0` или `::numeric` округлит вниз до целых, а `revenue / total` даст 0. Второй камень — округлённые доли не обязаны давать ровно 100: здесь 35.6 + 35.6 + 28.9 = 100.1. Если отчёт должен сходиться, сообщите об этом или распределите остаток (метод наибольших остатков).'
+- warning: 'Целочисленное деление: `sum(int)` даёт `bigint`. Если и общая сумма целая — например, `(SELECT sum(amount) FROM orders)`, — то `100 * revenue / total` без `100.0` или `::numeric` округлит вниз до целых, а `revenue / total` даст 0. Оконная `sum(revenue) OVER ()` от `bigint` уже возвращает `numeric`, но `100.0` делает деление дробным явно и не зависит от типов. Второй камень — округлённые доли не обязаны давать ровно 100: здесь 35.6 + 35.6 + 28.9 = 100.1. Если отчёт должен сходиться, сообщите об этом или распределите остаток (метод наибольших остатков).'
 - warning: 'Для `created_at timestamptz` граница месяца зависит от часового пояса сессии: заказ в 00:30 1 февраля по Москве — это 21:30 31 января по UTC, и при `TimeZone = UTC` он попадёт в январь. Задавайте пояс явно: `date_trunc(''month'', created_at, ''Europe/Moscow'')`.'
 - info: '`WITH monthly AS MATERIALIZED (...)` принудительно материализует CTE, `NOT MATERIALIZED` — принудительно встраивает. Материализация полезна, если дорогой CTE используется несколько раз или нужно, чтобы планировщик не «протолкнул» условия внутрь.'
 - p: |
@@ -52,3 +52,53 @@ answer:
     - Как добавить накопительную долю? (`sum(revenue) OVER (ORDER BY month)` делить на общую сумму.)
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int,
+      amount      int NOT NULL,
+      created_at  timestamp NOT NULL
+    );
+  columns: [month, revenue, pct]
+  starter: |
+    -- Выручка по месяцам (суммы amount положительные) и доля месяца в общей выручке:
+    -- month — первый день месяца (date), revenue — сумма за месяц,
+    -- pct — процент от общей суммы, round(..., 1). Месяцы без заказов не выводить.
+    SELECT date_trunc('month', created_at)::date AS month,
+           sum(amount) AS revenue,
+           round(100 * sum(amount) / (SELECT sum(amount) FROM orders), 1) AS pct
+    FROM orders
+    GROUP BY 1;
+  solution: |
+    WITH monthly AS (
+      SELECT date_trunc('month', created_at)::date AS month, sum(amount) AS revenue
+      FROM orders
+      GROUP BY 1
+    )
+    SELECT month, revenue,
+           round(100.0 * revenue / sum(revenue) OVER (), 1) AS pct
+    FROM monthly;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-20'),
+        (3, 2, 700, '2024-02-03'), (4, 3, 100, '2024-02-15'),
+        (5, 1, 250, '2024-03-01'), (6, 2, 400, '2024-03-10');
+    expected:
+    - ['2024-01-01', 800, 35.6]
+    - ['2024-02-01', 800, 35.6]
+    - ['2024-03-01', 650, 28.9]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 1, '2024-01-31 23:59:59'), (2, 1, 2, '2024-02-01 00:00:00');
+    expected: [['2024-01-01', 1, 33.3], ['2024-02-01', 2, 66.7]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 100, '2023-01-10 12:00'), (2, 2, 300, '2024-01-10 12:00');
+    expected: [['2023-01-01', 100, 25.0], ['2024-01-01', 300, 75.0]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 1, 70, '2024-05-02 08:00'), (2, 2, 30, '2024-05-30 18:00');
+    expected: [['2024-05-01', 100, 100.0]]
+  - setup: ''
+    expected: []

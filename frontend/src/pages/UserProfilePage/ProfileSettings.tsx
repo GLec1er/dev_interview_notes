@@ -19,7 +19,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
   const [localError, setLocalError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
-  const handleSave = async ({ firstName, lastName, avatarUrl }: ProfileFormValues) => {
+  const handleSave = async ({ firstName, lastName }: ProfileFormValues) => {
     setLocalError('');
     setSuccessMessage('');
     clearError();
@@ -39,7 +39,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
 
     try {
       setIsSaving(true);
-      await updateProfile(firstName.trim(), lastName.trim(), avatarUrl.trim() || null);
+      await updateProfile(firstName.trim(), lastName.trim());
       setSuccessMessage('Профиль успешно обновлён');
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err: unknown) {
@@ -75,7 +75,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
         aria-label="Настройки профиля"
         sx={{ px: { xs: 1, sm: 2 } }}
       >
-        <Tab value="data" label="Данные" />
+        <Tab value="data" label="Личные данные" />
         <Tab value="security" label="Безопасность" />
       </Tabs>
 
@@ -104,7 +104,7 @@ export const ProfileSettings = ({ user }: { user: User }) => {
         {tab === 'data' ? (
           <ProfileForm
             // Пересоздаём форму, когда профиль в контексте изменился, чтобы поля совпадали с сохранёнными данными.
-            key={`${user.id}|${user.first_name}|${user.last_name}|${user.avatar_url ?? ''}`}
+            key={`${user.id}|${user.first_name}|${user.last_name}`}
             user={user}
             isSaving={isSaving}
             onSubmit={handleSave}

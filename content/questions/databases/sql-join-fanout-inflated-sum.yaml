@@ -68,3 +68,57 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM
 - https://www.postgresql.org/docs/15/functions-aggregate.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE orders (
+      id       int PRIMARY KEY,
+      customer text NOT NULL,
+      total    numeric(8,2) NOT NULL
+    );
+    CREATE TABLE items (
+      order_id int  NOT NULL,
+      sku      text NOT NULL
+    );
+  columns: [customer, revenue, items]
+  starter: |
+    -- Для каждого клиента, у которого есть заказы:
+    -- revenue — сумма total его заказов (каждый заказ ровно один раз),
+    -- items — число позиций в его заказах (строк items; 0, если позиций нет).
+    -- Позиции, чей order_id не найден в orders, не учитываются. Порядок строк не важен.
+    SELECT o.customer, sum(o.total) AS revenue, count(*) AS items
+    FROM orders o
+    JOIN items i ON i.order_id = o.id
+    GROUP BY o.customer;
+  solution: |
+    SELECT o.customer, sum(o.total) AS revenue, coalesce(sum(i.n), 0) AS items
+    FROM orders o
+    LEFT JOIN (
+      SELECT order_id, count(*) AS n
+      FROM items
+      GROUP BY order_id
+    ) i ON i.order_id = o.id
+    GROUP BY o.customer;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES (1, 'ann', 100), (2, 'ann', 50), (3, 'bob', 70), (4, 'cy', 30);
+      INSERT INTO items VALUES (1, 'x'), (1, 'y'), (1, 'z'), (2, 'x'), (3, 'y');
+    expected: [[ann, 150, 4], [bob, 70, 1], [cy, 30, 0]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO orders VALUES (1, 'ann', 100), (2, 'ann', 100);
+      INSERT INTO items VALUES (1, 'x'), (1, 'y'), (2, 'z');
+    expected: [[ann, 200, 3]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 'cy', 30), (2, 'cy', 20);
+    expected: [[cy, 50, 0]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 'ann', 10);
+      INSERT INTO items VALUES (1, 'y'), (99, 'x');
+    expected: [[ann, 10, 1]]
+  - setup: |
+      INSERT INTO orders VALUES (1, 'ann', 100), (2, 'bob', 40);
+      INSERT INTO items VALUES (1, 'x'), (1, 'x'), (2, 'q');
+    expected: [[ann, 100, 2], [bob, 40, 1]]

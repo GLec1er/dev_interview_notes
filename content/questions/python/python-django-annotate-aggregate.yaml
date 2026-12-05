@@ -1,0 +1,124 @@
+slug: python-django-annotate-aggregate
+title: "Чем annotate отличается от aggregate в Django ORM?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Чем `annotate()` отличается от `aggregate()`? Как сделать GROUP BY через ORM, почему две аннотации `Count` по разным связям дают неверные числа и чем фильтр до `annotate` отличается от фильтра после?"
+hints:
+  - "У автора 3 книги и 2 награды. Сколько строк получится, если соединить автора JOIN-ом и с книгами, и с наградами сразу, и что тогда посчитает COUNT?"
+  - "1. `aggregate` возвращает словарь по всему набору, `annotate` добавляет значение к каждому объекту или группе.\n2. GROUP BY: `values()` перед `annotate()`, влияние `order_by`.\n3. Размножение строк при двух JOIN: `distinct=True`, подзапросы `Subquery`/`OuterRef`.\n4. `filter` до и после `annotate`: WHERE против HAVING, `Coalesce` и `default` для пустых групп."
+answer:
+  - p: "`aggregate()` считает агрегаты по всему QuerySet и сразу возвращает словарь, например `{\"avg\": 412.5}`: это терминальная операция. `annotate()` добавляет вычисленное поле к каждому объекту и возвращает QuerySet, с которым можно продолжать цепочку; в SQL это GROUP BY по первичному ключу, а с `values()` перед ним GROUP BY по выбранным полям. Главные ловушки: две агрегации по разным связям «ко многим» размножают строки JOIN-ами, а `filter` до `annotate` попадает в WHERE, после — в HAVING."
+  - h: "Два режима"
+  - p: |
+      | | `aggregate()` | `annotate()` |
+      |---|---|---|
+      | Результат | `dict` | QuerySet |
+      | Считает по | всему набору | объекту или группе |
+      | Продолжить цепочку | нет | да |
+      | SQL | агрегат без GROUP BY | GROUP BY pk или `values()` |
+  - code: |
+      from django.db.models import Avg, Count, Max, Q, Sum
+
+      Book.objects.filter(year=2024).aggregate(avg=Avg("price"), n=Count("id"))
+      # {'avg': Decimal('412.50'), 'n': 18}
+
+      # к каждому автору: число книг (GROUP BY author.id)
+      Author.objects.annotate(n_books=Count("books")).filter(n_books__gte=3)
+
+      # GROUP BY по полю: values() ПЕРЕД annotate()
+      Book.objects.values("genre").annotate(n=Count("id"), top=Max("price"))
+      # <QuerySet [{'genre': 'sf', 'n': 7, 'top': ...}, ...]>
+
+      # условный агрегат: FILTER (WHERE ...) в PostgreSQL, CASE в остальных
+      Author.objects.annotate(
+          n_new=Count("books", filter=Q(books__year__gte=2020)),
+          revenue=Sum("books__price", default=0),  # default вместо NULL, Django 4.0+
+      )
+    lang: python
+  - h: "Порядок в цепочке меняет SQL"
+  - diagram: |
+      flowchart TB
+        A["filter() до annotate()<br/>WHERE: какие строки считать"] --> B["values('genre')<br/>GROUP BY genre"]
+        B --> C["annotate(n=Count('id'))<br/>агрегат на группу"]
+        C --> D["filter(n__gte=3)<br/>HAVING по агрегату"]
+        D --> E["order_by(), values() после<br/>сортировка и колонки"]
+    caption: "Одни и те же методы в разном порядке дают разный SQL: values() до annotate группирует, после только выбирает колонки."
+  - p: "Фильтр по связи до `annotate` сужает то, что агрегируется: `Publisher.objects.filter(book__rating__gt=4).annotate(n=Count(\"book\"))` посчитает только книги с рейтингом выше 4. Тот же фильтр после `annotate` посчитает все книги, а затем отберёт издательства, у которых есть хоть одна такая. Это два разных ответа на два разных вопроса. Ещё одна деталь: поля из явного `order_by()` попадают в GROUP BY и дробят группы, поэтому в запросах с `values().annotate()` сортируйте по полям группировки или агрегатам (`Meta.ordering` с Django 3.1 в группировку не попадает)."
+  - p: "Если аннотация нужна только для фильтра или сортировки, `alias()` (Django 3.2+) работает как `annotate()`, но не добавляет выражение в SELECT: `Author.objects.alias(n=Count(\"books\")).filter(n__gte=3)`. А результат `annotate()` доступен как обычный атрибут: `author.n_books` уже посчитан базой, без запроса на каждого автора."
+  - h: "Ловушка двух JOIN"
+  - p: "`Author.objects.annotate(n_books=Count(\"books\"), n_awards=Count(\"awards\"))` строит два LEFT JOIN. У автора с 3 книгами и 2 наградами получается 3 × 2 = 6 строк, и оба счётчика показывают 6. Ниже SQL, который генерирует Django, на sqlite3."
+  - code: |
+      import sqlite3
+
+      db = sqlite3.connect(":memory:")
+      db.executescript("""
+      CREATE TABLE author (id INTEGER PRIMARY KEY, name TEXT);
+      CREATE TABLE book (id INTEGER PRIMARY KEY, author_id INT, price INT);
+      CREATE TABLE award (id INTEGER PRIMARY KEY, author_id INT);
+      INSERT INTO author VALUES (1, 'Ann'), (2, 'Bob');
+      INSERT INTO book VALUES (1, 1, 100), (2, 1, 100), (3, 1, 300), (4, 2, 50);
+      INSERT INTO award VALUES (1, 1), (2, 1);
+      """)
+      joins = """
+      FROM author a
+      LEFT JOIN book b ON b.author_id = a.id
+      LEFT JOIN award w ON w.author_id = a.id
+      GROUP BY a.id ORDER BY a.id
+      """
+      # annotate(Count("books"), Count("awards"), Sum("books__price"))
+      q = "SELECT a.name, COUNT(b.id), COUNT(w.id), SUM(b.price)" + joins
+      print("naive:   ", db.execute(q).fetchall())
+
+      # Count(..., distinct=True) чинит счётчики, но не сумму
+      q = "SELECT a.name, COUNT(DISTINCT b.id), COUNT(DISTINCT w.id)" + joins
+      print("distinct:", db.execute(q).fetchall())
+
+      # Subquery(OuterRef) на каждый агрегат: без размножения строк
+      q = """
+      SELECT a.name,
+        (SELECT COUNT(*) FROM book b WHERE b.author_id = a.id),
+        (SELECT COUNT(*) FROM award w WHERE w.author_id = a.id),
+        (SELECT COALESCE(SUM(price), 0) FROM book b WHERE b.author_id = a.id)
+      FROM author a ORDER BY a.id
+      """
+      print("subquery:", db.execute(q).fetchall())
+    lang: python
+    runnable: true
+    expect: |
+      naive:    [('Ann', 6, 6, 1000), ('Bob', 1, 0, 50)]
+      distinct: [('Ann', 3, 2), ('Bob', 1, 0)]
+      subquery: [('Ann', 3, 2, 500), ('Bob', 1, 0, 50)]
+  - p: "Для счётчиков хватает `Count(\"books\", distinct=True)`. Для `Sum` и `Avg` `distinct=True` не спасает: он схлопнет одинаковые цены (две книги по 100 дадут 100, а не 200). Надёжный способ — отдельный подзапрос на каждую связь через `Subquery` и `OuterRef`, а `Coalesce` превращает NULL у авторов без книг в 0."
+  - code: |
+      from django.db.models import (
+          Count, DecimalField, IntegerField, OuterRef, Subquery, Sum,
+      )
+      from django.db.models.functions import Coalesce
+
+      books = Book.objects.filter(author=OuterRef("pk")).order_by().values("author")
+      authors = Author.objects.annotate(
+          n_books=Coalesce(
+              Subquery(books.annotate(c=Count("pk")).values("c")),
+              0, output_field=IntegerField(),
+          ),
+          revenue=Coalesce(
+              Subquery(books.annotate(s=Sum("price")).values("s")),
+              0, output_field=DecimalField(),  # типы веток должны совпасть
+          ),
+          n_awards=Count("awards", distinct=True),  # одна связь «ко многим» — JOIN ок
+      )
+
+      # последнее значение из связанной таблицы: тоже Subquery
+      last_title = Book.objects.filter(author=OuterRef("pk")).order_by("-year")
+      Author.objects.annotate(last_title=Subquery(last_title.values("title")[:1]))
+    lang: python
+  - warning: "Две и больше агрегаций по разным связям «ко многим» в одном `annotate` почти всегда дают завышенные числа, и тесты на одной книге и одной награде этого не ловят. Проверяйте `print(qs.query)`: если в SQL два LEFT JOIN на разные дочерние таблицы и GROUP BY, переходите на `distinct=True` для `Count` или на подзапросы."
+  - warning: "`Sum`, `Avg`, `Max` по пустой группе возвращают `None`, а не 0: в шаблоне это `None`, в арифметике — `TypeError`. Используйте `Coalesce(Sum(...), 0)` или аргумент `default=0` (Django 4.0+). Для `Subquery` с агрегатом не забудьте `.order_by()`: сортировка по умолчанию из `Meta.ordering` в подзапросе ломает группировку."
+  - info: "Уточняющие вопросы: что вернёт `values(\"genre\").annotate(...)` — объекты или словари (словари); как посчитать долю книг каждого жанра от общего числа (`aggregate` для итога или оконная функция `Window`); почему `annotate(n=Count(\"books\"))` и `len(author.books.all())` в цикле дают одинаковый результат, но разное число запросов (про это вопрос о N+1)."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/db/aggregation/
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#aggregation-functions
+  - https://docs.djangoproject.com/en/stable/ref/models/expressions/#subquery-expressions
+  - https://docs.djangoproject.com/en/stable/ref/models/database-functions/#coalesce

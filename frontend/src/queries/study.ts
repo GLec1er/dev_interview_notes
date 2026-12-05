@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/auth-context';
 import api from '../services/api';
-import type { QuestionAttempt, QuestionNote, StudyStreak } from '../types';
+import type { QuestionAttempt, QuestionNote, StudyActivity, StudyStreak, User } from '../types';
 import { keys } from './keys';
 
 /** Длина заметки — как на сервере. */
@@ -41,6 +41,40 @@ export const useStreak = () => {
     queryKey: keys.streak,
     enabled: isAuthenticated,
     queryFn: async ({ signal }) => (await api.get<StudyStreak>('/me/streak', { signal })).data,
+  });
+};
+
+/**
+ * Аналитика профиля. Ключ внутри keys.streak: сбрасывается после каждой оценки вместе с серией.
+ */
+export const useActivity = () => {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: [...keys.streak, 'activity'],
+    enabled: isAuthenticated,
+    queryFn: async ({ signal }) => (await api.get<StudyActivity>('/me/activity', { signal })).data,
+  });
+};
+
+/** Загрузить ужатое фото профиля; ответ — обновлённый пользователь, он сразу кладётся в кэш. */
+export const useUploadAvatar = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (blob: Blob) => {
+      const form = new FormData();
+      form.append('file', blob, blob.type === 'image/webp' ? 'avatar.webp' : 'avatar.jpg');
+      // multipart явно: у клиента по умолчанию JSON, и axios превратил бы FormData в JSON
+      return (await api.put<User>('/auth/me/avatar', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+    },
+    onSuccess: (user) => qc.setQueryData(keys.me, user),
+  });
+};
+
+export const useDeleteAvatar = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => (await api.delete<User>('/auth/me/avatar')).data,
+    onSuccess: (user) => qc.setQueryData(keys.me, user),
   });
 };
 

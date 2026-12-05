@@ -79,3 +79,64 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-window.html
 - https://www.postgresql.org/docs/15/sql-select.html#SQL-DISTINCT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE tx (
+      id      int  PRIMARY KEY,
+      account text NOT NULL,
+      day     date NOT NULL,
+      amount  int  NOT NULL
+    );
+  columns: [account, day, balance]
+  starter: |
+    -- Для каждого счёта — первая операция, после которой баланс стал отрицательным:
+    -- её дата и баланс сразу после неё. Начальный баланс 0.
+    -- Операции идут по day, внутри дня — по id.
+    -- Счета, которые ни разу не ушли в минус, не выводятся. Порядок строк не важен.
+    WITH bal AS (
+      SELECT account, day,
+             sum(amount) OVER (PARTITION BY account ORDER BY day) AS balance
+      FROM tx
+    )
+    SELECT DISTINCT ON (account) account, day, balance
+    FROM bal
+    WHERE balance < 0
+    ORDER BY account, day;
+  solution: |
+    WITH bal AS (
+      SELECT account, day, id,
+             sum(amount) OVER (PARTITION BY account ORDER BY day, id) AS balance
+      FROM tx
+    )
+    SELECT DISTINCT ON (account) account, day, balance
+    FROM bal
+    WHERE balance < 0
+    ORDER BY account, day, id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO tx VALUES
+        (1, 'x', '2024-01-01', 100), (2, 'x', '2024-01-05', -70),
+        (3, 'x', '2024-01-09', -50), (4, 'x', '2024-01-10', 200),
+        (5, 'y', '2024-01-02', 30), (6, 'y', '2024-01-03', -10),
+        (7, 'z', '2024-01-11', 50), (8, 'z', '2024-01-12', -80),
+        (9, 'z', '2024-01-12', 100);
+    expected: [[x, '2024-01-09', -20], [z, '2024-01-12', -30]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO tx VALUES (5, 'y', '2024-01-02', 30), (6, 'y', '2024-01-03', -10);
+    expected: []
+  - setup: |
+      INSERT INTO tx VALUES (1, 'a', '2024-01-01', -10), (2, 'a', '2024-01-01', -5);
+    expected: [[a, '2024-01-01', -10]]
+  - setup: |
+      INSERT INTO tx VALUES
+        (5, 'b', '2024-01-01', 10), (2, 'b', '2024-01-02', -30),
+        (1, 'b', '2024-01-03', 50), (3, 'b', '2024-01-02', 25);
+    expected: [[b, '2024-01-02', -20]]
+  - setup: |
+      INSERT INTO tx VALUES
+        (1, 'c', '2024-01-01', -5), (2, 'c', '2024-01-02', 10), (3, 'c', '2024-01-03', -20);
+    expected: [[c, '2024-01-01', -5]]

@@ -72,3 +72,39 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/queries-union.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE newsletter (email text NOT NULL);
+    CREATE TABLE buyers     (email text NOT NULL);
+  columns: [email]
+  starter: |
+    -- Объединённый список адресов из newsletter и buyers без повторов: каждый адрес ровно один раз,
+    -- даже если он повторяется внутри одной таблицы. Адреса сравниваются точно, с учётом регистра.
+    -- Порядок строк не важен.
+    SELECT email FROM newsletter
+    UNION ALL
+    SELECT email FROM buyers;
+  solution: |
+    SELECT email FROM newsletter
+    UNION
+    SELECT email FROM buyers;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO newsletter VALUES ('a@x.io'), ('b@x.io'), ('c@x.io'), ('a@x.io');
+      INSERT INTO buyers VALUES ('b@x.io'), ('d@x.io');
+    expected: [[a@x.io], [b@x.io], [c@x.io], [d@x.io]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO newsletter VALUES ('a@x.io'), ('a@x.io');
+    expected: [[a@x.io]]
+  - setup: |
+      INSERT INTO newsletter VALUES ('A@x.io');
+      INSERT INTO buyers VALUES ('a@x.io'), ('a@x.io');
+    expected: [[A@x.io], [a@x.io]]
+  - setup: |
+      INSERT INTO newsletter VALUES ('p@x.io');
+      INSERT INTO buyers VALUES ('q@x.io');
+    expected: [[p@x.io], [q@x.io]]

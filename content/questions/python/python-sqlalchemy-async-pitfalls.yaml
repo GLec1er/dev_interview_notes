@@ -1,0 +1,190 @@
+slug: python-sqlalchemy-async-pitfalls
+title: "Какие ловушки у AsyncSession в SQLAlchemy?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Почему в асинхронном SQLAlchemy обращение к атрибуту может упасть с MissingGreenlet? Какие ещё ошибки типичны для AsyncSession и как правильно организовать работу с ней в async-приложении (например, в FastAPI)?"
+hints:
+  - "`await` можно написать только там, где ты явно вызываешь асинхронную функцию. А `author.books` — обычное чтение атрибута. Что делать ORM, если для этого чтения нужен запрос в базу?"
+  - "1. Как устроен AsyncSession: синхронное ядро ORM внутри greenlet, ввод-вывод только в `await`-вызовах.\n2. Неявный ввод-вывод: ленивые связи и устаревшие после commit атрибуты → `MissingGreenlet`; лекарства.\n3. Конкурентность: одна сессия на задачу, не `gather` на одной сессии.\n4. Жизненный цикл: `async_sessionmaker`, `expire_on_commit=False`, `dispose()` движка при остановке."
+answer:
+  - p: "AsyncSession — это обёртка над обычной синхронной Session: ядро ORM осталось синхронным, а асинхронный драйвер (asyncpg, aiosqlite) подключён через greenlet. Когда вы делаете `await session.execute(...)`, синхронный код ORM выполняется внутри greenlet и при походе в базу переключается обратно в event loop. Но любой ввод-вывод вне такого `await`-вызова невозможен: ленивая загрузка связи или чтение атрибута, устаревшего после `commit()`, падает с `MissingGreenlet`. Поэтому в async-коде создают сессии с `expire_on_commit=False`, связи грузят явно (`selectinload`, `awaitable_attrs`), сессию не делят между конкурентными задачами, а движок закрывают `await engine.dispose()` при остановке приложения."
+  - h: "Почему падает MissingGreenlet"
+  - diagram: |
+      sequenceDiagram
+        participant C as async-код
+        participant S as Session в greenlet
+        participant D as async-драйвер
+        C->>S: await session.execute(stmt)
+        S->>D: нужна строка: await_(...)
+        D-->>S: строки
+        S-->>C: Result
+        C->>S: author.books (без await)
+        S--xC: MissingGreenlet
+    caption: "Внутри await session.execute() ORM может переключиться в event loop. Обычное чтение атрибута такой возможности не даёт, и неявный запрос в базу превращается в ошибку."
+  - p: "Механизм можно увидеть на внутренних функциях SQLAlchemy (в приложении их не вызывают): `greenlet_spawn` запускает синхронную функцию так, что `await_` внутри неё может дождаться корутины, а без этой обёртки тот же вызов невозможен."
+  - code: |
+      import asyncio
+
+      from sqlalchemy.exc import MissingGreenlet
+      from sqlalchemy.util import await_, greenlet_spawn  # внутренний API, в 2.0: await_only
+
+
+      async def driver_fetch():
+          await asyncio.sleep(0)
+          return ("ann",)
+
+
+      def orm_lazy_load():  # синхронный код ORM
+          print("ORM просит строку у драйвера")
+          return await_(driver_fetch())
+
+
+      async def main():
+          row = await greenlet_spawn(orm_lazy_load)  # так работает AsyncSession.execute
+          print("внутри greenlet_spawn:", row)
+          try:
+              orm_lazy_load()  # так выглядит обращение к ленивому атрибуту
+          except MissingGreenlet as e:
+              print("без него:", type(e).__name__)
+
+
+      asyncio.run(main())
+    lang: python
+    runnable: true
+    expect: |
+      ORM просит строку у драйвера
+      внутри greenlet_spawn: ('ann',)
+      ORM просит строку у драйвера
+      без него: MissingGreenlet
+  - h: "Какие атрибуты потребуют запроса"
+  - p: "Неявный запрос нужен в двух случаях: связь ещё не загружена (ленивая стратегия по умолчанию) и атрибут устарел после `commit()` или `rollback()`. Посчитать такие атрибуты можно и в синхронной сессии через `inspect(obj).unloaded`: всё, что там перечислено, в AsyncSession упадёт при чтении."
+  - code: |
+      from sqlalchemy import ForeignKey, create_engine, inspect, select
+      from sqlalchemy.orm import (
+          DeclarativeBase,
+          Mapped,
+          mapped_column,
+          relationship,
+          selectinload,
+          sessionmaker,
+      )
+
+
+      class Base(DeclarativeBase):
+          pass
+
+
+      class Author(Base):
+          __tablename__ = "author"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          name: Mapped[str]
+          books: Mapped[list["Book"]] = relationship()
+
+
+      class Book(Base):
+          __tablename__ = "book"
+          id: Mapped[int] = mapped_column(primary_key=True)
+          author_id: Mapped[int] = mapped_column(ForeignKey("author.id"))
+
+
+      engine = create_engine("sqlite://")
+      Base.metadata.create_all(engine)
+      with sessionmaker(engine)() as s:
+          s.add(Author(name="ann", books=[Book()]))
+          s.commit()
+
+
+      def needs_sql(label, expire_on_commit, *options):
+          with sessionmaker(engine, expire_on_commit=expire_on_commit)() as s:
+              author = s.scalars(select(Author).options(*options)).one()
+              author.name = "Ann"
+              s.commit()
+              # всё, что здесь перечислено, в AsyncSession упадёт с MissingGreenlet
+              print(f"{label:<22}", sorted(inspect(author).unloaded))
+
+
+      needs_sql("expire_on_commit=True", True)
+      needs_sql("expire_on_commit=False", False)
+      needs_sql("+ selectinload", False, selectinload(Author.books))
+    lang: python
+    runnable: true
+    expect: |
+      expire_on_commit=True  ['books', 'id', 'name']
+      expire_on_commit=False ['books']
+      + selectinload         []
+  - p: "С `expire_on_commit=True` (по умолчанию) после коммита устарели даже `id` и `name`: типичный баг — `await session.commit()`, затем `return {\"id\": user.id}` и `MissingGreenlet` на ровном месте. `expire_on_commit=False` оставляет загруженные значения, а связь нужно загрузить жадно в самом запросе."
+  - h: "Как писать правильно"
+  - code: |
+      import asyncio
+      from contextlib import asynccontextmanager
+
+      from fastapi import FastAPI
+      from sqlalchemy import func, select
+      from sqlalchemy.ext.asyncio import (
+          AsyncAttrs,
+          AsyncSession,
+          async_sessionmaker,
+          create_async_engine,
+      )
+      from sqlalchemy.orm import DeclarativeBase, selectinload
+
+      engine = create_async_engine("postgresql+asyncpg://app@db/app", pool_size=10)
+      SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+      class Base(AsyncAttrs, DeclarativeBase):  # даёт obj.awaitable_attrs
+          pass
+
+
+      # Author и Book объявлены от этого Base, как в примере выше
+
+
+      @asynccontextmanager
+      async def lifespan(app: FastAPI):
+          yield
+          await engine.dispose()  # закрыть пул при остановке
+
+
+      async def get_session():  # зависимость: сессия на запрос
+          async with SessionLocal() as session:
+              yield session
+
+
+      async def author_with_books(session: AsyncSession, author_id: int):
+          stmt = (
+              select(Author)
+              .where(Author.id == author_id)
+              .options(selectinload(Author.books))  # загрузить явно
+          )
+          return (await session.scalars(stmt)).one()
+
+
+      async def lazy_but_explicit(author: Author):
+          return await author.awaitable_attrs.books  # ленивая загрузка через await
+
+
+      async def two_queries_in_parallel():
+          async def count(model):
+              async with SessionLocal() as s:  # своя сессия на задачу
+                  return await s.scalar(select(func.count()).select_from(model))
+          return await asyncio.gather(count(Author), count(Book))
+    lang: python
+  - h: "Типичные ловушки"
+  - p: |
+      | Ловушка | Симптом | Решение |
+      |---|---|---|
+      | ленивая связь | `MissingGreenlet` | `selectinload`, `lazy="raise"` |
+      | атрибут после commit | `MissingGreenlet` | `expire_on_commit=False` |
+      | одна сессия в `gather` | ошибка конкурентности | сессия на задачу |
+      | движок не закрыт | предупреждения при выходе | `await engine.dispose()` |
+      | синхронный код ORM | нужен sync API | `await session.run_sync(fn)` |
+  - p: "- `AsyncSession` не поддерживает конкурентные операции: два `await session.execute()` из `asyncio.gather` на одной сессии либо упадут, либо испортят состояние. Сессия — на запрос или задачу, параллельные запросы — в разных сессиях (и, значит, в разных транзакциях).\n- `await session.refresh(obj, [\"books\"])` догружает конкретную связь, `await obj.awaitable_attrs.books` делает ленивую загрузку явной.\n- `session.run_sync(fn)` запускает синхронную функцию с обычной `Session` внутри greenlet: так можно переиспользовать старый синхронный код, в том числе с ленивыми загрузками.\n- `await session.stream(stmt)` отдаёт строки по мере чтения с серверным курсором, не загружая весь результат в память."
+  - warning: "Не возвращайте ORM-объекты из обработчика FastAPI в надежде, что `response_model` их сериализует после закрытия сессии: сериализация обратится к связям, и вы получите `MissingGreenlet` или `DetachedInstanceError`. Загрузите всё нужное в запросе (`selectinload`) и сериализуйте, пока сессия открыта, либо сразу превращайте объект в pydantic-схему."
+  - warning: "Async-движок не делает базу быстрее: тот же пул соединений (`pool_size`, `max_overflow`) ограничивает параллелизм, и тысяча конкурентных корутин будет ждать свободного соединения. А CPU-работа ORM (создание объектов, unit of work) по-прежнему выполняется в event loop: тяжёлая выборка десятков тысяч объектов блокирует цикл так же, как синхронный код."
+  - info: "Уточняющие вопросы интервьюера: что такое greenlet и зачем он SQLAlchemy; почему по умолчанию `expire_on_commit=True` и почему в async его выключают; как загрузить связь у уже полученного объекта; можно ли использовать одну `AsyncSession` в `asyncio.gather`; где создавать и где закрывать движок в FastAPI (модуль и lifespan); что делает `run_sync`."
+sources:
+  - https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html
+  - https://docs.sqlalchemy.org/en/20/errors.html#error-xd2s
+  - https://docs.sqlalchemy.org/en/20/orm/session_state_management.html

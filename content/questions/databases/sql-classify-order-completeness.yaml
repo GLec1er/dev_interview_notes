@@ -58,3 +58,62 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-conditional.html
 - https://www.postgresql.org/docs/15/functions-comparison.html
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int,
+      amount      numeric,
+      paid_at     timestamptz
+    );
+  columns: [id, quality]
+  starter: |
+    -- Для каждого заказа: id и класс заполненности полей customer_id, amount, paid_at:
+    --   'complete'         — все три поля не NULL (ноль — это значение, а не пропуск);
+    --   'missing_one'      — NULL ровно в одном поле;
+    --   'missing_multiple' — NULL в двух или трёх полях.
+    -- Порядок строк: по id.
+    SELECT id,
+           CASE WHEN customer_id IS NOT NULL AND amount IS NOT NULL AND paid_at IS NOT NULL
+                THEN 'complete'
+                ELSE 'missing_one' END AS quality
+    FROM orders
+    ORDER BY id;
+  solution: |
+    WITH x AS (
+      SELECT id,
+             (customer_id IS NULL)::int
+           + (amount IS NULL)::int
+           + (paid_at IS NULL)::int AS missing
+      FROM orders
+    )
+    SELECT id,
+           CASE missing WHEN 0 THEN 'complete'
+                        WHEN 1 THEN 'missing_one'
+                        ELSE 'missing_multiple' END AS quality
+    FROM x
+    ORDER BY id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO orders VALUES
+        (1, 10, 5, '2026-01-01 00:00+00'),
+        (2, NULL, 5, '2026-01-01 00:00+00'),
+        (3, NULL, NULL, NULL),
+        (4, 10, 0, '2026-01-01 00:00+00');
+    expected: [[1, complete], [2, missing_one], [3, missing_multiple], [4, complete]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (7, 10, NULL, NULL), (5, NULL, 5, NULL), (6, NULL, NULL, '2026-01-01 00:00+00');
+    expected: [[5, missing_multiple], [6, missing_multiple], [7, missing_multiple]]
+  - setup: |
+      INSERT INTO orders VALUES
+        (1, 10, NULL, '2026-01-01 00:00+00'), (2, 10, 5, NULL), (3, 0, 0, '2026-01-01 00:00+00');
+    expected: [[1, missing_one], [2, missing_one], [3, complete]]
+  - setup: |
+      INSERT INTO orders VALUES (1, NULL, 5, '2026-01-01 00:00+00'), (2, 10, NULL, NULL);
+    expected: [[1, missing_one], [2, missing_multiple]]
+  - setup: ''
+    expected: []

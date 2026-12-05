@@ -68,3 +68,48 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/functions-aggregate.html
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+practice:
+  lang: sql
+  compare: ordered
+  schema: |
+    CREATE TABLE sessions (
+      user_id int NOT NULL,
+      device  text
+    );
+  columns: [user_id]
+  starter: |
+    -- Пользователи ровно с двумя различными известными устройствами.
+    -- Повторы одного устройства считаются одним, NULL — неизвестное устройство, не считается.
+    -- Порядок строк: по user_id.
+    SELECT user_id
+    FROM sessions
+    GROUP BY user_id
+    HAVING count(device) = 2
+    ORDER BY user_id;
+  solution: |
+    SELECT user_id
+    FROM sessions
+    GROUP BY user_id
+    HAVING count(DISTINCT device) = 2
+    ORDER BY user_id;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO sessions VALUES
+        (1, 'A'), (1, 'A'), (1, 'B'), (1, NULL),
+        (2, 'A'), (2, NULL),
+        (3, 'A'), (3, 'B'), (3, 'C'),
+        (4, NULL), (4, NULL);
+    expected: [[1]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO sessions VALUES
+        (1, 'A'), (1, 'B'), (2, 'A'), (2, 'A'),
+        (3, NULL), (3, 'A'), (3, 'B'), (3, NULL);
+    expected: [[1], [3]]
+  - setup: |
+      INSERT INTO sessions VALUES
+        (5, 'ios'), (5, 'IOS'),
+        (4, 'x'), (4, 'y'), (4, 'z'), (4, 'x');
+    expected: [[5]]

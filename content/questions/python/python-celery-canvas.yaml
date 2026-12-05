@@ -1,0 +1,132 @@
+slug: python-celery-canvas
+title: "Что такое group, chain и chord в Celery?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Нужно скачать 100 файлов параллельно, а после того как скачаются все, собрать отчёт. Как это выразить в Celery через group, chain и chord, и почему нельзя просто вызвать `get()` у подзадач?"
+hints:
+  - "Задача-родитель запустила 100 подзадач и ждёт их результатов. Что будет, если все процессы воркера окажутся заняты такими ждущими родителями?"
+  - "1. Сигнатура: задача с аргументами без запуска; `s` и `si`.\n2. `chain`: последовательно, результат передаётся дальше; `group`: параллельно.\n3. `chord`: группа плюс callback, зачем ему result backend.\n4. Ошибки внутри примитивов и почему `get()` в задаче опасен."
+answer:
+  - p: "Canvas — это способ описать workflow из задач без блокирующего ожидания. Основа — сигнатура (`task.s(args)`): задача с аргументами, которую ещё не запустили. `chain` выполняет задачи по очереди, передавая результат предыдущей первым аргументом следующей; `group` запускает задачи параллельно; `chord` — это группа плюс callback, который вызовется один раз со списком всех результатов. Chord требует result backend: по нему Celery понимает, что вся группа завершилась."
+  - h: "Примитивы"
+  - p: |
+      | Примитив | Что делает | Результат |
+      |---|---|---|
+      | `t.s(a)` | задача + аргументы | сигнатура |
+      | `t.si(a)` | то же, без результата родителя | сигнатура |
+      | `chain(a, b)` | по очереди | результат последней |
+      | `group(a, b)` | параллельно | `GroupResult` |
+      | `chord(group, cb)` | группа, затем cb | результат cb |
+  - code: |
+      from celery import chain, chord, group
+
+
+      @app.task
+      def download(url):
+          return save_to_s3(url)  # возвращает ключ в S3, а не сам файл
+
+
+      @app.task
+      def build_report(keys, title):
+          return make_pdf(title, keys)
+
+
+      @app.task
+      def notify(report_key, user_id):
+          send_email(user_id, report_key)
+
+
+      urls = [f"https://example.com/f{i}.csv" for i in range(100)]
+      workflow = chain(
+          chord(
+              group(download.s(u) for u in urls),
+              build_report.s(title="Daily"),  # получит список из 100 ключей
+          ),
+          notify.s(user_id=7),  # получит результат build_report
+      )
+      workflow.apply_async()
+    lang: python
+  - diagram: |
+      flowchart TB
+        G["group: download × 100<br/>параллельно на воркерах"] -->|"все готовы"| R["build_report(keys)"]
+        R -->|"результат"| N["notify(report_key)"]
+    caption: "Header chord выполняется параллельно, callback стартует после последней задачи группы, а chain передаёт его результат дальше."
+  - p: "Передача результата: в `chain` результат родителя добавляется **первым** позиционным аргументом, поэтому `notify.s(user_id=7)` вызовется как `notify(report_key, user_id=7)`. Если результат не нужен (например, «после миграции почистить кеш»), берут неизменяемую сигнатуру `si`. Группа, соединённая с задачей через `|`, сама превращается в chord."
+  - h: "Модель на стандартной библиотеке"
+  - p: "Чтобы увидеть семантику без брокера, достаточно отложенных вызовов и пула потоков."
+  - code: |
+      from concurrent.futures import ThreadPoolExecutor
+
+      NO_PARENT = object()
+
+
+      class Sig:
+          """Подпись: функция + аргументы, вызов откладывается."""
+
+          def __init__(self, fn, *args, immutable=False):
+              self.fn, self.args, self.immutable = fn, args, immutable
+
+          def __call__(self, parent=NO_PARENT):
+              if self.immutable or parent is NO_PARENT:
+                  return self.fn(*self.args)
+              return self.fn(parent, *self.args)  # результат родителя — первым
+
+
+      def s(fn, *args):
+          return Sig(fn, *args)
+
+
+      def si(fn, *args):
+          return Sig(fn, *args, immutable=True)
+
+
+      def chain(*sigs):
+          result = sigs[0]()
+          for sig in sigs[1:]:
+              result = sig(result)
+          return result
+
+
+      def group(sigs, pool):
+          return list(pool.map(lambda sig: sig(), sigs))  # порядок как в группе
+
+
+      def chord(header, body, pool):
+          return body(group(header, pool))  # callback получает список результатов
+
+
+      def add(x, y):
+          return x + y
+
+
+      def sub(x, y):
+          return x - y
+
+
+      def total(xs):
+          return sum(xs)
+
+
+      with ThreadPoolExecutor(4) as pool:
+          print("chain:", chain(s(add, 2, 2), s(sub, 1), s(add, 10)))
+          print("chain + si:", chain(s(add, 2, 2), si(add, 1, 1)))
+          print("group:", group([s(add, i, i) for i in range(5)], pool))
+          print("chord:", chord([s(add, i, i) for i in range(5)], s(total), pool))
+    lang: python
+    runnable: true
+    expect: |
+      chain: 13
+      chain + si: 2
+      group: [0, 2, 4, 6, 8]
+      chord: 20
+  - p: "`chain` посчитал `((2 + 2) - 1) + 10`: результат каждого шага стал первым аргументом следующего. `si` проигнорировал результат родителя. Результаты группы идут в порядке задач, а не в порядке завершения, как и в `GroupResult` Celery."
+  - h: "Ошибки"
+  - p: "- **chain**: если задача упала (после всех ретраев), следующие не запускаются. Обработчик ошибок вешают через `link_error`.\n- **group**: задачи независимы, падение одной не останавливает остальные; `GroupResult.get()` поднимет первое исключение (или вернёт их значениями с `propagate=False`).\n- **chord**: если упала хоть одна задача header, callback не вызывается, а результат chord получает `FAILURE` с `ChordError`. Поэтому задачи в header обычно делают устойчивыми: ретраи внутри, а «мягкие» ошибки возвращают значением, чтобы callback мог собрать частичный отчёт."
+  - warning: "Не ждите результат подзадачи внутри задачи (`result.get()`, `group(...).apply_async().get()`). Родитель занимает процесс воркера, пока ждёт; если таких родителей столько же, сколько процессов, подзадачи некому выполнить, и пул встаёт намертво. Celery по умолчанию запрещает это: `get()` внутри задачи бросает `RuntimeError`. Правильный путь — вынести продолжение в callback: `chain` или `chord`."
+  - warning: "Задачи в header chord не должны игнорировать результаты (`ignore_result=True`): callback собирает их из backend и без них не сработает. На больших группах учитывайте цену: на каждую задачу header приходится запись в backend, а с backend без атомарных счётчиков Celery периодически опрашивает его служебной задачей `chord_unlock`. Для десятков тысяч элементов лучше `chunks` (группы по N элементов) или батчи внутри одной задачи."
+  - info: "Уточняющие вопросы: чем `s` отличается от `si`; куда попадёт результат предыдущей задачи в chain; что будет с callback chord, если одна из задач упала; почему chord не работает без result backend; как запустить задачу после группы, не блокируя воркер; что такое `chunks` и `starmap`."
+sources:
+  - https://docs.celeryq.dev/en/stable/userguide/canvas.html
+  - https://docs.celeryq.dev/en/stable/userguide/tasks.html

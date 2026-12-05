@@ -1,0 +1,101 @@
+slug: python-django-caching
+title: "Какие уровни кеширования есть в Django и как их инвалидировать?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Какие способы кеширования даёт Django: от всего сайта до отдельного значения? Какой бэкенд выбрать, как инвалидировать кеш при изменении данных и как защититься от одновременного пересчёта (cache stampede)?"
+hints:
+  - "Ты обновил цену товара и сбросил кеш, но через секунду другой воркер снова отдаёт старую цену. Где мог храниться этот кеш и кто успел записать в него старое значение?"
+  - "1. Уровни: весь сайт, вьюха (`cache_page`), фрагмент шаблона, низкоуровневый API `cache`.\n2. Бэкенды: Redis, Memcached и почему LocMem — кеш одного процесса.\n3. Инвалидация: TTL, удаление после COMMIT, версии и префиксы ключей; `Vary` для страниц.\n4. Stampede: блокировка через `cache.add`, разброс TTL."
+answer:
+  - p: "В Django четыре уровня кеширования: весь сайт (пара middleware), отдельная вьюха (`@cache_page`), фрагмент шаблона (`{% cache %}`) и низкоуровневый API `django.core.cache.cache` (`get`, `set`, `get_or_set`, `delete`, `incr`). Хранилище задаёт бэкенд в `CACHES`: в проде это Redis или Memcached, общие для всех процессов, а `LocMemCache` (бэкенд по умолчанию) живёт внутри одного процесса. Сложность не в том, чтобы положить данные в кеш, а в инвалидации: сбрасывать ключ после COMMIT, а не до, версионировать ключи, учитывать заголовки `Vary` и защищаться от stampede, когда сотня запросов одновременно пересчитывает истёкший ключ."
+  - h: "Уровни кеширования"
+  - p: |
+      | Уровень | Как включить | Что в кеше |
+      |---|---|---|
+      | Весь сайт | две cache-middleware | ответы GET и HEAD |
+      | Вьюха | `@cache_page(60)` | ответ по URL и `Vary` |
+      | Фрагмент шаблона | `{% cache 300 sidebar user.id %}` | кусок HTML |
+      | Значение | `cache.get_or_set(key, fn, ttl)` | любые данные |
+  - p: "Чем выше уровень, тем больше экономия и тем грубее инвалидация. Кеш страниц почти бесполезен для персонализированного контента: Django добавляет в ключ значения заголовков из `Vary`, и как только вьюха трогает сессию, ответ получает `Vary: Cookie`, то есть отдельную запись на каждого пользователя. Поэтому на практике чаще всего кешируют данные через низкоуровневый API: результат тяжёлого запроса, ответ внешнего сервиса, счётчики. Для кеша на стороне браузера и CDN нужны заголовки `Cache-Control` (`@cache_control(max_age=...)`), а `ETag` и `Last-Modified` дают условные запросы с ответом 304."
+  - h: "Бэкенды"
+  - p: "- `RedisCache` (встроен с Django 4.0) и `PyMemcacheCache`: общий кеш для всех воркеров и серверов. Redis ещё умеет персистентность и атомарные операции, которые пригодятся для блокировок и счётчиков.\n- `LocMemCache`: словарь в памяти процесса. Быстрый, но у каждого воркера gunicorn свой экземпляр: удаление ключа в одном процессе не видно в другом. Годится для тестов и для данных, которые никогда не меняются.\n- `DatabaseCache`, `FileBasedCache`: когда нет отдельного хранилища, но обычно медленнее.\n- `DummyCache`: ничего не хранит; удобно в разработке, чтобы кеш не прятал баги."
+  - h: "Инвалидация и stampede"
+  - diagram: |
+      sequenceDiagram
+        participant W as Запись
+        participant DB as БД
+        participant C as Кеш
+        participant R as Чтение
+        W->>DB: UPDATE price (транзакция)
+        W->>C: delete(key) до COMMIT
+        R->>C: get(key): промах
+        R->>DB: SELECT: старая цена
+        R->>C: set(key, старая цена)
+        W->>DB: COMMIT
+        Note over C: старая цена живёт до TTL
+    caption: "Удаление ключа до фиксации транзакции даёт окно, в котором читатель кладёт в кеш старое значение. Сбрасывайте кеш в transaction.on_commit."
+  - code: |
+      import time
+
+      from django.core.cache import cache
+      from django.db import transaction
+      from django.views.decorators.cache import cache_page
+      from django.views.decorators.vary import vary_on_headers
+
+      # settings.py
+      CACHES = {
+          "default": {
+              "BACKEND": "django.core.cache.backends.redis.RedisCache",
+              "LOCATION": "redis://redis:6379/1",
+              "KEY_PREFIX": "shop",  # общий Redis для нескольких проектов
+              "TIMEOUT": 300,
+          }
+      }
+
+
+      def product_key(pk: int) -> str:
+          return f"product:v2:{pk}"  # v2: сменили формат — старые ключи не читаем
+
+
+      def get_product_card(pk: int) -> dict:
+          return cache.get_or_set(product_key(pk), lambda: build_card(pk), 600)
+
+
+      def update_price(product, price):
+          with transaction.atomic():
+              product.price = price
+              product.save(update_fields=["price"])
+              # удалить только после успешного COMMIT
+              transaction.on_commit(lambda: cache.delete(product_key(product.pk)))
+
+
+      def get_report(key: str, build, ttl=300):
+          value = cache.get(key)
+          if value is not None:
+              return value
+          if cache.add(f"lock:{key}", 1, timeout=30):  # add атомарен: один победитель
+              try:
+                  value = build()
+                  cache.set(key, value, ttl)
+                  return value
+              finally:
+                  cache.delete(f"lock:{key}")
+          time.sleep(0.1)  # остальные ждут немного и читают готовое
+          return cache.get(key) or build()
+
+
+      @cache_page(60)
+      @vary_on_headers("Accept-Language")  # отдельная запись на каждый язык
+      def catalog(request):
+          ...
+    lang: python
+  - p: "Стратегии инвалидации:\n- **TTL** — самая простая и надёжная страховка: даже если сброс забыли, данные устареют максимум на время жизни ключа.\n- **Явное удаление при записи** через `transaction.on_commit`, чтобы не открыть окно со старым значением.\n- **Версии ключей**: номер в имени (`product:v2:...`), параметр `version=` у методов `cache` или общий счётчик-«поколение», который увеличивают через `incr`, чтобы разом устарели все ключи группы.\n- **Stampede**: когда популярный ключ истекает, сотни запросов одновременно идут в базу. Помогают блокировка через атомарный `cache.add` (как в `get_report`), случайный разброс TTL, чтобы ключи не истекали одновременно, и фоновое обновление до истечения."
+  - warning: "`cache.get(key)` возвращает `None` и при промахе, и когда в кеше лежит сохранённый `None`. Функция, которая законно возвращает `None` (товара нет), будет пересчитываться на каждый запрос, а это и есть дыра для перегрузки базы. Используйте объект-маркер: `cache.get(key, MISSING)`, и кешируйте «пустой» результат с коротким TTL."
+  - warning: "Не кешируйте персонализированные страницы через `cache_page` или кеш всего сайта, не проверив `Vary`: если вьюха читает пользователя из заголовка или JWT, а не из сессии, `Vary: Cookie` не появится, и ответ одного пользователя получат все. Ещё ловушки: кеш всего сайта требует порядка middleware (`UpdateCacheMiddleware` первым в списке, `FetchFromCacheMiddleware` последним); модель в кеше сериализуется pickle и после изменения схемы может не распаковаться, надёжнее хранить словари."
+  - info: "Уточняющие вопросы интервьюера: почему `LocMemCache` не подходит для нескольких воркеров; как сбросить кеш при изменении данных и почему именно после COMMIT; что такое cache stampede и как его предотвратить; чем кеш Django отличается от HTTP-кеширования (`Cache-Control`, `ETag`) и CDN; как кешировать страницу с разными языками; как избежать N+1 в шаблоне, если часть его закеширована фрагментом."
+sources:
+  - https://docs.djangoproject.com/en/stable/topics/cache/
+  - https://docs.djangoproject.com/en/stable/topics/conditional-view-processing/
+  - https://docs.djangoproject.com/en/stable/topics/db/transactions/#performing-actions-after-commit

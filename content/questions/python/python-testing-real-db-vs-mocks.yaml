@@ -1,0 +1,109 @@
+slug: python-testing-real-db-vs-mocks
+title: "Тестировать с настоящей БД или с моками?"
+category: python
+difficulty: medium
+companies: []
+question:
+  - p: "Код сервиса работает с PostgreSQL через ORM. Что лучше в тестах: замокать репозиторий или сессию ORM, подменить базу на SQLite или поднимать настоящий PostgreSQL? Как при этом сделать тесты быстрыми и изолированными?"
+hints:
+  - "Какие ошибки в реальной работе с базой вообще может поймать тест, если вместо базы стоит объект, который на любой вызов отвечает «ок»?"
+  - "1. Что проверяет мок ORM и что он пропускает: ограничения, SQL, транзакции.\n2. Чем опасна подмена PostgreSQL на SQLite.\n3. Как сделать настоящую БД быстрой: контейнер на сессию, транзакция с откатом на тест, БД на воркер xdist.\n4. Где моки всё-таки уместны: внешние HTTP-сервисы и границы системы."
+answer:
+  - p: "Свою базу данных тестируют на настоящей СУБД той же версии, что в продакшене: мок ORM проверяет только то, что код вызвал методы, и не видит ни ограничений, ни реального SQL, ни поведения транзакций. Скорость получают не моками, а организацией: одна база (контейнер или сервис CI) на сессию, схема создаётся один раз, каждый тест работает внутри транзакции и откатывает её в конце. Моки оставляют для того, чем вы не владеете и что нельзя поднять локально: внешние HTTP API, платёжки, почта. Чистую доменную логику выносят из слоя данных и тестируют вообще без БД."
+  - h: "Что пропускает мок"
+  - p: "Тест на моках проверяет вызовы, а не поведение. Он зелёный, когда SQL синтаксически неверен, когда нарушен UNIQUE или внешний ключ, когда `ON CONFLICT` работает не так, как вы думали, когда запрос делает N+1, когда в миграции забыли колонку. Он же краснеет при любом безобидном рефакторинге: заменили `filter_by` на `where`, и все ожидания `assert_called_with` сломались. Это ровно обратное тому, что нужно от теста."
+  - code: |
+      import sqlite3
+      from unittest import mock
+
+      def register(conn, email):
+          conn.execute("INSERT INTO users(email) VALUES (?)", (email,))
+          return "ok"
+
+      # Тест на моке: дубликат email «проходит»
+      fake = mock.Mock()
+      print("mock:", register(fake, "a@x.io"), register(fake, "a@x.io"))
+
+      # Настоящая БД: схема одна на сессию, тест в транзакции с откатом
+      conn = sqlite3.connect(":memory:", isolation_level=None)
+      conn.execute("CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT UNIQUE)")
+
+      def run_in_rollback(test):
+          conn.execute("BEGIN")
+          try:
+              test(conn)
+          finally:
+              conn.execute("ROLLBACK")  # следующий тест видит чистую базу
+
+      def test_duplicate_email(conn):
+          register(conn, "a@x.io")
+          try:
+              register(conn, "a@x.io")
+          except sqlite3.IntegrityError as e:
+              print("real db:", e)
+
+      run_in_rollback(test_duplicate_email)
+      run_in_rollback(test_duplicate_email)  # не мешает предыдущий запуск
+      print("rows after tests:", conn.execute("SELECT count(*) FROM users").fetchone()[0])
+    lang: python
+    runnable: true
+    expect: |
+      mock: ok ok
+      real db: UNIQUE constraint failed: users.email
+      real db: UNIQUE constraint failed: users.email
+      rows after tests: 0
+  - p: "SQLite здесь только ради самодостаточного примера. В реальном проекте база в тестах должна совпадать с продакшеном: у SQLite динамическая типизация (в колонку `INTEGER` можно записать строку), нет `JSONB`, массивов и `SELECT ... FOR UPDATE`, другие правила сравнения строк, а запись блокирует всю базу целиком. Тест на SQLite может пройти там, где PostgreSQL упадёт, и наоборот."
+  - h: "Сравнение подходов"
+  - p: |
+      | Подход | Скорость | Ловит ошибки БД | Где уместен |
+      |---|---|---|---|
+      | мок сессии ORM | очень быстро | нет | почти нигде |
+      | fake-репозиторий | очень быстро | нет | доменная логика |
+      | SQLite вместо PG | быстро | частично | лучше не надо |
+      | PG в контейнере | быстро с откатом | да | слой данных, API |
+      | мок HTTP (respx) | очень быстро | — | внешние сервисы |
+  - diagram: |
+      flowchart TB
+        Q["Что за зависимость?"]
+        Q -->|своя БД| R["настоящий PostgreSQL"]
+        Q -->|чужой HTTP API| H["мок на уровне HTTP"]
+        Q -->|чистая логика| F["без БД, fake или build"]
+        R --> T["контейнер на сессию"]
+        T --> X["транзакция с откатом на тест"]
+        H --> C["контрактные тесты отдельно"]
+    caption: "Мокают границы, которыми не владеют. Собственную базу тестируют по-настоящему, а скорость дают изоляция транзакциями и одна база на сессию."
+  - h: "Как сделать настоящую БД быстрой"
+  - code: |
+      import pytest
+      from sqlalchemy import create_engine
+      from sqlalchemy.orm import Session
+      from testcontainers.postgres import PostgresContainer
+
+      from myapp.models import Base
+
+      @pytest.fixture(scope="session")
+      def engine():
+          with PostgresContainer("postgres:16") as pg:  # один контейнер на прогон
+              eng = create_engine(pg.get_connection_url())
+              Base.metadata.create_all(eng)  # или alembic upgrade head
+              yield eng
+              eng.dispose()
+
+      @pytest.fixture
+      def session(engine):
+          with engine.connect() as conn:
+              outer = conn.begin()  # внешняя транзакция теста
+              s = Session(bind=conn, join_transaction_mode="create_savepoint")
+              yield s  # commit() в коде закроет только SAVEPOINT
+              s.close()
+              outer.rollback()  # все изменения теста исчезают
+    lang: python
+  - p: "- Контейнер поднимается один раз на сессию (testcontainers или сервис `postgres` в CI), миграции применяются один раз.\n- Каждый тест живёт во внешней транзакции, откат стоит миллисекунды против `TRUNCATE` всех таблиц. `join_transaction_mode=\"create_savepoint\"` (SQLAlchemy 2.0) превращает `commit()` тестируемого кода в освобождение SAVEPOINT, так что внешняя транзакция остаётся.\n- В Django то же делает `TestCase`: тест в транзакции и откат; `TransactionTestCase` очищает таблицы и нужен, когда проверяют саму транзакционность.\n- С `pytest-xdist` каждый воркер получает свою базу: имя строят из фикстуры `worker_id` (`test_gw0`, `test_gw1`), pytest-django делает это сам."
+  - warning: "Откат транзакции не спасает, когда код открывает своё соединение (фоновый поток, второй engine, Celery-воркер в eager-режиме с другой сессией), проверяет блокировки или видимость между транзакциями: изменения из «тестовой» транзакции снаружи не видны. Такие тесты переводят на очистку таблиц. И помните, что колбэки `on_commit` при откате не вызываются: в Django для них есть `captureOnCommitCallbacks`."
+  - warning: "Мок внешнего API тоже может врать: тест зелёный, а партнёр давно поменял формат ответа. Мокайте на уровне HTTP (respx для httpx, responses для requests) с реалистичными записанными ответами, а соответствие контракту проверяйте отдельными тестами против песочницы партнёра."
+  - info: "Уточняющие вопросы: как изолировать тесты, если код делает `commit()` (SAVEPOINT, `join_transaction_mode`); почему не SQLite in-memory для скорости; как распараллелить тесты с одной БД (база на воркер xdist); как тестировать миграции (прогон `upgrade` и `downgrade` на пустой базе в CI); чем fake-репозиторий лучше мока сессии."
+sources:
+  - https://docs.sqlalchemy.org/en/20/orm/session_transaction.html#joining-a-session-into-an-external-transaction-such-as-for-test-suites
+  - https://docs.djangoproject.com/en/stable/topics/testing/tools/#testcase
+  - https://docs.pytest.org/en/stable/how-to/fixtures.html
+  - https://docs.python.org/3/library/sqlite3.html

@@ -9,6 +9,7 @@ from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
 from app.schemas.study import (
+    ActivityResponse,
     DailyGoalRequest,
     NoteRequest,
     NoteResponse,
@@ -73,6 +74,19 @@ async def get_my_history(question_id: UUID, current_user: CurrentActiveUser, ses
 )
 async def get_my_streak(current_user: CurrentActiveUser, session: SessionDep):
     return await study.get_streak(session, current_user)
+
+
+@router.get(
+    "/me/activity",
+    response_model=ActivityResponse,
+    description=(
+        "Аналитика для профиля: оценки по дням за 26 недель, итоги за всё время "
+        "и средний балл ИИ-проверок (день — по Москве)"
+    ),
+    dependencies=[_read_questions],
+)
+async def get_my_activity(current_user: CurrentActiveUser, session: SessionDep):
+    return await study.get_activity(session, current_user)
 
 
 @router.put(

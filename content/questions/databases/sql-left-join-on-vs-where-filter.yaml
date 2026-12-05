@@ -73,3 +73,50 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/queries-table-expressions.html#QUERIES-FROM
 - https://www.postgresql.org/docs/15/sql-expressions.html#SYNTAX-AGGREGATES
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int REFERENCES customers (id),
+      status      text
+    );
+  columns: [name, paid_orders]
+  starter: |
+    -- Каждый клиент и число его оплаченных заказов (status = 'paid'),
+    -- включая 0 у клиентов без оплаченных заказов. По строке на клиента
+    -- (имена могут совпадать). Порядок строк не важен.
+    SELECT c.name, count(o.id) AS paid_orders
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id
+    WHERE o.status = 'paid'
+    GROUP BY c.id, c.name;
+  solution: |
+    SELECT c.name, count(o.id) AS paid_orders
+    FROM customers c
+    LEFT JOIN orders o ON o.customer_id = c.id AND o.status = 'paid'
+    GROUP BY c.id, c.name;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'Анна'), (2, 'Борис'), (3, 'Вера');
+      INSERT INTO orders VALUES
+        (1, 1, 'paid'), (2, 1, 'cancelled'), (3, 2, 'cancelled'), (4, 1, 'paid');
+    expected: [[Анна, 2], [Борис, 0], [Вера, 0]]
+  - setup: ''
+    expected: []
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Анна'), (2, 'Борис');
+    expected: [[Анна, 0], [Борис, 0]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Анна'), (2, 'Анна');
+      INSERT INTO orders VALUES (1, 1, 'paid'), (2, 2, NULL), (3, 2, 'refunded');
+    expected: [[Анна, 1], [Анна, 0]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Анна');
+      INSERT INTO orders VALUES (1, NULL, 'paid'), (2, 1, 'new');
+    expected: [[Анна, 0]]

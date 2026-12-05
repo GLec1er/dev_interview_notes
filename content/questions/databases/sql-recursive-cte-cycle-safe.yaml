@@ -92,3 +92,66 @@ answer:
     - Что даёт SEARCH BREADTH FIRST BY? Столбец для сортировки результата в порядке обхода в ширину; на сам перебор он не влияет.
 sources:
 - https://www.postgresql.org/docs/15/queries.html
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE edges (
+      src text NOT NULL,
+      dst text NOT NULL,
+      PRIMARY KEY (src, dst)
+    );
+  columns: [route, hops, shortest]
+  starter: |
+    -- Все маршруты из 'A' в 'D' без повторного посещения вершин (в т. ч. без возврата в A).
+    -- route — вершины через '->' ('A->B->D'), hops — число рёбер,
+    -- shortest — true, если hops минимален среди всех маршрутов (кратчайших может быть несколько).
+    -- Нет маршрутов — пустой результат. Порядок строк не важен.
+    WITH RECURSIVE paths(node, path) AS (
+      SELECT dst, ARRAY['A', dst] FROM edges WHERE src = 'A'
+      UNION ALL
+      SELECT e.dst, p.path || e.dst
+      FROM paths p JOIN edges e ON e.src = p.node
+      WHERE cardinality(p.path) < 5
+    )
+    SELECT array_to_string(path, '->') AS route,
+           cardinality(path) - 1 AS hops,
+           cardinality(path) - 1 = min(cardinality(path) - 1) OVER () AS shortest
+    FROM paths
+    WHERE node = 'D';
+  solution: |
+    WITH RECURSIVE paths(node, path) AS (
+      SELECT dst, ARRAY['A', dst] FROM edges WHERE src = 'A' AND dst <> 'A'
+      UNION ALL
+      SELECT e.dst, p.path || e.dst
+      FROM paths p JOIN edges e ON e.src = p.node
+      WHERE NOT (e.dst = ANY (p.path))
+        AND p.node <> 'D'
+    )
+    SELECT array_to_string(path, '->') AS route,
+           cardinality(path) - 1 AS hops,
+           cardinality(path) - 1 = min(cardinality(path) - 1) OVER () AS shortest
+    FROM paths
+    WHERE node = 'D';
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO edges VALUES ('A', 'B'), ('B', 'C'), ('C', 'B'), ('B', 'D'), ('C', 'D'), ('A', 'C');
+    expected:
+    - [A->B->D, 2, true]
+    - [A->C->D, 2, true]
+    - [A->B->C->D, 3, false]
+    - [A->C->B->D, 3, false]
+  - setup: |
+      INSERT INTO edges VALUES ('A', 'D'), ('A', 'B'), ('B', 'A'), ('B', 'D');
+    expected: [[A->D, 1, true], [A->B->D, 2, false]]
+  - setup: |
+      INSERT INTO edges VALUES ('A', 'B'), ('B', 'D'), ('D', 'A'), ('D', 'C'), ('C', 'D');
+    expected: [[A->B->D, 2, true]]
+  - setup: |
+      INSERT INTO edges VALUES ('A', 'B'), ('B', 'C'), ('C', 'E'), ('E', 'D'), ('A', 'E');
+    expected: [[A->E->D, 2, true], [A->B->C->E->D, 4, false]]
+  - setup: |
+      INSERT INTO edges VALUES ('A', 'B'), ('B', 'A'), ('C', 'D');
+    expected: []
+  - setup: ''
+    expected: []

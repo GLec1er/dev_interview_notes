@@ -63,3 +63,51 @@ sources:
 - https://www.postgresql.org/docs/15/queries.html
 - https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-NOTIN
 - https://www.postgresql.org/docs/15/functions-subquery.html#FUNCTIONS-SUBQUERY-EXISTS
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE customers (
+      id   int PRIMARY KEY,
+      name text NOT NULL,
+      city text
+    );
+    CREATE TABLE orders (
+      id          int PRIMARY KEY,
+      customer_id int REFERENCES customers (id),
+      amount      numeric,
+      created_at  date
+    );
+  columns: [id, name]
+  starter: |
+    -- Клиенты (id, name), у которых нет ни одного заказа.
+    -- В orders бывают заказы без клиента (customer_id IS NULL).
+    -- Порядок строк не важен.
+    SELECT c.id, c.name
+    FROM customers c
+    WHERE c.id NOT IN (SELECT customer_id FROM orders);
+  solution: |
+    SELECT c.id, c.name
+    FROM customers c
+    WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id);
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва'), (4, 'Света', NULL);
+      INSERT INTO orders VALUES
+        (1, 1, 500, '2024-01-05'), (2, 2, 700, '2024-02-03'), (3, 3, 100, '2024-02-15'), (4, NULL, 900, '2024-03-01');
+    expected: [[4, Света]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань'), (3, 'Пётр', 'Москва');
+      INSERT INTO orders VALUES (1, 1, 500, '2024-01-05'), (2, 1, 300, '2024-01-06');
+    expected: [[2, Ольга], [3, Пётр]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань');
+      INSERT INTO orders VALUES (1, NULL, 500, '2024-01-05');
+    expected: [[1, Иван], [2, Ольга]]
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва'), (2, 'Ольга', 'Казань');
+      INSERT INTO orders VALUES (1, 1, 500, '2024-01-05'), (2, 2, 300, '2024-01-06'), (3, NULL, 10, NULL);
+    expected: []
+  - setup: |
+      INSERT INTO customers VALUES (1, 'Иван', 'Москва');
+    expected: [[1, Иван]]

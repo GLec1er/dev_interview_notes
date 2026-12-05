@@ -1,0 +1,124 @@
+slug: python-celery-acks-late
+title: "Что гарантирует acks_late в Celery и при чём здесь visibility timeout?"
+category: python
+difficulty: hard
+companies: []
+question:
+  - p: "Чем отличается ранний и поздний ack в Celery? Какие гарантии доставки даёт `acks_late=True`, и почему с Redis-брокером задача может выполниться дважды, даже если воркер не падал?"
+hints:
+  - "Воркер взял сообщение и умер посреди выполнения. От чего зависит, узнает ли об этом брокер и вернёт ли сообщение в очередь?"
+  - "1. Момент подтверждения: до выполнения или после; at-most-once против at-least-once.\n2. Что происходит при падении процесса и при исключении; `task_reject_on_worker_lost`.\n3. Redis: visibility timeout, длинные задачи и задачи с ETA.\n4. Вывод: exactly-once не бывает, нужна идемпотентность."
+answer:
+  - p: "По умолчанию Celery подтверждает (ack) сообщение прямо перед выполнением задачи: если воркер упадёт посреди работы, задача потеряна — это at-most-once. С `acks_late=True` ack уходит после завершения, и упавшая задача вернётся в очередь — это at-least-once, а значит, возможны повторы. С Redis повтор случается и без падения: неподтверждённое сообщение возвращается в очередь по истечении visibility timeout (по умолчанию час), так что длинная задача или задача с ETA дальше этого срока выполнится ещё раз. Отсюда главный вывод: задачи должны быть идемпотентными."
+  - h: "Ранний и поздний ack"
+  - p: |
+      | Событие | Ранний ack | `acks_late=True` |
+      |---|---|---|
+      | Успех | ack до старта | ack после |
+      | Исключение в задаче | FAILURE | FAILURE, ack |
+      | Процесс убит (OOM, KILL) | потеря | ack, но см. ниже |
+      | Упал весь воркер | потеря | повторная доставка |
+      | Гарантия | at-most-once | at-least-once |
+  - p: "Две тонкости, которые часто путают:\n\n- `acks_late` **не** перезапускает задачу при исключении. Исключение — это нормальное завершение со статусом `FAILURE`, и сообщение подтверждается (за это отвечает `task_acks_on_failure_or_timeout`, по умолчанию `True`). Для повторов при ошибках нужны ретраи, а не поздний ack.\n- Если дочерний процесс пула убит (OOM killer, `SIGKILL`, `sys.exit()`), а сам воркер жив, Celery всё равно подтверждает сообщение и помечает задачу `WorkerLostError`. Чтобы такое сообщение вернулось в очередь, нужен `task_reject_on_worker_lost=True`. Обратная сторона: задача, которая каждый раз роняет процесс (утечка памяти на большом входе), будет крутиться бесконечно."
+  - h: "Visibility timeout в Redis"
+  - p: "У RabbitMQ неподтверждённое сообщение привязано к соединению: пока воркер жив и держит канал, сообщение у него, а при разрыве соединения брокер сразу отдаёт его другому. В Redis такого механизма нет, и транспорт Kombu эмулирует его: выданное сообщение запоминается как неподтверждённое и возвращается в очередь, если ack не пришёл за `visibility_timeout`. Брокер не знает, жив ли воркер, он видит только время."
+  - diagram: |
+      sequenceDiagram
+        participant R as Redis
+        participant A as Воркер A
+        participant B as Воркер B
+        R->>A: сообщение, t=0
+        Note over A: задача идёт 90 с
+        Note over R: VT = 60 с истёк,<br/>ack не было
+        R->>B: то же сообщение, t=60
+        B-->>R: ack
+        A-->>R: ack, t=90 (уже поздно)
+    caption: "Воркер A жив и честно работает, но брокер считает сообщение потерянным и отдаёт его B: задача выполняется дважды."
+  - p: "Ту же проблему создают задачи с `eta` и `countdown`, а значит, и ретраи с задержкой: воркер забирает такое сообщение заранее и держит его неподтверждённым до наступления срока, причём при любом режиме ack. Если `countdown` больше visibility timeout, сообщение вернётся в очередь, его заберёт другой воркер, и цикл может повториться несколько раз. Лечение: держать задержки меньше VT или увеличить VT до самой длинной задачи и ETA. Длинный VT в свою очередь означает, что задачи действительно упавшего воркера вернутся только через этот срок."
+  - h: "Симуляция на стандартной библиотеке"
+  - code: |
+      import itertools
+      from collections import deque
+
+
+      class RedisLikeBroker:
+          """Невидимое неподтверждённое сообщение возвращается через VT."""
+
+          def __init__(self, visibility_timeout):
+              self.vt = visibility_timeout
+              self.queue = deque()
+              self.unacked = {}  # delivery_tag -> (msg, deadline)
+              self.tags = itertools.count(1)
+
+          def publish(self, msg):
+              self.queue.append(msg)
+
+          def fetch(self, now):
+              for tag, (msg, deadline) in list(self.unacked.items()):
+                  if now >= deadline:  # VT истёк: вернуть в очередь
+                      del self.unacked[tag]
+                      self.queue.append(msg)
+              if not self.queue:
+                  return None
+              tag = next(self.tags)
+              self.unacked[tag] = (self.queue.popleft(), now + self.vt)
+              return tag
+
+          def ack(self, tag):
+              self.unacked.pop(tag, None)
+
+
+      def simulate(acks_late, task_time, crash_at=None, vt=60):
+          broker = RedisLikeBroker(vt)
+          broker.publish("charge order 42")
+          runs = []
+          tag_a = broker.fetch(now=0)  # воркер A взял сообщение
+          if not acks_late:
+              broker.ack(tag_a)  # ранний ack: до выполнения
+          for t in range(10, 200, 10):
+              if crash_at is None and t == task_time:
+                  runs.append(f"A@{t}")
+                  broker.ack(tag_a)
+              tag_b = broker.fetch(now=t)  # воркер B опрашивает очередь
+              if tag_b:
+                  runs.append(f"B@{t}")
+                  broker.ack(tag_b)
+          return runs
+
+
+      print("ранний ack, A упал:     ", simulate(False, 30, crash_at=20))
+      print("поздний ack, A упал:    ", simulate(True, 30, crash_at=20))
+      print("поздний ack, задача 90с:", simulate(True, 90))
+      print("поздний ack, задача 30с:", simulate(True, 30))
+    lang: python
+    runnable: true
+    expect: |
+      ранний ack, A упал:      []
+      поздний ack, A упал:     ['B@60']
+      поздний ack, задача 90с: ['B@60', 'A@90']
+      поздний ack, задача 30с: ['A@30']
+  - p: "Ранний ack теряет задачу при падении, поздний её спасает, но задача дольше VT выполняется дважды, хотя никто не падал."
+  - h: "Prefetch"
+  - p: "Воркер забирает сообщения заранее: до `worker_prefetch_multiplier × concurrency` штук (множитель по умолчанию 4). С ранним ack часть из них подтверждена ещё до старта и пропадёт при падении; с поздним ack они висят неподтверждёнными и тоже подпадают под visibility timeout. Для длинных задач обычная настройка — поздний ack и множитель 1: каждый процесс держит только ту задачу, которую выполняет, и короткие задачи не застревают за длинной в чужом буфере."
+  - code: |
+      app.conf.update(
+          task_acks_late=True,
+          task_reject_on_worker_lost=True,  # вернуть задачу, если процесс убит
+          worker_prefetch_multiplier=1,
+          broker_transport_options={"visibility_timeout": 4 * 3600},
+          result_backend_transport_options={"visibility_timeout": 4 * 3600},
+      )
+
+
+      @app.task(acks_late=True)  # можно включать точечно для задачи
+      def charge_order(order_id):
+          ...
+    lang: python
+  - warning: "Поздний ack без идемпотентности хуже раннего: вместо редкой потери вы получите двойное списание денег или два письма клиенту. Включая `acks_late`, сразу делайте задачу безопасной к повтору: ключ идемпотентности, `INSERT ... ON CONFLICT DO NOTHING`, проверка статуса перед действием. Exactly-once доставку брокер не даёт; «ровно один раз» получается только как at-least-once плюс идемпотентная обработка."
+  - warning: "Если несколько приложений делят один Redis с разными `visibility_timeout`, действует наименьший. В RabbitMQ похожая ловушка — `consumer_timeout` (в свежих версиях 30 минут): если сообщение не подтверждено дольше, брокер закрывает канал, и задачи с далёким ETA или очень длинные задачи с поздним ack начинают сыпать ошибками `PRECONDITION_FAILED`."
+  - info: "Уточняющие вопросы: перезапустится ли задача с `acks_late`, если в ней упало исключение (нет); что вернёт задачу при OOM дочернего процесса (`task_reject_on_worker_lost`); почему задача с `countdown=7200` в Redis выполнилась трижды; как сочетать поздний ack и prefetch; что такое exactly-once и почему его заменяют идемпотентностью."
+sources:
+  - https://docs.celeryq.dev/en/stable/userguide/tasks.html
+  - https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html
+  - https://docs.celeryq.dev/en/stable/userguide/optimizing.html
+  - https://docs.celeryq.dev/en/stable/userguide/configuration.html

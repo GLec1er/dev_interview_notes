@@ -84,3 +84,65 @@ answer:
 sources:
 - https://www.postgresql.org/docs/15/datatype-datetime.html#DATATYPE-TIMEZONES
 - https://www.postgresql.org/docs/15/functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT
+practice:
+  lang: sql
+  schema: |
+    CREATE TABLE e (
+      id int PRIMARY KEY,
+      at timestamptz NOT NULL
+    );
+  columns: [zone, day, events]
+  starter: |
+    -- Число событий по календарным датам в двух зонах:
+    --   zone = 'utc' — даты в UTC; zone = 'ny' — местные даты America/New_York.
+    -- По строке на каждую пару (зона, дата), где есть события; events — их число.
+    -- Результат не должен зависеть от настройки TimeZone сессии. Порядок строк не важен.
+    SELECT 'utc' AS zone, at::date AS day, count(*) AS events
+    FROM e GROUP BY 1, 2
+    UNION ALL
+    SELECT 'ny', at::date, count(*)
+    FROM e GROUP BY 1, 2;
+  solution: |
+    SELECT 'utc' AS zone, (at AT TIME ZONE 'UTC')::date AS day, count(*) AS events
+    FROM e GROUP BY 1, 2
+    UNION ALL
+    SELECT 'ny', (at AT TIME ZONE 'America/New_York')::date, count(*)
+    FROM e GROUP BY 1, 2;
+  cases:
+  - example: true
+    setup: |
+      INSERT INTO e VALUES
+        (1, '2026-11-01 04:30+00'), (2, '2026-11-01 06:30+00'),
+        (3, '2026-11-02 03:00+00'), (4, '2026-11-02 12:00+00');
+    expected:
+    - [utc, '2026-11-01', 2]
+    - [utc, '2026-11-02', 2]
+    - [ny, '2026-11-01', 3]
+    - [ny, '2026-11-02', 1]
+  - setup: |
+      INSERT INTO e VALUES
+        (1, '2026-03-08 04:30+00'), (2, '2026-03-08 07:30+00'),
+        (3, '2026-03-09 03:59+00'), (4, '2026-03-09 04:00+00');
+    expected:
+    - [utc, '2026-03-08', 2]
+    - [utc, '2026-03-09', 2]
+    - [ny, '2026-03-07', 1]
+    - [ny, '2026-03-08', 2]
+    - [ny, '2026-03-09', 1]
+  - setup: |
+      INSERT INTO e VALUES
+        (1, '2026-12-31 23:00+00'), (2, '2027-01-01 04:59+00'), (3, '2027-01-01 05:00+00');
+    expected:
+    - [utc, '2026-12-31', 1]
+    - [utc, '2027-01-01', 2]
+    - [ny, '2026-12-31', 2]
+    - [ny, '2027-01-01', 1]
+  - setup: |
+      INSERT INTO e VALUES (1, '2026-11-01 23:30-05'), (2, '2026-07-01 03:59:59+00');
+    expected:
+    - [utc, '2026-11-02', 1]
+    - [utc, '2026-07-01', 1]
+    - [ny, '2026-11-01', 1]
+    - [ny, '2026-06-30', 1]
+  - setup: ''
+    expected: []

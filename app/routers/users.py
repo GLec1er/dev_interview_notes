@@ -1,16 +1,27 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Form, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
 from app.core.authorizer import require_access
 from app.core.configs import settings
+from app.core.errors import ForbiddenError, NotFoundError
 from app.db.database import SessionDep
-from app.db.models.auth import Feedback, UserRole
+from app.db.models.auth import Feedback, UserAvatar, UserRole
 from app.schemas.feedback import (
     MESSAGE_MAX_LENGTH,
+    PAGE_MAX_LENGTH,
     SUBJECT_MAX_LENGTH,
     FeedbackResponse,
     FeedbackType,
@@ -86,6 +97,30 @@ async def get_user(user_id: UUID, service: UserServiceDep):
     return UserAdminBase.model_validate(await service.get_user(user_id))
 
 
+@router.get(
+    "/{user_id}/avatar",
+    response_class=Response,
+    responses={200: {"content": {"image/webp": {}, "image/jpeg": {}, "image/png": {}}}},
+    description="Фото профиля: своё — любому пользователю, чужое — только админу",
+)
+async def get_avatar(user_id: UUID, current_user: CurrentActiveUser, session: SessionDep):
+    if user_id != current_user.id and not current_user.is_admin:
+        raise ForbiddenError("Нет доступа к чужому фото")
+    avatar = await session.get(UserAvatar, user_id)
+    if avatar is None:
+        raise NotFoundError("Фото не загружено")
+    return Response(
+        content=avatar.content,
+        media_type=avatar.content_type,
+        headers={
+            # Ссылка меняется (?v=) при каждой загрузке, поэтому кэшируем надолго
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
 @router.put(
     "/{user_id}",
     response_model=UserAdminBase,
@@ -157,26 +192,33 @@ async def send_feedback(
     session: SessionDep,
     background_tasks: BackgroundTasks,
     feedback_type: FeedbackType = Form(...),
-    subject: str = Form("пусто", max_length=SUBJECT_MAX_LENGTH),
+    subject: str = Form("", max_length=SUBJECT_MAX_LENGTH),
     message: str = Form("пусто", max_length=MESSAGE_MAX_LENGTH),
+    rating: int | None = Form(None, ge=1, le=5),
+    page: str | None = Form(None, max_length=PAGE_MAX_LENGTH),
 ):
     """Принять отзыв: сохранить в БД и отправить письмо в фоновой задаче.
 
     Args:
-        subject: Тема отзыва (до 200 символов)
+        subject: Тема отзыва (до 200 символов); пустая — берётся начало сообщения
         message: Сообщение отзыва (до 5000 символов)
         feedback_type: Тип отзыва (bug report, feature request и т.д.)
+        rating: Оценка сервиса 1..5 (необязательно)
+        page: Путь страницы, с которой открыта форма (необязательно)
 
     Returns:
         202 и сообщение о принятии; сбой SMTP логируется, отзыв остаётся в таблице feedback
     """
     from app.services.feedback import feedback_service
 
+    subject = " ".join(subject.split()) or feedback_subject(message)
     feedback = Feedback(
         user_id=current_user.id,
         feedback_type=feedback_type.value,
         subject=subject,
         message=message,
+        rating=rating,
+        page=page or None,
     )
     session.add(feedback)
     await session.flush()
@@ -186,7 +228,25 @@ async def send_feedback(
         current_user.first_name,
         current_user.email,
         subject,
-        message,
+        feedback_email_body(message, rating, page),
         feedback_type.value,
     )
     return FeedbackResponse()
+
+
+def feedback_subject(message: str, limit: int = 60) -> str:
+    """Тема по умолчанию — начало сообщения: форма не заставляет придумывать заголовок."""
+    text = " ".join(message.split())
+    if len(text) <= limit:
+        return text or "Без темы"
+    return text[:limit].rsplit(" ", 1)[0].rstrip(",.;:—-") + "…"
+
+
+def feedback_email_body(message: str, rating: int | None, page: str | None) -> str:
+    """Текст письма: сообщение и строка контекста (оценка, страница), если они есть."""
+    extra = []
+    if rating is not None:
+        extra.append(f"Оценка сервиса: {rating}/5")
+    if page:
+        extra.append(f"Страница: {page}")
+    return f"{message}\n\n— {' · '.join(extra)}" if extra else message

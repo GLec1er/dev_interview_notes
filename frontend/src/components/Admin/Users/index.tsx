@@ -49,9 +49,11 @@ import { plural } from '../../../utils/difficulty';
 import { ConfirmDialog, EmptyState, SearchInput, getInitials } from '../../ui';
 import { SectionHeader, StatusChip } from '../common';
 import { UserDialog, type UserFormData } from './UserDialog';
+import { relativeTime } from '../relativeTime';
+import { avatarSrc } from '../../../utils/avatar';
+
 // Карточка — отдельный чанк: открывается по клику, а чанк админки ограничен size-limit
 const UserDetailsDrawer = lazy(() => import('./UserDetailsDrawer').then((m) => ({ default: m.UserDetailsDrawer })));
-import { relativeTime } from '../relativeTime';
 
 const COLUMNS = 6;
 
@@ -290,7 +292,7 @@ export const AdminUsers: React.FC = () => {
         <TableCell sx={{ minWidth: 260 }}>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
             <Avatar
-              src={user.avatar_url}
+              src={avatarSrc(user.avatar_url)}
               alt=""
               sx={{ width: 32, height: 32, backgroundColor: c.accentSoft, color: c.accent }}
             >
