@@ -346,7 +346,11 @@ class PracticeTask(Strict):
         if all(c.example for c in self.cases):
             raise ValueError("кроме примеров нужны дополнительные тесты (краевые случаи)")
         try:
-            size = len(json.dumps([c.model_dump() for c in self.cases], ensure_ascii=False, allow_nan=False))
+            size = len(
+                json.dumps(
+                    [c.model_dump() for c in self.cases], ensure_ascii=False, allow_nan=False
+                )
+            )
         except (TypeError, ValueError) as e:
             raise ValueError(f"тесты должны быть JSON-значениями: {e}") from e
         if size > PRACTICE_MAX_JSON:
@@ -374,7 +378,11 @@ class PracticeTask(Strict):
                 "starter": self.starter.rstrip("\n") + "\n",
                 "compare": self.compare,
                 "cases": [
-                    {"args": c.args, "expected": c.expected, **({"example": True} if c.example else {})}
+                    {
+                        "args": c.args,
+                        "expected": c.expected,
+                        **({"example": True} if c.example else {}),
+                    }
                     for c in self.cases
                 ],
             },

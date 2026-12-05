@@ -14,9 +14,7 @@ from pathlib import Path
 
 from app.content.loader import Content, QuestionEntry
 
-HARNESS_PATH = (
-    Path(__file__).resolve().parents[2] / "frontend/src/components/practice/harness.py"
-)
+HARNESS_PATH = Path(__file__).resolve().parents[2] / "frontend/src/components/practice/harness.py"
 QUESTION_TIMEOUT = 30
 # В браузере Pyodide медленнее CPython в 2–3 раза, а тайм-аут теста там 4 с: эталону хватает запаса
 CASE_BUDGET_MS = 800

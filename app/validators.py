@@ -71,7 +71,11 @@ def _validate_practice(data: Any) -> None:
     if not isinstance(cases, list) or not cases:
         raise ValueError("Practice-блок должен содержать непустой data.cases")
     for case in cases:
-        if not isinstance(case, dict) or not isinstance(case.get("args"), list) or "expected" not in case:
+        if (
+            not isinstance(case, dict)
+            or not isinstance(case.get("args"), list)
+            or "expected" not in case
+        ):
             raise ValueError("Каждый тест practice-блока должен содержать args (список) и expected")
 
 

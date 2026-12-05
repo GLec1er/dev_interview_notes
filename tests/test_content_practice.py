@@ -103,7 +103,9 @@ def test_ci_check_passes_for_correct_tests_and_catches_wrong_ones(tmp_path):
 
 def test_ci_check_rejects_starter_that_passes(tmp_path):
     root = make_catalog(tmp_path)
-    passing = PRACTICE.replace("        pass\n", "        return [0, 1] if nums[0] != 3 or nums[1] == 3 else [1, 2]\n")
+    passing = PRACTICE.replace(
+        "        pass\n", "        return [0, 1] if nums[0] != 3 or nums[1] == 3 else [1, 2]\n"
+    )
     add_practice(root, passing)
     errors = check_question(gil(load_content(root)))
     assert any("заготовка проходит все тесты" in e for e in errors)

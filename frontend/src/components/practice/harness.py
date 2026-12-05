@@ -64,7 +64,7 @@ def _same(a, b, tol):
             return math.isclose(a, b, rel_tol=tol, abs_tol=tol)
         return a == b
     if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(_same(x, y, tol) for x, y in zip(a, b))
+        return len(a) == len(b) and all(_same(x, y, tol) for x, y in zip(a, b, strict=True))
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_same(a[k], b[k], tol) for k in a)
     return type(a) is type(b) and a == b
@@ -134,7 +134,9 @@ def run_case(args_json, expected_json, mode="exact"):
     """Один тест: вызывает функцию решения с аргументами. Возвращает JSON {ok, got, error, stdout, ms}."""
     func = _solution.get("func")
     if func is None:
-        return json.dumps({"ok": False, "got": None, "error": "Решение не загружено", "stdout": "", "ms": 0})
+        return json.dumps(
+            {"ok": False, "got": None, "error": "Решение не загружено", "stdout": "", "ms": 0}
+        )
     args = json.loads(args_json)
     expected = json.loads(expected_json)
     out = _Capped()
@@ -147,7 +149,13 @@ def run_case(args_json, expected_json, mode="exact"):
             raise
         ms = round((time.perf_counter() - started) * 1000)
         return json.dumps(
-            {"ok": False, "got": None, "error": _error_text(exc), "stdout": out.getvalue(), "ms": ms}
+            {
+                "ok": False,
+                "got": None,
+                "error": _error_text(exc),
+                "stdout": out.getvalue(),
+                "ms": ms,
+            }
         )
     ms = round((time.perf_counter() - started) * 1000)
     try:
