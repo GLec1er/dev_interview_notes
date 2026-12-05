@@ -19,7 +19,10 @@ export const questionCompletionService = {
     return response.data;
   },
 
-  async setMastery(questionId: string, level: MasteryLevel | null): Promise<{ question_id: string; level: MasteryLevel | null }> {
+  async setMastery(
+    questionId: string,
+    level: MasteryLevel | null,
+  ): Promise<{ question_id: string; level: MasteryLevel | null; next_review_at?: string | null }> {
     const response = await api.put(`/questions/${questionId}/mastery`, { level });
     return response.data;
   },
@@ -41,6 +44,10 @@ export const questionCompletionService = {
     total_hard: number;
     hard_completed: number;
     overall_percentage: number;
+    /** Готовность, %: оценки с учётом забывания после срока повторения. */
+    readiness?: number;
+    /** Сколько вопросов пора повторить сегодня. */
+    due_count?: number;
   }> {
     const response = await api.get('/questions/completion/stats');
     return response.data;
@@ -55,6 +62,8 @@ export const questionCompletionService = {
       failed_count?: number;
       total_count: number;
       percentage: number;
+      readiness?: number;
+      due_count?: number;
     }>;
   }> {
     const response = await api.get('/questions/completion/stats-by-category');

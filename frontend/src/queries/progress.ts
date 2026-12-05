@@ -9,7 +9,7 @@ import { reactFavorite, reactMastery } from '../components/ui/bitReactions';
 import type { MasteryLevel, MyProgress } from '../types';
 import { keys } from './keys';
 
-const EMPTY: MyProgress = { completed_ids: [], partial_ids: [], failed_ids: [], favorite_ids: [] };
+const EMPTY: MyProgress = { completed_ids: [], partial_ids: [], failed_ids: [], due_ids: [], favorite_ids: [] };
 
 /** Один запрос вместо проверки каждого вопроса: идентификаторы пройденных и избранных. */
 export const useProgress = () => {
@@ -23,11 +23,14 @@ export const useProgress = () => {
   const completed = new Set(data.completed_ids);
   const partial = new Set(data.partial_ids ?? []);
   const failed = new Set(data.failed_ids ?? []);
+  const due = new Set(data.due_ids ?? []);
   return {
     ...query,
     completed,
     partial,
     failed,
+    /** Пора повторить сегодня. */
+    due,
     favorites: new Set(data.favorite_ids),
     /** Степень знания вопроса или null, если отметки нет. */
     levelOf: (id: string): MasteryLevel | null =>
@@ -45,6 +48,9 @@ const withLevel = (data: MyProgress | undefined, id: string, level: MasteryLevel
     const rest = (base[field] ?? []).filter((x) => x !== id);
     next[field] = lvl === level ? [...rest, id] : rest;
   }
+  // Любая новая оценка (или снятая отметка) убирает вопрос из «На сегодня»: следующий срок — в будущем.
+  // Та же оценка до срока на сервере ничего не меняет, но такой вопрос и не был в due_ids.
+  next.due_ids = (base.due_ids ?? []).filter((x) => x !== id);
   return next;
 };
 
@@ -164,7 +170,7 @@ export const useToggleFavorite = () =>
     reactFavorite,
   );
 
-/** Сводка прохождения (всего/пройдено, по сложности). */
+/** Сводка прохождения (всего/пройдено, по сложности), готовность и число вопросов «На сегодня». */
 export const useCompletionStats = () => {
   const { isAuthenticated } = useAuth();
   return useQuery({

@@ -40,7 +40,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `DELETE` | `/companies/{company_id}` | Admin | Удаление компании |
 | `GET` | `/companies/{company_id}/questions` | Authenticated | Получение вопросов компании с пагинацией |
 | `POST` | `/questions/{question_id}/complete` | Authenticated | Отметить вопрос как выполненный |
-| `PUT` | `/questions/{question_id}/mastery` | Authenticated | Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Идемпотентно. |
+| `PUT` | `/questions/{question_id}/mastery` | Authenticated | Степень знания вопроса: passed — прошёл (полный ответ), partial — частично, failed — не прошёл, null — снять отметку. Назначает следующее повторение (next_review_at). Та же оценка до срока ничего не меняет — идемпотентно. |
 | `DELETE` | `/questions/{question_id}/complete` | Authenticated | Снять отметку выполнения с вопроса |
 | `GET` | `/questions/{question_id}/is-completed` | Authenticated | Проверить, выполнен ли вопрос пользователем |
 | `GET` | `/questions/completion/stats` | Authenticated | Получить статистику выполнения вопросов |

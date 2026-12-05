@@ -31,5 +31,6 @@ async def get_my_progress(current_user: CurrentActiveUser, session: SessionDep):
         completed_ids=ids["passed"],
         partial_ids=ids["partial"],
         failed_ids=ids["failed"],
+        due_ids=ids["due"],
         favorite_ids=ids["favorite"],
     )

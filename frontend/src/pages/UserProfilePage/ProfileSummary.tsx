@@ -1,3 +1,4 @@
+import { Link as RouterLink } from 'react-router-dom';
 import { Avatar, Box, Chip, Divider, LinearProgress, Skeleton, Stack, Typography } from '@mui/material';
 import type { User } from '../../types';
 import { getInitials } from '../../components/ui';
@@ -45,7 +46,9 @@ const ProgressRow = ({ label, done, total, color, dot, strong }: ProgressRowProp
   );
 };
 
-const DIFFICULTY_KEYS: Record<Difficulty, { done: keyof CompletionStats; total: keyof CompletionStats }> = {
+type CountKey = 'easy_completed' | 'total_easy' | 'medium_completed' | 'total_medium' | 'hard_completed' | 'total_hard';
+
+const DIFFICULTY_KEYS: Record<Difficulty, { done: CountKey & keyof CompletionStats; total: CountKey & keyof CompletionStats }> = {
   easy: { done: 'easy_completed', total: 'total_easy' },
   medium: { done: 'medium_completed', total: 'total_medium' },
   hard: { done: 'hard_completed', total: 'total_hard' },
@@ -106,7 +109,7 @@ export const ProfileSummary = ({ user, stats, status }: ProfileSummaryProps) => 
         </Typography>
         {stats && (
           <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-            {stats.overall_percentage.toFixed(1)}%
+            готовность {(stats.readiness ?? 0).toFixed(1)}%
           </Typography>
         )}
       </Stack>
@@ -131,6 +134,16 @@ export const ProfileSummary = ({ user, stats, status }: ProfileSummaryProps) => 
           {(stats.total_partial > 0 || stats.total_failed > 0) && (
             <Typography variant="caption" color="text.secondary" sx={{ mt: '-8px !important' }}>
               Засчитаны только вопросы с отметкой «Прошёл». Частично: {stats.total_partial}, не прошёл: {stats.total_failed}
+            </Typography>
+          )}
+          {(stats.due_count ?? 0) > 0 && (
+            <Typography
+              component={RouterLink}
+              to="/questions?status=due"
+              variant="caption"
+              sx={{ mt: '-8px !important', color: c.accent, fontWeight: 600, textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+            >
+              Пора повторить сегодня: {stats.due_count} →
             </Typography>
           )}
           {DIFFICULTIES.map((d) => (

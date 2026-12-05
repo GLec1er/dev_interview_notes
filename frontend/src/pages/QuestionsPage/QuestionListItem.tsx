@@ -1,5 +1,5 @@
 import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
-import { Star, StarBorder } from '@mui/icons-material';
+import { EventRepeatRounded, Star, StarBorder } from '@mui/icons-material';
 import { Link as RouterLink } from 'react-router-dom';
 import { useProgress, useSetMastery, useToggleFavorite } from '../../queries/progress';
 import { MasteryIconButton } from '../../components/ui/Mastery';
@@ -21,11 +21,12 @@ export const QuestionListItem = ({ question, categoryName, currentUserId }: Ques
   const { c, mode } = useTokens();
   const masteryColor = useMasteryColor();
   const difficultyColors = getDifficultyColors(question.difficulty, mode);
-  const { levelOf, favorites, isSuccess } = useProgress();
+  const { levelOf, favorites, due, isSuccess } = useProgress();
   const setMastery = useSetMastery();
   const toggleFavorite = useToggleFavorite();
   const level = isSuccess ? levelOf(question.id) : null;
   const isFavorite = favorites.has(question.id);
+  const isDue = isSuccess && due.has(question.id);
 
   const isOwnQuestion = Boolean(question.user_id) && question.user_id === currentUserId;
   const companies = (question.companies ?? []).map((company) => company.name);
@@ -90,6 +91,12 @@ export const QuestionListItem = ({ question, categoryName, currentUserId }: Ques
           <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'currentColor' }} />
           {getDifficultyLabel(question.difficulty)}
         </Box>
+        {isDue && (
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, color: c.accent, fontWeight: 600 }}>
+            <EventRepeatRounded sx={{ fontSize: 13 }} />
+            Пора повторить
+          </Box>
+        )}
         {categoryName && <span>{categoryName}</span>}
         {isOwnQuestion && <span>Мой вопрос</span>}
         {shown.length > 0 && (
@@ -146,6 +153,7 @@ export const QuestionListItem = ({ question, categoryName, currentUserId }: Ques
         </Tooltip>
         <MasteryIconButton
           level={level}
+          due={isDue}
           disabled={!isSuccess}
           onSelect={(next) => setMastery.mutate({ id: question.id, level: next }, { onError: (err) => console.error('Failed to set mastery:', err) })}
         />

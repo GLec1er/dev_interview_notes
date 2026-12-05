@@ -14,7 +14,7 @@ export interface QuestionListFilters {
   categoryId?: string;
   isCompleted?: boolean;
   /** Степень знания: new — без отметки, review — частично или не прошёл, passed — прошёл */
-  progress?: 'new' | 'review' | 'passed';
+  progress?: 'new' | 'review' | 'passed' | 'due';
   sortBy?: string;
   sortDir?: string;
   /** Админка: показывать и неопубликованные */

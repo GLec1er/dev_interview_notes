@@ -44,6 +44,8 @@ interface QuestionRowProps {
   question: Question;
   showCategory: boolean;
   level: MasteryLevel | null;
+  /** Пора повторить: та же оценка засчитывается как повторение. */
+  due?: boolean;
   score: number | undefined;
   favorite: boolean;
   statusDisabled: boolean;
@@ -55,6 +57,7 @@ export const QuestionRow = ({
   question,
   showCategory,
   level,
+  due = false,
   score,
   favorite,
   statusDisabled,
@@ -148,7 +151,7 @@ export const QuestionRow = ({
         </Tooltip>
       </Box>
       <Box sx={{ gridArea: 'status', justifySelf: 'center' }}>
-        <MasteryIconButton size={36} level={level} disabled={statusDisabled} onSelect={onLevel} />
+        <MasteryIconButton size={36} level={level} due={due} disabled={statusDisabled} onSelect={onLevel} />
       </Box>
     </Box>
   );

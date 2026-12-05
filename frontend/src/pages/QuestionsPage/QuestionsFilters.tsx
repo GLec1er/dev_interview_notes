@@ -93,8 +93,9 @@ export const StatusFilter = ({ value, onChange }: { value: Status; onChange: (va
       onChange={onChange}
       options={[
         { value: '', label: 'Все' },
+        { value: 'due', label: 'На сегодня', color: c.accent },
         { value: 'new', label: 'Не начаты', color: c.textSubtle },
-        { value: 'review', label: 'Повторить', color: c.warning },
+        { value: 'review', label: 'Слабые', color: c.warning },
         { value: 'done', label: 'Знаю', color: c.success },
       ]}
     />

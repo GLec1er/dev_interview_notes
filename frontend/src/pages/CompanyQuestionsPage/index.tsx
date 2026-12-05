@@ -413,6 +413,7 @@ export const CompanyQuestionsPage = () => {
                 question={question}
                 showCategory={!commonCategory}
                 level={levelOf(question.id)}
+                due={progress.due.has(question.id)}
                 score={scoreOf(session?.results[question.id])}
                 favorite={favorites.has(question.id)}
                 statusDisabled={Boolean(pendingIds[question.id]) || !progressReady}

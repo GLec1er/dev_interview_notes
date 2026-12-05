@@ -11,6 +11,8 @@ import type { MasteryLevel } from '../../types';
 
 export interface QuestionActionsProps {
   level: MasteryLevel | null;
+  /** Пора повторить: та же оценка засчитывается как повторение. */
+  due: boolean;
   completionLoading: boolean;
   onSetLevel: (level: MasteryLevel | null) => void;
   isBookmarked: boolean;
@@ -28,6 +30,7 @@ const useActionStyles = () => {
 
 export const DesktopActions = ({
   level,
+  due,
   completionLoading,
   onSetLevel,
   isBookmarked,
@@ -40,7 +43,7 @@ export const DesktopActions = ({
 
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ display: { xs: 'none', md: 'flex', lg: 'none' }, mt: 3 }}>
-      <MasteryButton level={level} onSelect={onSetLevel} disabled={completionLoading} loading={completionLoading} />
+      <MasteryButton level={level} due={due} onSelect={onSetLevel} disabled={completionLoading} loading={completionLoading} />
       <Button
         variant="outlined"
         onClick={onToggleBookmark}
@@ -66,6 +69,7 @@ export const DesktopActions = ({
 /** Липкая панель внизу колонки: остаётся у нижнего края экрана, а в конце страницы встаёт перед футером. */
 export const MobileActionBar = ({
   level,
+  due,
   completionLoading,
   onSetLevel,
   isBookmarked,
@@ -98,6 +102,7 @@ export const MobileActionBar = ({
     >
       <MasteryButton
         level={level}
+        due={due}
         onSelect={onSetLevel}
         disabled={completionLoading}
         loading={completionLoading}

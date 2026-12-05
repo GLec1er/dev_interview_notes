@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +25,9 @@ class MasteryRequest(BaseModel):
 class MasteryResponse(BaseModel):
     question_id: UUID
     level: MasteryLevel | None
+    next_review_at: datetime | None = Field(
+        default=None, description="Когда вопрос снова пора повторить (null — отметки нет)"
+    )
 
 
 class CompletionStatsResponse(BaseModel):
@@ -40,6 +44,10 @@ class CompletionStatsResponse(BaseModel):
     total_hard: int
     hard_completed: int
     overall_percentage: float
+    readiness: float = Field(
+        default=0.0, description="Готовность, %: оценки с учётом забывания после срока повторения"
+    )
+    due_count: int = Field(default=0, description="Вопросов, которые пора повторить сегодня")
 
 
 class CategoryCompletionStats(BaseModel):
@@ -52,6 +60,8 @@ class CategoryCompletionStats(BaseModel):
     failed_count: int = 0
     total_count: int
     percentage: float
+    readiness: float = 0.0
+    due_count: int = 0
 
 
 class CategoryCompletionStatsListResponse(BaseModel):

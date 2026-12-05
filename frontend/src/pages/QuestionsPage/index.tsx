@@ -42,7 +42,7 @@ import { CreateQuestionDialog } from './CreateQuestionDialog';
 
 const QUESTION_FORMS: [string, string, string] = ['вопрос', 'вопроса', 'вопросов'];
 const SECTION_FORMS: [string, string, string] = ['разделе', 'разделах', 'разделах'];
-const STATUS_LABELS: Record<Exclude<Status, ''>, string> = { new: 'Не начаты', review: 'Повторить', done: 'Знаю', todo: 'Не пройдены' };
+const STATUS_LABELS: Record<Exclude<Status, ''>, string> = { due: 'На сегодня', new: 'Не начаты', review: 'Слабые', done: 'Знаю', todo: 'Не пройдены' };
 
 /** Поле ввода в фокусе — горячие клавиши страницы не перехватываем. */
 const isTyping = (el: Element | null) =>
@@ -135,12 +135,29 @@ export const QuestionsPage = () => {
   const statsQuery = useCompletionStats();
   const categoryStatsQuery = useCategoryStats();
   const overall: MasterySummary | null = statsQuery.data
-    ? { total: statsQuery.data.total ?? 0, passed: statsQuery.data.total_completed ?? 0, partial: statsQuery.data.total_partial ?? 0, failed: statsQuery.data.total_failed ?? 0 }
+    ? {
+        total: statsQuery.data.total ?? 0,
+        passed: statsQuery.data.total_completed ?? 0,
+        partial: statsQuery.data.total_partial ?? 0,
+        failed: statsQuery.data.total_failed ?? 0,
+        readiness: statsQuery.data.readiness ?? 0,
+        due: statsQuery.data.due_count ?? 0,
+      }
     : null;
   const byCategory = useMemo(() => {
     if (!categoryStatsQuery.data) return null;
     return new Map<string, MasterySummary>(
-      categoryStatsQuery.data.map((s) => [s.category_id, { total: s.total_count, passed: s.completed_count, partial: s.partial_count ?? 0, failed: s.failed_count ?? 0 }]),
+      categoryStatsQuery.data.map((s) => [
+        s.category_id,
+        {
+          total: s.total_count,
+          passed: s.completed_count,
+          partial: s.partial_count ?? 0,
+          failed: s.failed_count ?? 0,
+          readiness: s.readiness ?? 0,
+          due: s.due_count ?? 0,
+        },
+      ]),
     );
   }, [categoryStatsQuery.data]);
   const scopeSummary = categoryId ? (byCategory?.get(categoryId) ?? null) : overall;
@@ -158,9 +175,15 @@ export const QuestionsPage = () => {
   const listFilters = { ...baseFilters, ...statusFilter(status) };
   const list = useQuestionList({ ...listFilters, page, limit }, !waitingForCategory);
 
-  // «Следующий вопрос»: первый неизученный (или из «Повторить» / «Не начаты») при тех же фильтрах.
+  // «Следующий вопрос»: сначала то, что пора повторить сегодня, потом первый неизученный
+  // (или из выбранного статуса) при тех же фильтрах.
   const showNext = status !== 'done';
-  const nextFilters = status === 'new' || status === 'review' ? listFilters : { ...baseFilters, isCompleted: false };
+  const nextIsDue = status === 'due' || (status === '' && (scopeSummary?.due ?? 0) > 0);
+  const nextFilters = nextIsDue
+    ? { ...baseFilters, progress: 'due' as const }
+    : status === 'new' || status === 'review'
+      ? listFilters
+      : { ...baseFilters, isCompleted: false };
   const nextQuery = useQuestionList({ ...nextFilters, page: 1, limit: 1 }, !waitingForCategory && showNext);
   const nextQuestion = showNext ? (nextQuery.data?.items[0] ?? null) : null;
   const nextLoading = waitingForCategory || (showNext && (nextQuery.isPending || nextQuery.isPlaceholderData));
@@ -199,7 +222,12 @@ export const QuestionsPage = () => {
   const handleStatusChange = (value: Status) => {
     if (value !== status) {
       const review = scopeSummary ? scopeSummary.partial + scopeSummary.failed : 0;
-      say(statusLine(value, scopeSummary && { passed: scopeSummary.passed, review, fresh: Math.max(0, scopeSummary.total - scopeSummary.passed - review) }));
+      say(
+        statusLine(
+          value,
+          scopeSummary && { passed: scopeSummary.passed, review, due: scopeSummary.due, fresh: Math.max(0, scopeSummary.total - scopeSummary.passed - review) },
+        ),
+      );
     }
     update({ status: value });
   };
@@ -275,6 +303,14 @@ export const QuestionsPage = () => {
     }
 
     if (!isLoading && visibleQuestions.length === 0) {
+      if (status === 'due' && !state.q && !difficulty)
+        return (
+          <EmptyState
+            icon={<QuizOutlined />}
+            title="На сегодня всё"
+            description="Вопросы вернутся сюда в день повторения: «Не прошёл» — завтра, «Частично» — через 3 дня, «Прошёл» — через 7, 21, 60 дней."
+          />
+        );
       if (status === 'review' && !state.q && !difficulty)
         return <EmptyState icon={<QuizOutlined />} title="Повторять нечего" description="Вопросы с отметкой «Частично» или «Не прошёл» появятся здесь." />;
       return hasAnyFilter ? (
@@ -367,6 +403,7 @@ export const QuestionsPage = () => {
             next={nextQuestion}
             nextLoading={nextLoading}
             showNext={showNext}
+            nextIsDue={nextIsDue}
             onRandom={() => void handleRandom()}
             randomDisabled={isLoading || total === 0}
             randomLoading={randomLoading}
