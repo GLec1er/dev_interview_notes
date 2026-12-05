@@ -1,4 +1,5 @@
-import type { Compensation, JobFilters, MatchProfile, MobilityStatus, Region, RoleGroup, Stage, Workplace } from '../../types/jobs';
+import type { Palette } from '../../theme/tokens';
+import type { Compensation, JobFilters, JobListItem, MatchProfile, MobilityStatus, Region, RoleGroup, ScorePart, Stage, Workplace } from '../../types/jobs';
 
 export const REGIONS: { value: Region; label: string }[] = [
   { value: 'eu', label: 'Европа' },
@@ -162,3 +163,128 @@ const plural = (n: number, one: string, few: string, many: string) => {
 };
 export const vacancies = (n: number) => plural(n, 'вакансия', 'вакансии', 'вакансий');
 export const countries = (n: number) => plural(n, 'страна', 'страны', 'стран');
+
+/** Флаг страны из кода ISO: два «региональных» символа Unicode. */
+export const flag = (code: string) => String.fromCodePoint(...[...code.toUpperCase()].map((ch) => 0x1f1a5 + ch.charCodeAt(0)));
+
+/** Монограмма компании: «Kraken Technologies» → «KT», «Sber» → «S». */
+export const monogram = (name: string) => {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  return (words.length === 1 ? words[0][0] : words[0][0] + words[1][0]).toUpperCase();
+};
+
+/** Стабильный оттенок из названия компании: одна компания — один цвет в ленте и на странице. */
+export const companyHue = (name: string) => {
+  let h = 7;
+  for (const ch of name.toLowerCase()) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 3600;
+  return Math.round(h / 10);
+};
+
+/** Цвета компании для текущей темы: заливка монограммы, мягкий фон шапки, цвет текста-акцента. */
+export const companyColors = (name: string, mode: 'light' | 'dark') => {
+  const h = companyHue(name);
+  return {
+    fill: `linear-gradient(135deg, hsl(${h} 62% 50%), hsl(${(h + 28) % 360} 58% 38%))`,
+    soft: mode === 'dark' ? `hsla(${h}, 70%, 55%, 0.16)` : `hsla(${h}, 70%, 50%, 0.10)`,
+    ink: mode === 'dark' ? `hsl(${h} 75% 74%)` : `hsl(${h} 60% 32%)`,
+  };
+};
+
+export type DescBlock = { kind: 'heading' | 'para'; text: string } | { kind: 'list'; items: string[] };
+
+// Заголовки, которые Workday склеивает с текстом в одну строку
+const INLINE_HEADINGS = [
+  'About the Team',
+  'About the Role',
+  'About You',
+  'About Us',
+  "What You'll Do",
+  'What You Will Do',
+  "What You'll Bring",
+  'Responsibilities',
+  'Key Responsibilities',
+  'Basic Qualifications',
+  'Minimum Qualifications',
+  'Preferred Qualifications',
+  'Other Qualifications',
+  'Qualifications',
+  'Requirements',
+  'Benefits',
+  'Обязанности',
+  'Требования',
+  'Условия',
+  'Мы предлагаем',
+];
+const INLINE_RE = new RegExp(`\\s(${INLINE_HEADINGS.map((h) => h.replace(/'/g, "['’]")).join('|')}):?\\s+(?=[A-ZА-ЯЁ])`, 'g');
+const BULLET_RE = /^\s*(?:[-–•*·▪●]|\d{1,2}[.)])\s+/;
+
+const isHeading = (line: string) => {
+  const t = line.trim();
+  if (t.length < 3 || t.length > 70 || /[.!?;,]$/.test(t.replace(/:$/, ''))) return false;
+  const letters = t.replace(/[^\p{L}]/gu, '');
+  if (letters.length >= 3 && letters === letters.toUpperCase()) return true;
+  return t.endsWith(':') && t.split(/\s+/).length <= 7;
+};
+
+/** Длинный абзац без переносов режем по 3 предложения — так его можно читать. */
+const chunkSentences = (text: string): string[] => {
+  if (text.length < 600) return [text];
+  const sentences = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [text];
+  const out: string[] = [];
+  for (let i = 0; i < sentences.length; i += 3) out.push(sentences.slice(i, i + 3).join('').trim());
+  return out.filter(Boolean);
+};
+
+/**
+ * Описание вакансии → заголовки, абзацы и списки. Источники отдают текст по-разному:
+ * Ashby — с переносами и «- », Sber — пункты через « * » в одной строке, Workday — всё одной строкой.
+ */
+export const descriptionBlocks = (raw: string): DescBlock[] => {
+  let text = raw.replace(/\r\n?/g, '\n').trim();
+  if (!text) return [];
+  if (!text.includes('\n')) text = text.replace(INLINE_RE, (_, h: string) => `\n\n${h}:\n`);
+  const blocks: DescBlock[] = [];
+  let list: string[] | null = null;
+  const flush = () => {
+    if (list?.length) blocks.push({ kind: 'list', items: list });
+    list = null;
+  };
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    // «* пункт * пункт * пункт» — список в одной строке
+    if (/^[*•·]\s/.test(line) && / [*•·] /.test(line)) {
+      flush();
+      blocks.push({ kind: 'list', items: line.slice(1).split(/\s[*•·]\s/).map((s) => s.trim()).filter(Boolean) });
+      continue;
+    }
+    if (BULLET_RE.test(line)) {
+      (list ??= []).push(line.replace(BULLET_RE, ''));
+      continue;
+    }
+    flush();
+    if (isHeading(line)) blocks.push({ kind: 'heading', text: line.replace(/:$/, '') });
+    else for (const p of chunkSentences(line)) blocks.push({ kind: 'para', text: p });
+  }
+  flush();
+  return blocks;
+};
+
+/** «🇺🇸 США, 🇩🇪 Германия, ещё 3». */
+export const countriesLine = (codes: string[], max = 4) => {
+  const shown = codes.slice(0, max).map((code) => `${flag(code)} ${countryName(code)}`);
+  if (codes.length > max) shown.push(`ещё ${codes.length - max}`);
+  return shown.join(', ');
+};
+
+/** Слагаемые score; если их нет (старые вакансии) — совпавшие слова без баллов. */
+export const scoreParts = (job: Pick<JobListItem, 'score_parts' | 'matched'>): ScorePart[] =>
+  job.score_parts.length ? job.score_parts : job.matched.map((label) => ({ label, points: 0 }));
+
+/** Цвет оценки: от 50 — зелёный, от 30 — акцент, ниже — приглушённый. */
+export const scoreColor = (score: number, c: Palette) => (score >= 50 ? c.success : score >= 30 ? c.accent : c.textMuted);
+
+/** Цвет совпадения с резюме: от 60% — зелёный, от 35% — акцент, ниже — предупреждение. */
+export const matchColor = (percent: number | null, c: Palette) =>
+  percent == null ? c.textSubtle : percent >= 60 ? c.success : percent >= 35 ? c.accent : c.warning;
