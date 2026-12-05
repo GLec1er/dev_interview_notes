@@ -61,6 +61,7 @@ class CategoryCompletionStats(BaseModel):
 
     category_id: str
     category_name: str
+    category_slug: str | None = None
     completed_count: int
     partial_count: int = 0
     failed_count: int = 0

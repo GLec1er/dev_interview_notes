@@ -495,6 +495,103 @@
         "title": "AccessOut",
         "type": "object"
       },
+      "ActivityDay": {
+        "properties": {
+          "count": {
+            "description": "Разных вопросов, оценённых в этот день",
+            "title": "Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "integer"
+          },
+          "passed": {
+            "description": "Из них с оценкой «Прошёл»",
+            "title": "Passed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "count",
+          "passed",
+          "partial",
+          "failed"
+        ],
+        "title": "ActivityDay",
+        "type": "object"
+      },
+      "ActivityResponse": {
+        "description": "Аналитика занятий для профиля. День — по Москве.",
+        "properties": {
+          "active_days": {
+            "description": "Дней с хотя бы одной оценкой за всё время",
+            "title": "Active Days",
+            "type": "integer"
+          },
+          "ai_avg_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Средний балл ИИ-проверок (0..10)",
+            "title": "Ai Avg Score"
+          },
+          "ai_reviews": {
+            "description": "Завершённых ИИ-проверок с баллом",
+            "title": "Ai Reviews",
+            "type": "integer"
+          },
+          "days": {
+            "description": "Последние 182 дня, от старых к сегодняшнему",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "member_since": {
+            "format": "date",
+            "title": "Member Since",
+            "type": "string"
+          },
+          "rated_questions": {
+            "description": "Разных вопросов, оценённых хотя бы раз",
+            "title": "Rated Questions",
+            "type": "integer"
+          },
+          "total_attempts": {
+            "description": "Всего оценок за всё время",
+            "title": "Total Attempts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "total_attempts",
+          "rated_questions",
+          "active_days",
+          "ai_reviews",
+          "ai_avg_score",
+          "member_since"
+        ],
+        "title": "ActivityResponse",
+        "type": "object"
+      },
       "AdminPaymentOut": {
         "properties": {
           "amount_minor": {
@@ -894,8 +991,33 @@
             "title": "Message",
             "type": "string"
           },
+          "page": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
           "subject": {
-            "default": "пусто",
+            "default": "",
             "maxLength": 200,
             "title": "Subject",
             "type": "string"
@@ -905,6 +1027,20 @@
           "feedback_type"
         ],
         "title": "Body_send_feedback_api_v1_users_feedback_post",
+        "type": "object"
+      },
+      "Body_upload_avatar_api_v1_auth_me_avatar_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_avatar_api_v1_auth_me_avatar_put",
         "type": "object"
       },
       "CategoryCompletionStats": {
@@ -917,6 +1053,17 @@
           "category_name": {
             "title": "Category Name",
             "type": "string"
+          },
+          "category_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Slug"
           },
           "completed_count": {
             "title": "Completed Count",
@@ -1944,6 +2091,7 @@
         "enum": [
           "suggestion",
           "bug",
+          "content",
           "general"
         ],
         "title": "FeedbackType",
@@ -6192,6 +6340,78 @@
         ]
       }
     },
+    "/api/v1/auth/me/avatar": {
+      "delete": {
+        "description": "Удаляет загруженное фото и очищает avatar_url — показываются инициалы",
+        "operationId": "delete_avatar_api_v1_auth_me_avatar_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Удалить фото профиля",
+        "tags": [
+          "Authentication"
+        ]
+      },
+      "put": {
+        "description": "JPEG, PNG или WebP до 256 КБ (тип определяется по содержимому). Клиент заранее ужимает фото до 320×320. avatar_url начинает указывать на загруженный файл",
+        "operationId": "upload_avatar_api_v1_auth_me_avatar_put",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_avatar_api_v1_auth_me_avatar_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Загрузить фото профиля",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "description": "Выдает новый access токен на основе refresh токена",
@@ -7276,6 +7496,33 @@
         "summary": "Get My Access",
         "tags": [
           "Billing"
+        ]
+      }
+    },
+    "/api/v1/me/activity": {
+      "get": {
+        "description": "Аналитика для профиля: оценки по дням за 26 недель, итоги за всё время и средний балл ИИ-проверок (день — по Москве)",
+        "operationId": "get_my_activity_api_v1_me_activity_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Activity",
+        "tags": [
+          "Study"
         ]
       }
     },
@@ -10349,6 +10596,53 @@
           }
         ],
         "summary": "Update User",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/avatar": {
+      "get": {
+        "description": "Фото профиля: своё — любому пользователю, чужое — только админу",
+        "operationId": "get_avatar_api_v1_users__user_id__avatar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Avatar",
         "tags": [
           "Users"
         ]

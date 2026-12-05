@@ -32,7 +32,7 @@ export const ProfileCard = ({ title, action, children, sx }: ProfileCardProps) =
       ]}
     >
       {(title || action) && (
-        <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2} sx={{ mb: 2 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap sx={{ mb: 2, flexWrap: 'wrap', columnGap: 2, rowGap: 1 }}>
           {title && (
             <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600 }}>
               {title}

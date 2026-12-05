@@ -658,6 +658,27 @@ export interface StudyStreak {
   days: { date: string; count: number }[];
 }
 
+/** День аналитики профиля (GET /me/activity). */
+export interface ActivityDay {
+  date: string;
+  /** Разных вопросов, оценённых в этот день. */
+  count: number;
+  passed: number;
+  partial: number;
+  failed: number;
+}
+
+/** Аналитика занятий для профиля: 182 дня по Москве и итоги за всё время. */
+export interface StudyActivity {
+  days: ActivityDay[];
+  total_attempts: number;
+  rated_questions: number;
+  active_days: number;
+  ai_reviews: number;
+  ai_avg_score: number | null;
+  member_since: string;
+}
+
 /** Одна засчитанная оценка вопроса (GET /questions/{id}/history). */
 export interface QuestionAttempt {
   level: MasteryLevel;
