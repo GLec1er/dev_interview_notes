@@ -1,9 +1,10 @@
 import { Box, Button, Container, Stack, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
-import { ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
+import { AccountTreeOutlined, ArrowForward as ArrowForwardIcon } from '@mui/icons-material';
 import { fonts, useTokens, wideFrame } from '../../theme/tokens';
 import { plural } from '../../utils/difficulty';
 import type { HomeData } from '../../services/homeService';
+import { SD_CHAPTERS } from '../SystemDesignPage/chapters';
 import { PythonDemo } from './PythonDemo';
 
 interface HeroSectionProps {
@@ -43,22 +44,39 @@ export const HeroSection = ({ isAuthenticated, stats }: HeroSectionProps) => {
               </Box>
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 3, maxWidth: '42ch', fontSize: { xs: '1rem', lg: '1.15rem' }, lineHeight: 1.6 }}>
-              Разбирайте задачи по Python, SQL и алгоритмам. Тренируйтесь на вопросах компаний и сохраняйте прогресс.
+              Вопросы с реальных собеседований, режим интервью с оценкой ИИ, роадмапы, симулятор System Design
+              и подбор вакансий — вся подготовка в одном месте.
             </Typography>
-            <Button
-              component={RouterLink}
-              to={isAuthenticated ? '/questions' : '/register'}
-              variant="contained"
-              size="large"
-              endIcon={<ArrowForwardIcon />}
-              sx={{
-                mt: 3.5, px: 2.5, bgcolor: '#9a421f', color: '#fff',
-                boxShadow: '0 6px 16px #9a421f42',
-                '&:hover': { bgcolor: '#7f351a', borderColor: '#7f351a' },
-              }}
-            >
-              {isAuthenticated ? 'К вопросам' : 'Начать подготовку'}
-            </Button>
+            <Stack direction="row" useFlexGap sx={{ mt: 3.5, gap: 1.25, flexWrap: 'wrap' }}>
+              <Button
+                component={RouterLink}
+                to={isAuthenticated ? '/questions' : '/register'}
+                variant="contained"
+                size="large"
+                endIcon={<ArrowForwardIcon />}
+                sx={{
+                  px: 2.5, bgcolor: '#9a421f', color: '#fff',
+                  boxShadow: '0 6px 16px #9a421f42',
+                  '&:hover': { bgcolor: '#7f351a', borderColor: '#7f351a' },
+                }}
+              >
+                {isAuthenticated ? 'К вопросам' : 'Начать подготовку'}
+              </Button>
+              {/* Симулятор открыт гостям — самый короткий путь «пощупать» продукт без регистрации */}
+              <Button
+                component={RouterLink}
+                to="/system-design"
+                variant="outlined"
+                size="large"
+                startIcon={<AccountTreeOutlined />}
+                sx={{
+                  px: 2, color: c.text, borderColor: c.borderStrong, bgcolor: dark ? '#ffffff08' : '#ffffffaa',
+                  '&:hover': { borderColor: c.accent, bgcolor: c.accentSoft },
+                }}
+              >
+                System Design
+              </Button>
+            </Stack>
             <Stack
               direction="row"
               useFlexGap
@@ -79,6 +97,10 @@ export const HeroSection = ({ isAuthenticated, stats }: HeroSectionProps) => {
                   {plural(stats.companies_with_questions_count, ['компания', 'компании', 'компаний'])} с вопросами
                 </Box>
               )}
+              <Box component="span">
+                <Box component="strong" sx={{ color: c.text }}>{SD_CHAPTERS.length}</Box>{' '}
+                {plural(SD_CHAPTERS.length, ['глава', 'главы', 'глав'])} System Design
+              </Box>
             </Stack>
           </Box>
 
