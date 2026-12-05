@@ -10,15 +10,6 @@ from app.db.models.question import Roadmap, RoadmapItem
 from app.db.models.roadmap_link_mark import RoadmapLinkMark
 
 
-async def done_links(session: AsyncSession, user: User) -> list[str]:
-    rows = await session.scalars(
-        select(RoadmapLinkMark.link)
-        .where(RoadmapLinkMark.user_id == user.id)
-        .order_by(RoadmapLinkMark.link)
-    )
-    return list(rows)
-
-
 async def set_link_mark(session: AsyncSession, user: User, link: str, done: bool) -> None:
     """Поставить или снять отметку; ставить можно только ссылку шага активного роадмапа."""
     if done:

@@ -35,7 +35,7 @@ async def get_my_progress(current_user: CurrentActiveUser, session: SessionDep):
         failed_ids=ids["failed"],
         due_ids=ids["due"],
         favorite_ids=ids["favorite"],
-        done_links=await roadmap_links.done_links(session, current_user),
+        done_links=ids["links"],
     )
 
 

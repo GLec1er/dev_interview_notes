@@ -36,6 +36,7 @@ async def test_progress_is_per_user_and_empty_by_default(user_client, admin_clie
         "failed_ids": [],
         "due_ids": [],
         "favorite_ids": [],
+        "done_links": [],
     }
 
 
@@ -52,6 +53,7 @@ async def test_progress_hides_questions_that_became_invisible(user_client, sessi
         "failed_ids": [],
         "due_ids": [],
         "favorite_ids": [],
+        "done_links": [],
     }
 
 

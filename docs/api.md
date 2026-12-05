@@ -50,6 +50,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/questions/{question_id}/is-favorited` | Authenticated | Проверить, находится ли вопрос в избранном |
 | `GET` | `/questions/favorites/list` | Authenticated | Получить список избранных вопросов пользователя |
 | `GET` | `/me/progress` | Authenticated | Степень знания (прошёл/частично/не прошёл) и избранные вопросы (только видимые) |
+| `PUT` | `/me/roadmap-links` | Authenticated | Отметить шаг-ссылку роадмапа (например главу симулятора) пройденным или снять отметку |
 | `GET` | `/me/notes` | Authenticated | Личные заметки к вопросам (только по видимым вопросам), свежие сверху |
 | `PUT` | `/questions/{question_id}/note` | Authenticated | Сохранить личную заметку к вопросу; пустой текст удаляет заметку |
 | `GET` | `/questions/{question_id}/history` | Authenticated | История оценок вопроса: каждая засчитанная отметка с баллом ИИ-проверки, если оценка поставлена по её итогам |
