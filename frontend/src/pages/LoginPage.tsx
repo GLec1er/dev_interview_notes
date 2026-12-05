@@ -88,10 +88,10 @@ export const LoginPage: React.FC = () => {
           На главную
         </Button>
         <Typography variant="h4" component="h1">
-          Вход
+          С возвращением
         </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          Войдите в свой аккаунт InterviewBox
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
+          Войдите, чтобы продолжить подготовку.
         </Typography>
       </Box>
 
