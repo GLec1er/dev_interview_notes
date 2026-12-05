@@ -35,7 +35,7 @@ answer:
   - h: "Создание заказа"
   - code: |
       POST /orders
-      Idempotency-Key: 6f1c2a9e-4b7d-4c1e-9a0f-2d8e5b3c7a11
+      Idempotency-Key: a1b2c3d4-0000-4000-8000-000000000001
       Content-Type: application/json
 
       {"cart_id": "cart_81", "delivery_address_id": "addr_5", "comment": "до 18:00"}
