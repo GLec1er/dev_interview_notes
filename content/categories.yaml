@@ -23,3 +23,6 @@
 - slug: ai-coding
   name: AI coding
   description: "Работа с ИИ-помощником в небольшом репозитории: требования, патчи, тесты, проверка"
+- slug: web-apis
+  name: Web & APIs
+  description: "HTTP, проектирование REST API, GraphQL и gRPC, вебхуки, аутентификация и OAuth2, CORS, CSRF и безопасность API"

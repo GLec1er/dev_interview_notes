@@ -1,0 +1,44 @@
+slug: web-openid-connect
+title: "Чем OpenID Connect отличается от OAuth2 и зачем нужен ID token?"
+category: web-apis
+difficulty: medium
+companies: []
+question:
+  - p: "Вы делаете кнопку «Войти через Google». Почему для этого нужен OpenID Connect, а не «голый» OAuth2? Чем ID token отличается от access token, зачем `nonce`, userinfo и discovery?"
+hints:
+  - "OAuth2 отвечает на вопрос «что этому приложению разрешено». Какой вопрос задаёт сайт, когда пользователь нажимает «Войти»?"
+  - "1. OAuth2 — авторизация доступа, OIDC — слой аутентификации поверх него (`scope=openid`).\n2. ID token: для кого он, какие claims, как проверять.\n3. Access token: для API, клиент его не разбирает.\n4. `nonce`, userinfo, discovery и ошибка «логин по access-токену»."
+answer:
+  - p: "OAuth2 выдаёт клиенту access-токен, чтобы ходить в API от имени пользователя, но не говорит клиенту, **кто** этот пользователь. OpenID Connect — слой поверх OAuth2: при `scope=openid` сервер вместе с access-токеном выдаёт ID token — подписанный JWT для самого клиента (`aud` = `client_id`) с `sub`, `iss`, `exp`, `nonce` и данными о входе. Клиент проверяет ID token и по паре `iss` + `sub` узнаёт пользователя. Access-токен предназначен API, и клиент не должен делать по нему вывод о личности."
+  - h: "Два токена — два адресата"
+  - p: |
+      | | ID token | Access token |
+      |---|---|---|
+      | Для кого | клиент (`aud`=client_id) | ресурсный API |
+      | Формат | всегда JWT | любой, часто opaque |
+      | Зачем | кто вошёл и когда | доступ к API |
+      | Отправлять в API | нет | да |
+  - p: "Ключевые claims ID token: `iss` (провайдер), `sub` (стабильный id пользователя у провайдера), `aud`, `exp`, `iat`, `nonce`, `auth_time`, иногда `acr`/`amr` (как именно прошёл вход, например с MFA), а также `email`, `name`, если запрошены соответствующие scopes."
+  - diagram: |
+      sequenceDiagram
+        participant B as Браузер
+        participant C as Сайт
+        participant OP as OpenID-провайдер
+        C->>B: редирект /authorize?scope=openid email,<br/>state, nonce, code_challenge
+        B->>OP: вход
+        OP-->>B: redirect_uri?code&state
+        B->>C: code
+        C->>OP: POST /token (code, verifier)
+        OP-->>C: id_token + access_token
+        C->>C: проверить подпись по JWKS, iss, aud,<br/>exp, nonce, затем найти юзера по iss+sub
+        C-->>B: своя сессия (cookie)
+    caption: "Это тот же authorization code flow; отличие — scope openid и ID token в ответе."
+  - h: "nonce, userinfo, discovery"
+  - p: "- **`nonce`** — случайное значение, которое клиент кладёт в запрос и запоминает в сессии; провайдер копирует его в ID token. Совпадение доказывает, что токен выпущен именно для этого входа, а не подсунут из чужого (replay).\n- **UserInfo endpoint** — API провайдера, которое по access-токену отдаёт профиль. Удобно, когда в ID token не хочется класть много данных.\n- **Discovery** — документ `/.well-known/openid-configuration`: адреса `authorization_endpoint`, `token_endpoint`, `jwks_uri`, поддерживаемые алгоритмы. Библиотеке достаточно знать `issuer`, остальное она прочитает сама."
+  - warning: "Классическая уязвимость — «логин по access-токену»: мобильное приложение присылает бэкенду access-токен, бэкенд спрашивает у провайдера профиль и логинит пользователя. Но access-токен, выданный **любому другому** приложению для того же пользователя, тоже подойдёт: злонамеренное приложение, куда пользователь когда-то вошёл, сможет войти в ваш сервис под ним. Проверяйте ID token с `aud` = ваш `client_id`."
+  - warning: "Идентифицируйте пользователя по `iss` + `sub`, а не по email: email можно сменить, а у некоторых провайдеров он не подтверждён (`email_verified: false`). Привязка аккаунта по неподтверждённому email — путь к захвату чужой учётной записи."
+  - info: "Уточняющие вопросы интервьюера: что делать с ID token после входа (проверить и выбросить, дальше своя сессия); как сделать единый выход (RP-initiated logout, back-channel logout); чем OIDC отличается от SAML."
+sources:
+  - https://openid.net/specs/openid-connect-core-1_0.html
+  - https://openid.net/specs/openid-connect-discovery-1_0.html
+  - https://oauth.net/articles/authentication/

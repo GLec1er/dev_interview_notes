@@ -1,0 +1,32 @@
+slug: web-apis
+title: Web & APIs
+profession: Backend-разработчик
+description: От устройства HTTP и проектирования REST до вебхуков, OAuth2 и безопасности API.
+steps:
+  - title: Основы HTTP
+    category: web-apis
+    questions: [web-http-request-response-anatomy, web-what-happens-type-url, web-http-methods-safe-idempotent, web-http-status-codes-classes, web-401-vs-403, web-status-code-choice-task, web-http-headers-essentials]
+  - title: Производительность и кэширование HTTP
+    category: web-apis
+    questions: [web-http-versions-1-2-3, web-http-keep-alive-connection-reuse, web-http-caching-cache-control, web-http-etag-conditional-requests, web-http-content-negotiation-compression, web-http-redirects, web-http-streaming-large-responses]
+  - title: Проектирование REST API
+    category: web-apis
+    questions: [web-rest-principles, web-rest-resource-naming-nesting, web-rest-put-vs-patch, web-rest-filtering-sorting, web-pagination-offset-vs-cursor, web-rest-error-format-rfc7807, web-hateoas, web-design-orders-api-task]
+  - title: Надёжность и эволюция API
+    category: web-apis
+    questions: [web-idempotency-keys, web-retries-backoff-jitter, web-rate-limiting-429-retry-after, web-timeouts-deadlines, web-long-running-operations-202, web-api-versioning, web-backward-compatible-changes, web-openapi-contract-first]
+  - title: Протоколы и интеграции
+    category: web-apis
+    questions: [web-rest-vs-graphql-vs-grpc, web-graphql-pitfalls, web-grpc-protobuf-streaming, web-websocket-vs-sse-vs-long-polling, web-websocket-scaling, web-webhooks-design, web-webhook-hmac-verify, web-file-upload-api, web-api-gateway-reverse-proxy]
+  - title: Аутентификация и токены
+    category: web-apis
+    questions: [web-sessions-vs-tokens, web-cookies-httponly-secure-samesite, web-jwt-structure, web-jwt-signing-algorithms, web-jwt-revocation-refresh-tokens, web-api-keys]
+  - title: OAuth2 и OpenID Connect
+    category: web-apis
+    questions: [web-oauth2-authorization-code-pkce, web-oauth2-client-credentials, web-openid-connect]
+  - title: Браузерная безопасность
+    category: web-apis
+    questions: [web-cors-preflight, web-cors-misconfig-task, web-csrf, web-xss-basics]
+  - title: Уязвимости API и защита данных
+    category: web-apis
+    questions: [web-owasp-api-top10, web-bola-idor, web-mass-assignment, web-sql-injection-parametrized, web-ssrf, web-password-hashing, web-secrets-handling]
