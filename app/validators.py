@@ -56,27 +56,49 @@ def validate_content_structure(contents: list[dict[str, Any]]) -> list[dict[str,
 
 
 PRACTICE_COMPARE = ("exact", "unordered", "unordered_deep", "float")
+SQL_PRACTICE_COMPARE = ("unordered", "ordered")
 
 
 def _validate_practice(data: Any) -> None:
-    """Задача с запуском кода: функция entry, стартовый код и тесты {args, expected}."""
-    if not isinstance(data, dict) or data.get("lang") != "python":
-        raise ValueError("Practice-блок: data.lang должен быть python")
-    for key in ("entry", "starter"):
+    """Задача с запуском кода. Python: функция entry и тесты {args, expected}.
+    SQL: schema, columns и тесты {setup?, expected: строки}."""
+    lang = data.get("lang") if isinstance(data, dict) else None
+    if lang not in ("python", "sql"):
+        raise ValueError("Practice-блок: data.lang должен быть python или sql")
+    required = ("entry", "starter") if lang == "python" else ("schema_sql", "starter")
+    for key in required:
         if not isinstance(data.get(key), str) or not data[key].strip():
             raise ValueError(f"Practice-блок должен содержать data.{key}")
-    if data.get("compare", "exact") not in PRACTICE_COMPARE:
-        raise ValueError(f"Practice-блок: data.compare должен быть одним из {PRACTICE_COMPARE}")
+    allowed = PRACTICE_COMPARE if lang == "python" else SQL_PRACTICE_COMPARE
+    if data.get("compare", allowed[0]) not in allowed:
+        raise ValueError(f"Practice-блок: data.compare должен быть одним из {allowed}")
     cases = data.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("Practice-блок должен содержать непустой data.cases")
+    if lang == "python":
+        for case in cases:
+            if (
+                not isinstance(case, dict)
+                or not isinstance(case.get("args"), list)
+                or "expected" not in case
+            ):
+                raise ValueError(
+                    "Каждый тест practice-блока должен содержать args (список) и expected"
+                )
+        return
+    columns = data.get("columns")
+    if not isinstance(columns, list) or not columns or not all(isinstance(c, str) for c in columns):
+        raise ValueError("SQL practice-блок должен содержать data.columns (имена колонок)")
     for case in cases:
+        rows = case.get("expected") if isinstance(case, dict) else None
         if (
-            not isinstance(case, dict)
-            or not isinstance(case.get("args"), list)
-            or "expected" not in case
+            not isinstance(rows, list)
+            or not all(isinstance(r, list) and len(r) == len(columns) for r in rows)
+            or not isinstance(case.get("setup", ""), str)
         ):
-            raise ValueError("Каждый тест practice-блока должен содержать args (список) и expected")
+            raise ValueError(
+                "Каждый тест SQL practice-блока: setup (строка) и expected — строки по числу колонок"
+            )
 
 
 CONSTRUCTOR_KINDS = ("sequence", "schema")

@@ -21,10 +21,32 @@ const blocks: ContentBlock[] = [
 describe('practice task', () => {
   it('finds the practice block and defaults compare to exact', () => {
     const task = findPracticeTask(blocks)!;
-    expect(task.entry).toBe('two_sum');
-    expect(task.compare).toBe('exact');
+    expect(task).toMatchObject({ lang: 'python', entry: 'two_sum', compare: 'exact' });
     expect(findPracticeTask([blocks[0]])).toBeNull();
     expect(findPracticeTask([{ type: 'practice', data: { entry: 'f', starter: 'def f(): pass', cases: [] } }])).toBeNull();
+  });
+
+  it('reads an SQL task: schema, columns, unordered by default', () => {
+    const sql: ContentBlock = {
+      type: 'practice',
+      data: {
+        lang: 'sql',
+        schema_sql: 'CREATE TABLE t (x int);',
+        columns: ['x'],
+        starter: 'SELECT x FROM t;',
+        cases: [{ setup: 'INSERT INTO t VALUES (1);', expected: [[1]], example: true }, { expected: [] }],
+      },
+    };
+    expect(findPracticeTask([sql])).toEqual({
+      lang: 'sql',
+      schema: 'CREATE TABLE t (x int);',
+      columns: ['x'],
+      starter: 'SELECT x FROM t;',
+      compare: 'unordered',
+      cases: sql.data!.cases,
+    });
+    expect(findPracticeTask([{ ...sql, data: { ...sql.data, columns: [] } }])).toBeNull();
+    expect(codeReviewContext('SELECT 1', undefined, 'sql')).toBe('Запрос кандидата (тесты: код ещё не сдан):\n```sql\nSELECT 1\n```');
   });
 
   it('runs only examples on «Запустить» and all cases on «Проверить», keeping indexes', () => {

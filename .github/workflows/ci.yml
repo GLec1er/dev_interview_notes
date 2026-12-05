@@ -101,7 +101,15 @@ jobs:
           python-version: "3.12"
           cache: poetry
       - run: poetry install --no-interaction
-      - name: check, python snippets, SQL dump
+      # SQL-задачи (practice, lang: sql) проверяются на PGlite той же версии, что в браузере
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+      - run: yarn install --frozen-lockfile
+        working-directory: frontend
+      - name: check, python snippets, practice tasks, SQL dump
         run: poetry run python -m app.scripts.import_content --check --run-python --run-practice --dump-sql /tmp/sql
       - name: SQL snippets vs .expect
         run: scripts/check_sql_snippets.sh /tmp/sql

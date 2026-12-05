@@ -1,12 +1,15 @@
 """Проверка задач с запуском кода (practice) в CI: эталон проходит все тесты, заготовка — нет.
 
-Тесты прогоняет тот же харнесс, что и браузер (frontend/src/components/practice/harness.py),
-каждый вопрос — в отдельном процессе с тайм-аутом.
+Тесты прогоняет тот же харнесс, что и браузер. Python — frontend/src/components/practice/harness.py,
+каждый вопрос в отдельном процессе с тайм-аутом. SQL — sqlHarness.ts на PGlite той же версии,
+что в браузере: все задачи одним вызовом node (frontend/scripts/check-sql-practice.mjs),
+нужны node и `yarn install` в frontend/.
 """
 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -14,10 +17,16 @@ from pathlib import Path
 
 from app.content.loader import Content, QuestionEntry
 
-HARNESS_PATH = Path(__file__).resolve().parents[2] / "frontend/src/components/practice/harness.py"
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+HARNESS_PATH = FRONTEND_DIR / "src/components/practice/harness.py"
+SQL_SCRIPT = FRONTEND_DIR / "scripts/check-sql-practice.mjs"
 QUESTION_TIMEOUT = 30
+# Все SQL-задачи — один процесс node: PGlite поднимается около секунды
+SQL_TIMEOUT = 300
 # В браузере Pyodide медленнее CPython в 2–3 раза, а тайм-аут теста там 4 с: эталону хватает запаса
 CASE_BUDGET_MS = 800
+# PGlite в node и в браузере работает с той же скоростью, но телефоны медленнее
+SQL_CASE_BUDGET_MS = 500
 
 _DRIVER = """
 import json, sys
@@ -70,11 +79,93 @@ def run_cases(code: str, q: QuestionEntry) -> RunReport:
     return RunReport(None if load["ok"] else load["error"], report["cases"])
 
 
+class SqlRunError(RuntimeError):
+    """node или PGlite недоступны, либо скрипт проверки упал."""
+
+
+def run_sql(runs: list[dict]) -> list[list[dict]]:
+    """Прогоняет SQL-код на тестах в PGlite: на каждый прогон — список результатов тестов."""
+    node = shutil.which("node")
+    if node is None:
+        raise SqlRunError(
+            "нет node: SQL-задачи проверяются на PGlite (нужны node и yarn install в frontend/)"
+        )
+    try:
+        proc = subprocess.run(
+            [node, str(SQL_SCRIPT)],
+            input=json.dumps(runs, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            timeout=SQL_TIMEOUT,
+            cwd=FRONTEND_DIR,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise SqlRunError(f"проверка SQL-задач дольше {SQL_TIMEOUT} с") from e
+    if proc.returncode != 0:
+        raise SqlRunError(proc.stderr.strip()[-1500:] or f"node: код {proc.returncode}")
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _sql_run(code: str, q: QuestionEntry) -> dict:
+    task = q.practice
+    assert task is not None and task.columns is not None
+    return {
+        "schema": task.schema_sql,
+        "code": code,
+        "compare": task.compare,
+        "width": len(task.columns),
+        "cases": [{"setup": c.setup or "", "expected": c.expected} for c in task.cases],
+    }
+
+
+def _sql_errors(q: QuestionEntry, ref: list[dict], starter: list[dict]) -> list[str]:
+    task = q.practice
+    assert task is not None
+    where = f"{q.category}/{q.slug} practice"
+    errors: list[str] = []
+    for i, (case, result) in enumerate(zip(task.cases, ref, strict=True)):
+        if not result["ok"]:
+            detail = (
+                result["error"]
+                or result["note"]
+                or f"получено {json.dumps(result['rows'], ensure_ascii=False)[:300]}"
+            )
+            errors.append(
+                f"{where}: тест {i + 1}: эталон не прошёл: ожидалось "
+                f"{json.dumps(case.expected, ensure_ascii=False)[:300]}, {detail}"
+            )
+        elif result["ms"] > SQL_CASE_BUDGET_MS:
+            errors.append(
+                f"{where}: тест {i + 1}: эталон выполняется {result['ms']} мс > {SQL_CASE_BUDGET_MS} мс — уменьшите данные"
+            )
+    if all(r["ok"] for r in starter):
+        errors.append(f"{where}: заготовка проходит все тесты — тесты ничего не проверяют")
+    return errors
+
+
+def check_sql_questions(questions: list[QuestionEntry]) -> dict[str, list[str]]:
+    """Ошибки SQL-задач по slug: эталон проходит все тесты быстро, заготовка — не все."""
+    runs = []
+    for q in questions:
+        task = q.practice
+        assert task is not None and task.solution is not None
+        runs += [_sql_run(task.solution, q), _sql_run(task.starter, q)]
+    try:
+        reports = run_sql(runs)
+    except SqlRunError as e:
+        return {q.slug: [f"{q.category}/{q.slug} practice: {e}"] for q in questions}
+    return {
+        q.slug: _sql_errors(q, reports[2 * i], reports[2 * i + 1]) for i, q in enumerate(questions)
+    }
+
+
 def check_question(q: QuestionEntry) -> list[str]:
     """Ошибки practice-задачи вопроса: эталон должен пройти все тесты быстро, заготовка — не все."""
     task = q.practice
     if task is None:
         return []
+    if task.lang == "sql":
+        return check_sql_questions([q])[q.slug]
     where = f"{q.category}/{q.slug} practice"
     reference = task.reference(q.answer)
     if reference is None:
@@ -105,8 +196,10 @@ def check_question(q: QuestionEntry) -> list[str]:
 def run_practice(content: Content) -> int:
     failures = 0
     tasks = [q for q in content.questions if q.practice]
+    sql = [q for q in tasks if q.practice and q.practice.lang == "sql"]
+    sql_errors = check_sql_questions(sql) if sql else {}
     for q in tasks:
-        errors = check_question(q)
+        errors = sql_errors[q.slug] if q.slug in sql_errors else check_question(q)
         for e in errors:
             print(f"FAIL {e}")
         failures += bool(errors)

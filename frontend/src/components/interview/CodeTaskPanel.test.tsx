@@ -5,9 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../../context/ThemeContext';
 import { darkTheme } from '../../theme/muiTheme';
 import type { AIReviewStatus } from '../../types';
-import type { PracticeTask, RunOutcome } from '../practice/task';
+import { taskLang, type PracticeTask, type RunOutcome } from '../practice/task';
 import { CodeTaskPanel } from './CodeTaskPanel';
 import { GradeScale } from './GradeScale';
+import { codeQuestionLine } from './bitInterview';
 import { scoreOf, type QuestionResult } from './session';
 
 const setMastery = vi.fn();
@@ -32,6 +33,7 @@ vi.mock('../practice/runner', () => ({
     getSnapshot: () => snapshot,
     warmUp: () => Promise.resolve(),
     stop: vi.fn(),
+    preview: () => Promise.resolve([]),
     run: () => runMock(),
   }),
 }));
@@ -51,13 +53,13 @@ const aiOn = { enabled: true, daily_limit: 30, used_today: 0 } as AIReviewStatus
 const aiOff = { enabled: false, daily_limit: 0, used_today: 0 } as AIReviewStatus;
 
 let latest: QuestionResult | undefined;
-const Harness = ({ ai }: { ai: AIReviewStatus }) => {
+const Harness = ({ ai, practice = task }: { ai: AIReviewStatus; practice?: PracticeTask }) => {
   const [result, setResult] = useState<QuestionResult | undefined>();
   return (
     <>
       <CodeTaskPanel
         questionId="q1"
-        task={task}
+        task={practice}
         result={result}
         onChange={(patch) =>
           setResult((r) => {
@@ -70,16 +72,16 @@ const Harness = ({ ai }: { ai: AIReviewStatus }) => {
         answersFailed={false}
         ai={ai}
       />
-      <GradeScale result={result} aiAvailable={ai.enabled} build="with_text" kind="code" />
+      <GradeScale result={result} aiAvailable={ai.enabled} build="with_text" kind={taskLang(practice) === 'sql' ? 'sql' : 'code'} />
     </>
   );
 };
 
-const renderPanel = (ai: AIReviewStatus) =>
+const renderPanel = (ai: AIReviewStatus, practice?: PracticeTask) =>
   render(
     <ThemeProvider>
       <MuiThemeProvider theme={darkTheme}>
-        <Harness ai={ai} />
+        <Harness ai={ai} practice={practice} />
       </MuiThemeProvider>
     </ThemeProvider>,
   );
@@ -137,5 +139,31 @@ describe('CodeTaskPanel', () => {
     const [{ answer }] = reviewMutate.mock.calls[0];
     expect(answer).toMatch(/^Умножаю на два, O\(1\)\.\n\nКод кандидата \(тесты: пройдено 3 из 4\)/);
     expect(answer).toContain('return 2 * x');
+  });
+
+  it('asks for an SQL query and sends it to the AI as SQL', async () => {
+    const sqlTask: PracticeTask = {
+      lang: 'sql',
+      schema: 'CREATE TABLE t (x int);',
+      columns: ['x'],
+      starter: 'SELECT x FROM t;\n',
+      compare: 'ordered',
+      cases: [{ setup: 'INSERT INTO t VALUES (1);', expected: [[1]], example: true }, { expected: [] }, { expected: [] }, { expected: [] }],
+    };
+    runMock.mockResolvedValue(threeOfFour);
+    renderPanel(aiOn, sqlTask);
+    expect(screen.getByText('Часть 1 · Запрос')).toBeInTheDocument();
+    expect(screen.getByText('Колонки результата: x · порядок строк важен')).toBeInTheDocument();
+    expect(screen.getByText('Написать запрос, прогнать пример')).toBeInTheDocument();
+    expect(codeQuestionLine(1, 6, false, 'sql').text).toMatch(/SQL|базой/);
+    const editor = await screen.findByLabelText('Решение: SQL-запрос');
+    fireEvent.change(editor, { target: { value: 'SELECT x FROM t ORDER BY x;' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать код' }));
+    await screen.findByRole('status', { name: 'Результат кода' });
+
+    fireEvent.change(screen.getByLabelText('Ваше объяснение'), { target: { value: 'Сортирую по x.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Сдать ответ' }));
+    const [{ answer }] = reviewMutate.mock.calls[0];
+    expect(answer).toContain('Запрос кандидата (тесты: пройдено 3 из 4):\n```sql\nSELECT x FROM t ORDER BY x;\n```');
   });
 });

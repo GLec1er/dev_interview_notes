@@ -171,6 +171,14 @@ def blocks_to_text(blocks: list[dict[str, Any]] | None, limit: int) -> str:
             parts.append(f"[{kind}] {data['caption']}")
         elif kind == "constructor":
             parts.append(_constructor_text(data))
+        elif kind == "practice" and data.get("lang") == "sql":
+            parts.append(
+                "[The candidate writes a PostgreSQL query; automatic tests on several datasets grade the "
+                "result rows separately without you. The answer contains the candidate's explanation, then "
+                "their query and the test summary as context. Grade ONLY the explanation: why the query is "
+                "correct, how it handles NULLs, duplicates and empty tables, and what index or plan helps; "
+                "point out query issues the tests could miss.]"
+            )
         elif kind == "practice":
             parts.append(
                 f"[The candidate writes the Python function `{data.get('entry', '')}`; automatic tests "

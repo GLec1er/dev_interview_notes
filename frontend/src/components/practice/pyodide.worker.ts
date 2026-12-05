@@ -5,12 +5,12 @@
  */
 import { loadPyodide, type PyodideInterface } from 'pyodide';
 import harness from './harness.py?raw';
-import type { WorkerRequest, WorkerResponse } from './protocol';
+import type { PythonRequest, WorkerResponse } from './protocol';
 
 // Типы WebWorker конфликтуют с DOM в одном tsconfig: описываем только то, что используем
 const ctx = self as unknown as {
   postMessage: (msg: WorkerResponse) => void;
-  onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<PythonRequest>) => void) | null;
 };
 
 let python: Promise<PyodideInterface> | null = null;
@@ -25,7 +25,7 @@ const boot = (indexURL: string) => {
 
 const post = (msg: WorkerResponse) => ctx.postMessage(msg);
 
-ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+ctx.onmessage = async (event: MessageEvent<PythonRequest>) => {
   const msg = event.data;
   let py: PyodideInterface;
   try {
