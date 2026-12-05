@@ -31,6 +31,7 @@ from app.repositories.question import QuestionRepository
 from app.schemas.ai_review import AIReviewResponse, AIReviewStatus
 from app.schemas.ai_settings import is_header_safe_key
 from app.services.ai_settings import AIConfig, load_ai_config
+from app.services.hints import cap_score
 
 QUESTION_TEXT_LIMIT = 3000
 REFERENCE_TEXT_LIMIT = 8000
@@ -97,6 +98,11 @@ identifiers stay as they are.
 - improved_answer: a strong answer of 4-8 sentences that builds on the candidate's correct \
 points, the way it should be said aloud at an interview.
 - follow_up: one follow-up question the interviewer would ask next, aimed at the main weakness.
+
+If "hints_taken" is not empty, the candidate saw these hints before answering. Grade the \
+answer on its own merits, but give no credit for merely restating or paraphrasing the hints: \
+credit only what goes beyond them. The score cap for hints is applied separately, do not \
+lower the score yourself because hints were used.
 """
 
 _str_list = {"type": "array", "items": {"type": "string"}}
@@ -201,6 +207,7 @@ def build_payload(
     category: str | None,
     reference: str,
     answer: str,
+    hints: list[str] | None = None,
 ) -> dict[str, Any]:
     data = {
         "question": {
@@ -210,6 +217,7 @@ def build_payload(
             "topic": category or "",
         },
         "reference_answer": reference or "(no reference answer; rely on your own knowledge)",
+        "hints_taken": hints or [],
         "candidate_answer": answer,
     }
     return {
@@ -300,6 +308,7 @@ async def review_answer(
     user: User,
     question_id: UUID,
     answer: str,
+    hints: int = 0,
 ) -> AIReviewResponse:
     ai = await load_ai_config(session)
     if not ai.enabled:
@@ -321,6 +330,7 @@ async def review_answer(
         category=question.category.name if question.category else None,
         reference=blocks_to_text(answers[0].content, REFERENCE_TEXT_LIMIT) if answers else "",
         answer=answer,
+        hints=list(question.hints or [])[:hints],
     )
     row = await _reserve(session, user, question_id, ai)
 
@@ -371,7 +381,9 @@ async def review_answer(
     await _finish(session, row, status="completed", score=parsed.score, **accounting)
     clean = lambda items: [s.strip() for s in items if s.strip()]  # noqa: E731
     return AIReviewResponse(
-        score=parsed.score,
+        score=cap_score(parsed.score, hints),
+        raw_score=parsed.score,
+        hints=hints,
         summary=parsed.summary.strip(),
         strengths=clean(parsed.strengths)[:4],
         gaps=clean(parsed.gaps)[:5],

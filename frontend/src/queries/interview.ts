@@ -70,8 +70,9 @@ export const useAIReviewStatus = () =>
 export const useAIReview = () => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ questionId, answer }: { questionId: string; answer: string }): Promise<AIReview> =>
-      (await api.post<AIReview>(`/questions/${questionId}/ai-review`, { answer }, { timeout: 70_000 })).data,
+    /** hints — сколько подсказок взято: модель видит их, балл ограничен 10 / 8 / 6. */
+    mutationFn: async ({ questionId, answer, hints = 0 }: { questionId: string; answer: string; hints?: number }): Promise<AIReview> =>
+      (await api.post<AIReview>(`/questions/${questionId}/ai-review`, hints ? { answer, hints } : { answer }, { timeout: 70_000 })).data,
     onSuccess: (review) =>
       qc.setQueryData<AIReviewStatus>(keys.aiReviewStatus, (old) => (old ? { ...old, used_today: review.used_today, daily_limit: review.daily_limit } : old)),
     onError: () => void qc.invalidateQueries({ queryKey: keys.aiReviewStatus }),

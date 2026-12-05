@@ -79,6 +79,9 @@ class QuestionResponse(BaseModel):
     title: str
     slug: str
     content: list[dict[str, Any]]
+    hints: list[str] = Field(
+        default_factory=list, description="Подсказки перед эталоном: с чего зайти, план ответа"
+    )
     difficulty: DifficultyQuestionLevel
     is_published: bool
     category_id: UUID
@@ -138,6 +141,7 @@ class QuestionListItemWithContent(QuestionListItem):
     """Элемент списка с блоками вопроса (``?include=content``, режим интервью)."""
 
     content: list[dict[str, Any]]
+    hints: list[str] = Field(default_factory=list, description="Подсказки перед эталоном")
 
 
 class DifficultyFacet(BaseModel):

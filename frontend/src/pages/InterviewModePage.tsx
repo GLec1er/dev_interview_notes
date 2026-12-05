@@ -183,6 +183,7 @@ const QuestionView = ({ question, result, onChange }: QuestionViewProps) => {
           answerBlocks={card.data?.answers?.[0]?.content}
           answersLoading={card.isPending}
           answersFailed={card.isError}
+          hints={card.data?.hints ?? question.hints}
         />
       )}
     </Box>
@@ -449,6 +450,7 @@ export const InterviewFlow = ({
             aiAvailable={aiAvailable}
             build={currentPractice ? 'with_text' : (currentTask?.mode ?? false)}
             kind={currentPractice ? 'code' : currentTask?.kind}
+            hintsTotal={currentTask || currentPractice ? 0 : (currentQuestion.hints?.length ?? 0)}
           />
         </Box>
       </Box>

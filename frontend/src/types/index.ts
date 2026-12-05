@@ -38,6 +38,8 @@ export interface Question {
   title: string;
   slug: string;
   content: ContentBlock[];
+  /** Подсказки перед эталоном: [с чего зайти, план ответа]; пусто — без лестницы. */
+  hints?: string[];
   difficulty: 'easy' | 'medium' | 'hard';
   is_published: boolean;
   created_at: string;
@@ -374,7 +376,12 @@ export interface FavoritesResponse {
 }
 /** ИИ-оценка ответа на собеседовании (POST /questions/{id}/ai-review). */
 export interface AIReview {
+  /** Оценка с учётом потолка за подсказки. */
   score: number;
+  /** Оценка модели до потолка (нет в старых сессиях). */
+  raw_score?: number;
+  /** Сколько подсказок учтено. */
+  hints?: number;
   summary: string;
   strengths: string[];
   gaps: string[];

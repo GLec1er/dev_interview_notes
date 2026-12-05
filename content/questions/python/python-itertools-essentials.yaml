@@ -5,6 +5,9 @@ difficulty: medium
 companies: []
 question:
   - p: "Расскажите про основные инструменты itertools: chain, islice, groupby, product, combinations, accumulate."
+hints:
+  - "Что общего у всех функций `itertools`: строят ли они список сразу или что-то другое? Отсюда понятно, где они особенно полезны."
+  - "1. Общая идея: ленивые итераторы на C, принимают любой iterable.\n2. Склейка и срезы: `chain`, `islice`, `count`; накопление: `accumulate`.\n3. Комбинаторика: `product`, `permutations`, `combinations`, чем они отличаются.\n4. `groupby` и его ловушка с несортированными данными; новые `pairwise` и `batched`."
 answer:
   - p: "`itertools` содержит ленивые строительные блоки для итераторов, реализованные на C: они принимают любые iterable и возвращают итераторы, которые выдают значения по запросу. Самое полезное: `chain` (склейка), `islice` (срез итератора), `groupby` (группировка соседних равных ключей), `product`/`permutations`/`combinations` (комбинаторика), `accumulate` (накопление), а также `zip_longest`, `count`, `cycle`, `pairwise` (3.10+) и `batched` (3.12+)."
   - h: "Шпаргалка"

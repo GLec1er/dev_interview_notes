@@ -137,6 +137,13 @@ class QuestionAttempt(Base):
     level: Mapped[str] = mapped_column(
         String(16), nullable=False, comment="passed | partial | failed"
     )
+    hints_used: Mapped[int] = mapped_column(
+        SmallInteger,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="Сколько подсказок взято перед этой оценкой (0..2)",
+    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         server_default=func.now(),
@@ -148,6 +155,7 @@ class QuestionAttempt(Base):
         CheckConstraint(
             "level IN ('passed', 'partial', 'failed')", name="ck_question_attempts_level"
         ),
+        CheckConstraint("hints_used BETWEEN 0 AND 2", name="ck_question_attempts_hints_used"),
         Index("idx_attempts_user_question_created", "user_id", "question_id", "created_at"),
     )
 
