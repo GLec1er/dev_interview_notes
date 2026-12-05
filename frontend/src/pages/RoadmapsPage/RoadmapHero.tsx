@@ -78,6 +78,7 @@ export const RoadmapHero = ({ roadmap, steps, badges, onInterview, onOpenQuestio
         slug={roadmap.slug}
         title={roadmap.title}
         logo={false}
+        fallbackLetter={false}
         sx={{
           position: 'absolute',
           inset: 0,
