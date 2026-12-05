@@ -15,6 +15,7 @@ load_dotenv()
 from app.core.configs.ai import get_ai_settings
 from app.core.configs.app import get_app_settings
 from app.core.configs.auth import get_auth_settings
+from app.core.configs.billing import get_billing_settings
 from app.core.configs.database import get_database_settings
 from app.core.configs.email import get_email_settings
 
@@ -60,6 +61,7 @@ class Settings:
         self.auth = get_auth_settings()
         self.email = get_email_settings()
         self.ai = get_ai_settings()
+        self.billing = get_billing_settings()
         if self.is_production:
             problems = production_config_problems(self.app, self.auth, self.database, self.email)
             if problems:

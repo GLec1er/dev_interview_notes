@@ -68,6 +68,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/billing/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Payments
+         * @description Платежи, новые сверху
+         */
+        get: operations["admin_payments_api_v1_admin_billing_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Plans
+         * @description Все тарифы, включая выключенные
+         */
+        get: operations["admin_plans_api_v1_admin_billing_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/plans/{plan_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Admin Update Plan
+         * @description Изменить название, описание, цену или видимость тарифа
+         */
+        patch: operations["admin_update_plan_api_v1_admin_billing_plans__plan_code__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/billing/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Subscriptions
+         * @description Подписки, новые сверху
+         */
+        get: operations["admin_subscriptions_api_v1_admin_billing_subscriptions_get"];
+        put?: never;
+        /**
+         * Admin Grant Subscription
+         * @description Выдать подписку вручную (без оплаты) или продлить действующую на `days` дней
+         */
+        post: operations["admin_grant_subscription_api_v1_admin_billing_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/billing/subscriptions/{subscription_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Revoke Subscription
+         * @description Отозвать подписку: доступ пропадает сразу
+         */
+        post: operations["admin_revoke_subscription_api_v1_admin_billing_subscriptions__subscription_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/feature-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feature Access
+         * @description Кто видит платные разделы: off, admin, paid или all
+         */
+        get: operations["get_feature_access_api_v1_admin_feature_access_get"];
+        /**
+         * Set Feature Access
+         * @description Сменить режим доступа к разделу «Вакансии»: off — выключен, admin — только админ, paid — по подписке, all — всем вошедшим
+         */
+        put: operations["set_feature_access_api_v1_admin_feature_access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-reviews/{review_id}/follow-up": {
         parameters: {
             query?: never;
@@ -229,6 +357,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checkout
+         * @description Выставить счёт за тариф. Ответ содержит `confirmation_url` — туда нужно отправить пользователя. Повторный вызов в течение часа возвращает тот же незавершённый счёт.
+         */
+        post: operations["checkout_api_v1_billing_checkout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Payments
+         * @description Последние 50 платежей пользователя
+         */
+        get: operations["get_my_payments_api_v1_billing_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Payment
+         * @description Статус своего платежа (страница возврата после оплаты)
+         */
+        get: operations["get_my_payment_api_v1_billing_payments__payment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/payments/{payment_id}/mock-complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Mock Payment
+         * @description Только при PAYMENTS_PROVIDER=mock: завершить свой платёж на странице-заглушке так, как это сделал бы платёжный провайдер.
+         */
+        post: operations["complete_mock_payment_api_v1_billing_payments__payment_id__mock_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plans
+         * @description Тарифы. Пустой список, пока оформить подписку нельзя (раздел скрыт)
+         */
+        get: operations["get_plans_api_v1_billing_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/subscription/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Subscription
+         * @description Не продлевать подписку: доступ сохраняется до конца оплаченного периода
+         */
+        post: operations["cancel_subscription_api_v1_billing_subscription_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/subscription/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Subscription
+         * @description Вернуть продление подписки, отменённое ранее
+         */
+        post: operations["resume_subscription_api_v1_billing_subscription_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/companies/": {
         parameters: {
             query?: never;
@@ -374,6 +642,26 @@ export interface paths {
         };
         /** Get Home */
         get: operations["get_home_api_v1_home__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get My Access
+         * @description Платные функции, доступные пользователю, лимиты и текущая подписка. Фронтенд показывает разделы по `features`.
+         */
+        get: operations["get_my_access_api_v1_me_access_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1457,6 +1745,127 @@ export interface components {
             today_reviews: number;
         };
         /**
+         * AccessOut
+         * @description Что доступно текущему пользователю. Фронтенд прячет разделы по ``features``.
+         */
+        AccessOut: {
+            /**
+             * Can Purchase
+             * @description Показывать ли тарифы и оформление
+             */
+            can_purchase: boolean;
+            /** Features */
+            features: string[];
+            /**
+             * Jobs Mode
+             * @description Режим доступа (только для админа)
+             */
+            jobs_mode?: ("off" | "admin" | "paid" | "all") | null;
+            /** Limits */
+            limits: {
+                [key: string]: number;
+            };
+            subscription: components["schemas"]["SubscriptionOut"] | null;
+        };
+        /** AdminPaymentOut */
+        AdminPaymentOut: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Confirmation Url */
+            confirmation_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Paid At */
+            paid_at: string | null;
+            /** Plan Code */
+            plan_code: string;
+            /** Plan Title */
+            plan_title: string;
+            /** Provider */
+            provider: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "succeeded" | "canceled" | "refunded";
+            /** User Email */
+            user_email: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminPaymentPage */
+        AdminPaymentPage: {
+            /** Items */
+            items: components["schemas"]["AdminPaymentOut"][];
+            /** Total */
+            total: number;
+        };
+        /** AdminSubscriptionOut */
+        AdminSubscriptionOut: {
+            /** Cancel At Period End */
+            cancel_at_period_end: boolean;
+            /**
+             * Current Period End
+             * Format: date-time
+             */
+            current_period_end: string;
+            /**
+             * Current Period Start
+             * Format: date-time
+             */
+            current_period_start: string;
+            /** Granted By Email */
+            granted_by_email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Effective
+             * @description Даёт ли подписка доступ прямо сейчас
+             */
+            is_effective: boolean;
+            /** Plan Code */
+            plan_code: string;
+            /** Plan Title */
+            plan_title: string;
+            /** Provider */
+            provider: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "trialing" | "active" | "past_due" | "canceled" | "expired";
+            /** User Email */
+            user_email: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminSubscriptionPage */
+        AdminSubscriptionPage: {
+            /** Items */
+            items: components["schemas"]["AdminSubscriptionOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * AnswerCreate
          * @description Схема для создания ответа.
          */
@@ -1729,6 +2138,11 @@ export interface components {
              * @description Уникальный слаг категории
              */
             slug?: string | null;
+        };
+        /** CheckoutRequest */
+        CheckoutRequest: {
+            /** Plan Code */
+            plan_code: string;
         };
         /**
          * CompanyCreate
@@ -2092,6 +2506,24 @@ export interface components {
              */
             user_id: string;
         };
+        /** FeatureAccessOut */
+        FeatureAccessOut: {
+            /**
+             * Jobs Mode
+             * @enum {string}
+             */
+            jobs_mode: "off" | "admin" | "paid" | "all";
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /** FeatureAccessUpdate */
+        FeatureAccessUpdate: {
+            /**
+             * Jobs Mode
+             * @enum {string}
+             */
+            jobs_mode: "off" | "admin" | "paid" | "all";
+        };
         /**
          * FeedbackResponse
          * @description Schema for feedback response.
@@ -2212,6 +2644,21 @@ export interface components {
             question_minutes: number;
             /** Questions */
             questions: number;
+        };
+        /** GrantSubscriptionRequest */
+        GrantSubscriptionRequest: {
+            /**
+             * Days
+             * @description На сколько дней выдать или продлить доступ
+             */
+            days: number;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Plan Code */
+            plan_code: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2466,6 +2913,14 @@ export interface components {
              */
             verdict: "pass" | "borderline" | "fail";
         };
+        /** MockPaymentOutcome */
+        MockPaymentOutcome: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "succeeded" | "canceled";
+        };
         /** MockQuestionOut */
         MockQuestionOut: {
             /** Answered */
@@ -2596,6 +3051,75 @@ export interface components {
         NotesListResponse: {
             /** Items */
             items: components["schemas"]["NoteResponse"][];
+        };
+        /** PaymentOut */
+        PaymentOut: {
+            /** Amount Minor */
+            amount_minor: number;
+            /** Confirmation Url */
+            confirmation_url: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Paid At */
+            paid_at: string | null;
+            /** Plan Code */
+            plan_code: string;
+            /** Plan Title */
+            plan_title: string;
+            /** Provider */
+            provider: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "succeeded" | "canceled" | "refunded";
+        };
+        /** PlanOut */
+        PlanOut: {
+            /** Code */
+            code: string;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string | null;
+            /** Features */
+            features: string[];
+            /** Is Active */
+            is_active: boolean;
+            /** Limits */
+            limits: {
+                [key: string]: number;
+            };
+            /** Period Days */
+            period_days: number;
+            /**
+             * Price Minor
+             * @description Цена в копейках
+             */
+            price_minor: number;
+            /** Title */
+            title: string;
+        };
+        /** PlanUpdate */
+        PlanUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Price Minor */
+            price_minor?: number | null;
+            /** Title */
+            title?: string | null;
         };
         /**
          * ProgressResponse
@@ -3270,6 +3794,42 @@ export interface components {
              */
             date: string;
         };
+        /** SubscriptionOut */
+        SubscriptionOut: {
+            /** Cancel At Period End */
+            cancel_at_period_end: boolean;
+            /**
+             * Current Period End
+             * Format: date-time
+             */
+            current_period_end: string;
+            /**
+             * Current Period Start
+             * Format: date-time
+             */
+            current_period_start: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Effective
+             * @description Даёт ли подписка доступ прямо сейчас
+             */
+            is_effective: boolean;
+            /** Plan Code */
+            plan_code: string;
+            /** Plan Title */
+            plan_title: string;
+            /** Provider */
+            provider: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "trialing" | "active" | "past_due" | "canceled" | "expired";
+        };
         /** TopicScore */
         TopicScore: {
             /** Average */
@@ -3682,6 +4242,250 @@ export interface operations {
             };
         };
     };
+    admin_payments_api_v1_admin_billing_payments_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPaymentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_plans_api_v1_admin_billing_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"][];
+                };
+            };
+        };
+    };
+    admin_update_plan_api_v1_admin_billing_plans__plan_code__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_subscriptions_api_v1_admin_billing_subscriptions_get: {
+        parameters: {
+            query?: {
+                status?: ("trialing" | "active" | "past_due" | "canceled" | "expired") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubscriptionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_grant_subscription_api_v1_admin_billing_subscriptions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantSubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSubscriptionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_revoke_subscription_api_v1_admin_billing_subscriptions__subscription_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subscription_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+            /** @description Подписка уже не действует */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feature_access_api_v1_admin_feature_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureAccessOut"];
+                };
+            };
+        };
+    };
+    set_feature_access_api_v1_admin_feature_access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeatureAccessUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureAccessOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post: {
         parameters: {
             query?: never;
@@ -3968,6 +4772,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    checkout_api_v1_billing_checkout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Тариф не найден или оформление недоступно */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_my_payments_api_v1_billing_payments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"][];
+                };
+            };
+        };
+    };
+    get_my_payment_api_v1_billing_payments__payment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_mock_payment_api_v1_billing_payments__payment_id__mock_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MockPaymentOutcome"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Платёж уже завершён */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plans_api_v1_billing_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"][];
+                };
+            };
+        };
+    };
+    cancel_subscription_api_v1_billing_subscription_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
+                };
+            };
+        };
+    };
+    resume_subscription_api_v1_billing_subscription_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionOut"];
                 };
             };
         };
@@ -4321,6 +5318,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeResponse"];
+                };
+            };
+        };
+    };
+    get_my_access_api_v1_me_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessOut"];
                 };
             };
         };

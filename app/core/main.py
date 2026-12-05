@@ -21,6 +21,7 @@ from app.db.database import engine
 from app.routers.ai_review import router as ai_review_router
 from app.routers.answers import router as answer_router
 from app.routers.auth import router as auth_router
+from app.routers.billing import router as billing_router
 from app.routers.category import router as category_router
 from app.routers.companies import router as companies_router
 from app.routers.home import router as home_router
@@ -54,6 +55,7 @@ ROUTERS = (
     progress_router,
     study_router,
     ai_review_router,
+    billing_router,
     mock_interviews_router,
     roadmap_router,
     auth_router,
