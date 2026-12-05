@@ -325,6 +325,50 @@ export interface paths {
         patch: operations["update_company_api_v1_companies__company_id__patch"];
         trace?: never;
     };
+    "/api/v1/companies/{company_id}/mock-interviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Mock Interviews
+         * @description История собеседований пользователя по компании (последние 20)
+         */
+        get: operations["list_mock_interviews_api_v1_companies__company_id__mock_interviews_get"];
+        put?: never;
+        /**
+         * Create Mock Interview
+         * @description Начать собеседование «как в компании на грейд»: сервер подбирает вопросы (свои вопросы компании, при нехватке — похожие из банка) и лимиты времени
+         */
+        post: operations["create_mock_interview_api_v1_companies__company_id__mock_interviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/companies/{company_id}/mock-interviews/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Mock Interview
+         * @description Состав собеседования по грейду до старта: свои вопросы компании и похожие
+         */
+        get: operations["preview_mock_interview_api_v1_companies__company_id__mock_interviews_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/companies/{company_id}/questions": {
         parameters: {
             query?: never;
@@ -474,6 +518,106 @@ export interface paths {
          * @description Цель на день, сколько вопросов оценено сегодня и серия дней (день — по Москве)
          */
         get: operations["get_my_streak_api_v1_me_streak_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mock-interviews/{interview_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mock Interview
+         * @description Собеседование: план вопросов, лимиты времени и итоги по вопросам
+         */
+        get: operations["get_mock_interview_api_v1_mock_interviews__interview_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mock-interviews/{interview_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extend Mock Interview
+         * @description «Ещё 10 минут» к общему лимиту времени (не больше 30 минут сверху)
+         */
+        post: operations["extend_mock_interview_api_v1_mock_interviews__interview_id__extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mock-interviews/{interview_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Mock Interview
+         * @description Завершить собеседование и получить отчёт
+         */
+        post: operations["finish_mock_interview_api_v1_mock_interviews__interview_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mock-interviews/{interview_id}/questions/{question_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Mock Answer
+         * @description Итог по вопросу: проверка ИИ (балл сервер считает сам), балл конструктора или самооценка, время на ответ. Текст ответа не передаётся и не хранится.
+         */
+        put: operations["save_mock_answer_api_v1_mock_interviews__interview_id__questions__question_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mock-interviews/{interview_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mock Report
+         * @description Отчёт: вердикт по грейду, средний итог, слабые темы, что повторить, время
+         */
+        get: operations["get_mock_report_api_v1_mock_interviews__interview_id__report_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2104,6 +2248,15 @@ export interface components {
          * @enum {string}
          */
         FeedbackType: "suggestion" | "bug" | "content" | "general";
+        /** FollowUpBrief */
+        FollowUpBrief: {
+            /** Question */
+            question: string;
+            /** Score */
+            score: number;
+            /** Skipped */
+            skipped: boolean;
+        };
         /**
          * FollowUpRequest
          * @description Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.
@@ -2181,6 +2334,22 @@ export interface components {
              * @description Сообщение об операции
              */
             message: string;
+        };
+        /** GradePreset */
+        GradePreset: {
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "junior" | "middle" | "senior";
+            /** Minutes */
+            minutes: number;
+            /** Pass Score */
+            pass_score: number;
+            /** Question Minutes */
+            question_minutes: number;
+            /** Questions */
+            questions: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2279,6 +2448,261 @@ export interface components {
              * Format: uuid
              */
             question_id: string;
+        };
+        /**
+         * MockAnswerUpdate
+         * @description Итог по вопросу с клиента. Балл ИИ сервер берёт из ``ai_reviews`` по ``review_id``.
+         */
+        MockAnswerUpdate: {
+            /**
+             * Answered
+             * @default false
+             */
+            answered: boolean;
+            /** Gaps */
+            gaps?: string[];
+            /**
+             * Overtime
+             * @default false
+             */
+            overtime: boolean;
+            /**
+             * Revealed
+             * @default false
+             */
+            revealed: boolean;
+            /** Review Id */
+            review_id?: string | null;
+            /**
+             * Score
+             * @description Конструктор или самооценка
+             */
+            score?: number | null;
+            /**
+             * Seconds Spent
+             * @default 0
+             */
+            seconds_spent: number;
+            /** Self Mark */
+            self_mark?: ("knew" | "partial" | "missed") | null;
+        };
+        /** MockInterviewCreate */
+        MockInterviewCreate: {
+            /**
+             * Follow Ups
+             * @default true
+             */
+            follow_ups: boolean;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "junior" | "middle" | "senior";
+            /**
+             * Timer Mode
+             * @default soft
+             * @enum {string}
+             */
+            timer_mode: "off" | "soft" | "strict";
+        };
+        /** MockInterviewOut */
+        MockInterviewOut: {
+            /**
+             * Company Id
+             * Format: uuid
+             */
+            company_id: string;
+            /** Company Name */
+            company_name: string;
+            /** Extra Seconds */
+            extra_seconds: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Follow Ups */
+            follow_ups: boolean;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "junior" | "middle" | "senior";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Question Seconds */
+            question_seconds: number;
+            /** Questions */
+            questions: components["schemas"]["MockQuestionOut"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Timer Mode
+             * @enum {string}
+             */
+            timer_mode: "off" | "soft" | "strict";
+            /** Total Seconds */
+            total_seconds: number;
+        };
+        /**
+         * MockInterviewPreview
+         * @description Состав собеседования до старта: сколько своих вопросов компании и сколько похожих.
+         */
+        MockInterviewPreview: {
+            /**
+             * Bank Count
+             * @description Похожих вопросов из общего банка
+             */
+            bank_count: number;
+            /**
+             * Behavioral
+             * @description Последний вопрос — поведенческий
+             */
+            behavioral: boolean;
+            /**
+             * Company Count
+             * @description Вопросов из тех, что спрашивала компания
+             */
+            company_count: number;
+            /** Company Questions Total */
+            company_questions_total: number;
+            preset: components["schemas"]["GradePreset"];
+            /** Total */
+            total: number;
+        };
+        /** MockInterviewSummary */
+        MockInterviewSummary: {
+            /** Answered */
+            answered: number;
+            /** Average */
+            average: number;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "junior" | "middle" | "senior";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Total */
+            total: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pass" | "borderline" | "fail";
+        };
+        /** MockQuestionOut */
+        MockQuestionOut: {
+            /** Answered */
+            answered: boolean;
+            /** Category */
+            category: string | null;
+            /** Difficulty */
+            difficulty: string;
+            /** Follow Ups */
+            follow_ups: components["schemas"]["FollowUpBrief"][];
+            /** Gaps */
+            gaps: string[];
+            /**
+             * Main Score
+             * @description Оценка ИИ основного ответа
+             */
+            main_score: number | null;
+            /** Overtime */
+            overtime: boolean;
+            /** Position */
+            position: number;
+            /**
+             * Question Id
+             * Format: uuid
+             */
+            question_id: string;
+            /** Revealed */
+            revealed: boolean;
+            /** Review Id */
+            review_id: string | null;
+            /**
+             * Score
+             * @description Итог по вопросу 0..10 (null — нет оценки)
+             */
+            score: number | null;
+            /** Seconds Spent */
+            seconds_spent: number;
+            /**
+             * Self Assessed
+             * @description Балл — самооценка, а не ИИ или конструктор
+             */
+            self_assessed: boolean;
+            /** Self Mark */
+            self_mark: ("knew" | "partial" | "missed") | null;
+            /** Slug */
+            slug: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "company" | "bank";
+            /** Title */
+            title: string;
+            /** Topic */
+            topic: string;
+        };
+        /** MockReport */
+        MockReport: {
+            /** Answered */
+            answered: number;
+            /**
+             * Average
+             * @description Средний итог; вопрос без оценки считается как 0
+             */
+            average: number;
+            /** Bank Count */
+            bank_count: number;
+            /** Company Count */
+            company_count: number;
+            /**
+             * Duration Seconds
+             * @description Время на ответы (сумма по вопросам)
+             */
+            duration_seconds: number;
+            interview: components["schemas"]["MockInterviewOut"];
+            /** Overtime Questions */
+            overtime_questions: number;
+            /** Pass Score */
+            pass_score: number;
+            /** Scored */
+            scored: number;
+            /** Self Assessed */
+            self_assessed: number;
+            /** Strong Topics */
+            strong_topics: components["schemas"]["TopicScore"][];
+            /** Time Limit Seconds */
+            time_limit_seconds: number;
+            /**
+             * To Repeat
+             * @description Вопросы с итогом ниже 7 и без оценки
+             */
+            to_repeat: components["schemas"]["MockQuestionOut"][];
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pass" | "borderline" | "fail";
+            /** Weak Topics */
+            weak_topics: components["schemas"]["TopicScore"][];
         };
         /**
          * NoteRequest
@@ -2983,6 +3407,15 @@ export interface components {
              * Format: date
              */
             date: string;
+        };
+        /** TopicScore */
+        TopicScore: {
+            /** Average */
+            average: number;
+            /** Count */
+            count: number;
+            /** Topic */
+            topic: string;
         };
         /** UserAdminBase */
         UserAdminBase: {
@@ -3928,6 +4361,105 @@ export interface operations {
             };
         };
     };
+    list_mock_interviews_api_v1_companies__company_id__mock_interviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockInterviewSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_mock_interview_api_v1_companies__company_id__mock_interviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MockInterviewCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockInterviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_mock_interview_api_v1_companies__company_id__mock_interviews_preview_get: {
+        parameters: {
+            query: {
+                grade: "junior" | "middle" | "senior";
+            };
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockInterviewPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_company_questions_api_v1_companies__company_id__questions_get: {
         parameters: {
             query?: {
@@ -4113,6 +4645,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StreakResponse"];
+                };
+            };
+        };
+    };
+    get_mock_interview_api_v1_mock_interviews__interview_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockInterviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extend_mock_interview_api_v1_mock_interviews__interview_id__extend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockInterviewOut"];
+                };
+            };
+            /** @description Лимит продлений исчерпан или собеседование завершено */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_mock_interview_api_v1_mock_interviews__interview_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_mock_answer_api_v1_mock_interviews__interview_id__questions__question_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interview_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MockAnswerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockQuestionOut"];
+                };
+            };
+            /** @description Собеседование уже завершено */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mock_report_api_v1_mock_interviews__interview_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                interview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
