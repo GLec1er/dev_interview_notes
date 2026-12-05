@@ -118,6 +118,12 @@ class OverviewStats(BaseModel):
     failed_logins_24h: int
     locked_accounts: int
     critical_events_24h: int
+    critical_unreviewed: int = Field(
+        ..., description="Критические события после последней отметки «просмотрено» этим админом"
+    )
+    security_reviewed_at: datetime | None = Field(
+        None, description="Когда этот админ в последний раз отметил события просмотренными"
+    )
     admin_actions_24h: int
     active_subscriptions: int
     questions_total: int
@@ -157,6 +163,10 @@ class UserDetails(BaseModel):
     recent_security: list[SecurityEventOut]
     recent_activity: list[ActivityItem]
     recent_admin_actions: list[AuditLogOut]
+
+
+class SecurityReviewResult(BaseModel):
+    reviewed_at: datetime
 
 
 class RevokeResult(BaseModel):

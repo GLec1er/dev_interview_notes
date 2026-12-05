@@ -73,6 +73,7 @@ MATRIX = {
     ("GET", "/api/v1/admin/overview"): (401, 403, 200),
     ("GET", "/api/v1/admin/activity"): (401, 403, 200),
     ("GET", "/api/v1/admin/security-events"): (401, 403, 200),
+    ("POST", "/api/v1/admin/security-events/review"): (401, 403, 200),
     ("GET", "/api/v1/admin/audit-log"): (401, 403, 200),
     ("GET", "/api/v1/admin/audit-log/entities"): (401, 403, 200),
     ("GET", "/api/v1/admin/feedback"): (401, 403, 200),

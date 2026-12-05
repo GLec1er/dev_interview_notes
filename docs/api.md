@@ -142,6 +142,7 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/admin/overview` | Admin | Сводка: пользователи, активность, безопасность и графики за 30 дней |
 | `GET` | `/admin/activity` | Admin | Лента действий пользователей (новые сверху) |
 | `GET` | `/admin/security-events` | Admin | Журнал событий безопасности |
+| `POST` | `/admin/security-events/review` | Admin | Журнал не меняется: у администратора запоминается момент просмотра, и счётчик на «Обзоре» дальше считает только события после него |
 | `GET` | `/admin/audit-log` | Admin | Журнал действий администраторов |
 | `GET` | `/admin/audit-log/entities` | Admin | Сущности, встречающиеся в журнале действий |
 | `GET` | `/admin/feedback` | Admin | Отзывы пользователей |
