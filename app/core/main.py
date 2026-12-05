@@ -24,6 +24,7 @@ from app.routers.auth import router as auth_router
 from app.routers.category import router as category_router
 from app.routers.companies import router as companies_router
 from app.routers.home import router as home_router
+from app.routers.mock_interviews import router as mock_interviews_router
 from app.routers.progress import router as progress_router
 from app.routers.question_completion import router as question_completion_router
 from app.routers.question_favorite import router as question_favorite_router
@@ -53,6 +54,7 @@ ROUTERS = (
     progress_router,
     study_router,
     ai_review_router,
+    mock_interviews_router,
     roadmap_router,
     auth_router,
     users_router,

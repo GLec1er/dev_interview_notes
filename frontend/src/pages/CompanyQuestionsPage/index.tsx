@@ -39,6 +39,7 @@ import type { MasteryLevel, Question } from '../../types';
 import { useTokens, wideFrame } from '../../theme/tokens';
 import { CompanyHero } from './CompanyHero';
 import { LastInterviewCard } from './LastInterviewCard';
+import { MockInterviewCard } from './MockInterviewCard';
 import { QuestionRow, QuestionTableHead } from './QuestionTable';
 import {
   SORTS,
@@ -338,6 +339,7 @@ export const CompanyQuestionsPage = () => {
           onResults={() => navigate(`${base}/results`)}
         />
       )}
+      {company && questions.length > 0 && <MockInterviewCard companyId={company.id} companyName={company.name} />}
 
       <Stack direction="row" alignItems="baseline" gap={1.5} flexWrap="wrap" sx={{ mb: 1.5 }}>
         <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>

@@ -204,3 +204,19 @@ export const followUpScoredLine = (final: number, skipped: boolean): Line =>
     : final >= STRONG_SCORE
       ? { tone: 'cheer', text: `Уточнение выдержал! Итог по вопросу — ${final}/10.` }
       : { tone: 'focus', text: `Итог по вопросу — ${final}/10. Загляни в комментарий к уточнению.` };
+
+// ==================== Таймер и собеседование «как в компании» ====================
+
+const GRADE_LABEL: Record<string, string> = { junior: 'Junior', middle: 'Middle', senior: 'Senior' };
+export const gradeLabel = (grade: string) => GRADE_LABEL[grade] ?? grade;
+
+export const mockStartLine = (company: string, grade: string, count: number, minutes: number): Line => ({
+  tone: 'cheer',
+  text: `Собеседование в ${company} на ${gradeLabel(grade)}: ${count} ${plural(count, Q)}, ${minutes} минут. Я сегодня интервьюер — поехали!`,
+});
+
+export const QUESTION_WARN_LINE: Line = { tone: 'focus', text: 'Ещё минутка — подводи к выводу.' };
+export const QUESTION_OVER_LINE: Line = { tone: 'calm', text: 'Время на вопрос вышло. Договаривай, но в отчёте отмечу перерасход.' };
+export const QUESTION_STRICT_LINE: Line = { tone: 'fire', text: 'Время! Сдаю ответ как есть — дальше.' };
+export const TOTAL_WARN_LINE: Line = { tone: 'focus', text: 'До конца собеседования пять минут.' };
+export const TOTAL_OVER_LINE: Line = { tone: 'calm', text: 'Время собеседования вышло. Завершим или возьмём ещё десять минут?' };

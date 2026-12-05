@@ -1600,6 +1600,29 @@
         "title": "FeedbackType",
         "type": "string"
       },
+      "FollowUpBrief": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question",
+          "score",
+          "skipped"
+        ],
+        "title": "FollowUpBrief",
+        "type": "object"
+      },
       "FollowUpRequest": {
         "description": "Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.",
         "properties": {
@@ -1744,6 +1767,44 @@
           "message"
         ],
         "title": "ForgotPasswordResponse",
+        "type": "object"
+      },
+      "GradePreset": {
+        "properties": {
+          "grade": {
+            "enum": [
+              "junior",
+              "middle",
+              "senior"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "pass_score": {
+            "title": "Pass Score",
+            "type": "number"
+          },
+          "question_minutes": {
+            "title": "Question Minutes",
+            "type": "integer"
+          },
+          "questions": {
+            "title": "Questions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "grade",
+          "questions",
+          "minutes",
+          "question_minutes",
+          "pass_score"
+        ],
+        "title": "GradePreset",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1981,6 +2042,576 @@
           "level"
         ],
         "title": "MasteryResponse",
+        "type": "object"
+      },
+      "MockAnswerUpdate": {
+        "description": "Итог по вопросу с клиента. Балл ИИ сервер берёт из ``ai_reviews`` по ``review_id``.",
+        "properties": {
+          "answered": {
+            "default": false,
+            "title": "Answered",
+            "type": "boolean"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Gaps",
+            "type": "array"
+          },
+          "overtime": {
+            "default": false,
+            "title": "Overtime",
+            "type": "boolean"
+          },
+          "revealed": {
+            "default": false,
+            "title": "Revealed",
+            "type": "boolean"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Конструктор или самооценка",
+            "title": "Score"
+          },
+          "seconds_spent": {
+            "default": 0,
+            "maximum": 21600.0,
+            "minimum": 0.0,
+            "title": "Seconds Spent",
+            "type": "integer"
+          },
+          "self_mark": {
+            "anyOf": [
+              {
+                "enum": [
+                  "knew",
+                  "partial",
+                  "missed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Mark"
+          }
+        },
+        "title": "MockAnswerUpdate",
+        "type": "object"
+      },
+      "MockInterviewCreate": {
+        "properties": {
+          "follow_ups": {
+            "default": true,
+            "title": "Follow Ups",
+            "type": "boolean"
+          },
+          "grade": {
+            "enum": [
+              "junior",
+              "middle",
+              "senior"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "timer_mode": {
+            "default": "soft",
+            "enum": [
+              "off",
+              "soft",
+              "strict"
+            ],
+            "title": "Timer Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grade"
+        ],
+        "title": "MockInterviewCreate",
+        "type": "object"
+      },
+      "MockInterviewOut": {
+        "properties": {
+          "company_id": {
+            "format": "uuid",
+            "title": "Company Id",
+            "type": "string"
+          },
+          "company_name": {
+            "title": "Company Name",
+            "type": "string"
+          },
+          "extra_seconds": {
+            "title": "Extra Seconds",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "follow_ups": {
+            "title": "Follow Ups",
+            "type": "boolean"
+          },
+          "grade": {
+            "enum": [
+              "junior",
+              "middle",
+              "senior"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "question_seconds": {
+            "title": "Question Seconds",
+            "type": "integer"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/MockQuestionOut"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "timer_mode": {
+            "enum": [
+              "off",
+              "soft",
+              "strict"
+            ],
+            "title": "Timer Mode",
+            "type": "string"
+          },
+          "total_seconds": {
+            "title": "Total Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "company_id",
+          "company_name",
+          "grade",
+          "timer_mode",
+          "follow_ups",
+          "question_seconds",
+          "total_seconds",
+          "extra_seconds",
+          "started_at",
+          "finished_at",
+          "questions"
+        ],
+        "title": "MockInterviewOut",
+        "type": "object"
+      },
+      "MockInterviewPreview": {
+        "description": "Состав собеседования до старта: сколько своих вопросов компании и сколько похожих.",
+        "properties": {
+          "bank_count": {
+            "description": "Похожих вопросов из общего банка",
+            "title": "Bank Count",
+            "type": "integer"
+          },
+          "behavioral": {
+            "description": "Последний вопрос — поведенческий",
+            "title": "Behavioral",
+            "type": "boolean"
+          },
+          "company_count": {
+            "description": "Вопросов из тех, что спрашивала компания",
+            "title": "Company Count",
+            "type": "integer"
+          },
+          "company_questions_total": {
+            "title": "Company Questions Total",
+            "type": "integer"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/GradePreset"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preset",
+          "total",
+          "company_count",
+          "bank_count",
+          "behavioral",
+          "company_questions_total"
+        ],
+        "title": "MockInterviewPreview",
+        "type": "object"
+      },
+      "MockInterviewSummary": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "average": {
+            "title": "Average",
+            "type": "number"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "grade": {
+            "enum": [
+              "junior",
+              "middle",
+              "senior"
+            ],
+            "title": "Grade",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "borderline",
+              "fail"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "grade",
+          "started_at",
+          "finished_at",
+          "total",
+          "answered",
+          "average",
+          "verdict"
+        ],
+        "title": "MockInterviewSummary",
+        "type": "object"
+      },
+      "MockQuestionOut": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "boolean"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "difficulty": {
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "follow_ups": {
+            "items": {
+              "$ref": "#/components/schemas/FollowUpBrief"
+            },
+            "title": "Follow Ups",
+            "type": "array"
+          },
+          "gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "main_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Оценка ИИ основного ответа",
+            "title": "Main Score"
+          },
+          "overtime": {
+            "title": "Overtime",
+            "type": "boolean"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "question_id": {
+            "format": "uuid",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "revealed": {
+            "title": "Revealed",
+            "type": "boolean"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Итог по вопросу 0..10 (null — нет оценки)",
+            "title": "Score"
+          },
+          "seconds_spent": {
+            "title": "Seconds Spent",
+            "type": "integer"
+          },
+          "self_assessed": {
+            "description": "Балл — самооценка, а не ИИ или конструктор",
+            "title": "Self Assessed",
+            "type": "boolean"
+          },
+          "self_mark": {
+            "anyOf": [
+              {
+                "enum": [
+                  "knew",
+                  "partial",
+                  "missed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Self Mark"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "company",
+              "bank"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "position",
+          "source",
+          "title",
+          "slug",
+          "difficulty",
+          "category",
+          "topic",
+          "review_id",
+          "score",
+          "main_score",
+          "follow_ups",
+          "self_mark",
+          "self_assessed",
+          "answered",
+          "revealed",
+          "seconds_spent",
+          "overtime",
+          "gaps"
+        ],
+        "title": "MockQuestionOut",
+        "type": "object"
+      },
+      "MockReport": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "average": {
+            "description": "Средний итог; вопрос без оценки считается как 0",
+            "title": "Average",
+            "type": "number"
+          },
+          "bank_count": {
+            "title": "Bank Count",
+            "type": "integer"
+          },
+          "company_count": {
+            "title": "Company Count",
+            "type": "integer"
+          },
+          "duration_seconds": {
+            "description": "Время на ответы (сумма по вопросам)",
+            "title": "Duration Seconds",
+            "type": "integer"
+          },
+          "interview": {
+            "$ref": "#/components/schemas/MockInterviewOut"
+          },
+          "overtime_questions": {
+            "title": "Overtime Questions",
+            "type": "integer"
+          },
+          "pass_score": {
+            "title": "Pass Score",
+            "type": "number"
+          },
+          "scored": {
+            "title": "Scored",
+            "type": "integer"
+          },
+          "self_assessed": {
+            "title": "Self Assessed",
+            "type": "integer"
+          },
+          "strong_topics": {
+            "items": {
+              "$ref": "#/components/schemas/TopicScore"
+            },
+            "title": "Strong Topics",
+            "type": "array"
+          },
+          "time_limit_seconds": {
+            "title": "Time Limit Seconds",
+            "type": "integer"
+          },
+          "to_repeat": {
+            "description": "Вопросы с итогом ниже 7 и без оценки",
+            "items": {
+              "$ref": "#/components/schemas/MockQuestionOut"
+            },
+            "title": "To Repeat",
+            "type": "array"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "borderline",
+              "fail"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "weak_topics": {
+            "items": {
+              "$ref": "#/components/schemas/TopicScore"
+            },
+            "title": "Weak Topics",
+            "type": "array"
+          }
+        },
+        "required": [
+          "interview",
+          "verdict",
+          "pass_score",
+          "average",
+          "answered",
+          "scored",
+          "self_assessed",
+          "duration_seconds",
+          "time_limit_seconds",
+          "overtime_questions",
+          "company_count",
+          "bank_count",
+          "weak_topics",
+          "strong_topics",
+          "to_repeat"
+        ],
+        "title": "MockReport",
         "type": "object"
       },
       "NoteRequest": {
@@ -3490,6 +4121,29 @@
         "title": "StudyDay",
         "type": "object"
       },
+      "TopicScore": {
+        "properties": {
+          "average": {
+            "title": "Average",
+            "type": "number"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "average",
+          "count"
+        ],
+        "title": "TopicScore",
+        "type": "object"
+      },
       "UserAdminBase": {
         "properties": {
           "avatar_url": {
@@ -4964,6 +5618,179 @@
         ]
       }
     },
+    "/api/v1/companies/{company_id}/mock-interviews": {
+      "get": {
+        "description": "История собеседований пользователя по компании (последние 20)",
+        "operationId": "list_mock_interviews_api_v1_companies__company_id__mock_interviews_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MockInterviewSummary"
+                  },
+                  "title": "Response List Mock Interviews Api V1 Companies  Company Id  Mock Interviews Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List Mock Interviews",
+        "tags": [
+          "Mock interviews"
+        ]
+      },
+      "post": {
+        "description": "Начать собеседование «как в компании на грейд»: сервер подбирает вопросы (свои вопросы компании, при нехватке — похожие из банка) и лимиты времени",
+        "operationId": "create_mock_interview_api_v1_companies__company_id__mock_interviews_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MockInterviewCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockInterviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Create Mock Interview",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
+    "/api/v1/companies/{company_id}/mock-interviews/preview": {
+      "get": {
+        "description": "Состав собеседования по грейду до старта: свои вопросы компании и похожие",
+        "operationId": "preview_mock_interview_api_v1_companies__company_id__mock_interviews_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "grade",
+            "required": true,
+            "schema": {
+              "enum": [
+                "junior",
+                "middle",
+                "senior"
+              ],
+              "title": "Grade",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockInterviewPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Preview Mock Interview",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
     "/api/v1/companies/{company_id}/questions": {
       "get": {
         "description": "Получение вопросов компании с пагинацией",
@@ -5228,6 +6055,277 @@
         "summary": "Get My Streak",
         "tags": [
           "Study"
+        ]
+      }
+    },
+    "/api/v1/mock-interviews/{interview_id}": {
+      "get": {
+        "description": "Собеседование: план вопросов, лимиты времени и итоги по вопросам",
+        "operationId": "get_mock_interview_api_v1_mock_interviews__interview_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interview Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockInterviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Mock Interview",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
+    "/api/v1/mock-interviews/{interview_id}/extend": {
+      "post": {
+        "description": "«Ещё 10 минут» к общему лимиту времени (не больше 30 минут сверху)",
+        "operationId": "extend_mock_interview_api_v1_mock_interviews__interview_id__extend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interview Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockInterviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Лимит продлений исчерпан или собеседование завершено"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Extend Mock Interview",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
+    "/api/v1/mock-interviews/{interview_id}/finish": {
+      "post": {
+        "description": "Завершить собеседование и получить отчёт",
+        "operationId": "finish_mock_interview_api_v1_mock_interviews__interview_id__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interview Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Finish Mock Interview",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
+    "/api/v1/mock-interviews/{interview_id}/questions/{question_id}": {
+      "put": {
+        "description": "Итог по вопросу: проверка ИИ (балл сервер считает сам), балл конструктора или самооценка, время на ответ. Текст ответа не передаётся и не хранится.",
+        "operationId": "save_mock_answer_api_v1_mock_interviews__interview_id__questions__question_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interview Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Question Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MockAnswerUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockQuestionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Собеседование уже завершено"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Save Mock Answer",
+        "tags": [
+          "Mock interviews"
+        ]
+      }
+    },
+    "/api/v1/mock-interviews/{interview_id}/report": {
+      "get": {
+        "description": "Отчёт: вердикт по грейду, средний итог, слабые темы, что повторить, время",
+        "operationId": "get_mock_report_api_v1_mock_interviews__interview_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "interview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interview Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MockReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Mock Report",
+        "tags": [
+          "Mock interviews"
         ]
       }
     },

@@ -61,6 +61,14 @@ Access levels: **Public** — no authentication; **Authenticated** — a valid a
 | `GET` | `/admin/ai-settings` | Admin | Настройки ИИ-проверки и расходы (ключ не отдаётся, только последние символы) |
 | `PUT` | `/admin/ai-settings` | Admin | Изменить настройки ИИ-проверки. Неотправленное поле не меняется, null — «как в .env». Ключ хранится зашифрованным. |
 | `POST` | `/admin/ai-settings/test` | Admin | Проверить ключ и модель коротким запросом к провайдеру (лимиты не расходует) |
+| `GET` | `/companies/{company_id}/mock-interviews/preview` | Authenticated | Состав собеседования по грейду до старта: свои вопросы компании и похожие |
+| `POST` | `/companies/{company_id}/mock-interviews` | Authenticated | Начать собеседование «как в компании на грейд»: сервер подбирает вопросы (свои вопросы компании, при нехватке — похожие из банка) и лимиты времени |
+| `GET` | `/companies/{company_id}/mock-interviews` | Authenticated | История собеседований пользователя по компании (последние 20) |
+| `GET` | `/mock-interviews/{interview_id}` | Authenticated | Собеседование: план вопросов, лимиты времени и итоги по вопросам |
+| `PUT` | `/mock-interviews/{interview_id}/questions/{question_id}` | Authenticated | Итог по вопросу: проверка ИИ (балл сервер считает сам), балл конструктора или самооценка, время на ответ. Текст ответа не передаётся и не хранится. |
+| `POST` | `/mock-interviews/{interview_id}/extend` | Authenticated | «Ещё 10 минут» к общему лимиту времени (не больше 30 минут сверху) |
+| `POST` | `/mock-interviews/{interview_id}/finish` | Authenticated | Завершить собеседование и получить отчёт |
+| `GET` | `/mock-interviews/{interview_id}/report` | Authenticated | Отчёт: вердикт по грейду, средний итог, слабые темы, что повторить, время |
 | `GET` | `/roadmaps/` | Public | Получить список всех активных дорожных карт |
 | `GET` | `/roadmaps/professions` | Public | Получить список всех профессий |
 | `GET` | `/roadmaps/profession/{profession}` | Public | Получить дорожные карты по профессии |
