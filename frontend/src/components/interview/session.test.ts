@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AIReview, Question } from '../../types';
-import { buildPlan, DEFAULT_OPTIONS, eligibleQuestions, newSession, outcomeOf, scoreOf, summarize } from './session';
+import { buildPlan, DEFAULT_OPTIONS, eligibleQuestions, finalScore, hasOpenFollowUp, newSession, outcomeOf, scoreOf, summarize } from './session';
 
 const q = (id: string, difficulty = 'easy') => ({ id, title: id, difficulty }) as unknown as Question;
 const review = (score: number) => ({ score }) as AIReview;
@@ -69,5 +69,15 @@ describe('interview session', () => {
     expect(outcomeOf({ answer: 'x', withText: true, build: { order, score: 10 } })).toBe('ok');
     expect(outcomeOf({ answer: 'x', withText: true, build: { order, score: 10 }, review: review(9) })).toBe('strong');
     expect(outcomeOf({ answer: '', withText: true, revealed: true, self: 'missed' })).toBe('weak');
+  });
+
+  it('folds follow-up scores into the final one the same way as the server', () => {
+    // те же примеры, что в tests/test_ai_review.py::test_final_score_weights_the_main_answer_double
+    expect([finalScore(6, []), finalScore(8, [4]), finalScore(8, [0, 0]), finalScore(9, [10, 10]), finalScore(5, [6]), finalScore(7, [8])]).toEqual([6, 7, 4, 10, 5, 7]);
+    const result = { answer: 'x', review: review(8), followUps: [{ question: 'a', score: 4 }, { question: 'b' }] };
+    expect(scoreOf(result)).toBe(7);
+    expect(outcomeOf(result)).toBe('ok');
+    expect(hasOpenFollowUp(result)).toBe(true);
+    expect(hasOpenFollowUp({ answer: 'x', review: review(8) })).toBe(false);
   });
 });

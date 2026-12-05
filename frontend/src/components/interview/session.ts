@@ -23,7 +23,38 @@ export interface QuestionResult {
   withText?: boolean;
   /** Самооценка текстовой части, когда ИИ недоступен (в with_text `self` — итоговый уровень). */
   textSelf?: SelfMark;
+  /** Уточняющие вопросы ИИ после проверки (до двух); последний может ждать ответа. */
+  followUps?: FollowUpEntry[];
 }
+
+/** Уточнение интервьюера: вопрос и, когда кандидат ответил, оценка ответа. */
+export interface FollowUpEntry {
+  question: string;
+  answer?: string;
+  /** «Не знаю»: 0 баллов. */
+  skipped?: boolean;
+  score?: number;
+  comment?: string;
+}
+
+/**
+ * Итог вопроса с уточнениями: основной балл весит вдвое больше каждого уточнения,
+ * (2·основной + Σ уточнений) / (2 + n), .5 округляется вверх — как на сервере.
+ */
+export const finalScore = (main: number, followUps: number[]) =>
+  Math.floor((2 * main + followUps.reduce((a, b) => a + b, 0)) / (2 + followUps.length) + 0.5);
+
+/** Баллы отвеченных уточнений по порядку. */
+export const followUpScores = (result: QuestionResult | undefined): number[] =>
+  (result?.followUps ?? []).map((f) => f.score).filter((s): s is number => typeof s === 'number');
+
+/** Уточнение задано, но кандидат ушёл, не ответив. */
+export const hasOpenFollowUp = (result: QuestionResult | undefined) =>
+  Boolean(result?.followUps?.some((f) => f.score === undefined));
+
+/** Оценка ИИ за текстовый ответ: с учётом уточнений, если на них отвечали. */
+export const aiScoreOf = (result: QuestionResult | undefined): number | undefined =>
+  result?.review ? finalScore(result.review.score, followUpScores(result)) : undefined;
 
 export interface BuildResult {
   /** Алгоритм из шагов: собранный порядок (у схемы пустой). */
@@ -54,7 +85,7 @@ export const scoreOf = (result: QuestionResult | undefined): number | undefined 
     const text = textScoreOf(result);
     return build === undefined || text === undefined ? undefined : Math.floor((build + text) / 2);
   }
-  return result?.review?.score ?? result?.build?.score;
+  return aiScoreOf(result) ?? result?.build?.score;
 };
 
 /** На вопрос ответили: есть текст, оценка или начатая сборка. */
@@ -67,6 +98,8 @@ export interface InterviewOptions {
   order: 'random' | 'sequential';
   difficulty: '' | 'easy' | 'medium' | 'hard';
   onlyNew: boolean;
+  /** Уточняющие вопросы ИИ после проверки ответа; у старых сессий поля нет — включены. */
+  followUps?: boolean;
 }
 
 export interface InterviewSession {
@@ -78,7 +111,7 @@ export interface InterviewSession {
   results: Record<string, QuestionResult>;
 }
 
-export const DEFAULT_OPTIONS: InterviewOptions = { count: 10, order: 'random', difficulty: '', onlyNew: true };
+export const DEFAULT_OPTIONS: InterviewOptions = { count: 10, order: 'random', difficulty: '', onlyNew: true, followUps: true };
 /** Порог «вопрос освоен» по шкале ИИ 0..10. */
 export const STRONG_SCORE = 8;
 export const WEAK_SCORE = 7;

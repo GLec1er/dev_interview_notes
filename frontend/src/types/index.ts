@@ -353,6 +353,8 @@ export interface FavoritesResponse {
 }
 /** ИИ-оценка ответа на собеседовании (POST /questions/{id}/ai-review). */
 export interface AIReview {
+  /** Id проверки на сервере: по нему отвечают на уточняющий вопрос. */
+  review_id: string;
   score: number;
   summary: string;
   strengths: string[];
@@ -363,6 +365,16 @@ export interface AIReview {
   model: string;
   used_today: number;
   daily_limit: number;
+}
+
+/** POST /ai-reviews/:id/follow-up: оценка ответа на уточнение и итог вопроса. */
+export interface FollowUpReply {
+  follow_up_id: string;
+  score: number;
+  comment: string;
+  next_follow_up: string | null;
+  follow_ups: { question: string; score: number; skipped: boolean }[];
+  final_score: number;
 }
 
 /** GET /admin/ai-settings: ключ наружу не отдаётся, только последние символы. */

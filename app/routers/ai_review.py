@@ -11,7 +11,13 @@ from app.core.authorizer import Permission, ResourceType, require_access
 from app.core.configs import settings
 from app.db.database import SessionDep
 from app.db.models.auth import UserRole
-from app.schemas.ai_review import AIReviewRequest, AIReviewResponse, AIReviewStatus
+from app.schemas.ai_review import (
+    AIReviewRequest,
+    AIReviewResponse,
+    AIReviewStatus,
+    FollowUpRequest,
+    FollowUpResponse,
+)
 from app.schemas.ai_settings import (
     AIAdminSettings,
     AIAdminSettingsUpdate,
@@ -73,6 +79,32 @@ async def review_answer(
     client: AIClientDep,
 ):
     return await ai_review.review_answer(session, client, current_user, question_id, body.answer)
+
+
+@router.post(
+    "/ai-reviews/{review_id}/follow-up",
+    response_model=FollowUpResponse,
+    description=(
+        "Ответ на уточняющий вопрос интервьюера после ИИ-проверки: оценка ответа, итоговый балл "
+        "вопроса и, возможно, ещё одно уточнение (не больше двух). Суточный лимит не расходует; "
+        "answer=null — «не знаю», 0 баллов без вызова ИИ."
+    ),
+    responses={
+        404: {"description": "Проверка не найдена или чужая"},
+        409: {"description": "Уточнений больше нет, ответ устарел или идёт другая проверка"},
+        502: {"description": "Провайдер ИИ не ответил или вернул неполный ответ"},
+        503: {"description": "ИИ-проверка не настроена"},
+    },
+    dependencies=[_read_questions],
+)
+async def answer_follow_up(
+    review_id: UUID,
+    body: FollowUpRequest,
+    current_user: CurrentActiveUser,
+    session: SessionDep,
+    client: AIClientDep,
+):
+    return await ai_review.answer_follow_up(session, client, current_user, review_id, body)
 
 
 # ==================== Админка: управление ИИ-проверкой ====================

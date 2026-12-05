@@ -68,6 +68,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-reviews/{review_id}/follow-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Follow Up
+         * @description Ответ на уточняющий вопрос интервьюера после ИИ-проверки: оценка ответа, итоговый балл вопроса и, возможно, ещё одно уточнение (не больше двух). Суточный лимит не расходует; answer=null — «не знаю», 0 баллов без вызова ИИ.
+         */
+        post: operations["answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -1101,7 +1121,10 @@ export interface components {
         AIReviewResponse: {
             /** Daily Limit */
             daily_limit: number;
-            /** Follow Up */
+            /**
+             * Follow Up
+             * @description Уточняющий вопрос интервьюера (пусто — уточнений нет)
+             */
             follow_up: string;
             /** Gaps */
             gaps: string[];
@@ -1111,6 +1134,12 @@ export interface components {
             mistakes: string[];
             /** Model */
             model: string;
+            /**
+             * Review Id
+             * Format: uuid
+             * @description Id проверки: по нему отвечают на уточняющий вопрос
+             */
+            review_id: string;
             /**
              * Score
              * @description Оценка 0..10
@@ -1794,6 +1823,61 @@ export interface components {
          * @enum {string}
          */
         FeedbackType: "suggestion" | "bug" | "general";
+        /**
+         * FollowUpRequest
+         * @description Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.
+         */
+        FollowUpRequest: {
+            /**
+             * Answer
+             * @description Ответ на уточнение; null — «не знаю» (0 баллов, без вызова ИИ)
+             */
+            answer?: string | null;
+            /**
+             * History
+             * @description Прежние ответы кандидата по порядку: на вопрос и на прошлые уточнения
+             */
+            history: string[];
+        };
+        /** FollowUpResponse */
+        FollowUpResponse: {
+            /** Comment */
+            comment: string;
+            /**
+             * Final Score
+             * @description Итог вопроса: (2·основной + Σ уточнений) / (2 + n)
+             */
+            final_score: number;
+            /**
+             * Follow Up Id
+             * Format: uuid
+             */
+            follow_up_id: string;
+            /**
+             * Follow Ups
+             * @description Все отвеченные уточнения по порядку
+             */
+            follow_ups: components["schemas"]["FollowUpTurn"][];
+            /**
+             * Next Follow Up
+             * @description Следующее уточнение или null — хватит
+             */
+            next_follow_up: string | null;
+            /**
+             * Score
+             * @description Оценка ответа на это уточнение
+             */
+            score: number;
+        };
+        /** FollowUpTurn */
+        FollowUpTurn: {
+            /** Question */
+            question: string;
+            /** Score */
+            score: number;
+            /** Skipped */
+            skipped: boolean;
+        };
         /**
          * ForgotPasswordRequest
          * @description Схема для запроса восстановления пароля.
@@ -2919,6 +3003,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpResponse"];
+                };
+            };
+            /** @description Проверка не найдена или чужая */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Уточнений больше нет, ответ устарел или идёт другая проверка */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Провайдер ИИ не ответил или вернул неполный ответ */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ИИ-проверка не настроена */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

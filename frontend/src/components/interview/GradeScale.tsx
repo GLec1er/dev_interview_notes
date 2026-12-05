@@ -3,7 +3,7 @@ import { MasteryIcon } from '../ui/Mastery';
 import { MASTERY_LABEL, MASTERY_LEVELS, useMasteryColor } from '../ui/masteryLevels';
 import { radius, useTokens } from '../../theme/tokens';
 import type { ConstructorKind, ConstructorMode, MasteryLevel } from '../../types';
-import { SELF_TO_LEVEL, type QuestionResult, scoreOf, textScoreOf } from './session';
+import { followUpScores, SELF_TO_LEVEL, type QuestionResult, scoreOf, textScoreOf } from './session';
 
 /** Что стоит за каждым уровнем: диапазон оценки ИИ и как его заработать. */
 const SCALE: Record<MasteryLevel, { range: string; hint: string }> = {
@@ -36,7 +36,9 @@ const sourceOf = (result: QuestionResult | undefined) =>
   result?.withText
     ? withTextSource(result)
     : result?.review
-    ? `Оценка ИИ: ${result.review.score}/10`
+    ? followUpScores(result).length
+      ? `Итог с уточнениями: ${scoreOf(result)}/10 (ответ ${result.review.score}, уточнения ${followUpScores(result).join(' и ')})`
+      : `Оценка ИИ: ${result.review.score}/10`
     : result?.build?.score !== undefined
       ? `${capitalize(buildNoun(result))}: ${result.build.score}/10`
       : result?.revealed

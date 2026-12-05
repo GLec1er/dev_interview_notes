@@ -220,6 +220,7 @@
             "type": "integer"
           },
           "follow_up": {
+            "description": "Уточняющий вопрос интервьюера (пусто — уточнений нет)",
             "title": "Follow Up",
             "type": "string"
           },
@@ -243,6 +244,12 @@
           },
           "model": {
             "title": "Model",
+            "type": "string"
+          },
+          "review_id": {
+            "description": "Id проверки: по нему отвечают на уточняющий вопрос",
+            "format": "uuid",
+            "title": "Review Id",
             "type": "string"
           },
           "score": {
@@ -269,6 +276,7 @@
           }
         },
         "required": [
+          "review_id",
           "score",
           "summary",
           "strengths",
@@ -1510,6 +1518,121 @@
         ],
         "title": "FeedbackType",
         "type": "string"
+      },
+      "FollowUpRequest": {
+        "description": "Ответ на уточняющий вопрос. Вопрос сервер берёт у себя, клиент шлёт только свои ответы.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ответ на уточнение; null — «не знаю» (0 баллов, без вызова ИИ)",
+            "title": "Answer"
+          },
+          "history": {
+            "description": "Прежние ответы кандидата по порядку: на вопрос и на прошлые уточнения",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "History",
+            "type": "array"
+          }
+        },
+        "required": [
+          "history"
+        ],
+        "title": "FollowUpRequest",
+        "type": "object"
+      },
+      "FollowUpResponse": {
+        "properties": {
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "final_score": {
+            "description": "Итог вопроса: (2·основной + Σ уточнений) / (2 + n)",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Final Score",
+            "type": "integer"
+          },
+          "follow_up_id": {
+            "format": "uuid",
+            "title": "Follow Up Id",
+            "type": "string"
+          },
+          "follow_ups": {
+            "description": "Все отвеченные уточнения по порядку",
+            "items": {
+              "$ref": "#/components/schemas/FollowUpTurn"
+            },
+            "title": "Follow Ups",
+            "type": "array"
+          },
+          "next_follow_up": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Следующее уточнение или null — хватит",
+            "title": "Next Follow Up"
+          },
+          "score": {
+            "description": "Оценка ответа на это уточнение",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "follow_up_id",
+          "score",
+          "comment",
+          "next_follow_up",
+          "follow_ups",
+          "final_score"
+        ],
+        "title": "FollowUpResponse",
+        "type": "object"
+      },
+      "FollowUpTurn": {
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question",
+          "score",
+          "skipped"
+        ],
+        "title": "FollowUpTurn",
+        "type": "object"
       },
       "ForgotPasswordRequest": {
         "description": "Схема для запроса восстановления пароля.",
@@ -3816,6 +3939,77 @@
           }
         ],
         "summary": "Test Ai Settings",
+        "tags": [
+          "AI review"
+        ]
+      }
+    },
+    "/api/v1/ai-reviews/{review_id}/follow-up": {
+      "post": {
+        "description": "Ответ на уточняющий вопрос интервьюера после ИИ-проверки: оценка ответа, итоговый балл вопроса и, возможно, ещё одно уточнение (не больше двух). Суточный лимит не расходует; answer=null — «не знаю», 0 баллов без вызова ИИ.",
+        "operationId": "answer_follow_up_api_v1_ai_reviews__review_id__follow_up_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Проверка не найдена или чужая"
+          },
+          "409": {
+            "description": "Уточнений больше нет, ответ устарел или идёт другая проверка"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Провайдер ИИ не ответил или вернул неполный ответ"
+          },
+          "503": {
+            "description": "ИИ-проверка не настроена"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Answer Follow Up",
         "tags": [
           "AI review"
         ]
