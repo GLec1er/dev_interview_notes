@@ -1,0 +1,3143 @@
+[
+ {
+  "platform": "ashby",
+  "slug": "openai",
+  "company": "OpenAI",
+  "catalog": "Setter30 Q3 2026 #2",
+  "careers_url": "https://jobs.ashbyhq.com/openai",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "anthropic",
+  "company": "Anthropic",
+  "catalog": "Setter30 Q3 2026 #1",
+  "careers_url": "https://job-boards.greenhouse.io/anthropic",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "cohere",
+  "company": "Cohere",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "mistral.ai",
+  "company": "Mistral AI",
+  "catalog": "Setter30 Q3 2026 #22",
+  "careers_url": "https://jobs.ashbyhq.com/mistral.ai",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "elevenlabs",
+  "company": "ElevenLabs",
+  "catalog": "Setter30 Q3 2026 #8",
+  "careers_url": "https://jobs.ashbyhq.com/elevenlabs",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "langchain",
+  "company": "Langchain",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "scaleai",
+  "company": "Scaleai",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "databricks",
+  "company": "Databricks",
+  "catalog": "Setter30 Q3 2026 #4",
+  "careers_url": "https://job-boards.greenhouse.io/databricks",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "perplexity",
+  "company": "Perplexity",
+  "catalog": "Setter30 Q3 2026 #29",
+  "careers_url": "https://jobs.ashbyhq.com/perplexity",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workable",
+  "slug": "huggingface",
+  "company": "Huggingface",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "e2b",
+  "company": "E2b",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "modal",
+  "company": "Modal",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "baseten",
+  "company": "Baseten",
+  "catalog": "Setter30 Q3 2026 #19",
+  "careers_url": "https://jobs.ashbyhq.com/baseten",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "deepsetai",
+  "company": "Deepsetai",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "qdrant.tech",
+  "company": "Qdrant Tech",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "lovable",
+  "company": "Lovable",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "n8n",
+  "company": "N8n",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "higgsfieldai",
+  "company": "Higgsfieldai",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "pydantic",
+  "slug": "pydantic",
+  "company": "Pydantic",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "plata",
+  "slug": "plata",
+  "company": "Plata",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "browseruse",
+  "slug": "browser-use",
+  "company": "Browser Use",
+  "catalog": "AI / LLM",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "revolut",
+  "slug": "revolut",
+  "company": "Revolut",
+  "catalog": "Setter30 Q3 2026 #12",
+  "careers_url": "",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "stripe",
+  "company": "Stripe",
+  "catalog": "US50 #10, Setter30 Q3 2026 #6",
+  "careers_url": "https://job-boards.greenhouse.io/stripe",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "datadog",
+  "company": "Datadog",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "cloudflare",
+  "company": "Cloudflare",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "mongodb",
+  "company": "MongoDB",
+  "catalog": "US50 #32",
+  "careers_url": "https://job-boards.greenhouse.io/mongodb",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "elastic",
+  "company": "Elastic",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "figma",
+  "company": "Figma",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "dropbox",
+  "company": "Dropbox",
+  "catalog": "US50 #23",
+  "careers_url": "https://job-boards.greenhouse.io/dropbox",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "robinhood",
+  "company": "Robinhood",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "coinbase",
+  "company": "Coinbase",
+  "catalog": "US50 #41",
+  "careers_url": "https://job-boards.greenhouse.io/coinbase",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "discord",
+  "company": "Discord",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "reddit",
+  "company": "Reddit",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "instacart",
+  "company": "Instacart",
+  "catalog": "US50 #47",
+  "careers_url": "https://job-boards.greenhouse.io/instacart",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "twilio",
+  "company": "Twilio",
+  "catalog": "US50 #27",
+  "careers_url": "https://job-boards.greenhouse.io/twilio",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "airbnb",
+  "company": "Airbnb",
+  "catalog": "US50 #16",
+  "careers_url": "https://job-boards.greenhouse.io/airbnb",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "lyft",
+  "company": "Lyft",
+  "catalog": "US50 #25",
+  "careers_url": "https://job-boards.greenhouse.io/lyft",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "pinterest",
+  "company": "Pinterest",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "asana",
+  "company": "Asana",
+  "catalog": "US50 #43",
+  "careers_url": "https://job-boards.greenhouse.io/asana",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "plaid",
+  "company": "Plaid",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "palantir",
+  "company": "Palantir",
+  "catalog": "US50 #14",
+  "careers_url": "https://jobs.lever.co/palantir",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "ramp",
+  "company": "Ramp",
+  "catalog": "Setter30 Q3 2026 #14",
+  "careers_url": "https://jobs.ashbyhq.com/ramp",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "notion",
+  "company": "Notion",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "linear",
+  "company": "Linear",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "supabase",
+  "company": "Supabase",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "posthog",
+  "company": "Posthog",
+  "catalog": "США: финтех / инфраструктура / продукты",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "gitlab",
+  "company": "Gitlab",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "grafanalabs",
+  "company": "Grafanalabs",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "n26",
+  "company": "N26",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "gocardless",
+  "company": "Gocardless",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "monzo",
+  "company": "Monzo",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters",
+  "slug": "DeliveryHero",
+  "company": "DeliveryHero",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "getyourguide",
+  "company": "Getyourguide",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "celonis",
+  "company": "Celonis",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "hellofresh",
+  "company": "Hellofresh",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "contentful",
+  "company": "Contentful",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "adyen",
+  "company": "Adyen",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "spotify",
+  "company": "Spotify",
+  "catalog": "US50 #18",
+  "careers_url": "https://jobs.lever.co/spotify",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "deel",
+  "slug": "deel",
+  "company": "Deel",
+  "catalog": "Европа",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "salesforce",
+  "company": "Salesforce",
+  "catalog": "US50 #17",
+  "careers_url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "snap",
+  "company": "Snap",
+  "catalog": "US50 #21",
+  "careers_url": "https://snapchat.wd1.myworkdayjobs.com/snap",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "paypal",
+  "company": "PayPal",
+  "catalog": "US50 #24",
+  "careers_url": "https://paypal.wd1.myworkdayjobs.com/jobs",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "workday",
+  "company": "Workday",
+  "catalog": "US50 #31",
+  "careers_url": "https://workday.wd5.myworkdayjobs.com/Workday",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "zendesk",
+  "company": "Zendesk",
+  "catalog": "US50 #36",
+  "careers_url": "https://zendesk.wd1.myworkdayjobs.com/zendesk",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "snowflake",
+  "company": "Snowflake",
+  "catalog": "US50 #37",
+  "careers_url": "https://jobs.ashbyhq.com/snowflake",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "redhat",
+  "company": "Red Hat",
+  "catalog": "US50 #40",
+  "careers_url": "https://redhat.wd5.myworkdayjobs.com/Jobs",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "flexport",
+  "company": "Flexport",
+  "catalog": "US50 #44",
+  "careers_url": "https://job-boards.greenhouse.io/flexport",
+  "note": "Подтверждена официальная доска, API не ответил вовремя при проверке.",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "tripadvisor",
+  "company": "Tripadvisor",
+  "catalog": "US50 #45",
+  "careers_url": "https://job-boards.greenhouse.io/tripadvisor",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "autodesk",
+  "company": "Autodesk",
+  "catalog": "US50 #48",
+  "careers_url": "https://autodesk.wd1.myworkdayjobs.com/Ext",
+  "note": "Поиск по инженерным запросам с ограничением числа результатов.",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "andurilindustries",
+  "company": "Anduril",
+  "catalog": "Setter30 Q3 2026 #3",
+  "careers_url": "https://job-boards.greenhouse.io/andurilindustries",
+  "note": "Подтверждена официальная доска, API не ответил вовремя при проверке.",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "neuralink",
+  "company": "Neuralink",
+  "catalog": "Setter30 Q3 2026 #5",
+  "careers_url": "https://neuralink.com/careers/",
+  "note": "Подтверждена официальная доска, API не ответил вовремя при проверке.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "saronic",
+  "company": "Saronic",
+  "catalog": "Setter30 Q3 2026 #9",
+  "careers_url": "https://jobs.ashbyhq.com/saronic",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "crusoe",
+  "company": "Crusoe",
+  "catalog": "Setter30 Q3 2026 #10",
+  "careers_url": "https://jobs.ashbyhq.com/crusoe",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "hadrian-automation",
+  "company": "Hadrian",
+  "catalog": "Setter30 Q3 2026 #11",
+  "careers_url": "https://jobs.ashbyhq.com/hadrian-automation",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "etched",
+  "company": "Etched",
+  "catalog": "Setter30 Q3 2026 #13",
+  "careers_url": "https://jobs.ashbyhq.com/etched",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "fireworks",
+  "company": "Fireworks AI",
+  "catalog": "Setter30 Q3 2026 #16",
+  "careers_url": "https://jobs.ashbyhq.com/fireworks",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "harvey",
+  "company": "Harvey",
+  "catalog": "Setter30 Q3 2026 #18",
+  "careers_url": "https://jobs.ashbyhq.com/harvey",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "figure",
+  "company": "Figure AI",
+  "catalog": "Setter30 Q3 2026 #21",
+  "careers_url": "https://job-boards.greenhouse.io/figure",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "kalshi",
+  "company": "Kalshi",
+  "catalog": "Setter30 Q3 2026 #24",
+  "careers_url": "https://jobs.ashbyhq.com/kalshi",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "physicalintelligence",
+  "company": "Physical Intelligence",
+  "catalog": "Setter30 Q3 2026 #25",
+  "careers_url": "https://jobs.ashbyhq.com/physicalintelligence",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "applied",
+  "company": "Applied Intuition",
+  "catalog": "Setter30 Q3 2026 #26",
+  "careers_url": "https://jobs.ashbyhq.com/applied",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "openevidence",
+  "company": "OpenEvidence",
+  "catalog": "Setter30 Q3 2026 #27",
+  "careers_url": "https://jobs.ashbyhq.com/openevidence",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "clickhouse",
+  "company": "ClickHouse",
+  "catalog": "Setter30 Q3 2026 #28",
+  "careers_url": "https://jobs.ashbyhq.com/clickhouse",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "polymarket",
+  "company": "Polymarket",
+  "catalog": "Setter30 Q3 2026 #30",
+  "careers_url": "https://jobs.ashbyhq.com/polymarket",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "nvidia",
+  "company": "NVIDIA",
+  "catalog": "Fortune Global 500 2026 #28",
+  "careers_url": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite",
+  "note": "AI-инфраструктура и системное ПО. Публичная доска Workday.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "cisco",
+  "company": "Cisco",
+  "catalog": "Fortune Global 500 2026 #268",
+  "careers_url": "https://cisco.wd5.myworkdayjobs.com/Cisco_Careers",
+  "note": "Сетевая инфраструктура и программная инженерия. Публичная доска Workday.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "intel",
+  "company": "Intel",
+  "catalog": "Forbes Top Digital Companies 2019 #11",
+  "careers_url": "https://intel.wd1.myworkdayjobs.com/External",
+  "note": "Программная инженерия и инфраструктура. Публичная доска Workday.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "accenture",
+  "company": "Accenture",
+  "catalog": "Fortune Global 500 2026 #204",
+  "careers_url": "https://accenture.wd103.myworkdayjobs.com/AccentureCareers",
+  "note": "Инженерия ПО и прикладной AI в США и Европе. Публичная доска Workday.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "black-forest-labs",
+  "company": "Black Forest Labs",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/black-forest-labs",
+  "note": "ИИ для генерации изображений и инфраструктура моделей. Есть инженерные роли в Европе и США.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "fal-ai",
+  "company": "fal",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/fal-ai",
+  "note": "Инфраструктура запуска генеративных моделей. Есть роли в США и удалённые позиции с ограничениями по региону.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "gamma",
+  "company": "Gamma",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/gamma",
+  "note": "Инженерия AI-продукта и распределённых систем в Сан-Франциско.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "cognition",
+  "company": "Cognition",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/cognition",
+  "note": "AI-инструменты для разработки. В сборе есть Applied AI Engineer в США и Лондоне.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "genspark",
+  "company": "Genspark",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/genspark",
+  "note": "AI-продукты. Условия и география зависят от команды.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "chaidiscovery",
+  "company": "Chai Discovery",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/chaidiscovery",
+  "note": "Есть программные роли в инженерии AI-платформы в Сан-Франциско.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "eliseai",
+  "company": "EliseAI",
+  "catalog": "Forbes AI 50 2026",
+  "careers_url": "https://jobs.ashbyhq.com/eliseai",
+  "note": "Есть вакансии инженерии данных в Нью-Йорке и Сан-Франциско.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "langdock",
+  "company": "Langdock",
+  "catalog": "Sifted AI 100 (2026)",
+  "careers_url": "https://jobs.ashbyhq.com/langdock",
+  "note": "Инженерия платформы в Берлине.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "encord",
+  "company": "Encord",
+  "catalog": "Sifted AI 100 (2026)",
+  "careers_url": "https://jobs.ashbyhq.com/encord",
+  "note": "Backend и ML-инфраструктура. В сборе есть backend-вакансия в Лондоне.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "sereact",
+  "company": "Sereact",
+  "catalog": "Sifted AI 100 (2026)",
+  "careers_url": "https://jobs.ashbyhq.com/sereact",
+  "note": "Разработка ПО для робототехники. Есть роли в Штутгарте и Бостоне.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "dust",
+  "company": "Dust",
+  "catalog": "Sifted AI 100 (2026)",
+  "careers_url": "https://jobs.ashbyhq.com/dust",
+  "note": "Инженерия AI-продукта. Роли в Париже, Лондоне и Нью-Йорке.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "tandem-health",
+  "company": "Tandem Health",
+  "catalog": "Sifted AI 100 (2026)",
+  "careers_url": "https://jobs.ashbyhq.com/tandem-health",
+  "note": "Инженерия AI-продукта для здравоохранения. В сборе есть Senior AI Engineer в Стокгольме.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "vapi",
+  "company": "Vapi",
+  "catalog": "Y Combinator Startup Directory",
+  "careers_url": "https://jobs.ashbyhq.com/vapi",
+  "note": "Инженерия платформы голосовых агентов. Есть технические роли в Сан-Франциско.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "retell-ai",
+  "company": "Retell AI",
+  "catalog": "Y Combinator Startup Directory",
+  "careers_url": "https://jobs.ashbyhq.com/retell-ai",
+  "note": "Инженерия платформы голосовых агентов. В сборе есть Senior Backend Engineer в районе Сан-Франциско.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "firecrawl",
+  "company": "Firecrawl",
+  "catalog": "Y Combinator Startup Directory",
+  "careers_url": "https://jobs.ashbyhq.com/firecrawl",
+  "note": "Инструменты работы с веб-данными для AI. Есть роли в Сан-Франциско и Торонто.",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "replit",
+  "company": "Replit",
+  "catalog": "Y Combinator Startup Directory",
+  "careers_url": "https://jobs.ashbyhq.com/replit",
+  "note": "Облачная разработка и AI-инструменты. Есть инженерные роли в США.",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "jetbrains",
+  "company": "Jetbrains",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "wolt",
+  "slug": "wolt",
+  "company": "Wolt",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": "requires integrating wolt_adapter_fragment.py into FETCHERS",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "synthesia",
+  "company": "Synthesia",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "temporal",
+  "company": "Temporal",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "pleo",
+  "company": "Pleo",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "scaleway",
+  "company": "Scaleway",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "ashby",
+  "company": "Ashby",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "gladia",
+  "company": "Gladia",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "phrase",
+  "company": "Phrase",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "reflow",
+  "company": "Reflow",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "Chromatic",
+  "company": "Chromatic",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "wayflyer",
+  "company": "Wayflyer",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "reedsy",
+  "company": "Reedsy",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "enode",
+  "company": "Enode",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "binance",
+  "company": "Binance",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "reacher",
+  "company": "Reacher",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "wealthsimple",
+  "company": "Wealthsimple",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "fellowai",
+  "company": "Fellowai",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "midnite",
+  "company": "Midnite",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "wrapbook",
+  "company": "Wrapbook",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "canals",
+  "company": "Canals",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "yandex",
+  "company": "Yandex",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": "Russia — Yandex public vacancies",
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "tbc",
+  "company": "Tbc",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": "Georgia — TBC Bank listings on Jobs.ge",
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "kolesa",
+  "company": "Kolesa",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": "Kazakhstan — Kolesa Group careers",
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "kaspi",
+  "company": "Kaspi",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": "Kazakhstan — Kaspi.kz IT vacancies",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "wargamingen",
+  "company": "Wargamingen",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "pinpoint",
+  "slug": "indrive",
+  "company": "Indrive",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters-vn",
+  "slug": "Grab",
+  "company": "Grab",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters-vn",
+  "slug": "BoschGroup",
+  "company": "BoschGroup",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters-vn",
+  "slug": "KMSTechnology1",
+  "company": "KMSTechnology1",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters-vn",
+  "slug": "RenesasElectronics",
+  "company": "RenesasElectronics",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "avito",
+  "company": "Avito",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "alfabank",
+  "company": "Alfabank",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "sber",
+  "company": "Sber",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "aviasales",
+  "company": "Aviasales",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "tochka",
+  "company": "Tochka",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "mts",
+  "company": "Mts",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "halyk",
+  "company": "Halyk",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "scalable",
+  "company": "Scalable",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "xm",
+  "company": "Xm",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "quadcode",
+  "company": "Quadcode",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "regional",
+  "slug": "vng",
+  "company": "Vng",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "itrelocate",
+  "slug": "itrelocate",
+  "company": "Itrelocate",
+  "catalog": "Дополнительные источники: Европа и переезд",
+  "careers_url": null,
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "walmart",
+  "company": "Walmart",
+  "catalog": "Ритейл США",
+  "careers_url": "https://careers.walmart.com/us/en/home/careers-areas/technology/software-engineering-and-architecture",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "costco",
+  "company": "Costco",
+  "catalog": "Ритейл США",
+  "careers_url": "https://careers.costco.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "target",
+  "company": "Target",
+  "catalog": "Ритейл США",
+  "careers_url": "https://corporate.target.com/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "lowes",
+  "company": "Lowe’s",
+  "catalog": "Ритейл США",
+  "careers_url": "https://talent.lowes.com/us/en/software-engineering-jobs/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "amazon",
+  "company": "Amazon",
+  "catalog": "Ритейл США",
+  "careers_url": "https://www.amazon.jobs/en/",
+  "note": "Подключён публичный поиск Amazon Jobs по инженерным ролям.",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "capitalone",
+  "company": "Capital One",
+  "catalog": "Банки США",
+  "careers_url": "https://www.capitalonecareers.com/tech",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "citi",
+  "company": "Citi",
+  "catalog": "Банки США",
+  "careers_url": "https://jobs.citi.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "wellsfargo",
+  "company": "Wells Fargo",
+  "catalog": "Банки США",
+  "careers_url": "https://www.wellsfargojobs.com/en/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "usbank",
+  "company": "U.S. Bank",
+  "catalog": "Банки США",
+  "careers_url": "https://careers.usbank.com/global/en",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "pnc",
+  "company": "PNC",
+  "catalog": "Банки США",
+  "careers_url": "https://careers.pnc.com/global/en",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "truist",
+  "company": "Truist",
+  "catalog": "Банки США",
+  "careers_url": "https://careers.truist.com/us/en",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "affirm",
+  "company": "Affirm",
+  "catalog": "Финтех США",
+  "careers_url": "https://www.affirm.com/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "chime",
+  "company": "Chime",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/chime",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "sofi",
+  "company": "SoFi",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/sofi",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "brex",
+  "company": "Brex",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/brex",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "mercury",
+  "company": "Mercury",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/mercury",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "betterment",
+  "company": "Betterment",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/betterment",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "clearstreet",
+  "company": "Clear Street",
+  "catalog": "Финтех США",
+  "careers_url": "https://job-boards.greenhouse.io/clearstreet",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "column",
+  "company": "Column",
+  "catalog": "Финтех США",
+  "careers_url": "https://jobs.ashbyhq.com/column",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "unit",
+  "company": "Unit",
+  "catalog": "Финтех США",
+  "careers_url": "https://jobs.ashbyhq.com/unit",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "goldmansachs",
+  "company": "Goldman Sachs",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.goldmansachs.com/careers/our-firm/engineering",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "bankofamerica",
+  "company": "Bank of America",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://careers.bankofamerica.com/en-us/job-search/q-software-developer",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "jpmorgan",
+  "company": "JPMorgan Chase",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://careers.jpmorgan.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "fifththird",
+  "company": "Fifth Third Bank",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.53.com/content/fifth-third/en/careers.html",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "regionsbank",
+  "company": "Regions Bank",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://careers.regions.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "blackrock",
+  "company": "BlackRock",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://careers.blackrock.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "fidelity",
+  "company": "Fidelity Investments",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://jobs.fidelity.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "statestreet",
+  "company": "State Street",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://careers.statestreet.com/global/en",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "vanguard",
+  "company": "Vanguard",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.vanguardjobs.com/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "troweprice",
+  "company": "T. Rowe Price",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.troweprice.com/corporate/us/en/careers.html",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "northerntrust",
+  "company": "Northern Trust",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.northerntrust.com/united-states/about-us/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "janestreet",
+  "company": "Jane Street",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.janestreet.com/join-jane-street/open-roles/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "optiver",
+  "company": "Optiver",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://optiver.com/working-at-optiver/career-opportunities/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "imc",
+  "company": "IMC Trading",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.imc.com/us/careers/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "gelbergroup",
+  "company": "Gelber Group",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://job-boards.greenhouse.io/gelbergroup",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters",
+  "slug": "Visa",
+  "company": "Visa",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://corporate.visa.com/en/jobs/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "mastercard",
+  "company": "Mastercard",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://careers.mastercard.com/us/en/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "uscareers",
+  "slug": "fis",
+  "company": "FIS",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://careers.fisglobal.com/us/en/search-results",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "nasdaq",
+  "company": "Nasdaq",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.nasdaq.com/about/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "rogo",
+  "company": "Rogo",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://jobs.ashbyhq.com/rogo",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "rain",
+  "company": "Rain",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://jobs.ashbyhq.com/rain",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "synctera",
+  "company": "Synctera",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://jobs.ashbyhq.com/synctera",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "strike",
+  "company": "Strike",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/strike",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "blockchain",
+  "company": "Blockchain.com",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/blockchain",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "gemini",
+  "company": "Gemini",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/gemini",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "fireblocks",
+  "company": "Fireblocks",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/fireblocks",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "upgrade",
+  "company": "Upgrade",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/upgrade",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "public",
+  "company": "Public.com",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://job-boards.greenhouse.io/public",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "addepar1",
+  "company": "Addepar",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://addepar.com/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "carta",
+  "company": "Carta",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://carta.com/careers/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "upstart",
+  "company": "Upstart",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.upstart.com/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "ripple",
+  "company": "Ripple",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://ripple.com/careers/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "brilliant",
+  "company": "Brilliant",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.lever.co/brilliant/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "classdojo",
+  "company": "ClassDojo",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.ashbyhq.com/classdojo",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "coursera",
+  "company": "Coursera + Udemy",
+  "catalog": "EdTech",
+  "careers_url": "https://job-boards.greenhouse.io/coursera",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "datacamp",
+  "company": "DataCamp",
+  "catalog": "EdTech",
+  "careers_url": "https://job-boards.greenhouse.io/datacamp",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "instructure",
+  "company": "Instructure",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.ashbyhq.com/instructure",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "khanacademy",
+  "company": "Khan Academy",
+  "catalog": "EdTech",
+  "careers_url": "https://job-boards.greenhouse.io/khanacademy",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "multiverse",
+  "company": "Multiverse",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.ashbyhq.com/multiverse",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "outschool",
+  "company": "Outschool",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.ashbyhq.com/outschool",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "preply",
+  "company": "Preply",
+  "catalog": "EdTech",
+  "careers_url": "https://jobs.ashbyhq.com/preply",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "aurorasolar",
+  "company": "Aurora Solar",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/aurorasolar",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "base-power",
+  "company": "Base Power Company",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/base-power",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "cruxclimate",
+  "company": "Crux",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/cruxclimate",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "fervoenergy",
+  "company": "Fervo Energy",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://job-boards.greenhouse.io/fervoenergy",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "formenergy",
+  "company": "Form Energy",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://formenergy.com/careers/open-jobs/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "gridware",
+  "company": "Gridware",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.lever.co/gridware/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "krakentech",
+  "company": "Kraken Technologies",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/krakentech",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "octoenergy",
+  "company": "Octopus Energy Group",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.lever.co/octoenergy/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "sylvera",
+  "company": "Sylvera",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/sylvera",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "Watershed",
+  "company": "Watershed",
+  "catalog": "Энергетика и климат",
+  "careers_url": "https://jobs.ashbyhq.com/Watershed",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "pfizer",
+  "company": "Pfizer",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://pfizer.wd1.myworkdayjobs.com/PfizerCareers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "sanofi",
+  "company": "Sanofi",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://sanofi.wd3.myworkdayjobs.com/SanofiCareers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "novartis",
+  "company": "Novartis",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://novartis.wd3.myworkdayjobs.com/novartis_careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "astrazeneca",
+  "company": "AstraZeneca",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://astrazeneca.wd3.myworkdayjobs.com/Careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "roche",
+  "company": "Roche",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://roche.wd3.myworkdayjobs.com/roche-ext",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "amgen",
+  "company": "Amgen",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://amgen.wd1.myworkdayjobs.com/Careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "gsk",
+  "company": "GSK",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://gsk.wd5.myworkdayjobs.com/GSKCareers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "johnsonjohnson",
+  "company": "Johnson & Johnson",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://jj.wd5.myworkdayjobs.com/JJ",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "msd",
+  "company": "Merck / MSD",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://msd.wd5.myworkdayjobs.com/SearchJobs",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "gilead",
+  "company": "Gilead Sciences",
+  "catalog": "Фарма и биотех",
+  "careers_url": "https://gilead.wd1.myworkdayjobs.com/gileadcareers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "abridge",
+  "company": "Abridge",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://jobs.ashbyhq.com/abridge",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "omadahealth",
+  "company": "Omada Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://job-boards.greenhouse.io/omadahealth",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "modernhealth",
+  "company": "Modern Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://job-boards.greenhouse.io/modernhealth",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "mavenclinic",
+  "company": "Maven Clinic",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://job-boards.greenhouse.io/mavenclinic",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "swordhealth",
+  "company": "Sword Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://job-boards.greenhouse.io/swordhealth",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "headway",
+  "company": "Headway",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://headway.co/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "deaa6ad2-d184-436b-b69e-17f761da1d94",
+  "company": "Spring Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://www.springhealth.com/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "hinge-health",
+  "company": "Hinge Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://jobs.ashbyhq.com/hinge-health",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "tempus",
+  "company": "Tempus AI",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://tempus.wd5.myworkdayjobs.com/tempus_careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "samsara",
+  "company": "Samsara",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://www.samsara.com/company/careers/roles",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "formlabs",
+  "company": "Formlabs",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://careers.formlabs.com/all-open-roles/",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "fictiv",
+  "company": "Fictiv",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://job-boards.greenhouse.io/fictiv",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "nuro",
+  "company": "Nuro",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://www.nuro.ai/careers",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "ptc",
+  "company": "PTC",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://ptc.wd1.myworkdayjobs.com/ptc",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "rockwellautomation",
+  "company": "Rockwell Automation",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://rockwellautomation.wd1.myworkdayjobs.com/External_Rockwell_Automation",
+  "note": null,
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "d2l",
+  "company": "D2L",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://www.d2l.com/careers/jobs/",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "docebo",
+  "company": "Docebo",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://jobs.ashbyhq.com/docebo",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "workable",
+  "slug": "kahoot",
+  "company": "Kahoot!",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://apply.workable.com/kahoot/",
+  "note": "Норвегия / Польша",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "babbel",
+  "company": "Babbel",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://jobs.ashbyhq.com/babbel",
+  "note": "Германия",
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "360learning",
+  "company": "360Learning",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://jobs.lever.co/360learning",
+  "note": "Франция / Европа",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "applyboard",
+  "company": "ApplyBoard",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://applyboard.wd3.myworkdayjobs.com/en-US/ApplyBoardNH",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "workable",
+  "slug": "studyportals",
+  "company": "Studyportals",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://apply.workable.com/studyportals/",
+  "note": "Нидерланды",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "gostudent",
+  "company": "GoStudent",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://www.gostudent.org/en-gb/all-jobs/",
+  "note": "Австрия / Германия",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "busuu",
+  "company": "Busuu",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://osv-chegg.wd5.myworkdayjobs.com/Busuu",
+  "note": "Великобритания / Испания",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "enpal",
+  "company": "Enpal",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://jobs.ashbyhq.com/enpal",
+  "note": "Германия",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "enbridge",
+  "company": "Enbridge",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://enbridge.wd3.myworkdayjobs.com/en-US/enbridge_careers",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "smartrecruiters",
+  "slug": "Statkraft1",
+  "company": "Statkraft",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://careers.smartrecruiters.com/Statkraft1",
+  "note": "Норвегия / Европа",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "lonza",
+  "company": "Lonza",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://lonza.wd3.myworkdayjobs.com/Lonza_Careers",
+  "note": "Швейцария",
+  "enabled": true
+ },
+ {
+  "platform": "workday",
+  "slug": "stemcell",
+  "company": "STEMCELL Technologies",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://www.stemcell.com/careers/",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "abcellera",
+  "company": "AbCellera",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://www.abcellera.com/current-openings",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "benchsci",
+  "company": "BenchSci",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://www.benchsci.com/careers",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "doctolib",
+  "company": "Doctolib",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://careers.doctolib.com/",
+  "note": "Франция",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "alan",
+  "company": "Alan",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://jobs.ashbyhq.com/alan",
+  "note": "Франция",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "leagueinc",
+  "company": "League",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://league.com/careers/",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "getmaple",
+  "company": "Maple",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://jobs.lever.co/getmaple",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "lever",
+  "slug": "pointclickcare",
+  "company": "PointClickCare",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://jobs.lever.co/pointclickcare",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "alayacare",
+  "company": "AlayaCare",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://alayacare.com/ca/careers/",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "ashby",
+  "slug": "jane",
+  "company": "Jane App",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://jane.app/careers",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "greenhouse",
+  "slug": "geotab",
+  "company": "Geotab",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://www.geotab.com/careers/",
+  "note": "Канада",
+  "enabled": true
+ },
+ {
+  "platform": "manual",
+  "slug": "google",
+  "company": "Google",
+  "catalog": "US50 #1",
+  "careers_url": "https://www.google.com/about/careers/applications/jobs/results/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "meta",
+  "company": "Meta",
+  "catalog": "US50 #2",
+  "careers_url": "https://www.metacareers.com/jobs/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "microsoft",
+  "company": "Microsoft",
+  "catalog": "US50 #4",
+  "careers_url": "https://careers.microsoft.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "apple",
+  "company": "Apple",
+  "catalog": "US50 #5",
+  "careers_url": "https://jobs.apple.com/en-us/search",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "uber",
+  "company": "Uber",
+  "catalog": "US50 #6",
+  "careers_url": "https://www.uber.com/us/en/careers/list/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "tesla",
+  "company": "Tesla",
+  "catalog": "US50 #7",
+  "careers_url": "https://www.tesla.com/careers/search/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "linkedin",
+  "company": "LinkedIn",
+  "catalog": "US50 #8",
+  "careers_url": "https://careers.linkedin.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "ibm",
+  "company": "IBM",
+  "catalog": "US50 #9",
+  "careers_url": "https://www.ibm.com/careers/search",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "slack",
+  "company": "Slack",
+  "catalog": "US50 #11",
+  "careers_url": "https://slack.com/careers",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "oracle",
+  "company": "Oracle",
+  "catalog": "US50 #12",
+  "careers_url": "https://www.oracle.com/careers/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "adobe",
+  "company": "Adobe",
+  "catalog": "US50 #13",
+  "careers_url": "https://careers.adobe.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "vmware",
+  "company": "VMware",
+  "catalog": "US50 #15",
+  "careers_url": "https://www.broadcom.com/company/careers",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "deepmind",
+  "company": "Google DeepMind",
+  "catalog": "US50 #19",
+  "careers_url": "https://deepmind.google/careers/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "bloomberg",
+  "company": "Bloomberg",
+  "catalog": "US50 #20",
+  "careers_url": "https://www.bloomberg.com/company/careers/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "block",
+  "company": "Square (Block)",
+  "catalog": "US50 #22",
+  "careers_url": "https://block.xyz/careers",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "x",
+  "company": "X",
+  "catalog": "US50 #26",
+  "careers_url": "https://careers.x.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "splunk",
+  "company": "Splunk",
+  "catalog": "US50 #28",
+  "careers_url": "https://www.splunk.com/en_us/careers.html",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "atlassian",
+  "company": "Atlassian",
+  "catalog": "US50 #29",
+  "careers_url": "https://www.atlassian.com/company/careers/all-jobs",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "fitbit",
+  "company": "Fitbit",
+  "catalog": "US50 #30",
+  "careers_url": "https://www.google.com/about/careers/applications/jobs/results/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "netapp",
+  "company": "NetApp",
+  "catalog": "US50 #33",
+  "careers_url": "https://careers.netapp.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "servicenow",
+  "company": "ServiceNow",
+  "catalog": "US50 #34",
+  "careers_url": "https://careers.servicenow.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "github",
+  "company": "GitHub",
+  "catalog": "US50 #35",
+  "careers_url": "https://www.github.careers/careers-home",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "sap",
+  "company": "SAP",
+  "catalog": "US50 #38",
+  "careers_url": "https://jobs.sap.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "intuit",
+  "company": "Intuit",
+  "catalog": "US50 #39",
+  "careers_url": "https://jobs.intuit.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "shopify",
+  "company": "Shopify",
+  "catalog": "US50 #42",
+  "careers_url": "https://www.shopify.com/careers",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "yelp",
+  "company": "Yelp",
+  "catalog": "US50 #49",
+  "careers_url": "https://www.yelp.careers/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "cloudera",
+  "company": "Cloudera",
+  "catalog": "US50 #50",
+  "careers_url": "https://www.cloudera.com/careers.html",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "shieldai",
+  "company": "Shield AI",
+  "catalog": "Setter30 Q3 2026 #7",
+  "careers_url": "https://shield.ai/careers/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "project-prometheus",
+  "company": "Project Prometheus",
+  "catalog": "Setter30 Q3 2026 #15",
+  "careers_url": "",
+  "note": "Официальная публичная доска вакансий не найдена.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "bytedance",
+  "company": "ByteDance",
+  "catalog": "Setter30 Q3 2026 #17",
+  "careers_url": "https://joinbytedance.com/search",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "moonshot-ai",
+  "company": "Moonshot AI",
+  "catalog": "Setter30 Q3 2026 #20",
+  "careers_url": "https://www.moonshot.cn/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "erebor",
+  "company": "Erebor",
+  "catalog": "Setter30 Q3 2026 #23",
+  "careers_url": "https://erobk.com/",
+  "note": "Публичный источник для автосбора не подтверждён.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "morganstanley",
+  "company": "Morgan Stanley",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.morganstanley.com/people-opportunities",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "bny",
+  "company": "BNY",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.bny.com/corporate/global/en/careers.html",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "charlesschwab",
+  "company": "Charles Schwab",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.schwabjobs.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "interactivebrokers",
+  "company": "Interactive Brokers",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://job-boards.greenhouse.io/interactivebrokers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "ally",
+  "company": "Ally Financial",
+  "catalog": "Банки и брокеры",
+  "careers_url": "https://www.ally.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "citadel",
+  "company": "Citadel",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.citadel.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "twosigma",
+  "company": "Two Sigma",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.twosigma.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "point72",
+  "company": "Point72",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://careers.point72.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "hudsonrivertrading",
+  "company": "Hudson River Trading",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.hudsonrivertrading.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "drw",
+  "company": "DRW",
+  "catalog": "Управление активами и торговля",
+  "careers_url": "https://www.drw.com/work-at-drw",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "fiserv",
+  "company": "Fiserv",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.careers.fiserv.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "globalpayments",
+  "company": "Global Payments",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://jobs.globalpayments.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "payoneer",
+  "company": "Payoneer",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://careers.payoneer.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "remitly",
+  "company": "Remitly",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.remitly.com/us/en/home/careers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "nerdwallet",
+  "company": "NerdWallet",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.nerdwallet.com/careers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "circle",
+  "company": "Circle",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.circle.com/careers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "paxos",
+  "company": "Paxos",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.paxos.com/careers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "chainalysis",
+  "company": "Chainalysis",
+  "catalog": "Платежи и финтех",
+  "careers_url": "https://www.chainalysis.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "duolingo",
+  "company": "Duolingo",
+  "catalog": "EdTech",
+  "careers_url": "https://careers.duolingo.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "includedhealth",
+  "company": "Included Health",
+  "catalog": "Цифровая медицина",
+  "careers_url": "https://includedhealth.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "skydio",
+  "company": "Skydio",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://www.skydio.com/careers",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "tulipinterfaces",
+  "company": "Tulip Interfaces",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://tulip.co/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "siemens",
+  "company": "Siemens",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://jobs.siemens.com/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "bostondynamics",
+  "company": "Boston Dynamics",
+  "catalog": "Промышленный софт и робототехника",
+  "careers_url": "https://bostondynamics.com/careers/",
+  "note": "Автосбор не настроен: вакансии на карьерном сайте.",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "pearson",
+  "company": "Pearson",
+  "catalog": "EdTech · Европа и Канада",
+  "careers_url": "https://pearson.jobs/jobs/",
+  "note": "Великобритания / Польша",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "vestas",
+  "company": "Vestas",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://careers.vestas.com/go/All-Jobs/3298601/",
+  "note": "Дания / Европа",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "orsted",
+  "company": "Ørsted",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://orsted.com/en/careers/vacancies-list",
+  "note": "Дания / Польша",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "nationalgrid",
+  "company": "National Grid",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://jobs.nationalgrid.com/uk/jobs",
+  "note": "Великобритания",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "fortum",
+  "company": "Fortum",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://jobs.fortum.com/",
+  "note": "Финляндия / Северная Европа",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "rwe",
+  "company": "RWE",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://jobs.rwe.com/RWE/go/All-Jobs_RWE-%28EN%29/8740401/",
+  "note": "Германия / Великобритания",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "vattenfall",
+  "company": "Vattenfall",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://careers.vattenfall.com/global/jobs",
+  "note": "Швеция / Европа",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "hydroquebec",
+  "company": "Hydro-Québec",
+  "catalog": "Энергетика и климат · Европа и Канада",
+  "careers_url": "https://emploi.hydroquebec.com/viewalljobs/",
+  "note": "Канада",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "bayer",
+  "company": "Bayer",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://career.bayer.com/",
+  "note": "Германия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "novonordisk",
+  "company": "Novo Nordisk",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://www.novonordisk.com/careers/find-a-job.html",
+  "note": "Дания",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "boehringer",
+  "company": "Boehringer Ingelheim",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://jobs.boehringer-ingelheim.com/",
+  "note": "Германия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "biontech",
+  "company": "BioNTech",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://jobs.biontech.com/",
+  "note": "Германия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "ucb",
+  "company": "UCB",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://careers.ucb.com/",
+  "note": "Бельгия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "ipsen",
+  "company": "Ipsen",
+  "catalog": "Фарма и биотех · Европа и Канада",
+  "careers_url": "https://careers.ipsen.com/",
+  "note": "Франция",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "docplanner",
+  "company": "Docplanner",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://www.docplanner.com/career/",
+  "note": "Польша",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "kry",
+  "company": "Kry / Livi",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://career.kry.se/",
+  "note": "Швеция",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "adahealth",
+  "company": "Ada Health",
+  "catalog": "Цифровая медицина · Европа и Канада",
+  "careers_url": "https://ada.com/careers/",
+  "note": "Германия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "abb",
+  "company": "ABB",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://careers.abb/global/en",
+  "note": "Швейцария",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "schneiderelectric",
+  "company": "Schneider Electric",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://careers.se.com/",
+  "note": "Франция",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "dassaultsystemes",
+  "company": "Dassault Systèmes",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://www.3ds.com/careers",
+  "note": "Франция",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "hexagon",
+  "company": "Hexagon",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://hexagon.com/company/careers",
+  "note": "Швеция",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "kuka",
+  "company": "KUKA",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://www.kuka.com/en-de/company/careers",
+  "note": "Германия",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "kinaxis",
+  "company": "Kinaxis",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://www.kinaxis.com/en/careers",
+  "note": "Канада",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "atscorporation",
+  "company": "ATS Corporation",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://careers.atsautomation.com/",
+  "note": "Канада",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "mdaspace",
+  "company": "MDA Space",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://mda.space/careers/",
+  "note": "Канада",
+  "enabled": false
+ },
+ {
+  "platform": "manual",
+  "slug": "wenco",
+  "company": "Wenco",
+  "catalog": "Промышленный софт и робототехника · Европа и Канада",
+  "careers_url": "https://www.wencomine.com/careers/",
+  "note": "Канада",
+  "enabled": false
+ }
+]

@@ -27,6 +27,7 @@ import {
   QuestionAnswer as QuestionsIcon,
   AutoAwesomeOutlined as AIIcon,
   CreditCardOutlined as BillingIcon,
+  WorkOutline as JobsIcon,
   DashboardOutlined as OverviewIcon,
   TimelineOutlined as ActivityIcon,
   ShieldOutlined as SecurityIcon,
@@ -58,6 +59,9 @@ const AdminActivity = lazy(() => import('../components/Admin/Activity').then((m)
 const AdminSecurity = lazy(() => import('../components/Admin/Security').then((m) => ({ default: m.AdminSecurity })));
 const AdminAuditLog = lazy(() => import('../components/Admin/AuditLog').then((m) => ({ default: m.AdminAuditLog })));
 const AdminFeedback = lazy(() => import('../components/Admin/Feedback').then((m) => ({ default: m.AdminFeedback })));
+
+// Сбор вакансий нужен только админу раздела — тоже отдельным чанком.
+const AdminJobs = lazy(() => import('../components/Admin/Jobs').then((m) => ({ default: m.AdminJobs })));
 
 const UserDetailsDrawer = lazy(() =>
   import('../components/Admin/Users/UserDetailsDrawer').then((m) => ({ default: m.UserDetailsDrawer })),
@@ -105,6 +109,7 @@ const SECTIONS = [
   { slug: 'users', label: 'Пользователи', icon: <UsersIcon fontSize="small" />, content: <AdminUsers /> },
   { slug: 'ai', label: 'ИИ-проверка', icon: <AIIcon fontSize="small" />, content: <AdminAISettings /> },
   { slug: 'billing', label: 'Подписки', icon: <BillingIcon fontSize="small" />, content: <AdminBilling /> },
+  { slug: 'jobs', label: 'Сбор вакансий', icon: <JobsIcon fontSize="small" />, content: <Lazy><AdminJobs /></Lazy> },
   { slug: 'architecture', label: 'Схема системы', icon: <ArchitectureIcon fontSize="small" />, content: <Lazy><AdminArchitecture /></Lazy> },
 ];
 
@@ -144,7 +149,7 @@ export const AdminPage: React.FC = () => {
     <Container maxWidth={false} sx={{ ...wideFrame, pb: 6 }}>
       <PageHeader
         title="Админка"
-        description="Контроль активности и безопасности, управление контентом, пользователями, ИИ-проверкой и подписками."
+        description="Контроль активности и безопасности, управление контентом, пользователями, ИИ-проверкой, подписками и сбором вакансий."
       />
 
       {isMobile && (

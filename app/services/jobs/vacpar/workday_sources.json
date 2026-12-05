@@ -1,0 +1,182 @@
+{
+  "salesforce": [
+    "salesforce.wd12",
+    "External_Career_Site"
+  ],
+  "autodesk": [
+    "autodesk.wd1",
+    "Ext"
+  ],
+  "workday": [
+    "workday.wd5",
+    "Workday"
+  ],
+  "redhat": [
+    "redhat.wd5",
+    "Jobs"
+  ],
+  "zendesk": [
+    "zendesk.wd1",
+    "zendesk"
+  ],
+  "paypal": [
+    "paypal.wd1",
+    "jobs"
+  ],
+  "snap": [
+    "snapchat.wd1",
+    "snap"
+  ],
+  "nvidia": [
+    "nvidia.wd5",
+    "NVIDIAExternalCareerSite"
+  ],
+  "cisco": [
+    "cisco.wd5",
+    "Cisco_Careers"
+  ],
+  "intel": [
+    "intel.wd1",
+    "External"
+  ],
+  "accenture": [
+    "accenture.wd103",
+    "AccentureCareers"
+  ],
+  "walmart": [
+    "walmart.wd5",
+    "WalmartExternal"
+  ],
+  "target": [
+    "target.wd5",
+    "targetcareers"
+  ],
+  "capitalone": [
+    "capitalone.wd12",
+    "Capital_One"
+  ],
+  "citi": [
+    "citi.wd5",
+    "2"
+  ],
+  "wellsfargo": [
+    "wellsfargo.wd1",
+    "WellsFargoJobs"
+  ],
+  "pnc": [
+    "pnc.wd5",
+    "External"
+  ],
+  "truist": [
+    "truist.wd1",
+    "Careers"
+  ],
+  "fifththird": [
+    "fifththird.wd5",
+    "53Careers"
+  ],
+  "regionsbank": [
+    "regions.wd5",
+    "Regions_Careers"
+  ],
+  "blackrock": [
+    "blackrock.wd1",
+    "BlackRock_Professional"
+  ],
+  "fidelity": [
+    "fmr.wd1",
+    "FidelityCareers"
+  ],
+  "statestreet": [
+    "statestreet.wd1",
+    "Global"
+  ],
+  "vanguard": [
+    "vanguard.wd5",
+    "vanguard_external"
+  ],
+  "troweprice": [
+    "troweprice.wd5",
+    "TRowePrice"
+  ],
+  "northerntrust": [
+    "northerntrust.wd1",
+    "northerntrust"
+  ],
+  "nasdaq": [
+    "nasdaq.wd1",
+    "Global_External_Site"
+  ],
+  "pfizer": [
+    "pfizer.wd1",
+    "PfizerCareers"
+  ],
+  "sanofi": [
+    "sanofi.wd3",
+    "SanofiCareers"
+  ],
+  "novartis": [
+    "novartis.wd3",
+    "novartis_careers"
+  ],
+  "astrazeneca": [
+    "astrazeneca.wd3",
+    "Careers"
+  ],
+  "roche": [
+    "roche.wd3",
+    "roche-ext"
+  ],
+  "amgen": [
+    "amgen.wd1",
+    "Careers"
+  ],
+  "gsk": [
+    "gsk.wd5",
+    "GSKCareers"
+  ],
+  "johnsonjohnson": [
+    "jj.wd5",
+    "JJ"
+  ],
+  "msd": [
+    "msd.wd5",
+    "SearchJobs"
+  ],
+  "gilead": [
+    "gilead.wd1",
+    "gileadcareers"
+  ],
+  "tempus": [
+    "tempus.wd5",
+    "tempus_careers"
+  ],
+  "ptc": [
+    "ptc.wd1",
+    "ptc"
+  ],
+  "rockwellautomation": [
+    "rockwellautomation.wd1",
+    "External_Rockwell_Automation"
+  ],
+  "applyboard": [
+    "applyboard.wd3",
+    "ApplyBoardNH"
+  ],
+  "busuu": [
+    "osv-chegg.wd5",
+    "Busuu"
+  ],
+  "enbridge": [
+    "enbridge.wd3",
+    "enbridge_careers"
+  ],
+  "lonza": [
+    "lonza.wd3",
+    "Lonza_Careers"
+  ],
+  "stemcell": [
+    "stemcell.wd3",
+    "External_Careers"
+  ]
+}

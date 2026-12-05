@@ -1,0 +1,113 @@
+import type { Compensation, JobFilters, MobilityStatus, Region, RoleGroup, Stage, Workplace } from '../../types/jobs';
+
+export const REGIONS: { value: Region; label: string }[] = [
+  { value: 'eu', label: 'Европа' },
+  { value: 'us', label: 'США' },
+  { value: 'ca', label: 'Канада' },
+  { value: 'remote', label: 'Удалённо' },
+  { value: 'cis', label: 'СНГ' },
+  { value: 'ru', label: 'Россия' },
+  { value: 'ge', label: 'Грузия' },
+  { value: 'kz', label: 'Казахстан' },
+  { value: 'am', label: 'Армения' },
+  { value: 'cy', label: 'Кипр' },
+  { value: 'ae', label: 'ОАЭ' },
+  { value: 'vn', label: 'Вьетнам' },
+];
+export const REGION_LABEL = Object.fromEntries(REGIONS.map((r) => [r.value, r.label])) as Record<string, string>;
+
+export const WORKPLACES: { value: Workplace; label: string }[] = [
+  { value: 'remote', label: 'Удалённо' },
+  { value: 'hybrid', label: 'Гибрид' },
+  { value: 'onsite', label: 'В офисе' },
+];
+export const WORKPLACE_LABEL = Object.fromEntries(WORKPLACES.map((w) => [w.value, w.label])) as Record<string, string>;
+
+export const ROLES: { value: RoleGroup; label: string }[] = [
+  { value: 'backend', label: 'Python Backend и API' },
+  { value: 'platform', label: 'Platform и DevTools' },
+  { value: 'data', label: 'Data Engineering' },
+  { value: 'applied-ai', label: 'Applied AI' },
+];
+export const ROLE_LABEL = Object.fromEntries(ROLES.map((r) => [r.value, r.label])) as Record<string, string>;
+
+/** Этапы трекера VacPar; queued — очередь на сегодня. */
+export const STAGES: { value: Stage; label: string }[] = [
+  { value: 'planned', label: 'Планирую' },
+  { value: 'applied', label: 'Отклик отправлен' },
+  { value: 'screening', label: 'Скрининг' },
+  { value: 'interview', label: 'Интервью' },
+  { value: 'test', label: 'Тестовое' },
+  { value: 'offer', label: 'Оффер' },
+  { value: 'rejected', label: 'Отказ' },
+  { value: 'closed', label: 'Завершено' },
+];
+export const STAGE_LABEL: Record<Stage, string> = {
+  queued: 'В очереди',
+  ...(Object.fromEntries(STAGES.map((s) => [s.value, s.label])) as Record<Exclude<Stage, 'queued'>, string>),
+};
+
+export const MOBILITY_LABEL: Record<MobilityStatus, string> = {
+  yes: 'есть',
+  conditional: 'с условиями',
+  mixed: 'противоречиво',
+  no: 'нет',
+  unknown: 'не указано',
+};
+
+export const hasSignal = (s: MobilityStatus) => s === 'yes' || s === 'conditional';
+
+const CURRENCY: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', RUB: '₽', CAD: 'C$' };
+const PERIOD: Record<string, string> = { year: 'в год', month: 'в месяц', hour: 'в час', week: 'в неделю', day: 'в день' };
+
+const amount = (n: number | null | undefined) =>
+  n == null ? '' : n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString('ru-RU', { maximumFractionDigits: 0 });
+
+/** «$150k–200k в год»: только опубликованные суммы, без пересчёта валют. */
+export const salary = (items: Compensation[]): string | null => {
+  const c = items.find((x) => x.min != null || x.max != null) ?? items[0];
+  if (!c) return null;
+  if (c.min == null && c.max == null) return c.text;
+  const sign = (c.currency && CURRENCY[c.currency]) ?? (c.currency ? `${c.currency} ` : '');
+  const range = c.min != null && c.max != null && c.min !== c.max ? `${amount(c.min)}–${amount(c.max)}` : amount(c.min ?? c.max);
+  const period = c.period ? PERIOD[c.period] : undefined;
+  return `${sign}${range}${period ? ` ${period}` : ''}`;
+};
+
+export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+export const fullDate = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+export const dateTime = (iso: string) =>
+  new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Сегодня в формате YYYY-MM-DD по местному времени (для полей даты). */
+export const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+export const DEFAULT_FILTERS: JobFilters = {
+  q: '',
+  regions: [],
+  workplace: [],
+  roles: [],
+  companies: [],
+  min_score: 0,
+  min_match: 0,
+  with_salary: false,
+  mobility: false,
+  new_only: false,
+  show_hidden: false,
+  sort: 'score',
+};
+
+export const activeFilterCount = (f: JobFilters) =>
+  f.regions.length +
+  f.workplace.length +
+  f.roles.length +
+  f.companies.length +
+  Number(f.min_score > 0) +
+  Number(f.min_match > 0) +
+  Number(f.with_salary) +
+  Number(f.mobility) +
+  Number(f.new_only) +
+  Number(f.show_hidden);

@@ -1,0 +1,181 @@
+import { useState, type ChangeEvent } from 'react';
+import { Alert, Box, Button, Chip, Skeleton, Stack, TextField, Typography } from '@mui/material';
+import { Add, DescriptionOutlined, UploadFileOutlined } from '@mui/icons-material';
+import { ConfirmDialog, EmptyState } from '../../components/ui';
+import { radius, useTokens } from '../../theme/tokens';
+import { useDeleteResume, useResumes, useSaveResume } from '../../queries/jobs';
+import type { Resume } from '../../types/jobs';
+import { errorText } from '../BillingPage/format';
+import { fullDate } from './format';
+
+const MAX = 60_000;
+
+const Editor = ({ resume, onSaved, onCancel }: { resume?: Resume; onSaved: (r: Resume) => void; onCancel?: () => void }) => {
+  const save = useSaveResume();
+  const [title, setTitle] = useState(resume?.title ?? '');
+  const [text, setText] = useState(resume?.text ?? '');
+  const [fileError, setFileError] = useState('');
+
+  const readFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.(txt|md|markdown)$/i.test(file.name)) {
+      setFileError('Поддерживаются .txt и .md. Из PDF или DOCX скопируйте текст и вставьте его в поле.');
+      return;
+    }
+    setFileError('');
+    const content = (await file.text()).slice(0, MAX);
+    setText(content);
+    if (!title.trim()) setTitle(file.name.replace(/\.[^.]+$/, ''));
+  };
+
+  const dirty = !resume || title !== resume.title || text !== resume.text;
+  const valid = !!title.trim() && !!text.trim();
+
+  return (
+    <Stack spacing={1.5}>
+      <TextField size="small" label="Название версии" placeholder="Например, Python Backend · EN" value={title} onChange={(e) => setTitle(e.target.value)} slotProps={{ htmlInput: { maxLength: 120 } }} />
+      <TextField
+        multiline
+        minRows={10}
+        maxRows={24}
+        label="Текст резюме"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        slotProps={{ htmlInput: { maxLength: MAX } }}
+        helperText={`${text.length.toLocaleString('ru-RU')} / ${MAX.toLocaleString('ru-RU')} символов. Хранится только текст.`}
+      />
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+        <Button
+          variant="contained"
+          disabled={!valid || !dirty || save.isPending}
+          onClick={() => save.mutate({ id: resume?.id, data: { title: title.trim(), text: text.trim() } }, { onSuccess: onSaved })}
+        >
+          Сохранить
+        </Button>
+        <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />}>
+          Загрузить .txt / .md
+          <input type="file" hidden accept=".txt,.md,.markdown,text/plain,text/markdown" onChange={readFile} />
+        </Button>
+        {onCancel && <Button onClick={onCancel}>Отмена</Button>}
+      </Stack>
+      {fileError && <Alert severity="info">{fileError}</Alert>}
+      {save.isError && <Alert severity="error">{errorText(save.error, 'Не удалось сохранить резюме')}</Alert>}
+    </Stack>
+  );
+};
+
+export const ResumesTab = () => {
+  const { c } = useTokens();
+  const list = useResumes();
+  const save = useSaveResume();
+  const remove = useDeleteResume();
+  const [selected, setSelected] = useState<string | 'new' | null>(null);
+  const [confirm, setConfirm] = useState<Resume | null>(null);
+
+  if (list.isPending) return <Skeleton variant="rounded" height={240} />;
+  if (list.isError) return <Alert severity="error">Не удалось загрузить резюме.</Alert>;
+  const resumes = list.data;
+  const current = selected === 'new' ? undefined : (resumes.find((r) => r.id === selected) ?? resumes[0]);
+  const creating = selected === 'new' || resumes.length === 0;
+
+  return (
+    <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: '280px 1fr' }, alignItems: 'start' }}>
+      <Stack spacing={1.25}>
+        {resumes.map((r) => {
+          const active = !creating && current?.id === r.id;
+          return (
+            <Box
+              key={r.id}
+              component="button"
+              type="button"
+              onClick={() => setSelected(r.id)}
+              aria-pressed={active}
+              sx={{
+                textAlign: 'left',
+                p: 1.5,
+                cursor: 'pointer',
+                font: 'inherit',
+                color: 'inherit',
+                border: `1px solid ${active ? c.accent : c.border}`,
+                borderRadius: `${radius.md}px`,
+                backgroundColor: c.surface,
+              }}
+            >
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                {r.title}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                {r.is_primary ? 'Основное · ' : ''}
+                {fullDate(r.updated_at)} · навыков: {r.skills.length}
+              </Typography>
+            </Box>
+          );
+        })}
+        {resumes.length > 0 && (
+          <Button startIcon={<Add />} onClick={() => setSelected('new')} sx={{ alignSelf: 'flex-start' }}>
+            Новая версия
+          </Button>
+        )}
+        <Typography variant="caption" color="text.secondary">
+          Основная версия используется для процента совпадения в ленте и при подборе очереди. В карточке вакансии видно совпадение с каждой версией.
+        </Typography>
+      </Stack>
+
+      <Box>
+        {creating ? (
+          <>
+            {resumes.length === 0 && (
+              <EmptyState compact icon={<DescriptionOutlined />} title="Резюме ещё нет" description="Вставьте текст резюме — по нему считается совпадение навыков с вакансиями." />
+            )}
+            <Editor onSaved={(r) => setSelected(r.id)} onCancel={resumes.length ? () => setSelected(null) : undefined} />
+          </>
+        ) : (
+          current && (
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+                {current.skills.length ? (
+                  current.skills.map((s) => <Chip key={s} size="small" label={s} />)
+                ) : (
+                  <Typography variant="body2" color="text.secondary">
+                    Навыки из словаря не найдены.
+                  </Typography>
+                )}
+              </Stack>
+              {/* key сбрасывает черновик при выборе другой версии или после сохранения */}
+              <Editor key={`${current.id}:${current.updated_at}`} resume={current} onSaved={() => undefined} />
+              <Stack direction="row" spacing={1}>
+                {!current.is_primary && (
+                  <Button variant="outlined" disabled={save.isPending} onClick={() => save.mutate({ id: current.id, data: { is_primary: true } })}>
+                    Сделать основной
+                  </Button>
+                )}
+                <Button color="error" onClick={() => setConfirm(current)}>
+                  Удалить версию
+                </Button>
+              </Stack>
+            </Stack>
+          )
+        )}
+      </Box>
+      <ConfirmDialog
+        open={!!confirm}
+        title="Удалить версию резюме?"
+        description={confirm ? `«${confirm.title}» удалится без возможности восстановления.` : ''}
+        confirmText="Удалить"
+        loading={remove.isPending}
+        onConfirm={() =>
+          confirm &&
+          remove.mutate(confirm.id, {
+            onSettled: () => {
+              setConfirm(null);
+              setSelected(null);
+            },
+          })
+        }
+        onClose={() => setConfirm(null)}
+      />
+    </Box>
+  );
+};
